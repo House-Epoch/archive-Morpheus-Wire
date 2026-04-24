@@ -54,6 +54,18 @@ _ASSET_MIRROR_BACKOFF_BASE_SECONDS = 1.0
 _ASSET_MIRROR_BACKOFF_MAX_SECONDS = 10.0
 
 
+class _Unset:
+    """Sentinel class distinguishing "caller did not pass this kwarg" from
+    "caller explicitly passed None". Used by update_pipeline_job to support
+    nullable columns like next_eligible_at where None is a valid value we
+    want to write, separate from "don't touch this column"."""
+
+    __slots__ = ()
+
+
+_UNSET = _Unset()
+
+
 class AssetCacheCorruption(Exception):
     """Raised when an asset mirror fetch repeatedly fails checksum validation.
 
@@ -1603,7 +1615,114 @@ class SupabasePersistence:
                         failed=failed_count,
                         succeeded=len(pending) - failed_count,
                     )
+
+            # Phase-3 loop fix D (2026-04-24): assert that queued-job-
+            # critical scaffolds actually landed on disk. Previously the
+            # "partial success" tolerance above meant a pipeline worker
+            # could start running against a project whose
+            # `project_manifest.json` / `onboarding_config.json` failed to
+            # download — leading to Phase 3 looping on a silently-missing
+            # config and burning the attempt_count cap without logging a
+            # useful cause. Re-download once directly by logical_path (the
+            # kind-filtered list_project_assets query may have missed the
+            # row), then surface `worker_hydrate_incomplete` if anything
+            # is still missing so the dead-letter path is deterministic.
+            required_scaffolds = (
+                "project_manifest.json",
+                "source_files/onboarding_config.json",
+            )
+            still_missing: list[str] = []
+            for rel in required_scaffolds:
+                target = project_dir / rel
+                if target.exists():
+                    continue
+                await self._rehydrate_asset_by_logical_path(
+                    project_id=project_id,
+                    project_dir=project_dir,
+                    rel=rel,
+                )
+                if not target.exists():
+                    still_missing.append(rel)
+
+            if still_missing:
+                log_event(
+                    LOGGER,
+                    logging.ERROR,
+                    "worker_hydrate_incomplete",
+                    project_id=project_id,
+                    scaffold_only=scaffold_only,
+                    missing=still_missing,
+                )
+
             return project_dir
+
+    async def _rehydrate_asset_by_logical_path(
+        self,
+        *,
+        project_id: str,
+        project_dir: Path,
+        rel: str,
+    ) -> bool:
+        """Re-download a single asset by its logical_path.
+
+        Used by hydrate_project_tree's Phase-3 loop fix D retry pass. The
+        scaffold-kind filter in list_project_assets can miss a row when
+        the asset_kind column is NULL / stale, yet the bytes are still
+        reachable via the exact logical_path. Looking up by logical_path
+        directly is a deterministic second chance.
+
+        Returns True on a successful download, False otherwise. Exceptions
+        are swallowed and logged as structured events so the caller can
+        continue its best-effort loop and surface a single consolidated
+        `worker_hydrate_incomplete` if anything remains missing.
+        """
+        normalized = _normalize_rel_path(rel)
+        try:
+            rows = await self.select_rows(
+                SCREENWIRE_PROJECT_ASSETS_TABLE,
+                filters={
+                    "project_id": f"eq.{project_id}",
+                    "logical_path": f"eq.{normalized}",
+                    "limit": "1",
+                },
+            )
+        except Exception as exc:
+            log_event(
+                LOGGER,
+                logging.WARNING,
+                "hydrate_rehydrate_lookup_failed",
+                project_id=project_id,
+                logical_path=normalized,
+                error_type=type(exc).__name__,
+                error=str(exc)[:200],
+            )
+            return False
+        if not rows:
+            return False
+        row = rows[0]
+        bucket = str(row.get("storage_bucket") or "").strip()
+        object_path = str(row.get("storage_object_path") or "").strip()
+        if not bucket or not object_path:
+            return False
+        target = project_dir / normalized
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            content = await self.download_storage_object(bucket, object_path)
+            target.write_bytes(content)
+            return True
+        except Exception as exc:
+            log_event(
+                LOGGER,
+                logging.WARNING,
+                "hydrate_rehydrate_download_failed",
+                project_id=project_id,
+                logical_path=normalized,
+                bucket=bucket,
+                object_path=object_path,
+                error_type=type(exc).__name__,
+                error=str(exc)[:200],
+            )
+            return False
 
     async def claim_pipeline_job(self, worker_name: str) -> dict[str, Any] | None:
         data = await self.rpc(SCREENWIRE_CLAIM_PIPELINE_JOB_RPC, {"target_worker": worker_name})
@@ -1662,6 +1781,8 @@ class SupabasePersistence:
         worker_name: str | None = None,
         owner_user_id: str | None = None,
         owner_email: str | None = None,
+        attempt_count: int | None = None,
+        next_eligible_at: str | None | _Unset = _UNSET,
     ) -> dict[str, Any]:
         row = {
             "project_id": project_id,
@@ -1679,6 +1800,16 @@ class SupabasePersistence:
             "completed_at": _utc_now() if status in {"complete", "error"} else None,
             "updated_at": _utc_now(),
         }
+        # Phase-3 loop fix (2026-04-24): allow the web runtime to explicitly
+        # reset attempt_count / next_eligible_at when re-queueing after a
+        # failure. The old upsert path let these fields persist across
+        # re-queues, so the claim RPC would bump attempt_count straight into
+        # the dead-letter cap on the next claim — dead-lettering the job
+        # without ever running the pipeline.
+        if attempt_count is not None:
+            row["attempt_count"] = int(attempt_count)
+        if not isinstance(next_eligible_at, _Unset):
+            row["next_eligible_at"] = next_eligible_at
         # Owner attribution (CONCURRENCY_ROADMAP A3 / migration
         # 20260422040000_pipeline_owner_attribution.sql). Only stamp
         # non-empty values so a worker-initiated update doesn't blow

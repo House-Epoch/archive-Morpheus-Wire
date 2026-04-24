@@ -250,6 +250,37 @@ def test_next_pipeline_target_replays_dirty_preproduction_when_phase_three_is_in
     ) == ("preproduction_build", 3)
 
 
+def test_next_pipeline_target_returns_none_when_phase_three_is_blocked(tmp_path: Path, monkeypatch) -> None:
+    """Phase-3 partial checkpoint (2026-04-24): a blocked phase is
+    terminal-but-not-advanceable. PipelineCatchup must NOT re-queue the
+    preproduction_build job — the operator path back to runnable is
+    /clear-failure + /retry after healing the underlying references.
+    Returning a next_target here would recreate the infinite loop on
+    `interknotted_*` that motivated the fix."""
+    server = _load_server(monkeypatch, tmp_path)
+
+    manifest = {
+        "phases": {
+            "phase_0": {"status": "complete"},
+            "phase_1": {"status": "complete"},
+            "phase_2": {"status": "complete"},
+            "phase_3": {
+                "status": "blocked",
+                "blockedReason": "reference_assets_incomplete",
+                "blockedAt": "2026-04-24T08:59:00Z",
+                "blockedDetails": {
+                    "reference_ready": 3,
+                    "reference_expected": 5,
+                },
+            },
+        }
+    }
+
+    assert server._next_pipeline_target(manifest, {}) is None
+    assert server._phase_blocked(manifest, 3) is True
+    assert server._phase_blocked(manifest, 2) is False
+
+
 def test_next_pipeline_target_replays_dirty_video_phase_even_when_clips_exist(tmp_path: Path, monkeypatch) -> None:
     server = _load_server(monkeypatch, tmp_path)
 
@@ -1119,3 +1150,212 @@ def test_set_project_concept_succeeds_when_sync_and_catchup_fail(tmp_path: Path,
     assert (tmp_path / "source_files" / "pitch.md").read_text(encoding="utf-8").strip() == (
         "A courier uncovers a buried machine city beneath Phoenix."
     )
+
+
+def test_spawn_pipeline_job_refuses_dead_lettered_row_without_clear_failure(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Phase-3 loop fix A (2026-04-24): re-queueing a dead-lettered row
+    without first calling /clear-failure must raise 409 rather than
+    silently flipping status='error' -> 'queued' with attempt_count
+    still at the cap. That silent flip was the trigger for the
+    interknotted_* infinite loop."""
+    monkeypatch.setenv("SCREENWIRE_EXECUTION_MODE", "queue")
+    server = _load_server(monkeypatch, tmp_path)
+
+    class _FakePersistence:
+        async def list_pipeline_jobs(self, _project_id: str, *, include_terminal: bool = True):
+            return []
+
+        async def get_pipeline_job(self, project_id: str, job_key: str):
+            return {
+                "project_id": project_id,
+                "job_key": job_key,
+                "status": "error",
+                "target_phase": 3,
+                "attempt_count": 5,
+                "payload": {
+                    "dead_lettered": True,
+                    "dead_lettered_at": "2026-04-24T08:59:00Z",
+                    "dead_lettered_by": "worker-host:42",
+                    "failure_cause": "attempts_exhausted",
+                    "attempt_count": 5,
+                },
+                "message": "Dead-letter: 5 attempts exceeded cap 5.",
+            }
+
+        async def sync_project_tree(self, project_dir: Path):
+            return {"synced": 0, "skipped": 0}
+
+        async def update_pipeline_job(self, **kwargs):  # pragma: no cover - should not fire
+            raise AssertionError("update_pipeline_job must not be called when row is dead-lettered")
+
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda *_args, **_kwargs: _FakePersistence())
+    server.ui_pipeline_jobs.clear()
+
+    async def _exercise() -> None:
+        try:
+            await server._spawn_pipeline_phase_job("preproduction_build", 3)
+        except server.HTTPException as http_exc:
+            assert http_exc.status_code == 409
+            detail = http_exc.detail
+            assert isinstance(detail, dict)
+            assert detail["error"] == "job_dead_lettered"
+            assert detail["job_key"] == "preproduction_build"
+            assert "clear-failure" in detail["message"]
+        else:
+            raise AssertionError("expected HTTPException 409 for dead-lettered spawn")
+
+    asyncio.run(_exercise())
+
+
+def test_spawn_pipeline_job_resets_attempt_count_on_re_enqueue(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Phase-3 loop fix A (2026-04-24): every fresh enqueue must reset
+    attempt_count and next_eligible_at on the upsert, even when a prior
+    (non-dead-lettered) error exists on the same job_key. Without this,
+    the claim RPC bumped the stale counter straight into the dead-letter
+    cap on the next claim — dead-lettering the job without running it."""
+    monkeypatch.setenv("SCREENWIRE_EXECUTION_MODE", "queue")
+    server = _load_server(monkeypatch, tmp_path)
+
+    update_calls: list[dict[str, object]] = []
+
+    class _FakePersistence:
+        async def list_pipeline_jobs(self, _project_id: str, *, include_terminal: bool = True):
+            return []
+
+        async def get_pipeline_job(self, project_id: str, job_key: str):
+            return {
+                "project_id": project_id,
+                "job_key": job_key,
+                "status": "error",
+                "target_phase": 3,
+                "attempt_count": 3,
+                "payload": {"failure_cause": "replicate_api"},
+            }
+
+        async def sync_project_tree(self, project_dir: Path):
+            return {"synced": 0, "skipped": 0}
+
+        async def update_pipeline_job(self, **kwargs):
+            update_calls.append(kwargs)
+            return kwargs
+
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda *_args, **_kwargs: _FakePersistence())
+    server.ui_pipeline_jobs.clear()
+
+    async def _exercise() -> None:
+        await server._spawn_pipeline_phase_job("preproduction_build", 3)
+
+    asyncio.run(_exercise())
+
+    assert update_calls, "expected update_pipeline_job to be called"
+    call = update_calls[0]
+    assert call["status"] == "queued"
+    assert call["attempt_count"] == 0
+    assert call["next_eligible_at"] is None
+
+
+def test_clear_worker_failure_resets_attempt_count_and_wipes_dead_lettered(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Phase-3 loop fix A (2026-04-24): POST /clear-failure must reset
+    attempt_count=0, drop the dead_lettered flag, and leave status='error'
+    so the operator's follow-up /retry reads as a fresh enqueue from a
+    clean slate. Preserving prior_failure_cause keeps the observability
+    signal for why the original dead-letter happened."""
+    monkeypatch.setenv("SCREENWIRE_EXECUTION_MODE", "queue")
+    server = _load_server(monkeypatch, tmp_path)
+
+    captured: list[dict[str, object]] = []
+    events: list[dict[str, object]] = []
+
+    class _FakePersistence:
+        async def get_pipeline_job(self, project_id: str, job_key: str):
+            return {
+                "project_id": project_id,
+                "job_key": job_key,
+                "status": "error",
+                "target_phase": 3,
+                "progress": 0,
+                "active_phase": 3,
+                "attempt_count": 5,
+                "message": "Dead-letter: 5 attempts exceeded cap 5.",
+                "payload": {
+                    "dead_lettered": True,
+                    "dead_lettered_at": "2026-04-24T08:59:00Z",
+                    "dead_lettered_by": "worker-host:42",
+                    "failure_cause": "attempts_exhausted",
+                    "attempt_count": 5,
+                    "phaseNumbers": [3],
+                },
+                "result": {},
+                "worker_name": "worker-host:42",
+            }
+
+        async def update_pipeline_job(self, **kwargs):
+            captured.append(kwargs)
+            return {**kwargs, "status": "error"}
+
+        async def append_pipeline_event(self, **kwargs):
+            events.append(kwargs)
+
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda *_args, **_kwargs: _FakePersistence())
+    client = TestClient(server.app)
+
+    response = client.post(
+        f"/api/projects/{tmp_path.name}/workers/preproduction_build/clear-failure"
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["jobKey"] == "preproduction_build"
+    assert body["deadLetteredCleared"] is True
+    assert body["priorAttemptCount"] == 5
+    assert body["priorFailureCause"] == "attempts_exhausted"
+    assert "/retry" in body["nextStep"]
+
+    assert captured, "expected update_pipeline_job to be called"
+    call = captured[0]
+    assert call["status"] == "error"
+    assert call["attempt_count"] == 0
+    assert call["next_eligible_at"] is None
+    payload = call["payload"]
+    assert "dead_lettered" not in payload
+    assert "dead_lettered_at" not in payload
+    assert "failure_cause" not in payload
+    assert payload["prior_failure_cause"] == "attempts_exhausted"
+    assert payload["failure_cleared_prior_attempts"] == 5
+    assert "phaseNumbers" in payload
+
+    assert events, "expected a worker_job_failure_cleared event"
+    assert events[0]["event"] == "worker_job_failure_cleared"
+
+
+def test_clear_worker_failure_rejects_running_worker(tmp_path: Path, monkeypatch) -> None:
+    """A non-failed row should return 409 so operators don't accidentally
+    overwrite attempt counters while a job is actually progressing."""
+    monkeypatch.setenv("SCREENWIRE_EXECUTION_MODE", "queue")
+    server = _load_server(monkeypatch, tmp_path)
+
+    class _FakePersistence:
+        async def get_pipeline_job(self, project_id: str, job_key: str):
+            return {
+                "project_id": project_id,
+                "job_key": job_key,
+                "status": "running",
+                "payload": {},
+            }
+
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda *_args, **_kwargs: _FakePersistence())
+    client = TestClient(server.app)
+
+    response = client.post(
+        f"/api/projects/{tmp_path.name}/workers/frame_generation/clear-failure"
+    )
+
+    assert response.status_code == 409
+    body = response.json()
+    assert body["detail"]["error"] == "not_failed"

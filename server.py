@@ -2326,12 +2326,36 @@ def _phases_complete_through(manifest: dict[str, Any], target_phase: int) -> boo
     return all(_phase_complete(manifest, phase_number) for phase_number in range(target_phase + 1))
 
 
+def _phase_blocked(manifest: dict[str, Any], phase_number: int) -> bool:
+    """Return True when the manifest has an explicit `status='blocked'`
+    marker for the given phase (written by run_pipeline.block_phase).
+
+    Phase-3 partial checkpoint (2026-04-24). The web-side catch-up must
+    treat a blocked phase as terminal-but-not-advanceable so it doesn't
+    re-queue the same preproduction_build job every request. The operator
+    unblocks via /clear-failure + /retry once the underlying condition
+    (e.g. incomplete references) has been healed.
+    """
+    phases = (manifest or {}).get("phases") or {}
+    phase = phases.get(f"phase_{phase_number}") or {}
+    return str(phase.get("status") or "").strip().lower() == "blocked"
+
+
 def _next_pipeline_target(
     manifest: dict[str, Any],
     approvals: dict[str, Any],
     artifact_progress: dict[str, Any] | None = None,
     invalidations: dict[str, Any] | None = None,
 ) -> tuple[str, int] | None:
+    # Phase-3 partial checkpoint (2026-04-24): a blocked phase is terminal
+    # without being complete. Returning None here stops PipelineCatchup
+    # from re-queueing preproduction_build every request, which was the
+    # outer-loop symptom on `interknotted_*` / `e2e_test_*`. The operator
+    # path back to runnable is: heal references → /clear-failure → /retry.
+    for _blocked_phase in range(7):
+        if _phase_blocked(manifest, _blocked_phase):
+            return None
+
     if not _phases_complete_through(manifest, 3):
         return ("preproduction_build", 3)
 
@@ -3633,6 +3657,44 @@ async def _spawn_pipeline_phase_job(
                 "startedAt": str(existing.get("started_at") or existing.get("created_at") or started_at.isoformat()),
             }
 
+        # Phase-3 loop fix (2026-04-24): refuse to re-queue a dead-lettered
+        # row without an explicit `POST /workers/{id}/clear-failure` first.
+        # Otherwise, the operational cycle was: catch-up + retry endpoints
+        # flipped `status='error'` → `status='queued'` via the upsert in
+        # update_pipeline_job but left `attempt_count=5` and
+        # `payload.dead_lettered=true` intact. The claim RPC happily picked
+        # the queued row, bumped attempt_count to 6, and the worker's
+        # reclaim policy dead-lettered it instantly without running the
+        # pipeline. Three dead-letter events inside 13 minutes on
+        # `interknotted_*` at 08:59 / 09:07 / 09:11 UTC on 2026-04-24 were
+        # the live symptom. Force the operator through clear-failure so
+        # attempt_count gets reset atomically alongside the status flip.
+        get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
+        existing_persisted = (
+            await get_pipeline_job(project_id, job_name)
+            if get_pipeline_job is not None
+            else None
+        )
+        if existing_persisted is not None:
+            existing_payload = existing_persisted.get("payload") or {}
+            if isinstance(existing_payload, dict) and existing_payload.get("dead_lettered"):
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "error": "job_dead_lettered",
+                        "job_key": job_name,
+                        "project_id": project_id,
+                        "message": (
+                            f"Worker '{job_name}' is dead-lettered. "
+                            f"POST /api/projects/{project_id}/workers/{job_name}/clear-failure "
+                            "to clear the failure before re-queuing."
+                        ),
+                        "failure_cause": str(existing_payload.get("failure_cause") or ""),
+                        "attempt_count": int(existing_payload.get("attempt_count") or 0),
+                        "dead_lettered_at": str(existing_payload.get("dead_lettered_at") or ""),
+                    },
+                )
+
         dirty_preproduction_phase = _dirty_preproduction_start_phase(target_phase)
         if dirty_preproduction_phase is not None:
             rewind_manifest_phases(
@@ -3681,6 +3743,15 @@ async def _spawn_pipeline_phase_job(
             # into its own ContextVar so the [cid=...] prefix carries
             # through subprocess stdout.
             dispatch_correlation_id = current_correlation_id()
+            # Phase-3 loop fix (2026-04-24): every fresh enqueue resets
+            # attempt_count and next_eligible_at. Without this, a prior
+            # failure's attempt_count/backoff timer carried into the new
+            # attempt — the claim RPC would then bump attempt_count past
+            # WORKER_MAX_ATTEMPTS and the reclaim policy would dead-letter
+            # the job without running it. The dead_lettered guard above
+            # ensures we never hit this branch for a dead-lettered row, so
+            # a reset here is safe: a new enqueue is by definition a fresh
+            # work item regardless of prior history on the same job_key.
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_name,
@@ -3696,6 +3767,8 @@ async def _spawn_pipeline_phase_job(
                     "correlation_id": dispatch_correlation_id,
                 },
                 worker_name="",
+                attempt_count=0,
+                next_eligible_at=None,
             )
             # Track the correlation_id on the in-memory job row so subsequent
             # _sync_job_state_to_supabase writes keep the same trace ID.
@@ -4926,6 +4999,146 @@ async def cancel_worker(worker_id: str, request: Request):
         raise HTTPException(status_code=409, detail=f"Worker '{worker_id}' cannot be stopped")
     await _cancel_ui_pipeline_job(job)
     return {"cancelled": worker_id}
+
+
+@app.post("/api/projects/{project_id}/workers/{worker_id}/clear-failure")
+async def clear_worker_failure(project_id: str, worker_id: str):
+    """Explicit operator action to clear the dead_lettered flag and reset
+    attempt_count so a subsequent /retry is allowed.
+
+    Phase-3 loop fix (2026-04-24). Without this endpoint, the retry
+    workflow silently flipped dead-lettered rows back to status='queued'
+    with attempt_count still at the cap — the claim RPC would bump the
+    counter and the reclaim policy would dead-letter without running,
+    producing the observed "3 dead-letters in 13 minutes" symptom on
+    `interknotted_*`. Calling this endpoint before /retry forces
+    attempt_count to 0 and wipes the dead_lettered stamp as an atomic
+    operation so the follow-up retry starts from a clean slate.
+
+    Response: the updated row (for operator confirmation).
+    """
+    _assert_project(project_id)
+
+    if not _queue_execution_enabled():
+        raise HTTPException(
+            status_code=503,
+            detail="Queue execution is disabled; clear-failure only applies to queue-mode jobs.",
+        )
+
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        raise HTTPException(status_code=503, detail="Queue persistence is unavailable")
+
+    get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
+    if get_pipeline_job is None:
+        raise HTTPException(status_code=503, detail="Queue persistence is unavailable")
+
+    row = await get_pipeline_job(project_id, worker_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
+
+    payload = dict(row.get("payload") or {}) if isinstance(row.get("payload"), dict) else {}
+    status = str(row.get("status") or "").strip().lower()
+    is_dead_lettered = bool(payload.get("dead_lettered"))
+    is_error = status == "error"
+
+    if not is_dead_lettered and not is_error:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "not_failed",
+                "job_key": worker_id,
+                "status": status,
+                "message": (
+                    f"Worker '{worker_id}' has status '{status}' — "
+                    "clear-failure only applies to failed / dead-lettered rows."
+                ),
+            },
+        )
+
+    # Wipe the failure markers AND reset attempt_count so the next claim
+    # gets a fresh counter. Preserve the prior failure cause under
+    # `prior_failure_cause` so the observability UI can still narrate the
+    # underlying symptom that led here.
+    prior_failure_cause = (
+        str(payload.get("failure_cause") or "").strip() or None
+    )
+    prior_attempt_count = int(payload.get("attempt_count") or row.get("attempt_count") or 0)
+    cleared_payload = {
+        key: value
+        for key, value in payload.items()
+        if key not in {
+            "dead_lettered",
+            "dead_lettered_at",
+            "dead_lettered_by",
+            "failure_cause",
+            "attempt_count",
+            "last_claim_at",
+        }
+    }
+    if prior_failure_cause:
+        cleared_payload["prior_failure_cause"] = prior_failure_cause
+    cleared_payload["failure_cleared_at"] = datetime.now(timezone.utc).isoformat()
+    cleared_payload["failure_cleared_prior_attempts"] = prior_attempt_count
+
+    active_phase = int(row.get("active_phase") or 0) or None
+    target_phase = int(row.get("target_phase") or 0) or None
+
+    updated = await persistence.update_pipeline_job(
+        project_id=project_id,
+        job_key=worker_id,
+        status="error",
+        progress=int(row.get("progress") or 0),
+        message=(
+            f"Failure cleared (prior attempts: {prior_attempt_count}). "
+            "Call /retry to re-queue."
+        ),
+        active_phase=active_phase,
+        target_phase=target_phase,
+        cancel_requested=False,
+        payload=cleared_payload,
+        result=dict(row.get("result") or {}) if isinstance(row.get("result"), dict) else {},
+        worker_name=str(row.get("worker_name") or ""),
+        attempt_count=0,
+        next_eligible_at=None,
+    )
+
+    try:
+        await persistence.append_pipeline_event(
+            project_id=project_id,
+            event="worker_job_failure_cleared",
+            level="info",
+            job_key=worker_id,
+            message=(
+                f"Operator cleared failure on '{worker_id}' "
+                f"(prior_attempts={prior_attempt_count}, "
+                f"prior_failure_cause={prior_failure_cause or 'none'})"
+            ),
+            details={
+                "prior_attempts": prior_attempt_count,
+                "prior_failure_cause": prior_failure_cause,
+                "dead_lettered_was": is_dead_lettered,
+            },
+        )
+    except Exception as exc:  # pragma: no cover - observability only
+        log_exception_with_context(
+            "Queue",
+            "worker_job_failure_cleared_event_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_key=worker_id,
+        )
+
+    return {
+        "jobKey": worker_id,
+        "projectId": project_id,
+        "status": str(updated.get("status") or "error"),
+        "priorAttemptCount": prior_attempt_count,
+        "priorFailureCause": prior_failure_cause,
+        "deadLetteredCleared": is_dead_lettered,
+        "nextStep": f"POST /api/projects/{project_id}/workers/{worker_id}/retry",
+    }
 
 
 @app.post("/api/projects/{project_id}/workers/{worker_id}/retry")

@@ -1650,6 +1650,29 @@ def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[
         or (graph.get("cast") if isinstance(graph, dict) else None)
         or (graph.get("locations") if isinstance(graph, dict) else None)
     )
+    # Phase-2 completion tightening (2026-04-24): "graph has frames"
+    # alone is too loose — the Phase-2 parser writes frames into the
+    # graph BEFORE the cinematic-tag enrichment pass (Phase 2d) fills
+    # in `cinematic_tag.tag`. The old heuristic flipped phase_2 to
+    # complete as soon as Phase 2a landed, so UI/worker leapt to
+    # Phase 3 against unenriched frames and compounded the Phase-3
+    # loop. True Phase-2 completion requires every frame to carry a
+    # non-empty `cinematic_tag.tag` — the same gate Phase 2d writes
+    # before advance_phase(2, 3). Matches existing tests in
+    # tests/test_workspace_api.py (graph_state_persistence 2026-04-23
+    # Fix 1 fixture expects activePhase=2 when frames are unenriched).
+    phase2_enriched_via_graph = False
+    if isinstance(graph, dict):
+        frames_dict = graph.get("frames")
+        if isinstance(frames_dict, dict) and frames_dict:
+            phase2_enriched_via_graph = all(
+                bool(
+                    isinstance(frame, dict)
+                    and isinstance(frame.get("cinematic_tag"), dict)
+                    and str(frame["cinematic_tag"].get("tag") or "").strip()
+                )
+                for frame in frames_dict.values()
+            )
     refs_complete_via_artifacts = (
         reference_expected > 0 and reference_ready >= reference_expected
     )
@@ -1675,9 +1698,12 @@ def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[
             # consumed and the phase must have completed.
             state[phase_number] = manifest_complete or has_graph_content
         elif phase_number == 2:
-            # Phase 2 fills the graph with frames/cast/locations/props.
-            # Graph having content means Phase 2 finished.
-            state[phase_number] = manifest_complete or has_graph_content
+            # Phase 2 fills the graph with frames/cast/locations/props,
+            # but only the enrichment pass (2d) stamps `cinematic_tag`
+            # on every frame. Consider the phase complete only when the
+            # manifest explicitly says so OR every frame in the graph
+            # carries a non-empty `cinematic_tag.tag`.
+            state[phase_number] = manifest_complete or phase2_enriched_via_graph
         elif phase_number == 3:
             if reference_expected <= 0:
                 # Nothing to produce — whatever the manifest says wins.
