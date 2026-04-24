@@ -2753,6 +2753,41 @@ async def _completed_queue_job_covers_dirty_state(
     return row
 
 
+async def _clear_queue_invalidations_covered_by_completion(
+    project_id: str,
+    row: dict[str, Any],
+    *,
+    target_phase: int,
+) -> None:
+    completed_at = _parse_utc_datetime(
+        row.get("updated_at")
+        or row.get("completed_at")
+        or row.get("created_at")
+    )
+    if completed_at is None:
+        return
+
+    clear_pipeline_invalidations(
+        PROJECT_DIR,
+        *range(1, int(target_phase) + 1),
+        not_after=completed_at,
+    )
+    persistence = get_supabase_persistence(http_client)
+    ensure_asset_synced = getattr(persistence, "ensure_asset_synced", None) if persistence is not None else None
+    if ensure_asset_synced is None:
+        return
+    try:
+        await ensure_asset_synced(PROJECT_DIR, "logs/ui_workspace_state.json")
+    except Exception as exc:
+        log_exception_with_context(
+            "SupabasePersistence",
+            "workspace_state_sync_after_invalidation_clear_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+        )
+
+
 def _queue_job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, ...]] | None:
     target_phase = int(job.get("target_phase") or 0)
     if target_phase >= 5:
@@ -3245,6 +3280,11 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
             invalidations=invalidations,
         )
         if completed_job is not None:
+            await _clear_queue_invalidations_covered_by_completion(
+                project_id,
+                completed_job,
+                target_phase=target_phase,
+            )
             log(
                 "PipelineCatchup",
                 "Skipped automatic catch-up because the latest queue job already completed the current target",

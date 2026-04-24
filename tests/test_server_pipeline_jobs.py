@@ -1018,10 +1018,20 @@ def test_ensure_pipeline_catchup_does_not_requeue_completed_remote_target(
         json.dumps(
             {
                 "pipelineInvalidations": {
+                    "phase_1": {
+                        "phase": 1,
+                        "dirtyAt": "2026-04-24T19:20:00+00:00",
+                        "reason": "quality_heal",
+                    },
                     "phase_2": {
                         "phase": 2,
                         "dirtyAt": "2026-04-24T19:20:00+00:00",
                         "reason": "quality_heal",
+                    },
+                    "phase_4": {
+                        "phase": 4,
+                        "dirtyAt": "2026-04-24T19:20:00+00:00",
+                        "reason": "frame_heal",
                     }
                 }
             },
@@ -1031,6 +1041,9 @@ def test_ensure_pipeline_catchup_does_not_requeue_completed_remote_target(
     )
 
     class _FakePersistence:
+        def __init__(self) -> None:
+            self.synced: list[str] = []
+
         async def list_pipeline_jobs(self, _project_id: str, *, include_terminal: bool = True):
             return []
 
@@ -1043,18 +1056,26 @@ def test_ensure_pipeline_catchup_does_not_requeue_completed_remote_target(
                 "updated_at": "2026-04-24T19:21:08+00:00",
             }
 
+        async def ensure_asset_synced(self, _project_dir: Path, rel: str):
+            self.synced.append(rel)
+            return {}
+
     spawn_calls: list[tuple[str, int]] = []
 
     async def _fake_spawn(job_name: str, target_phase: int, **_kwargs):
         spawn_calls.append((job_name, target_phase))
         return {}
 
-    monkeypatch.setattr(server, "get_supabase_persistence", lambda *_args, **_kwargs: _FakePersistence())
+    persistence = _FakePersistence()
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda *_args, **_kwargs: persistence)
     monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _fake_spawn)
 
     asyncio.run(server._ensure_pipeline_catchup(tmp_path.name))
 
     assert spawn_calls == []
+    assert persistence.synced == ["logs/ui_workspace_state.json"]
+    state = json.loads(workspace_state.read_text(encoding="utf-8"))
+    assert set(state["pipelineInvalidations"]) == {"phase_4"}
 
 
 def test_ensure_pipeline_catchup_requeues_when_dirty_state_is_newer_than_completion(
