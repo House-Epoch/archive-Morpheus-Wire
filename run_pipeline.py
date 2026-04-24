@@ -4301,6 +4301,52 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
             if not run_quality_gate(2, base):
                 log_warn("Phase 2 quality gate still failing after retry — proceeding with warnings")
 
+        # ── QA tidy pass ──────────────────────────────────────────────────
+        # Post-gate tidier that fills the kind of gap the quality gate
+        # reports but can't repair (dialogue density, etc.). Gates stay
+        # warning-only so the pipeline never blocks on a soft signal; this
+        # pass is the closer.
+        #
+        # Wrapped in try/except so a brand-new module on an older deploy
+        # doesn't take down the whole phase, and gated on XAI_API_KEY so
+        # the CLI-only path doesn't spin up HTTP calls that would fail.
+        try:
+            from graph.qa_agent import run_qa_tidy as _run_qa_tidy
+            from graph.store import GraphStore as _QAGraphStore
+            import asyncio as _asyncio_qa
+
+            qa_api_key = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
+            if not qa_api_key:
+                log_warn("XAI_API_KEY not set — skipping QA tidy pass")
+            else:
+                log_header("  QA TIDY — Phase 2 gap fill")
+                t_qa = Timer()
+                _qa_store = _QAGraphStore(PROJECT_DIR)
+                _qa_graph = _qa_store.load()
+                _qa_results = _asyncio_qa.run(
+                    _run_qa_tidy(
+                        _qa_graph,
+                        api_key=qa_api_key,
+                        concurrency=GROK_BUILD_CONCURRENCY,
+                    )
+                )
+                touched = sum(r.resolved for r in _qa_results)
+                if touched:
+                    _qa_store.save(_qa_graph)
+                    log_ok(
+                        f"QA tidy complete in {t_qa.elapsed_str()}: "
+                        + ", ".join(r.summary() for r in _qa_results)
+                    )
+                else:
+                    log(
+                        f"QA tidy: no gaps needed filling "
+                        f"({', '.join(r.summary() for r in _qa_results)})"
+                    )
+        except ImportError as _qa_exc:
+            log_warn(f"qa_agent unavailable: {_qa_exc}. Skipping QA tidy pass.")
+        except Exception as _qa_exc:
+            log_warn(f"QA tidy pass failed (non-fatal): {_qa_exc}")
+
     # ── Preflight gate — continuity score + Phase 3 cost estimate ────────────
     # Runs AFTER all Phase 2 validation passes and BEFORE any Phase 3/4/5
     # work begins.  No Replicate / xAI calls happen here.  If the gate blocks,
