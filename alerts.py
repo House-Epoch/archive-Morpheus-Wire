@@ -6,8 +6,8 @@ MORPHEUSWIRE_ALERTS_WEBHOOK_URL is unset, dispatch_alert() no-ops silently.
 import os
 from typing import Any
 
-stalled_sweep_interval_seconds = int(os.getenv("STALLED_SWEEP_INTERVAL_SECONDS", "300"))
-stalled_threshold_minutes = int(os.getenv("STALLED_THRESHOLD_MINUTES", "10"))
+stalled_sweep_interval_seconds = lambda: int(os.getenv("STALLED_SWEEP_INTERVAL_SECONDS", "300"))
+stalled_threshold_minutes = lambda: int(os.getenv("STALLED_THRESHOLD_MINUTES", "10"))
 
 
 def dispatch_alert(
