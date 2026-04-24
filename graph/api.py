@@ -28,6 +28,9 @@ from typing import Any, Optional
 import re
 import weakref
 
+from pydantic import ValidationError
+
+from .errors import GraphSchemaDriftError
 from .schema import (
     NarrativeGraph,
     CastNode, CastFrameState,
@@ -39,6 +42,31 @@ from .schema import (
     GraphEdge, EdgeType, Provenance, canonical_edge_id,
 )
 from .store import GraphStore
+
+
+def _raise_schema_drift(
+    exc: ValidationError, *, schema_class: str, context: str
+) -> GraphSchemaDriftError:
+    """Translate a pydantic.ValidationError into a GraphSchemaDriftError.
+
+    Mirrors the helper in ``graph/store.py`` so every ``model_validate``
+    site in the graph layer surfaces the same structured exception type to
+    the worker classifier (Pillar 2.4D).
+    """
+    errors = exc.errors()
+    first = errors[0] if errors else None
+    field_path = None
+    error_msg = None
+    if first is not None:
+        loc = first.get("loc") or ()
+        field_path = ".".join(str(part) for part in loc) or None
+        error_msg = first.get("msg") or None
+    return GraphSchemaDriftError(
+        f"{schema_class} schema drift during {context}",
+        schema_class=schema_class,
+        field_path=field_path,
+        error_msg=error_msg,
+    )
 
 
 # ============================================================================
@@ -1535,7 +1563,12 @@ def upsert_node(
 
     Raises ValueError if provenance is missing source_prose_chunk.
     """
-    prov = Provenance.model_validate(provenance)
+    try:
+        prov = Provenance.model_validate(provenance)
+    except ValidationError as exc:
+        raise _raise_schema_drift(
+            exc, schema_class="Provenance", context="upsert_node"
+        ) from exc
     if not prov.source_prose_chunk.strip():
         raise ValueError(
             "REJECTED: upsert_node requires provenance.source_prose_chunk. "
@@ -1567,10 +1600,20 @@ def upsert_node(
         existing = registry[node_id]
         existing_dict = existing.model_dump()
         existing_dict.update(data)
-        registry[node_id] = model_cls.model_validate(existing_dict)
+        try:
+            registry[node_id] = model_cls.model_validate(existing_dict)
+        except ValidationError as exc:
+            raise _raise_schema_drift(
+                exc, schema_class=model_cls.__name__, context=f"upsert_node({node_type}) update"
+            ) from exc
     else:
         # Insert new node
-        registry[node_id] = model_cls.model_validate(data)
+        try:
+            registry[node_id] = model_cls.model_validate(data)
+        except ValidationError as exc:
+            raise _raise_schema_drift(
+                exc, schema_class=model_cls.__name__, context=f"upsert_node({node_type}) insert"
+            ) from exc
 
     # Track frame ordering
     if node_type == "frame" and node_id not in graph.frame_order:
@@ -1595,7 +1638,12 @@ def upsert_frame_state(
 
     Key format: "{entity_id}@{frame_id}"
     """
-    prov = Provenance.model_validate(provenance)
+    try:
+        prov = Provenance.model_validate(provenance)
+    except ValidationError as exc:
+        raise _raise_schema_drift(
+            exc, schema_class="Provenance", context="upsert_frame_state"
+        ) from exc
     if not prov.source_prose_chunk.strip():
         raise ValueError("REJECTED: frame state upsert requires provenance.source_prose_chunk.")
 
@@ -1619,9 +1667,19 @@ def upsert_frame_state(
     if key in registry:
         existing_dict = registry[key].model_dump()
         existing_dict.update(data)
-        registry[key] = model_cls.model_validate(existing_dict)
+        try:
+            registry[key] = model_cls.model_validate(existing_dict)
+        except ValidationError as exc:
+            raise _raise_schema_drift(
+                exc, schema_class=model_cls.__name__, context=f"upsert_frame_state({state_type}) update"
+            ) from exc
     else:
-        registry[key] = model_cls.model_validate(data)
+        try:
+            registry[key] = model_cls.model_validate(data)
+        except ValidationError as exc:
+            raise _raise_schema_drift(
+                exc, schema_class=model_cls.__name__, context=f"upsert_frame_state({state_type}) insert"
+            ) from exc
 
     return key
 
@@ -1646,7 +1704,12 @@ def create_edge(
 
     For temporal edges (possession, state changes), use start_frame/end_frame.
     """
-    prov = Provenance.model_validate(provenance)
+    try:
+        prov = Provenance.model_validate(provenance)
+    except ValidationError as exc:
+        raise _raise_schema_drift(
+            exc, schema_class="Provenance", context="create_edge"
+        ) from exc
     if not prov.source_prose_chunk.strip():
         raise ValueError("REJECTED: edge creation requires provenance.source_prose_chunk.")
 

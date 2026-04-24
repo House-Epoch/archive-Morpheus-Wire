@@ -147,6 +147,103 @@ from usage_tracking import (
 from workspace_api import pipeline_runtime_progress
 
 
+async def sync_graph_snapshot_to_local(
+    persistence,
+    project_id: str,
+    project_dir: Path,
+    *,
+    force: bool = True,
+) -> bool:
+    """Pull the latest `screenwire_project_graph_snapshots` row for project_id
+    and write its payload atomically to `<project_dir>/graph/narrative_graph.json`.
+
+    Mission B / Fix 7 polish (see docs/inspections/
+    graph_state_persistence_2026-04-23.md §5 / Fix 7). After the worker
+    `hydrate_project_tree` call, the asset-row download may give us a stale
+    copy of the graph if the most recent `tree_sync` had not yet finished
+    uploading individual files. The snapshot table is always written in the
+    same transaction as the graph file's atomic save, so it is the canonical
+    source of truth across a crash/redeploy.
+
+    Fails open: any Supabase error (missing row, HTTP error, IO error) is
+    logged and the worker proceeds with whatever the hydrate step produced.
+    Returns True iff a snapshot was fetched and written, False otherwise.
+    """
+    if persistence is None:
+        return False
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    try:
+        snapshot = await persistence.fetch_graph_snapshot(project_id)
+    except Exception as exc:  # pragma: no cover - network/transient
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_graph_snapshot_fetch_failed",
+            project_id=project_id,
+            error_type=type(exc).__name__,
+            error=str(exc)[:200],
+        )
+        return False
+    if not snapshot:
+        log_event(
+            LOGGER,
+            logging.INFO,
+            "worker_graph_snapshot_missing",
+            project_id=project_id,
+            graph_path=str(graph_path),
+        )
+        return False
+    graph_payload = snapshot.get("graph") if isinstance(snapshot, dict) else None
+    if not isinstance(graph_payload, dict):
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_graph_snapshot_malformed",
+            project_id=project_id,
+            snapshot_type=type(graph_payload).__name__,
+        )
+        return False
+
+    # Atomic write — temp+rename; never leave a partial file behind on error.
+    try:
+        graph_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = graph_path.with_suffix(graph_path.suffix + ".tmp")
+        try:
+            tmp_path.write_text(
+                json.dumps(graph_payload, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            os.replace(tmp_path, graph_path)
+        finally:
+            # Clean up the temp if the rename never happened (e.g. disk full
+            # mid-write). os.replace is atomic on POSIX so this is rare.
+            if tmp_path.exists():
+                with suppress(OSError):
+                    tmp_path.unlink()
+    except Exception as exc:
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_graph_snapshot_write_failed",
+            project_id=project_id,
+            graph_path=str(graph_path),
+            error_type=type(exc).__name__,
+            error=str(exc)[:200],
+        )
+        return False
+
+    log_event(
+        LOGGER,
+        logging.INFO,
+        "worker_graph_snapshot_hydrated",
+        project_id=project_id,
+        graph_path=str(graph_path),
+        checksum=str(snapshot.get("graph_checksum") or "")[:16],
+        forced=bool(force),
+    )
+    return True
+
+
 def _worker_health_enabled() -> bool:
     return str(os.getenv("SCREENWIRE_WORKER_HEALTH_ENABLED") or "1").strip().lower() in {
         "1",
@@ -577,6 +674,140 @@ def _compute_stderr_signature(lines: list[str], *, width: int = 20) -> str:
     return digest[:16]
 
 
+# ---------------------------------------------------------------------------
+# Failure classification (Fix 3A / Pillar 2.4D)
+# ---------------------------------------------------------------------------
+#
+# Turn a raw subprocess stderr tail + return_code into one of a closed set of
+# semantic failure buckets. Pure function — no I/O, no side effects — so it
+# can be unit-tested in isolation (see
+# tests/test_worker_failure_classification.py). The downstream consumers
+# (pipeline_jobs.payload.failure_cause + the screenwire_pipeline_events row
+# emitted at the failure site) use the bucket name verbatim. See
+# docs/inspections/graph_state_persistence_2026-04-23.md §5 Fix 3 + Fix 4.
+#
+# Precedence is EXPLICIT and ORDERED: callers rely on pydantic_validation
+# winning over replicate_api when both signatures appear in the same stderr
+# (a Replicate call feeding into a ValidationError). Dict insertion order
+# would technically preserve this under Python 3.7+ but the contract is
+# stronger when the order lives in code review.
+
+_FAILURE_PYDANTIC_MARKERS: tuple[str, ...] = (
+    "pydantic.validationerror",
+    "pydantic_core._pydantic_core.validationerror",
+    "graph contract validation failed",
+)
+_FAILURE_REPLICATE_MARKERS: tuple[str, ...] = (
+    "replicate.exceptions.replicateerror",
+    "replicate prediction failed",
+    "prediction.error",
+)
+_FAILURE_XAI_MARKERS: tuple[str, ...] = (
+    "xai",
+    "openai.apierror",
+)
+_FAILURE_OOM_MARKERS: tuple[str, ...] = (
+    "memoryerror",
+)
+_FAILURE_DISK_FULL_MARKERS: tuple[str, ...] = (
+    "oserror: [errno 28]",
+    "no space left on device",
+)
+# Pydantic v2 error-header line: "<N> validation error[s] for <ClassName>".
+_PYDANTIC_HEADER_RE = re.compile(
+    r"(\d+)\s+validation\s+error[s]?\s+for\s+([A-Za-z_][A-Za-z0-9_]*)",
+    re.IGNORECASE,
+)
+_PYDANTIC_TYPE_SUFFIX_RE = re.compile(r"\s*\[type=[^\]]*\]\s*$")
+
+
+def _classify_failure_cause(stderr_tail: list[str], return_code: int) -> str:
+    """Classify a subprocess failure into a closed failure-bucket vocabulary.
+
+    Returns one of ``pydantic_validation`` | ``replicate_api`` | ``xai_api`` |
+    ``oom`` | ``disk_full`` | ``supabase_timeout`` | ``unknown``.
+
+    ``stderr_tail`` is the last N stderr lines captured by
+    ``_stream_subprocess_output``; only the final 40 are considered so a
+    legitimate warning from an earlier stage can't false-positive the final
+    cause of death. The match is case-insensitive substring on the joined
+    tail. Precedence is the declaration order above.
+    """
+    tail = list(stderr_tail[-40:]) if stderr_tail else []
+    non_empty = [line for line in tail if line.strip()]
+    joined = "\n".join(tail).lower()
+
+    if any(marker in joined for marker in _FAILURE_PYDANTIC_MARKERS):
+        return "pydantic_validation"
+    if any(marker in joined for marker in _FAILURE_REPLICATE_MARKERS):
+        return "replicate_api"
+    if any(marker in joined for marker in _FAILURE_XAI_MARKERS):
+        return "xai_api"
+    if any(marker in joined for marker in _FAILURE_OOM_MARKERS):
+        return "oom"
+    # OOM via signal 9 / "Killed" with no other explanatory context. This
+    # mirrors the Linux OOM-killer pattern: subprocess exits -9 and the only
+    # thing on stderr is the shell's "Killed" notice (or nothing at all).
+    if return_code == -9 and (
+        not non_empty
+        or all(line.strip().lower() == "killed" for line in non_empty)
+    ):
+        return "oom"
+    if any(marker in joined for marker in _FAILURE_DISK_FULL_MARKERS):
+        return "disk_full"
+    # Supabase timeout requires BOTH the httpx.ReadTimeout marker AND a
+    # supabase.co URL — a ReadTimeout against an unrelated host (xAI,
+    # Replicate) is not a supabase timeout.
+    if "httpx.readtimeout" in joined and "supabase.co" in joined:
+        return "supabase_timeout"
+    return "unknown"
+
+
+def _extract_pydantic_failure_detail(
+    stderr_tail: list[str],
+) -> dict[str, str | None] | None:
+    """Extract ``schema_class``, ``field_path``, ``error_msg`` from pydantic v2 stderr.
+
+    Pydantic v2 formats validation errors as::
+
+        <N> validation error[s] for <ClassName>
+        <field.path>
+          <error message> [type=<...>, input_value=<...>, input_type=<...>]
+
+    Returns ``None`` if no header line matches (e.g. pydantic v1 output or a
+    ValidationError wrapped inside another exception that ate the header).
+    Pure function — no I/O.
+    """
+    lines = list(stderr_tail or [])
+    for idx, line in enumerate(lines):
+        match = _PYDANTIC_HEADER_RE.search(line)
+        if not match:
+            continue
+        schema_class = match.group(2)
+        field_path: str | None = None
+        error_msg: str | None = None
+        # Walk forward to the next non-empty line for the field path, then
+        # the following non-empty line for the error message.
+        walker = idx + 1
+        while walker < len(lines) and not lines[walker].strip():
+            walker += 1
+        if walker < len(lines):
+            field_path = lines[walker].strip() or None
+            walker += 1
+        while walker < len(lines) and not lines[walker].strip():
+            walker += 1
+        if walker < len(lines):
+            raw = lines[walker].strip()
+            cleaned = _PYDANTIC_TYPE_SUFFIX_RE.sub("", raw).strip()
+            error_msg = cleaned or raw or None
+        return {
+            "schema_class": schema_class,
+            "field_path": field_path,
+            "error_msg": error_msg,
+        }
+    return None
+
+
 async def _wait_for_internal_sidecar(
     server_url: str,
     *,
@@ -788,6 +1019,18 @@ async def _run_claimed_job_body(
 
     log_event(LOGGER, logging.INFO, "worker_job_start", project_id=project_id, job_key=job_key, target_phase=target_phase)
     project_dir = await persistence.hydrate_project_tree(project_id, PROJECTS_DIR)
+    # Mission B / Fix 7 — ensure the local graph file reflects the freshest
+    # `screenwire_project_graph_snapshots` row before the subprocess starts.
+    # Fails open: if Supabase is unreachable or no snapshot exists yet, the
+    # pipeline falls back to whatever the asset-row hydrate produced (or
+    # rebuilds from parser in Phase 2a).
+    with suppress(Exception):
+        await sync_graph_snapshot_to_local(
+            persistence,
+            project_id,
+            project_dir,
+            force=True,
+        )
     required_paths = (
         project_dir / "project_manifest.json",
         project_dir / "source_files" / "onboarding_config.json",
@@ -1212,6 +1455,22 @@ async def _run_claimed_job_body(
                 "last_exit_code": int(proc.returncode or 0),
             }
             failure_payload["circuit_breaker"] = breaker_state
+            # Pillar 2.4D — classify the failure and fingerprint any
+            # pydantic.ValidationError so the UI (Mission A) and operators
+            # can distinguish "schema drift" from "Replicate flake" without
+            # shelling into Railway stdout. `failure_cause` is the closed
+            # vocabulary defined on `_classify_failure_cause`; `failure_detail`
+            # is populated only for pydantic_validation and may be None when
+            # the stderr format doesn't match the v2 header regex.
+            failure_cause = _classify_failure_cause(
+                stderr_tail, int(proc.returncode or 0)
+            )
+            failure_detail: dict[str, str | None] | None = None
+            if failure_cause == "pydantic_validation":
+                failure_detail = _extract_pydantic_failure_detail(stderr_tail)
+            failure_payload["failure_cause"] = failure_cause
+            if failure_detail is not None:
+                failure_payload["failure_detail"] = failure_detail
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_key,
@@ -1232,6 +1491,7 @@ async def _run_claimed_job_body(
                             "exit_code": proc.returncode,
                             "stderr_signature": new_signature,
                             "same_failure_count": same_count,
+                            "failure_cause": failure_cause,
                         },
                     )
                 except Exception:
@@ -1245,7 +1505,43 @@ async def _run_claimed_job_body(
                 return_code=proc.returncode,
                 stderr_signature=new_signature,
                 same_failure_count=same_count,
+                failure_cause=failure_cause,
             )
+            # Pillar 2.4A — mirror the failure into the structured
+            # screenwire_pipeline_events table so the UI's Recent Failures
+            # strip and operator SQL can see the row without grepping
+            # Railway stdout. The Wave-2 log_event shadow stamps
+            # (correlation_id, service_origin, timestamp_utc) into `details`
+            # automatically; do NOT re-stamp them here. Failures to append
+            # the event must NOT block job completion — the job is already
+            # in status=error, logging is observability.
+            try:
+                await persistence.append_pipeline_event(
+                    project_id=project_id,
+                    event="worker_job_failed",
+                    level="error",
+                    job_key=job_key,
+                    error_type=failure_cause,
+                    message=(
+                        f"Pipeline job failed with exit {proc.returncode} "
+                        f"(failure_cause={failure_cause})"
+                    ),
+                    details={
+                        "return_code": int(proc.returncode or 0),
+                        "stderr_signature": new_signature,
+                        "failure_cause": failure_cause,
+                        "failure_detail": failure_detail,
+                        "circuit_breaker": breaker_state,
+                    },
+                )
+            except Exception as event_exc:  # pragma: no cover - observability best-effort
+                log_exception(
+                    LOGGER,
+                    "worker_job_failed_event_emit_failed",
+                    event_exc,
+                    project_id=project_id,
+                    job_key=job_key,
+                )
     finally:
         if proc.returncode is None:
             proc.kill()
@@ -1370,6 +1666,37 @@ async def main() -> None:
                     },
                 },
             )
+            # Pillar 2.4A — write a structured error row to
+            # screenwire_pipeline_events so the UI and operator SQL see
+            # supervisor-level crashes (run_claimed_job raised before the
+            # subprocess lifecycle even completed) with the same shape as
+            # subprocess-level failures. error_type="worker_exception"
+            # distinguishes these from classified subprocess exits. Event
+            # emission is best-effort; never block shutdown of the slot.
+            if project_id and job_key:
+                try:
+                    await persistence.append_pipeline_event(
+                        project_id=project_id,
+                        event="worker_job_failed",
+                        level="error",
+                        job_key=job_key,
+                        error_type="worker_exception",
+                        message=f"Worker supervisor error: {exc}",
+                        details={
+                            "failure_cause": "worker_exception",
+                            "exception_type": type(exc).__name__,
+                            "target_phase": int(job.get("target_phase") or 0),
+                            "worker_name": WORKER_NAME,
+                        },
+                    )
+                except Exception as event_exc:  # pragma: no cover
+                    log_exception(
+                        LOGGER,
+                        "worker_job_failed_event_emit_failed",
+                        event_exc,
+                        project_id=project_id,
+                        job_key=job_key,
+                    )
             # Per-slot cooldown. Holds THIS task (and thus THIS slot)
             # open so the claim loop doesn't immediately hand the same
             # broken project back to the freed slot. With MAX_CONCURRENT_JOBS

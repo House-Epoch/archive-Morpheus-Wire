@@ -140,6 +140,7 @@ SERVER_POLL_INTERVAL = 1   # seconds between /health polls
 
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL
 AUDIT_PHASE2 = False  # Set to True via --audit flag to spawn graph auditor agent after Step 2c
+REBUILD_GRAPH = False  # Set to True via --rebuild-graph flag to force Phase 2a parser to overwrite an existing narrative_graph.json (ops escape hatch; see docs/inspections/graph_state_persistence_2026-04-23.md §Fix 2).
 FRAME_GEN_CONCURRENCY = 10
 VIDEO_GEN_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_CONCURRENCY", "2")))
 VIDEO_REFINE_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_REFINE_CONCURRENCY", "5")))
@@ -3542,6 +3543,144 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
     log_ok(f"Phase 1 complete in {timer.elapsed_str()}")
 
 
+def _phase_2a_build_or_resume_graph(
+    project_dir: Path,
+    *,
+    rebuild_forced: bool,
+    run_id: str,
+):
+    """Step 2a entry point — resume from disk or re-run the CC parser.
+
+    Mission B / Fix 2 — see docs/inspections/graph_state_persistence_2026-04-23.md.
+    Before this helper existed, Phase 2a always overwrote `graph/narrative_graph.json`
+    with a fresh parser-only payload, destroying any previously-enriched graph on
+    a resumed worker run (the "always rebuilds from scratch" stall).
+
+    Returns: (graph, store, origin) where origin is one of:
+        "resumed_from_disk" — existing file loaded; parser skipped
+        "parsed_fresh"      — parser ran (no existing file) + parser_seed sidecar
+        "parsed_rebuild"    — parser ran (--rebuild-graph forced overwrite)
+        "parsed_fallback"   — existing file present but load raised; parser ran
+    """
+    from graph.cc_parser import parse_cc_output
+    from graph.schema import ProjectNode
+    from graph.store import GraphStore
+
+    store = GraphStore(project_dir)
+    existing_graph_path = store.graph_path
+    had_existing = existing_graph_path.exists()
+
+    if rebuild_forced and had_existing:
+        log_warn(
+            "phase_2a_rebuild_graph_forced: --rebuild-graph flag is set; "
+            "overwriting existing narrative_graph.json"
+        )
+    elif had_existing:
+        try:
+            graph = store.load()
+        except Exception as exc:
+            load_reason = f"{type(exc).__name__}: {exc}"
+            log_warn(
+                f"phase_2a_resume_load_failed: could not parse existing "
+                f"narrative_graph.json — {load_reason}. Falling back to "
+                "parser rebuild."
+            )
+        else:
+            log_ok(
+                "phase_2a_resumed_from_disk: reusing existing narrative_graph.json "
+                f"({len(graph.frames)} frames, {len(graph.cast)} cast, "
+                f"{len(graph.locations)} locations, {len(graph.props)} props, "
+                f"{len(graph.edges)} edges) — skipping parser"
+            )
+            return graph, store, "resumed_from_disk"
+
+    # Parser path — file missing, forced rebuild, or load raised.
+    config = _read_onboarding_config(project_dir)
+    frame_budget = _project_frame_budget(project_dir)
+    project_node = ProjectNode(
+        project_id=config.get("projectId", ""),
+        title=config.get("projectName", ""),
+        pipeline=config.get("pipeline", "story_upload"),
+        creative_freedom=config.get("creativeFreedom", "balanced"),
+        creative_freedom_permission=config.get("creativeFreedomPermission", ""),
+        creative_freedom_failure_modes=config.get("creativeFreedomFailureModes", ""),
+        dialogue_policy=config.get("dialoguePolicy", ""),
+        frame_budget=frame_budget,
+        output_size=derive_output_size_from_frame_budget(
+            config.get("frameBudget", config.get("outputSize", "auto"))
+        ),
+        output_size_label=derive_output_size_label_from_frame_budget(
+            config.get("frameBudget", config.get("outputSizeLabel", "auto"))
+        ),
+        frame_range=derive_frame_range_from_budget(
+            config.get("frameBudget", config.get("frameRange"))
+        ),
+        media_style=config.get("mediaStyle", "live_clear"),
+        media_style_prefix=config.get("mediaStylePrefix", ""),
+        aspect_ratio=config.get("aspectRatio", "16:9"),
+        style=config.get("style", []),
+        genre=config.get("genre", []),
+        mood=config.get("mood", []),
+        extra_details=config.get("extraDetails", ""),
+        source_files=config.get("sourceFiles", []),
+    )
+
+    graph = parse_cc_output(project_dir, project_node)
+    store.save(graph)
+    # Sibling parser-seed file — see _write_parser_seed_sidecar docstring.
+    _write_parser_seed_sidecar(store, graph)
+    from graph.reference_collector import ReferenceImageCollector
+
+    ReferenceImageCollector(graph, Path(project_dir)).sync_cast_bible(
+        store=store,
+        run_id=run_id,
+        sequence_id=project_node.project_id,
+    )
+
+    if rebuild_forced and had_existing:
+        origin = "parsed_rebuild"
+    elif had_existing:
+        origin = "parsed_fallback"
+    else:
+        origin = "parsed_fresh"
+    return graph, store, origin
+
+
+def _write_parser_seed_sidecar(store, graph) -> None:
+    """Persist the raw parser output next to the master graph.
+
+    Writes `graph/narrative_graph.parser_seed.json` atomically (temp+rename,
+    same semantics as GraphStore.save) so future debug sessions can diff the
+    deterministic parser output against the enriched/validated graph on disk.
+    Failures are logged but never block the pipeline — the seed file is a
+    debug aid, not a correctness contract.
+    """
+    try:
+        from graph.store import _raw_model_data  # re-export from GraphStore module
+        from graph.schema import NarrativeGraph
+
+        # Re-validate to match the master save contract. If the graph is
+        # schema-clean for .save(), it is schema-clean for the sibling.
+        validated = NarrativeGraph.model_validate(_raw_model_data(graph))
+        store.ensure_dirs()
+        seed_path = store.graph_dir / "narrative_graph.parser_seed.json"
+        fd, tmp_path = tempfile.mkstemp(
+            dir=str(store.graph_dir), suffix=".tmp", prefix="graph_parser_seed_"
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(validated.model_dump_json(indent=2))
+            os.replace(tmp_path, str(seed_path))
+        except Exception:
+            try:
+                Path(tmp_path).unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
+    except Exception as exc:  # pragma: no cover - best-effort debug sidecar
+        log_warn(f"phase_2a_parser_seed_write_failed: {type(exc).__name__}: {exc}")
+
+
 def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
     """Phase 2 -- CC-First deterministic graph construction + enrichment.
 
@@ -3584,56 +3723,18 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
     log_header("  STEP 2a — CC Parser (deterministic)")
     t2a = Timer()
     if not dry_run:
-        from graph.cc_parser import parse_cc_output
-        from graph.schema import ProjectNode
-        from graph.store import GraphStore
-
-        config = _read_onboarding_config(PROJECT_DIR)
-        frame_budget = _project_frame_budget(PROJECT_DIR)
-        project_node = ProjectNode(
-            project_id=config.get("projectId", ""),
-            title=config.get("projectName", ""),
-            pipeline=config.get("pipeline", "story_upload"),
-            creative_freedom=config.get("creativeFreedom", "balanced"),
-            creative_freedom_permission=config.get("creativeFreedomPermission", ""),
-            creative_freedom_failure_modes=config.get("creativeFreedomFailureModes", ""),
-            dialogue_policy=config.get("dialoguePolicy", ""),
-            frame_budget=frame_budget,
-            output_size=derive_output_size_from_frame_budget(
-                config.get("frameBudget", config.get("outputSize", "auto"))
-            ),
-            output_size_label=derive_output_size_label_from_frame_budget(
-                config.get("frameBudget", config.get("outputSizeLabel", "auto"))
-            ),
-            frame_range=derive_frame_range_from_budget(
-                config.get("frameBudget", config.get("frameRange"))
-            ),
-            media_style=config.get("mediaStyle", "live_clear"),
-            media_style_prefix=config.get("mediaStylePrefix", ""),
-            aspect_ratio=config.get("aspectRatio", "16:9"),
-            style=config.get("style", []),
-            genre=config.get("genre", []),
-            mood=config.get("mood", []),
-            extra_details=config.get("extraDetails", ""),
-            source_files=config.get("sourceFiles", []),
-        )
-
-        graph = parse_cc_output(PROJECT_DIR, project_node)
-        store = GraphStore(PROJECT_DIR)
-        store.save(graph)
-        from graph.reference_collector import ReferenceImageCollector
-
-        ReferenceImageCollector(graph, Path(PROJECT_DIR)).sync_cast_bible(
-            store=store,
+        graph, store, origin = _phase_2a_build_or_resume_graph(
+            PROJECT_DIR,
+            rebuild_forced=bool(REBUILD_GRAPH),
             run_id=PIPELINE_RUN_ID,
-            sequence_id=project_node.project_id,
         )
-        log_ok(
-            f"Parser complete in {t2a.elapsed_str()}: "
-            f"{len(graph.frames)} frames, {len(graph.cast)} cast, "
-            f"{len(graph.locations)} locations, {len(graph.props)} props, "
-            f"{len(graph.edges)} edges"
-        )
+        if origin != "resumed_from_disk":
+            log_ok(
+                f"Parser complete in {t2a.elapsed_str()} (origin={origin}): "
+                f"{len(graph.frames)} frames, {len(graph.cast)} cast, "
+                f"{len(graph.locations)} locations, {len(graph.props)} props, "
+                f"{len(graph.edges)} edges"
+            )
     else:
         log("[DRY-RUN] Would run cc_parser.parse_cc_output() → NarrativeGraph", YELLOW)
 
@@ -5780,11 +5881,20 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Stream live progress updates for long-running batch phases.",
     )
+    parser.add_argument(
+        "--rebuild-graph",
+        action="store_true",
+        help=(
+            "Ops escape hatch: force Phase 2a to re-run the CC parser and "
+            "overwrite any existing graph/narrative_graph.json. Default is "
+            "to preserve the on-disk graph on resume (Mission B / Fix 2)."
+        ),
+    )
     return parser.parse_args()
 
 
 def main() -> None:
-    global PROJECT_DIR, MANIFEST_PATH, LOGS_DIR, PIPELINE_LOGS_DIR, DEFAULT_MODEL, AUDIT_PHASE2, PIPELINE_RUN_ID, LIVE_MODE
+    global PROJECT_DIR, MANIFEST_PATH, LOGS_DIR, PIPELINE_LOGS_DIR, DEFAULT_MODEL, AUDIT_PHASE2, PIPELINE_RUN_ID, LIVE_MODE, REBUILD_GRAPH
     args = parse_args()
     dry_run   = args.dry_run
     only_phase = args.phase
@@ -5792,6 +5902,7 @@ def main() -> None:
     parallel_p4 = args.parallel_phase4
     AUDIT_PHASE2 = args.audit
     LIVE_MODE = bool(args.live)
+    REBUILD_GRAPH = bool(getattr(args, "rebuild_graph", False))
 
     if only_phase is not None and through_phase is not None:
         fail("Use either --phase or --through-phase, not both.")

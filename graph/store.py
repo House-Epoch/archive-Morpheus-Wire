@@ -18,8 +18,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
+from .errors import GraphSchemaDriftError
 from .schema import (
     GRAPH_SCHEMA_VERSION,
     CastBible,
@@ -28,6 +29,31 @@ from .schema import (
     PoseState,
     ProjectNode,
 )
+
+
+def _drift_from_validation_error(
+    exc: ValidationError, *, schema_class: str, context: str
+) -> GraphSchemaDriftError:
+    """Convert a pydantic ValidationError into a GraphSchemaDriftError.
+
+    Extracts the first validation error so callers see a structured
+    field_path / error_msg instead of a raw multi-line dump. See
+    ``docs/inspections/graph_state_persistence_2026-04-23.md`` Section 5 Fix 3C.
+    """
+    errors = exc.errors()
+    first = errors[0] if errors else None
+    field_path = None
+    error_msg = None
+    if first is not None:
+        loc = first.get("loc") or ()
+        field_path = ".".join(str(part) for part in loc) or None
+        error_msg = first.get("msg") or None
+    return GraphSchemaDriftError(
+        f"{schema_class} schema drift during {context}",
+        schema_class=schema_class,
+        field_path=field_path,
+        error_msg=error_msg,
+    )
 
 
 def _now_iso() -> str:
@@ -97,7 +123,12 @@ class GraphStore:
                 "Use initialize() to create one."
             )
         raw = migrate_graph_payload(json.loads(self.graph_path.read_text(encoding="utf-8")))
-        self._graph = NarrativeGraph.model_validate(raw)
+        try:
+            self._graph = NarrativeGraph.model_validate(raw)
+        except ValidationError as exc:
+            raise _drift_from_validation_error(
+                exc, schema_class="NarrativeGraph", context="GraphStore.load"
+            ) from exc
         return self._graph
 
     def save(self, graph: Optional[NarrativeGraph] = None) -> Path:
@@ -114,7 +145,12 @@ class GraphStore:
 
         # Re-validate before writing so direct in-memory mutations cannot bypass
         # the canonical graph contract.
-        g = NarrativeGraph.model_validate(_raw_model_data(g))
+        try:
+            g = NarrativeGraph.model_validate(_raw_model_data(g))
+        except ValidationError as exc:
+            raise _drift_from_validation_error(
+                exc, schema_class="NarrativeGraph", context="GraphStore.save"
+            ) from exc
 
         self.ensure_dirs()
 
@@ -338,7 +374,14 @@ class GraphStore:
 
         for op in overlay_paths:
             raw = json.loads(op.read_text(encoding="utf-8"))
-            overlay = NarrativeGraph.model_validate(raw)
+            try:
+                overlay = NarrativeGraph.model_validate(raw)
+            except ValidationError as exc:
+                raise _drift_from_validation_error(
+                    exc,
+                    schema_class="NarrativeGraph",
+                    context=f"GraphStore.load_overlay({op.name})",
+                ) from exc
             graph = self._merge_overlay_into(graph, overlay)
 
         self.save(graph)
