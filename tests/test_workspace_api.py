@@ -150,7 +150,9 @@ def test_workspace_snapshot_does_not_complete_declared_frame_without_storage(tmp
     assert progress["composedFrameCount"] == 0
     assert progress["allComposedFramesReady"] is False
     assert snapshot["timelineFrames"][0]["status"] == "pending"
-    assert snapshot["timelineFrames"][0]["imageUrl"] is None
+    assert snapshot["timelineFrames"][0]["imageUrl"] == f"/api/projects/{project_id}/file/frames/composed/f_001_gen.png"
+    assert snapshot["storyboardFrames"][0]["status"] == "pending"
+    assert snapshot["storyboardFrames"][0]["imageUrl"] == f"/api/projects/{project_id}/file/frames/composed/f_001_gen.png"
 
 
 def test_workspace_snapshot_counts_storage_backed_video_without_local_clip(tmp_path: Path) -> None:

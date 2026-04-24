@@ -2211,6 +2211,39 @@ def _resolve_frame_image_rel(
     return None
 
 
+def _resolve_frame_image_display_rel(
+    project_dir: Path,
+    frame_id: str,
+    declared: str | None = None,
+    *,
+    storage_object_path: str | None = None,
+) -> str | None:
+    """Return a signable display path, even while completion is still pending.
+
+    The web file endpoint can resolve declared logical paths through
+    `screenwire_project_assets` even before the graph snapshot has a storage
+    pointer. Completion/status code must stay stricter and use
+    `_resolve_frame_image_rel`; display code uses this helper so storyboard and
+    timeline cards do not blank during asset-index/graph sync races.
+    """
+    result = _resolve_existing_rel_path(
+        project_dir,
+        [
+            f"frames/composed/{frame_id}_gen.png",
+            f"frames/composed/{frame_id}.png",
+            f"frames/composed/{frame_id}_gen.*",
+            f"frames/composed/{frame_id}.*",
+        ],
+        declared,
+        allow_declared_absent=True,
+    )
+    if result is not None:
+        return result
+    if storage_object_path:
+        return f"frames/composed/{frame_id}_gen.png"
+    return None
+
+
 def _resolve_frame_video_rel(
     project_dir: Path,
     frame_id: str,
@@ -2761,7 +2794,13 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
         image_prompt = load_json(_prompt_path(project_dir, frame_id, "image"), {})
         video_prompt = load_json(_prompt_path(project_dir, frame_id, "video"), {})
 
-        image_rel = _resolve_frame_image_rel(
+        image_ready_rel = _resolve_frame_image_rel(
+            project_dir,
+            frame_id,
+            frame.get("generatedImagePath"),
+            storage_object_path=frame.get("storage_object_path"),
+        )
+        image_display_rel = _resolve_frame_image_display_rel(
             project_dir,
             frame_id,
             frame.get("generatedImagePath"),
@@ -2795,10 +2834,10 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
             "id": frame_id,
             "storyboardId": frame_id,
             "sequence": _sequence_for_frame(frame, len(timeline) + 1),
-            "imageUrl": _project_file_url(project_dir, image_rel),
+            "imageUrl": _project_file_url(project_dir, image_display_rel),
             "videoUrl": _project_file_url(project_dir, video_rel),
             "prompt": image_prompt.get("prompt") or frame.get("narrativeBeat") or frame.get("sourceText") or "",
-            "status": "complete" if image_rel else "pending",
+            "status": "complete" if image_ready_rel else "pending",
             "duration": max(2, min(15, base_duration)),
             "dialogueId": dialogue_id,
             "dialogueIds": dialogue_ids,
@@ -2855,7 +2894,7 @@ def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> lis
                 "description": manifest_frame.get("narrativeBeat") or manifest_frame.get("sourceText") or frame["prompt"],
                 "shotType": ((manifest_frame.get("composition") or {}).get("shot") or manifest_frame.get("formulaTag") or ("expanded" if frame.get("isExpanded") else "frame")).title(),
                 "imageUrl": frame["imageUrl"],
-                "status": "approved" if frame["imageUrl"] else "pending",
+                "status": "approved" if frame.get("status") == "complete" else "pending",
             }
         )
     return storyboard
