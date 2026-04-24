@@ -143,6 +143,60 @@ def migrate_graph_payload(raw: dict) -> dict:
     return migrated
 
 
+class _AutoFlushWatchdog:
+    """Background thread that calls GraphStore.checkpoint() on an interval.
+
+    Designed as a safety net: any mutation site that forgets to call
+    checkpoint() gets flushed at most ``interval_seconds`` later. The
+    checkpoint is fingerprint-gated, so quiet periods generate zero
+    disk / Supabase traffic.
+    """
+
+    def __init__(
+        self,
+        store: "GraphStore",
+        graph: NarrativeGraph,
+        *,
+        interval_seconds: float = 10.0,
+    ) -> None:
+        import threading
+
+        self._store = store
+        self._graph = graph
+        self._interval = max(1.0, float(interval_seconds))
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    def start(self) -> None:
+        import threading
+
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(
+            target=self._run, name="graph-autoflush", daemon=True
+        )
+        self._thread.start()
+
+    def stop(self, *, final_flush: bool = True) -> None:
+        """Signal the watchdog to exit. Final tick is an idempotent checkpoint."""
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=max(2.0, self._interval + 1.0))
+        if final_flush:
+            try:
+                self._store.checkpoint(self._graph, reason="autoflush_stop")
+            except Exception:  # noqa: BLE001 — safety net, never raise
+                pass
+
+    def _run(self) -> None:
+        while not self._stop.wait(self._interval):
+            try:
+                self._store.checkpoint(self._graph, reason="autoflush_tick")
+            except Exception:  # noqa: BLE001 — safety net, never raise
+                pass
+
+
 class GraphStore:
     """Read/write the master NarrativeGraph from/to disk."""
 
@@ -156,6 +210,12 @@ class GraphStore:
         self.cast_bible_versions_dir = self.cast_bible_dir / "versions"
         self.cast_bible_latest_path = self.cast_bible_dir / "latest.json"
         self._graph: Optional[NarrativeGraph] = None
+        # Fingerprint of the last successfully-saved graph JSON. Used by
+        # checkpoint() to cheaply skip redundant writes when the graph is
+        # unchanged since the last save — lets mutation sites call
+        # checkpoint() freely ("save-often, write-rarely") without
+        # thrashing disk + the Supabase snapshot sync.
+        self._last_saved_hash: Optional[str] = None
 
     def ensure_dirs(self) -> None:
         """Create graph directories if they don't exist."""
@@ -248,6 +308,17 @@ class GraphStore:
 
         self._graph = g
 
+        # Cache the serialized fingerprint so checkpoint() can skip the
+        # next redundant save cheaply. We reuse the JSON we just wrote
+        # rather than hashing the pydantic model twice.
+        try:
+            import hashlib
+            self._last_saved_hash = hashlib.sha256(
+                g.model_dump_json().encode("utf-8")
+            ).hexdigest()
+        except Exception:  # noqa: BLE001 — hash is an optimization
+            self._last_saved_hash = None
+
         # Integrity: every save() immediately starts a Supabase upsert of the
         # graph snapshot + raw file. Without this, the pipeline's many
         # in-phase saves only reach the cloud at the worker's periodic
@@ -271,6 +342,72 @@ class GraphStore:
                 pass
 
         return self.graph_path
+
+    def checkpoint(
+        self,
+        graph: Optional[NarrativeGraph] = None,
+        *,
+        reason: str = "",
+        force: bool = False,
+    ) -> bool:
+        """Idempotent save: write only if the graph changed since last save.
+
+        Call this after ANY single mutation — frame recovery, validator
+        fix, QA tidier link, agent-applied suggestion, UI edit. It's
+        cheap when nothing changed (one JSON serialize + sha256) and
+        falls through to the full atomic save when there's new work to
+        persist.
+
+        Returns True if the graph was written, False if skipped as
+        unchanged. `force=True` bypasses the fingerprint check — use for
+        the final flush of a batch where you want to stamp the sync
+        timestamp even if no net change occurred.
+
+        The fingerprint is SHA-256 of the pydantic JSON round-trip. If
+        serialization fails for any reason (eg. schema drift), the
+        fingerprint cache resets and the next checkpoint does a full
+        save — fail-open, never silently skip a real change.
+        """
+        g = graph or self._graph
+        if g is None:
+            raise ValueError("No graph to checkpoint. Load or initialize first.")
+        if not force:
+            try:
+                import hashlib
+                current_hash = hashlib.sha256(
+                    g.model_dump_json().encode("utf-8")
+                ).hexdigest()
+            except Exception:  # noqa: BLE001
+                # Serialization hiccup — fall through to save() which
+                # re-validates + surfaces the real error.
+                current_hash = None
+            if current_hash is not None and current_hash == self._last_saved_hash:
+                return False
+        self.save(g)
+        return True
+
+    def start_auto_flush_watchdog(
+        self,
+        graph: NarrativeGraph,
+        *,
+        interval_seconds: float = 10.0,
+    ) -> "_AutoFlushWatchdog":
+        """Start a background thread that calls checkpoint() every N seconds.
+
+        Safety net for long-running mutation sequences where individual
+        sites might forget to checkpoint. The watchdog is idempotent —
+        if nothing changed between ticks, checkpoint returns False and
+        no write happens. Stop it with ``watchdog.stop()`` when the
+        work completes.
+
+        Uses a daemon thread so a crash in the main loop doesn't keep
+        the process alive; uses threading (not asyncio) so it works
+        under CLI invocations of graph/* modules that don't have an
+        event loop.
+        """
+        wd = _AutoFlushWatchdog(self, graph, interval_seconds=interval_seconds)
+        wd.start()
+        return wd
 
     def _atomic_write_text(self, output_path: Path, content: str) -> Path:
         """Atomically write text to disk using a temp file swap."""

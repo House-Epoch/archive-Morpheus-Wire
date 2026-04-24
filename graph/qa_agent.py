@@ -465,11 +465,11 @@ async def run_qa_tidy(
         logger.info("qa_tidy.done %s", result.summary())
         # Per-tidier save: if this tidier actually resolved gaps, persist
         # immediately so a later tidier's crash doesn't roll back its
-        # contribution. GraphStore.save() is atomic (temp + rename) and
-        # fires schedule_graph_snapshot_sync to Supabase fire-and-forget.
+        # contribution. checkpoint() is fingerprint-gated and atomic,
+        # fires the Supabase snapshot sync fire-and-forget.
         if store is not None and result.resolved > 0:
             try:
-                store.save(graph)  # type: ignore[union-attr]
+                store.checkpoint(graph, reason=f"qa_tidy:{tidier.name}")  # type: ignore[union-attr]
                 logger.info(
                     "qa_tidy.persisted %s (%d frame(s) linked)",
                     tidier.name,

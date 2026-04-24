@@ -4044,8 +4044,14 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
                 f"{len(graph.locations)} locations, {len(graph.props)} props, "
                 f"{len(graph.edges)} edges"
             )
+        # Safety-net auto-flush: every 10s during Phase 2 the watchdog
+        # calls store.checkpoint(graph). Fingerprint-gated so quiet
+        # periods generate zero writes; catches any mutation site that
+        # forgets to checkpoint explicitly. Stopped at the end of Phase 2.
+        _phase2_watchdog = store.start_auto_flush_watchdog(graph, interval_seconds=10.0)
     else:
         log("[DRY-RUN] Would run cc_parser.parse_cc_output() → NarrativeGraph", YELLOW)
+        _phase2_watchdog = None
 
     # ── Step 2b: Parallel frame enrichment ────────────────────────────────
     log_header("  STEP 2b — Frame Enrichment (parallel per-frame)")
@@ -4519,6 +4525,12 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
             "(continuity score check + Phase 3 cost estimation)",
             YELLOW,
         )
+
+    # Stop the Phase 2 auto-flush watchdog — the final advance_phase()
+    # writes the manifest + graph so no work is left to flush. The stop
+    # call does one final idempotent checkpoint as a safety net.
+    if _phase2_watchdog is not None:
+        _phase2_watchdog.stop(final_flush=True)
 
     advance_phase(2, 3, dry_run)
     log_ok(f"Phase 2 complete in {timer.elapsed_str()}")

@@ -1250,7 +1250,10 @@ async def tag_all_frames(
                 or (now - save_state["last_save_ts"]) >= _save_every_sec
             ) and save_state["unsaved"] > 0:
                 try:
-                    store.save(graph)
+                    # checkpoint is fingerprint-gated so the "did anything
+                    # change" guard is implicit — skip-on-unchanged is
+                    # cheaper than the counter logic alone.
+                    store.checkpoint(graph, reason="tag_incremental")
                     save_state["unsaved"] = 0
                     save_state["last_save_ts"] = now
                 except Exception as exc:  # noqa: BLE001
@@ -1323,9 +1326,9 @@ async def tag_all_frames(
 
     await asyncio.gather(*[_tag_one(fid) for fid in frame_ids])
 
-    # Final flush so the last <N tail tags land even if the threshold
-    # wasn't hit mid-flight.
-    store.save(graph)
+    # Final force-flush stamps the sync timestamp even if every tag
+    # already landed via incremental checkpoints.
+    store.checkpoint(graph, reason="tag_final", force=True)
 
     _log(
         "Batch",

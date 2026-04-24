@@ -1251,7 +1251,7 @@ async def frame_enricher_batch_enrich(
                 or (now - save_state["last_save_ts"]) >= _INCREMENTAL_SAVE_EVERY_SECONDS
             ) and save_state["unsaved"] > 0:
                 try:
-                    store.save(graph)  # type: ignore[union-attr]
+                    store.checkpoint(graph, reason="enrich_incremental")  # type: ignore[union-attr]
                     logger.info(
                         "Incremental graph save: %d frame(s) flushed after %ds",
                         save_state["unsaved"],
@@ -1318,10 +1318,11 @@ async def frame_enricher_batch_enrich(
     tasks = [bounded_enrich(inp) for inp in inputs]
     results = await asyncio.gather(*tasks, return_exceptions=False)
     # Final flush so the last (<N) results land even if the threshold
-    # wasn't hit mid-flight.
+    # wasn't hit mid-flight. force=True stamps the sync timestamp even
+    # if no net change since the last incremental flush.
     if incremental_save and save_state["unsaved"] > 0:
         try:
-            store.save(graph)  # type: ignore[union-attr]
+            store.checkpoint(graph, reason="enrich_final", force=True)  # type: ignore[union-attr]
             logger.info(
                 "Final incremental graph save: %d tail frame(s) flushed",
                 save_state["unsaved"],
@@ -1904,24 +1905,6 @@ async def re_enrich_frames(
     inputs_by_frame = {inp["frame_id"]: inp for inp in all_inputs}
 
     semaphore = asyncio.Semaphore(max_concurrent)
-    save_state = {"unsaved": 0, "last_save_ts": time.time()}
-    save_lock = asyncio.Lock()
-
-    async def _maybe_save() -> None:
-        if store is None:
-            return
-        async with save_lock:
-            now = time.time()
-            if (
-                save_state["unsaved"] >= _INCREMENTAL_SAVE_EVERY_N
-                or (now - save_state["last_save_ts"]) >= _INCREMENTAL_SAVE_EVERY_SECONDS
-            ) and save_state["unsaved"] > 0:
-                try:
-                    store.save(graph)  # type: ignore[union-attr]
-                    save_state["unsaved"] = 0
-                    save_state["last_save_ts"] = now
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning("re_enrich_frames incremental save failed: %s", exc)
 
     async def bounded_re_enrich(frame_id: str, corrections: list[dict]) -> dict:
         inp = inputs_by_frame.get(frame_id)
@@ -1930,11 +1913,16 @@ async def re_enrich_frames(
             return {"frame_id": frame_id, "error": "frame_not_in_graph"}
         async with semaphore:
             result = await re_enrich_single_frame(inp, corrections, api_key)
+        # Frame recoveries save IMMEDIATELY. This is the "every self-made
+        # fix persists" invariant — a recovered frame lands durably on
+        # disk + Supabase before the next claim can roll it back. The
+        # store.checkpoint call is fingerprint-gated, so per-frame saves
+        # across a 40-concurrency fan-out are cheap when many frames
+        # land close together (only one write per actual change).
         if store is not None and "error" not in result:
             try:
                 apply_frame_enrichment(graph, result)
-                save_state["unsaved"] += 1
-                await _maybe_save()
+                store.checkpoint(graph, reason=f"frame_recovery:{frame_id}")  # type: ignore[union-attr]
             except Exception as exc:  # noqa: BLE001
                 logger.warning("re_enrich incremental apply failed for %s: %s", frame_id, exc)
         return result
@@ -1944,10 +1932,11 @@ async def re_enrich_frames(
         for fid, corrections in issues_by_frame.items()
     ]
     results = await asyncio.gather(*tasks, return_exceptions=False)
-    # Final flush for the tail.
-    if store is not None and save_state["unsaved"] > 0:
+    # Final force-flush stamps the sync timestamp even if all per-frame
+    # checkpoints already caught the changes.
+    if store is not None:
         try:
-            store.save(graph)  # type: ignore[union-attr]
+            store.checkpoint(graph, reason="re_enrich_final", force=True)  # type: ignore[union-attr]
         except Exception as exc:  # noqa: BLE001
             logger.warning("re_enrich_frames final save failed: %s", exc)
     return list(results)
