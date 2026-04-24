@@ -20,6 +20,7 @@ from workspace_api import (
     load_workspace_state,
     mark_project_file_change,
     patch_graph_node,
+    pipeline_artifact_progress,
     pipeline_runtime_progress,
     rewind_manifest_phases,
     save_timeline_overrides,
@@ -124,6 +125,59 @@ def test_workspace_snapshot_uses_graph_storage_for_manifest_frames(tmp_path: Pat
 
     assert snapshot["timelineFrames"][0]["imageUrl"] == f"/api/projects/{project_id}/file/frames/composed/f_001_gen.png"
     assert snapshot["storyboardFrames"][0]["imageUrl"] == f"/api/projects/{project_id}/file/frames/composed/f_001_gen.png"
+
+
+def test_workspace_snapshot_does_not_complete_declared_frame_without_storage(tmp_path: Path) -> None:
+    project_id, project_dir = _make_project(tmp_path)
+    _write(
+        project_dir / "project_manifest.json",
+        json.dumps(
+            {
+                "projectName": "No Phantom Frames",
+                "phases": {"phase_4": {"status": "complete"}},
+                "frames": [{"frameId": "f_001", "generatedImagePath": "frames/composed/f_001_gen.png"}],
+            },
+            indent=2,
+        ),
+    )
+
+    progress = pipeline_artifact_progress(
+        project_dir,
+        json.loads((project_dir / "project_manifest.json").read_text(encoding="utf-8")),
+    )
+    snapshot = build_workspace_snapshot(project_id, project_dir)
+
+    assert progress["composedFrameCount"] == 0
+    assert progress["allComposedFramesReady"] is False
+    assert snapshot["timelineFrames"][0]["status"] == "pending"
+    assert snapshot["timelineFrames"][0]["imageUrl"] is None
+
+
+def test_workspace_snapshot_counts_storage_backed_video_without_local_clip(tmp_path: Path) -> None:
+    project_id, project_dir = _make_project(tmp_path)
+    _write(
+        project_dir / "project_manifest.json",
+        json.dumps(
+            {
+                "projectName": "Storage Clips",
+                "frames": [{"frameId": "f_001", "videoPath": "video/clips/f_001.mp4"}],
+            },
+            indent=2,
+        ),
+    )
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    graph["frames"]["f_001"]["video_storage_object_path"] = "owner/proj/video/clips/f_001.mp4"
+    graph_path.write_text(json.dumps(graph, indent=2), encoding="utf-8")
+
+    progress = pipeline_artifact_progress(
+        project_dir,
+        json.loads((project_dir / "project_manifest.json").read_text(encoding="utf-8")),
+    )
+    snapshot = build_workspace_snapshot(project_id, project_dir)
+
+    assert progress["clipCount"] == 1
+    assert snapshot["timelineFrames"][0]["videoUrl"] == f"/api/projects/{project_id}/file/video/clips/f_001.mp4"
 
 
 def test_ui_phase_report_counts_storage_backed_reference_assets(tmp_path: Path) -> None:

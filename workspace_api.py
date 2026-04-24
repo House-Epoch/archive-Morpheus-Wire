@@ -1069,22 +1069,13 @@ def pipeline_artifact_progress(
             storage_object_path=frame.get("storage_object_path"),
         ):
             composed_frame_count += 1
-        clip_rel = _resolve_existing_rel_path(
+        clip_rel = _resolve_frame_video_rel(
             project_dir,
-            [
-                f"video/clips/{frame_id}.mp4",
-                f"video/clips/{frame_id}.mov",
-                f"video/clips/{frame_id}.webm",
-                f"video/clips/{frame_id}.*",
-            ],
+            frame_id,
             frame.get("videoPath"),
+            storage_object_path=frame.get("video_storage_object_path"),
         )
         if clip_rel:
-            clip_count += 1
-        elif frame.get("video_storage_object_path"):
-            # Worker uploaded the clip to Supabase Storage but this pod's
-            # ephemeral disk doesn't have it — the browser will stream it
-            # via signed URL anyway, so count it as complete.
             clip_count += 1
 
     return {
@@ -2189,10 +2180,11 @@ def _resolve_frame_image_rel(
     """Return the project-relative image path for a frame, or None if unavailable.
 
     Resolution order:
-    1. `declared` path or standard candidates — if the file exists locally.
-    2. `declared` unconditional fallback — non-None declared path even when
-       the file is absent (server will sign-redirect via Supabase Storage).
-    3. `storage_object_path` fallback — when the local file is gone and
+    1. `declared` path or standard candidates — if the file exists in the
+       current runtime cache.
+    2. Storage-backed declared path — when the graph/asset index confirms the
+       object is on Supabase Storage and the file is absent locally.
+    3. `storage_object_path` canonical fallback — when the local file is gone and
        `composed_image_path` was never set, but the frame was uploaded to
        Supabase Storage.  Returns the canonical rel-path so the file-serving
        endpoint can look up the asset by logical_path and sign-redirect.
@@ -2206,6 +2198,7 @@ def _resolve_frame_image_rel(
             f"frames/composed/{frame_id}.*",
         ],
         declared,
+        allow_declared_absent=bool(storage_object_path),
     )
     if result is not None:
         return result
@@ -2215,6 +2208,34 @@ def _resolve_frame_image_rel(
     # _project_file_response can sign-redirect to Storage.
     if storage_object_path:
         return f"frames/composed/{frame_id}_gen.png"
+    return None
+
+
+def _resolve_frame_video_rel(
+    project_dir: Path,
+    frame_id: str,
+    declared: str | None = None,
+    *,
+    storage_object_path: str | None = None,
+) -> str | None:
+    result = _resolve_existing_rel_path(
+        project_dir,
+        [
+            f"video/clips/{frame_id}.mp4",
+            f"video/clips/{frame_id}.mov",
+            f"video/clips/{frame_id}.webm",
+            f"video/clips/{frame_id}.*",
+        ],
+        declared,
+        allow_declared_absent=bool(storage_object_path),
+    )
+    if result is not None:
+        return result
+    if storage_object_path:
+        suffix = Path(storage_object_path).suffix.lower()
+        if suffix in {".mov", ".webm"}:
+            return f"video/clips/{frame_id}{suffix}"
+        return f"video/clips/{frame_id}.mp4"
     return None
 
 
@@ -2299,7 +2320,13 @@ def _entity_path_candidates(entity_type: str, entity_id: str) -> list[str]:
     ]
 
 
-def _resolve_existing_rel_path(project_dir: Path, candidates: list[str], declared: str | None = None) -> str | None:
+def _resolve_existing_rel_path(
+    project_dir: Path,
+    candidates: list[str],
+    declared: str | None = None,
+    *,
+    allow_declared_absent: bool = True,
+) -> str | None:
     paths = ([declared] if declared else []) + candidates
     for rel in paths:
         if not rel:
@@ -2307,7 +2334,7 @@ def _resolve_existing_rel_path(project_dir: Path, candidates: list[str], declare
         resolved = _resolve_path_with_variants(project_dir, rel)
         if resolved:
             return resolved
-    if declared:
+    if allow_declared_absent and declared:
         normalized = Path(declared).as_posix().lstrip("./")
         if normalized:
             return normalized
@@ -2740,15 +2767,11 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
             frame.get("generatedImagePath"),
             storage_object_path=frame.get("storage_object_path"),
         )
-        video_rel = _resolve_existing_rel_path(
+        video_rel = _resolve_frame_video_rel(
             project_dir,
-            [
-                f"video/clips/{frame_id}.mp4",
-                f"video/clips/{frame_id}.mov",
-                f"video/clips/{frame_id}.webm",
-                f"video/clips/{frame_id}.*",
-            ],
+            frame_id,
             frame.get("videoPath"),
+            storage_object_path=frame.get("video_storage_object_path"),
         )
 
         frame_override = frame_overrides.get(frame_id) or {}

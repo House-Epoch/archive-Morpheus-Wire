@@ -132,7 +132,7 @@ export function HomeScreen() {
         console.error('Failed to load desktop projects:', error);
         if (!cancelled) {
           if (surfaceErrors) {
-            setActionError('Failed to load local projects.');
+            setActionError('Failed to load web projects.');
           }
           setDisplayProjects(projects);
         }
