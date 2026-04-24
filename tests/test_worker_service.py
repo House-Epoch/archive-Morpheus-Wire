@@ -94,7 +94,9 @@ def test_local_dev_checks_backend_supabase_env_names() -> None:
     assert "SCREENWIRE_SUPABASE_URL SCREENWIRE_SUPABASE_ANON_KEY" not in script
     assert 'export SCREENWIRE_EXECUTION_MODE="${SCREENWIRE_EXECUTION_MODE:-queue}"' in script
     assert "MORPHEUSWIRE_DOTENV_LOADED=1" in script
-    assert "SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1" in script
+    assert 'SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS="${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS:-1}"' in script
+    assert 'SCREENWIRE_WORKER_ORIGIN="${SCREENWIRE_WORKER_ORIGIN:-local-dev}"' in script
+    assert 'SCREENWIRE_WORKER_NAME="${SCREENWIRE_WORKER_NAME:-local-' in script
 
 
 def test_runtime_dotenv_loaders_respect_shared_guard() -> None:
@@ -114,7 +116,7 @@ def test_runtime_dotenv_loaders_respect_shared_guard() -> None:
         assert 'os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"' in source, path
 
 
-def test_local_dev_worker_blocks_queue_claims_unless_explicitly_allowed(monkeypatch) -> None:
+def test_local_dev_worker_claim_guard_honors_explicit_env(monkeypatch) -> None:
     worker = _load_worker(monkeypatch)
 
     monkeypatch.setenv("SCREENWIRE_LOCAL_DEV", "1")
@@ -127,3 +129,14 @@ def test_local_dev_worker_blocks_queue_claims_unless_explicitly_allowed(monkeypa
     monkeypatch.delenv("SCREENWIRE_LOCAL_DEV", raising=False)
     monkeypatch.delenv("SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS", raising=False)
     assert worker._local_queue_claims_blocked() is False
+
+
+def test_worker_progress_payload_stamps_worker_identity(monkeypatch) -> None:
+    monkeypatch.setenv("SCREENWIRE_WORKER_NAME", "local-test-worker")
+    monkeypatch.setenv("SCREENWIRE_WORKER_ORIGIN", "local-dev")
+    worker = _load_worker(monkeypatch)
+
+    payload = worker.JobProgressState(target_phase=3).snapshot_payload(target_phase=3)
+
+    assert payload["workerName"] == "local-test-worker"
+    assert payload["workerOrigin"] == "local-dev"

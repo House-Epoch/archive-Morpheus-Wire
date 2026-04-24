@@ -74,9 +74,11 @@ bin/local-dev.sh gateway      # web_gateway.py only (:3000)
 `/data` scaffolding is created automatically, with a `$HOME`-based
 fallback if `/data` is root-owned. Supabase credentials are loaded from
 `.env.local` if present. Local-dev sets `SCREENWIRE_EXECUTION_MODE=queue`
-but blocks worker queue claims unless `SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1`
-is explicitly set; this keeps local tests from consuming live queue rows and
-masking deployment-only bugs. See `bin/local-dev.sh` for the full contract.
+and consumes the configured Supabase queue by default for live deploy-parity
+comparison. Local claims are stamped with `SCREENWIRE_WORKER_NAME=local-...`
+and `SCREENWIRE_WORKER_ORIGIN=local-dev` so operators can separate local and
+deployed workers in job rows/logs. Set `SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=0`
+for observe-only mode. See `bin/local-dev.sh` for the full contract.
 
 Do not reintroduce cloud-to-local permissive fallbacks on authenticated
 project routes. If Supabase project ownership lookup, project row listing, or

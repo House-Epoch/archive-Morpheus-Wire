@@ -357,6 +357,11 @@ export interface WorkerStatus {
   // 1-based position in the global worker queue. 1 means "next up".
   // Populated only when status === 'queued'; null / undefined otherwise.
   queuePosition?: number | null;
+  // Deployment comparison fields. Local parity workers are named local-...
+  // with origin "local-dev"; Railway/default workers use "deploy" unless
+  // the service overrides SCREENWIRE_WORKER_ORIGIN.
+  workerName?: string | null;
+  workerOrigin?: string | null;
 }
 
 export interface CreativityLevelDefinition {

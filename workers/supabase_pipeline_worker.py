@@ -120,6 +120,15 @@ JOB_TIMEOUT_SECONDS = float(
 # and CPU scale linearly.
 MAX_CONCURRENT_JOBS = max(1, int(os.getenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS") or "4"))
 WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{os.getpid()}"
+WORKER_ORIGIN = str(
+    os.getenv("SCREENWIRE_WORKER_ORIGIN")
+    or (
+        "local-dev"
+        if str(os.getenv("SCREENWIRE_LOCAL_DEV") or "").strip().lower()
+        in {"1", "true", "yes", "on"}
+        else "deploy"
+    )
+)
 LOGGER = configure_logging("screenwire-worker")
 
 # Pillar 1.3 — Cross-service tracing. Prefix every stdout line emitted from
@@ -555,6 +564,8 @@ class JobProgressState:
         return {
             "phaseNumbers": [target_phase],
             "cancelRequested": cancel_requested,
+            "workerName": WORKER_NAME,
+            "workerOrigin": WORKER_ORIGIN,
             "subStage": self.sub_stage,
             "currentActivity": self.current_activity,
             "lastCompleted": self.last_completed,
@@ -1253,6 +1264,8 @@ async def _enforce_reclaim_policy_on_claim(
         # claim over — fall back to WORKER_NAME which already includes it.
         host = ""
     new_payload["last_worker_host"] = host or WORKER_NAME
+    new_payload["last_worker_name"] = WORKER_NAME
+    new_payload["worker_origin"] = WORKER_ORIGIN
     try:
         updated = await persistence.update_pipeline_job(
             project_id=project_id,
@@ -2133,6 +2146,7 @@ async def main() -> None:
         logging.INFO,
         "worker_start",
         worker_name=WORKER_NAME,
+        worker_origin=WORKER_ORIGIN,
         projects_root=str(PROJECTS_DIR),
         poll_interval_seconds=POLL_INTERVAL_SECONDS,
         max_concurrent_jobs=MAX_CONCURRENT_JOBS,
@@ -2149,10 +2163,11 @@ async def main() -> None:
             logging.WARNING,
             "worker_local_queue_claims_blocked",
             worker_name=WORKER_NAME,
+            worker_origin=WORKER_ORIGIN,
             message=(
                 "Local-dev worker health is running, but queue claims are disabled. "
-                "Set SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 only when you intend "
-                "this machine to consume jobs from the configured Supabase queue."
+                "Set SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 to consume jobs from "
+                "the configured Supabase queue."
             ),
         )
 

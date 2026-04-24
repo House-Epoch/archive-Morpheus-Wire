@@ -1996,6 +1996,8 @@ def _supabase_job_to_worker_payload(
     target_phase = int(row.get("target_phase") or 0)
     original_message = str(row.get("message") or "").strip()
     payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    worker_name = str(row.get("worker_name") or payload.get("workerName") or "").strip() or None
+    worker_origin = str(payload.get("workerOrigin") or payload.get("worker_origin") or "").strip() or None
     sub_stage = payload.get("subStage") if isinstance(payload, dict) else None
     current_activity = payload.get("currentActivity") if isinstance(payload, dict) else None
     last_completed = payload.get("lastCompleted") if isinstance(payload, dict) else None
@@ -2131,6 +2133,8 @@ def _supabase_job_to_worker_payload(
         # running job finishes. None if the job isn't queued. The UI uses
         # this to render "Waiting in queue — 2 jobs ahead" etc.
         "queuePosition": queue_position,
+        "workerName": worker_name,
+        "workerOrigin": worker_origin,
     }
 
 

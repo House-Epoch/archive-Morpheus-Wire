@@ -126,6 +126,30 @@ def test_job_progress_details_uses_phase_1_checkpoint_message(tmp_path: Path, mo
     assert message == "Writing scene prose (3/6 scenes complete)..."
 
 
+def test_supabase_worker_payload_exposes_worker_origin(tmp_path: Path, monkeypatch) -> None:
+    server = _load_server(monkeypatch, tmp_path)
+
+    payload = server._supabase_job_to_worker_payload(
+        {
+            "id": "job_123",
+            "job_key": "preproduction_build",
+            "status": "running",
+            "progress": 27,
+            "message": "Running locally against live queue",
+            "target_phase": 3,
+            "active_phase": 2,
+            "worker_name": "local-devhost-123",
+            "payload": {
+                "workerOrigin": "local-dev",
+                "phaseNumbers": [3],
+            },
+        }
+    )
+
+    assert payload["workerName"] == "local-devhost-123"
+    assert payload["workerOrigin"] == "local-dev"
+
+
 def test_next_pipeline_target_prefers_preproduction_until_phase_three_complete(tmp_path: Path, monkeypatch) -> None:
     server = _load_server(monkeypatch, tmp_path)
 

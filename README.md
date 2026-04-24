@@ -70,7 +70,7 @@ bin/local-dev.sh
 - sidecar API: `http://127.0.0.1:8000` (override with `SW_PORT`)
 - studio dev-server (hot reload, optional): `cd apps/morpheus-studio && npm run dev:web` → `http://127.0.0.1:5173`
 - `bin/local-dev.sh` requires `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` because it intentionally mirrors the Railway queue/worker path. Use `bin/local-dev.sh web` only for sidecar-only debugging without Supabase.
-- Local development starts in queue mode but blocks worker queue claims by default. This prevents a local laptop from consuming live Supabase jobs and hiding deployment-only failures. Set `SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 bin/local-dev.sh` only when you intentionally want the local worker to claim jobs from the configured Supabase queue.
+- Local development starts in queue mode and claims live Supabase queue jobs by default for deploy-parity comparison. Local claims are stamped with `SCREENWIRE_WORKER_NAME=local-...` and `SCREENWIRE_WORKER_ORIGIN=local-dev` so Supabase rows/logs show which service consumed the job. Set `SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=0 bin/local-dev.sh` for observe-only mode.
 - Local tests are isolated from developer dotenv files by default. Set `MORPHEUSWIRE_TEST_ALLOW_DOTENV=1` only for an explicit external-service integration run.
 - `SCREENWIRE_EXECUTION_MODE=local` is a legacy/debug escape hatch only; default runtime behavior is queue/web deployment behavior.
 - `MORPHEUSWIRE_ALLOW_LEGACY_LOCAL_PROJECTS=1` is required to read old flat `PROJECTS_ROOT/{project_id}` directories. Leave it unset for deployment-parity testing.

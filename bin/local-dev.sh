@@ -29,8 +29,9 @@
 #   SCREENWIRE_LOCAL_DATA_DIR (default: /data)
 #   SW_PORT    (default: 8000 — server.py sidecar)
 #   WEB_PORT   (default: 3000 — web_gateway.py)
-#   SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 to let the local worker claim jobs
-#     from the configured Supabase queue. Default is safe/no-claim mode.
+#   SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS (default: 1) lets the local worker
+#     claim jobs from the configured Supabase queue for live deploy parity.
+#     Set to 0 for observe-only health/status mode.
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
@@ -61,6 +62,9 @@ export WEB_PORT="${WEB_PORT:-3000}"
 export SW_SERVER_URL="${SW_SERVER_URL:-http://127.0.0.1:${SW_PORT}}"
 export SCREENWIRE_EXECUTION_MODE="${SCREENWIRE_EXECUTION_MODE:-queue}"
 export SCREENWIRE_LOCAL_DEV=1
+export SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS="${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS:-1}"
+export SCREENWIRE_WORKER_ORIGIN="${SCREENWIRE_WORKER_ORIGIN:-local-dev}"
+export SCREENWIRE_WORKER_NAME="${SCREENWIRE_WORKER_NAME:-local-${USER:-user}-${HOSTNAME:-host}-$$}"
 export SCREENWIRE_WORKER_HEALTH_PORT="${SCREENWIRE_WORKER_HEALTH_PORT:-8001}"
 
 ensure_data_dir() {
@@ -191,6 +195,7 @@ case "${MODE}" in
     spawn_worker
     spawn_gateway
     echo "[local-dev] All three roles up: sidecar=${SW_PORT} worker=(worker) gateway=${WEB_PORT}"
+    echo "[local-dev] Worker identity: ${SCREENWIRE_WORKER_NAME} (${SCREENWIRE_WORKER_ORIGIN}); queue_claims=${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS}"
     echo "[local-dev] Tail Supabase pipeline_events for queue activity, or open http://127.0.0.1:${WEB_PORT}"
     wait
     ;;
