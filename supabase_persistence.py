@@ -1663,6 +1663,26 @@ class SupabasePersistence:
         owner_user_id: str | None = None,
         owner_email: str | None = None,
     ) -> dict[str, Any]:
+        # Fresh requeue: transitioning to status='queued' is *always* a new
+        # attempt, regardless of whether the prior run errored or completed.
+        # The claim RPC unconditionally increments attempt_count on every
+        # queued→running transition (see migration
+        # 20260424014518_pipeline_job_reclaim_hardening.sql), so without
+        # this reset a requeued row inherits the prior run's count and
+        # dead-letters at cap 5 on first claim — exactly the symptom seen
+        # on interknotted_1777018469798 (reclaimed 6 times over 7 h, each
+        # fresh run from a UI re-open tipped the counter past the cap
+        # *before* the pipeline subprocess ever started).
+        #
+        # If the caller passed `payload` explicitly we still honour it for
+        # every field they set, but strip the `dead_lettered`/
+        # `dead_lettered_at`/`dead_lettered_by` sentinels so the UI
+        # doesn't render a cleared row as still-failed.
+        payload_out: dict[str, Any] = dict(payload or {})
+        if status == "queued":
+            for key in ("dead_lettered", "dead_lettered_at", "dead_lettered_by", "prior_failure_cause"):
+                payload_out.pop(key, None)
+
         row = {
             "project_id": project_id,
             "job_key": job_key,
@@ -1672,13 +1692,24 @@ class SupabasePersistence:
             "active_phase": active_phase,
             "target_phase": target_phase,
             "cancel_requested": cancel_requested if cancel_requested is not None else False,
-            "payload": payload or {},
+            "payload": payload_out,
             "result": result or {},
             "worker_name": worker_name,
             "claimed_by": worker_name,
             "completed_at": _utc_now() if status in {"complete", "error"} else None,
             "updated_at": _utc_now(),
         }
+        if status == "queued":
+            # Zero the attempt counter so a fresh user-driven requeue
+            # (or PipelineCatchup enqueue) gets the full retry budget
+            # again. The claim RPC will post-increment this to 1 on the
+            # first claim.
+            row["attempt_count"] = 0
+            # Clear the retry-backoff timestamp so the worker can pick
+            # the row up immediately on the next poll.
+            row["next_eligible_at"] = None
+            row["started_at"] = None
+            row["completed_at"] = None
         # Owner attribution (CONCURRENCY_ROADMAP A3 / migration
         # 20260422040000_pipeline_owner_attribution.sql). Only stamp
         # non-empty values so a worker-initiated update doesn't blow
