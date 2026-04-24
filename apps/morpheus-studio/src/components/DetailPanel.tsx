@@ -17,8 +17,6 @@ import {
   Clock,
   AlertCircle,
   Upload,
-  ChevronLeft,
-  ChevronRight,
 } from 'lucide-react';
 import type {
   TabType,
@@ -73,14 +71,58 @@ function parseJsonMap(value: string): Record<string, string> {
   return typeof parsed === 'object' && parsed !== null ? parsed as Record<string, string> : {};
 }
 
-const STORYBOARD_PAGE_SIZE = 9;
-const ENTITY_PAGE_SIZES = {
-  cast: 6,
-  locations: 6,
-  props: 8,
-} as const;
+const CARD_PRELOAD_LIMIT = 25;
+const CARD_MEDIA_ROOT_MARGIN = '900px 0px';
 
-type EntityTabKey = keyof typeof ENTITY_PAGE_SIZES;
+function OverflowMediaImage({
+  src,
+  alt,
+  className,
+  eager = false,
+}: {
+  src?: string | null;
+  alt: string;
+  className?: string;
+  eager?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [shouldMount, setShouldMount] = useState(eager);
+
+  useEffect(() => {
+    if (eager || typeof window === 'undefined' || !('IntersectionObserver' in window)) {
+      setShouldMount(true);
+      return;
+    }
+    const node = ref.current;
+    if (!node) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => setShouldMount(entry.isIntersecting),
+      { root: null, rootMargin: CARD_MEDIA_ROOT_MARGIN, threshold: 0 },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [eager]);
+
+  return (
+    <div ref={ref} className="overflow-media-slot">
+      {src && shouldMount ? (
+        <MediaImage
+          src={src}
+          alt={alt}
+          className={className}
+          eager={eager}
+          loading={eager ? 'eager' : 'lazy'}
+        />
+      ) : (
+        <div className="overflow-media-placeholder">
+          <span>{src ? 'Ready on scroll' : 'Image pending'}</span>
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface VideoPlayerSlot {
   src: string | null;
@@ -153,13 +195,6 @@ export function DetailPanel() {
   const [sceneEndPositions, setSceneEndPositions] = useState('{}');
   const [sceneEndLooking, setSceneEndLooking] = useState('{}');
   const [sceneEndFacing, setSceneEndFacing] = useState('{}');
-  const [storyboardPage, setStoryboardPage] = useState(0);
-  const [entityPages, setEntityPages] = useState<Record<EntityTabKey, number>>({
-    cast: 0,
-    locations: 0,
-    props: 0,
-  });
-
   const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
   const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');
@@ -173,44 +208,6 @@ export function DetailPanel() {
   const selectedEntity = selectedItem && ['cast', 'location', 'prop'].includes(selectedItem.type)
     ? entities.find((entity) => entity.id === selectedItem.id) ?? null
     : null;
-  const storyboardPageCount = Math.max(1, Math.ceil(storyboardFrames.length / STORYBOARD_PAGE_SIZE));
-  const selectedStoryboardPage = selectedFrame
-    ? storyboardFrames.findIndex((frame) => frame.id === selectedFrame.id)
-    : -1;
-  const currentStoryboardPage = selectedStoryboardPage >= 0
-    ? Math.floor(selectedStoryboardPage / STORYBOARD_PAGE_SIZE)
-    : Math.min(storyboardPage, storyboardPageCount - 1);
-  const storyboardPageStart = currentStoryboardPage * STORYBOARD_PAGE_SIZE;
-  const storyboardPageFrames = storyboardFrames.slice(storyboardPageStart, storyboardPageStart + STORYBOARD_PAGE_SIZE);
-
-  const getEntityPageData = (tabKey: EntityTabKey, items: Entity[]) => {
-    const pageSize = ENTITY_PAGE_SIZES[tabKey];
-    const pageCount = Math.max(1, Math.ceil(items.length / pageSize));
-    const selectedIndex =
-      selectedEntity && (
-        (tabKey === 'cast' && selectedEntity.type === 'cast') ||
-        (tabKey === 'locations' && selectedEntity.type === 'location') ||
-        (tabKey === 'props' && selectedEntity.type === 'prop')
-      )
-        ? items.findIndex((item) => item.id === selectedEntity.id)
-        : -1;
-    const currentPage = selectedIndex >= 0
-      ? Math.floor(selectedIndex / pageSize)
-      : Math.min(entityPages[tabKey], pageCount - 1);
-    const pageStart = currentPage * pageSize;
-
-    return {
-      pageCount,
-      currentPage,
-      pageStart,
-      pageEnd: Math.min(items.length, pageStart + pageSize),
-      items: items.slice(pageStart, pageStart + pageSize),
-    };
-  };
-
-  const castPage = getEntityPageData('cast', cast);
-  const locationPage = getEntityPageData('locations', locations);
-  const propPage = getEntityPageData('props', props);
   const selectedTimelineFrame = selectedFrameId
     ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
     : null;
@@ -268,16 +265,16 @@ export function DetailPanel() {
     // First-paint warm-up: cover the visible tile in each tab so the user can
     // switch from cast -> locations -> props without a thumbnail flash.
     preloadMediaWindow([
-      ...cast.slice(0, ENTITY_PAGE_SIZES.cast).map((entity) => ({
+      ...cast.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({
         imageUrl: entity.thumbnailUrl || entity.imageUrl,
       })),
-      ...locations.slice(0, ENTITY_PAGE_SIZES.locations).map((entity) => ({
+      ...locations.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({
         imageUrl: entity.thumbnailUrl || entity.imageUrl,
       })),
-      ...props.slice(0, ENTITY_PAGE_SIZES.props).map((entity) => ({
+      ...props.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({
         imageUrl: entity.thumbnailUrl || entity.imageUrl,
       })),
-      ...storyboardFrames.slice(0, STORYBOARD_PAGE_SIZE).map((frame) => ({
+      ...storyboardFrames.slice(0, CARD_PRELOAD_LIMIT).map((frame) => ({
         imageUrl: frame.thumbnailUrl || frame.imageUrl,
       })),
     ]);
@@ -300,16 +297,16 @@ export function DetailPanel() {
     let timeoutHandle: number | null = null;
     const run = () => {
       const fullWindow = [
-        ...cast.slice(0, ENTITY_PAGE_SIZES.cast * 3).map((entity) => ({
+        ...cast.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({
           imageUrl: entity.thumbnailUrl || entity.imageUrl,
         })),
-        ...locations.slice(0, ENTITY_PAGE_SIZES.locations * 3).map((entity) => ({
+        ...locations.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({
           imageUrl: entity.thumbnailUrl || entity.imageUrl,
         })),
-        ...props.slice(0, ENTITY_PAGE_SIZES.props * 3).map((entity) => ({
+        ...props.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({
           imageUrl: entity.thumbnailUrl || entity.imageUrl,
         })),
-        ...storyboardFrames.slice(0, STORYBOARD_PAGE_SIZE * 2).map((frame) => ({
+        ...storyboardFrames.slice(0, CARD_PRELOAD_LIMIT).map((frame) => ({
           imageUrl: frame.thumbnailUrl || frame.imageUrl,
         })),
         ...timelineFrames.slice(0, 12).map((frame) => ({
@@ -427,7 +424,7 @@ export function DetailPanel() {
   useEffect(() => {
     if (activeTab === 'cast') {
       preloadMediaWindow(
-        cast.slice(castPage.pageStart, castPage.pageStart + ENTITY_PAGE_SIZES.cast * 2).map((entity) => ({
+        cast.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({
           imageUrl: entity.thumbnailUrl || entity.imageUrl,
         })),
       );
@@ -436,7 +433,7 @@ export function DetailPanel() {
     if (activeTab === 'locations') {
       preloadMediaWindow(
         locations
-          .slice(locationPage.pageStart, locationPage.pageStart + ENTITY_PAGE_SIZES.locations * 2)
+          .slice(0, CARD_PRELOAD_LIMIT)
           .map((entity) => ({
             imageUrl: entity.thumbnailUrl || entity.imageUrl,
           })),
@@ -445,7 +442,7 @@ export function DetailPanel() {
     }
     if (activeTab === 'props') {
       preloadMediaWindow(
-        props.slice(propPage.pageStart, propPage.pageStart + ENTITY_PAGE_SIZES.props * 2).map((entity) => ({
+        props.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({
           imageUrl: entity.thumbnailUrl || entity.imageUrl,
         })),
       );
@@ -454,7 +451,7 @@ export function DetailPanel() {
     if (activeTab === 'storyboard') {
       preloadMediaWindow(
         storyboardFrames
-          .slice(storyboardPageStart, storyboardPageStart + STORYBOARD_PAGE_SIZE * 2)
+          .slice(0, CARD_PRELOAD_LIMIT)
           .map((frame) => ({
             imageUrl: frame.thumbnailUrl || frame.imageUrl,
           })),
@@ -485,67 +482,14 @@ export function DetailPanel() {
   }, [
     activeTab,
     cast,
-    castPage.pageStart,
-    locationPage.pageStart,
     locations,
-    propPage.pageStart,
     props,
     previewPosterUrl,
     previewVideoFrame,
     reports.finalExport,
     storyboardFrames,
-    storyboardPageStart,
     timelineFrames,
   ]);
-
-  const renderCollectionPagination = (
-    kicker: string,
-    currentPage: number,
-    pageCount: number,
-    pageStart: number,
-    pageEnd: number,
-    totalCount: number,
-    onPageChange: Dispatch<SetStateAction<number>>,
-  ) => {
-    if (pageCount <= 1) {
-      return null;
-    }
-
-    return (
-      <div className="collection-pagination">
-        <button
-          type="button"
-          className="collection-pagination-btn"
-          onClick={() => {
-            clearSelection();
-            onPageChange((page) => Math.max(0, page - 1));
-          }}
-          disabled={currentPage === 0}
-          aria-label={`Show previous ${kicker.toLowerCase()} page`}
-        >
-          <ChevronLeft size={14} />
-        </button>
-        <div className="collection-pagination-copy">
-          <span className="collection-pagination-kicker">{kicker}</span>
-          <span className="collection-pagination-label">
-            {pageStart + 1}-{pageEnd} of {totalCount}
-          </span>
-        </div>
-        <button
-          type="button"
-          className="collection-pagination-btn"
-          onClick={() => {
-            clearSelection();
-            onPageChange((page) => Math.min(pageCount - 1, page + 1));
-          }}
-          disabled={currentPage >= pageCount - 1}
-          aria-label={`Show next ${kicker.toLowerCase()} page`}
-        >
-          <ChevronRight size={14} />
-        </button>
-      </div>
-    );
-  };
 
   const getStatusIcon = (status: string) => {
     switch (status) {
@@ -742,7 +686,7 @@ export function DetailPanel() {
     setShouldAutoplayQueuedVideo(true);
   };
 
-  const renderEntityCard = (entity: Entity, typeLabel: string) => {
+  const renderEntityCard = (entity: Entity, typeLabel: string, index = 0) => {
     const isSelected = isItemSelected(entity.id);
     const isDragOver = dragState.isDragging && dragState.entityId === entity.id;
     const isCastEntity = entity.type === 'cast';
@@ -781,12 +725,11 @@ export function DetailPanel() {
             <Upload size={15} />
           </button>
           {entityImageUrl ? (
-            <MediaImage
+            <OverflowMediaImage
               src={entityImageUrl}
               alt={entity.name}
               className={isCastEntity ? 'entity-card-img-cast' : undefined}
-              eager
-              loading="eager"
+              eager={index < CARD_PRELOAD_LIMIT}
             />
           ) : (
             <div 
@@ -983,17 +926,8 @@ export function DetailPanel() {
       case 'cast':
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            {renderCollectionPagination(
-              'Cast page',
-              castPage.currentPage,
-              castPage.pageCount,
-              castPage.pageStart,
-              castPage.pageEnd,
-              cast.length,
-              (next) => setEntityPages((pages) => ({ ...pages, cast: typeof next === 'function' ? next(pages.cast) : next })),
-            )}
             <div className="entity-grid entity-grid-cast">
-              {castPage.items.map((member) => renderEntityCard(member, 'Cast'))}
+              {cast.map((member, index) => renderEntityCard(member, 'Cast', index))}
             </div>
           </div>
         );
@@ -1001,17 +935,8 @@ export function DetailPanel() {
       case 'locations':
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            {renderCollectionPagination(
-              'Location page',
-              locationPage.currentPage,
-              locationPage.pageCount,
-              locationPage.pageStart,
-              locationPage.pageEnd,
-              locations.length,
-              (next) => setEntityPages((pages) => ({ ...pages, locations: typeof next === 'function' ? next(pages.locations) : next })),
-            )}
             <div className="entity-grid entity-grid-wide">
-              {locationPage.items.map((location) => renderEntityCard(location, 'Location'))}
+              {locations.map((location, index) => renderEntityCard(location, 'Location', index))}
             </div>
           </div>
         );
@@ -1019,18 +944,9 @@ export function DetailPanel() {
       case 'props':
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            {renderCollectionPagination(
-              'Prop page',
-              propPage.currentPage,
-              propPage.pageCount,
-              propPage.pageStart,
-              propPage.pageEnd,
-              props.length,
-              (next) => setEntityPages((pages) => ({ ...pages, props: typeof next === 'function' ? next(pages.props) : next })),
-            )}
             <div className="entity-grid">
               {props.length > 0 ? (
-                propPage.items.map((prop) => renderEntityCard(prop, 'Prop'))
+                props.map((prop, index) => renderEntityCard(prop, 'Prop', index))
               ) : (
                 <div style={{ 
                   gridColumn: '1 / -1',
@@ -1052,42 +968,8 @@ export function DetailPanel() {
       case 'storyboard':
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            {storyboardPageCount > 1 ? (
-              <div className="collection-pagination">
-                <button
-                  type="button"
-                  className="collection-pagination-btn"
-                  onClick={() => {
-                    clearSelection();
-                    setStoryboardPage(Math.max(0, currentStoryboardPage - 1));
-                  }}
-                  disabled={currentStoryboardPage === 0}
-                  aria-label="Show previous storyboard page"
-                >
-                  <ChevronLeft size={14} />
-                </button>
-                <div className="collection-pagination-copy">
-                  <span className="collection-pagination-kicker">Storyboard page</span>
-                  <span className="collection-pagination-label">
-                    {currentStoryboardPage + 1} / {storyboardPageCount}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="collection-pagination-btn"
-                  onClick={() => {
-                    clearSelection();
-                    setStoryboardPage(Math.min(storyboardPageCount - 1, currentStoryboardPage + 1));
-                  }}
-                  disabled={currentStoryboardPage >= storyboardPageCount - 1}
-                  aria-label="Show next storyboard page"
-                >
-                  <ChevronRight size={14} />
-                </button>
-              </div>
-            ) : null}
             <div className="storyboard-grid">
-              {storyboardPageFrames.map((frame) => {
+              {storyboardFrames.map((frame, index) => {
                 const isSelected = isItemSelected(frame.id);
                 const frameImageUrl = frame.thumbnailUrl || frame.imageUrl;
                 return (
@@ -1103,10 +985,10 @@ export function DetailPanel() {
                     }}
                   >
                     {frameImageUrl ? (
-                      <MediaImage
+                      <OverflowMediaImage
                         src={frameImageUrl}
                         alt={frame.description}
-                        loading="lazy"
+                        eager={index < CARD_PRELOAD_LIMIT}
                       />
                     ) : (
                       <div className="storyboard-panel-text">

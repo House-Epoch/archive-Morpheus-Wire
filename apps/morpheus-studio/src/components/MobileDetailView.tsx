@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMorpheusStore } from '../store';
 import { useLongPress } from '../hooks/useLongPress';
 import { 
@@ -10,8 +10,6 @@ import {
   LayoutGrid, 
   Play,
   MessageSquare,
-  ChevronLeft,
-  ChevronRight,
 } from 'lucide-react';
 import type { TabType, Entity, Scene, StoryboardFrame } from '../types';
 import { MediaImage } from './MediaImage';
@@ -32,14 +30,8 @@ interface FocusTarget {
   name: string;
 }
 
-const MOBILE_PAGE_SIZES = {
-  cast: 4,
-  locations: 4,
-  props: 4,
-  storyboard: 6,
-} as const;
-
-type MobilePagedTab = keyof typeof MOBILE_PAGE_SIZES;
+const MOBILE_CARD_PRELOAD_LIMIT = 25;
+const MOBILE_CARD_MEDIA_ROOT_MARGIN = '900px 0px';
 
 function HoldToFocusOverlay({ isPressing }: { isPressing: boolean }) {
   if (!isPressing) {
@@ -65,6 +57,54 @@ function HoldToFocusOverlay({ isPressing }: { isPressing: boolean }) {
       }}>
         Hold to focus
       </span>
+    </div>
+  );
+}
+
+function OverflowMediaImage({
+  src,
+  alt,
+  eager = false,
+}: {
+  src?: string | null;
+  alt: string;
+  eager?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [shouldMount, setShouldMount] = useState(eager);
+
+  useEffect(() => {
+    if (eager || typeof window === 'undefined' || !('IntersectionObserver' in window)) {
+      setShouldMount(true);
+      return;
+    }
+    const node = ref.current;
+    if (!node) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => setShouldMount(entry.isIntersecting),
+      { root: null, rootMargin: MOBILE_CARD_MEDIA_ROOT_MARGIN, threshold: 0 },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [eager]);
+
+  return (
+    <div ref={ref} className="overflow-media-slot">
+      {src && shouldMount ? (
+        <MediaImage
+          src={src}
+          alt={alt}
+          eager={eager}
+          loading={eager ? 'eager' : 'lazy'}
+          style={{ width: '100%', height: '100%' }}
+        />
+      ) : (
+        <div className="overflow-media-placeholder">
+          <span>{src ? 'Ready on scroll' : 'Image pending'}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -122,12 +162,14 @@ function EntityFocusCard({
   onFocus,
   icon: Icon,
   aspectRatio,
+  eager = false,
 }: {
   entity: Entity;
   isHighlighted: boolean;
   onFocus: (item: FocusTarget) => void;
   icon: React.ElementType;
   aspectRatio: string;
+  eager?: boolean;
 }) {
   const { handlers, isPressing } = useLongPress({
     onLongPress: () => onFocus({ type: 'entity', id: entity.id, name: entity.name }),
@@ -146,12 +188,10 @@ function EntityFocusCard({
     >
       <div style={{ aspectRatio }}>
         {entity.thumbnailUrl || entity.imageUrl ? (
-          <MediaImage
+          <OverflowMediaImage
             src={entity.thumbnailUrl || entity.imageUrl}
             alt={entity.name}
-            eager
-            loading="eager"
-            style={{ width: '100%', height: '100%' }}
+            eager={eager}
           />
         ) : (
           <div style={{
@@ -184,10 +224,12 @@ function StoryboardFocusCard({
   frame,
   isHighlighted,
   onFocus,
+  eager = false,
 }: {
   frame: StoryboardFrame;
   isHighlighted: boolean;
   onFocus: (item: FocusTarget) => void;
+  eager?: boolean;
 }) {
   const { handlers, isPressing } = useLongPress({
     onLongPress: () => onFocus({ type: 'storyboard', id: frame.id, name: `Storyboard ${frame.sequence}` }),
@@ -205,11 +247,10 @@ function StoryboardFocusCard({
       }}
     >
       <div style={{ aspectRatio: '16/10' }}>
-        <MediaImage
+        <OverflowMediaImage
           src={frame.thumbnailUrl || frame.imageUrl}
           alt={frame.description}
-          loading="lazy"
-          style={{ width: '100%', height: '100%' }}
+          eager={eager}
         />
       </div>
       <div style={{
@@ -239,13 +280,6 @@ export function MobileDetailView() {
   } = useMorpheusStore();
 
   const [activeTabState, setActiveTabState] = useState<TabType>('outline');
-  const [collectionPages, setCollectionPages] = useState<Record<MobilePagedTab, number>>({
-    cast: 0,
-    locations: 0,
-    props: 0,
-    storyboard: 0,
-  });
-
   const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
   const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');
@@ -253,66 +287,6 @@ export function MobileDetailView() {
   const handleLongPress = (item: FocusTarget) => {
     injectFocusToChat(item);
     setMobileView('chat');
-  };
-
-  const getPagedItems = <T extends Entity | StoryboardFrame>(tabKey: MobilePagedTab, items: T[]) => {
-    const pageSize = MOBILE_PAGE_SIZES[tabKey];
-    const pageCount = Math.max(1, Math.ceil(items.length / pageSize));
-    const currentPage = Math.min(collectionPages[tabKey], pageCount - 1);
-    const start = currentPage * pageSize;
-    return {
-      currentPage,
-      pageCount,
-      start,
-      end: Math.min(items.length, start + pageSize),
-      items: items.slice(start, start + pageSize),
-    };
-  };
-
-  const castPage = getPagedItems('cast', cast);
-  const locationPage = getPagedItems('locations', locations);
-  const propPage = getPagedItems('props', props);
-  const storyboardPage = getPagedItems('storyboard', storyboardFrames);
-
-  const renderPagination = (
-    tabKey: MobilePagedTab,
-    label: string,
-    currentPage: number,
-    pageCount: number,
-    start: number,
-    end: number,
-    total: number,
-  ) => {
-    if (pageCount <= 1) {
-      return null;
-    }
-
-    return (
-      <div className="collection-pagination collection-pagination-compact" style={{ margin: '0 auto 12px auto' }}>
-        <button
-          type="button"
-          className="collection-pagination-btn"
-          onClick={() => setCollectionPages((pages) => ({ ...pages, [tabKey]: Math.max(0, pages[tabKey] - 1) }))}
-          disabled={currentPage === 0}
-          aria-label={`Show previous ${label.toLowerCase()} page`}
-        >
-          <ChevronLeft size={14} />
-        </button>
-        <div className="collection-pagination-copy">
-          <span className="collection-pagination-kicker">{label}</span>
-          <span className="collection-pagination-label">{start + 1}-{end} of {total}</span>
-        </div>
-        <button
-          type="button"
-          className="collection-pagination-btn"
-          onClick={() => setCollectionPages((pages) => ({ ...pages, [tabKey]: Math.min(pageCount - 1, pages[tabKey] + 1) }))}
-          disabled={currentPage >= pageCount - 1}
-          aria-label={`Show next ${label.toLowerCase()} page`}
-        >
-          <ChevronRight size={14} />
-        </button>
-      </div>
-    );
   };
 
   const renderContent = () => {
@@ -340,9 +314,8 @@ export function MobileDetailView() {
       case 'cast':
         return (
           <div>
-            {renderPagination('cast', 'Cast page', castPage.currentPage, castPage.pageCount, castPage.start, castPage.end, cast.length)}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px' }}>
-              {castPage.items.map((member) => (
+              {cast.map((member, index) => (
                 <EntityFocusCard
                   key={member.id}
                   entity={member}
@@ -350,6 +323,7 @@ export function MobileDetailView() {
                   onFocus={handleLongPress}
                   icon={Users}
                   aspectRatio="3/4"
+                  eager={index < MOBILE_CARD_PRELOAD_LIMIT}
                 />
               ))}
             </div>
@@ -359,9 +333,8 @@ export function MobileDetailView() {
       case 'locations':
         return (
           <div>
-            {renderPagination('locations', 'Location page', locationPage.currentPage, locationPage.pageCount, locationPage.start, locationPage.end, locations.length)}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px' }}>
-              {locationPage.items.map((location) => (
+              {locations.map((location, index) => (
                 <EntityFocusCard
                   key={location.id}
                   entity={location}
@@ -369,6 +342,7 @@ export function MobileDetailView() {
                   onFocus={handleLongPress}
                   icon={MapPin}
                   aspectRatio="16/10"
+                  eager={index < MOBILE_CARD_PRELOAD_LIMIT}
                 />
               ))}
             </div>
@@ -378,14 +352,14 @@ export function MobileDetailView() {
       case 'storyboard':
         return (
           <div>
-            {renderPagination('storyboard', 'Storyboard page', storyboardPage.currentPage, storyboardPage.pageCount, storyboardPage.start, storyboardPage.end, storyboardFrames.length)}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px' }}>
-              {storyboardPage.items.map((frame) => (
+              {storyboardFrames.map((frame, index) => (
                 <StoryboardFocusCard
                   key={frame.id}
                   frame={frame}
                   isHighlighted={highlightedItem?.id === frame.id}
                   onFocus={handleLongPress}
+                  eager={index < MOBILE_CARD_PRELOAD_LIMIT}
                 />
               ))}
             </div>
@@ -427,9 +401,8 @@ export function MobileDetailView() {
       case 'props':
         return (
           <div>
-            {renderPagination('props', 'Prop page', propPage.currentPage, propPage.pageCount, propPage.start, propPage.end, props.length)}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px' }}>
-              {propPage.items.map((prop) => (
+              {props.map((prop, index) => (
                 <EntityFocusCard
                   key={prop.id}
                   entity={prop}
@@ -437,6 +410,7 @@ export function MobileDetailView() {
                   onFocus={handleLongPress}
                   icon={Package}
                   aspectRatio="1/1"
+                  eager={index < MOBILE_CARD_PRELOAD_LIMIT}
                 />
               ))}
             </div>

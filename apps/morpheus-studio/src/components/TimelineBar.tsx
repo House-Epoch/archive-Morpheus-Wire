@@ -29,7 +29,7 @@ const COMPACT_FRAME_HEIGHT = 92;
 const EXPANDED_FRAME_HEIGHT = 156;
 const TRIM_HANDLE_WIDTH = 12;
 const TIMELINE_DIALOGUE_FONT_VAR = '--timeline-dialogue-font-size' as const;
-const TIMELINE_PAGE_SIZE = 16;
+const TIMELINE_MEDIA_RADIUS = 25;
 
 type ResizeSide = 'left' | 'right';
 
@@ -178,7 +178,7 @@ export function TimelineBar() {
   const [showDialogueOverlay, setShowDialogueOverlay] = useState(true);
   const [draftTimings, setDraftTimings] = useState<Record<string, FrameTimingDraft>>({});
   const [resizeState, setResizeState] = useState<ResizeState | null>(null);
-  const [timelinePage, setTimelinePage] = useState(0);
+  const [timelineWindowCenterIndex, setTimelineWindowCenterIndex] = useState(0);
   const [activeClipFrameId, setActiveClipFrameId] = useState<string | null>(null);
   // Track an in-flight mutation (regen / edit / expand / remove) per frame so
   // the menu disables itself while the request is pending. Without this, a
@@ -186,6 +186,8 @@ export function TimelineBar() {
   // call on the backend.
   const [pendingFrameAction, setPendingFrameAction] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const timelineScrollRef = useRef<HTMLDivElement>(null);
+  const scrollRafRef = useRef<number | null>(null);
   const [uploadTargetFrame, setUploadTargetFrame] = useState<string | null>(null);
   const draftTimingsRef = useRef<Record<string, FrameTimingDraft>>({});
   const resizeStateRef = useRef<ResizeState | null>(null);
@@ -210,17 +212,12 @@ export function TimelineBar() {
     : '210px';
   const timelineMinHeight = isTimelineCollapsed ? 'auto' : isTimelineExpanded ? '300px' : '210px';
   const timelineViewportHeight = isTimelineExpanded ? Math.max(300, Math.min(windowHeight * 0.5, 520)) : 210;
-  const timelinePageCount = Math.max(1, Math.ceil(timelineFrames.length / TIMELINE_PAGE_SIZE));
-  const selectedTimelinePage = selectedFrameId
+  const selectedTimelineIndex = selectedFrameId
     ? timelineFrames.findIndex((frame) => frame.id === selectedFrameId)
     : -1;
-  const currentTimelinePage = selectedTimelinePage >= 0
-    ? Math.floor(selectedTimelinePage / TIMELINE_PAGE_SIZE)
-    : Math.min(timelinePage, timelinePageCount - 1);
-  const timelinePageStart = currentTimelinePage * TIMELINE_PAGE_SIZE;
-  const visibleTimelineFrames = timelineFrames.slice(timelinePageStart, timelinePageStart + TIMELINE_PAGE_SIZE);
-  const visibleStartSequence = visibleTimelineFrames[0]?.sequence ?? 0;
-  const visibleEndSequence = visibleTimelineFrames[visibleTimelineFrames.length - 1]?.sequence ?? 0;
+  const timelineWindowCenter = Math.max(0, Math.min(timelineFrames.length - 1, timelineWindowCenterIndex));
+  const timelineMediaStart = Math.max(0, timelineWindowCenter - TIMELINE_MEDIA_RADIUS);
+  const timelineMediaEnd = Math.min(timelineFrames.length - 1, timelineWindowCenter + TIMELINE_MEDIA_RADIUS);
   const playableFrames = timelineFrames.filter((frame) => Boolean(frame.videoUrl));
   const activeClipFrame = activeClipFrameId
     ? timelineFrames.find((frame) => frame.id === activeClipFrameId) ?? null
@@ -308,9 +305,65 @@ export function TimelineBar() {
     setSelectedFrameId(frameId);
     const frameIndex = timelineFrames.findIndex((item) => item.id === frameId);
     if (frameIndex >= 0) {
-      setTimelinePage(Math.floor(frameIndex / TIMELINE_PAGE_SIZE));
+      setTimelineWindowCenterIndex(frameIndex);
     }
   }, [setSelectedFrameId, timelineFrames]);
+
+  const updateTimelineWindowFromScroll = useCallback(() => {
+    const rail = timelineScrollRef.current;
+    if (!rail || timelineFrames.length === 0) {
+      return;
+    }
+    const viewportCenter = rail.scrollLeft + rail.clientWidth / 2;
+    const frameNodes = Array.from(rail.querySelectorAll<HTMLElement>('[data-timeline-index]'));
+    let nearestIndex = 0;
+    let nearestDistance = Number.POSITIVE_INFINITY;
+    for (const node of frameNodes) {
+      const index = Number(node.dataset.timelineIndex);
+      if (!Number.isFinite(index)) {
+        continue;
+      }
+      const nodeCenter = node.offsetLeft + node.offsetWidth / 2;
+      const distance = Math.abs(nodeCenter - viewportCenter);
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearestIndex = index;
+      }
+    }
+    setTimelineWindowCenterIndex((current) => (current === nearestIndex ? current : nearestIndex));
+  }, [timelineFrames.length]);
+
+  const handleTimelineScroll = useCallback(() => {
+    if (scrollRafRef.current !== null) {
+      return;
+    }
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      updateTimelineWindowFromScroll();
+    });
+  }, [updateTimelineWindowFromScroll]);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    setTimelineWindowCenterIndex((current) => Math.max(0, Math.min(timelineFrames.length - 1, current)));
+  }, [timelineFrames.length]);
+
+  useEffect(() => {
+    if (selectedTimelineIndex < 0) {
+      return;
+    }
+    const rail = timelineScrollRef.current;
+    const node = rail?.querySelector<HTMLElement>(`[data-timeline-index="${selectedTimelineIndex}"]`);
+    node?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+  }, [selectedTimelineIndex]);
 
   const openClipModal = useCallback((frameId: string) => {
     const frame = timelineFrames.find((item) => item.id === frameId);
@@ -358,10 +411,7 @@ export function TimelineBar() {
   };
 
   useEffect(() => {
-    const preloadFrames = timelineFrames.slice(
-      Math.max(0, timelinePageStart - TIMELINE_PAGE_SIZE),
-      Math.min(timelineFrames.length, timelinePageStart + TIMELINE_PAGE_SIZE * 2),
-    );
+    const preloadFrames = timelineFrames.slice(timelineMediaStart, timelineMediaEnd + 1);
     preloadMediaWindow(
       preloadFrames.map((frame) => ({
         imageUrl: frame.thumbnailUrl || frame.imageUrl,
@@ -369,7 +419,7 @@ export function TimelineBar() {
         posterUrl: frame.thumbnailUrl || frame.imageUrl,
       })),
     );
-  }, [timelineFrames, timelinePageStart]);
+  }, [timelineFrames, timelineMediaStart, timelineMediaEnd]);
 
   useEffect(() => {
     if (!activeClipFrame) {
@@ -604,7 +654,7 @@ export function TimelineBar() {
     }
   };
 
-  const renderMediaContent = (frame: TimelineFrame, size: 'small' | 'large' = 'small') => {
+  const renderMediaContent = (frame: TimelineFrame, size: 'small' | 'large' = 'small', shouldMountMedia = true) => {
     const isLarge = size === 'large';
     const posterUrl = frame.thumbnailUrl || frame.imageUrl;
 
@@ -636,6 +686,14 @@ export function TimelineBar() {
           </div>
         );
       case 'video':
+        if (!shouldMountMedia) {
+          return (
+            <div className="timeline-media-window-placeholder">
+              <Play size={isLarge ? 18 : 14} />
+              <span>Ready on scroll</span>
+            </div>
+          );
+        }
         return frame.videoUrl ? (
           <div className="timeline-video-card">
             <video
@@ -672,6 +730,14 @@ export function TimelineBar() {
         );
       case 'image':
       default:
+        if (!shouldMountMedia) {
+          return (
+            <div className="timeline-media-window-placeholder">
+              <Image size={isLarge ? 22 : 16} />
+              <span>Ready on scroll</span>
+            </div>
+          );
+        }
         return (frame.thumbnailUrl || frame.imageUrl) ? (
           <MediaImage
             src={frame.thumbnailUrl || frame.imageUrl}
@@ -705,7 +771,8 @@ export function TimelineBar() {
     }
   };
 
-  const renderFrame = (frame: TimelineFrame) => {
+  const renderFrame = (frame: TimelineFrame, index: number) => {
+    const shouldMountMedia = index >= timelineMediaStart && index <= timelineMediaEnd;
     const isSelected = selectedFrameId === frame.id;
     const isMultiSelected = isItemSelected(frame.id);
     // Only render dialogues that have a caption chunk for THIS frame.
@@ -746,6 +813,8 @@ export function TimelineBar() {
       <div
         key={frame.id}
         className={`timeline-frame ${isTimelineExpanded ? 'expanded' : 'compact'}`}
+        data-timeline-index={index}
+        data-frame-id={frame.id}
       >
         <div className="timeline-frame-shell" style={shellStyle}>
           <button
@@ -777,7 +846,7 @@ export function TimelineBar() {
                   : undefined,
             }}
           >
-            {renderMediaContent(frame, isTimelineExpanded ? 'large' : 'small')}
+            {renderMediaContent(frame, isTimelineExpanded ? 'large' : 'small', shouldMountMedia)}
 
             {timing.trimStart > 0 ? (
               <div className="timeline-trim-overlay timeline-trim-overlay-left" style={{ width: `${trimStartWidth}px` }} />
@@ -1100,48 +1169,20 @@ export function TimelineBar() {
           </button>
         </div>
 
-        <div className="timeline-bar-side timeline-bar-side-right">
-          {timelinePageCount > 1 ? (
-            <div className="collection-pagination collection-pagination-compact timeline-pagination">
-              <button
-                type="button"
-                className="collection-pagination-btn"
-                onClick={() => {
-                  setSelectedFrameId(null);
-                  setTimelinePage(Math.max(0, currentTimelinePage - 1));
-                }}
-                disabled={currentTimelinePage === 0}
-                aria-label="Show previous timeline page"
-              >
-                <ChevronLeft size={14} />
-              </button>
-              <div className="collection-pagination-copy">
-                <span className="collection-pagination-kicker">Timeline window</span>
-                <span className="collection-pagination-label">
-                  {visibleStartSequence}-{visibleEndSequence} of {timelineFrames.length}
-                </span>
-              </div>
-              <button
-                type="button"
-                className="collection-pagination-btn"
-                onClick={() => {
-                  setSelectedFrameId(null);
-                  setTimelinePage(Math.min(timelinePageCount - 1, currentTimelinePage + 1));
-                }}
-                disabled={currentTimelinePage >= timelinePageCount - 1}
-                aria-label="Show next timeline page"
-              >
-                <ChevronRight size={14} />
-              </button>
-            </div>
-          ) : null}
-        </div>
+        <div className="timeline-bar-side timeline-bar-side-right" />
       </div>
 
       {isTimelineCollapsed ? null : (
-        <div className="timeline-bar-content">
-          <div className="timeline-rail timeline-linear-strip" data-testid="timeline-linear-strip">
-            {visibleTimelineFrames.map((frame) => renderFrame(frame))}
+        <div
+          ref={timelineScrollRef}
+          className="timeline-bar-content"
+          onScroll={handleTimelineScroll}
+        >
+          <div
+            className="timeline-rail timeline-linear-strip"
+            data-testid="timeline-linear-strip"
+          >
+            {timelineFrames.map((frame, index) => renderFrame(frame, index))}
           </div>
         </div>
       )}

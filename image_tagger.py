@@ -23,13 +23,13 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 # ---------------------------------------------------------------------------
 
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-FONT_SIZE_RATIO = 0.038
+FONT_SIZE_RATIO = 0.052
 MIN_FONT_SIZE = 20
-MAX_FONT_SIZE = 48
-PADDING_X = 18
-PADDING_Y = 10
-TOP_MARGIN = 18
-PANEL_RADIUS = 18
+MAX_FONT_SIZE_RATIO = 0.072
+PADDING_X_RATIO = 0.018
+PADDING_Y_RATIO = 0.010
+TOP_MARGIN_RATIO = 0.022
+PANEL_RADIUS_RATIO = 0.018
 LABEL_MAX_WIDTH_RATIO = 0.72
 TEXT_COLOR = (248, 251, 255, 255)
 TEXT_STROKE = (10, 16, 24, 220)
@@ -83,14 +83,23 @@ def is_tagged(image_path: Path, project_dir: Path) -> bool:
     return str(image_path) in manifest
 
 
-def _fit_font(draw: ImageDraw.ImageDraw, label: str, image_height: int, max_label_width: int) -> ImageFont.ImageFont:
-    font_size = max(MIN_FONT_SIZE, min(MAX_FONT_SIZE, int(image_height * FONT_SIZE_RATIO)))
+def _fit_font(
+    draw: ImageDraw.ImageDraw,
+    label: str,
+    image_width: int,
+    image_height: int,
+    max_label_width: int,
+) -> ImageFont.ImageFont:
+    basis = min(image_width, image_height)
+    max_font_size = max(MIN_FONT_SIZE, int(basis * MAX_FONT_SIZE_RATIO))
+    font_size = max(MIN_FONT_SIZE, min(max_font_size, int(basis * FONT_SIZE_RATIO)))
     while True:
         try:
             font = ImageFont.truetype(FONT_PATH, font_size)
         except Exception:
             return ImageFont.load_default()
-        bbox = draw.textbbox((0, 0), label, font=font, stroke_width=2)
+        stroke_width = max(1, int(font_size * 0.07))
+        bbox = draw.textbbox((0, 0), label, font=font, stroke_width=stroke_width)
         text_w = bbox[2] - bbox[0]
         if text_w <= max_label_width or font_size <= MIN_FONT_SIZE:
             return font
@@ -135,16 +144,26 @@ def tag_image(
     w, h = img.size
     overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
-    font = _fit_font(draw, label, h, int(w * LABEL_MAX_WIDTH_RATIO) - PADDING_X * 2)
-    bbox = draw.textbbox((0, 0), label, font=font, stroke_width=2)
+    basis = min(w, h)
+    padding_x = max(12, int(w * PADDING_X_RATIO))
+    padding_y = max(8, int(h * PADDING_Y_RATIO))
+    top_margin = max(10, int(h * TOP_MARGIN_RATIO))
+    panel_radius = max(10, int(basis * PANEL_RADIUS_RATIO))
+    max_label_width = int(w * LABEL_MAX_WIDTH_RATIO) - padding_x * 2
+    font = _fit_font(draw, label, w, h, max_label_width)
+    font_size = getattr(font, "size", max(MIN_FONT_SIZE, int(basis * FONT_SIZE_RATIO)))
+    stroke_width = max(1, int(font_size * 0.07))
+    bbox = draw.textbbox((0, 0), label, font=font, stroke_width=stroke_width)
     text_w = bbox[2] - bbox[0]
     text_h = bbox[3] - bbox[1]
 
-    box_w = max(text_w + PADDING_X * 2, min(int(w * 0.26), int(w * LABEL_MAX_WIDTH_RATIO)))
+    box_w = max(text_w + padding_x * 2, min(int(w * 0.26), int(w * LABEL_MAX_WIDTH_RATIO)))
     box_w = min(box_w, int(w * LABEL_MAX_WIDTH_RATIO))
-    box_h = text_h + PADDING_Y * 2
+    box_h = text_h + padding_y * 2
     box_x = max(12, int((w - box_w) / 2))
-    box_y = TOP_MARGIN
+    box_y = top_margin
+    if box_y + box_h > h:
+        box_y = max(0, h - box_h)
     box_rect = (box_x, box_y, box_x + box_w, box_y + box_h)
 
     blurred_region = img.crop(box_rect).filter(ImageFilter.GaussianBlur(radius=12))
@@ -152,14 +171,14 @@ def tag_image(
     panel_draw = ImageDraw.Draw(panel)
     panel_draw.rounded_rectangle(
         [0, 0, box_w - 1, box_h - 1],
-        radius=PANEL_RADIUS,
+        radius=panel_radius,
         fill=PANEL_FILL,
         outline=PANEL_BORDER,
-        width=1,
+        width=max(1, int(basis * 0.0012)),
     )
     panel_draw.rounded_rectangle(
         [2, 2, box_w - 3, max(8, int(box_h * 0.52))],
-        radius=max(10, PANEL_RADIUS - 4),
+        radius=max(8, panel_radius - max(2, int(panel_radius * 0.22))),
         fill=PANEL_GLOSS,
     )
     blurred_region.alpha_composite(panel)
@@ -173,7 +192,7 @@ def tag_image(
         label,
         font=font,
         fill=TEXT_COLOR,
-        stroke_width=2,
+        stroke_width=stroke_width,
         stroke_fill=TEXT_STROKE,
     )
 
