@@ -8,7 +8,6 @@ import {
   FolderOpen,
   Loader2,
   Plus,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { HowItWorksModal } from './HowItWorksModal';
@@ -333,9 +332,14 @@ export function HomeScreen() {
     () => sortedProjects.filter((project) => project.id !== featuredProject?.id),
     [featuredProject?.id, sortedProjects],
   );
+  // Show every non-featured project in the directory by default. The
+  // old "Browse all" affordance is kept as a compact/expanded toggle
+  // (collapse to RECENT_PROJECT_LIMIT on user click) but the initial
+  // render exposes the full list so a returning user sees the whole
+  // portfolio without a second interaction.
   const visibleProjects = showAllProjects
-    ? recentProjects
-    : recentProjects.slice(0, RECENT_PROJECT_LIMIT);
+    ? recentProjects.slice(0, RECENT_PROJECT_LIMIT)
+    : recentProjects;
   const hasHiddenProjects = recentProjects.length > RECENT_PROJECT_LIMIT;
 
   const getProjectCover = (index: number) => PROJECT_COVERS[index % PROJECT_COVERS.length];
@@ -464,36 +468,6 @@ export function HomeScreen() {
       ) : null}
 
       <section className={`project-directory ${showSplash ? 'is-obscured' : 'is-ready'}`.trim()}>
-        <div className="project-directory-header">
-          <div className="project-directory-title-block">
-            <span className="section-kicker">Project Directory</span>
-            <h1 className="project-directory-title">Projects first, workspace one click away.</h1>
-            <p className="project-directory-description">
-              The latest project stays on top, recent productions stay centered, and the full directory opens only when you want it.
-            </p>
-          </div>
-          <div className="project-directory-actions">
-            <button
-              type="button"
-              className="btn-secondary project-directory-action"
-              data-testid="home-see-how-it-works"
-              onClick={() => setShowHowItWorks(true)}
-            >
-              <Sparkles size={15} />
-              How it works
-            </button>
-            <button
-              type="button"
-              className="btn-accent project-directory-action"
-              data-testid="home-start-creating"
-              onClick={openCreateProjectModal}
-            >
-              <Plus size={15} />
-              New project
-            </button>
-          </div>
-        </div>
-
         {actionError ? (
           <div className="inline-alert" data-testid="home-action-error">
             {actionError}
@@ -606,11 +580,7 @@ export function HomeScreen() {
         <section className="directory-recent-section glass-panel">
           <div className="directory-section-header">
             <div>
-              <span className="section-kicker">Recent Projects</span>
-              <h2 className="directory-section-title">Recent projects stay centered.</h2>
-              <p className="directory-section-description">
-                Keep the current work visible without scrolling through duplicate layouts.
-              </p>
+              <span className="section-kicker">All Projects</span>
             </div>
             {hasHiddenProjects ? (
               <button
@@ -618,8 +588,8 @@ export function HomeScreen() {
                 className="btn-secondary directory-browse-toggle"
                 onClick={() => setShowAllProjects((value) => !value)}
               >
-                {showAllProjects ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                {showAllProjects ? 'Show fewer' : 'Browse all'}
+                {showAllProjects ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+                {showAllProjects ? 'Show all' : 'Show fewer'}
               </button>
             ) : null}
           </div>
