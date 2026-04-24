@@ -389,17 +389,17 @@ export function ProjectWorkspace() {
   // / AgentChat shells.
   if (loadState === 'loading' || loadState === 'initial') {
     const hintLines = [
-      'Cold-start can take up to a minute.',
-      'Frames and video clips stream from the CDN once ready.',
+      'We are gathering the latest version of your production.',
+      'Your boards, references, and timeline will appear together when the workspace is ready.',
     ];
     if (loadAttempt > 1) {
-      hintLines.unshift(`Retry ${loadAttempt} — runtime still waking up.`);
+      hintLines.unshift(`Still opening ${currentProject.name}. Keeping the workspace in sync.`);
     }
     return (
       <PageLoader
         kicker="Morpheus"
         title={`Opening ${currentProject.name}`}
-        message="Starting the project runtime and hydrating assets from Supabase."
+        message="Preparing your film workspace."
         hintLines={hintLines}
       />
     );
