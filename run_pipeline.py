@@ -3055,6 +3055,17 @@ def _write_phase_checkpoint(phase_num: int, payload: dict) -> None:
     tmp_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
     os.replace(tmp_path, path)
 
+    # Integrity: push the checkpoint to Supabase Storage immediately after
+    # the atomic swap so a worker crash between this write and the next
+    # periodic sync_project_tree (~30 s) doesn't lose resumable state.
+    # Fire-and-forget; no-op if persistence isn't configured.
+    try:
+        from supabase_persistence import schedule_checkpoint_sync
+        project_dir = path.parent.parent.parent
+        schedule_checkpoint_sync(project_dir, phase_number=phase_num)
+    except Exception:
+        pass
+
 
 def _detect_scene_numbers_from_skeleton(skeleton_path: Path) -> list[int]:
     if not skeleton_path.exists():

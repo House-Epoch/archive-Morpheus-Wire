@@ -1868,6 +1868,144 @@ def sync_graph_snapshot_to_local(project_dir: Path, *, force: bool = False) -> b
     return True
 
 
+# ---------------------------------------------------------------------------
+# Background event loop for fire-and-forget persistence from synchronous
+# pipeline code. The pipeline subprocess runs blocking helpers (store.save,
+# checkpoint writes) many times per phase; blocking each one on
+# asyncio.run(...) of a Supabase round-trip would add minutes to a long
+# phase. A single long-lived daemon loop lets us schedule the round-trip
+# without blocking the caller. Tasks still run in order of submission per
+# project because httpx's async client pipelines per connection.
+# ---------------------------------------------------------------------------
+import threading as _bg_threading
+
+_background_loop: "asyncio.AbstractEventLoop | None" = None
+_background_loop_lock = _bg_threading.Lock()
+
+
+def _get_background_loop() -> "asyncio.AbstractEventLoop":
+    """Return a long-lived daemon event loop, starting it on first use."""
+    global _background_loop
+    with _background_loop_lock:
+        if _background_loop is None or _background_loop.is_closed():
+            loop = asyncio.new_event_loop()
+
+            def _runner() -> None:
+                asyncio.set_event_loop(loop)
+                try:
+                    loop.run_forever()
+                finally:
+                    loop.close()
+
+            thread = _bg_threading.Thread(
+                target=_runner,
+                daemon=True,
+                name="supabase-persistence-bg",
+            )
+            thread.start()
+            _background_loop = loop
+        return _background_loop
+
+
+def _fire_and_forget(coro_factory) -> None:
+    """Schedule ``coro_factory()`` to run without blocking the caller.
+
+    Uses the current running loop if there is one (web handlers / async
+    code), otherwise the dedicated background loop. Exceptions are logged
+    by the coroutine itself — this helper never raises.
+    """
+    try:
+        loop = asyncio.get_running_loop()
+        loop.create_task(coro_factory())
+        return
+    except RuntimeError:
+        pass
+    try:
+        bg_loop = _get_background_loop()
+        asyncio.run_coroutine_threadsafe(coro_factory(), bg_loop)
+    except Exception:
+        logging.getLogger("SupabasePersistence").exception(
+            "persistence_background_schedule_failed"
+        )
+
+
+def schedule_graph_snapshot_sync(
+    project_dir: Path,
+    *,
+    reason: str = "pipeline_save",
+) -> None:
+    """Fire-and-forget upsert of the graph snapshot + `_fs/graph/narrative_graph.json`
+    sync, triggered on every `GraphStore.save()` so the cloud copy is at
+    most one in-flight write behind disk — instead of up to 30 s behind
+    (the old worker mid-phase sync interval).
+
+    Safe from both sync pipeline code and async web handlers. Swallows its
+    own errors; logs under `graph_snapshot_sync_failed`.
+    """
+    persistence = get_supabase_persistence()
+    if persistence is None:
+        return
+
+    async def _runner() -> None:
+        try:
+            await persistence.upsert_graph_snapshot(project_dir, reason=reason)
+            target = project_dir / "graph" / "narrative_graph.json"
+            if target.exists() and target.is_file():
+                await persistence.ensure_asset_synced(
+                    project_dir, "graph/narrative_graph.json", local_path=target
+                )
+        except Exception:
+            logging.getLogger("SupabasePersistence").exception(
+                "graph_snapshot_sync_failed",
+                extra={
+                    "event": "graph_snapshot_sync_failed",
+                    "project_id": project_dir.name,
+                    "fields": {"reason": reason},
+                },
+            )
+
+    _fire_and_forget(_runner)
+
+
+def schedule_checkpoint_sync(
+    project_dir: Path,
+    *,
+    phase_number: int,
+) -> None:
+    """Fire-and-forget sync of `logs/pipeline/phase_N_checkpoint.json` to
+    Supabase Storage immediately after the pipeline writes it. Without
+    this, checkpoint writes only reach the cloud at the next
+    `sync_project_tree` pass (~30 s). A worker crash between a checkpoint
+    write and the next periodic sync would force the next worker to redo
+    the work covered by that checkpoint.
+
+    Safe from both sync pipeline code and async web handlers.
+    """
+    persistence = get_supabase_persistence()
+    if persistence is None:
+        return
+
+    async def _runner() -> None:
+        try:
+            rel = f"logs/pipeline/phase_{int(phase_number)}_checkpoint.json"
+            target = project_dir / rel
+            if target.exists() and target.is_file():
+                await persistence.ensure_asset_synced(
+                    project_dir, rel, local_path=target
+                )
+        except Exception:
+            logging.getLogger("SupabasePersistence").exception(
+                "checkpoint_sync_failed",
+                extra={
+                    "event": "checkpoint_sync_failed",
+                    "project_id": project_dir.name,
+                    "fields": {"phase": int(phase_number)},
+                },
+            )
+
+    _fire_and_forget(_runner)
+
+
 def schedule_graph_persistence(
     project_dir: Path,
     *,

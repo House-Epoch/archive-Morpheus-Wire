@@ -247,6 +247,29 @@ class GraphStore:
             raise
 
         self._graph = g
+
+        # Integrity: every save() immediately starts a Supabase upsert of the
+        # graph snapshot + raw file. Without this, the pipeline's many
+        # in-phase saves only reach the cloud at the worker's periodic
+        # sync_project_tree (~30 s), so a mid-phase crash rolls back 30 s
+        # of graph mutations. schedule_graph_snapshot_sync is a lazy import
+        # and a no-op when persistence isn't configured, so tests and
+        # Supabase-less runs stay fast. Fire-and-forget — caller never
+        # blocks on the Supabase round-trip.
+        try:
+            from supabase_persistence import schedule_graph_snapshot_sync
+        except Exception:
+            schedule_graph_snapshot_sync = None  # type: ignore[assignment]
+        if schedule_graph_snapshot_sync is not None:
+            try:
+                schedule_graph_snapshot_sync(
+                    self.project_dir,
+                    reason="graph_store_save",
+                )
+            except Exception:
+                # Never let a Supabase hiccup break the on-disk save.
+                pass
+
         return self.graph_path
 
     def _atomic_write_text(self, output_path: Path, content: str) -> Path:
