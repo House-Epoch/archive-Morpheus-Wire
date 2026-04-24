@@ -17,9 +17,6 @@ interface LoadingScreenProps {
   // the access boot flow to display auth progress ("Verifying whitelist…")
   // while the rest of the cycle continues after the first dwell.
   message?: string;
-  // Visible host marker. Defaults to the production host so the screen looks
-  // grounded even in dev.
-  hostLabel?: string;
   // Total expected duration in seconds for the ambient progress line. The
   // line fills to 100 % over this window. 34 s matches the loader's original
   // "warming the wire" arc.
@@ -35,46 +32,46 @@ interface HeadlineItem {
 
 const HEADLINE_DEFAULT: HeadlineItem[] = [
   { kind: 'title', text: 'Dream it. <em>Prompt it.</em> See it.' },
-  { kind: 'snippet', kicker: 'Start', text: 'Bring a <em>script</em>, outline, pitch, reference image, or one clear scene.' },
+  { kind: 'snippet', kicker: 'Start', text: 'Bring a <em>script</em>, outline, image, or clear scene.' },
   {
     kind: 'tip',
-    kicker: 'Your first pass',
-    text: 'You will see the story shape, cast, locations, and visual direction before anything is locked.',
+    kicker: 'First pass',
+    text: 'Review the story shape before anything locks.',
   },
-  { kind: 'snippet', kicker: 'Reference', text: 'Use your own images to steer faces, places, wardrobe, mood, and texture.' },
+  { kind: 'snippet', kicker: 'Reference', text: 'Guide faces, places, wardrobe, mood, and texture.' },
   {
     kind: 'tip',
     kicker: 'Trust your eye',
-    text: 'Approve what feels right. Regenerate what misses the dream before it becomes the board.',
+    text: 'Approve what works. Regenerate what misses.',
   },
-  { kind: 'snippet', kicker: 'Storyboard', text: 'Watch the idea become frames you can scan, reorder, and refine.' },
+  { kind: 'snippet', kicker: 'Storyboard', text: 'Scan, reorder, and refine every frame.' },
   {
     kind: 'tip',
-    kicker: 'Creative control',
-    text: 'Every panel stays editable: composition, action, mood, and continuity are still yours to guide.',
+    kicker: 'Control',
+    text: 'Composition, action, and mood stay editable.',
   },
-  { kind: 'snippet', kicker: 'Timeline', text: 'Move from moments to pacing. See how the story breathes before the final render.' },
+  { kind: 'snippet', kicker: 'Timeline', text: 'Shape pacing before the final render.' },
   {
     kind: 'tip',
-    kicker: 'Prompt naturally',
-    text: 'If something feels off, say it plainly: closer, warmer, stranger, quieter, more grounded.',
+    kicker: 'Prompt',
+    text: 'Say it plainly: closer, warmer, stranger, quieter.',
   },
-  { kind: 'snippet', kicker: 'Review', text: 'Nothing has to be perfect on the first pass. Follow the strongest image and tune from there.' },
+  { kind: 'snippet', kicker: 'Review', text: 'Follow the strongest image. Tune from there.' },
   {
     kind: 'tip',
     kicker: 'Make it yours',
-    text: 'Keep the script faithful, push the look further, or let the dream logic open the world.',
+    text: 'Stay faithful, push further, or dream wider.',
   },
   { kind: 'title', text: 'Bring a <em>script</em>. Leave with a production.' },
   {
     kind: 'tip',
     kicker: 'When it clicks',
-    text: 'Share a film, a pitch lookbook, or a production handoff when the cut feels ready.',
+    text: 'Share the film when the cut feels ready.',
   },
   {
     kind: 'tip',
     kicker: 'Private beta',
-    text: 'Request access with a sample page. Invitations usually follow within a week.',
+    text: 'Request access with a sample page.',
   },
 ];
 
@@ -124,7 +121,6 @@ const ECHO_CONFIG = Array.from({ length: ECHO_COUNT }, (_, i) => {
 
 export function LoadingScreen({
   message,
-  hostLabel = 'morpheuswire.io',
   totalDurationSeconds = 34,
 }: LoadingScreenProps) {
   // Build the headline cycle. If a `message` is provided, prepend it as the
@@ -142,7 +138,6 @@ export function LoadingScreen({
   const ribbonTraceRef = useRef<SVGPathElement | null>(null);
   const ribbonTrace2Ref = useRef<SVGPathElement | null>(null);
   const ribbonTraceGradRef = useRef<SVGLinearGradientElement | null>(null);
-  const markPathRef = useRef<SVGPathElement | null>(null);
   const echoRefs = useRef<(SVGPathElement | null)[]>([]);
 
   // Imperative rAF loop — path data changes up to 60× per second; routing
@@ -173,8 +168,6 @@ export function LoadingScreen({
       ribbonBaseRef.current?.setAttribute('d', d);
       ribbonTraceRef.current?.setAttribute('d', d);
       ribbonTrace2Ref.current?.setAttribute('d', d);
-      markPathRef.current?.setAttribute('d', generatePath(ribbonTime * 0.8));
-
       // Echo slinky: each echo phase-shifts from the primary, and the
       // shift scales with a slow sine "breath" so the bundle expands/
       // contracts in sync with the rotation dwell.
@@ -275,44 +268,6 @@ export function LoadingScreen({
       <div className="mw-loader-bg-noise" aria-hidden />
 
       <div className="mw-loader-shell">
-        <header className="mw-loader-topbar">
-          <div className="mw-loader-mark">
-            <svg
-              width={24}
-              height={24}
-              viewBox="0 0 100 100"
-              shapeRendering="geometricPrecision"
-              style={{ overflow: 'visible' }}
-            >
-              <defs>
-                <linearGradient id="mwLoaderMarkGrad" x1="0%" y1="50%" x2="100%" y2="50%">
-                  <stop offset="0%" stopColor="#7B5CFF" />
-                  <stop offset="100%" stopColor="#4DC9FF" />
-                </linearGradient>
-              </defs>
-              <g style={{ mixBlendMode: 'screen' }}>
-                <path
-                  ref={markPathRef}
-                  fill="none"
-                  stroke="url(#mwLoaderMarkGrad)"
-                  strokeWidth={0.5}
-                  opacity={0.7}
-                  strokeLinejoin="round"
-                />
-              </g>
-            </svg>
-            <span className="mw-loader-mark-word">
-              <span className="mw-loader-mark-bold">Morpheus</span>
-              <span className="mw-loader-mark-thin">Wire</span>
-              <span className="mw-loader-mark-tld">.io</span>
-            </span>
-          </div>
-          <div className="mw-loader-build">
-            <span className="mw-loader-build-dot" />
-            <span>{hostLabel}</span>
-          </div>
-        </header>
-
         <main className="mw-loader-stage">
           <div className="mw-loader-ribbon">
             <div className="mw-loader-ribbon-aura" aria-hidden />

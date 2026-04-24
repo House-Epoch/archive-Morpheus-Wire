@@ -389,11 +389,11 @@ export function ProjectWorkspace() {
   // / AgentChat shells.
   if (loadState === 'loading' || loadState === 'initial') {
     const hintLines = [
-      'We are gathering the latest version of your production.',
-      'Your boards, references, and timeline will appear together when the workspace is ready.',
+      'Gathering your latest production.',
+      'Boards, references, and timeline will appear together.',
     ];
     if (loadAttempt > 1) {
-      hintLines.unshift(`Still opening ${currentProject.name}. Keeping the workspace in sync.`);
+      hintLines.unshift(`Still opening ${currentProject.name}.`);
     }
     return (
       <PageLoader
