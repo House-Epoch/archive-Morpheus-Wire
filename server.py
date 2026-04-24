@@ -1989,8 +1989,31 @@ def _supabase_job_to_worker_payload(
     # computation so the number matches what the workspace snapshot
     # reports for the same project. Non-enumerable active phases
     # (phase 0 verify, phase 6 export mid-run) leave this as None.
+    #
+    # graph_state_persistence 2026-04-23 Fix 1 — pass the cached row
+    # through so `pipeline_runtime_progress` can emit `kind="failure"`
+    # when `status="error"` and `kind="stalled"` when the row is still
+    # `running` but hasn't been updated in >60 s. The row is already
+    # in-hand from `_project_workers_payload_async`'s single
+    # `list_pipeline_jobs` call, so this threads through at zero new
+    # Supabase cost.
+    pipeline_job_status = _pipeline_job_status_from_row(row)
     try:
-        sub_progress = _job_sub_progress(target_phase) if status in {"running", "idle"} else None
+        if status in {"running", "idle"}:
+            sub_progress = _job_sub_progress(
+                target_phase,
+                pipeline_job_status=pipeline_job_status,
+            )
+        elif status == "error":
+            # Reuse the same path so the failure sentinel lands on the
+            # worker payload even after the worker has moved the row
+            # out of the running/idle set.
+            sub_progress = _job_sub_progress(
+                target_phase,
+                pipeline_job_status=pipeline_job_status,
+            )
+        else:
+            sub_progress = None
     except Exception:
         sub_progress = None
 
@@ -2325,9 +2348,43 @@ def _job_checkpoint_progress(target_phase: int) -> tuple[int, int]:
     return active_phase, progress
 
 
-def _job_progress_details(target_phase: int) -> tuple[int, int, str]:
+def _pipeline_job_status_from_row(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Project a cached `screenwire_pipeline_jobs` row onto the shape
+    expected by `workspace_api._active_phase_detail` /
+    `pipeline_runtime_progress` for Pillar 2.4B (graph_state_persistence
+    2026-04-23 Fix 1).
+
+    The row is the one we already fetched in
+    `_project_workers_payload_async` (a single `list_pipeline_jobs` call
+    per workspace snapshot) or in `_schedule_pipeline_job` — NOT a
+    fresh Supabase lookup. Returning `None` for a missing / malformed
+    row keeps the legacy pre-Fix-1 progress behaviour.
+    """
+    if not isinstance(row, dict):
+        return None
+    status = str(row.get("status") or "").strip().lower()
+    if not status:
+        return None
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    return {
+        "status": status,
+        "updated_at": str(row.get("updated_at") or ""),
+        "message": str(row.get("message") or ""),
+        "payload": payload,
+    }
+
+
+def _job_progress_details(
+    target_phase: int,
+    pipeline_job_status: dict[str, Any] | None = None,
+) -> tuple[int, int, str]:
     manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
-    details = pipeline_runtime_progress(PROJECT_DIR, manifest, target_phase)
+    details = pipeline_runtime_progress(
+        PROJECT_DIR,
+        manifest,
+        target_phase,
+        pipeline_job_status=pipeline_job_status,
+    )
     return (
         int(details.get("activePhase") or target_phase),
         int(details.get("progress") or 0),
@@ -2335,14 +2392,29 @@ def _job_progress_details(target_phase: int) -> tuple[int, int, str]:
     )
 
 
-def _job_sub_progress(target_phase: int) -> dict[str, Any] | None:
+def _job_sub_progress(
+    target_phase: int,
+    pipeline_job_status: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
     """Return the structured {kind, done, expected} sub-progress for
     the current pipeline target_phase, or None when the active phase
     isn't enumerable. CONCURRENCY_ROADMAP F3 — lets worker rows +
     workspace snapshot carry a structured counter alongside the
-    opaque message string."""
+    opaque message string.
+
+    When `pipeline_job_status` is provided (a cached pipeline_jobs row
+    projected via `_pipeline_job_status_from_row`) the returned dict may
+    carry `kind="failure"` or `kind="stalled"` sentinels per
+    graph_state_persistence 2026-04-23 Fix 1, so the UI can render a
+    red failure badge or an amber stalled indicator instead of a frozen
+    progress bar."""
     manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
-    details = pipeline_runtime_progress(PROJECT_DIR, manifest, target_phase)
+    details = pipeline_runtime_progress(
+        PROJECT_DIR,
+        manifest,
+        target_phase,
+        pipeline_job_status=pipeline_job_status,
+    )
     sub = details.get("subProgress")
     if isinstance(sub, dict) and "kind" in sub:
         return sub

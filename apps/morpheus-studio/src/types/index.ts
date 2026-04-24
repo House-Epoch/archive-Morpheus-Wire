@@ -294,6 +294,13 @@ export interface WorkerLastCompleted {
 // CONCURRENCY_ROADMAP F3 — structured counter emitted alongside the
 // opaque `message` string. Rendered as "17/26 frames" next to the
 // progress bar so the UI doesn't have to regex the message.
+//
+// graph_state_persistence 2026-04-23 Fix 1 — the same `subProgress`
+// slot now also carries terminal-state sentinels from the backend
+// (kind="failure" when `screenwire_pipeline_jobs.status` is `error`
+// and kind="stalled" when a running job hasn't posted an update in
+// >60 s). These two kinds omit `done`/`expected` and carry their own
+// shape — `WorkerActivity.tsx` narrows on `kind` before rendering.
 export interface WorkerSubProgress {
   kind:
     | 'scenes_written'
@@ -301,9 +308,16 @@ export interface WorkerSubProgress {
     | 'reference_entities'
     | 'frames_composed'
     | 'clips_rendered'
+    | 'failure'
+    | 'stalled'
     | string; // future-proof — allow unknown kinds to forward-compat
-  done: number;
-  expected: number;
+  done?: number;
+  expected?: number;
+  // Failure sentinel fields (kind === 'failure').
+  retryable?: boolean;
+  lastFailureMessage?: string;
+  // Stalled sentinel field (kind === 'stalled').
+  stalledForSeconds?: number;
 }
 
 export interface WorkerStatus {

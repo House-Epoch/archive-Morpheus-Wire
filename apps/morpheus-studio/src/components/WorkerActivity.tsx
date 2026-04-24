@@ -9,6 +9,7 @@ import {
   LayoutGrid,
   Loader2,
   MapPin,
+  RefreshCw,
   Square,
 } from 'lucide-react';
 import { useMorpheusStore } from '../store';
@@ -182,12 +183,66 @@ export function WorkerNavStrip() {
 
   // CONCURRENCY_ROADMAP F3 + F6 — structured sub-counter + ETA rendered
   // next to the percent. Falls back gracefully when either is null.
+  //
+  // graph_state_persistence 2026-04-23 Fix 1 — the `subProgress` slot
+  // now also carries failure / stalled sentinels from the backend. We
+  // branch on `kind` before rendering the counter so those two terminal
+  // states get their own (red / amber) affordance instead of being
+  // shoehorned into the "17/26 frames" text.
   const subProgress = primaryWorker?.subProgress ?? null;
+  const isFailureSentinel = subProgress?.kind === 'failure';
+  const isStalledSentinel = subProgress?.kind === 'stalled';
   const etaSeconds = primaryWorker?.etaSeconds ?? null;
-  const subCounterText = subProgress
-    ? `${subProgress.done}/${subProgress.expected} ${formatSubProgressKind(subProgress.kind)}`
-    : null;
-  const etaText = etaSeconds != null ? formatEtaRelative(etaSeconds) : null;
+  const subCounterText =
+    subProgress && !isFailureSentinel && !isStalledSentinel
+      ? `${subProgress.done ?? 0}/${subProgress.expected ?? 0} ${formatSubProgressKind(subProgress.kind)}`
+      : null;
+  const etaText =
+    etaSeconds != null && !isFailureSentinel && !isStalledSentinel
+      ? formatEtaRelative(etaSeconds)
+      : null;
+
+  // Failure state — `screenwire_pipeline_jobs.status === 'error'`. The
+  // backend sets `subProgress.kind = "failure"` and pins progress at the
+  // end of the active phase band. The UI surfaces a red failure badge
+  // in place of the progress bar plus an inline Retry CTA.
+  if (isFailureSentinel) {
+    const failureMessage = subProgress?.lastFailureMessage || lineCopy;
+    return (
+      <div className="nav-worker-strip" data-testid="nav-worker-strip">
+        <div className="nav-worker-strip-main">
+          <div className="worker-icon-wrap">
+            <AlertCircle size={12} />
+          </div>
+          <div className="nav-worker-strip-copy">
+            <span className="nav-worker-strip-message">
+              {primaryWorker?.message || 'Build failed'}
+            </span>
+            {failureMessage && failureMessage !== primaryWorker?.message ? (
+              <span className="nav-worker-strip-meta" data-testid="nav-worker-strip-meta">
+                {failureMessage}
+              </span>
+            ) : null}
+          </div>
+        </div>
+        <div className="nav-worker-strip-side">
+          <span
+            className="worker-events-badge is-error"
+            data-testid="nav-worker-failure-badge"
+            title={failureMessage || 'Build failed'}
+          >
+            Failed
+          </span>
+          {subProgress?.retryable !== false ? (
+            <WorkerRetryButton
+              workerId={primaryWorker?.id ?? null}
+              failureMessage={failureMessage || null}
+            />
+          ) : null}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="nav-worker-strip" data-testid="nav-worker-strip">
@@ -205,7 +260,11 @@ export function WorkerNavStrip() {
         </div>
         <div className="nav-worker-strip-copy">
           <span className="nav-worker-strip-message">
-            {isStaleReviewGate ? 'Ready for review — click Continue' : lineCopy}
+            {isStaleReviewGate
+              ? 'Ready for review — click Continue'
+              : isStalledSentinel
+                ? 'Investigating — build appears stalled'
+                : lineCopy}
           </span>
           {(subCounterText || etaText) && (
             <span className="nav-worker-strip-meta" data-testid="nav-worker-strip-meta">
@@ -218,7 +277,15 @@ export function WorkerNavStrip() {
       </div>
       <div className="nav-worker-strip-side">
         <WorkerStopButton compact />
-        {staleBanner(primaryWorker?.statusAsOf, now) ? (
+        {isStalledSentinel ? (
+          <span
+            className="nav-worker-stale-banner nav-worker-stalled-indicator"
+            data-testid="nav-worker-stalled-indicator"
+            title={`Build appears stalled (${Math.round(subProgress?.stalledForSeconds ?? 0)}s since last update)`}
+          >
+            Investigating
+          </span>
+        ) : staleBanner(primaryWorker?.statusAsOf, now) ? (
           <span
             className="nav-worker-stale-banner"
             data-testid="nav-worker-stale-banner"
@@ -234,6 +301,73 @@ export function WorkerNavStrip() {
         />
       </div>
     </div>
+  );
+}
+
+/**
+ * graph_state_persistence 2026-04-23 Fix 1 — inline Retry CTA rendered
+ * next to the failure badge. Wires to the same
+ * `API.workers.cancelAll` + workspace rehydrate flow used by
+ * `WorkerStopButton` (tier 2 cancel) so we do not hard-code a new
+ * backend endpoint — when the user clicks Retry we clear any stuck
+ * job row and reload the workspace, which re-queues the catch-up on
+ * the next snapshot pass via `_ensure_pipeline_catchup`. If a
+ * dedicated retry endpoint lands later, swap the body of `handleRetry`
+ * to call it.
+ */
+function WorkerRetryButton({
+  workerId,
+  failureMessage,
+}: {
+  workerId: string | null;
+  failureMessage: string | null;
+}) {
+  const { currentProject, hydrateWorkspace, setWorkers } = useMorpheusStore();
+  const [isRetrying, setIsRetrying] = useState(false);
+
+  if (!currentProject) {
+    return null;
+  }
+
+  const handleRetry = async () => {
+    setIsRetrying(true);
+    const projectId = currentProject.id;
+    try {
+      try {
+        await API.workers.cancelAll(projectId);
+      } catch (error) {
+        console.warn('Retry cancel step failed; falling back to bridge:', error);
+        try {
+          await desktopService.cancelProjectJobsViaBridge(projectId);
+        } catch (bridgeError) {
+          console.error('Retry bridge cancel fallback failed:', bridgeError);
+        }
+      }
+      const [snapshot, workerState] = await Promise.all([
+        API.workspace.get(projectId),
+        API.workers.getStatus(projectId).catch(() => []),
+      ]);
+      hydrateWorkspace({ ...snapshot, workers: workerState });
+      setWorkers(workerState);
+    } finally {
+      setIsRetrying(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      className="worker-stop-btn is-compact"
+      onClick={() => void handleRetry()}
+      disabled={isRetrying}
+      data-testid="nav-worker-retry-btn"
+      data-worker-id={workerId ?? undefined}
+      aria-label={failureMessage ? `Retry failed build: ${failureMessage}` : 'Retry failed build'}
+      title={failureMessage ? `Retry: ${failureMessage}` : 'Retry failed build'}
+    >
+      <RefreshCw size={11} />
+      <span>{isRetrying ? 'Retrying...' : 'Retry'}</span>
+    </button>
   );
 }
 

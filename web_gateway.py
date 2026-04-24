@@ -24,6 +24,14 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from graph.api import (
+    bind_correlation_id,
+    current_correlation_id,
+    install_correlation_log_filter,
+    new_correlation_id,
+    reset_correlation_id,
+)
 from runtime_logging import configure_logging, log_event
 from supabase_persistence import (
     get_supabase_persistence,
@@ -35,6 +43,13 @@ from workspace_api import phase_completion_state, pipeline_runtime_progress
 APP_DIR = Path(__file__).resolve().parent
 load_dotenv(APP_DIR / ".env")
 LOGGER = configure_logging("screenwire-gateway")
+
+# Pillar 1.3 — Cross-service correlation tracing. Stamp every stdout record
+# with [cid=<uuid>] whenever a request has bound a correlation_id via the
+# correlation_middleware below. Same ID threads browser -> gateway -> sidecar
+# -> worker so `grep <id> <railway_log>` is a one-step operator drill. See
+# AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3.
+install_correlation_log_filter(logging.getLogger())
 DEFAULT_PROJECTS_ROOT = Path("/data/projects") if Path("/data").exists() else APP_DIR / "projects"
 PROJECTS_ROOT = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", str(DEFAULT_PROJECTS_ROOT))).resolve()
 TEMPLATE_ROOT = Path(os.getenv("SCREENWIRE_TEMPLATE_ROOT", APP_DIR / "projects" / "_template")).resolve()
@@ -437,9 +452,26 @@ async def supabase_rest_write(
         timeout=10.0,
     )
     if response.status_code >= 400:
+        # HIGH-1 (inspection §4) — do NOT embed response.text in the
+        # HTTPException.detail. PostgREST payloads routinely echo column names,
+        # constraint names, and row values into error responses; surfacing that
+        # to the browser leaks DB-internal schema (and occasionally another
+        # session's user data on concurrent-conflict 502s). Keep the full body
+        # server-side, return an opaque message + correlation_id to the client.
+        cid = current_correlation_id()
+        gateway_log(
+            logging.ERROR,
+            "supabase_rest_write_failed",
+            method=method.upper(),
+            table=table,
+            status_code=response.status_code,
+            body=response.text[:2000],
+            correlation_id=cid,
+        )
         raise HTTPException(
             status_code=502,
-            detail=f"Supabase {method} {table} failed: {response.text[:200]}",
+            detail="Upstream persistence error.",
+            headers={"x-correlation-id": cid},
         )
     try:
         payload = response.json()
@@ -464,18 +496,23 @@ async def supabase_rest_select(table: str, params: dict[str, str]) -> list[dict[
     response = await client.get(url, headers=headers, params=params, timeout=10.0)
 
     if response.status_code >= 400:
-        snippet = response.text[:200]
+        # HIGH-1 (inspection §4) — do NOT leak the upstream body into the
+        # client-visible detail. Keep the full body in the structured
+        # server-side log; return opaque message + correlation_id.
+        cid = current_correlation_id()
         gateway_log(
             logging.ERROR,
             "supabase_rest_select_failed",
             table=table,
             status_code=response.status_code,
             params=params,
-            body=snippet,
+            body=response.text[:2000],
+            correlation_id=cid,
         )
         raise HTTPException(
             status_code=502,
-            detail=f"Supabase query failed for {table} (status {response.status_code}): {snippet}",
+            detail="Upstream persistence error.",
+            headers={"x-correlation-id": cid},
         )
 
     payload = response.json()
@@ -1670,6 +1707,11 @@ async def ensure_runtime_backend(
     except HTTPException:
         raise
     except Exception as exc:
+        # Do NOT leak str(exc) into the client-facing detail. Exception text
+        # here routinely embeds 127.0.0.1:<port> sidecar URLs, subprocess
+        # stderr, and other topology details. Keep the trace server-side,
+        # return opaque detail + correlation_id.
+        cid = current_correlation_id()
         gateway_log(
             logging.ERROR,
             "backend_unavailable",
@@ -1677,8 +1719,13 @@ async def ensure_runtime_backend(
             project_dir=str(project_dir),
             error_type=type(exc).__name__,
             error=str(exc),
+            correlation_id=cid,
         )
-        raise HTTPException(status_code=502, detail=f"Runtime backend unavailable: {exc}") from exc
+        raise HTTPException(
+            status_code=502,
+            detail="Runtime backend unavailable.",
+            headers={"x-correlation-id": cid},
+        ) from exc
 
 
 @dataclass(slots=True)
@@ -1727,6 +1774,78 @@ try:
 except Exception as _tc_exc:  # pragma: no cover - defensive import guard
     logging.getLogger("gateway").warning(
         "team_console_router_import_failed: %s", _tc_exc
+    )
+
+
+# Pillar 1.3 — Cross-service correlation tracing middleware.
+# Mirrors server.py::ui_route_audit_middleware: honour an inbound
+# x-correlation-id header (so a gateway invoked from another gateway or
+# a retried request keeps the same trace ID) or mint a fresh UUID4. Bind
+# it via contextvars for the duration of the request so `gateway_log`
+# lines and the sidecar-forwarding headers all carry the same ID. Echo
+# the ID on the response so the browser / curl / support can quote it.
+@app.middleware("http")
+async def correlation_middleware(request: Request, call_next):
+    inbound_cid = (
+        request.headers.get("x-correlation-id")
+        or request.headers.get("x-screenwire-correlation-id")
+        or new_correlation_id()
+    )
+    correlation_tokens = bind_correlation_id(inbound_cid, "gateway")
+    cid = current_correlation_id()
+    try:
+        response = await call_next(request)
+    finally:
+        reset_correlation_id(correlation_tokens)
+    response.headers["x-correlation-id"] = cid
+    return response
+
+
+# Pillar 1.3 — Exception handlers that guarantee every 5xx response body
+# carries a dedicated `correlation_id` field (NOT embedded inside the
+# user-facing `detail`, where users mistake it for the error cause). The
+# middleware above already echoes the ID on the response header; these
+# handlers extend that contract to the JSON body so the UI can display
+# it alongside the generic error copy ("support code: <cid>").
+@app.exception_handler(StarletteHTTPException)
+async def correlation_http_exception_handler(
+    request: Request, exc: StarletteHTTPException
+) -> Response:
+    cid = current_correlation_id()
+    headers = dict(exc.headers or {})
+    headers.setdefault("x-correlation-id", cid)
+    body: dict[str, Any] = {"detail": exc.detail}
+    if exc.status_code >= 500:
+        body["correlation_id"] = cid
+        gateway_log(
+            logging.ERROR,
+            "gateway_http_exception_5xx",
+            status_code=exc.status_code,
+            path=str(request.url.path),
+            method=request.method,
+            correlation_id=cid,
+        )
+    return JSONResponse(status_code=exc.status_code, content=body, headers=headers)
+
+
+@app.exception_handler(Exception)
+async def correlation_unhandled_exception_handler(
+    request: Request, exc: Exception
+) -> Response:
+    cid = current_correlation_id()
+    gateway_log(
+        logging.ERROR,
+        "gateway_unhandled_exception",
+        path=str(request.url.path),
+        method=request.method,
+        error_type=type(exc).__name__,
+        error=str(exc)[:500],
+        correlation_id=cid,
+    )
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error.", "correlation_id": cid},
+        headers={"x-correlation-id": cid},
     )
 
 
@@ -2430,9 +2549,35 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
                     scaffold_only=True,
                 )
             except media_mirror.MediaMirrorUnavailable as exc:
-                raise HTTPException(status_code=503, detail=f"Storage rehydration unavailable: {exc}")
+                cid = current_correlation_id()
+                gateway_log(
+                    logging.ERROR,
+                    "mirror_rehydrate_unavailable",
+                    project_id=project_id,
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:500],
+                    correlation_id=cid,
+                )
+                raise HTTPException(
+                    status_code=503,
+                    detail="Storage rehydration unavailable.",
+                    headers={"x-correlation-id": cid},
+                )
             except Exception as exc:
-                raise HTTPException(status_code=502, detail=f"Storage rehydration failed: {exc}")
+                cid = current_correlation_id()
+                gateway_log(
+                    logging.ERROR,
+                    "mirror_rehydrate_failed",
+                    project_id=project_id,
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:500],
+                    correlation_id=cid,
+                )
+                raise HTTPException(
+                    status_code=502,
+                    detail="Storage rehydration failed.",
+                    headers={"x-correlation-id": cid},
+                )
         if not manifest_path.exists():
             # Rehydration came back empty — Storage has no mirror for this
             # project. Could be a brand new project that hasn't yet finished
@@ -2607,6 +2752,7 @@ async def bridge_media_signed_url(
                     storage_status=status_code,
                 )
                 raise HTTPException(status_code=404, detail="Media asset not found.")
+            cid = current_correlation_id()
             gateway_log(
                 logging.ERROR,
                 "media_signed_url_failed",
@@ -2616,8 +2762,13 @@ async def bridge_media_signed_url(
                 filename=safe_filename,
                 storage_status=status_code,
                 error=str(exc)[:500],
+                correlation_id=cid,
             )
-            raise HTTPException(status_code=502, detail=f"Storage sign failed: {exc}")
+            raise HTTPException(
+                status_code=502,
+                detail="Storage sign failed.",
+                headers={"x-correlation-id": cid},
+            )
         try:
             await media_mirror.upload_media_file(
                 owner_user_id,
@@ -2642,6 +2793,7 @@ async def bridge_media_signed_url(
         except media_mirror.MediaMirrorUnavailable:
             raise HTTPException(status_code=503, detail="Media storage is not configured.")
         except httpx.HTTPStatusError as retry_exc:
+            cid = current_correlation_id()
             gateway_log(
                 logging.ERROR,
                 "media_signed_url_backfill_failed",
@@ -2651,9 +2803,15 @@ async def bridge_media_signed_url(
                 filename=safe_filename,
                 storage_status=retry_exc.response.status_code if retry_exc.response is not None else None,
                 error=str(retry_exc)[:500],
+                correlation_id=cid,
             )
-            raise HTTPException(status_code=502, detail=f"Storage sign failed: {retry_exc}")
+            raise HTTPException(
+                status_code=502,
+                detail="Storage sign failed.",
+                headers={"x-correlation-id": cid},
+            )
         except Exception as backfill_exc:
+            cid = current_correlation_id()
             gateway_log(
                 logging.ERROR,
                 "media_signed_url_backfill_failed",
@@ -2663,8 +2821,13 @@ async def bridge_media_signed_url(
                 filename=safe_filename,
                 error_type=type(backfill_exc).__name__,
                 error=str(backfill_exc)[:500],
+                correlation_id=cid,
             )
-            raise HTTPException(status_code=502, detail=f"Storage backfill failed: {backfill_exc}")
+            raise HTTPException(
+                status_code=502,
+                detail="Storage backfill failed.",
+                headers={"x-correlation-id": cid},
+            )
     return result
 
 
@@ -2761,8 +2924,17 @@ async def _cancel_and_drain_project_jobs(
                     "select": "job_key",
                 },
             )
-        except Exception:
+        except Exception as exc:  # noqa: bare-except-ok
             # Transient select failure — retry, don't falsely claim drained.
+            # Log at DEBUG so operators can trace retry cadence without
+            # changing the retry-then-fail behaviour the outer loop relies on.
+            gateway_log(
+                logging.DEBUG,
+                "cancel_and_drain_select_transient",
+                project_id=project_id,
+                error_type=type(exc).__name__,
+                error=str(exc)[:200],
+            )
             running = None
         if running == []:
             drained = True
@@ -3242,6 +3414,14 @@ async def proxy_runtime_http(project_id: str, full_path: str, request: Request) 
     if session_id:
         headers["X-Screenwire-Session-Id"] = session_id
 
+    # Pillar 1.3 — thread the current correlation_id (bound by
+    # correlation_middleware above) into the sidecar request so the
+    # sidecar's ui_route_audit_middleware can adopt the same trace and
+    # downstream logs/pipeline_events rows all stamp the same ID.
+    _cid = current_correlation_id()
+    if _cid:
+        headers["x-correlation-id"] = _cid
+
     if _runtime_workspace_request(project_id, target_path, request.method):
         _upsert_write_lease(
             project_id,
@@ -3282,7 +3462,23 @@ async def proxy_runtime_http(project_id: str, full_path: str, request: Request) 
             timeout=None,
         )
     except httpx.HTTPError as exc:
-        raise HTTPException(status_code=502, detail=f"Runtime request failed: {exc}") from exc
+        # Do NOT leak str(exc) — it embeds the 127.0.0.1:<port> sidecar URL.
+        # Log full exception server-side, return opaque detail + cid.
+        cid = current_correlation_id()
+        gateway_log(
+            logging.ERROR,
+            "proxy_runtime_http_upstream_failed",
+            project_id=project_id,
+            target_path=target_path,
+            error_type=type(exc).__name__,
+            error=str(exc)[:500],
+            correlation_id=cid,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="Runtime request failed.",
+            headers={"x-correlation-id": cid},
+        ) from exc
 
     response_headers = {
         key: value
@@ -3301,65 +3497,94 @@ async def proxy_runtime_http(project_id: str, full_path: str, request: Request) 
 @app.websocket("/runtime/{project_id}/ws")
 @app.websocket("/runtime/{project_id}/ws/projects/{socket_project_id}")
 async def proxy_runtime_ws(project_id: str, websocket: WebSocket, socket_project_id: str | None = None) -> None:
+    # Pillar 1.3 — FastAPI's HTTP middleware chain does NOT run for
+    # websocket connections, so we bind the correlation_id manually
+    # here and reset in finally. Honour an inbound x-correlation-id
+    # header (browser forwarded from an earlier HTTP request) or mint
+    # a fresh ID. Forward the ID to the sidecar via additional_headers
+    # on the upstream websockets.connect so the sidecar ws handler
+    # adopts the same trace.
+    inbound_cid = (
+        websocket.headers.get("x-correlation-id")
+        or websocket.headers.get("x-screenwire-correlation-id")
+        or new_correlation_id()
+    )
+    correlation_tokens = bind_correlation_id(inbound_cid, "gateway")
     try:
-        user = await require_authenticated_user(websocket)
-        owner_user_id = str(user.get("id") or "")
-        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-        port = await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
-        upstream_project_id = socket_project_id or project_id
-        upstream_url = f"ws://127.0.0.1:{port}/ws/projects/{upstream_project_id}"
-
-        async with websockets.connect(
-            upstream_url,
-            ping_interval=20,
-            ping_timeout=20,
-            close_timeout=5,
-            open_timeout=10,
-        ) as upstream:
-            await websocket.accept()
-
-            async def client_to_upstream() -> None:
-                while True:
-                    message = await websocket.receive()
-                    if message["type"] == "websocket.disconnect":
-                        break
-                    if message.get("text") is not None:
-                        await upstream.send(message["text"])
-                    elif message.get("bytes") is not None:
-                        await upstream.send(message["bytes"])
-
-            async def upstream_to_client() -> None:
-                async for message in upstream:
-                    if isinstance(message, bytes):
-                        await websocket.send_bytes(message)
-                    else:
-                        await websocket.send_text(message)
-
-            await asyncio.gather(client_to_upstream(), upstream_to_client())
-    except HTTPException as exc:
-        reason = str(exc.detail) if exc.detail else "Authentication required."
-        code = 1008 if exc.status_code in {401, 403, 404} else 1011
-        await websocket.close(code=code, reason=reason[:120])
-        return
-    except WebSocketDisconnect:
-        return
-    except Exception as exc:
-        # @AI_WARN: reason=str(exc)[:120] forwarded to the client leaks any
-        # exception text the upstream proxy chose to raise (see inspection
-        # report §4 "info-leak over WS close frame"). Keep a structured
-        # server-side log so we can correlate without trusting the client
-        # to surface it.
-        gateway_log(
-            logging.WARNING,
-            "proxy_runtime_ws_unhandled",
-            project_id=project_id,
-            error_type=type(exc).__name__,
-            error=str(exc)[:500],
-        )
         try:
-            await websocket.close(code=1011, reason=str(exc)[:120])
-        except RuntimeError:
+            user = await require_authenticated_user(websocket)
+            owner_user_id = str(user.get("id") or "")
+            project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+            port = await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
+            upstream_project_id = socket_project_id or project_id
+            upstream_url = f"ws://127.0.0.1:{port}/ws/projects/{upstream_project_id}"
+
+            async with websockets.connect(
+                upstream_url,
+                ping_interval=20,
+                ping_timeout=20,
+                close_timeout=5,
+                open_timeout=10,
+                additional_headers={"x-correlation-id": current_correlation_id()},
+            ) as upstream:
+                await websocket.accept()
+
+                async def client_to_upstream() -> None:
+                    while True:
+                        message = await websocket.receive()
+                        if message["type"] == "websocket.disconnect":
+                            break
+                        if message.get("text") is not None:
+                            await upstream.send(message["text"])
+                        elif message.get("bytes") is not None:
+                            await upstream.send(message["bytes"])
+
+                async def upstream_to_client() -> None:
+                    async for message in upstream:
+                        if isinstance(message, bytes):
+                            await websocket.send_bytes(message)
+                        else:
+                            await websocket.send_text(message)
+
+                await asyncio.gather(client_to_upstream(), upstream_to_client())
+        except HTTPException as exc:
+            # HTTPException.detail on auth/runtime failures is now a stable
+            # opaque string (see HIGH-1/HIGH-2 hardening) so forwarding it as
+            # the close-frame reason no longer leaks upstream text. We still
+            # cap at 120 chars to respect the RFC-6455 reason length limit and
+            # append the correlation_id so support can cross-reference the
+            # server-side log.
+            cid = current_correlation_id()
+            base_reason = str(exc.detail) if exc.detail else "Authentication required."
+            reason = f"{base_reason} cid={cid}" if cid else base_reason
+            code = 1008 if exc.status_code in {401, 403, 404} else 1011
+            await websocket.close(code=code, reason=reason[:120])
             return
+        except WebSocketDisconnect:
+            return
+        except Exception as exc:
+            # HIGH-2 (inspection §4) — NEVER put str(exc) in the WS close-frame
+            # reason. Browsers expose CloseEvent.reason to JS and intermediate
+            # proxies log it; upstream httpx/websockets exceptions routinely
+            # include the 127.0.0.1:<port> sidecar URL which leaks process
+            # topology. Replace with a stable code + correlation_id; keep the
+            # full structured log server-side for operator correlation.
+            cid = current_correlation_id()
+            gateway_log(
+                logging.WARNING,
+                "proxy_runtime_ws_unhandled",
+                project_id=project_id,
+                error_type=type(exc).__name__,
+                error=str(exc)[:500],
+                correlation_id=cid,
+            )
+            reason = f"internal error cid={cid}" if cid else "internal error"
+            try:
+                await websocket.close(code=1011, reason=reason[:120])
+            except RuntimeError:
+                return
+    finally:
+        reset_correlation_id(correlation_tokens)
 
 
 @app.get("/{full_path:path}")

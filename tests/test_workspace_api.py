@@ -4,6 +4,7 @@ import json
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import workspace_api
 from graph.store import GraphStore
@@ -142,6 +143,171 @@ def test_workspace_snapshot_reports_skeleton_review_after_initial_cc_completion(
     snapshot = build_workspace_snapshot(project_id, project_dir)
 
     assert snapshot["project"]["status"] == "skeleton_review"
+
+
+def _pipeline_runtime_progress_phase_2_fixture(tmp_path: Path) -> dict[str, Any]:
+    """Shared fixture for the graph_state_persistence 2026-04-23 Fix 1 tests:
+    a project whose manifest has phases 0 + 1 complete and phase 2 pending,
+    with a 3-frame graph where no frame carries enrichment. That produces
+    a stable "Building narrative graph..." / ~48% baseline on the main
+    runtime-progress path — exactly the state the stalled-pipeline_jobs
+    row has historically been frozen at, so it makes the best ground
+    truth for the failure / stalled overrides.
+    """
+    _write(
+        tmp_path / "project_manifest.json",
+        json.dumps(
+            {
+                "projectName": "Fix1 Project",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "ready"},
+                    "phase_3": {"status": "ready"},
+                },
+            },
+            indent=2,
+        ),
+    )
+    _write(
+        tmp_path / "graph" / "narrative_graph.json",
+        json.dumps(
+            {
+                "scenes": {"scene_01": {"scene_id": "scene_01"}},
+                "frames": {
+                    "f_001": {"frame_id": "f_001", "scene_id": "scene_01"},
+                    "f_002": {"frame_id": "f_002", "scene_id": "scene_01"},
+                    "f_003": {"frame_id": "f_003", "scene_id": "scene_01"},
+                },
+                "locations": {},
+                "dialogue": {},
+            },
+            indent=2,
+        ),
+    )
+    return json.loads((tmp_path / "project_manifest.json").read_text(encoding="utf-8"))
+
+
+def test_pipeline_runtime_progress_running_job_preserves_existing_progress(tmp_path: Path) -> None:
+    """Fix 1 — baseline: a running job with a fresh `updated_at` must
+    pass through the existing on-disk progress verbatim. This guards
+    against regressions when the new `pipeline_job_status` parameter is
+    wired in everywhere."""
+    manifest = _pipeline_runtime_progress_phase_2_fixture(tmp_path)
+
+    baseline = pipeline_runtime_progress(tmp_path, manifest, 3)
+
+    running_status = {
+        "status": "running",
+        "updated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "message": "Building narrative graph...",
+        "payload": {"failure_cause": None},
+    }
+    decorated = pipeline_runtime_progress(
+        tmp_path, manifest, 3, pipeline_job_status=running_status
+    )
+
+    assert decorated["activePhase"] == baseline["activePhase"] == 2
+    assert decorated["progress"] == baseline["progress"]
+    assert decorated["message"] == baseline["message"]
+    # The enrichment sub-progress shape (or None) must pass through
+    # untouched when the job is healthy.
+    assert decorated["subProgress"] == baseline["subProgress"]
+
+
+def test_pipeline_runtime_progress_error_job_emits_failure_tuple(tmp_path: Path) -> None:
+    """Fix 1 — `status='error'` flips the workspace out of the frozen
+    "Building narrative graph..." string into a structured failure
+    sentinel. Progress pins to the top of the active phase band (not
+    100%!) so the segmented bar lands at a stable, recognizable
+    position. `retryable` defaults to True so the UI shows the Retry CTA.
+    """
+    manifest = _pipeline_runtime_progress_phase_2_fixture(tmp_path)
+
+    error_status = {
+        "status": "error",
+        "updated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "message": "Pipeline job failed with exit 1",
+        "payload": {
+            "failure_cause": "pydantic_validation",
+            "circuit_breaker": {"signature": "a1238c29", "same_count": 3},
+        },
+    }
+    result = pipeline_runtime_progress(
+        tmp_path, manifest, 3, pipeline_job_status=error_status
+    )
+
+    assert result["activePhase"] == 2
+    # End of phase 2 band (45 + 13 = 58). Must NOT be 100 because that
+    # would let the workspace read as "done" for a failed build.
+    assert result["progress"] == 58
+    assert result["message"] == "pydantic_validation"
+
+    sub = result["subProgress"]
+    assert isinstance(sub, dict)
+    assert sub["kind"] == "failure"
+    assert sub["retryable"] is True
+    assert sub["lastFailureMessage"] == "Pipeline job failed with exit 1"
+
+
+def test_pipeline_runtime_progress_error_job_without_failure_cause_falls_back(
+    tmp_path: Path,
+) -> None:
+    """Fix 1 — when `failure_cause` is missing (e.g. the row was written
+    by the generic-exit handler before Fix 3 lands), the surfaced message
+    falls back to the literal "Build failed" copy so the UI still
+    surfaces *something* actionable."""
+    manifest = _pipeline_runtime_progress_phase_2_fixture(tmp_path)
+
+    error_status = {
+        "status": "error",
+        "updated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "message": "",
+        "payload": {},
+    }
+    result = pipeline_runtime_progress(
+        tmp_path, manifest, 3, pipeline_job_status=error_status
+    )
+
+    assert result["message"] == "Build failed"
+    assert result["subProgress"]["kind"] == "failure"
+    assert result["subProgress"]["retryable"] is True
+
+
+def test_pipeline_runtime_progress_stale_running_job_emits_stalled_tuple(
+    tmp_path: Path,
+) -> None:
+    """Fix 1 — a job still in `status='running'` whose `updated_at` is
+    >60 s old is a dead worker. The workspace overlays the stalled
+    sentinel so the UI renders an amber "Investigating" banner instead
+    of freezing on a "Building..." string that will never advance. The
+    underlying progress number is preserved so the segmented bar does
+    not visually reset when the stall detector fires."""
+    manifest = _pipeline_runtime_progress_phase_2_fixture(tmp_path)
+    baseline = pipeline_runtime_progress(tmp_path, manifest, 3)
+
+    stale_ts = (datetime.now(timezone.utc)).timestamp() - 120  # 2 min old
+    stale_iso = datetime.fromtimestamp(stale_ts, tz=timezone.utc).isoformat().replace(
+        "+00:00", "Z"
+    )
+    running_stale_status = {
+        "status": "running",
+        "updated_at": stale_iso,
+        "message": "Building narrative graph...",
+        "payload": {},
+    }
+
+    result = pipeline_runtime_progress(
+        tmp_path, manifest, 3, pipeline_job_status=running_stale_status
+    )
+
+    assert result["activePhase"] == 2
+    assert result["progress"] == baseline["progress"]
+    assert result["message"] == "Build appears stalled — investigating..."
+    sub = result["subProgress"]
+    assert isinstance(sub, dict)
+    assert sub["kind"] == "stalled"
+    assert sub["stalledForSeconds"] >= 60
 
 
 def test_pipeline_runtime_progress_reports_phase_1_scene_checkpoint(tmp_path: Path) -> None:

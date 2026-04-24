@@ -1274,11 +1274,39 @@ def _sub_progress(phase_number: int, done: int, expected: int) -> dict[str, Any]
     }
 
 
+def _pipeline_job_stalled_seconds(status_hint: dict[str, Any]) -> int | None:
+    """Return the age in seconds of the `updated_at` field on a
+    `screenwire_pipeline_jobs` row, or None when it can't be parsed.
+
+    Used by `_active_phase_detail` to decide whether a running job has
+    gone silent for so long that the workspace should render a
+    "stalled — investigating" indicator instead of the frozen progress
+    bar. Graph-state-persistence 2026-04-23 / Fix 1.
+    """
+    raw = status_hint.get("updated_at")
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        updated_dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if updated_dt.tzinfo is None:
+        updated_dt = updated_dt.replace(tzinfo=timezone.utc)
+    age = (datetime.now(timezone.utc) - updated_dt).total_seconds()
+    if age < 0:
+        return 0
+    return int(age)
+
+
 def _active_phase_detail(
     project_dir: Path,
     manifest: dict[str, Any],
     active_phase: int,
     graph: dict[str, Any] | None = None,
+    pipeline_job_status: dict[str, Any] | None = None,
 ) -> tuple[int, str, dict[str, Any] | None]:
     """Return (progress, message, sub_progress) for the active phase.
 
@@ -1286,6 +1314,82 @@ def _active_phase_detail(
     enumerable phases (1/2/3/4/5 — scenes, frames, references, composed
     frames, clips) or None otherwise. Frontend reads this instead of
     regexing the message string.
+
+    When `pipeline_job_status` is provided (expected shape:
+    ``{"status": str, "updated_at": str, "message": str,
+    "payload": {"failure_cause": str | None, "circuit_breaker": {...}}}``)
+    the function honours `screenwire_pipeline_jobs.status` per Pillar 2.4B
+    of `docs/operational_symmetry_and_observability_plan.md` and Fix 1 of
+    `docs/inspections/graph_state_persistence_2026-04-23.md`:
+
+    * ``status == "error"`` → progress pinned at end-of-active-phase,
+      message set to ``payload.failure_cause`` (or ``"Build failed"``),
+      and a structured ``{"kind": "failure", "retryable": True,
+      "lastFailureMessage": <message>}`` sentinel so the workspace can
+      swap the frozen progress bar for a red failure badge + Retry CTA.
+    * ``status == "running"`` with ``updated_at`` older than 60 s → keep
+      the computed progress but override the message with
+      ``"Build appears stalled — investigating..."`` and a
+      ``{"kind": "stalled", "stalledForSeconds": ...}`` sentinel so the
+      UI can render an amber pulsing indicator.
+
+    When `pipeline_job_status` is None (default) the behaviour is
+    identical to the pre-Fix-1 implementation — every existing caller
+    that passes no job-status dict sees zero change.
+    """
+    status_hint = pipeline_job_status if isinstance(pipeline_job_status, dict) else None
+    if status_hint is not None:
+        status_value = str(status_hint.get("status") or "").strip().lower()
+        if status_value == "error":
+            payload = status_hint.get("payload")
+            payload = payload if isinstance(payload, dict) else {}
+            failure_cause = str(payload.get("failure_cause") or "").strip() or "Build failed"
+            message = str(status_hint.get("message") or "").strip()
+            return (
+                _phase_progress_value(active_phase, 1.0),
+                failure_cause,
+                {
+                    "kind": "failure",
+                    "retryable": True,
+                    "lastFailureMessage": message,
+                },
+            )
+
+    progress, message, sub = _compute_active_phase_detail(
+        project_dir, manifest, active_phase, graph
+    )
+
+    if status_hint is not None:
+        status_value = str(status_hint.get("status") or "").strip().lower()
+        if status_value == "running":
+            stalled_seconds = _pipeline_job_stalled_seconds(status_hint)
+            if stalled_seconds is not None and stalled_seconds > 60:
+                return (
+                    progress,
+                    "Build appears stalled — investigating...",
+                    {
+                        "kind": "stalled",
+                        "stalledForSeconds": int(stalled_seconds),
+                    },
+                )
+
+    return progress, message, sub
+
+
+def _compute_active_phase_detail(
+    project_dir: Path,
+    manifest: dict[str, Any],
+    active_phase: int,
+    graph: dict[str, Any] | None = None,
+) -> tuple[int, str, dict[str, Any] | None]:
+    """Deterministic-from-disk progress computation.
+
+    Factored out of `_active_phase_detail` so the new
+    `pipeline_job_status` gate (Fix 1 — graph_state_persistence
+    2026-04-23) can wrap this pure on-disk pass without churning the
+    existing per-phase early-return ladder. Behaviour must match the
+    pre-Fix-1 implementation byte-for-byte when the workspace is not
+    consulting `screenwire_pipeline_jobs`.
     """
     graph_data = graph if graph is not None else _graph_data(project_dir)
 
@@ -1425,7 +1529,12 @@ def _active_phase_detail(
     return _phase_progress_value(6, 0.55), "Exporting final sequence...", None
 
 
-def pipeline_runtime_progress(project_dir: Path, manifest: dict[str, Any], target_phase: int) -> dict[str, Any]:
+def pipeline_runtime_progress(
+    project_dir: Path,
+    manifest: dict[str, Any],
+    target_phase: int,
+    pipeline_job_status: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Canonical 0-100 project progress + active phase + sub-progress.
 
     CONCURRENCY_ROADMAP F1/F2/F3:
@@ -1439,6 +1548,15 @@ def pipeline_runtime_progress(project_dir: Path, manifest: dict[str, Any], targe
       - Returns a structured `subProgress: {kind, done, expected}` so
         the UI can render "17/26 frames" without string-parsing the
         `message`.
+
+    `pipeline_job_status` is the optional
+    `screenwire_pipeline_jobs` row (or an equivalent dict shape) that
+    matches the active phase. When supplied, `_active_phase_detail`
+    will surface failure / stalled sentinels via `subProgress.kind`
+    per graph_state_persistence 2026-04-23 Fix 1 (Pillar 2.4B). The
+    caller is responsible for looking the row up at most once per
+    workspace snapshot and forwarding it here — the function itself
+    performs no Supabase I/O.
     """
     completion_state = phase_completion_state(project_dir, manifest)
     dirty_phases = set(phase for phase in dirty_pipeline_phases(project_dir) if phase <= int(target_phase))
@@ -1451,7 +1569,12 @@ def pipeline_runtime_progress(project_dir: Path, manifest: dict[str, Any], targe
         break
     else:
         # All phases through target are complete.
-        progress, message, sub_progress = _active_phase_detail(project_dir, manifest, active_phase)
+        progress, message, sub_progress = _active_phase_detail(
+            project_dir,
+            manifest,
+            active_phase,
+            pipeline_job_status=pipeline_job_status,
+        )
         if int(target_phase) >= 6:
             # Pipeline's done end-to-end; expose a clean 100%.
             progress = 100
@@ -1463,7 +1586,12 @@ def pipeline_runtime_progress(project_dir: Path, manifest: dict[str, Any], targe
             "subProgress": sub_progress,
         }
 
-    progress, message, sub_progress = _active_phase_detail(project_dir, manifest, active_phase)
+    progress, message, sub_progress = _active_phase_detail(
+        project_dir,
+        manifest,
+        active_phase,
+        pipeline_job_status=pipeline_job_status,
+    )
     return {
         "activePhase": active_phase,
         "progress": int(max(0, min(100, progress))),
