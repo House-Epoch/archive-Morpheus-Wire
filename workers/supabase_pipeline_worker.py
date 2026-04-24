@@ -39,6 +39,7 @@ from graph.api import (  # noqa: E402
     reset_correlation_id,
     trace_fields as _trace_fields,
 )
+from workspace_api import clear_pipeline_invalidations  # noqa: E402
 
 
 # Pillar 1.3 — Cross-service tracing. Wrap the imported log_event /
@@ -1018,6 +1019,21 @@ def _parse_iso_utc(value: Any) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
+def _job_started_at(job: dict[str, Any]) -> datetime:
+    for key in ("started_at", "claimed_at", "updated_at", "created_at"):
+        parsed = _parse_iso_utc(job.get(key))
+        if parsed is not None:
+            return parsed
+    return datetime.now(timezone.utc)
+
+
+def _clear_successful_job_invalidations(project_dir: Path, target_phase: int, started_at: datetime) -> None:
+    if target_phase <= 3:
+        clear_pipeline_invalidations(project_dir, 1, 2, 3, not_after=started_at)
+    else:
+        clear_pipeline_invalidations(project_dir, target_phase, not_after=started_at)
+
+
 def _compute_reclaim_delay(
     attempt_count: int,
     *,
@@ -1391,6 +1407,7 @@ async def _run_claimed_job_body(
     # downstream writes will still succeed (with null attribution) rather
     # than blocking job execution.
     owner_user_id = str(job.get("owner_user_id") or "").strip() or None
+    job_started_at = _job_started_at(job)
 
     # Circuit breaker: refuse to spawn the subprocess if this (project, job_key)
     # has already failed CIRCUIT_BREAKER_MAX_SAME_FAILURES times in a row with
@@ -1874,6 +1891,7 @@ async def _run_claimed_job_body(
         await asyncio.gather(stdout_task, stderr_task)
 
         if proc.returncode == 0:
+            _clear_successful_job_invalidations(project_dir, target_phase, job_started_at)
             # unlink_uploaded=True keeps the worker's ephemeral disk bounded
             # — media files (4K frames, MP4 clips) get pushed to Supabase
             # Storage and then deleted locally, leaving only small JSONs

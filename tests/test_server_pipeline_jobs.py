@@ -991,6 +991,138 @@ def test_ensure_pipeline_catchup_does_not_retry_failed_remote_queue_jobs(
     assert spawn_calls == []
 
 
+def test_ensure_pipeline_catchup_does_not_requeue_completed_remote_target(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("SCREENWIRE_EXECUTION_MODE", "queue")
+    server = _load_server(monkeypatch, tmp_path)
+
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Completed Catchup",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "complete"},
+                    "phase_3": {"status": "ready"},
+                },
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    workspace_state = tmp_path / "logs" / "ui_workspace_state.json"
+    workspace_state.parent.mkdir(parents=True, exist_ok=True)
+    workspace_state.write_text(
+        json.dumps(
+            {
+                "pipelineInvalidations": {
+                    "phase_2": {
+                        "phase": 2,
+                        "dirtyAt": "2026-04-24T19:20:00+00:00",
+                        "reason": "quality_heal",
+                    }
+                }
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    class _FakePersistence:
+        async def list_pipeline_jobs(self, _project_id: str, *, include_terminal: bool = True):
+            return []
+
+        async def get_pipeline_job(self, _project_id: str, job_key: str):
+            assert job_key == "preproduction_build"
+            return {
+                "job_key": "preproduction_build",
+                "status": "complete",
+                "target_phase": 3,
+                "updated_at": "2026-04-24T19:21:08+00:00",
+            }
+
+    spawn_calls: list[tuple[str, int]] = []
+
+    async def _fake_spawn(job_name: str, target_phase: int, **_kwargs):
+        spawn_calls.append((job_name, target_phase))
+        return {}
+
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda *_args, **_kwargs: _FakePersistence())
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _fake_spawn)
+
+    asyncio.run(server._ensure_pipeline_catchup(tmp_path.name))
+
+    assert spawn_calls == []
+
+
+def test_ensure_pipeline_catchup_requeues_when_dirty_state_is_newer_than_completion(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("SCREENWIRE_EXECUTION_MODE", "queue")
+    server = _load_server(monkeypatch, tmp_path)
+
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "New Dirty Catchup",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "complete"},
+                    "phase_3": {"status": "complete"},
+                },
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    workspace_state = tmp_path / "logs" / "ui_workspace_state.json"
+    workspace_state.parent.mkdir(parents=True, exist_ok=True)
+    workspace_state.write_text(
+        json.dumps(
+            {
+                "pipelineInvalidations": {
+                    "phase_3": {
+                        "phase": 3,
+                        "dirtyAt": "2026-04-24T19:22:00+00:00",
+                        "reason": "operator_edit",
+                    }
+                }
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    class _FakePersistence:
+        async def list_pipeline_jobs(self, _project_id: str, *, include_terminal: bool = True):
+            return []
+
+        async def get_pipeline_job(self, _project_id: str, job_key: str):
+            assert job_key == "preproduction_build"
+            return {
+                "job_key": "preproduction_build",
+                "status": "complete",
+                "target_phase": 3,
+                "updated_at": "2026-04-24T19:21:08+00:00",
+            }
+
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda *_args, **_kwargs: _FakePersistence())
+    spawn_calls: list[tuple[str, int]] = []
+
+    async def _fake_spawn(job_name: str, target_phase: int, **_kwargs):
+        spawn_calls.append((job_name, target_phase))
+        return {}
+
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _fake_spawn)
+
+    asyncio.run(server._ensure_pipeline_catchup(tmp_path.name))
+
+    assert spawn_calls == [("preproduction_build", 3)]
+
+
 def test_timeline_approval_starts_video_preflight_repair_when_direction_is_missing(
     tmp_path: Path, monkeypatch
 ) -> None:

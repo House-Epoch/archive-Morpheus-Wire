@@ -2675,6 +2675,84 @@ async def _failed_queue_job(project_id: str, job_key: str) -> dict[str, Any] | N
     return row
 
 
+def _parse_utc_datetime(value: Any) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _queue_completion_covers_dirty_state(
+    row: dict[str, Any] | None,
+    *,
+    target_phase: int,
+    invalidations: dict[str, Any],
+) -> bool:
+    if str((row or {}).get("status") or "").strip().lower() != "complete":
+        return False
+    try:
+        completed_target = int((row or {}).get("target_phase") or 0)
+    except (TypeError, ValueError):
+        completed_target = 0
+    if completed_target < target_phase:
+        return False
+
+    completed_at = _parse_utc_datetime(
+        (row or {}).get("updated_at")
+        or (row or {}).get("completed_at")
+        or (row or {}).get("created_at")
+    )
+    if completed_at is None:
+        return False
+
+    for key, payload in (invalidations or {}).items():
+        if not re.fullmatch(r"phase_\d+", str(key)):
+            continue
+        phase_number = int(str(key).split("_", 1)[1])
+        if phase_number > target_phase:
+            continue
+        dirty_at = _parse_utc_datetime((payload or {}).get("dirtyAt"))
+        if dirty_at is None or dirty_at > completed_at:
+            return False
+    return True
+
+
+async def _completed_queue_job_covers_dirty_state(
+    project_id: str,
+    job_key: str,
+    *,
+    target_phase: int,
+    invalidations: dict[str, Any],
+) -> dict[str, Any] | None:
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        return None
+    get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
+    if get_pipeline_job is None:
+        return None
+    try:
+        row = await get_pipeline_job(project_id, job_key)
+    except Exception as exc:
+        log_exception_with_context(
+            "SupabasePersistence",
+            "completed_queue_job_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_key=job_key,
+        )
+        return None
+    if not _queue_completion_covers_dirty_state(row, target_phase=target_phase, invalidations=invalidations):
+        return None
+    return row
+
+
 def _queue_job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, ...]] | None:
     target_phase = int(job.get("target_phase") or 0)
     if target_phase >= 5:
@@ -3158,6 +3236,27 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
                 job_name=job_name,
                 target_phase=target_phase,
                 failure_message=str(failed_job.get("message") or ""),
+            )
+            return
+        completed_job = await _completed_queue_job_covers_dirty_state(
+            project_id,
+            job_name,
+            target_phase=target_phase,
+            invalidations=invalidations,
+        )
+        if completed_job is not None:
+            log(
+                "PipelineCatchup",
+                "Skipped automatic catch-up because the latest queue job already completed the current target",
+                project_id=project_id,
+                job_name=job_name,
+                target_phase=target_phase,
+                completed_at=str(
+                    completed_job.get("updated_at")
+                    or completed_job.get("completed_at")
+                    or completed_job.get("created_at")
+                    or ""
+                ),
             )
             return
     log("PipelineCatchup", "Scheduling pipeline catch-up", project_id=project_id, job_name=job_name, target_phase=target_phase)

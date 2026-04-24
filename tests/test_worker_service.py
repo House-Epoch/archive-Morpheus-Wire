@@ -5,6 +5,7 @@ import importlib
 import json
 import socket
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -140,3 +141,32 @@ def test_worker_progress_payload_stamps_worker_identity(monkeypatch) -> None:
 
     assert payload["workerName"] == "local-test-worker"
     assert payload["workerOrigin"] == "local-dev"
+
+
+def test_successful_worker_completion_clears_only_stale_invalidations(monkeypatch, tmp_path: Path) -> None:
+    worker = _load_worker(monkeypatch)
+    workspace_state = tmp_path / "logs" / "ui_workspace_state.json"
+    workspace_state.parent.mkdir(parents=True, exist_ok=True)
+    workspace_state.write_text(
+        json.dumps(
+            {
+                "pipelineInvalidations": {
+                    "phase_1": {"phase": 1, "dirtyAt": "2026-04-24T19:20:00+00:00"},
+                    "phase_2": {"phase": 2, "dirtyAt": "2026-04-24T19:20:00+00:00"},
+                    "phase_3": {"phase": 3, "dirtyAt": "2026-04-24T19:22:00+00:00"},
+                    "phase_4": {"phase": 4, "dirtyAt": "2026-04-24T19:20:00+00:00"},
+                }
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    worker._clear_successful_job_invalidations(
+        tmp_path,
+        3,
+        datetime(2026, 4, 24, 19, 21, tzinfo=timezone.utc),
+    )
+
+    state = json.loads(workspace_state.read_text(encoding="utf-8"))
+    assert set(state["pipelineInvalidations"]) == {"phase_3", "phase_4"}

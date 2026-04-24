@@ -225,3 +225,38 @@ def test_bridge_media_signed_url_returns_404_when_local_media_is_missing(tmp_pat
         assert exc.detail == "Media asset not found."
     else:
         raise AssertionError("Expected missing local media to return 404")
+
+
+def test_bridge_project_cover_returns_placeholder_when_cover_is_not_ready(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    project_dir = tmp_path / "project"
+    project_dir.mkdir(parents=True, exist_ok=True)
+
+    class MissingCoverPersistence:
+        async def get_signed_url_for_rel_path(self, _project_dir: Path, _rel_path: str) -> str:
+            raise FileNotFoundError("cover not generated")
+
+    async def fake_require_authenticated_user(_request: Request) -> dict[str, str]:
+        return {"id": "user-123"}
+
+    async def fake_resolve_authorized_project_dir(_owner_user_id: str, _project_id: str) -> Path:
+        return project_dir
+
+    monkeypatch.setattr(web_gateway, "require_authenticated_user", fake_require_authenticated_user)
+    monkeypatch.setattr(web_gateway, "resolve_authorized_project_dir", fake_resolve_authorized_project_dir)
+    monkeypatch.setattr(web_gateway, "get_supabase_persistence", lambda _: MissingCoverPersistence())
+
+    response = asyncio.run(
+        web_gateway.bridge_project_cover(
+            "proj-123",
+            _request("/bridge/projects/proj-123/cover"),
+        )
+    )
+
+    assert response.status_code == 307
+    assert response.headers["location"].startswith("/storyboard-") or response.headers[
+        "location"
+    ].startswith("/timeline-")
+    assert response.headers["cache-control"] == "private, max-age=300"

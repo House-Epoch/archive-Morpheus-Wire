@@ -1005,7 +1005,9 @@ def project_cover_url(project_id: str, cover_path: Path) -> str | None:
 
     The `/bridge/projects/{id}/cover` endpoint itself now falls through
     to a Supabase signed-URL redirect when the local file is missing,
-    so it's always safe to hand out the URL and let the endpoint decide.
+    so it's safe to hand out the URL and let the endpoint decide. If the
+    cover still has not been generated, the endpoint degrades to a bundled
+    placeholder rather than breaking the project card.
     Use the project manifest's updated_at (if we have it) as the
     cache-buster; fall back to the local mtime; last resort is a fixed
     version tag so the browser still caches across reloads.
@@ -3622,6 +3624,23 @@ async def bridge_cleanup_orphan_projects(request: Request) -> dict[str, Any]:
 # once per ~55 min per card, the queue stays clear, and tokens
 # never age out before use.
 _COVER_REDIRECT_CACHE_CONTROL = "private, max-age=3300"
+_COVER_PLACEHOLDER_CACHE_CONTROL = "private, max-age=300"
+_COVER_PLACEHOLDERS = (
+    "/storyboard-01.jpg",
+    "/storyboard-02.jpg",
+    "/storyboard-03.jpg",
+    "/storyboard-04.jpg",
+    "/storyboard-05.jpg",
+    "/storyboard-06.jpg",
+    "/timeline-01.jpg",
+    "/timeline-02.jpg",
+    "/timeline-03.jpg",
+)
+
+
+def _placeholder_project_cover_url(project_id: str) -> str:
+    seed = sum(ord(ch) for ch in str(project_id or "project"))
+    return _COVER_PLACEHOLDERS[seed % len(_COVER_PLACEHOLDERS)]
 
 
 @app.get("/bridge/projects/{project_id}/cover")
@@ -3682,7 +3701,16 @@ async def bridge_project_cover(project_id: str, request: Request):
                 cover_path,
                 headers={"Cache-Control": _COVER_REDIRECT_CACHE_CONTROL},
             )
-    raise HTTPException(status_code=404, detail="Project cover not found.")
+    gateway_log(
+        logging.INFO,
+        "bridge_cover_placeholder",
+        project_id=project_id,
+    )
+    return RedirectResponse(
+        _placeholder_project_cover_url(project_id),
+        status_code=307,
+        headers={"Cache-Control": _COVER_PLACEHOLDER_CACHE_CONTROL},
+    )
 
 
 @app.api_route(
