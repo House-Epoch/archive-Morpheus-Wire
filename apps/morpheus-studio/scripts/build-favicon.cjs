@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Rasterize public/morpheus-logo-icon.svg into PNGs + favicon.ico so
+// Rasterize public/morpheus-logo-icon.svg into transparent PNGs + favicon.ico so
 // browsers that don't prefer SVG favicons (Safari < 16, some pinned-tab
 // surfaces, Windows tile previews) still get the brand mark.
 //
@@ -21,26 +21,17 @@ const OUT_PNG_512 = path.join(PUBLIC_DIR, 'favicon-512.png');
 
 const ICO_SIZES = [16, 32, 48, 64];
 
-// Corner radius: iOS/Android squircle ratio is ~22% of the edge length,
-// which reads as "distinctly rounded" without looking like a circle.
-// At <32px the radius floors to 3px so the curve stays visible at
-// favicon-bar sizes where 22% rounds to <2 pixels.
-const CORNER_RADIUS_RATIO = 0.22;
-// Inset the logo so the ribbon's stroke + bloom filter stays inside
-// the rounded-corner safe area instead of getting clipped.
-const LOGO_INSET_RATIO = 0.12;
+// Inset the logo so the ribbon stroke stays inside the favicon safe area
+// without adding any background plate. The SVG and generated rasters should
+// stay transparent.
+const LOGO_INSET_RATIO = 0.09;
 
 async function rasterize(size) {
-  const radius = Math.max(3, Math.round(size * CORNER_RADIUS_RATIO));
   const inset = Math.max(1, Math.round(size * LOGO_INSET_RATIO));
   const innerSize = size - inset * 2;
 
-  // Black rounded-square background. Sharp rasterizes the SVG at the
-  // requested pixel dimensions without subpixel aliasing on the
-  // corner mask, so the radius comes through crisp at every size.
-  const backgroundSvg = Buffer.from(
+  const transparentCanvas = Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">` +
-      `<rect x="0" y="0" width="${size}" height="${size}" rx="${radius}" ry="${radius}" fill="#0B0E14"/>` +
       `</svg>`,
   );
 
@@ -52,7 +43,7 @@ async function rasterize(size) {
     .png({ compressionLevel: 9 })
     .toBuffer();
 
-  return sharp(backgroundSvg)
+  return sharp(transparentCanvas)
     .composite([{ input: logoBuffer, top: inset, left: inset }])
     .png({ compressionLevel: 9 })
     .toBuffer();
