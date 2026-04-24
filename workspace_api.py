@@ -1625,26 +1625,85 @@ def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[
         manifest.get("exportPath"),
     )
 
+    # The manifest file is one of two independent sources of truth about
+    # phase completion (the other is the graph + Supabase Storage asset
+    # set). In production, the web pod's scaffold rehydrate can pull a
+    # stale `_fs/project_manifest.json` — e.g. the stub written right
+    # after create_project, before the worker managed to flush an updated
+    # copy — while the DB graph snapshot and `screenwire_project_assets`
+    # rows already prove every phase has landed. In that window,
+    # strictly requiring `manifest.phase_N.status == 'complete'` caused
+    # `_next_pipeline_target` to return ("preproduction_build", 3) on
+    # every project open, respawning Phase 3 and thrashing the worker.
+    #
+    # Trust the artifact evidence from the graph as a second, authoritative
+    # proof. For each phase we compute a pair of signals:
+    #   - manifest says complete?  (the fast path when the file is fresh)
+    #   - do the artifacts on Supabase Storage prove completion?
+    # A phase is considered complete if either is true. Implicit-complete
+    # phases (0/1 proven by Phase 2 artifacts existing; 2 proven by the
+    # graph being non-empty) mirror the pipeline's own resume logic
+    # (run_pipeline.py Phase 2a uses the same "graph has content" signal
+    # to skip the parser).
+    has_graph_content = bool(
+        (graph.get("frames") if isinstance(graph, dict) else None)
+        or (graph.get("cast") if isinstance(graph, dict) else None)
+        or (graph.get("locations") if isinstance(graph, dict) else None)
+    )
+    refs_complete_via_artifacts = (
+        reference_expected > 0 and reference_ready >= reference_expected
+    )
+    frames_complete_via_artifacts = (
+        int(artifact_progress["expectedFrameCount"] or 0) > 0
+        and artifact_progress["allComposedFramesReady"]
+    )
+    clips_complete_via_artifacts = (
+        int(artifact_progress["expectedFrameCount"] or 0) > 0
+        and artifact_progress["allClipsReady"]
+    )
+
     state: dict[int, bool] = {}
     for phase_number in range(7):
         phase = phases.get(f"phase_{phase_number}", {}) or {}
-        is_complete = str(phase.get("status") or "").strip().lower() == "complete"
-        if not is_complete:
-            state[phase_number] = False
-            continue
+        manifest_complete = str(phase.get("status") or "").strip().lower() == "complete"
 
-        if phase_number in {0, 1, 2}:
-            state[phase_number] = True
+        if phase_number == 0:
+            state[phase_number] = manifest_complete or has_graph_content
+        elif phase_number == 1:
+            # Phase 1 produces outline_skeleton + creative_output; if the
+            # graph already has structure, Phase 1 inputs have been
+            # consumed and the phase must have completed.
+            state[phase_number] = manifest_complete or has_graph_content
+        elif phase_number == 2:
+            # Phase 2 fills the graph with frames/cast/locations/props.
+            # Graph having content means Phase 2 finished.
+            state[phase_number] = manifest_complete or has_graph_content
         elif phase_number == 3:
-            state[phase_number] = reference_expected <= 0 or reference_ready >= reference_expected
+            if reference_expected <= 0:
+                # Nothing to produce — whatever the manifest says wins.
+                state[phase_number] = manifest_complete
+            else:
+                state[phase_number] = (
+                    manifest_complete and reference_ready >= reference_expected
+                ) or refs_complete_via_artifacts
         elif phase_number == 4:
-            state[phase_number] = int(artifact_progress["expectedFrameCount"] or 0) <= 0 or artifact_progress["allComposedFramesReady"]
+            if int(artifact_progress["expectedFrameCount"] or 0) <= 0:
+                state[phase_number] = manifest_complete
+            else:
+                state[phase_number] = (
+                    manifest_complete and artifact_progress["allComposedFramesReady"]
+                ) or frames_complete_via_artifacts
         elif phase_number == 5:
-            state[phase_number] = int(artifact_progress["expectedFrameCount"] or 0) <= 0 or artifact_progress["allClipsReady"]
+            if int(artifact_progress["expectedFrameCount"] or 0) <= 0:
+                state[phase_number] = manifest_complete
+            else:
+                state[phase_number] = (
+                    manifest_complete and artifact_progress["allClipsReady"]
+                ) or clips_complete_via_artifacts
         elif phase_number == 6:
-            state[phase_number] = bool(final_export)
+            state[phase_number] = manifest_complete or bool(final_export)
         else:
-            state[phase_number] = is_complete
+            state[phase_number] = manifest_complete
 
     return state
 
