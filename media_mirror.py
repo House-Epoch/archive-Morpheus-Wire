@@ -604,18 +604,44 @@ async def upload_project_tree(
     }
 
 
+def _object_updated_at_epoch(obj: dict[str, Any]) -> float | None:
+    """Extract Supabase Storage object's updated_at as a unix epoch float.
+
+    Supabase Storage lists return ISO-8601 timestamps in `updated_at` and
+    `last_accessed_at`; `created_at` is the original write. We prefer
+    `updated_at` since that reflects the most recent write.
+    """
+    from datetime import datetime as _dt, timezone as _tz
+    for key in ("updated_at", "created_at", "last_accessed_at"):
+        raw = obj.get(key)
+        if not raw:
+            continue
+        try:
+            # Supabase emits `YYYY-MM-DDTHH:MM:SS[.fffffff]+TZ` — fromisoformat
+            # handles the common shapes; normalise 'Z' to '+00:00' first.
+            normalised = str(raw).replace("Z", "+00:00")
+            parsed = _dt.fromisoformat(normalised)
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=_tz.utc)
+            return parsed.timestamp()
+        except (ValueError, TypeError):
+            continue
+    return None
+
+
 async def download_project_tree(
     owner_user_id: str,
     project_id: str,
     local_dir: Path,
     *,
     scaffold_only: bool = False,
+    skip_if_local_newer: bool = False,
 ) -> dict[str, Any]:
     """Rebuild local_dir from user-media/{user_id}/{project_id}/_fs/.
 
     Files are written atomically (download to .part then rename) so an
     interrupted rehydrate doesn't leave truncated manifest.json behind.
-    Returns { downloaded, missing, failed, bytes, skipped_media }.
+    Returns { downloaded, missing, failed, bytes, skipped_media, skipped_stale }.
 
     When `scaffold_only=True` (the default on project-open in
     web_gateway.bridge_select_project), only small coordination files
@@ -625,6 +651,15 @@ async def download_project_tree(
     URLs direct from Supabase Storage, so there is no reason to cache
     them on the web pod. This is what lets the Railway `/data` volume
     stay empty and eventually get detached.
+
+    When `skip_if_local_newer=True`, each target file's local mtime is
+    compared against the Supabase object's `updated_at` before download.
+    If the local file exists and is newer or equal, the download is
+    skipped — this is the safe default for project-open rehydrate while
+    a pipeline may be actively writing to the project (e.g. Phase 2
+    enriching `narrative_graph.json`); without the guard, an in-flight
+    rehydrate races with the writer and the slightly-older cloud copy
+    clobbers fresh local writes, causing the graph to appear to thrash.
     """
     if not is_available():
         raise MediaMirrorUnavailable("Supabase Storage is not configured.")
@@ -644,12 +679,26 @@ async def download_project_tree(
     failed: list[str] = []
     total_bytes = 0
     skipped_media = 0
+    skipped_stale = 0
 
     import asyncio as _asyncio
     semaphore = _asyncio.Semaphore(8)
 
+    # Build lookup of each object's remote updated_at for the stale-skip check
+    # below. Tolerates objects without a parseable timestamp — those always
+    # download (safer than silently skipping).
+    remote_mtimes: dict[str, float | None] = {}
+    for obj in objects:
+        if not isinstance(obj, dict):
+            continue
+        name = obj.get("name") or ""
+        if not name:
+            continue
+        key = name if name.startswith(prefix + "/") else f"{prefix}/{name}"
+        remote_mtimes[key] = _object_updated_at_epoch(obj)
+
     async def _download_one(object_key: str) -> None:
-        nonlocal downloaded, missing, total_bytes, skipped_media
+        nonlocal downloaded, missing, total_bytes, skipped_media, skipped_stale
         if not object_key.startswith(prefix + "/"):
             return
         rel = object_key[len(prefix) + 1 :]
@@ -664,6 +713,19 @@ async def download_project_tree(
         if not str(target).startswith(str(local_dir.resolve())):
             failed.append(f"{rel}: escapes project dir")
             return
+        if skip_if_local_newer and target.exists():
+            remote_ts = remote_mtimes.get(object_key)
+            if remote_ts is not None:
+                try:
+                    local_ts = target.stat().st_mtime
+                except OSError:
+                    local_ts = None
+                if local_ts is not None and local_ts >= remote_ts:
+                    # Local file is at or ahead of the cloud copy — a concurrent
+                    # pipeline writer already produced fresher state; don't
+                    # clobber it with a slightly-older Storage object.
+                    skipped_stale += 1
+                    return
         async with semaphore:
             try:
                 data = await _storage_download_raw(object_key)
@@ -690,6 +752,7 @@ async def download_project_tree(
         "downloaded": downloaded,
         "missing": missing,
         "skipped_media": skipped_media,
+        "skipped_stale": skipped_stale,
         "failed": failed,
         "bytes": total_bytes,
         "bucket": USER_MEDIA_BUCKET,

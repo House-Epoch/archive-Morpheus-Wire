@@ -2883,11 +2883,20 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
         if media_mirror.is_available():
             try:
                 project_dir.mkdir(parents=True, exist_ok=True)
+                # skip_if_local_newer is gated to the force-refresh path only:
+                # on a true cold start (manifest_missing=True) we always want
+                # the full scaffold from Storage. When we're just refreshing a
+                # live session, skip any file where the local copy is already
+                # at-or-ahead of the cloud object — prevents a concurrent
+                # pipeline writer (e.g. Phase 2 enriching narrative_graph.json)
+                # from seeing its fresh write clobbered by a slightly-older
+                # Storage copy on the next UI poll.
                 result = await media_mirror.download_project_tree(
                     owner_user_id,
                     project_id,
                     project_dir,
                     scaffold_only=True,
+                    skip_if_local_newer=(force_cloud_refresh and not manifest_missing),
                 )
                 gateway_log(
                     logging.INFO,
@@ -2896,6 +2905,7 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
                     downloaded=result["downloaded"],
                     missing=result["missing"],
                     skipped_media=result.get("skipped_media", 0),
+                    skipped_stale=result.get("skipped_stale", 0),
                     failed=len(result["failed"]),
                     bytes=result["bytes"],
                     scaffold_only=True,
