@@ -1893,6 +1893,16 @@ def schedule_graph_persistence(
                 payload=payload,
             )
             await persistence.upsert_graph_snapshot(project_dir, reason=operation)
+            # Sync the two coordination files that every downstream consumer
+            # (worker hydration, web scaffold refresh) needs.  This makes local
+            # dev behave identically to Railway: the graph + manifest are in
+            # Supabase Storage immediately after every mutation.
+            for rel in ("project_manifest.json", "graph/narrative_graph.json"):
+                target = project_dir / rel
+                if target.exists() and target.is_file():
+                    await persistence.ensure_asset_synced(
+                        project_dir, rel, local_path=target
+                    )
         except Exception as exc:
             logging.getLogger("SupabasePersistence").exception(
                 "graph persistence failed",

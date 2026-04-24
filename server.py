@@ -3812,6 +3812,30 @@ async def _spawn_pipeline_phase_job(
             job["activePhase"] = target_phase
             job["message"] = completion_message or _default_job_complete_message(job_name, target_phase)
             _schedule_job_sync(job)
+            # Post-run sync: push all generated media + manifest to Supabase so
+            # local dev behaves identically to Railway. Without this, frames and
+            # clips generated during local execution are invisible to the web UI
+            # after container restart (ephemeral disk) and never reach the worker.
+            try:
+                if persistence is not None:
+                    sync_result = await persistence.sync_project_tree(project_dir)
+                    log(
+                        "UIJob",
+                        "Post-run project tree sync complete",
+                        project_id=project_id,
+                        job_name=job_name,
+                        synced=sync_result.get("synced", 0),
+                        skipped=sync_result.get("skipped", 0),
+                    )
+            except Exception as sync_exc:
+                log_exception_with_context(
+                    "UIJob",
+                    "local_post_run_sync_failed",
+                    sync_exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    job_name=job_name,
+                )
             await _ensure_pipeline_catchup(project_id)
         except asyncio.CancelledError:
             return
@@ -3831,6 +3855,13 @@ async def _spawn_pipeline_phase_job(
                 queue_fallback_reason=queue_fallback_reason or None,
             )
             _schedule_job_sync(job)
+            # Best-effort partial sync on failure so operators can inspect
+            # whatever frames/clips did generate before the crash.
+            try:
+                if persistence is not None:
+                    await persistence.sync_project_tree(project_dir)
+            except Exception:
+                pass
 
     job["task"] = asyncio.create_task(_watch())
     return job
