@@ -4,6 +4,7 @@ import API from '../services/api';
 import { desktopService } from '../services';
 import { ChevronLeft, Loader2, Plus } from 'lucide-react';
 import { WorkerNavStrip } from './WorkerActivity';
+import { Wordmark } from './MorpheusLogo';
 import type { AuthViewerState } from '../types/auth';
 
 const PROJECT_STATUS_LABELS: Record<string, string> = {
@@ -167,11 +168,7 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
           </>
         ) : (
           <div className="nav-brand">
-            <div className="nav-brand-mark">M</div>
-            <div className="nav-brand-copy">
-              <div className="nav-logo">Morpheus</div>
-              <div className="nav-tagline">Studio pipeline</div>
-            </div>
+            <Wordmark size={36} tagline="Studio pipeline" />
           </div>
         )}
       </div>

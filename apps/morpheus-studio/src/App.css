@@ -1470,34 +1470,67 @@
   gap: 12px;
 }
 
-.nav-brand-mark {
-  width: 38px;
-  height: 38px;
-  border-radius: 14px;
-  display: grid;
-  place-items: center;
-  font-family: 'Space Grotesk', sans-serif;
-  font-size: 18px;
-  font-weight: 700;
-  color: #07111b;
-  background: linear-gradient(135deg, var(--accent-strong), var(--accent-warm));
-  box-shadow: 0 14px 28px rgba(101, 211, 255, 0.2);
+/* Animated Morpheus Wire wordmark — rendered by <Wordmark /> in
+   MorpheusLogo.tsx. The icon is an inline SVG driven by useTime() so the
+   ribbon rotates continuously. */
+.mw-wordmark {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
+.mw-wordmark-mark {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  /* subtle drop shadow to echo the old nav-brand-mark depth without
+     fighting the SVG's internal glow filter */
+  filter: drop-shadow(0 12px 24px rgba(123, 92, 255, 0.25));
+}
+
+.mw-wordmark-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.1;
+}
+
+.mw-wordmark-name {
+  font-family: 'Space Grotesk', 'Poppins', 'Manrope', sans-serif;
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--text-primary, #f4f6fa);
+}
+
+.mw-wordmark-name em {
+  font-style: normal;
+  font-weight: 300;
+  color: var(--text-primary, #f4f6fa);
+}
+
+.mw-wordmark-tld {
+  color: #7b5cff;
+  font-weight: 600;
+}
+
+.mw-wordmark-tagline {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+/* Back-compat: some other components still reference these legacy classes
+   (nav-project-label, nav-brand-copy). Keep them on for those call sites. */
 .nav-brand-copy {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
 
-.nav-logo {
-  font-family: 'Space Grotesk', sans-serif;
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: -0.04em;
-}
-
-.nav-tagline,
 .nav-project-label {
   font-family: 'IBM Plex Mono', monospace;
   font-size: 10px;
@@ -6375,14 +6408,18 @@
     padding: 0 12px;
   }
 
-  .nav-brand-mark {
-    width: 34px;
-    height: 34px;
-    border-radius: 12px;
+  .nav-brand-mark,
+  .mw-wordmark-mark {
+    width: 32px;
+    height: 32px;
+  }
+
+  .mw-wordmark-name {
     font-size: 16px;
   }
 
   .nav-tagline,
+  .mw-wordmark-tagline,
   .nav-project-label,
   .nav-runtime-pill {
     display: none;
