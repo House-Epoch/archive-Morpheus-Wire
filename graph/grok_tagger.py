@@ -1234,6 +1234,27 @@ async def tag_all_frames(
     total = len(frame_ids)
     completed = 0
     completed_lock = asyncio.Lock()
+    # Incremental save so a worker crash mid-fan-out loses at most the
+    # last N tagged frames (default 10 frames or 30s). Matches the save
+    # cadence in frame_enricher.frame_enricher_batch_enrich.
+    _save_every_n = max(1, int(os.environ.get("MORPHEUSWIRE_GRAPH_SAVE_EVERY_N", "10")))
+    _save_every_sec = max(5.0, float(os.environ.get("MORPHEUSWIRE_GRAPH_SAVE_EVERY_SECONDS", "30")))
+    save_state = {"unsaved": 0, "last_save_ts": time.time()}
+    save_lock = asyncio.Lock()
+
+    async def _maybe_save() -> None:
+        async with save_lock:
+            now = time.time()
+            if (
+                save_state["unsaved"] >= _save_every_n
+                or (now - save_state["last_save_ts"]) >= _save_every_sec
+            ) and save_state["unsaved"] > 0:
+                try:
+                    store.save(graph)
+                    save_state["unsaved"] = 0
+                    save_state["last_save_ts"] = now
+                except Exception as exc:  # noqa: BLE001
+                    _log("Batch", f"Incremental save failed (non-fatal): {exc}")
 
     async def _tag_one(frame_id: str) -> None:
         nonlocal completed
@@ -1283,6 +1304,8 @@ async def tag_all_frames(
                     duration_ms=int(elapsed * 1000),
                     tag=cinematic_tag.full_tag,
                 )
+                save_state["unsaved"] += 1
+                await _maybe_save()
 
             except Exception as exc:
                 results["failed"] += 1
@@ -1300,6 +1323,8 @@ async def tag_all_frames(
 
     await asyncio.gather(*[_tag_one(fid) for fid in frame_ids])
 
+    # Final flush so the last <N tail tags land even if the threshold
+    # wasn't hit mid-flight.
     store.save(graph)
 
     _log(

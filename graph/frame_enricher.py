@@ -1189,10 +1189,22 @@ async def enrich_single_frame(input_dict: dict, api_key: str) -> dict:
         return {"frame_id": frame_id, "error": f"api_error: {e}"}
 
 
+# Save the graph every N successful per-frame results OR K seconds,
+# whichever comes first. Overridable via env for ops who want tighter
+# durability (lower N) or less write churn (higher N). Every save fires
+# `schedule_graph_snapshot_sync` to Supabase fire-and-forget, so
+# incremental saves also land on the cloud snapshot without blocking.
+_INCREMENTAL_SAVE_EVERY_N = max(1, int(os.environ.get("MORPHEUSWIRE_GRAPH_SAVE_EVERY_N", "10")))
+_INCREMENTAL_SAVE_EVERY_SECONDS = max(5.0, float(os.environ.get("MORPHEUSWIRE_GRAPH_SAVE_EVERY_SECONDS", "30")))
+
+
 async def frame_enricher_batch_enrich(
     inputs: list[dict],
     api_key: str,
     max_concurrent: int = 40,
+    *,
+    graph: "NarrativeGraph | None" = None,
+    store: object | None = None,
 ) -> list[dict]:
     """Run all frame enrichment calls with a concurrency semaphore.
 
@@ -1202,6 +1214,16 @@ async def frame_enricher_batch_enrich(
     Emits SUBSTAGE + per-frame ACTIVITY/CHECKPOINT markers so the worker
     UI shows a live "Enriching frame f_023/85 via Grok" instead of a
     static "Building the narrative graph" for the duration of the fan-out.
+
+    When both ``graph`` and ``store`` are passed, each successful result is
+    applied to the graph immediately and the graph is flushed to disk +
+    Supabase every ``MORPHEUSWIRE_GRAPH_SAVE_EVERY_N`` frames (default 10)
+    or every ``MORPHEUSWIRE_GRAPH_SAVE_EVERY_SECONDS`` seconds (default 30),
+    whichever arrives first. Without the incremental path, the whole batch
+    is applied + saved once at the end by the caller — which means a mid-
+    batch worker crash loses every successful Grok response and they get
+    re-billed on retry. With the incremental path, a crash loses at most
+    the last N (or K seconds) of work.
     """
     from graph.progress_markers import emit_activity, emit_checkpoint, emit_substage
 
@@ -1215,6 +1237,30 @@ async def frame_enricher_batch_enrich(
 
     completed = 0
     completed_lock = asyncio.Lock()
+    incremental_save = graph is not None and store is not None
+    save_state = {"unsaved": 0, "last_save_ts": time.time()}
+    save_lock = asyncio.Lock()
+
+    async def _maybe_save() -> None:
+        if not incremental_save:
+            return
+        async with save_lock:
+            now = time.time()
+            if (
+                save_state["unsaved"] >= _INCREMENTAL_SAVE_EVERY_N
+                or (now - save_state["last_save_ts"]) >= _INCREMENTAL_SAVE_EVERY_SECONDS
+            ) and save_state["unsaved"] > 0:
+                try:
+                    store.save(graph)  # type: ignore[union-attr]
+                    logger.info(
+                        "Incremental graph save: %d frame(s) flushed after %ds",
+                        save_state["unsaved"],
+                        int(now - save_state["last_save_ts"]),
+                    )
+                    save_state["unsaved"] = 0
+                    save_state["last_save_ts"] = now
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Incremental graph save failed (non-fatal): %s", exc)
 
     async def bounded_enrich(inp: dict) -> dict:
         nonlocal completed
@@ -1252,10 +1298,36 @@ async def frame_enricher_batch_enrich(
             )
             async with completed_lock:
                 completed += 1
+            # Apply + bump save counter for successful results. The caller
+            # still receives the full results list so end-of-batch
+            # apply+save remains idempotent with the incremental path.
+            if incremental_save and status == "succeeded":
+                try:
+                    apply_frame_enrichment(graph, result)  # type: ignore[arg-type]
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        "Incremental apply failed for frame %s (will retry at end-of-batch): %s",
+                        frame_id,
+                        exc,
+                    )
+                else:
+                    save_state["unsaved"] += 1
+                    await _maybe_save()
             return result
 
     tasks = [bounded_enrich(inp) for inp in inputs]
     results = await asyncio.gather(*tasks, return_exceptions=False)
+    # Final flush so the last (<N) results land even if the threshold
+    # wasn't hit mid-flight.
+    if incremental_save and save_state["unsaved"] > 0:
+        try:
+            store.save(graph)  # type: ignore[union-attr]
+            logger.info(
+                "Final incremental graph save: %d tail frame(s) flushed",
+                save_state["unsaved"],
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Final incremental graph save failed: %s", exc)
     return list(results)
 
 
@@ -1786,6 +1858,8 @@ async def re_enrich_frames(
     frame_issues: list[dict],
     api_key: str = "",
     max_concurrent: int = 40,
+    *,
+    store: object | None = None,
 ) -> list[dict]:
     """Re-enrich specific frames with correction context.
 
@@ -1796,6 +1870,10 @@ async def re_enrich_frames(
          frame_right but staging anchor requires frame_left. Fix
          screen_position to match staging plan.'
 
+    When ``store`` is passed, each successful correction is applied + saved
+    every MORPHEUSWIRE_GRAPH_SAVE_EVERY_N frames (default 10) so a mid-
+    re-enrichment crash loses at most N frames of work.
+
     Args:
         graph:        The NarrativeGraph (used to build per-frame inputs).
         frame_issues: List of issue dicts from validate_continuity() that have
@@ -1803,6 +1881,7 @@ async def re_enrich_frames(
                       {frame_id, check_name, what} (or 'message' as fallback).
         api_key:      XAI API key. Falls back to XAI_API_KEY env var.
         max_concurrent: Max parallel frame enricher calls.
+        store:        Optional GraphStore for incremental persistence.
 
     Returns:
         List of enrichment result dicts (same format as frame_enricher_batch_enrich).
@@ -1825,6 +1904,24 @@ async def re_enrich_frames(
     inputs_by_frame = {inp["frame_id"]: inp for inp in all_inputs}
 
     semaphore = asyncio.Semaphore(max_concurrent)
+    save_state = {"unsaved": 0, "last_save_ts": time.time()}
+    save_lock = asyncio.Lock()
+
+    async def _maybe_save() -> None:
+        if store is None:
+            return
+        async with save_lock:
+            now = time.time()
+            if (
+                save_state["unsaved"] >= _INCREMENTAL_SAVE_EVERY_N
+                or (now - save_state["last_save_ts"]) >= _INCREMENTAL_SAVE_EVERY_SECONDS
+            ) and save_state["unsaved"] > 0:
+                try:
+                    store.save(graph)  # type: ignore[union-attr]
+                    save_state["unsaved"] = 0
+                    save_state["last_save_ts"] = now
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("re_enrich_frames incremental save failed: %s", exc)
 
     async def bounded_re_enrich(frame_id: str, corrections: list[dict]) -> dict:
         inp = inputs_by_frame.get(frame_id)
@@ -1832,13 +1929,27 @@ async def re_enrich_frames(
             logger.warning("re_enrich_frames: no input found for frame %s — skipping", frame_id)
             return {"frame_id": frame_id, "error": "frame_not_in_graph"}
         async with semaphore:
-            return await re_enrich_single_frame(inp, corrections, api_key)
+            result = await re_enrich_single_frame(inp, corrections, api_key)
+        if store is not None and "error" not in result:
+            try:
+                apply_frame_enrichment(graph, result)
+                save_state["unsaved"] += 1
+                await _maybe_save()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("re_enrich incremental apply failed for %s: %s", frame_id, exc)
+        return result
 
     tasks = [
         bounded_re_enrich(fid, corrections)
         for fid, corrections in issues_by_frame.items()
     ]
     results = await asyncio.gather(*tasks, return_exceptions=False)
+    # Final flush for the tail.
+    if store is not None and save_state["unsaved"] > 0:
+        try:
+            store.save(graph)  # type: ignore[union-attr]
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("re_enrich_frames final save failed: %s", exc)
     return list(results)
 
 

@@ -4096,11 +4096,17 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
                     f"(strict json_schema, max_concurrent={GROK_BUILD_CONCURRENCY}, "
                     f"skipped={len(inputs) - len(pending_inputs)} already enriched)..."
                 )
+                # Pass graph + store so the enricher flushes to disk every N
+                # frames (MORPHEUSWIRE_GRAPH_SAVE_EVERY_N, default 10) instead
+                # of only at end-of-batch. Mid-batch crashes keep the work
+                # done so far instead of re-billing the whole fan-out.
                 results = _asyncio_phase2b.run(
                     frame_enricher_batch_enrich(
                         pending_inputs,
                         api_key=xai_key_phase2b,
                         max_concurrent=GROK_BUILD_CONCURRENCY,
+                        graph=graph,
+                        store=store,
                     )
                 )
 
@@ -4246,6 +4252,7 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
                             needs_re_enrich,
                             api_key=xai_key_phase2c,
                             max_concurrent=GROK_BUILD_CONCURRENCY,
+                            store=_store_cv,
                         )
                     )
                 else:
@@ -4431,11 +4438,16 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
                 t_qa = Timer()
                 _qa_store = _QAGraphStore(PROJECT_DIR)
                 _qa_graph = _qa_store.load()
+                # Pass store so each tidier flushes its resolved gaps
+                # immediately — a later tidier's crash can't roll back
+                # an earlier one's work, and the UI's hydrate path sees
+                # the incremental progress even if QA doesn't finish.
                 _qa_results = _asyncio_qa.run(
                     _run_qa_tidy(
                         _qa_graph,
                         api_key=qa_api_key,
                         concurrency=GROK_BUILD_CONCURRENCY,
+                        store=_qa_store,
                     )
                 )
                 touched = sum(r.resolved for r in _qa_results)

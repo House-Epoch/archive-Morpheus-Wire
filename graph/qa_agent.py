@@ -434,11 +434,14 @@ async def run_qa_tidy(
     api_key: str = "",
     concurrency: int = 40,
     event_sink: Callable[[str, dict[str, Any]], Awaitable[None]] | None = None,
+    store: object | None = None,
 ) -> list[TidyResult]:
     """Run every registered tidier against ``graph`` in order.
 
-    ``graph`` is mutated in place. The caller is responsible for persisting
-    via ``GraphStore.save()`` after we return.
+    ``graph`` is mutated in place. When ``store`` is passed, the graph is
+    saved after each tidier that resolved >0 gaps — so a crash between
+    tidiers doesn't lose the earlier tidiers' work. The caller can still
+    save once at the end for the final state; saves are idempotent.
 
     ``event_sink`` (optional) receives (event_name, payload) for every
     resolved / skipped / failed gap so the caller can route them into the
@@ -460,6 +463,22 @@ async def run_qa_tidy(
         result = await tidier.tidy(graph, gaps, api_key=api_key, concurrency=concurrency)
         results.append(result)
         logger.info("qa_tidy.done %s", result.summary())
+        # Per-tidier save: if this tidier actually resolved gaps, persist
+        # immediately so a later tidier's crash doesn't roll back its
+        # contribution. GraphStore.save() is atomic (temp + rename) and
+        # fires schedule_graph_snapshot_sync to Supabase fire-and-forget.
+        if store is not None and result.resolved > 0:
+            try:
+                store.save(graph)  # type: ignore[union-attr]
+                logger.info(
+                    "qa_tidy.persisted %s (%d frame(s) linked)",
+                    tidier.name,
+                    result.resolved,
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "qa_tidy.persist_failed tidier=%s error=%s", tidier.name, exc
+                )
         if event_sink is not None:
             for applied in result.applied:
                 try:
