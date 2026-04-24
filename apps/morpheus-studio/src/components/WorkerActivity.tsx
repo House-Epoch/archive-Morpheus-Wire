@@ -332,13 +332,18 @@ function WorkerRetryButton({
     } catch (error) {
       console.error('Worker retry failed:', error);
     } finally {
-      const [snapshot, workerState] = await Promise.all([
-        API.workspace.get(projectId),
-        API.workers.getStatus(projectId).catch(() => []),
-      ]);
-      hydrateWorkspace({ ...snapshot, workers: workerState });
-      setWorkers(workerState);
-      setIsRetrying(false);
+      try {
+        const [snapshot, workerState] = await Promise.all([
+          API.workspace.get(projectId),
+          API.workers.getStatus(projectId).catch(() => []),
+        ]);
+        hydrateWorkspace({ ...snapshot, workers: workerState });
+        setWorkers(workerState);
+      } catch (refreshError) {
+        console.error('Post-retry workspace refresh failed:', refreshError);
+      } finally {
+        setIsRetrying(false);
+      }
     }
   };
 
