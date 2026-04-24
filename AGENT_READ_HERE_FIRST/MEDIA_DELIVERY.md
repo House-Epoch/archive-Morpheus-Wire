@@ -4,6 +4,178 @@ Priority 0 reference. Read before touching asset-serving, thumbnail, or
 rehydration code, and before debating whether the Railway volume should
 stay mounted.
 
+---
+
+## Operational Halt Policy
+
+The pipeline applies a cost-aware boundary policy that halts on unresolved
+correctness issues. This replaced the previous "never halt permanently" rule
+(DEPRECATED as of 2026-04-23; see ADR-001-cost-aware-halt-policy.md for
+architectural context).
+
+### Policy Summary
+
+**Hard halt on ERROR-severity validation issues (exit 87).** If Phase 2C
+continuity validation detects any unresolved ERROR-severity issue after all
+re-enrichment passes, the pipeline:
+
+1. Writes an alert to `screenwire_usage_alerts` with `alert_kind='continuity_halt'`
+   and `severity='critical'`, capturing the top 10 unresolved issues.
+2. Exits with code 87 (`EXIT_CODE_CONTINUITY_HALTED`). This signals to
+   orchestrators and CI that a continuity gate failed, not a generic crash.
+3. The operator sees the quarantine alert in `#morpheus-ops` (via `alerts.py`
+   webhook) and follows the runbook at `docs/runbooks/phase_2c_halt_response.md`.
+
+**Rationale.** The media-generation pipeline (Replicate frames + xAI Grok video)
+was burning ~$200/week on broken graphs: frames with missing cast/location
+references, dialogue off-timeline, staging consistency gaps. ERROR-severity
+validation catches these *before* expensive model calls. The halt forces
+engineering to acknowledge and fix the graph, rather than generating bad
+video and burning compute on post-hoc re-renders.
+
+### Continuity Score Gate (exit 88)
+
+Before Phase 3, the pipeline checks the project's continuity score (stored in
+`screenwire_projects.continuity_score`, updated by Phase 2C validator).
+
+- **Below threshold (default `MORPHEUSWIRE_CONTINUITY_SCORE_THRESHOLD=95.0`):**
+  Pipeline writes a `continuity_score_below_threshold` alert and exits 88
+  (`EXIT_CODE_PREFLIGHT_FAILURE`), blocking Phase 3 (composition), Phase 4
+  (video assembly), and Phase 5 (final export).
+- **Above threshold:** Proceeds normally.
+- **Rationale.** Continuity score measures spatial/temporal consistency,
+  dialogue coverage, and staging compliance as percentages. A score below 95
+  means >5% of the graph has non-ERROR issues (warnings: position drift,
+  dialogue spillage, etc.). The pipeline doesn't halt on warnings, but a low
+  score flags projects that will need re-review before final export.
+
+### Alert Routing & Operator Dashboard
+
+Both `continuity_halt` and `continuity_score_below_threshold` alerts are
+visible in:
+
+- `screenwire_usage_alerts` table (queryable via SQL)
+- Slack `#morpheus-ops` (via the `alerts.py` webhook, triggered on
+  `severity >= 'critical'`)
+- Operator dashboard (`apps/morpheus-studio/src/pages/OpsConsole.tsx`)
+  showing alert severity, project_id, timestamp, and issue summary.
+
+### Soft Fallback Path (Backwards-Compat for Legacy Tests)
+
+Set `MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR=soft` to suppress the hard halt.
+The pipeline logs a WARNING and continues into Phase 3. **Use this ONLY for:**
+
+- Recovery runs where data quality is known to be degraded.
+- Legacy test fixtures that haven't been updated to graph schema v2.
+- Demo environments where broken graphs are acceptable.
+
+**Never set this in production.** Hard halt is the policy.
+
+### Implementation Details
+
+The Phase 2C hard halt is implemented in `graph/continuity_quarantine.py`.
+The Phase 3 preflight gate is implemented in `graph/preflight_gate.py`.
+Exit codes are defined in `run_pipeline.py`:
+
+| Exit Code | Constant | Meaning |
+|---|---|---|
+| 87 | `EXIT_CODE_CONTINUITY_HALTED` | ERROR-severity issues unresolved after all re-enrichment passes (Phase 2C hard halt) |
+| 88 | `EXIT_CODE_PREFLIGHT_BLOCKED` | Continuity score below `MORPHEUSWIRE_CONTINUITY_SCORE_THRESHOLD` before Phase 3 |
+
+**No external API calls (Replicate / xAI) are made when the preflight gate
+fires.** The gate runs entirely in Python before `advance_phase(2, 3)` is
+called.  Exit code 88 fires and the process terminates before any generation
+work begins.
+
+### Preflight Gate — Modules
+
+| Module | Role |
+|---|---|
+| `graph/continuity_scorer.py` | Computes 0–100 score from validation issues (pure Python, no I/O) |
+| `graph/cost_estimator.py` | Walks the graph to estimate Phase 3/4/5 USD cost (pure Python, no I/O) |
+| `graph/preflight_gate.py` | Orchestrates scorer + estimator, fires alerts, returns `PreflightResult` |
+
+### Preflight Gate — Env Vars
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `MORPHEUSWIRE_CONTINUITY_SCORE_THRESHOLD` | `95.0` | Score floor for Phase 3 entry.  Scores below this value block the pipeline (exit 88). |
+| `MORPHEUSWIRE_COST_PER_UNIT_JSON` | see defaults below | JSON object overriding per-unit costs for the cost estimator. |
+| `MORPHEUSWIRE_ALERTS_WEBHOOK_URL` | `""` | Slack/Discord webhook URL read by `alerts.dispatch_alert`.  No channel is hardcoded. |
+
+Default per-unit costs (USD):
+
+| Unit type | Default cost |
+|---|---|
+| `frame_image` | $0.006 |
+| `video_clip` | $0.040 |
+| `cast_asset` | $0.012 |
+| `location_asset` | $0.012 |
+| `prop_asset` | $0.012 |
+
+### Preflight Gate — Alert Kinds (Migration)
+
+`supabase/migrations/20260424120000_continuity_halt_alert_kind.sql` added
+`'continuity_halt'`.
+
+`supabase/migrations/20260424130000_preflight_alert_kinds.sql` adds:
+- `'continuity_score_below_threshold'` — fired when the preflight gate blocks
+- `'preflight_estimate'` — fired when the preflight gate passes (cost estimate)
+
+Apply **both** migrations before deploying any code that uses the circuit
+breaker or the preflight gate.
+
+---
+
+## Phase 2C — Self-Recovering Continuity Validation Circuit Breaker
+
+### What happens
+
+After each of the `MAX_FIX_PASSES` (currently 2) re-enrichment loops in
+Step 2C, the validator re-checks all frames.  If **any unresolved
+`ERROR`-severity issue** remains after all passes, the pipeline enters the
+circuit-breaker path instead of proceeding to Phase 3.
+
+### Hard halt (default)
+
+By default (`MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR` not set, or set to any
+value other than `soft`):
+
+1. `graph/continuity_quarantine.quarantine_job()` is called.  It writes a row
+   to `screenwire_usage_alerts` with:
+   - `alert_kind = 'continuity_halt'`
+   - `severity   = 'critical'`
+   - `details.phase = '2C'`
+   - `details.issues` — top 10 unresolved issues (truncated for JSONB safety)
+2. `sys.exit(87)` is called.
+
+**Exit code 87** (`EXIT_CODE_CONTINUITY_HALTED` in `run_pipeline.py`) is
+distinct from the generic failure code `1` so orchestrators and CI pipelines
+can identify continuity-validation halts without parsing stdout.
+
+### Soft mode (backwards-compat escape hatch)
+
+Set `MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR=soft` to suppress the hard halt.
+The pipeline logs warnings and continues into Phase 3.  Use this only for
+demo / recovery runs where data quality is known to be degraded.  **Never
+set this in production.**
+
+### Env var summary
+
+| Variable | Default | Behaviour |
+|---|---|---|
+| `MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR` | `hard` | `hard` → quarantine + exit 87; `soft` → log warn and continue |
+| `MORPHEUSWIRE_TEAM_ID` | `""` | UUID written to `screenwire_usage_alerts.team_id` |
+
+### Schema dependency
+
+The `continuity_halt` value is added to the `screenwire_usage_alerts.alert_kind`
+CHECK constraint by migration
+`supabase/migrations/20260424120000_continuity_halt_alert_kind.sql`.
+Apply that migration before deploying any code that uses the circuit breaker.
+
+---
+
 The short version: **Supabase Storage + its image transformation gateway
 is the source of truth and the CDN. The Railway `/data` volume is a
 legacy cache that should be retired.** The bulk of the infrastructure to
@@ -413,7 +585,225 @@ Before Step 4, run these three checks. If all green, detach the volume.
 
 ---
 
-## 8. Related references
+## 8. CDN Asset Delivery — Fallback Paths & Edge Cases
+
+Implements Pillar 1.2 of `docs/operational_symmetry_and_observability_plan.md`.
+The earlier sections describe the happy path (CF cache HIT, signed URL
+resolves, image transform served). This section codifies what the
+system does when that happy path *doesn't* hold.
+
+### Asset lifecycle with failure branches (at a glance)
+
+```
+┌────────────────────────────────────────────────────────────┐
+│ Client asks for an asset by logical path (frame / cast …)  │
+└────────────────────────────────────────────────────────────┘
+                │
+                ▼
+     ┌─────────────────────────┐
+     │ Signed URL available?   │── no ──▶ 8.1 Cache-Control
+     └─────────────────────────┘          failure fallback
+                │ yes                     (origin fetch, never halt)
+                ▼
+     ┌─────────────────────────┐
+     │ CDN / origin responds?  │── 404 ─▶ 8.2 Universal 404
+     └─────────────────────────┘          placeholder standard
+                │ 200                     (serve_missing_asset_placeholder)
+                ▼
+     ┌──────────────────────────┐
+     │ Bytes arrive intact?     │── no ─▶ 8.3 Corrupted-partial
+     └──────────────────────────┘         handling (wipe + retry +
+                │ yes                     AssetCacheCorruption)
+                ▼
+       serve to pipeline / UI
+```
+
+Every branch logs a structured event. The Wave 2 logging shadow
+auto-stamps `correlation_id` onto each record so operators can jump
+from a UI breadcrumb straight to the Railway stdout trace —
+`grep <correlation_id> <railway_stdout_log>`. See
+[`OBSERVABILITY.md §1.3`](OBSERVABILITY.md) for the correlation-id
+operator drill.
+
+### 8.1 Cache-Control failure behavior
+
+Uploads (`media_mirror.mirror_project_tree`) pass
+`cacheControl="31536000, immutable"` for artifacts that never change
+once written (frames, video clips, cast composites, location grids —
+see §6 Step 5). If Supabase Storage **fails to apply the header** —
+for example, because a new `cacheControl` keyword hasn't shipped yet,
+or the SDK silently drops the parameter on an upgrade — the CDN falls
+back to its default 1-hour browser TTL.
+
+**The system does not halt.** We fall back to origin fetching: every
+browser hit past the 1-hour mark round-trips to Supabase Storage
+instead of being served from the edge. The artifact is still
+correct; the delivery is just more expensive.
+
+**Expected metric signal.** The early-warning indicator is an
+unexpected spike in Supabase egress for a specific asset pattern.
+Dashboard → Reports → Storage egress, broken down by object prefix:
+
+| Prefix | Expected egress pattern | Alarm if |
+|---|---|---|
+| `frames/composed/` | Near-zero after first load (immutable) | Repeat egress for the same path within 24 h — header didn't stick |
+| `video/clips/` | Near-zero after first load (immutable) | Same |
+| `cast/composites/` | Near-zero after first load (immutable) | Same |
+| `locations/grids/` | Near-zero after first load (immutable) | Same |
+
+**Fallback decision block:**
+
+```
+1. cacheControl upload failure detected (or suspected via egress)
+2. Immutable artifacts continue to serve correctly (content-stable)
+3. Browser TTL defaults to 1h instead of 1y — more origin hits
+4. Operator action: re-upload affected prefix with correct header,
+   OR extend the origin cache at Supabase default; DO NOT halt the
+   pipeline.
+```
+
+No application-level guard fires for a cache-control miss — it is a
+performance regression, not a correctness failure. Correctness is
+guarded by §8.3's checksum layer.
+
+### 8.2 Universal 404 placeholder standard
+
+The original 404 handler (`GET /bridge/projects/{id}/cover` in
+[`web_gateway.py:3335`](../web_gateway.py)) falls back to a signed-URL
+redirect on the home-screen project-cover path, and only raises a
+genuine 404 after that fails. This behavior is now the **universal
+standard** for every asset type loaded on demand via
+`mirror_remote_asset_to_cache`.
+
+**Helper:** `handlers/_placeholders.py`.
+
+```python
+from handlers._placeholders import serve_missing_asset_placeholder
+
+@app.get("/api/.../thumbnail/{path:path}")
+async def thumbnail(...):
+    try:
+        ...  # normal fetch
+    except FileNotFoundError:
+        return serve_missing_asset_placeholder(
+            "thumbnail",
+            extra_meta={"project_id": project_id, "path": path},
+            reason="supabase_404",
+        )
+```
+
+**Helper surfaces:**
+
+| Function | Use when | Returns |
+|---|---|---|
+| `serve_missing_asset_placeholder(asset_type, ...)` | HTTP endpoint hits 404 on asset fetch | FastAPI `Response` (always 200) |
+| `ensure_local_placeholder_asset(asset_type, path, ...)` | Worker-side handler needs an on-disk stand-in (generator expects a file path) | `Path` — placeholder file written via temp+rename |
+| `log_missing_reference(asset_type, path, ...)` | Handler is safely **dropping** a ref rather than substituting (placeholders would confuse the generator) | None — structured log only |
+| `render_placeholder_png_bytes(asset_type, ...)` | Raw bytes (tests, alternate surfaces) | `bytes` — deterministic PNG |
+
+**Which handlers participate today:**
+
+| Handler / endpoint | Integration |
+|---|---|
+| `GET /bridge/projects/{id}/cover` | Existing signed-URL-redirect fallback; upgrade path is to route the final 404 through `serve_missing_asset_placeholder("project_cover")` |
+| `handlers/frame.py` | Missing storyboard / reference images routed through `log_missing_reference`; final generation failure optionally writes `ensure_local_placeholder_asset("frame", output_path)` when caller opts in via `emit_placeholder_on_failure` |
+| `handlers/reference_pack.py` | Missing storyboard / references structurally logged; deliberately **not** substituted (a placeholder image inside a reference pack would pollute the generator's visual priors) |
+| Thumbnail / preview endpoints in `server.py` | Opt-in: wrap existing 404 branches in `serve_missing_asset_placeholder("thumbnail")` as part of the Pillar 2 rollout |
+
+**Response-header contract (enforced by the helper):**
+
+| Header | Value | Purpose |
+|---|---|---|
+| `Content-Type` | `image/png` | Browsers render the placeholder even if the tag expected WebP / JPEG |
+| `x-morpheuswire-asset-status` | `missing_placeholder` | UI hook — cards can render a "placeholder" badge / re-fetch timer |
+| `x-morpheuswire-asset-type` | `frame` / `cast` / `thumbnail` / … | UI telemetry — which asset family hit a 404 |
+| `Cache-Control` | `private, max-age=60` | Short TTL — next real asset shows up within ~1 minute |
+
+The placeholder helper **never bubbles a 5xx** for a missing asset.
+Fail-safe for the HTTP layer is the rule: every missing-asset code
+path returns a 200 with a distinct visual + header, so the UI is
+never broken by an operational gap.
+
+Each placeholder served logs a structured `missing_asset_placeholder_served`
+event at INFO. The correlation_id is auto-stamped by the Wave 2
+`runtime_logging.log_event` shadow — grep the event in the pipeline
+event stream to count placeholder serves per project.
+
+### 8.3 Corrupted partial download handling
+
+**Scenario (from the plan):** the worker composes a 19 MB 4K frame.
+The Supabase mirror cache fetches it on demand. A packet drops at
+18 MB. Without guards, the truncated PNG lands in
+`.cache/supabase_mirror/frames/composed/f_023_gen.png` and gets piped
+into the video compositor, which produces garbled output the UI never
+flags.
+
+**Guard — implemented in `SupabasePersistence.mirror_remote_asset_to_cache`
+([`supabase_persistence.py`](../supabase_persistence.py)):**
+
+1. **Atomic writes.** Downloads land at `<path>.partial`, then
+   `os.replace()` promotes them to the final cache path. A crash
+   before the rename leaves a `.partial` file behind — the next read
+   detects it and treats the entry as corrupted.
+2. **sha256 sidecar.** Every cached file has a sibling `.sha256` file
+   with the hex-encoded digest of the bytes as written. Sidecar
+   writes are also temp-then-rename.
+3. **Read-path validation.** Before serving a cached file the mirror
+   recomputes sha256 and compares against the sidecar. Mismatch →
+   wipe + refetch.
+4. **In-flight validation.** When the remote asset row carries a
+   `checksum_sha256`, the downloaded bytes are validated before they
+   ever touch disk. Mismatch → wipe + retry.
+5. **Single retry with exponential backoff.** Base 1 s, max 10 s
+   (the current config uses 1 s with a bounded ceiling for forward
+   compatibility). Total attempts = 2.
+6. **Structured escalation.** A second failure raises
+   `supabase_persistence.AssetCacheCorruption`, carrying
+   `rel_path`, `expected_sha`, `actual_sha`, `attempts`, and the
+   underlying network exception if any. The worker's caller classifies
+   the failure (Pillar 2.4) and surfaces it to the pipeline event
+   stream — it **never** hands the poisoned bytes to the compositor.
+
+**Events emitted:**
+
+| Event | Level | Fields |
+|---|---|---|
+| `asset_cache_corruption_detected` | WARNING | `rel_path`, `cache_path`, `expected_sha`, `actual_sha`, `detection` (`sidecar_mismatch` / `in_flight_mismatch`), `attempt` |
+| `asset_cache_entry_wiped` | WARNING | `rel_path`, `cache_path`, `reason` (`orphan_partial_file` / `missing_sidecar` / `sidecar_checksum_mismatch` / `in_flight_checksum_mismatch` / `cache_read_error` / `cache_write_error`) |
+| `asset_cache_fetch_failed` | WARNING | `rel_path`, `cache_path`, `attempt`, `error_type`, `error` |
+| `asset_cache_read_failed` | WARNING | `rel_path`, `cache_path`, `error_type`, `error` |
+| `asset_cache_write_failed` | WARNING | `rel_path`, `cache_path`, `error_type`, `error` |
+
+All events carry the auto-stamped `correlation_id`. The operator
+playbook is the same as every other Pillar 2 event:
+
+```
+grep <correlation_id> <railway_stdout_log>
+```
+
+See [`OBSERVABILITY.md §1.3`](OBSERVABILITY.md) for the full
+correlation-id ops drill.
+
+**Invariant:** the worker cache never serves bytes whose checksum
+doesn't match the sidecar. Placeholders are an HTTP-layer concern
+only — the worker layer escalates via `AssetCacheCorruption` so the
+caller explicitly chooses whether to fail the job or degrade.
+
+### 8.4 Summary — one-page operator matrix
+
+| Edge case | Who guards | Fail-open? | Signal |
+|---|---|---|---|
+| Signed URL expires mid-session | Browser refetches from `/bridge/.../signed-url`; server re-signs | Yes | Normal; 401 on stale URL → client retries |
+| cacheControl header doesn't stick on upload | None application-side | Yes (correctness intact, cost ↑) | Supabase egress spike for immutable prefix |
+| Asset missing on Supabase (404) | `serve_missing_asset_placeholder` | Yes — always 200 with placeholder | `missing_asset_placeholder_served` event |
+| Cached file corrupted on disk | Sidecar check in `mirror_remote_asset_to_cache` | Partial — wipes + retries once, then raises | `asset_cache_corruption_detected` event |
+| Download truncated in flight | Remote-checksum validation pre-write | Partial — wipes + retries once, then raises | `asset_cache_corruption_detected` event |
+| Worker crashes mid-write | `.partial` orphan + missing sidecar detection on next read | Yes — refetches | `asset_cache_entry_wiped` event |
+| Generation fully fails | Opt-in `ensure_local_placeholder_asset("frame", …)` | Yes when opted-in | `missing_asset_placeholder_written` event |
+
+---
+
+## 9. Related references
 
 - [OBSERVABILITY.md](OBSERVABILITY.md) — where to read the logs when one
   of these endpoints misbehaves.
@@ -421,6 +811,107 @@ Before Step 4, run these three checks. If all green, detach the volume.
   frames are 19 MB at 4K (`resolution=4K` → $0.30 + large PNG).
 - [API_grok-4.20-spec-sheet.md](API_grok-4.20-spec-sheet.md) — video clip
   size depends on duration; `xai/grok-imagine-video` produces 720p MP4s.
+
+---
+
+## 10. OS-level background cleanup daemon
+
+**Added 2026-04-24.** Resolves the primary ephemeral-file leak identified
+in ground-truth recon: `handlers/video_clip.py` writes JPEG conditioning
+images to `projects/*/video/_inputs/*.jpg` before each Grok video call and
+never cleans them up after the call completes.
+
+### What it sweeps
+
+| Pattern | Leak source | Notes |
+|---|---|---|
+| `projects/*/video/_inputs/*.jpg` | `VideoClipHandler._prepare_video_input_frame` | Primary leak. Files grow at ~120 KB/frame; a 100-frame project = ~12 MB that persists indefinitely. |
+| `projects/**/*.tmp` | Any handler using a `.tmp` suffix during generation | Secondary sweep, catches any future orphan writes. |
+
+### Architecture decision: external daemon, NOT in-process
+
+The daemon runs as a **separate OS process** — systemd oneshot, Railway
+cron container, or `python3 scripts/cleanup_daemon.py`. It is deliberately
+decoupled from the in-process asyncio loop in `web_gateway.py` (which
+already has a stalled-sweep alert loop at lines 1906-1932) because:
+
+1. **Crash isolation** — a bug in the cleanup loop cannot take down the
+   application worker.
+2. **Zero coupling** — the daemon has no import dependency on any handler,
+   `supabase_persistence.py`, or `run_pipeline.py`. It only imports
+   `runtime_logging.py` from the project.
+3. **Deployability** — Railway cron, systemd, and Docker are all supported
+   with the same `--once` flag. The in-process asyncio scheduler is not
+   accessible from all deployment environments.
+
+### No `os.unlink()` needed in application code
+
+The application layer (`handlers/video_clip.py`, `supabase_persistence.py`,
+etc.) does **not** need to call `os.unlink()` for `_inputs/` files. The
+daemon handles reclamation externally. The `_UNLINK_AFTER_SYNC_KINDS`
+mechanism in `supabase_persistence.py` (lines 1003-1011, 1219-1222)
+handles pipeline output sync; it does not and should not touch `_inputs/`.
+
+### Files
+
+| File | Purpose |
+|---|---|
+| `scripts/cleanup_daemon.py` | Main daemon — standalone Python entry point |
+| `scripts/cleanup_daemon_cron.sh` | Shell wrapper for Railway/cron environments |
+| `deploy/systemd/morpheuswire-cleanup.service` | Systemd `Type=oneshot` service unit |
+| `deploy/systemd/morpheuswire-cleanup.timer` | Systemd timer (`OnUnitInactiveSec=300s`) |
+| `deploy/cleanup-daemon.Dockerfile` | Slim Python image for Docker-based scheduling |
+| `tests/test_cleanup_daemon.py` | Pytest suite — 22 tests, all green |
+
+### Environment variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `MORPHEUSWIRE_CLEANUP_INTERVAL_SEC` | `300` | Seconds between sweeps in daemon loop mode |
+| `MORPHEUSWIRE_CLEANUP_MAX_AGE_SEC` | `3600` | Files older than this are eligible for deletion |
+| `MORPHEUSWIRE_PROJECT_ROOT` | Auto-detected (script parent dir) | Override repo root |
+| `MORPHEUSWIRE_DRY_RUN` | `0` | Set to `1` in cron wrapper for dry-run mode |
+| `SCREENWIRE_LOG_JSON` | `1` | Inherited from stack — structured JSON output |
+| `SCREENWIRE_LOG_LEVEL` | `INFO` | Inherited from stack |
+
+### Quick-start
+
+```bash
+# Dry-run single sweep (safe to run any time)
+python3 scripts/cleanup_daemon.py --dry-run --once
+
+# Production single sweep (for cron / systemd oneshot)
+python3 scripts/cleanup_daemon.py --once
+
+# Continuous daemon loop (5-minute interval, 1-hour max age)
+python3 scripts/cleanup_daemon.py
+
+# Systemd deployment
+sudo cp deploy/systemd/morpheuswire-cleanup.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now morpheuswire-cleanup.timer
+
+# Railway cron (add to railway.json "cron" key)
+# "cron": "*/5 * * * * bash /app/scripts/cleanup_daemon_cron.sh"
+```
+
+### Log events emitted
+
+All events are structured JSON via `runtime_logging.log_event`:
+
+| Event key | Level | Meaning |
+|---|---|---|
+| `cleanup.startup` | INFO | Daemon started — logs config |
+| `cleanup.cycle_complete` | INFO | Sweep finished — logs scanned/deleted counts |
+| `cleanup.deleted` | INFO | File removed |
+| `cleanup.dry_run_would_delete` | INFO | File would be removed (dry-run) |
+| `cleanup.skip_young` | DEBUG | File below age threshold |
+| `cleanup.skip_non_file` | WARNING | Glob matched a non-regular file |
+| `cleanup.stat_error` | WARNING | `OSError` on stat — skipped |
+| `cleanup.delete_error` | WARNING | `OSError` on unlink — skipped |
+| `cleanup.file_vanished` | DEBUG | File disappeared between glob and stat (race) |
+| `cleanup.sweep_error` | ERROR | Unexpected exception in sweep — daemon continues |
+| `cleanup.shutdown` | INFO | Clean shutdown on SIGTERM/SIGINT |
 
 ---
 

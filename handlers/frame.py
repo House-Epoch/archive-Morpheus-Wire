@@ -25,6 +25,10 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from ._placeholders import (
+    ensure_local_placeholder_asset,
+    log_missing_reference,
+)
 from .base import BaseHandler, classify_replicate_error
 from .models import (
     RESOLUTION_SPECS,
@@ -162,10 +166,32 @@ class FrameHandler(BaseHandler):
 
         # Collect reference images: storyboard cell FIRST (primary composition
         # reference), then generic refs (cast, location, props, previous frame).
+        # Pillar 1.2 B — missing references are routed through the universal
+        # placeholder helper: we log the drop structurally (with the frame_id
+        # and expected path) instead of silently swallowing the absence. We
+        # still drop them from the pack because injecting a placeholder image
+        # into a reference bundle would confuse the generator.
         ref_paths: list[Path] = []
-        if inp.storyboard_image and inp.storyboard_image.exists():
-            ref_paths.append(inp.storyboard_image)
-        ref_paths.extend(p for p in inp.reference_images if p.exists())
+        if inp.storyboard_image:
+            if inp.storyboard_image.exists():
+                ref_paths.append(inp.storyboard_image)
+            else:
+                log_missing_reference(
+                    "storyboard",
+                    inp.storyboard_image,
+                    reason="storyboard_image_absent",
+                    extra_meta={"frame_id": inp.frame_id, "run_id": inp.run_id or ""},
+                )
+        for p in inp.reference_images:
+            if p.exists():
+                ref_paths.append(p)
+            else:
+                log_missing_reference(
+                    "reference",
+                    p,
+                    reason="reference_image_absent",
+                    extra_meta={"frame_id": inp.frame_id, "run_id": inp.run_id or ""},
+                )
 
         packed_refs = build_reference_pack(
             pack_dir=inp.output_dir / "frames" / "ref_packs" / inp.frame_id,
@@ -305,6 +331,22 @@ class FrameHandler(BaseHandler):
         if prediction.get("status") != "succeeded":
             error_msg = prediction.get("error", "Generation failed")
             logs = prediction.get("logs", "")
+            # Pillar 1.2 B — if every upstream branch failed, the caller may
+            # still need a local file to proceed (e.g. the composer expects a
+            # frame on disk). We emit a distinct placeholder here so the
+            # downstream pipeline gets a visibly-wrong-but-structurally-valid
+            # PNG instead of dereferencing a non-existent path.
+            if getattr(inp, "emit_placeholder_on_failure", False):
+                ensure_local_placeholder_asset(
+                    "frame",
+                    output_path,
+                    reason=str(error_msg)[:120] or "generation_failed",
+                    extra_meta={
+                        "frame_id": inp.frame_id,
+                        "run_id": inp.run_id or "",
+                        "model_used": model_used,
+                    },
+                )
             return FrameOutput(
                 success=False,
                 frame_id=inp.frame_id,

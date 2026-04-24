@@ -19,7 +19,9 @@ down the graph.
 from __future__ import annotations
 
 import contextvars
+import json
 import logging
+import os
 import uuid
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -121,9 +123,44 @@ def current_service_origin() -> str:
         return ""
 
 
+# Pillar 3.1 — Server-owned trace IDs.
+#
+# Prior to 2026-04-24 a non-empty client-supplied ``X-Correlation-ID``
+# header was used verbatim as the authoritative trace identifier. That
+# turned the header into a trust boundary: a malicious or buggy client
+# could collide IDs with a privileged session, poison logs, or smuggle
+# arbitrary strings into the JSONB ``details`` column. The new policy:
+#
+#   * The gateway ALWAYS mints the authoritative ``correlation_id``
+#     (UUID4 hex). Client headers are recorded as a CLAIM, never used.
+#   * The legacy "trust the header" behaviour is gated behind the env
+#     var ``MORPHEUSWIRE_TRUST_CLIENT_CORRELATION_ID=1`` so test fixtures
+#     that need to assert end-to-end propagation can flip it on.
+#   * The client claim still travels through ``trace_fields()`` as
+#     ``client_cid_claim`` so on-call can correlate "what the browser
+#     thought the ID was" with the server-owned authoritative value.
+#
+# See AGENT_READ_HERE_FIRST/OBSERVABILITY.md "Server-owned trace IDs".
+
+TRUST_CLIENT_CORRELATION_ID: bool = (
+    os.getenv("MORPHEUSWIRE_TRUST_CLIENT_CORRELATION_ID", "").strip().lower()
+    in {"1", "true", "yes", "on"}
+)
+
+# ContextVar holding the most recent client-supplied correlation_id claim
+# (whatever the inbound header carried). Logged for debugging only — never
+# promoted to the authoritative ``correlation_id`` unless the trust flag
+# is explicitly enabled.
+client_cid_claim_var: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "morpheus_client_cid_claim", default=""
+)
+
+
 def bind_correlation_id(
     correlation_id: str | None,
     service_origin: str,
+    *,
+    trusted: bool = False,
 ) -> tuple[contextvars.Token, contextvars.Token]:
     """Bind correlation_id + service_origin for the current async task.
 
@@ -132,12 +169,56 @@ def bind_correlation_id(
     and job-claim sites use the returned tokens in a try/finally so context
     never leaks between requests/jobs.
 
-    A falsy ``correlation_id`` is replaced with a fresh UUID4 so this helper
-    is safe as the single ON-BY-DEFAULT entry point.
+    Pillar 3.1 trust-policy change: the supplied ``correlation_id`` is now
+    treated as an UNTRUSTED CLAIM unless the module-level
+    :data:`TRUST_CLIENT_CORRELATION_ID` flag is enabled. The authoritative
+    ID returned through :func:`current_correlation_id` is ALWAYS a fresh
+    server-minted UUID4. The original claim is preserved in
+    :data:`client_cid_claim_var` and surfaces in :func:`trace_fields` as
+    ``client_cid_claim`` so it remains greppable for support cases.
+
+    Backwards compatibility:
+      * Trusted server-side callers (worker job claim re-binding from a
+        Supabase-DB-stored payload) can opt back in by setting the env
+        var ``MORPHEUSWIRE_TRUST_CLIENT_CORRELATION_ID=1`` OR by passing
+        a value AFTER setting that flag in process startup.
+      * Public function signature is unchanged.
     """
-    cid = correlation_id.strip() if isinstance(correlation_id, str) else ""
-    if not cid:
+    raw = correlation_id.strip() if isinstance(correlation_id, str) else ""
+    # Always mint a fresh server-owned ID; only override when trust is
+    # explicitly enabled AND a non-empty value was provided. The ``trusted``
+    # kwarg is the server-internal escape hatch the worker uses when
+    # re-binding from a job payload that was previously written to
+    # screenwire_pipeline_jobs by the gateway — that value is server-owned
+    # by construction (it never crossed an untrusted boundary), so honoring
+    # it here preserves the cross-service trace chain.
+    if (TRUST_CLIENT_CORRELATION_ID or trusted) and raw:
+        cid = raw
+        client_logged = "" if raw == "" else raw
+    else:
         cid = new_correlation_id()
+        client_logged = raw  # may be empty (no header was present)
+        if raw:
+            # Stamp a structured warning the first time we see a claim
+            # that conflicts with the now-authoritative server cid. This
+            # is the "client tried to set the trace id" signal that
+            # security review will want to grep for.
+            try:
+                logging.getLogger("graph.api").info(
+                    "client_provided_cid claim=%s authoritative=%s trusted=%s",
+                    raw[:64], cid, TRUST_CLIENT_CORRELATION_ID,
+                )
+            except Exception:
+                pass
+
+    # Always update the claim ContextVar — even when empty — so a fresh
+    # request never inherits the previous request's claim through stale
+    # state. The reset path below restores prior values via the tokens.
+    try:
+        client_cid_claim_var.set(client_logged)
+    except Exception:
+        pass
+
     origin = (service_origin or "").strip()
     return (
         correlation_id_var.set(cid),
@@ -163,17 +244,46 @@ def reset_correlation_id(
 
 
 def trace_fields() -> dict[str, str]:
-    """Return the canonical 3-field trace bundle for pipeline_events ``details``.
+    """Return the canonical trace bundle for pipeline_events ``details``.
 
-    Every pipeline_events row written after Pillar 1.3 must contain these
-    three keys (see OBSERVABILITY.md section 1.3). Missing values are the
-    empty string rather than absent so JSONB field checks stay simple.
+    Pillar 1.3 baseline keys (always present):
+
+    * ``correlation_id`` — server-owned UUID4 hex (Pillar 3.1: the gateway
+      now mints this; the client header is no longer trusted).
+    * ``service_origin`` — ``"web"`` or ``"worker"``.
+    * ``timestamp_utc`` — ISO-8601 wall clock at log-build time.
+
+    Pillar 3.1 additions (best-effort, present only when populated):
+
+    * ``traceparent`` — W3C trace-context string for the active OTel
+      span. Empty string when OTel has not been configured (local dev,
+      tests, boot before configure_otel ran).
+    * ``client_cid_claim`` — the original ``X-Correlation-ID`` value the
+      client sent, retained for support drills. Empty string when the
+      client did not send one. NEVER promoted to ``correlation_id``.
+
+    Missing values are the empty string rather than absent so JSONB
+    field checks stay simple.
     """
-    return {
+    bundle: dict[str, str] = {
         "correlation_id": current_correlation_id(),
         "service_origin": current_service_origin(),
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
     }
+    # W3C traceparent — best-effort. Inline import keeps the legacy
+    # graph.api import surface free of an OTel dependency.
+    try:
+        from observability.otel_setup import get_traceparent  # local import
+        traceparent = get_traceparent() or ""
+    except Exception:
+        traceparent = ""
+    bundle["traceparent"] = traceparent
+
+    try:
+        bundle["client_cid_claim"] = client_cid_claim_var.get() or ""
+    except LookupError:
+        bundle["client_cid_claim"] = ""
+    return bundle
 
 
 class CorrelationLogFilter(logging.Filter):
@@ -188,6 +298,20 @@ class CorrelationLogFilter(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:  # noqa: D401
         cid = current_correlation_id()
+        # Pillar 3.1 — also stamp the active OTel span identifiers when
+        # available. We do this BEFORE the early-return on empty cid so
+        # spans emitted outside a bound request (boot probes, idle
+        # polling) still propagate trace_id/span_id to the JSON payload.
+        try:
+            from observability.otel_setup import current_trace_and_span_ids
+            trace_id, span_id = current_trace_and_span_ids()
+        except Exception:
+            trace_id, span_id = "", ""
+        if trace_id:
+            record.trace_id = trace_id
+        if span_id:
+            record.span_id = span_id
+
         if not cid:
             return True
         # The JSON formatter (runtime_logging.StructuredFormatter) calls
@@ -362,14 +486,28 @@ def query_graph(
     return results
 
 
-def _graph_index_signature(graph: NarrativeGraph) -> tuple[int, int, int, int, int]:
-    return (
-        len(graph.frames),
-        len(graph.frame_order),
-        len(graph.cast_frame_states),
-        len(graph.prop_frame_states),
-        len(graph.dialogue),
-    )
+def _graph_index_signature(graph: NarrativeGraph) -> str:
+    """Return a content hash that captures in-place mutations.
+
+    The old length-based signature (len(frames), len(cast_frame_states), …)
+    returned identical tuples when a frame's cast state was mutated in-place
+    (e.g. posture, screen_position, frame_role) without changing counts.
+    This caused _get_graph_indexes to serve stale cached data, which
+    propagated wrong visible_cast_ids into build_shot_packet and continuity
+    checks.
+
+    Fix: hash the raw model data so any field mutation invalidates the cache.
+    """
+    from graph.store import _raw_model_data
+    import hashlib
+
+    raw = _raw_model_data(graph)
+    # Only hash the mutable registries that affect indexes; this keeps the
+    # hash cheap while still catching in-place mutations.
+    keys = ["frames", "frame_order", "cast_frame_states", "prop_frame_states",
+            "location_frame_states", "dialogue", "edges"]
+    payload = json.dumps({k: raw.get(k) for k in keys}, sort_keys=True, default=str)
+    return hashlib.sha1(payload.encode("utf-8")).hexdigest()
 
 
 def _frame_span_ids_from_index(
@@ -2470,7 +2608,10 @@ def propagate_cast_state(
                 delta_fields.append(field)
             new_data[field] = value
     new_data["delta_fields"] = delta_fields
-    provenance = provenance or {}
+    provenance = provenance or {
+        "source_prose_chunk": f"(propagate_cast_state {cast_id} {from_frame_id} -> {to_frame_id})",
+        "generated_by": "propagate_cast_state",
+    }
     upsert_frame_state(graph, "cast_frame_state", new_data, provenance)
     return graph.cast_frame_states[new_key]
 
@@ -2503,7 +2644,10 @@ def propagate_prop_state(
                 delta_fields.append(field)
             new_data[field] = value
     new_data["delta_fields"] = delta_fields
-    provenance = provenance or {}
+    provenance = provenance or {
+        "source_prose_chunk": f"(propagate_prop_state {prop_id} {from_frame_id} -> {to_frame_id})",
+        "generated_by": "propagate_prop_state",
+    }
     upsert_frame_state(graph, "prop_frame_state", new_data, provenance)
     return graph.prop_frame_states[new_key]
 
@@ -2538,7 +2682,10 @@ def propagate_location_state(
                 delta_fields.append(field)
             new_data[field] = value
     new_data["delta_fields"] = delta_fields
-    provenance = provenance or {}
+    provenance = provenance or {
+        "source_prose_chunk": f"(propagate_location_state {location_id} {from_frame_id} -> {to_frame_id})",
+        "generated_by": "propagate_location_state",
+    }
     upsert_frame_state(graph, "location_frame_state", new_data, provenance)
     return graph.location_frame_states[new_key]
 

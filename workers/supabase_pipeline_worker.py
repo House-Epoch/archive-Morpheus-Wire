@@ -850,6 +850,382 @@ async def _wait_for_internal_sidecar(
     return False
 
 
+# ---------------------------------------------------------------------------
+# Reclaim hardening (Fix 6 / M5) — per-row attempt_count cap + exponential
+# backoff + dead-letter terminal transition.
+# ---------------------------------------------------------------------------
+#
+# The 5-minute reclaim window in `claim_screenwire_pipeline_job`
+# (supabase/migrations/20260415180000_screenwire_persistence.sql) has no cap
+# on how many times a single row can be re-issued. A pipeline subprocess that
+# consistently SIGKILLs or OOM-kills mid-execution never reaches the app-side
+# `_classify_failure_cause` / circuit-breaker path, so the breaker's
+# `same_count` never advances. The row sits in `status='running'`, ages out of
+# the 5-min window, gets re-claimed, and dies the same way — forever.
+#
+# This module adds app-side attempt accounting to the claim wrapper:
+#   1. Read `payload.attempt_count` (default 0) on every claim.
+#   2. Cap at MORPHEUSWIRE_WORKER_MAX_ATTEMPTS (default 5). On overflow, flip
+#      the row to terminal status with `payload.dead_lettered=true` and emit
+#      `worker_job_dead_lettered`.
+#   3. Enforce exponential backoff via
+#      `MORPHEUSWIRE_WORKER_RECLAIM_BASE_DELAY_SEC * 2^(attempt_count-1)`,
+#      capped at 300s. Fresh claims (attempt_count==0) are exempt.
+#   4. On an allowed claim, increment and stamp `last_claim_at` /
+#      `last_worker_host` for forensics.
+#
+# Race window: the RPC flips queued→running atomically via FOR UPDATE SKIP
+# LOCKED, then we increment attempt_count in a separate PATCH. Because only
+# one worker can hold the post-claim handle, the count cannot be double-
+# incremented. A DB-side solution (dedicated `attempt_count` int column +
+# `reclaim_after timestamptz`) would collapse this into one transaction — see
+# docs/inspections/reclaim_hardening_notes_2026-04-23.md for the ops
+# follow-up.
+#
+# Fail-open: any JSONB read / Supabase PATCH failure during the policy check
+# treats the row as a fresh claim and lets it proceed. The point of the cap
+# is to stop obvious loops, not to gate correct behaviour on Supabase uptime.
+
+WORKER_MAX_ATTEMPTS = max(
+    1, int(os.getenv("MORPHEUSWIRE_WORKER_MAX_ATTEMPTS") or "5")
+)
+WORKER_RECLAIM_BASE_DELAY_SEC = max(
+    0.0, float(os.getenv("MORPHEUSWIRE_WORKER_RECLAIM_BASE_DELAY_SEC") or "30")
+)
+# Hard cap on the exponential backoff so we never exceed the 5-minute reclaim
+# window that the RPC already enforces. Intentionally not env-tunable — the
+# value is coupled to the RPC's `updated_at < now() - interval '5 minutes'`
+# predicate and changing it without updating the migration would silently
+# erode the attempt-count guarantee.
+WORKER_RECLAIM_MAX_DELAY_SEC = 300.0
+
+
+def _read_attempt_count(payload: Any) -> int:
+    """Return ``payload.attempt_count`` as a non-negative int.
+
+    Fail-open: any missing field, non-int, or non-dict payload yields 0 so the
+    row is treated as a fresh claim. JSONB reads must never block the claim
+    path; the goal of this helper is to surface obvious retry loops, not to
+    be a hard gate on Supabase shape.
+    """
+    if not isinstance(payload, dict):
+        return 0
+    raw = payload.get("attempt_count")
+    if raw is None:
+        return 0
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, value)
+
+
+def _parse_iso_utc(value: Any) -> datetime | None:
+    """Parse an ISO 8601 UTC timestamp to an aware ``datetime``.
+
+    Accepts both ``...Z`` and ``...+00:00`` suffixes. Returns ``None`` on any
+    failure so callers can treat missing / malformed stamps as "no prior
+    claim" (fail-open).
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    # datetime.fromisoformat does not accept the trailing 'Z' in the <3.11
+    # stdlib. The runtime pins 3.11+, but the normalisation is cheap and
+    # future-proofs against downgrade.
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _compute_reclaim_delay(
+    attempt_count: int,
+    *,
+    base_delay: float = WORKER_RECLAIM_BASE_DELAY_SEC,
+    max_delay: float = WORKER_RECLAIM_MAX_DELAY_SEC,
+) -> float:
+    """Exponential backoff schedule for reclaims of a given attempt count.
+
+    Attempt 0 → 0s (fresh claims are never gated).
+    Attempt 1 → base_delay (30s default).
+    Attempt N → min(base_delay * 2^(N-1), max_delay).
+
+    At max_delay the curve flat-lines so we never exceed the 5-min reclaim
+    window. Pure function; unit-testable without Supabase.
+    """
+    if attempt_count <= 0:
+        return 0.0
+    # 2**(N-1) grows fast; clamp pre-multiplication too to avoid overflow on
+    # pathological inputs (e.g. attempt_count == 10**6 if the cap check was
+    # ever bypassed). Python ints don't overflow but float * big_int can.
+    exponent = min(attempt_count - 1, 30)
+    delay = base_delay * (2 ** exponent)
+    return min(delay, max_delay)
+
+
+def _is_backoff_elapsed(
+    attempt_count: int,
+    last_claim_at_iso: Any,
+    *,
+    now: datetime | None = None,
+    base_delay: float = WORKER_RECLAIM_BASE_DELAY_SEC,
+    max_delay: float = WORKER_RECLAIM_MAX_DELAY_SEC,
+) -> bool:
+    """True iff enough time has passed since the prior claim.
+
+    Fresh claims (attempt_count == 0) and rows missing ``last_claim_at``
+    return True — fail-open. A malformed timestamp is treated as missing.
+    """
+    if attempt_count <= 0:
+        return True
+    prior = _parse_iso_utc(last_claim_at_iso)
+    if prior is None:
+        return True
+    current = now or datetime.now(timezone.utc)
+    required = _compute_reclaim_delay(
+        attempt_count, base_delay=base_delay, max_delay=max_delay
+    )
+    return (current - prior).total_seconds() >= required
+
+
+async def _enforce_reclaim_policy_on_claim(
+    persistence,
+    job: dict,
+) -> dict | None:
+    """Gate a just-claimed job on the attempt-count cap + backoff schedule.
+
+    Runs immediately after ``persistence.claim_pipeline_job`` returns a row.
+    Exactly one of four outcomes:
+
+      1. Fresh claim (attempt_count == 0) or backoff elapsed → increment
+         the counter, stamp ``payload.last_claim_at`` + ``last_worker_host``,
+         write the row back via ``update_pipeline_job`` (preserving
+         status='running'), and return the mutated ``job`` dict.
+      2. Count exceeds ``WORKER_MAX_ATTEMPTS`` → flip the row to terminal
+         ``status='error'`` with ``payload.dead_lettered=true`` and
+         ``payload.failure_cause='attempts_exhausted'``, emit
+         ``worker_job_dead_lettered`` via the structured event sink, return
+         ``None`` so the supervisor picks the next job.
+      3. Backoff not yet elapsed → release the row back to
+         ``status='queued'`` preserving payload, return ``None``.
+      4. Persistence error during the policy check → log and fail-open by
+         returning the original job (we'd rather run once-too-often than
+         block forever on a PATCH hiccup).
+
+    The status flip to 'running' happened inside the claim RPC and is NOT
+    reverted by this function. When we release in case (3), the next claim
+    will pick it up again — the backoff window is enforced per-check, so a
+    persistently-stuck row will churn through a few release cycles before
+    its backoff clears. The hot-loop risk is mitigated by the worker's
+    ``POLL_INTERVAL_SECONDS`` sleep and by case (2)'s hard cap.
+    """
+    if persistence is None or not isinstance(job, dict):
+        return job
+
+    project_id = str(job.get("project_id") or "").strip()
+    job_key = str(job.get("job_key") or job.get("id") or "").strip()
+    if not project_id or not job_key:
+        # Malformed row — the downstream body would reject it anyway.
+        return job
+
+    raw_payload = job.get("payload") or {}
+    payload = dict(raw_payload) if isinstance(raw_payload, dict) else {}
+    attempt_count = _read_attempt_count(payload)
+    last_claim_at = payload.get("last_claim_at")
+    target_phase = int(job.get("target_phase") or 0)
+
+    # --- case 2: cap exhausted → dead-letter and move on ------------------
+    if attempt_count >= WORKER_MAX_ATTEMPTS:
+        failure_cause_last = str(
+            payload.get("failure_cause") or ""
+        ).strip() or None
+        dead_payload = dict(payload)
+        dead_payload["attempt_count"] = attempt_count
+        dead_payload["dead_lettered"] = True
+        dead_payload["dead_lettered_at"] = _utc_iso()
+        dead_payload["dead_lettered_by"] = WORKER_NAME
+        # Stamp a classified failure_cause so the Wave 4 UI surface renders
+        # the row as terminal rather than "still building". Preserve any
+        # prior subprocess-level failure_cause under `prior_failure_cause`
+        # so ops can see the original symptom that led to the cap.
+        if failure_cause_last and failure_cause_last != "attempts_exhausted":
+            dead_payload["prior_failure_cause"] = failure_cause_last
+        dead_payload["failure_cause"] = "attempts_exhausted"
+        try:
+            await persistence.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_key,
+                status="error",
+                progress=100,
+                message=(
+                    f"Dead-letter: {attempt_count} attempts exceeded cap "
+                    f"{WORKER_MAX_ATTEMPTS}. "
+                    "Fix the underlying error and re-queue."
+                ),
+                active_phase=target_phase,
+                target_phase=target_phase,
+                payload=dead_payload,
+                worker_name=WORKER_NAME,
+            )
+        except Exception as exc:
+            log_exception(
+                LOGGER,
+                "worker_job_dead_letter_write_failed",
+                exc,
+                project_id=project_id,
+                job_key=job_key,
+                attempt_count=attempt_count,
+                max_attempts=WORKER_MAX_ATTEMPTS,
+            )
+            # Even if the PATCH fails we refuse to run the subprocess —
+            # returning None here is the fail-safe: the next claim will
+            # re-encounter the same cap check.
+        log_event(
+            LOGGER,
+            logging.ERROR,
+            "worker_job_dead_lettered",
+            project_id=project_id,
+            job_key=job_key,
+            attempt_count=attempt_count,
+            max_attempts=WORKER_MAX_ATTEMPTS,
+            prior_failure_cause=failure_cause_last,
+            last_claim_at=str(last_claim_at or ""),
+        )
+        # Emit a pipeline_events row (best-effort) so the UI + ops SQL see
+        # the dead-letter event alongside the existing `worker_job_failed`
+        # stream. Mirrors the shape used at the supervisor's exception path
+        # so dashboards can union-query them.
+        try:
+            await persistence.append_pipeline_event(
+                project_id=project_id,
+                event="worker_job_dead_lettered",
+                level="error",
+                job_key=job_key,
+                error_type="attempts_exhausted",
+                message=(
+                    f"Dead-letter after {attempt_count} attempts "
+                    f"(cap {WORKER_MAX_ATTEMPTS})."
+                ),
+                details={
+                    "attempt_count": attempt_count,
+                    "max_attempts": WORKER_MAX_ATTEMPTS,
+                    "prior_failure_cause": failure_cause_last,
+                    "last_claim_at": str(last_claim_at or ""),
+                    "last_worker_host": str(
+                        payload.get("last_worker_host") or ""
+                    ),
+                    "target_phase": target_phase,
+                    "worker_name": WORKER_NAME,
+                },
+            )
+        except Exception as exc:  # pragma: no cover - best-effort
+            log_exception(
+                LOGGER,
+                "worker_job_dead_lettered_event_emit_failed",
+                exc,
+                project_id=project_id,
+                job_key=job_key,
+            )
+        return None
+
+    # --- case 3: backoff not yet elapsed → release, try again later -------
+    if not _is_backoff_elapsed(attempt_count, last_claim_at):
+        required_delay = _compute_reclaim_delay(attempt_count)
+        try:
+            await persistence.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_key,
+                status="queued",
+                progress=int(job.get("progress") or 0),
+                message=str(job.get("message") or ""),
+                active_phase=target_phase,
+                target_phase=target_phase,
+                payload=payload,
+                worker_name=WORKER_NAME,
+            )
+        except Exception as exc:
+            log_exception(
+                LOGGER,
+                "worker_job_backoff_release_failed",
+                exc,
+                project_id=project_id,
+                job_key=job_key,
+                attempt_count=attempt_count,
+            )
+            # Fail-open: if we can't release, let the job run. Better to
+            # over-attempt once than wedge the slot.
+            return job
+        log_event(
+            LOGGER,
+            logging.INFO,
+            "worker_job_backoff_deferred",
+            project_id=project_id,
+            job_key=job_key,
+            attempt_count=attempt_count,
+            required_delay_seconds=required_delay,
+            last_claim_at=str(last_claim_at or ""),
+        )
+        return None
+
+    # --- case 1: allowed → increment + stamp and proceed ------------------
+    next_attempt = attempt_count + 1
+    new_payload = dict(payload)
+    new_payload["attempt_count"] = next_attempt
+    new_payload["last_claim_at"] = _utc_iso()
+    try:
+        host = socket.gethostname()
+    except Exception:  # noqa: bare-except-ok
+        # gethostname() has failed on IPv6-only containers with malformed
+        # /etc/hostname. A forensics breadcrumb is not worth wedging the
+        # claim over — fall back to WORKER_NAME which already includes it.
+        host = ""
+    new_payload["last_worker_host"] = host or WORKER_NAME
+    try:
+        updated = await persistence.update_pipeline_job(
+            project_id=project_id,
+            job_key=job_key,
+            status="running",
+            progress=int(job.get("progress") or 0),
+            message=str(job.get("message") or ""),
+            active_phase=target_phase,
+            target_phase=target_phase,
+            payload=new_payload,
+            worker_name=WORKER_NAME,
+        )
+    except Exception as exc:
+        log_exception(
+            LOGGER,
+            "worker_job_attempt_count_write_failed",
+            exc,
+            project_id=project_id,
+            job_key=job_key,
+            attempt_count=next_attempt,
+        )
+        # Fail-open — the RPC already flipped status to running, so refusing
+        # the job here would leak it until the 5-min reclaim. Proceed with
+        # the in-memory mutation so downstream classifier/breaker logic
+        # still sees the incremented count.
+        mutated = dict(job)
+        mutated["payload"] = new_payload
+        return mutated
+    # `update_pipeline_job` returns the upserted row; prefer it so downstream
+    # consumers (circuit breaker, event emits) see the canonical shape.
+    if isinstance(updated, dict) and updated:
+        merged = dict(job)
+        merged.update(updated)
+        merged["payload"] = new_payload
+        return merged
+    mutated = dict(job)
+    mutated["payload"] = new_payload
+    return mutated
+
+
 async def run_claimed_job(job: dict) -> None:
     persistence = get_supabase_persistence()
     if persistence is None:
@@ -873,7 +1249,14 @@ async def run_claimed_job(job: dict) -> None:
     inbound_cid = ""
     if isinstance(payload, dict):
         inbound_cid = str(payload.get("correlation_id") or "").strip()
-    correlation_tokens = bind_correlation_id(inbound_cid, "worker")
+    # Pillar 3.1 — the payload value originates in a Supabase DB write
+    # performed by the gateway at job-dispatch time (server.py /
+    # web_gateway.py), NOT from a client header. It is therefore a
+    # trusted server-owned identifier and we re-bind it verbatim so the
+    # cross-service trace chain (gateway → jobs row → worker → subprocess)
+    # stays intact. The gateway-side trust gate already rejected any
+    # client claim before the cid was persisted.
+    correlation_tokens = bind_correlation_id(inbound_cid, "worker", trusted=True)
     try:
         log_event(
             LOGGER,
@@ -1064,6 +1447,17 @@ async def _run_claimed_job_body(
     worker_cid = current_correlation_id()
     if worker_cid:
         env["SCREENWIRE_CORRELATION_ID"] = worker_cid
+    # Pillar 3.1 — also forward the W3C traceparent so the subprocess can
+    # rejoin the OTel trace tree (run_pipeline.py honours OTEL_TRACE_PARENT
+    # when configure_otel runs there). Best-effort import: when OTel is
+    # not installed get_traceparent() returns "" and we skip the env var.
+    try:
+        from observability.otel_setup import get_traceparent as _get_traceparent
+        worker_traceparent = _get_traceparent() or ""
+    except Exception:
+        worker_traceparent = ""
+    if worker_traceparent:
+        env["OTEL_TRACE_PARENT"] = worker_traceparent
     if owner_user_id:
         env["SCREENWIRE_CURRENT_USER_ID"] = owner_user_id
         env.setdefault("SCREENWIRE_OWNER_USER_ID", owner_user_id)
@@ -1721,6 +2115,19 @@ async def main() -> None:
                 slot_sem.release()
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)
                 continue
+            # Fix 6 / M5 — per-row attempt cap + exponential backoff +
+            # dead-letter. The RPC has already flipped the row to
+            # status='running', so we must decide here whether this claim
+            # actually gets to spawn a subprocess. Returns None when the row
+            # was dead-lettered or released back to queued; returns the
+            # (possibly-updated) job otherwise. See
+            # `_enforce_reclaim_policy_on_claim` for the full state table.
+            policied_job = await _enforce_reclaim_policy_on_claim(persistence, job)
+            if policied_job is None:
+                slot_sem.release()
+                await asyncio.sleep(POLL_INTERVAL_SECONDS)
+                continue
+            job = policied_job
             in_flight = len(active_tasks) + 1
             log_event(
                 LOGGER,

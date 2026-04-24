@@ -88,6 +88,7 @@ from workspace_api import (
     write_ui_phase_report,
 )
 from supabase_persistence import (
+    SCREENWIRE_PIPELINE_EVENTS_TABLE,
     SCREENWIRE_PIPELINE_JOBS_TABLE,
     get_supabase_persistence,
     should_persist_rel_path,
@@ -3723,6 +3724,32 @@ async def _spawn_pipeline_phase_job(
                 job["message"] = prelaunch_message or f"Preparing {job['name'].lower()}..."
                 await prelaunch(job)
 
+            # Sync project tree to Supabase Storage so that if this local
+            # execution fails and a worker later claims the job, the worker
+            # can hydrate a complete project tree.  Without this, the queue
+            # fallback path leaves workers stranded with missing manifest /
+            # onboarding_config files (graph_state_persistence 2026-04-23).
+            try:
+                sync_result = await persistence.sync_project_tree(project_dir)
+                log(
+                    "UIJob",
+                    "Synced project tree before local execution",
+                    project_id=project_id,
+                    job_name=job_name,
+                    target_phase=target_phase,
+                    synced=sync_result.get("synced", 0),
+                    skipped=sync_result.get("skipped", 0),
+                )
+            except Exception as sync_exc:
+                log_exception_with_context(
+                    "UIJob",
+                    "local_pre_run_sync_failed",
+                    sync_exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    job_name=job_name,
+                )
+
             cmd = _build_pipeline_job_command(target_phase)
             child_env = dict(os.environ)
             current_port = str(os.environ.get("SW_PORT", "8000")).strip() or "8000"
@@ -4726,7 +4753,52 @@ async def get_project_events(
             project_id=project_id,
         )
         return {"items": [], "supported": True, "error": "read_failed"}
-    return {"items": rows, "supported": True}
+    return {"items": [_promote_event_trace_fields(r) for r in rows], "supported": True}
+
+
+def _promote_event_trace_fields(row: dict) -> dict:
+    """Pull correlation_id and trace_id out of the JSONB details column to
+    the top-level response so the UI can render deep-link badges without
+    parsing nested JSONB.  details is left intact for backwards compat."""
+    details: dict = row.get("details") or {}
+    promoted = dict(row)
+    if "correlation_id" not in promoted:
+        cid = details.get("correlation_id")
+        if cid:
+            promoted["correlation_id"] = cid
+    if "trace_id" not in promoted:
+        tid = details.get("trace_id")
+        if tid:
+            promoted["trace_id"] = tid
+    return promoted
+
+
+@app.get("/api/projects/{project_id}/events/{event_id}")
+async def get_project_event_detail(project_id: str, event_id: str):
+    """Return the full event row (including complete details JSONB) for a
+    single pipeline event.  Used by the Worker Overlay when the user clicks
+    a failure row to inspect the full trace bundle."""
+    _assert_project(project_id)
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        raise HTTPException(status_code=503, detail="Persistence unavailable")
+    try:
+        rows = await persistence.select_rows(
+            SCREENWIRE_PIPELINE_EVENTS_TABLE,
+            filters={"id": f"eq.{event_id}", "project_id": f"eq.{project_id}", "limit": "1"},
+        )
+    except Exception as exc:
+        log_exception_with_context(
+            "SupabasePersistence",
+            "pipeline_event_detail_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+        )
+        raise HTTPException(status_code=500, detail="read_failed")
+    if not rows:
+        raise HTTPException(status_code=404, detail="Event not found")
+    return _promote_event_trace_fields(rows[0])
 
 
 @app.post("/api/projects/{project_id}/workers/cancel")

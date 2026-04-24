@@ -40,6 +40,47 @@ SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_screenwire_pipeline_job"
 _PIPELINE_EVENTS_DISABLED_UNTIL: float = 0.0
 _PIPELINE_EVENTS_COOLDOWN_SECONDS = 300
 _PIPELINE_EVENTS_MAX_DETAILS_LEN = 4000
+
+# Pillar 1.2 C — asset mirror cache integrity.
+# Max retry attempts for mirror_remote_asset_to_cache when checksum
+# validation fails in flight. First failure wipes the entry and retries
+# once; second failure raises AssetCacheCorruption so the caller can
+# decide whether to serve a placeholder (HTTP layer) or escalate
+# (worker layer). Placeholders are NOT emitted at this layer —
+# placeholders are an HTTP concern, never a worker cache concern.
+_ASSET_MIRROR_MAX_ATTEMPTS = 2
+_ASSET_MIRROR_BACKOFF_BASE_SECONDS = 1.0
+_ASSET_MIRROR_BACKOFF_MAX_SECONDS = 10.0
+
+
+class AssetCacheCorruption(Exception):
+    """Raised when an asset mirror fetch repeatedly fails checksum validation.
+
+    Structured escalation: the mirror cache refuses to serve a
+    corrupted byte-string to the pipeline. The caller must decide
+    whether to fall back (HTTP placeholder) or propagate (worker
+    failure classification). Pillar 1.2 C.
+    """
+
+    def __init__(
+        self,
+        rel_path: str,
+        *,
+        expected_sha: str,
+        actual_sha: str,
+        attempts: int,
+        cause: BaseException | None = None,
+    ) -> None:
+        super().__init__(
+            f"asset_cache_corruption rel_path={rel_path!r} "
+            f"expected_sha={expected_sha[:16]!r} actual_sha={actual_sha[:16]!r} "
+            f"attempts={attempts}"
+        )
+        self.rel_path = rel_path
+        self.expected_sha = expected_sha
+        self.actual_sha = actual_sha
+        self.attempts = attempts
+        self.cause = cause
 DEFAULT_GRAPH_SYNC_TTL_SECONDS = max(0, int(os.getenv("SCREENWIRE_GRAPH_SYNC_TTL_SECONDS") or "5"))
 _GRAPH_SYNC_CACHE: dict[str, dict[str, Any]] = {}
 
@@ -723,19 +764,235 @@ class SupabasePersistence:
             str(row["storage_object_path"]),
         )
 
+    @staticmethod
+    def _mirror_cache_sidecar(cache_path: Path) -> Path:
+        """Path to the sha256 sidecar for a mirror-cache entry.
+
+        Persisted alongside the cached file so every read can verify
+        integrity locally (catches bit-rot, half-written files, and
+        mid-download interruptions). Pillar 1.2 C.
+        """
+        return cache_path.with_name(cache_path.name + ".sha256")
+
+    @staticmethod
+    def _mirror_cache_partial(cache_path: Path) -> Path:
+        """Temp-file path used by the temp-then-rename write discipline.
+
+        An orphan ``.partial`` file means a download was interrupted
+        between the ``write_bytes`` and the ``os.replace`` — treat it as
+        corruption and wipe the entry on the next read (Pillar 1.2 C).
+        """
+        return cache_path.with_name(cache_path.name + ".partial")
+
+    @staticmethod
+    def _wipe_mirror_cache_entry(
+        cache_path: Path,
+        *,
+        rel_path: str,
+        reason: str,
+    ) -> None:
+        """Atomically remove a corrupted cache entry and its sidecar / partial.
+
+        Best-effort: each unlink is independent so a failure on one
+        doesn't leave a stale companion. Logged at WARNING so operators
+        can correlate a cache miss to the upstream cause.
+        """
+        sidecar = SupabasePersistence._mirror_cache_sidecar(cache_path)
+        partial = SupabasePersistence._mirror_cache_partial(cache_path)
+        for path in (cache_path, sidecar, partial):
+            try:
+                if path.exists():
+                    path.unlink()
+            except OSError:
+                # Leave the stray file; the next read-path pass will
+                # re-classify it as corrupt and retry the wipe.
+                pass
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "asset_cache_entry_wiped",
+            rel_path=rel_path,
+            cache_path=str(cache_path),
+            reason=reason,
+        )
+
     async def mirror_remote_asset_to_cache(self, project_dir: Path, rel_path: str | Path) -> Path:
+        """Mirror a Supabase Storage object into the local on-demand cache.
+
+        Pillar 1.2 C — corrupted partial-download handling:
+
+        * Writes are atomic (temp + ``os.replace``). An orphan
+          ``.partial`` file or a cache entry whose ``.sha256`` sidecar
+          is missing is treated as corruption and wiped before refetch.
+        * Every cached file has a sha256 sidecar persisted alongside it.
+          Every read verifies the sidecar; mismatch wipes the entry and
+          refetches exactly once with exponential backoff.
+        * On a second failure the mirror raises
+          :class:`AssetCacheCorruption`. Placeholders are an HTTP-layer
+          concern; the worker cache never hands poisoned bytes to the
+          pipeline.
+
+        Behavior is unchanged for the happy path: existing callers that
+        only check the return value still get a valid on-disk path.
+        """
         normalized_rel = _normalize_rel_path(rel_path)
         local_path = project_dir / normalized_rel
         if local_path.exists():
             return local_path
+
+        cache_path = project_dir / ".cache" / "supabase_mirror" / normalized_rel
+        sidecar_path = self._mirror_cache_sidecar(cache_path)
+        partial_path = self._mirror_cache_partial(cache_path)
+
+        # ── Read-path integrity guard ──────────────────────────────
+        if cache_path.exists():
+            if partial_path.exists():
+                # A previous write crashed between `write_bytes` and
+                # `os.replace` — treat as corruption.
+                self._wipe_mirror_cache_entry(
+                    cache_path,
+                    rel_path=normalized_rel,
+                    reason="orphan_partial_file",
+                )
+            elif not sidecar_path.exists():
+                # Legacy cache entry or mid-write crash: no integrity
+                # proof. Refuse to serve; re-fetch with the sidecar.
+                self._wipe_mirror_cache_entry(
+                    cache_path,
+                    rel_path=normalized_rel,
+                    reason="missing_sidecar",
+                )
+            else:
+                try:
+                    expected_local = sidecar_path.read_text(encoding="utf-8").strip()
+                    actual_local = hashlib.sha256(cache_path.read_bytes()).hexdigest()
+                except OSError as exc:
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "asset_cache_read_failed",
+                        rel_path=normalized_rel,
+                        cache_path=str(cache_path),
+                        error_type=type(exc).__name__,
+                        error=str(exc)[:200],
+                    )
+                    self._wipe_mirror_cache_entry(
+                        cache_path,
+                        rel_path=normalized_rel,
+                        reason="cache_read_error",
+                    )
+                else:
+                    if expected_local and actual_local == expected_local:
+                        return cache_path
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "asset_cache_corruption_detected",
+                        rel_path=normalized_rel,
+                        cache_path=str(cache_path),
+                        expected_sha=expected_local,
+                        actual_sha=actual_local,
+                        detection="sidecar_mismatch",
+                    )
+                    self._wipe_mirror_cache_entry(
+                        cache_path,
+                        rel_path=normalized_rel,
+                        reason="sidecar_checksum_mismatch",
+                    )
+
+        # ── Fetch-and-write path, with single retry on corruption ──
         row = await self.get_asset_by_rel_path(project_dir.name, normalized_rel)
         if row is None:
             raise FileNotFoundError(normalized_rel)
-        content = await self.download_storage_object(str(row["storage_bucket"]), str(row["storage_object_path"]))
-        cache_path = project_dir / ".cache" / "supabase_mirror" / normalized_rel
-        cache_path.parent.mkdir(parents=True, exist_ok=True)
-        cache_path.write_bytes(content)
-        return cache_path
+        bucket = str(row["storage_bucket"])
+        object_path = str(row["storage_object_path"])
+        expected_remote_sha = str(row.get("checksum_sha256") or "").strip().lower()
+
+        last_exc: BaseException | None = None
+        last_actual_sha = ""
+        for attempt in range(1, _ASSET_MIRROR_MAX_ATTEMPTS + 1):
+            if attempt > 1:
+                delay = min(
+                    _ASSET_MIRROR_BACKOFF_MAX_SECONDS,
+                    _ASSET_MIRROR_BACKOFF_BASE_SECONDS * (2 ** (attempt - 2)),
+                )
+                await asyncio.sleep(delay)
+
+            try:
+                content = await self.download_storage_object(bucket, object_path)
+            except Exception as exc:  # network / transport failure
+                last_exc = exc
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "asset_cache_fetch_failed",
+                    rel_path=normalized_rel,
+                    cache_path=str(cache_path),
+                    attempt=attempt,
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:200],
+                )
+                continue
+
+            actual_sha = hashlib.sha256(content).hexdigest()
+            last_actual_sha = actual_sha
+
+            if expected_remote_sha and actual_sha != expected_remote_sha:
+                # In-flight corruption (packet loss, truncated body, etc.)
+                # Wipe anything we may have half-landed and retry.
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "asset_cache_corruption_detected",
+                    rel_path=normalized_rel,
+                    cache_path=str(cache_path),
+                    expected_sha=expected_remote_sha,
+                    actual_sha=actual_sha,
+                    detection="in_flight_mismatch",
+                    attempt=attempt,
+                )
+                self._wipe_mirror_cache_entry(
+                    cache_path,
+                    rel_path=normalized_rel,
+                    reason="in_flight_checksum_mismatch",
+                )
+                continue
+
+            # ── Atomic write: temp → rename, then sidecar ──────────
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                partial_path.write_bytes(content)
+                os.replace(partial_path, cache_path)
+                sidecar_tmp = sidecar_path.with_name(sidecar_path.name + ".tmp")
+                sidecar_tmp.write_text(actual_sha, encoding="utf-8")
+                os.replace(sidecar_tmp, sidecar_path)
+            except OSError as exc:
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "asset_cache_write_failed",
+                    rel_path=normalized_rel,
+                    cache_path=str(cache_path),
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:200],
+                )
+                self._wipe_mirror_cache_entry(
+                    cache_path,
+                    rel_path=normalized_rel,
+                    reason="cache_write_error",
+                )
+                last_exc = exc
+                continue
+
+            return cache_path
+
+        raise AssetCacheCorruption(
+            normalized_rel,
+            expected_sha=expected_remote_sha,
+            actual_sha=last_actual_sha,
+            attempts=_ASSET_MIRROR_MAX_ATTEMPTS,
+            cause=last_exc,
+        )
 
     # Kinds whose local copy is safe to unlink after a successful Supabase
     # upload. These are the big, immutable, generation-output files — the

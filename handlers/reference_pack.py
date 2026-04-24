@@ -8,6 +8,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+from ._placeholders import log_missing_reference
+
 CAST_CELL = 748
 LOCATION_MAX = 1024
 PREVIOUS_MAX = 1024
@@ -156,13 +158,25 @@ def build_reference_pack(
         truncated_prompt, overflow_prompt = _split_prompt_for_image(prompt_text)
 
     packed_storyboard: Path | None = None
-    if storyboard_image and storyboard_image.exists():
-        packed_storyboard = _resize_to_box(
-            storyboard_image,
-            pack_dir / "storyboard.jpg",
-            PREVIOUS_MAX,
-            PREVIOUS_MAX,
-        )
+    if storyboard_image:
+        if storyboard_image.exists():
+            packed_storyboard = _resize_to_box(
+                storyboard_image,
+                pack_dir / "storyboard.jpg",
+                PREVIOUS_MAX,
+                PREVIOUS_MAX,
+            )
+        else:
+            # Pillar 1.2 B — structurally log missing storyboard refs
+            # through the universal placeholder helper so every 404-on-
+            # cache-miss surfaces in the same log event, with the
+            # correlation_id auto-stamped by the runtime_logging shadow.
+            log_missing_reference(
+                "storyboard",
+                storyboard_image,
+                reason="storyboard_image_absent_in_pack",
+                extra_meta={"pack_dir": str(pack_dir)},
+            )
 
     buckets: dict[str, list[Path]] = {
         "previous": [],
@@ -174,6 +188,16 @@ def build_reference_pack(
     for path in reference_images:
         if path.exists():
             buckets[_classify_ref(path)].append(path)
+        else:
+            # Route every dropped reference through the universal helper.
+            # Dropped (not substituted) — injecting a placeholder into a
+            # reference pack would pollute the generator's visual priors.
+            log_missing_reference(
+                _classify_ref(path),
+                path,
+                reason="reference_image_absent_in_pack",
+                extra_meta={"pack_dir": str(pack_dir)},
+            )
 
     packed_refs: list[Path] = []
 

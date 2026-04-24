@@ -32,6 +32,12 @@ from typing import Any
 from supabase_persistence import get_supabase_persistence
 from usage_tracking import get_usage_tracker
 
+# Pillar 2.2B — webhook alert dispatcher. Fail-open: if the webhook URL
+# is unset or the HTTP call fails, dispatch_alert silently returns and
+# the quota decision proceeds unaffected. We NEVER change threshold
+# logic here; only add a hook at the existing trip sites.
+from alerts import dispatch_alert
+
 logger = logging.getLogger("team_console.tier_guard")
 
 
@@ -234,6 +240,42 @@ async def check_team_quota(
     # enforced on the caller side by the "first crossing wins" logic).
     await _maybe_emit_threshold_alert(team_id, decision)
 
+    # Pillar 2.2B — tierguard trip alert. Fires the application-level
+    # webhook whenever the quota decision blocks a request. Dedupe_key
+    # is (team_id, reason) so a single team hitting its ceiling doesn't
+    # spam the channel; dispatch_alert itself is fully fail-open so the
+    # caller's decision path is unaffected by alert failures.
+    if not decision.allowed:
+        try:
+            await dispatch_alert(
+                "ERROR",
+                "tierguard_trip",
+                service_origin="web",
+                team_id=team_id,
+                tier=decision.tier,
+                reason=decision.reason,
+                jobs_used=decision.jobs_used,
+                jobs_limit=decision.jobs_limit,
+                tokens_used=decision.tokens_used,
+                tokens_limit=decision.tokens_limit,
+                cost_used_usd=round(decision.cost_used_usd, 4),
+                cost_limit_usd=decision.cost_limit_usd,
+                utilization_percent_jobs=decision.utilization_percent_jobs,
+                utilization_percent_tokens=decision.utilization_percent_tokens,
+                utilization_percent_cost=decision.utilization_percent_cost,
+                message=(
+                    f"Team {team_id} tier={decision.tier} blocked: {decision.reason}"
+                ),
+                dedupe_key=f"tierguard:{team_id}:{decision.reason}",
+            )
+        except Exception as exc:  # pragma: no cover - fail-open
+            logger.warning(
+                "tierguard_alert_dispatch_failed team=%s reason=%s err=%s",
+                team_id,
+                decision.reason,
+                exc,
+            )
+
     return decision
 
 
@@ -267,7 +309,34 @@ async def _maybe_emit_threshold_alert(team_id: str, decision: QuotaDecision) -> 
                 details={"dimension": label, "tier": decision.tier},
             )
         except Exception:
-            continue
+            # DB-layer alert failed; we still try the webhook below so
+            # ops gets a signal even if the DB alert table is degraded.
+            pass
+
+        # Pillar 2.2B — also fire the webhook alert at the threshold
+        # crossing so ops gets a Slack/Discord ping without waiting for
+        # the UI poll. Dedupe per (team, dimension, severity) with the
+        # default 15-min TTL.
+        try:
+            await dispatch_alert(
+                "WARNING" if severity == "warning" else "ERROR",
+                "tierguard_threshold_crossed",
+                service_origin="web",
+                team_id=team_id,
+                tier=decision.tier,
+                dimension=label,
+                percent_used=pct,
+                threshold_percent=threshold,
+                message=message,
+                dedupe_key=f"tierguard_threshold:{team_id}:{label}:{severity}",
+            )
+        except Exception as exc:  # pragma: no cover - fail-open
+            logger.warning(
+                "tierguard_threshold_alert_failed team=%s dimension=%s err=%s",
+                team_id,
+                label,
+                exc,
+            )
 
 
 def check_team_quota_sync(

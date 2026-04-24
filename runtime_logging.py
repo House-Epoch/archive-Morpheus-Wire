@@ -95,6 +95,18 @@ class StructuredFormatter(logging.Formatter):
         project_id = getattr(record, "project_id", None)
         if project_id:
             payload["project_id"] = project_id
+        # Promote trace-correlation keys stamped by CorrelationLogFilter
+        # (graph/api.py) to top-level JSON so log aggregators can index them
+        # directly without parsing nested JSONB.
+        correlation_id = getattr(record, "correlation_id", None)
+        if correlation_id:
+            payload["correlation_id"] = correlation_id
+        trace_id = getattr(record, "trace_id", None)
+        if trace_id:
+            payload["trace_id"] = trace_id
+        span_id = getattr(record, "span_id", None)
+        if span_id:
+            payload["span_id"] = span_id
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
 
@@ -107,10 +119,12 @@ class StructuredFormatter(logging.Formatter):
         request_suffix = f" request_id={payload['request_id']}" if "request_id" in payload else ""
         project_suffix = f" project_id={payload['project_id']}" if "project_id" in payload else ""
         event_suffix = f" event={payload['event']}" if "event" in payload else ""
+        cid_suffix = f" correlation_id={payload['correlation_id']}" if "correlation_id" in payload else ""
+        tid_suffix = f" trace_id={payload['trace_id']}" if "trace_id" in payload else ""
         line = (
             f"{payload['ts']} level={payload['level']} service={self.service_name} "
-            f"logger={payload['logger']}{event_suffix}{request_suffix}{project_suffix} "
-            f"message={payload['message']}{field_suffix}"
+            f"logger={payload['logger']}{event_suffix}{request_suffix}{project_suffix}"
+            f"{cid_suffix}{tid_suffix} message={payload['message']}{field_suffix}"
         )
         if "exception" in payload:
             return f"{line}\n{payload['exception']}"
@@ -140,6 +154,24 @@ def configure_logging(service_name: str) -> logging.Logger:
     stream_handler.setLevel(level)
     stream_handler.setFormatter(formatter)
     root.addHandler(stream_handler)
+
+    # Attach external log aggregator if configured.  Fail-open: any import
+    # or configuration error is logged at WARNING then ignored so the rest
+    # of configure_logging() completes normally.
+    aggregator = os.getenv("MORPHEUSWIRE_LOG_AGGREGATOR", "").strip().lower()
+    if aggregator and aggregator != "stdout":
+        try:
+            from observability.log_shipper import configure_log_shipping
+            shipper = configure_log_shipping(destination=aggregator, service_name=service_name)
+            shipper.setLevel(level)
+            shipper.setFormatter(formatter)
+            root.addHandler(shipper)
+        except Exception as _ship_exc:  # pragma: no cover - defensive
+            logging.getLogger(__name__).warning(
+                "log_shipper_attach_failed aggregator=%s error=%s",
+                aggregator,
+                _ship_exc,
+            )
 
     log_dir_value = str(os.getenv("SCREENWIRE_LOG_DIR") or "").strip()
     if log_dir_value:

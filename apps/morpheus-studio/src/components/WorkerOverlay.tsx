@@ -26,6 +26,19 @@ import { WorkerStopButton } from './WorkerActivity';
 const RECENT_EVENT_POLL_INTERVAL_MS = 10_000;
 const RECENT_EVENT_LIMIT = 20;
 
+// Log deep-link template injected at build time via vite.config.ts define.
+// Falls back to the Grafana default when the define is absent (e.g. in Jest /
+// Vitest environments that don't run through Vite).
+declare const __LOG_DEEPLINK_TEMPLATE__: string | undefined;
+const LOG_DEEPLINK_TEMPLATE: string =
+  typeof __LOG_DEEPLINK_TEMPLATE__ !== 'undefined'
+    ? __LOG_DEEPLINK_TEMPLATE__
+    : 'https://grafana.internal/explore?cid={cid}';
+
+function buildCidUrl(cid: string): string {
+  return LOG_DEEPLINK_TEMPLATE.replace('{cid}', encodeURIComponent(cid));
+}
+
 function RecentFailuresPanel({ projectId }: { projectId: string }) {
   // Polls /api/projects/:id/events?level=warning for the latest structured
   // pipeline problems, hydrated from screenwire_pipeline_events. Renders
@@ -109,6 +122,29 @@ function RecentFailuresPanel({ projectId }: { projectId: string }) {
               ) : null}
               {event.error_type ? (
                 <div className="worker-events-item-subtle">{event.error_type}</div>
+              ) : null}
+              {/* Trace deep-link badges (Task 3.2) */}
+              {event.correlation_id ? (
+                <div className="worker-events-item-trace-row">
+                  <a
+                    href={buildCidUrl(event.correlation_id)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="worker-events-cid-badge"
+                    title={`Open logs for correlation ID ${event.correlation_id}`}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    cid:{event.correlation_id.slice(0, 8)}
+                  </a>
+                  {event.trace_id ? (
+                    <span
+                      className="worker-events-trace-pill"
+                      title={`OTel trace_id: ${event.trace_id}`}
+                    >
+                      trace:{event.trace_id.slice(0, 8)}
+                    </span>
+                  ) : null}
+                </div>
               ) : null}
             </li>
           ))}

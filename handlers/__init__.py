@@ -17,7 +17,7 @@ Usage::
             output_dir=Path("projects/my-project"),
         ))
         if result.success:
-            print(result.image_path)
+            logger.info("cast_image_generated path=%s", result.image_path)
 
 @AI_STATUS:COMPLETE
 """
