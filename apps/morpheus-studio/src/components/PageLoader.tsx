@@ -1,4 +1,5 @@
-import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
+import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { LoadingScreen } from './LoadingScreen';
 
 // Standard loading + error surface for in-app page transitions.
 //
@@ -11,13 +12,17 @@ import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 // Variants:
 //   <PageLoader kicker="Morpheus" title="Opening your project"
 //               message="Spinning up the runtime and hydrating from Supabase." />
+//     → delegates to LoadingScreen (branded toroidal ribbon splash)
 //
 //   <PageLoader variant="error" kicker="Morpheus" title="Couldn't load"
 //               message={errorMessage} onRetry={() => retry()} />
+//     → compact glass card with retry button
 //
-// Uses the same visual language as AccessLoadingScreen (glass card,
-// centered, subtle spinner) so every long-running transition in the
-// app feels like the same idea.
+// The loading variant is full-bleed (covers the workspace chrome) so
+// the user sees the same brand splash whether they're booting the
+// studio, opening a project, or waiting for a cold-start hydrate.
+// hintLines are appended to the rotating headline cycle so "Retry N
+// — runtime still waking up" shows up with the warm tips.
 
 interface PageLoaderProps {
   kicker?: string;
@@ -38,16 +43,21 @@ export function PageLoader({
   retryLabel = 'Retry',
   hintLines,
 }: PageLoaderProps) {
-  const isError = variant === 'error';
+  if (variant === 'loading') {
+    // Build the message shown as the first headline item in the
+    // LoadingScreen's rotating cycle. Project-open callers pass
+    // project name via title + hint lines for retry context —
+    // compose them into one short sentence instead of stacking.
+    const composed = [title, message ?? null, ...(hintLines ?? [])]
+      .filter(Boolean)
+      .join(' · ');
+    return <LoadingScreen message={composed || title} />;
+  }
   return (
     <div className="page-loader" role="status" aria-live="polite" data-variant={variant}>
       <div className="page-loader-card glass-panel">
         <div className="page-loader-icon">
-          {isError ? (
-            <AlertTriangle size={22} aria-hidden />
-          ) : (
-            <Loader2 size={22} className="page-loader-spinner" aria-hidden />
-          )}
+          <AlertTriangle size={22} aria-hidden />
         </div>
         {kicker ? <p className="page-loader-kicker">{kicker}</p> : null}
         <h2 className="page-loader-title">{title}</h2>
@@ -59,7 +69,7 @@ export function PageLoader({
             ))}
           </ul>
         ) : null}
-        {isError && onRetry ? (
+        {onRetry ? (
           <button type="button" className="page-loader-retry" onClick={onRetry}>
             <RefreshCw size={14} aria-hidden />
             <span>{retryLabel}</span>
