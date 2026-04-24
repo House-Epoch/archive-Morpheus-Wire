@@ -3952,6 +3952,60 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
     timer = Timer()
     phase_timers["phase_2"] = timer
 
+    # ── Fast-path: Phase 2 already landed on disk (graph is fully
+    # enriched + tagged, no frame needs re-enrichment). Every re-open of
+    # a project triggers the worker's PipelineCatchup to enqueue
+    # preproduction_build targeted at the next incomplete phase, even
+    # when Phase 2's artifacts are already durably on Supabase. Without
+    # this short-circuit the worker walks through Phase 2a resume + 2b
+    # pending-filter + 2b.5 tag-skip + 2c validator + 2d postprocess
+    # on every claim — each step is individually idempotent, but the
+    # orchestration still spends minutes re-parsing prompts, re-running
+    # the validator, and re-syncing the graph snapshot. Users see
+    # "Building the narrative graph" on every project open.
+    #
+    # The check mirrors workspace_api.phase2_enriched_via_graph exactly
+    # (every frame carries a non-empty cinematic_tag.tag) plus the
+    # existing _frame_needs_frame_enrichment gate that Phase 2b uses
+    # to skip already-enriched frames. If both hold, stamp the
+    # manifest + advance and return. The validator + QA tidier don't
+    # re-run on the fast path — their outputs are already persisted
+    # from the last successful Phase 2 run.
+    if not dry_run and not REBUILD_GRAPH:
+        try:
+            from graph.store import GraphStore as _FastPathGraphStore
+            _fp_store = _FastPathGraphStore(PROJECT_DIR)
+            if _fp_store.exists():
+                _fp_graph = _fp_store.load()
+                frames = list(_fp_graph.frames.values())
+                if frames:
+                    all_tagged = all(
+                        bool(getattr(f.cinematic_tag, "tag", "") or "")
+                        for f in frames
+                    )
+                    none_pending = all(
+                        not _frame_needs_frame_enrichment(f) for f in frames
+                    )
+                    if all_tagged and none_pending:
+                        emit_substage(
+                            phase=2,
+                            stage="2_cached",
+                            label=f"Phase 2 cached — {len(frames)} frame(s) already enriched",
+                        )
+                        log_ok(
+                            f"Phase 2 fast-path: graph already fully enriched + tagged "
+                            f"({len(frames)} frames, {len(_fp_graph.cast)} cast, "
+                            f"{len(_fp_graph.locations)} locations). Skipping parse / "
+                            "enrich / tag / validate."
+                        )
+                        advance_phase(2, 3, dry_run)
+                        log_ok(f"Phase 2 complete (fast-path) in {timer.elapsed_str()}")
+                        return
+        except Exception as _fp_exc:  # noqa: BLE001
+            log_warn(
+                f"Phase 2 fast-path check failed: {_fp_exc}. Falling through to full rebuild."
+            )
+
     # ── Pre-flight: initialize graph dir ──────────────────────────────────
     if not dry_run:
         manifest = read_manifest()
