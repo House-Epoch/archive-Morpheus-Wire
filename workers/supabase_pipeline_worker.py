@@ -2148,12 +2148,24 @@ async def main() -> None:
             supervisor_failure_cause = "worker_exception"
             if "worker_hydrate_incomplete" in str(exc):
                 supervisor_failure_cause = "worker_hydrate_incomplete"
-            supervisor_payload = {
-                "failure_cause": supervisor_failure_cause,
-                "exception_type": type(exc).__name__,
-                "exception_message": str(exc)[:500],
-                "last_worker_host": WORKER_NAME,
-            }
+            # Preserve existing payload keys (correlation_id, phaseNumbers,
+            # prior_failure_cause, dead_lettered context, trace ids, etc.)
+            # so supervisor-level failure metadata enriches rather than
+            # clobbers the trace/debug context set upstream when the job
+            # was enqueued. update_pipeline_job() replaces the `payload`
+            # column wholesale, so the merge must happen here.
+            existing_payload = job.get("payload")
+            supervisor_payload: dict[str, Any] = (
+                dict(existing_payload) if isinstance(existing_payload, dict) else {}
+            )
+            supervisor_payload.update(
+                {
+                    "failure_cause": supervisor_failure_cause,
+                    "exception_type": type(exc).__name__,
+                    "exception_message": str(exc)[:500],
+                    "last_worker_host": WORKER_NAME,
+                }
+            )
             if project_id and job_key:
                 # Retry the error-status write when Supabase is transiently
                 # 5xx-ing. Without this, a Cloudflare 502 on the PATCH would

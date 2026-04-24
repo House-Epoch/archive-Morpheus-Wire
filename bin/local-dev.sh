@@ -71,8 +71,14 @@ ensure_data_dir() {
       export SCREENWIRE_PROJECTS_ROOT="${DATA_DIR}/projects"
       export SCREENWIRE_LOG_DIR="${DATA_DIR}/logs"
       export TMPDIR="${DATA_DIR}/tmp"
-      export TMP="${TMP:-${DATA_DIR}/tmp}"
-      export TEMP="${TEMP:-${DATA_DIR}/tmp}"
+      # Unconditional assignment on the fallback branch. Earlier exports at
+      # file top set TMP/TEMP to /data/tmp via `${TMP:-…}`, which means
+      # they're now non-empty — so a second `${TMP:-…}` here would be a
+      # no-op and leave TMP pointing at the unwritable /data/tmp path.
+      # Explicit reassignment guarantees child processes (Python tempfile,
+      # etc.) see the writable fallback.
+      export TMP="${DATA_DIR}/tmp"
+      export TEMP="${DATA_DIR}/tmp"
       mkdir -p "${DATA_DIR}/projects" "${DATA_DIR}/logs" "${DATA_DIR}/tmp"
       break
     fi
