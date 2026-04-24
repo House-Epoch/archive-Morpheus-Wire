@@ -6672,3 +6672,292 @@
     width: 100%;
   }
 }
+
+/* ========================================================================
+   Loading screen — toroidal ribbon boot splash (see LoadingScreen.tsx).
+   Replaces the previous .access-shell-loading lighthouse card. Self-
+   contained palette + fonts so the boot screen looks coherent even before
+   the rest of the app paints. The .mw-loader-ribbon animation is driven
+   imperatively by rAF in LoadingScreen; this file only sizes / composes.
+   ======================================================================== */
+
+.mw-loader {
+  position: fixed;
+  inset: 0;
+  min-height: 100vh;
+  background: #0B0E14;
+  color: #F4F6FA;
+  font-family: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  overflow: hidden;
+  z-index: 50;
+  -webkit-font-smoothing: antialiased;
+}
+
+.mw-loader-bg-vignette,
+.mw-loader-bg-grid,
+.mw-loader-bg-noise {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.mw-loader-bg-vignette {
+  background:
+    radial-gradient(ellipse at 50% 45%, rgba(123,92,255,0.14) 0%, transparent 55%),
+    radial-gradient(ellipse at 80% 90%, rgba(77,201,255,0.07) 0%, transparent 50%),
+    radial-gradient(ellipse at 15% 10%, rgba(179,181,255,0.05) 0%, transparent 45%);
+}
+
+.mw-loader-bg-grid {
+  opacity: 0.35;
+  background-image:
+    linear-gradient(rgba(244,246,250,0.02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(244,246,250,0.02) 1px, transparent 1px);
+  background-size: 72px 72px;
+  -webkit-mask-image: radial-gradient(ellipse at 50% 50%, black, transparent 75%);
+  mask-image: radial-gradient(ellipse at 50% 50%, black, transparent 75%);
+}
+
+.mw-loader-bg-noise {
+  opacity: 0.06;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPScxODAnIGhlaWdodD0nMTgwJz48ZmlsdGVyIGlkPSduJz48ZmVUdXJidWxlbmNlIGJhc2VGcmVxdWVuY3k9JzAuOScvPjwvZmlsdGVyPjxyZWN0IHdpZHRoPScxODAnIGhlaWdodD0nMTgwJyBmaWx0ZXI9J3VybCgjbiknIG9wYWNpdHk9JzAuNScvPjwvc3ZnPg==");
+}
+
+.mw-loader-shell {
+  position: relative;
+  z-index: 2;
+  min-height: 100vh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding: 32px 48px;
+}
+
+.mw-loader-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mw-loader-mark {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mw-loader-mark-word {
+  font-size: 13px;
+  letter-spacing: 0.01em;
+  color: rgba(244,246,250,0.72);
+}
+
+.mw-loader-mark-bold { font-weight: 500; color: #F4F6FA; }
+.mw-loader-mark-thin { font-weight: 300; }
+.mw-loader-mark-tld { color: #7B5CFF; font-weight: 600; }
+
+.mw-loader-build {
+  font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 10px;
+  color: rgba(244,246,250,0.28);
+  letter-spacing: 0.08em;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mw-loader-build-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: #6EE7B7;
+  box-shadow: 0 0 8px #6EE7B7;
+  animation: mw-loader-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes mw-loader-pulse {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+
+@keyframes mw-loader-aura {
+  0% { transform: scale(0.88); opacity: 0.55; }
+  100% { transform: scale(1.12); opacity: 1; }
+}
+
+.mw-loader-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 36px;
+  position: relative;
+}
+
+.mw-loader-ribbon {
+  position: relative;
+  width: 440px;
+  height: 440px;
+}
+
+.mw-loader-ribbon svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  shape-rendering: geometricPrecision;
+  image-rendering: -webkit-optimize-contrast;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+.mw-loader-ribbon-aura {
+  position: absolute;
+  inset: -15%;
+  background: radial-gradient(circle, rgba(123,92,255,0.22) 0%, rgba(77,201,255,0.06) 40%, transparent 65%);
+  filter: blur(32px);
+  z-index: -1;
+  animation: mw-loader-aura 4s ease-in-out infinite alternate;
+}
+
+.mw-loader-headline {
+  position: relative;
+  display: grid;
+  width: min(680px, 88vw);
+  min-height: 86px;
+  align-items: center;
+  justify-items: center;
+}
+
+.mw-loader-hl-item {
+  grid-area: 1 / 1;
+  opacity: 0;
+  transition: opacity 900ms ease, transform 900ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translateY(6px);
+  pointer-events: none;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.mw-loader-hl-item.is-on {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.mw-loader-hl-kicker {
+  font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 9.5px;
+  color: rgba(244,246,250,0.28);
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  font-weight: 500;
+}
+
+.mw-loader-hl-line {
+  font-family: 'Instrument Serif', 'Space Grotesk', serif;
+  font-weight: 400;
+  font-size: 40px;
+  line-height: 1.05;
+  color: #F4F6FA;
+  letter-spacing: -0.015em;
+  margin: 0;
+  text-wrap: balance;
+  max-width: 640px;
+}
+
+.mw-loader-hl-line em {
+  font-style: italic;
+  color: #7B5CFF;
+}
+
+.mw-loader-hl-line.is-tip {
+  font-size: 24px;
+  color: rgba(244,246,250,0.42);
+  line-height: 1.4;
+  max-width: 560px;
+}
+
+.mw-loader-hl-line.is-tip em {
+  color: rgba(244,246,250,0.72);
+}
+
+.mw-loader-progress {
+  width: 280px;
+  height: 1px;
+  background: rgba(244,246,250,0.14);
+  border-radius: 999px;
+  overflow: hidden;
+  position: relative;
+}
+
+.mw-loader-progress-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, #7B5CFF, #4DC9FF, transparent);
+  border-radius: 999px;
+  box-shadow: 0 0 12px rgba(123,92,255,0.5);
+  transition: width 140ms linear;
+}
+
+.mw-loader-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 20px;
+}
+
+.mw-loader-bottom-note {
+  font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 10px;
+  color: rgba(244,246,250,0.28);
+  letter-spacing: 0.06em;
+}
+
+.mw-loader-bottom-right {
+  font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 10px;
+  color: rgba(244,246,250,0.28);
+  letter-spacing: 0.06em;
+  display: inline-flex;
+  gap: 14px;
+  align-items: center;
+}
+
+.mw-loader-bottom-right span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mw-loader-bottom-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: #4DC9FF;
+  box-shadow: 0 0 6px #4DC9FF;
+  animation: mw-loader-pulse 2s ease-in-out infinite;
+  display: inline-block;
+}
+
+@media (max-width: 680px) {
+  .mw-loader-ribbon { width: 320px; height: 320px; }
+  .mw-loader-hl-line { font-size: 30px; }
+  .mw-loader-hl-line.is-tip { font-size: 18px; }
+  .mw-loader-shell { padding: 20px; }
+  .mw-loader-bottom { flex-direction: column; gap: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mw-loader-ribbon-aura,
+  .mw-loader-build-dot,
+  .mw-loader-bottom-dot {
+    animation: none !important;
+  }
+  .mw-loader-hl-item {
+    transition: opacity 400ms ease !important;
+    transform: none !important;
+  }
+}

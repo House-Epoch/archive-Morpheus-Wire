@@ -11,6 +11,7 @@ import { AccessPortal } from './components/AccessPortal';
 import { AuthActionPage } from './components/AuthActionPage';
 import { InvitationPage } from './components/InvitationPage';
 import { TeamConsoleWorkspace } from './components/TeamConsoleWorkspace';
+import { LoadingScreen } from './components/LoadingScreen';
 import { desktopService, setApiAccessToken, setAuthRefreshHandler, setBridgeAccessToken } from './services';
 import {
   AUTH_ACTION_PATH,
@@ -153,18 +154,11 @@ function writeSurfaceToLocation(surface: AppSurface, replace = false) {
 }
 
 function AccessLoadingScreen({ message }: { message: string }) {
-  return (
-    <section className="access-shell access-shell-loading">
-      <div className="access-backdrop">
-        <img src="/hero-lighthouse.jpg" alt="Loading access state" />
-      </div>
-      <div className="access-loading-card glass-panel">
-        <p className="access-eyebrow">Access</p>
-        <h1>Preparing the studio</h1>
-        <p>{message}</p>
-      </div>
-    </section>
-  );
+  // The boot splash is the LoadingScreen from ./components/LoadingScreen —
+  // a full-bleed toroidal-ribbon canvas with a rotating headline. We pass
+  // the auth state text in as the first headline so the user sees what's
+  // being verified before the default "Warming the wire…" cycle takes over.
+  return <LoadingScreen message={message} />;
 }
 
 function StudioRuntime({
