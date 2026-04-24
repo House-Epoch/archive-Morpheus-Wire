@@ -640,6 +640,48 @@ def test_workspace_snapshot_waits_for_full_reference_pack_before_reference_revie
     assert refreshed["project"]["status"] == "reference_review"
 
 
+def test_workspace_snapshot_counts_deploy_signable_reference_paths_without_local_media(tmp_path: Path) -> None:
+    project_id, project_dir = _make_project(tmp_path)
+    _write(
+        project_dir / "project_manifest.json",
+        json.dumps(
+            {
+                "projectName": "Deploy References",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "complete"},
+                    "phase_3": {"status": "complete"},
+                },
+                "cast": [{"castId": "cast_001", "compositePath": "cast/composites/cast_001_ref.png"}],
+                "locations": [{"locationId": "loc_001", "primaryImagePath": "locations/primary/loc_001.png"}],
+                "props": [{"propId": "prop_001", "imagePath": "props/generated/prop_001.png"}],
+                "frames": [{"frameId": "f_001"}],
+            },
+            indent=2,
+        ),
+    )
+    _write(
+        project_dir / "logs" / "ui_workspace_state.json",
+        json.dumps(
+            {
+                "approvals": {"skeletonApprovedAt": "2026-04-13T07:00:00Z"},
+                "pipelineInvalidations": {
+                    "phase_4": {"phase": 4, "dirtyAt": "2026-04-13T07:01:00Z"},
+                    "phase_5": {"phase": 5, "dirtyAt": "2026-04-13T07:01:00Z"},
+                },
+                "changeRequests": [],
+            },
+            indent=2,
+        ),
+    )
+
+    snapshot = build_workspace_snapshot(project_id, project_dir)
+
+    assert snapshot["project"]["status"] == "reference_review"
+    assert all(entity["imageUrl"] for entity in snapshot["entities"])
+
+
 def test_workspace_snapshot_keeps_generating_frames_until_all_expected_frames_exist(tmp_path: Path) -> None:
     project_id, project_dir = _make_project(tmp_path)
     _write(

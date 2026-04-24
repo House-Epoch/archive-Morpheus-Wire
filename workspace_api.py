@@ -2362,16 +2362,15 @@ def _expected_reference_entity_count(project_dir: Path, manifest: dict[str, Any]
 
 
 def _completed_reference_entity_count(project_dir: Path, manifest: dict[str, Any], graph: dict[str, Any]) -> int:
-    # Build a lookup of `storage_object_path` for every entity in the graph.
-    # An entity that was successfully generated + uploaded by the worker has
-    # this field populated by the media mirror; it persists in the graph
-    # snapshot even after the worker's ephemeral disk is gone. A cold web pod
-    # (scaffold_only=True rehydrate, media intentionally skipped) sees no
-    # entity images on local disk — counting only (project_dir / rel_path)
-    # existence would under-report completion and trigger an unnecessary
-    # Phase 3 rebuild on every project open. Trust Supabase Storage as
-    # authoritative when the local file isn't there yet.
-    def _graph_storage_lookup(registry: str, id_key: str) -> dict[str, str]:
+    # A cold web pod intentionally hydrates scaffold metadata without bulk
+    # media downloads. Count the same deploy-signable entity image paths that
+    # _build_entities exposes to the UI after Phase 3 completes, while still
+    # keeping partial local reference generation gated on real files.
+    phases = manifest.get("phases") or {}
+    phase_3 = phases.get("phase_3") if isinstance(phases, dict) else {}
+    phase_3_complete = isinstance(phase_3, dict) and phase_3.get("status") == "complete"
+
+    def _graph_storage_lookup(registry: str) -> dict[str, str]:
         out: dict[str, str] = {}
         records = _graph_registry(graph, registry) if registry in {"cast", "locations", "props"} else {}
         if isinstance(records, dict):
@@ -2383,9 +2382,9 @@ def _completed_reference_entity_count(project_dir: Path, manifest: dict[str, Any
                     out[str(entity_id)] = path
         return out
 
-    storage_by_cast = _graph_storage_lookup("cast", "castId")
-    storage_by_location = _graph_storage_lookup("locations", "locationId")
-    storage_by_prop = _graph_storage_lookup("props", "propId")
+    storage_by_cast = _graph_storage_lookup("cast")
+    storage_by_location = _graph_storage_lookup("locations")
+    storage_by_prop = _graph_storage_lookup("props")
 
     def _count(
         items: list[dict[str, Any]],
@@ -2401,20 +2400,18 @@ def _completed_reference_entity_count(project_dir: Path, manifest: dict[str, Any
             entity_id = str(item.get(id_key) or "").strip()
             if not entity_id:
                 continue
-            rel_path = _resolve_existing_rel_path(
+            declared = str(item.get(path_key) or "").strip()
+            storage_object_path = storage_lookup.get(entity_id)
+            rel_path = _resolve_entity_image_rel(
                 project_dir,
-                _entity_path_candidates(entity_type, entity_id),
-                item.get(path_key),
+                entity_type,
+                entity_id,
+                declared,
+                storage_object_path=storage_object_path,
             )
-            if rel_path and (project_dir / rel_path).exists():
-                completed += 1
-                continue
-            # Fallback to Supabase Storage presence. If the graph records a
-            # storage_object_path for this entity, the asset was uploaded on
-            # the worker pod and is reachable by the frontend via a signed
-            # URL regardless of whether a copy sits on this pod's disk.
-            if storage_lookup.get(entity_id):
-                completed += 1
+            if rel_path:
+                if (project_dir / rel_path).exists() or storage_object_path or (phase_3_complete and declared):
+                    completed += 1
         return completed
 
     cast_items = list(manifest.get("cast") or []) or _graph_entity_records(graph, "cast", "castId")
