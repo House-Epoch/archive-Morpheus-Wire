@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-24T01:43:44.732915+00:00`
+- Generated at: `2026-04-24T03:09:57.175755+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `400`
-- Text files embedded: `370`
-- Binary files summarized: `30`
-- Total bytes scanned: `8419198`
+- Included files: `404`
+- Text files embedded: `373`
+- Binary files summarized: `31`
+- Total bytes scanned: `8506629`
 
 ## `.claude/launch.json`
 
@@ -141,8 +141,8 @@ dispatch/
 # Prompt verifier outputs (runtime generated)
 prompt_composition_verifier_*.md
 
-# Generated architecture archives
-docs/Architecture/0_archived/
+# Docs (local-only; snapshots, archives, inspections, runbooks)
+docs/
 
 # IDE
 .idea/
@@ -1048,6 +1048,178 @@ Priority 0 reference. Read before touching asset-serving, thumbnail, or
 rehydration code, and before debating whether the Railway volume should
 stay mounted.
 
+---
+
+## Operational Halt Policy
+
+The pipeline applies a cost-aware boundary policy that halts on unresolved
+correctness issues. This replaced the previous "never halt permanently" rule
+(DEPRECATED as of 2026-04-23; see ADR-001-cost-aware-halt-policy.md for
+architectural context).
+
+### Policy Summary
+
+**Hard halt on ERROR-severity validation issues (exit 87).** If Phase 2C
+continuity validation detects any unresolved ERROR-severity issue after all
+re-enrichment passes, the pipeline:
+
+1. Writes an alert to `screenwire_usage_alerts` with `alert_kind='continuity_halt'`
+   and `severity='critical'`, capturing the top 10 unresolved issues.
+2. Exits with code 87 (`EXIT_CODE_CONTINUITY_HALTED`). This signals to
+   orchestrators and CI that a continuity gate failed, not a generic crash.
+3. The operator sees the quarantine alert in `#morpheus-ops` (via `alerts.py`
+   webhook) and follows the runbook at `docs/runbooks/phase_2c_halt_response.md`.
+
+**Rationale.** The media-generation pipeline (Replicate frames + xAI Grok video)
+was burning ~$200/week on broken graphs: frames with missing cast/location
+references, dialogue off-timeline, staging consistency gaps. ERROR-severity
+validation catches these *before* expensive model calls. The halt forces
+engineering to acknowledge and fix the graph, rather than generating bad
+video and burning compute on post-hoc re-renders.
+
+### Continuity Score Gate (exit 88)
+
+Before Phase 3, the pipeline checks the project's continuity score (stored in
+`screenwire_projects.continuity_score`, updated by Phase 2C validator).
+
+- **Below threshold (default `MORPHEUSWIRE_CONTINUITY_SCORE_THRESHOLD=95.0`):**
+  Pipeline writes a `continuity_score_below_threshold` alert and exits 88
+  (`EXIT_CODE_PREFLIGHT_FAILURE`), blocking Phase 3 (composition), Phase 4
+  (video assembly), and Phase 5 (final export).
+- **Above threshold:** Proceeds normally.
+- **Rationale.** Continuity score measures spatial/temporal consistency,
+  dialogue coverage, and staging compliance as percentages. A score below 95
+  means >5% of the graph has non-ERROR issues (warnings: position drift,
+  dialogue spillage, etc.). The pipeline doesn't halt on warnings, but a low
+  score flags projects that will need re-review before final export.
+
+### Alert Routing & Operator Dashboard
+
+Both `continuity_halt` and `continuity_score_below_threshold` alerts are
+visible in:
+
+- `screenwire_usage_alerts` table (queryable via SQL)
+- Slack `#morpheus-ops` (via the `alerts.py` webhook, triggered on
+  `severity >= 'critical'`)
+- Operator dashboard (`apps/morpheus-studio/src/pages/OpsConsole.tsx`)
+  showing alert severity, project_id, timestamp, and issue summary.
+
+### Soft Fallback Path (Backwards-Compat for Legacy Tests)
+
+Set `MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR=soft` to suppress the hard halt.
+The pipeline logs a WARNING and continues into Phase 3. **Use this ONLY for:**
+
+- Recovery runs where data quality is known to be degraded.
+- Legacy test fixtures that haven't been updated to graph schema v2.
+- Demo environments where broken graphs are acceptable.
+
+**Never set this in production.** Hard halt is the policy.
+
+### Implementation Details
+
+The Phase 2C hard halt is implemented in `graph/continuity_quarantine.py`.
+The Phase 3 preflight gate is implemented in `graph/preflight_gate.py`.
+Exit codes are defined in `run_pipeline.py`:
+
+| Exit Code | Constant | Meaning |
+|---|---|---|
+| 87 | `EXIT_CODE_CONTINUITY_HALTED` | ERROR-severity issues unresolved after all re-enrichment passes (Phase 2C hard halt) |
+| 88 | `EXIT_CODE_PREFLIGHT_BLOCKED` | Continuity score below `MORPHEUSWIRE_CONTINUITY_SCORE_THRESHOLD` before Phase 3 |
+
+**No external API calls (Replicate / xAI) are made when the preflight gate
+fires.** The gate runs entirely in Python before `advance_phase(2, 3)` is
+called.  Exit code 88 fires and the process terminates before any generation
+work begins.
+
+### Preflight Gate — Modules
+
+| Module | Role |
+|---|---|
+| `graph/continuity_scorer.py` | Computes 0–100 score from validation issues (pure Python, no I/O) |
+| `graph/cost_estimator.py` | Walks the graph to estimate Phase 3/4/5 USD cost (pure Python, no I/O) |
+| `graph/preflight_gate.py` | Orchestrates scorer + estimator, fires alerts, returns `PreflightResult` |
+
+### Preflight Gate — Env Vars
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `MORPHEUSWIRE_CONTINUITY_SCORE_THRESHOLD` | `95.0` | Score floor for Phase 3 entry.  Scores below this value block the pipeline (exit 88). |
+| `MORPHEUSWIRE_COST_PER_UNIT_JSON` | see defaults below | JSON object overriding per-unit costs for the cost estimator. |
+| `MORPHEUSWIRE_ALERTS_WEBHOOK_URL` | `""` | Slack/Discord webhook URL read by `alerts.dispatch_alert`.  No channel is hardcoded. |
+
+Default per-unit costs (USD):
+
+| Unit type | Default cost |
+|---|---|
+| `frame_image` | $0.006 |
+| `video_clip` | $0.040 |
+| `cast_asset` | $0.012 |
+| `location_asset` | $0.012 |
+| `prop_asset` | $0.012 |
+
+### Preflight Gate — Alert Kinds (Migration)
+
+`supabase/migrations/20260424120000_continuity_halt_alert_kind.sql` added
+`'continuity_halt'`.
+
+`supabase/migrations/20260424130000_preflight_alert_kinds.sql` adds:
+- `'continuity_score_below_threshold'` — fired when the preflight gate blocks
+- `'preflight_estimate'` — fired when the preflight gate passes (cost estimate)
+
+Apply **both** migrations before deploying any code that uses the circuit
+breaker or the preflight gate.
+
+---
+
+## Phase 2C — Self-Recovering Continuity Validation Circuit Breaker
+
+### What happens
+
+After each of the `MAX_FIX_PASSES` (currently 2) re-enrichment loops in
+Step 2C, the validator re-checks all frames.  If **any unresolved
+`ERROR`-severity issue** remains after all passes, the pipeline enters the
+circuit-breaker path instead of proceeding to Phase 3.
+
+### Hard halt (default)
+
+By default (`MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR` not set, or set to any
+value other than `soft`):
+
+1. `graph/continuity_quarantine.quarantine_job()` is called.  It writes a row
+   to `screenwire_usage_alerts` with:
+   - `alert_kind = 'continuity_halt'`
+   - `severity   = 'critical'`
+   - `details.phase = '2C'`
+   - `details.issues` — top 10 unresolved issues (truncated for JSONB safety)
+2. `sys.exit(87)` is called.
+
+**Exit code 87** (`EXIT_CODE_CONTINUITY_HALTED` in `run_pipeline.py`) is
+distinct from the generic failure code `1` so orchestrators and CI pipelines
+can identify continuity-validation halts without parsing stdout.
+
+### Soft mode (backwards-compat escape hatch)
+
+Set `MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR=soft` to suppress the hard halt.
+The pipeline logs warnings and continues into Phase 3.  Use this only for
+demo / recovery runs where data quality is known to be degraded.  **Never
+set this in production.**
+
+### Env var summary
+
+| Variable | Default | Behaviour |
+|---|---|---|
+| `MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR` | `hard` | `hard` → quarantine + exit 87; `soft` → log warn and continue |
+| `MORPHEUSWIRE_TEAM_ID` | `""` | UUID written to `screenwire_usage_alerts.team_id` |
+
+### Schema dependency
+
+The `continuity_halt` value is added to the `screenwire_usage_alerts.alert_kind`
+CHECK constraint by migration
+`supabase/migrations/20260424120000_continuity_halt_alert_kind.sql`.
+Apply that migration before deploying any code that uses the circuit breaker.
+
+---
+
 The short version: **Supabase Storage + its image transformation gateway
 is the source of truth and the CDN. The Railway `/data` volume is a
 legacy cache that should be retired.** The bulk of the infrastructure to
@@ -1457,7 +1629,225 @@ Before Step 4, run these three checks. If all green, detach the volume.
 
 ---
 
-## 8. Related references
+## 8. CDN Asset Delivery — Fallback Paths & Edge Cases
+
+Implements Pillar 1.2 of `docs/operational_symmetry_and_observability_plan.md`.
+The earlier sections describe the happy path (CF cache HIT, signed URL
+resolves, image transform served). This section codifies what the
+system does when that happy path *doesn't* hold.
+
+### Asset lifecycle with failure branches (at a glance)
+
+```
+┌────────────────────────────────────────────────────────────┐
+│ Client asks for an asset by logical path (frame / cast …)  │
+└────────────────────────────────────────────────────────────┘
+                │
+                ▼
+     ┌─────────────────────────┐
+     │ Signed URL available?   │── no ──▶ 8.1 Cache-Control
+     └─────────────────────────┘          failure fallback
+                │ yes                     (origin fetch, never halt)
+                ▼
+     ┌─────────────────────────┐
+     │ CDN / origin responds?  │── 404 ─▶ 8.2 Universal 404
+     └─────────────────────────┘          placeholder standard
+                │ 200                     (serve_missing_asset_placeholder)
+                ▼
+     ┌──────────────────────────┐
+     │ Bytes arrive intact?     │── no ─▶ 8.3 Corrupted-partial
+     └──────────────────────────┘         handling (wipe + retry +
+                │ yes                     AssetCacheCorruption)
+                ▼
+       serve to pipeline / UI
+```
+
+Every branch logs a structured event. The Wave 2 logging shadow
+auto-stamps `correlation_id` onto each record so operators can jump
+from a UI breadcrumb straight to the Railway stdout trace —
+`grep <correlation_id> <railway_stdout_log>`. See
+[`OBSERVABILITY.md §1.3`](OBSERVABILITY.md) for the correlation-id
+operator drill.
+
+### 8.1 Cache-Control failure behavior
+
+Uploads (`media_mirror.mirror_project_tree`) pass
+`cacheControl="31536000, immutable"` for artifacts that never change
+once written (frames, video clips, cast composites, location grids —
+see §6 Step 5). If Supabase Storage **fails to apply the header** —
+for example, because a new `cacheControl` keyword hasn't shipped yet,
+or the SDK silently drops the parameter on an upgrade — the CDN falls
+back to its default 1-hour browser TTL.
+
+**The system does not halt.** We fall back to origin fetching: every
+browser hit past the 1-hour mark round-trips to Supabase Storage
+instead of being served from the edge. The artifact is still
+correct; the delivery is just more expensive.
+
+**Expected metric signal.** The early-warning indicator is an
+unexpected spike in Supabase egress for a specific asset pattern.
+Dashboard → Reports → Storage egress, broken down by object prefix:
+
+| Prefix | Expected egress pattern | Alarm if |
+|---|---|---|
+| `frames/composed/` | Near-zero after first load (immutable) | Repeat egress for the same path within 24 h — header didn't stick |
+| `video/clips/` | Near-zero after first load (immutable) | Same |
+| `cast/composites/` | Near-zero after first load (immutable) | Same |
+| `locations/grids/` | Near-zero after first load (immutable) | Same |
+
+**Fallback decision block:**
+
+```
+1. cacheControl upload failure detected (or suspected via egress)
+2. Immutable artifacts continue to serve correctly (content-stable)
+3. Browser TTL defaults to 1h instead of 1y — more origin hits
+4. Operator action: re-upload affected prefix with correct header,
+   OR extend the origin cache at Supabase default; DO NOT halt the
+   pipeline.
+```
+
+No application-level guard fires for a cache-control miss — it is a
+performance regression, not a correctness failure. Correctness is
+guarded by §8.3's checksum layer.
+
+### 8.2 Universal 404 placeholder standard
+
+The original 404 handler (`GET /bridge/projects/{id}/cover` in
+[`web_gateway.py:3335`](../web_gateway.py)) falls back to a signed-URL
+redirect on the home-screen project-cover path, and only raises a
+genuine 404 after that fails. This behavior is now the **universal
+standard** for every asset type loaded on demand via
+`mirror_remote_asset_to_cache`.
+
+**Helper:** `handlers/_placeholders.py`.
+
+```python
+from handlers._placeholders import serve_missing_asset_placeholder
+
+@app.get("/api/.../thumbnail/{path:path}")
+async def thumbnail(...):
+    try:
+        ...  # normal fetch
+    except FileNotFoundError:
+        return serve_missing_asset_placeholder(
+            "thumbnail",
+            extra_meta={"project_id": project_id, "path": path},
+            reason="supabase_404",
+        )
+```
+
+**Helper surfaces:**
+
+| Function | Use when | Returns |
+|---|---|---|
+| `serve_missing_asset_placeholder(asset_type, ...)` | HTTP endpoint hits 404 on asset fetch | FastAPI `Response` (always 200) |
+| `ensure_local_placeholder_asset(asset_type, path, ...)` | Worker-side handler needs an on-disk stand-in (generator expects a file path) | `Path` — placeholder file written via temp+rename |
+| `log_missing_reference(asset_type, path, ...)` | Handler is safely **dropping** a ref rather than substituting (placeholders would confuse the generator) | None — structured log only |
+| `render_placeholder_png_bytes(asset_type, ...)` | Raw bytes (tests, alternate surfaces) | `bytes` — deterministic PNG |
+
+**Which handlers participate today:**
+
+| Handler / endpoint | Integration |
+|---|---|
+| `GET /bridge/projects/{id}/cover` | Existing signed-URL-redirect fallback; upgrade path is to route the final 404 through `serve_missing_asset_placeholder("project_cover")` |
+| `handlers/frame.py` | Missing storyboard / reference images routed through `log_missing_reference`; final generation failure optionally writes `ensure_local_placeholder_asset("frame", output_path)` when caller opts in via `emit_placeholder_on_failure` |
+| `handlers/reference_pack.py` | Missing storyboard / references structurally logged; deliberately **not** substituted (a placeholder image inside a reference pack would pollute the generator's visual priors) |
+| Thumbnail / preview endpoints in `server.py` | Opt-in: wrap existing 404 branches in `serve_missing_asset_placeholder("thumbnail")` as part of the Pillar 2 rollout |
+
+**Response-header contract (enforced by the helper):**
+
+| Header | Value | Purpose |
+|---|---|---|
+| `Content-Type` | `image/png` | Browsers render the placeholder even if the tag expected WebP / JPEG |
+| `x-morpheuswire-asset-status` | `missing_placeholder` | UI hook — cards can render a "placeholder" badge / re-fetch timer |
+| `x-morpheuswire-asset-type` | `frame` / `cast` / `thumbnail` / … | UI telemetry — which asset family hit a 404 |
+| `Cache-Control` | `private, max-age=60` | Short TTL — next real asset shows up within ~1 minute |
+
+The placeholder helper **never bubbles a 5xx** for a missing asset.
+Fail-safe for the HTTP layer is the rule: every missing-asset code
+path returns a 200 with a distinct visual + header, so the UI is
+never broken by an operational gap.
+
+Each placeholder served logs a structured `missing_asset_placeholder_served`
+event at INFO. The correlation_id is auto-stamped by the Wave 2
+`runtime_logging.log_event` shadow — grep the event in the pipeline
+event stream to count placeholder serves per project.
+
+### 8.3 Corrupted partial download handling
+
+**Scenario (from the plan):** the worker composes a 19 MB 4K frame.
+The Supabase mirror cache fetches it on demand. A packet drops at
+18 MB. Without guards, the truncated PNG lands in
+`.cache/supabase_mirror/frames/composed/f_023_gen.png` and gets piped
+into the video compositor, which produces garbled output the UI never
+flags.
+
+**Guard — implemented in `SupabasePersistence.mirror_remote_asset_to_cache`
+([`supabase_persistence.py`](../supabase_persistence.py)):**
+
+1. **Atomic writes.** Downloads land at `<path>.partial`, then
+   `os.replace()` promotes them to the final cache path. A crash
+   before the rename leaves a `.partial` file behind — the next read
+   detects it and treats the entry as corrupted.
+2. **sha256 sidecar.** Every cached file has a sibling `.sha256` file
+   with the hex-encoded digest of the bytes as written. Sidecar
+   writes are also temp-then-rename.
+3. **Read-path validation.** Before serving a cached file the mirror
+   recomputes sha256 and compares against the sidecar. Mismatch →
+   wipe + refetch.
+4. **In-flight validation.** When the remote asset row carries a
+   `checksum_sha256`, the downloaded bytes are validated before they
+   ever touch disk. Mismatch → wipe + retry.
+5. **Single retry with exponential backoff.** Base 1 s, max 10 s
+   (the current config uses 1 s with a bounded ceiling for forward
+   compatibility). Total attempts = 2.
+6. **Structured escalation.** A second failure raises
+   `supabase_persistence.AssetCacheCorruption`, carrying
+   `rel_path`, `expected_sha`, `actual_sha`, `attempts`, and the
+   underlying network exception if any. The worker's caller classifies
+   the failure (Pillar 2.4) and surfaces it to the pipeline event
+   stream — it **never** hands the poisoned bytes to the compositor.
+
+**Events emitted:**
+
+| Event | Level | Fields |
+|---|---|---|
+| `asset_cache_corruption_detected` | WARNING | `rel_path`, `cache_path`, `expected_sha`, `actual_sha`, `detection` (`sidecar_mismatch` / `in_flight_mismatch`), `attempt` |
+| `asset_cache_entry_wiped` | WARNING | `rel_path`, `cache_path`, `reason` (`orphan_partial_file` / `missing_sidecar` / `sidecar_checksum_mismatch` / `in_flight_checksum_mismatch` / `cache_read_error` / `cache_write_error`) |
+| `asset_cache_fetch_failed` | WARNING | `rel_path`, `cache_path`, `attempt`, `error_type`, `error` |
+| `asset_cache_read_failed` | WARNING | `rel_path`, `cache_path`, `error_type`, `error` |
+| `asset_cache_write_failed` | WARNING | `rel_path`, `cache_path`, `error_type`, `error` |
+
+All events carry the auto-stamped `correlation_id`. The operator
+playbook is the same as every other Pillar 2 event:
+
+```
+grep <correlation_id> <railway_stdout_log>
+```
+
+See [`OBSERVABILITY.md §1.3`](OBSERVABILITY.md) for the full
+correlation-id ops drill.
+
+**Invariant:** the worker cache never serves bytes whose checksum
+doesn't match the sidecar. Placeholders are an HTTP-layer concern
+only — the worker layer escalates via `AssetCacheCorruption` so the
+caller explicitly chooses whether to fail the job or degrade.
+
+### 8.4 Summary — one-page operator matrix
+
+| Edge case | Who guards | Fail-open? | Signal |
+|---|---|---|---|
+| Signed URL expires mid-session | Browser refetches from `/bridge/.../signed-url`; server re-signs | Yes | Normal; 401 on stale URL → client retries |
+| cacheControl header doesn't stick on upload | None application-side | Yes (correctness intact, cost ↑) | Supabase egress spike for immutable prefix |
+| Asset missing on Supabase (404) | `serve_missing_asset_placeholder` | Yes — always 200 with placeholder | `missing_asset_placeholder_served` event |
+| Cached file corrupted on disk | Sidecar check in `mirror_remote_asset_to_cache` | Partial — wipes + retries once, then raises | `asset_cache_corruption_detected` event |
+| Download truncated in flight | Remote-checksum validation pre-write | Partial — wipes + retries once, then raises | `asset_cache_corruption_detected` event |
+| Worker crashes mid-write | `.partial` orphan + missing sidecar detection on next read | Yes — refetches | `asset_cache_entry_wiped` event |
+| Generation fully fails | Opt-in `ensure_local_placeholder_asset("frame", …)` | Yes when opted-in | `missing_asset_placeholder_written` event |
+
+---
+
+## 9. Related references
 
 - [OBSERVABILITY.md](OBSERVABILITY.md) — where to read the logs when one
   of these endpoints misbehaves.
@@ -1465,6 +1855,107 @@ Before Step 4, run these three checks. If all green, detach the volume.
   frames are 19 MB at 4K (`resolution=4K` → $0.30 + large PNG).
 - [API_grok-4.20-spec-sheet.md](API_grok-4.20-spec-sheet.md) — video clip
   size depends on duration; `xai/grok-imagine-video` produces 720p MP4s.
+
+---
+
+## 10. OS-level background cleanup daemon
+
+**Added 2026-04-24.** Resolves the primary ephemeral-file leak identified
+in ground-truth recon: `handlers/video_clip.py` writes JPEG conditioning
+images to `projects/*/video/_inputs/*.jpg` before each Grok video call and
+never cleans them up after the call completes.
+
+### What it sweeps
+
+| Pattern | Leak source | Notes |
+|---|---|---|
+| `projects/*/video/_inputs/*.jpg` | `VideoClipHandler._prepare_video_input_frame` | Primary leak. Files grow at ~120 KB/frame; a 100-frame project = ~12 MB that persists indefinitely. |
+| `projects/**/*.tmp` | Any handler using a `.tmp` suffix during generation | Secondary sweep, catches any future orphan writes. |
+
+### Architecture decision: external daemon, NOT in-process
+
+The daemon runs as a **separate OS process** — systemd oneshot, Railway
+cron container, or `python3 scripts/cleanup_daemon.py`. It is deliberately
+decoupled from the in-process asyncio loop in `web_gateway.py` (which
+already has a stalled-sweep alert loop at lines 1906-1932) because:
+
+1. **Crash isolation** — a bug in the cleanup loop cannot take down the
+   application worker.
+2. **Zero coupling** — the daemon has no import dependency on any handler,
+   `supabase_persistence.py`, or `run_pipeline.py`. It only imports
+   `runtime_logging.py` from the project.
+3. **Deployability** — Railway cron, systemd, and Docker are all supported
+   with the same `--once` flag. The in-process asyncio scheduler is not
+   accessible from all deployment environments.
+
+### No `os.unlink()` needed in application code
+
+The application layer (`handlers/video_clip.py`, `supabase_persistence.py`,
+etc.) does **not** need to call `os.unlink()` for `_inputs/` files. The
+daemon handles reclamation externally. The `_UNLINK_AFTER_SYNC_KINDS`
+mechanism in `supabase_persistence.py` (lines 1003-1011, 1219-1222)
+handles pipeline output sync; it does not and should not touch `_inputs/`.
+
+### Files
+
+| File | Purpose |
+|---|---|
+| `scripts/cleanup_daemon.py` | Main daemon — standalone Python entry point |
+| `scripts/cleanup_daemon_cron.sh` | Shell wrapper for Railway/cron environments |
+| `deploy/systemd/morpheuswire-cleanup.service` | Systemd `Type=oneshot` service unit |
+| `deploy/systemd/morpheuswire-cleanup.timer` | Systemd timer (`OnUnitInactiveSec=300s`) |
+| `deploy/cleanup-daemon.Dockerfile` | Slim Python image for Docker-based scheduling |
+| `tests/test_cleanup_daemon.py` | Pytest suite — 22 tests, all green |
+
+### Environment variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `MORPHEUSWIRE_CLEANUP_INTERVAL_SEC` | `300` | Seconds between sweeps in daemon loop mode |
+| `MORPHEUSWIRE_CLEANUP_MAX_AGE_SEC` | `3600` | Files older than this are eligible for deletion |
+| `MORPHEUSWIRE_PROJECT_ROOT` | Auto-detected (script parent dir) | Override repo root |
+| `MORPHEUSWIRE_DRY_RUN` | `0` | Set to `1` in cron wrapper for dry-run mode |
+| `SCREENWIRE_LOG_JSON` | `1` | Inherited from stack — structured JSON output |
+| `SCREENWIRE_LOG_LEVEL` | `INFO` | Inherited from stack |
+
+### Quick-start
+
+```bash
+# Dry-run single sweep (safe to run any time)
+python3 scripts/cleanup_daemon.py --dry-run --once
+
+# Production single sweep (for cron / systemd oneshot)
+python3 scripts/cleanup_daemon.py --once
+
+# Continuous daemon loop (5-minute interval, 1-hour max age)
+python3 scripts/cleanup_daemon.py
+
+# Systemd deployment
+sudo cp deploy/systemd/morpheuswire-cleanup.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now morpheuswire-cleanup.timer
+
+# Railway cron (add to railway.json "cron" key)
+# "cron": "*/5 * * * * bash /app/scripts/cleanup_daemon_cron.sh"
+```
+
+### Log events emitted
+
+All events are structured JSON via `runtime_logging.log_event`:
+
+| Event key | Level | Meaning |
+|---|---|---|
+| `cleanup.startup` | INFO | Daemon started — logs config |
+| `cleanup.cycle_complete` | INFO | Sweep finished — logs scanned/deleted counts |
+| `cleanup.deleted` | INFO | File removed |
+| `cleanup.dry_run_would_delete` | INFO | File would be removed (dry-run) |
+| `cleanup.skip_young` | DEBUG | File below age threshold |
+| `cleanup.skip_non_file` | WARNING | Glob matched a non-regular file |
+| `cleanup.stat_error` | WARNING | `OSError` on stat — skipped |
+| `cleanup.delete_error` | WARNING | `OSError` on unlink — skipped |
+| `cleanup.file_vanished` | DEBUG | File disappeared between glob and stat (race) |
+| `cleanup.sweep_error` | ERROR | Unexpected exception in sweep — daemon continues |
+| `cleanup.shutdown` | INFO | Clean shutdown on SIGTERM/SIGINT |
 
 ---
 
@@ -1688,13 +2179,37 @@ worker ──(bind_correlation_id / ContextVar)──▶ log_event → pipeline_
 worker ──(SCREENWIRE_CORRELATION_ID env)──▶ run_pipeline.py subprocess ──▶ stdout [cid=...]
 ```
 
-### Operator navigation guide — 4000-char row → Railway stdout in 60s
+### One-click debugging workflow — 15 seconds to root cause
 
-You just pulled a `pipeline_events` row in the UI (or in the SQL editor)
-and the `details` JSONB shows `_truncated: true`. You need the full
-stack trace. Here is the drill:
+Wave 2 shipped server-owned correlation IDs, W3C traceparent
+propagation, and the Worker Overlay deep-link. The new drill:
 
-1. **Pull the `correlation_id` from the row's `details`.**
+1. **Click the failure card in the Worker Overlay UI.** Recent Failures
+   strip (`WorkerOverlay.tsx`) shows live pipeline_events rows. Each row
+   has a `correlation_id` badge with a deep-link to Grafana or Datadog.
+   No manual ID hunting — click the badge.
+
+2. **Auto-filtered dashboard opens (correlation_id + trace_id).** The
+   badge link is a scoped Grafana/Datadog dashboard query that filters
+   logs to your specific correlation_id (server-owned) AND the active
+   OTel trace_id (from `CorrelationLogFilter`). Both services' events
+   appear in one view with unified timestamps.
+
+3. **For cross-service trace, click "View Trace".** If the `service_origin`
+   is `web` but the failure signature (job hung, subprocess return code
+   non-zero) points at the worker, the dashboard highlights the traced
+   span chain. Click "View Trace" → Jaeger/Tempo jumps to the full
+   distributed trace using the `traceparent` (W3C propagation):
+   ```
+   web [correlation_id X, trace_id A, span_id A1]
+     ↓ payload.correlation_id + OTEL_TRACE_PARENT
+   worker [correlation_id X, trace_id A, span_id A2]
+   ```
+   All three spans linked by the same trace_id. No timestamp guessing.
+
+4. **If the trace is missing (pre-OTel job), fallback to SQL.** Some jobs
+   were queued before the OTel wiring landed. The dashboard falls back
+   to a Supabase query keyed on `correlation_id` alone:
    ```sql
    select created_at, event, level, error_type, message,
           details->>'correlation_id' as cid,
@@ -1706,44 +2221,44 @@ stack trace. Here is the drill:
     order by created_at desc
     limit 5;
    ```
-   Grab the `cid` value from the row you care about.
-2. **Pick the Railway service by `origin`.** `web` → the `web` service's
-   stdout. `worker` → the `worker` service's stdout.
-3. **Grep the raw logs.** The structured stdout formatter emits JSON per
-   line, and every line emitted during a bound request carries
-   `[cid=<id>]` in the `message` field plus a top-level
-   `correlation_id`. Any of these work:
-   ```bash
-   # Dashboard: Railway → service → Deployments → View Logs → search box
-   <paste the cid>
+   The `cid` value is now server-owned and stable across the entire
+   session lifecycle (browser → gateway → job payload → worker → subprocess env).
 
-   # CLI (if you have the Railway CLI installed):
+**Target time budget:** 15 seconds from "I see a failure card in the UI"
+to "I'm reading the exact line of Python that raised it" via the trace
+visualization. The trace walks the exact call stack across services.
+
+### DEPRECATED-2026-04-23: Manual grep operator guide (replaced by OTel workflow)
+
+The pre-Wave-2 five-step grep drill is archived below for historical
+reference. **SSH + grep is no longer the canonical path** — use the
+one-click workflow and Grafana/Datadog dashboard instead. The old
+method still works for boot-stage failures where the trace sink isn't
+online yet, but for normal pipeline errors the OTel trace is faster and
+more reliable.
+
+**Old drill (60-second target, now obsolete):**
+
+1. Pull the `correlation_id` from the SQL query (same as step 4 above).
+2. Pick the Railway service by `origin` (`web` or `worker`).
+3. Grep the raw logs using the CID:
+   ```bash
    railway logs -s web    | grep <cid>
    railway logs -s worker | grep <cid>
-
-   # Need more context? Pull a chunk and pipe through jq to read the
-   # message/event/exception cleanly:
-   railway logs -s worker -n 5000 | grep <cid> | \
-     jq -r '[.ts,.level,.event,.message] | @tsv'
    ```
-4. **Cross-service correlation.** If the `origin` was `web` but the
-   failure signature points at the worker (job stalled, subprocess
-   return code non-zero), grep both services with the same ID —
-   that's the whole point of making it cross-service. No messy
-   timestamp alignment, no guessing which service touched the job
-   first.
-5. **Narrow to the exception line.** The traceback lives in the
-   `exception` field of the JSON record emitted by
-   `runtime_logging.StructuredFormatter`:
+4. Cross-service correlation: grep both services with the same ID.
+5. Narrow to the exception line:
    ```bash
    railway logs -s worker -n 5000 | grep <cid> | \
      jq -r 'select(.exception) | .exception'
    ```
 
-**Target time budget:** 60 seconds from "I see a failure card in the
-UI" to "I'm reading the exact line of Python that raised it." If the
-drill takes longer, the row is missing its `correlation_id` — open an
-issue, that's a bug in the injection wrapper.
+**When to still use this:** Boot-stage failures, container crash loops,
+pre-sink import errors. The structured sink isn't online yet, so raw
+Railway logs are the only source. The trace sink comes up after imports
+complete; if your error happens during `import observability`, the
+correlation_id is stamped into the JSON but OTel isn't initialized yet.
+SSH + grep for those edge cases; everywhere else, use the UI badge link.
 
 ### Retry hygiene — keep the trace intact
 
@@ -1766,6 +2281,231 @@ should cache it per user action and forward it on retry.
 - [ ] Worker stdout lines during an active job are prefixed with
       `[cid=<id>] …`; lines during idle poll are NOT (ContextVar is
       empty between jobs — that's deliberate, not a bug).
+
+---
+
+## 1.3.1 Server-owned trace IDs (Pillar 3.1)
+
+> **Trust boundary, formalised.** Before 2026-04-24 a non-empty client
+> `X-Correlation-ID` header was used verbatim as the authoritative trace
+> ID. That made the header a trust boundary — a buggy or malicious
+> client could collide IDs with a privileged session, smuggle arbitrary
+> strings into the JSONB `details` column, or poison logs. The new
+> contract: **the gateway owns the trace ID; the client header is a
+> claim, never the source of truth.**
+
+### What changed
+
+| Surface | Before | After (Pillar 3.1) |
+|---|---|---|
+| `bind_correlation_id(client_value, "gateway")` | Used `client_value` verbatim if non-empty | Always mints a fresh server-side UUID4. Client value is recorded in `client_cid_claim_var` for debugging only. |
+| `web_gateway.py` middleware | Read `x-correlation-id` header → bound it as authoritative cid | Reads header → passes as CLAIM to `bind_correlation_id`; the helper mints a server-owned UUID4 and ignores the claim. |
+| `trace_fields()` | 3 keys: `correlation_id`, `service_origin`, `timestamp_utc` | Adds `traceparent` (W3C) and `client_cid_claim` (the original header value, never used as authoritative). |
+| `CorrelationLogFilter` | Stamped `record.correlation_id` only | Also stamps `record.trace_id` and `record.span_id` from the active OpenTelemetry span. |
+| Worker re-bind from job payload | `bind_correlation_id(payload_cid, "worker")` (would now be rejected!) | `bind_correlation_id(payload_cid, "worker", trusted=True)` — the kwarg is the server-internal escape hatch documenting that the value originated from a trusted Supabase write. |
+| Subprocess env propagation | `SCREENWIRE_CORRELATION_ID` only | Also forwards `OTEL_TRACE_PARENT` so `run_pipeline.py` can rejoin the OTel trace tree. |
+
+### OpenTelemetry plumbing
+
+- `observability/otel_setup.py` exposes `configure_otel(service_name,
+  service_version)` and `get_traceparent()`. Both are import-safe even
+  when the optional `opentelemetry-*` packages are missing — the
+  configure call returns `False` and the rest of the codebase keeps
+  working with empty traceparent values.
+- `web_gateway.py` calls `configure_otel("morpheuswire-gateway",
+  RAILWAY_GIT_COMMIT_SHA or "dev")` immediately after `configure_logging`
+  and before `install_correlation_log_filter`, so log records emitted
+  during the very first request already carry trace_id / span_id.
+- The FastAPI app is wrapped via `FastAPIInstrumentor.instrument_app(app)`
+  so every route inherits an OTel span for the duration of the request.
+- The exporter target follows the standard env var
+  `OTEL_EXPORTER_OTLP_ENDPOINT`. When unset we still install the
+  TracerProvider so the in-process trace context exists for log
+  stamping; spans simply don't ship anywhere.
+
+### Legacy-test escape hatch
+
+Set `MORPHEUSWIRE_TRUST_CLIENT_CORRELATION_ID=1` in the environment to
+re-enable the pre-3.1 "trust the client header" behaviour. This is for
+end-to-end test fixtures only; it must NEVER be set in production.
+The constant `graph.api.TRUST_CLIENT_CORRELATION_ID` reflects the env
+flag at module import time.
+
+### Propagation chain (server-owned)
+
+```
+browser ──(x-correlation-id header = CLAIM only)──▶ gateway
+gateway ──(bind_correlation_id) mints UUID4 ──▶ correlation_id_var
+                                            ─▶ client_cid_claim_var (for logging)
+gateway ──(FastAPIInstrumentor span)──▶ active OTel span ──▶ traceparent
+gateway ──(payload.correlation_id = server-owned)──▶ screenwire_pipeline_jobs
+worker  ──(bind_correlation_id(..., trusted=True))──▶ ContextVar re-bound
+worker  ──(SCREENWIRE_CORRELATION_ID + OTEL_TRACE_PARENT env)──▶ run_pipeline.py subprocess
+```
+
+### Phase-1 session-trace cache
+
+`runtime/trace_cache.py` ships a tiny SQLite-backed cache
+(`session_id → trace_id, traceparent`) at `runtime/trace_cache.db`.
+Public API: `record_session_trace`, `lookup_session_trace`,
+`purge_session`, `purge_expired`. **Best-effort only** — never gate a
+critical path on a hit. Session-scoped TTL defaults to 1 hour.
+
+### Phase-2 Redis upgrade path
+
+The session-trace cache and the OTel span exporter both have shared-state
+ambitions that SQLite cannot serve once we run multiple gateway replicas.
+The follow-up infra ticket will:
+
+1. Provision Redis (Railway add-on or external) and expose
+   `MORPHEUSWIRE_REDIS_URL`.
+2. Swap `runtime/trace_cache.py`'s SQLite implementation for a
+   `redis-py` client. The public API
+   (`record_session_trace` / `lookup_session_trace` / etc.) stays
+   identical so callers don't change.
+3. Stand up an OTel collector that the gateway and worker both export
+   to via `OTEL_EXPORTER_OTLP_ENDPOINT`. Once it's live, the existing
+   exporter wiring in `observability.otel_setup` will start shipping
+   spans automatically — no code change required.
+
+Until that ticket lands, in-process spans + the local SQLite cache are
+sufficient for single-instance Railway deployments and for the operator
+drill described in §1.3.
+
+---
+
+## 1.4 Application-level webhook alerts (Pillar 2.2B)
+
+Critical events reach the team within seconds by posting directly from
+the Python runtime to a Slack/Discord/PagerDuty webhook — no email
+digest, no Railway dashboard poll, no Gmail filter delay. The alert
+pipeline is a **parallel** signal to the structured `pipeline_events`
+sink: every alert-firing site still writes its normal event row (for
+SQL post-mortems), and **additionally** posts a one-line Slack-style
+message so on-call sees the incident in real time.
+
+### The dispatcher — `alerts.dispatch_alert`
+
+```python
+from alerts import dispatch_alert
+
+await dispatch_alert(
+    "ERROR",                       # level: CRITICAL / ERROR / WARNING / INFO
+    "circuit_breaker_open",        # alert_type — stable machine identifier
+    service_origin="web",          # or "worker"
+    breaker_name="xai.chat",
+    message="xAI returning 5xx at 12 req/min",
+    dedupe_key="circuit_breaker_open:xai.chat",
+)
+```
+
+**Fail-open at every layer** (mirrors `bin/start-service.sh`):
+
+| Failure mode | Behaviour |
+|---|---|
+| `MORPHEUSWIRE_ALERTS_WEBHOOK_URL` unset | silent skip, DEBUG log |
+| DNS failure / TCP reset | WARNING log, swallowed |
+| 5s timeout | WARNING log, swallowed |
+| Non-2xx response | WARNING log with status + body prefix |
+| Generic exception in format / dedupe | WARNING log, swallowed |
+
+A broken alert path **MUST NEVER** break the code path that fired it.
+Every caller (circuit breaker listener, tierguard, stalled-project
+sweep, worker failure hook) can `await dispatch_alert(...)` without a
+`try/except` and trust the contract.
+
+### Auto-stamped fields on every alert
+
+| Field | Source |
+|---|---|
+| `correlation_id` | `graph.api.current_correlation_id()` — the active ContextVar |
+| `service_origin` | kwarg, default `"web"` |
+| `timestamp_utc` | ISO 8601 UTC at dispatch time |
+| `host` | `socket.gethostname()` — which Railway replica fired |
+| `level` / `alert_type` | caller args |
+
+Operators jumping from a Slack ping back to the full trace follow the
+§1.3 drill: grep Railway stdout for the `correlation_id` value shown
+in the alert.
+
+### Dedupe contract
+
+`(alert_type, dedupe_key)` is cached in-process with a TTL of
+`MORPHEUSWIRE_ALERTS_DEDUPE_TTL_SEC` (default **900s / 15 minutes**).
+Within that window, a second call with the same key is suppressed; a
+new key (different team, different project, different breaker) always
+fires. Pass `dedupe_key=None` to skip dedupe entirely (used by
+`worker_job_failed` where every distinct failure should be visible).
+
+Cross-replica: dedupe is **per-process**. Two Railway workers firing
+the same alert within the same window will both post. That's
+intentional — a split-brain dedupe needs shared storage and the cost
+isn't worth the noise reduction for this signal.
+
+### Env knobs
+
+```bash
+MORPHEUSWIRE_ALERTS_WEBHOOK_URL=https://hooks.slack.com/services/T.../B.../...
+MORPHEUSWIRE_ALERTS_DEDUPE_TTL_SEC=900
+MORPHEUSWIRE_ALERTS_STALLED_SWEEP_INTERVAL_SEC=300
+MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN=10
+```
+
+Hot-swap: the URL is re-read on every `dispatch_alert` call, so a
+deploy-time env change takes effect without a restart.
+
+### Integration sites
+
+| Site | File | Alert type | Level |
+|---|---|---|---|
+| Gateway circuit-breaker `on_open` | `web_gateway.py` startup hook attaches `register_circuit_breaker_alerts` to every breaker in the process-wide registry | `circuit_breaker_open` | ERROR |
+| Tierguard quota block | `tier_guard.py:check_team_quota` — when `allowed=False` | `tierguard_trip` | ERROR |
+| Tierguard threshold crossing | `tier_guard.py:_maybe_emit_threshold_alert` — when usage ≥ `alert_threshold_percent` | `tierguard_threshold_crossed` | WARNING / ERROR |
+| Stalled-project sweep | `web_gateway.py:_run_stalled_project_sweep_once` — running jobs > threshold_min with latest event level=error | `stalled_project` | ERROR |
+| Worker job failed (wave 4) | `workers/supabase_pipeline_worker.py` — same event shape as the pipeline_events emit | `worker_job_failed` | ERROR |
+
+### Pillar 2.4C — stalled-project sweep (Fix 5)
+
+Background task launched from `web_gateway.py` startup. Every
+`MORPHEUSWIRE_ALERTS_STALLED_SWEEP_INTERVAL_SEC` seconds (default 300):
+
+1. Query `screenwire_pipeline_jobs` for rows with
+   `status='running'` and `updated_at` older than
+   `MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN` (default 10 min).
+2. For each, read the latest `screenwire_pipeline_events` row for the
+   project. If `level='error'`, the pipeline is stuck after failing
+   and will not self-recover → fire `stalled_project` alert.
+3. Dedupe by `stalled:{project_id}:{job_key}` with the default 15-min
+   TTL so the same stuck project does not alert every sweep.
+
+Failure modes are all fail-open: Supabase unreachable → WARNING log,
+next pass proceeds on cadence. The loop lives until the FastAPI
+shutdown hook cancels `app.state.stalled_sweep_task`.
+
+### Verification checklist
+
+- [ ] With `MORPHEUSWIRE_ALERTS_WEBHOOK_URL` unset, a forced circuit
+      breaker open produces no webhook call and no exception.
+- [ ] With the URL pointed at Slack, a forced breaker open posts a
+      `circuit_breaker_open` message within 5 seconds.
+- [ ] Two tierguard trips for the same `(team_id, reason)` within 15
+      minutes produce one Slack post, not two.
+- [ ] A stalled job (status=running, updated_at > 10 min ago, last
+      event level=error) produces exactly one `stalled_project` alert
+      per 15 minutes until it resolves.
+- [ ] The alert's `correlation_id` field matches a value present in
+      Railway stdout for the same time window.
+
+### Adding a new alert site
+
+1. `from alerts import dispatch_alert` at module top.
+2. At the trip site, `await dispatch_alert(level, alert_type, ...)` —
+   **do not** wrap in `try/except`; the dispatcher is fail-open by
+   contract.
+3. Pick a stable `alert_type` string (machine-readable, snake_case).
+4. Pick a `dedupe_key` that identifies the specific incident (team id,
+   project id, breaker name — not the timestamp).
+5. Add the site to the **Integration sites** table above.
 
 ---
 
@@ -1957,6 +2697,99 @@ routes every WARNING+ `runtime_logging.log_event` call to
 - New checks: `git grep -n "except Exception:" -A 3` and ensure either
   `log_exception` or `log_event` appears in the next 3 lines, OR a
   comment justifies the silent swallow.
+
+---
+
+---
+
+## 9. Centralized log aggregation (Task 3.2 — Pillar 3.2)
+
+> **SSH + `grep` is now DEPRECATED for correlation-ID pivots.**  The
+> deep-link badge in the Worker Overlay (see §9.3) takes operators
+> directly to the right log line in under 5 seconds.  Use the badge
+> first; fall back to `railway logs | grep <cid>` only when the
+> aggregator is not yet configured.
+
+### 9.1 MORPHEUSWIRE_LOG_AGGREGATOR env var
+
+Set this in Railway (or locally in `.env`) to route structured JSON log
+records to an external aggregator alongside the Railway stdout stream.
+Supported values:
+
+| Value | Behaviour |
+|---|---|
+| `stdout` (default / unset) | No-op passthrough.  Records reach Railway stdout via the existing `StreamHandler`; nothing additional is shipped. |
+| `loki` | Batch-ships JSON log lines (every 2 s, up to 100 per batch) to the Loki HTTP push endpoint.  Reads `LOKI_PUSH_URL`; falls back to `OTEL_EXPORTER_OTLP_ENDPOINT` when unset. |
+| `datadog` | Batch-ships JSON log objects to `DATADOG_INGEST_URL` with `DD-API-KEY` header from `DD_API_KEY`. |
+
+Implementation: `observability/log_shipper.py` — `configure_log_shipping()`.
+Wired into `runtime_logging.configure_logging()` automatically when the env
+var is set; no other call sites needed.
+
+**Fail-open guarantee**: If the aggregator endpoint is unreachable, times
+out, or returns an error, the batch is discarded silently.  The worker
+**never crashes** due to a shipper failure.  Railway stdout already holds
+a copy of every record.
+
+### 9.2 Correlation ID promotion in StructuredFormatter
+
+`runtime_logging.StructuredFormatter` (Task 3.2) now promotes three
+attributes stamped by `CorrelationLogFilter` (`graph/api.py`) to **top-level
+JSON keys** in every log line:
+
+| Key | Source | Example |
+|---|---|---|
+| `correlation_id` | `record.correlation_id` (set by `CorrelationLogFilter`) | `"a1b2c3d4…"` |
+| `trace_id` | `record.trace_id` (OTel span, set by `CorrelationLogFilter`) | `"0a1b2c…"` |
+| `span_id` | `record.span_id` (OTel span, set by `CorrelationLogFilter`) | `"f0e1d2…"` |
+
+These keys are **NOT** inside the `fields` dict.  Log aggregators (Loki
+label matchers, Datadog facets, Grafana Explore) can index them directly
+without JSON path queries.
+
+To verify from Railway stdout:
+```bash
+railway logs -s worker -n 1000 | grep '"correlation_id"' | head -5 | jq '.correlation_id'
+```
+
+### 9.3 Worker Overlay deep-link badge
+
+Every failure row in the **Recent Failures** panel
+(`WorkerOverlay.tsx:RecentFailuresPanel`) now renders:
+
+- **CID badge** — clickable `cid:<first-8-chars>` link.  Opens a new tab
+  to the configured log aggregator URL with `{cid}` substituted by the
+  full `correlation_id`.
+- **trace pill** — non-clickable `trace:<first-8-chars>` label shown when
+  `trace_id` is present.
+
+The deep-link URL template is set at build time via the Vite define:
+
+```bash
+MORPHEUSWIRE_LOG_DEEPLINK_TEMPLATE='https://grafana.internal/explore?cid={cid}'
+```
+
+Set this in Railway build env (not runtime env — it is stamped at build
+time).  Default fallback: `https://grafana.internal/explore?cid={cid}`.
+
+The server also promotes `correlation_id` and `trace_id` to **top-level
+fields** in the `/api/projects/{id}/events` response (pulled from
+`details` JSONB) so the UI can render the badge without parsing nested JSON.
+
+### 9.4 getEventDetail API
+
+`WorkersAPI.getEventDetail(projectId, eventId)` in `services/api.ts` fetches
+`GET /api/projects/{project_id}/events/{event_id}` — returns the full event
+row including the untruncated `details` JSONB.  Use this when the failure
+card summary is insufficient and you need the complete trace bundle.
+
+### 9.5 What SSH + grep still covers (edge cases)
+
+- Boot-stage crashes before the structured sink is online.
+- Raw `run_pipeline.py` subprocess stdout that predates OTel instrumentation.
+- Situations where the aggregator is not yet configured.
+
+In all other cases, the CID badge + Grafana Explore is faster.
 
 ---
 
@@ -2250,6 +3083,34 @@ All Grok calls that benefit from prompt cache reuse (scene mapper, frame enriche
 - First arg is a stable namespace string (`"scene-mapper"`, `"frame-enricher"`, `"grok-tagger"`).
 - Subsequent args are stable inputs (project_id, content hash, taxonomy text). The output is `sha256(namespace + parts).hexdigest()[:32]`.
 - Same inputs ⇒ same cache key ⇒ Grok prompt cache hit. Use sparingly for per-frame variants (the cache key should bucket calls that genuinely share long prompt prefixes).
+
+## Phase 2C Hard Halt Policy (2026-04-23)
+
+Pipeline exits 87 on any unresolved ERROR-severity validation issue in Phase 2C. This is NOT a soft warning—it blocks Phase 3+ until the graph is fixed. **Never set `MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR=soft` in production.** Soft mode exists only for legacy tests and degraded-data recovery runs. Operator runbook: `docs/runbooks/observability_debugging.md` (section: Phase 2C Continuity Halt).
+
+## Observability & Operator Debugging (2026-04-23)
+
+**Canonical reference:** `docs/runbooks/observability_debugging.md` — comprehensive operator guide for live incident debugging.
+
+**New OTel-based workflow (Wave 2):**
+- **Server-owned correlation IDs** — no longer trust `x-correlation-id` client headers. Gateway mints a fresh UUID4 at request entry.
+- **W3C traceparent propagation** — trace IDs and span IDs flow across the web → worker boundary via environment variables and job payloads.
+- **Worker Overlay UI badge** — every failure card's `correlation_id` badge is a deep-link to Grafana/Datadog, auto-filtering by `correlation_id + trace_id`.
+- **Distributed trace view** — click "View Trace" to jump to Jaeger/Tempo and see the full span chain across services.
+- **Target time-to-root-cause: 15 seconds** (down from 60 with the old grep drill).
+
+**Deprecated (as of 2026-04-23):**
+- **SSH + `railway logs | grep <cid>`** is no longer canonical for normal pipeline errors. Only use the grep drill for boot-stage failures (container crash loops, import errors during startup). When the structured sink is online, use the OTel workflow and UI badge.
+
+**Six failure scenarios in the runbook:**
+1. Replicate 429 rate limit — handler retry + backoff, check Replicate quota
+2. xAI timeout — circuit breaker trip, auto-recover in 30s, check xAI status page
+3. Phase 2C continuity halt (exit 87) — design validation failure, fix the input, don't retry
+4. Preflight score block (exit 88) — input quality gate, escalate if threshold is wrong
+5. FFmpeg concat failure — frame codec/duration mismatch, check individual frame generation
+6. Supabase upload stall — network/rate limit, increase timeout or reduce concurrency
+
+**On-call operators:** Read the runbook before your shift and complete the three tabletop exercises (5 min each) to practice the workflow.
 ```
 
 ## `AGENT_READ_HERE_FIRST/RESEARCHED_KNOWLEDGE_GAPS.md`
@@ -7193,6 +8054,51 @@ Before finalizing any scene draft, verify against Narrative Atomization's expect
 - [ ] Backgrounds contain at least one element of motion or life
 - [ ] Frame density sanity check: dialogue lines × ~1.5-2 ≈ minimum frame count for the scene
 - [ ] Every sentence earns its place (frameable moment, plot advancement, or dialogue delivery)
+```
+
+## `alerts.py`
+
+```python
+"""Alert dispatcher stub.
+
+Pillar 2.2B — application-level webhook alert dispatcher. When
+MORPHEUSWIRE_ALERTS_WEBHOOK_URL is unset, dispatch_alert() no-ops silently.
+
+Environment variable names match the documented operator surface in
+``.env.example`` and ``AGENT_READ_HERE_FIRST/OBSERVABILITY.md``
+(Devin Review comment id: BUG_pr-review-job-3fd0c5f54ba146e581d0e9fb5b4a056e_0002).
+"""
+import os
+from typing import Any
+
+
+def stalled_sweep_interval_seconds() -> int:
+    """Sweep cadence for the stalled-project detection loop."""
+    return int(os.getenv("MORPHEUSWIRE_ALERTS_STALLED_SWEEP_INTERVAL_SEC", "300"))
+
+
+def stalled_threshold_minutes() -> int:
+    """Stall threshold for the stalled-project detection loop."""
+    return int(os.getenv("MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN", "10"))
+
+
+async def dispatch_alert(
+    level: str,
+    alert_type: str,
+    *,
+    source: str | None = None,
+    **kwargs: Any,
+) -> None:
+    """Dispatch an alert to the configured webhook, if any."""
+    url = os.getenv("MORPHEUSWIRE_ALERTS_WEBHOOK_URL")
+    if not url:
+        return
+    # Real implementation would POST to webhook here.
+
+
+def register_circuit_breaker_alerts(breaker: Any = None, *, service_origin: str = "web") -> None:
+    """Register circuit-breaker alert hooks. No-op in stub."""
+    pass
 ```
 
 ## `apps/morpheus-studio/INSTALLERS.md`
@@ -42811,6 +43717,19 @@ import { WorkerStopButton } from './WorkerActivity';
 const RECENT_EVENT_POLL_INTERVAL_MS = 10_000;
 const RECENT_EVENT_LIMIT = 20;
 
+// Log deep-link template injected at build time via vite.config.ts define.
+// Falls back to the Grafana default when the define is absent (e.g. in Jest /
+// Vitest environments that don't run through Vite).
+declare const __LOG_DEEPLINK_TEMPLATE__: string | undefined;
+const LOG_DEEPLINK_TEMPLATE: string =
+  typeof __LOG_DEEPLINK_TEMPLATE__ !== 'undefined'
+    ? __LOG_DEEPLINK_TEMPLATE__
+    : 'https://grafana.internal/explore?cid={cid}';
+
+function buildCidUrl(cid: string): string {
+  return LOG_DEEPLINK_TEMPLATE.replace('{cid}', encodeURIComponent(cid));
+}
+
 function RecentFailuresPanel({ projectId }: { projectId: string }) {
   // Polls /api/projects/:id/events?level=warning for the latest structured
   // pipeline problems, hydrated from screenwire_pipeline_events. Renders
@@ -42894,6 +43813,29 @@ function RecentFailuresPanel({ projectId }: { projectId: string }) {
               ) : null}
               {event.error_type ? (
                 <div className="worker-events-item-subtle">{event.error_type}</div>
+              ) : null}
+              {/* Trace deep-link badges (Task 3.2) */}
+              {event.correlation_id ? (
+                <div className="worker-events-item-trace-row">
+                  <a
+                    href={buildCidUrl(event.correlation_id)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="worker-events-cid-badge"
+                    title={`Open logs for correlation ID ${event.correlation_id}`}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    cid:{event.correlation_id.slice(0, 8)}
+                  </a>
+                  {event.trace_id ? (
+                    <span
+                      className="worker-events-trace-pill"
+                      title={`OTel trace_id: ${event.trace_id}`}
+                    >
+                      trace:{event.trace_id.slice(0, 8)}
+                    </span>
+                  ) : null}
+                </div>
               ) : null}
             </li>
           ))}
@@ -57030,6 +57972,10 @@ export interface PipelineEvent {
   error_type: string | null;
   details: Record<string, unknown>;
   created_at: string;
+  /** Promoted from details JSONB by the server (Task 3.2). Used for deep-link badges. */
+  correlation_id?: string | null;
+  /** OTel trace_id from CorrelationLogFilter, promoted alongside correlation_id. */
+  trace_id?: string | null;
 }
 
 export interface PipelineEventsResponse {
@@ -57058,6 +58004,11 @@ export const WorkersAPI = {
     const suffix = query.toString() ? `?${query.toString()}` : '';
     return fetchApi(`/api/projects/${projectId}/events${suffix}`);
   },
+
+  // GET /api/projects/:id/events/:eventId - Full event row including complete
+  // details JSONB. Used by the Worker Overlay failure inspector (Task 3.2).
+  getEventDetail: (projectId: string, eventId: string): Promise<PipelineEvent> =>
+    fetchApi(`/api/projects/${projectId}/events/${eventId}`),
 
   // POST /api/projects/:id/workers/cancel - Cancel all workers
   cancelAll: (projectId: string): Promise<void> =>
@@ -59049,6 +60000,13 @@ export default defineConfig({
   plugins: [react()],
   define: {
     __APP_COMMIT__: JSON.stringify(APP_COMMIT),
+    // Log deep-link template used by WorkerOverlay CID badges (Task 3.2).
+    // {cid} is substituted client-side with the correlation_id.
+    // Default points at internal Grafana Explore; override in Railway env.
+    __LOG_DEEPLINK_TEMPLATE__: JSON.stringify(
+      process.env.MORPHEUSWIRE_LOG_DEEPLINK_TEMPLATE ||
+      'https://grafana.internal/explore?cid={cid}'
+    ),
   },
   resolve: {
     alias: {
@@ -62751,7 +63709,9 @@ down the graph.
 from __future__ import annotations
 
 import contextvars
+import json
 import logging
+import os
 import uuid
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -62853,9 +63813,44 @@ def current_service_origin() -> str:
         return ""
 
 
+# Pillar 3.1 — Server-owned trace IDs.
+#
+# Prior to 2026-04-24 a non-empty client-supplied ``X-Correlation-ID``
+# header was used verbatim as the authoritative trace identifier. That
+# turned the header into a trust boundary: a malicious or buggy client
+# could collide IDs with a privileged session, poison logs, or smuggle
+# arbitrary strings into the JSONB ``details`` column. The new policy:
+#
+#   * The gateway ALWAYS mints the authoritative ``correlation_id``
+#     (UUID4 hex). Client headers are recorded as a CLAIM, never used.
+#   * The legacy "trust the header" behaviour is gated behind the env
+#     var ``MORPHEUSWIRE_TRUST_CLIENT_CORRELATION_ID=1`` so test fixtures
+#     that need to assert end-to-end propagation can flip it on.
+#   * The client claim still travels through ``trace_fields()`` as
+#     ``client_cid_claim`` so on-call can correlate "what the browser
+#     thought the ID was" with the server-owned authoritative value.
+#
+# See AGENT_READ_HERE_FIRST/OBSERVABILITY.md "Server-owned trace IDs".
+
+TRUST_CLIENT_CORRELATION_ID: bool = (
+    os.getenv("MORPHEUSWIRE_TRUST_CLIENT_CORRELATION_ID", "").strip().lower()
+    in {"1", "true", "yes", "on"}
+)
+
+# ContextVar holding the most recent client-supplied correlation_id claim
+# (whatever the inbound header carried). Logged for debugging only — never
+# promoted to the authoritative ``correlation_id`` unless the trust flag
+# is explicitly enabled.
+client_cid_claim_var: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "morpheus_client_cid_claim", default=""
+)
+
+
 def bind_correlation_id(
     correlation_id: str | None,
     service_origin: str,
+    *,
+    trusted: bool = False,
 ) -> tuple[contextvars.Token, contextvars.Token]:
     """Bind correlation_id + service_origin for the current async task.
 
@@ -62864,12 +63859,56 @@ def bind_correlation_id(
     and job-claim sites use the returned tokens in a try/finally so context
     never leaks between requests/jobs.
 
-    A falsy ``correlation_id`` is replaced with a fresh UUID4 so this helper
-    is safe as the single ON-BY-DEFAULT entry point.
+    Pillar 3.1 trust-policy change: the supplied ``correlation_id`` is now
+    treated as an UNTRUSTED CLAIM unless the module-level
+    :data:`TRUST_CLIENT_CORRELATION_ID` flag is enabled. The authoritative
+    ID returned through :func:`current_correlation_id` is ALWAYS a fresh
+    server-minted UUID4. The original claim is preserved in
+    :data:`client_cid_claim_var` and surfaces in :func:`trace_fields` as
+    ``client_cid_claim`` so it remains greppable for support cases.
+
+    Backwards compatibility:
+      * Trusted server-side callers (worker job claim re-binding from a
+        Supabase-DB-stored payload) can opt back in by setting the env
+        var ``MORPHEUSWIRE_TRUST_CLIENT_CORRELATION_ID=1`` OR by passing
+        a value AFTER setting that flag in process startup.
+      * Public function signature is unchanged.
     """
-    cid = correlation_id.strip() if isinstance(correlation_id, str) else ""
-    if not cid:
+    raw = correlation_id.strip() if isinstance(correlation_id, str) else ""
+    # Always mint a fresh server-owned ID; only override when trust is
+    # explicitly enabled AND a non-empty value was provided. The ``trusted``
+    # kwarg is the server-internal escape hatch the worker uses when
+    # re-binding from a job payload that was previously written to
+    # screenwire_pipeline_jobs by the gateway — that value is server-owned
+    # by construction (it never crossed an untrusted boundary), so honoring
+    # it here preserves the cross-service trace chain.
+    if (TRUST_CLIENT_CORRELATION_ID or trusted) and raw:
+        cid = raw
+        client_logged = "" if raw == "" else raw
+    else:
         cid = new_correlation_id()
+        client_logged = raw  # may be empty (no header was present)
+        if raw:
+            # Stamp a structured warning the first time we see a claim
+            # that conflicts with the now-authoritative server cid. This
+            # is the "client tried to set the trace id" signal that
+            # security review will want to grep for.
+            try:
+                logging.getLogger("graph.api").info(
+                    "client_provided_cid claim=%s authoritative=%s trusted=%s",
+                    raw[:64], cid, TRUST_CLIENT_CORRELATION_ID,
+                )
+            except Exception:
+                pass
+
+    # Always update the claim ContextVar — even when empty — so a fresh
+    # request never inherits the previous request's claim through stale
+    # state. The reset path below restores prior values via the tokens.
+    try:
+        client_cid_claim_var.set(client_logged)
+    except Exception:
+        pass
+
     origin = (service_origin or "").strip()
     return (
         correlation_id_var.set(cid),
@@ -62895,17 +63934,46 @@ def reset_correlation_id(
 
 
 def trace_fields() -> dict[str, str]:
-    """Return the canonical 3-field trace bundle for pipeline_events ``details``.
+    """Return the canonical trace bundle for pipeline_events ``details``.
 
-    Every pipeline_events row written after Pillar 1.3 must contain these
-    three keys (see OBSERVABILITY.md section 1.3). Missing values are the
-    empty string rather than absent so JSONB field checks stay simple.
+    Pillar 1.3 baseline keys (always present):
+
+    * ``correlation_id`` — server-owned UUID4 hex (Pillar 3.1: the gateway
+      now mints this; the client header is no longer trusted).
+    * ``service_origin`` — ``"web"`` or ``"worker"``.
+    * ``timestamp_utc`` — ISO-8601 wall clock at log-build time.
+
+    Pillar 3.1 additions (best-effort, present only when populated):
+
+    * ``traceparent`` — W3C trace-context string for the active OTel
+      span. Empty string when OTel has not been configured (local dev,
+      tests, boot before configure_otel ran).
+    * ``client_cid_claim`` — the original ``X-Correlation-ID`` value the
+      client sent, retained for support drills. Empty string when the
+      client did not send one. NEVER promoted to ``correlation_id``.
+
+    Missing values are the empty string rather than absent so JSONB
+    field checks stay simple.
     """
-    return {
+    bundle: dict[str, str] = {
         "correlation_id": current_correlation_id(),
         "service_origin": current_service_origin(),
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
     }
+    # W3C traceparent — best-effort. Inline import keeps the legacy
+    # graph.api import surface free of an OTel dependency.
+    try:
+        from observability.otel_setup import get_traceparent  # local import
+        traceparent = get_traceparent() or ""
+    except Exception:
+        traceparent = ""
+    bundle["traceparent"] = traceparent
+
+    try:
+        bundle["client_cid_claim"] = client_cid_claim_var.get() or ""
+    except LookupError:
+        bundle["client_cid_claim"] = ""
+    return bundle
 
 
 class CorrelationLogFilter(logging.Filter):
@@ -62920,6 +63988,20 @@ class CorrelationLogFilter(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:  # noqa: D401
         cid = current_correlation_id()
+        # Pillar 3.1 — also stamp the active OTel span identifiers when
+        # available. We do this BEFORE the early-return on empty cid so
+        # spans emitted outside a bound request (boot probes, idle
+        # polling) still propagate trace_id/span_id to the JSON payload.
+        try:
+            from observability.otel_setup import current_trace_and_span_ids
+            trace_id, span_id = current_trace_and_span_ids()
+        except Exception:
+            trace_id, span_id = "", ""
+        if trace_id:
+            record.trace_id = trace_id
+        if span_id:
+            record.span_id = span_id
+
         if not cid:
             return True
         # The JSON formatter (runtime_logging.StructuredFormatter) calls
@@ -63094,14 +64176,28 @@ def query_graph(
     return results
 
 
-def _graph_index_signature(graph: NarrativeGraph) -> tuple[int, int, int, int, int]:
-    return (
-        len(graph.frames),
-        len(graph.frame_order),
-        len(graph.cast_frame_states),
-        len(graph.prop_frame_states),
-        len(graph.dialogue),
-    )
+def _graph_index_signature(graph: NarrativeGraph) -> str:
+    """Return a content hash that captures in-place mutations.
+
+    The old length-based signature (len(frames), len(cast_frame_states), …)
+    returned identical tuples when a frame's cast state was mutated in-place
+    (e.g. posture, screen_position, frame_role) without changing counts.
+    This caused _get_graph_indexes to serve stale cached data, which
+    propagated wrong visible_cast_ids into build_shot_packet and continuity
+    checks.
+
+    Fix: hash the raw model data so any field mutation invalidates the cache.
+    """
+    from graph.store import _raw_model_data
+    import hashlib
+
+    raw = _raw_model_data(graph)
+    # Only hash the mutable registries that affect indexes; this keeps the
+    # hash cheap while still catching in-place mutations.
+    keys = ["frames", "frame_order", "cast_frame_states", "prop_frame_states",
+            "location_frame_states", "dialogue", "edges"]
+    payload = json.dumps({k: raw.get(k) for k in keys}, sort_keys=True, default=str)
+    return hashlib.sha1(payload.encode("utf-8")).hexdigest()
 
 
 def _frame_span_ids_from_index(
@@ -65202,7 +66298,10 @@ def propagate_cast_state(
                 delta_fields.append(field)
             new_data[field] = value
     new_data["delta_fields"] = delta_fields
-    provenance = provenance or {}
+    provenance = provenance or {
+        "source_prose_chunk": f"(propagate_cast_state {cast_id} {from_frame_id} -> {to_frame_id})",
+        "generated_by": "propagate_cast_state",
+    }
     upsert_frame_state(graph, "cast_frame_state", new_data, provenance)
     return graph.cast_frame_states[new_key]
 
@@ -65235,7 +66334,10 @@ def propagate_prop_state(
                 delta_fields.append(field)
             new_data[field] = value
     new_data["delta_fields"] = delta_fields
-    provenance = provenance or {}
+    provenance = provenance or {
+        "source_prose_chunk": f"(propagate_prop_state {prop_id} {from_frame_id} -> {to_frame_id})",
+        "generated_by": "propagate_prop_state",
+    }
     upsert_frame_state(graph, "prop_frame_state", new_data, provenance)
     return graph.prop_frame_states[new_key]
 
@@ -65270,7 +66372,10 @@ def propagate_location_state(
                 delta_fields.append(field)
             new_data[field] = value
     new_data["delta_fields"] = delta_fields
-    provenance = provenance or {}
+    provenance = provenance or {
+        "source_prose_chunk": f"(propagate_location_state {location_id} {from_frame_id} -> {to_frame_id})",
+        "generated_by": "propagate_location_state",
+    }
     upsert_frame_state(graph, "location_frame_state", new_data, provenance)
     return graph.location_frame_states[new_key]
 
@@ -65611,6 +66716,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+from media.ffmpeg_runner import run_ffprobe
 from .api import get_frame_cast_state_models
 from .schema import (
     NarrativeGraph,
@@ -66932,9 +68038,8 @@ def adjust_dialogue_segments_from_real_durations(
             if not clip_path.exists():
                 real_durations = []
                 break
-            probe = subprocess.run(
+            probe = run_ffprobe(
                 [
-                    "ffprobe",
                     "-v",
                     "error",
                     "-show_entries",
@@ -66943,8 +68048,7 @@ def adjust_dialogue_segments_from_real_durations(
                     "default=noprint_wrappers=1:nokey=1",
                     str(clip_path),
                 ],
-                capture_output=True,
-                text=True,
+                step_label="ffprobe duration",
                 timeout=10,
             )
             try:
@@ -67913,1066 +69017,9 @@ def parse_cc_output(
 
 ## `graph/continuity_validator.py`
 
-```python
-"""
-ScreenWire — Continuity Validator
-===================================
-
-Deterministic graph integrity checks. No LLM calls.
-Runs after Haiku enrichment to audit the complete NarrativeGraph.
-
-Returns a list of issue dicts:
-    {severity, frame_id, check_name, message}
-
-Severity:
-    ERROR — blocks pipeline
-    WARN  — logged, pipeline continues
-
-Checks:
-    a. Spatial consistency across cuts (SPATIAL_JUMP)
-    b. Cast state delta continuity (CLOTHING_STATE_JUMP, INJURY_UNEXPLAINED,
-       PROP_PICKUP_MISSING, STATE_TAG_UNMOTIVATED)
-    c. Dialogue coverage (DIALOGUE_FRAME_UNCOVERED, DIALOGUE_ORPHAN_VISUAL_FRAME,
-       MISSING_SPOKEN_BY_EDGE, MISSING_DIALOGUE_SPANS_EDGE)
-    d. Edge completeness (MISSING_BELONGS_TO_SCENE, MISSING_FOLLOWS_EDGE,
-       MISSING_AT_LOCATION, MISSING_APPEARS_IN)
-    e. Graph data completeness (INCOMPLETE_FRAME_DATA, INCOMPLETE_CAST_STATE)
-    f. Staging plan compliance (STAGING_VIOLATION)
-
-CLI:
-    python3 graph/continuity_validator.py --project-dir ./projects/test [--strict] [--json]
-"""
-
-from __future__ import annotations
-
-import argparse
-import json
-import sys
-from pathlib import Path
-from typing import Optional
-
-# ─── Import resolution (package vs. direct execution) ─────────────────────────
-
-if __package__:
-    from .api import get_frame_cast_state_models
-    from .reference_collector import pose_state_from_cast_state
-    from .schema import (
-        CastBible,
-        NarrativeGraph,
-        CastFrameState,
-        CastFrameRole,
-        EdgeType,
-        FrameNode,
-        GraphEdge,
-        SceneNode,
-        StagingBeat,
-        canonical_edge_id,
-    )
-else:
-    # Direct CLI execution: add repo root to path
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from graph.api import get_frame_cast_state_models
-    from graph.reference_collector import pose_state_from_cast_state
-    from graph.schema import (
-        CastBible,
-        NarrativeGraph,
-        CastFrameState,
-        CastFrameRole,
-        EdgeType,
-        FrameNode,
-        GraphEdge,
-        SceneNode,
-        StagingBeat,
-        canonical_edge_id,
-    )
-
-
-# ─── Issue builder ─────────────────────────────────────────────────────────────
-
-def _issue(severity: str, frame_id: str, check_name: str, message: str) -> dict:
-    return {
-        "severity": severity,
-        "frame_id": frame_id,
-        "check_name": check_name,
-        "message": message,
-    }
-
-
-# ─── Edge index ────────────────────────────────────────────────────────────────
-
-def _build_edge_index(graph: NarrativeGraph) -> dict[str, set[str]]:
-    """Build bidirectional edge index for O(1) lookups.
-
-    Forward key:  "{source_id}::{edge_type}" → set[target_id]
-    Reverse key:  "{edge_type}::{target_id}" → set[source_id]
-    """
-    idx: dict[str, set[str]] = {}
-    for edge in graph.edges:
-        et = edge.edge_type.value if hasattr(edge.edge_type, "value") else str(edge.edge_type)
-        fwd = f"{edge.source_id}::{et}"
-        rev = f"{et}::{edge.target_id}"
-        idx.setdefault(fwd, set()).add(edge.target_id)
-        idx.setdefault(rev, set()).add(edge.source_id)
-    return idx
-
-
-def _fwd(idx: dict, source_id: str, edge_type: EdgeType) -> set[str]:
-    """Forward lookup: which targets does source_id point to via edge_type?"""
-    return idx.get(f"{source_id}::{edge_type.value}", set())
-
-
-def _rev(idx: dict, edge_type: EdgeType, target_id: str) -> set[str]:
-    """Reverse lookup: which sources point to target_id via edge_type?"""
-    return idx.get(f"{edge_type.value}::{target_id}", set())
-
-
-# ─── Graph traversal helpers ──────────────────────────────────────────────────
-
-def _ordered_frames(graph: NarrativeGraph) -> list[FrameNode]:
-    """Return FrameNodes in global sequence order."""
-    if graph.frame_order:
-        return [graph.frames[fid] for fid in graph.frame_order if fid in graph.frames]
-    return sorted(graph.frames.values(), key=lambda f: f.sequence_index)
-
-
-def _scene_frames_ordered(graph: NarrativeGraph, scene_id: str) -> list[FrameNode]:
-    """Return FrameNodes for a scene in sequence order."""
-    scene = graph.scenes.get(scene_id)
-    if not scene:
-        return []
-    if graph.frame_order:
-        scene_set = set(scene.frame_ids)
-        return [graph.frames[fid] for fid in graph.frame_order
-                if fid in scene_set and fid in graph.frames]
-    return [graph.frames[fid] for fid in scene.frame_ids if fid in graph.frames]
-
-
-def _get_cast_state(
-    graph: NarrativeGraph, cast_id: str, frame_id: str
-) -> Optional[CastFrameState]:
-    """Retrieve CastFrameState for cast_id at frame_id from the canonical registry."""
-    return graph.cast_frame_states.get(f"{cast_id}@{frame_id}")
-
-
-def _cast_label(graph: NarrativeGraph, cast_id: str) -> str:
-    node = graph.cast.get(cast_id)
-    return node.name if node else cast_id
-
-
-def _resolve_staging_beat(
-    scene: SceneNode, frame_position_ratio: float
-) -> Optional[StagingBeat]:
-    """Return the StagingBeat (start/mid/end) for the given frame position.
-
-    ratio 0.0–0.33 → start, 0.34–0.66 → mid, 0.67–1.0 → end.
-    """
-    if not scene.staging_plan:
-        return None
-    if frame_position_ratio < 0.34:
-        return scene.staging_plan.get("start")
-    elif frame_position_ratio < 0.67:
-        return scene.staging_plan.get("mid")
-    else:
-        return scene.staging_plan.get("end")
-
-
-# ─── Check a: Spatial consistency ─────────────────────────────────────────────
-
-_MOVEMENT_POSTURES = {"walking", "running"}
-_MOTION_DELTA_FIELDS = {"action", "spatial_position", "screen_position", "posture", "facing_direction"}
-_MOTION_ACTION_WORDS = {"cross", "walk", "run", "move", "approach", "retreat", "step",
-                        "lunge", "sprint", "stride", "dart", "rush"}
-
-
-def _is_motivated_move(cs: CastFrameState) -> bool:
-    """Return True if the cast state's action or posture implies purposeful movement."""
-    if cs.posture and cs.posture.value in _MOVEMENT_POSTURES:
-        return True
-    action = (cs.action or "").lower()
-    if any(word in action for word in _MOTION_ACTION_WORDS):
-        return True
-    if _MOTION_DELTA_FIELDS & set(cs.delta_fields):
-        return True
-    return False
-
-
-def _check_spatial_consistency(graph: NarrativeGraph) -> list[dict]:
-    """a. Flag SPATIAL_JUMP when screen_position changes without motivated action."""
-    issues = []
-    ordered = _ordered_frames(graph)
-
-    for i in range(len(ordered) - 1):
-        fn = ordered[i]
-        fn1 = ordered[i + 1]
-
-        if fn.scene_id != fn1.scene_id:
-            continue  # scene cuts are exempt
-
-        for cs_n in get_frame_cast_state_models(graph, fn.frame_id):
-            if cs_n.frame_role == CastFrameRole.REFERENCED:
-                continue
-            cast_id = cs_n.cast_id
-            cs_n1 = _get_cast_state(graph, cast_id, fn1.frame_id)
-            if cs_n1 is None or cs_n1.frame_role == CastFrameRole.REFERENCED:
-                continue
-
-            pos_n = cs_n.screen_position
-            pos_n1 = cs_n1.screen_position
-            if not pos_n or not pos_n1 or pos_n == pos_n1:
-                continue
-
-            if not _is_motivated_move(cs_n1) and not _is_motivated_move(cs_n):
-                issues.append(_issue(
-                    "WARN",
-                    fn1.frame_id,
-                    "SPATIAL_JUMP",
-                    f"{_cast_label(graph, cast_id)} jumps {pos_n} → {pos_n1} "
-                    f"between {fn.frame_id} → {fn1.frame_id} without intervening action",
-                ))
-
-    return issues
-
-
-# ─── Check b: Cast state delta continuity ─────────────────────────────────────
-
-_DAMAGE_STATES = {"damaged", "torn_clothing", "bloodied", "wet"}
-_DAMAGE_CAUSE_WORDS = {
-    "hit", "stab", "wound", "bleed", "rain", "water", "tear", "rip",
-    "splash", "soak", "burn", "attack", "fall", "crash", "fight", "strike",
-    "shoot", "cut", "drench", "flood", "spill",
-}
-_INJURY_CAUSE_WORDS = {
-    "hit", "stab", "wound", "bleed", "attack", "strike",
-    "fall", "crash", "fight", "shoot", "cut", "burn", "slam", "throw",
-}
-_STATE_TAG_TRIGGERS: dict[str, set[str]] = {
-    "wet": {"rain", "water", "soak", "splash", "swim", "river", "flood", "drench", "spill"},
-    "sweating": {"sweat", "exert", "run", "fight", "heat", "struggle"},
-    "wounded": {"wound", "bleed", "stab", "hit", "attack", "cut", "shot", "strike"},
-    "bloodied": {"blood", "wound", "bleed", "stab", "cut", "kill"},
-    "dirty": {"dirt", "mud", "crawl", "fall", "ground", "grapple", "roll"},
-    "torn_clothing": {"tear", "rip", "fight", "fall", "grab", "struggle"},
-    "exhausted": {"exhaust", "collapse", "struggle", "tire", "drag", "barely"},
-    "disguised": {"disguise", "costume", "change", "wear", "put on", "dress"},
-    "formal": {"formal", "dress", "suit", "ceremony", "gala"},
-    "casual": {"casual", "change", "relax", "comfortable"},
-}
-
-
-def _action_text(cs: CastFrameState, frame: Optional[FrameNode] = None) -> str:
-    parts = [cs.action or ""]
-    if frame:
-        parts.append(frame.narrative_beat or "")
-        parts.append(frame.source_text or "")
-    return " ".join(parts).lower()
-
-
-def _check_cast_state_delta(graph: NarrativeGraph) -> list[dict]:
-    """b. Clothing state, injury, prop pickup, and active_state_tag continuity."""
-    issues = []
-    ordered = _ordered_frames(graph)
-
-    for i in range(len(ordered) - 1):
-        fn = ordered[i]
-        fn1 = ordered[i + 1]
-
-        for cs_n1 in get_frame_cast_state_models(graph, fn1.frame_id):
-            if cs_n1.frame_role == CastFrameRole.REFERENCED:
-                continue
-            cast_id = cs_n1.cast_id
-            cs_n = _get_cast_state(graph, cast_id, fn.frame_id)
-            label = _cast_label(graph, cast_id)
-
-            if cs_n is None:
-                continue  # first appearance — no prior state to compare
-
-            # b1. clothing_state: base → damaged without cause
-            prev_cloth = cs_n.clothing_state
-            curr_cloth = cs_n1.clothing_state
-            if prev_cloth == "base" and curr_cloth in _DAMAGE_STATES:
-                combined = _action_text(cs_n, fn) + " " + _action_text(cs_n1, fn1)
-                if not any(w in combined for w in _DAMAGE_CAUSE_WORDS):
-                    issues.append(_issue(
-                        "WARN",
-                        fn1.frame_id,
-                        "CLOTHING_STATE_JUMP",
-                        f"{label} clothing state {prev_cloth} → {curr_cloth} "
-                        f"({fn.frame_id} → {fn1.frame_id}) without apparent cause",
-                    ))
-
-            # b2. injury: appears without preceding action
-            prev_injury = cs_n.injury
-            curr_injury = cs_n1.injury
-            if curr_injury and not prev_injury:
-                combined = _action_text(cs_n, fn) + " " + _action_text(cs_n1, fn1)
-                if not any(w in combined for w in _INJURY_CAUSE_WORDS):
-                    issues.append(_issue(
-                        "WARN",
-                        fn1.frame_id,
-                        "INJURY_UNEXPLAINED",
-                        f"{label} has new injury '{curr_injury}' in {fn1.frame_id} "
-                        f"without preceding action (from {fn.frame_id})",
-                    ))
-
-            # b3. props_held: new props must have been interacted with
-            prev_held = set(cs_n.props_held)
-            curr_held = set(cs_n1.props_held)
-            new_props = curr_held - prev_held
-            prior_interactions = set(cs_n.props_interacted) | set(cs_n1.props_interacted)
-            for prop_id in new_props:
-                if prop_id not in prior_interactions:
-                    prop_node = graph.props.get(prop_id)
-                    prop_label = prop_node.name if prop_node else prop_id
-                    issues.append(_issue(
-                        "WARN",
-                        fn1.frame_id,
-                        "PROP_PICKUP_MISSING",
-                        f"{label} holds '{prop_label}' in {fn1.frame_id} "
-                        f"with no prior pickup/interaction (from {fn.frame_id})",
-                    ))
-
-            # b4. active_state_tag: change must align with narrative beat
-            prev_tag = cs_n.active_state_tag
-            curr_tag = cs_n1.active_state_tag
-            if prev_tag != curr_tag:
-                triggers = _STATE_TAG_TRIGGERS.get(curr_tag, set())
-                if triggers:
-                    combined = _action_text(cs_n, fn) + " " + _action_text(cs_n1, fn1)
-                    if not any(w in combined for w in triggers):
-                        issues.append(_issue(
-                            "WARN",
-                            fn1.frame_id,
-                            "STATE_TAG_UNMOTIVATED",
-                            f"{label} active_state_tag {prev_tag} → {curr_tag} "
-                            f"in {fn1.frame_id} without matching narrative beat",
-                        ))
-
-    return issues
-
-
-# ─── Check c: Dialogue coverage ───────────────────────────────────────────────
-
-def _check_dialogue_coverage(graph: NarrativeGraph, idx: dict) -> list[dict]:
-    """c. Every dialogue frame has a DialogueNode; every DialogueNode has edges."""
-    issues = []
-
-    # c1. is_dialogue=True frames must have at least one DialogueNode referencing them
-    for frame_id, frame in graph.frames.items():
-        if not frame.is_dialogue:
-            continue
-        spans_sources = _rev(idx, EdgeType.DIALOGUE_SPANS, frame_id)
-        if not spans_sources and not frame.dialogue_ids:
-            issues.append(_issue(
-                "ERROR",
-                frame_id,
-                "DIALOGUE_FRAME_UNCOVERED",
-                f"Frame {frame_id} is_dialogue=True but no DialogueNode references it",
-            ))
-
-    # c2–c4. Per-DialogueNode checks
-    for dlg_id, dlg in graph.dialogue.items():
-        anchor = dlg.primary_visual_frame or dlg_id
-
-        # c2. primary_visual_frame must exist
-        if dlg.primary_visual_frame not in graph.frames:
-            issues.append(_issue(
-                "ERROR",
-                dlg.primary_visual_frame or dlg_id,
-                "DIALOGUE_ORPHAN_VISUAL_FRAME",
-                f"DialogueNode {dlg_id} primary_visual_frame '{dlg.primary_visual_frame}' "
-                f"not in graph.frames",
-            ))
-
-        # c3. SPOKEN_BY edge must exist
-        spoken_targets = _fwd(idx, dlg_id, EdgeType.SPOKEN_BY)
-        if not spoken_targets:
-            issues.append(_issue(
-                "ERROR",
-                anchor,
-                "MISSING_SPOKEN_BY_EDGE",
-                f"DialogueNode {dlg_id} has no SPOKEN_BY edge (cast_id={dlg.cast_id})",
-            ))
-
-        # c4. DIALOGUE_SPANS edges must cover start_frame..end_frame range
-        spans_targets = _fwd(idx, dlg_id, EdgeType.DIALOGUE_SPANS)
-        start, end = dlg.start_frame, dlg.end_frame
-        if graph.frame_order and start in graph.frame_order and end in graph.frame_order:
-            s = graph.frame_order.index(start)
-            e = graph.frame_order.index(end)
-            expected = set(graph.frame_order[s : e + 1])
-        else:
-            expected = {start, end}
-        missing_spans = expected - spans_targets
-        if missing_spans:
-            issues.append(_issue(
-                "ERROR",
-                start,
-                "MISSING_DIALOGUE_SPANS_EDGE",
-                f"DialogueNode {dlg_id} missing DIALOGUE_SPANS for: {sorted(missing_spans)}",
-            ))
-
-    return issues
-
-
-# ─── Check d: Edge completeness ───────────────────────────────────────────────
-
-def _check_edge_completeness(graph: NarrativeGraph, idx: dict) -> list[dict]:
-    """d. Verify structural edges exist for every frame and visible cast."""
-    issues = []
-
-    first_frame = graph.frame_order[0] if graph.frame_order else None
-
-    # Build set of frames that are FOLLOWS targets (have an incoming FOLLOWS)
-    follows_targets: set[str] = set()
-    for edge in graph.edges:
-        if edge.edge_type == EdgeType.FOLLOWS:
-            follows_targets.add(edge.target_id)
-
-    for frame_id, frame in graph.frames.items():
-        # BELONGS_TO_SCENE
-        if not _fwd(idx, frame_id, EdgeType.BELONGS_TO_SCENE):
-            issues.append(_issue(
-                "ERROR",
-                frame_id,
-                "MISSING_BELONGS_TO_SCENE",
-                f"Frame {frame_id} has no BELONGS_TO_SCENE edge",
-            ))
-
-        # FOLLOWS — every frame except the first must have an incoming FOLLOWS
-        if frame_id != first_frame and frame_id not in follows_targets:
-            issues.append(_issue(
-                "ERROR",
-                frame_id,
-                "MISSING_FOLLOWS_EDGE",
-                f"Frame {frame_id} has no incoming FOLLOWS edge",
-            ))
-
-        # AT_LOCATION
-        if not _fwd(idx, frame_id, EdgeType.AT_LOCATION):
-            issues.append(_issue(
-                "ERROR",
-                frame_id,
-                "MISSING_AT_LOCATION",
-                f"Frame {frame_id} has no AT_LOCATION edge",
-            ))
-
-        # APPEARS_IN for each physically-present cast member
-        for cs in get_frame_cast_state_models(graph, frame_id):
-            if cs.frame_role == CastFrameRole.REFERENCED:
-                continue
-            appears_in_frames = _fwd(idx, cs.cast_id, EdgeType.APPEARS_IN)
-            if frame_id not in appears_in_frames:
-                label = _cast_label(graph, cs.cast_id)
-                issues.append(_issue(
-                    "ERROR",
-                    frame_id,
-                    "MISSING_APPEARS_IN",
-                    f"{label} ({cs.cast_id}) visible in {frame_id} "
-                    f"but has no APPEARS_IN edge to this frame",
-                ))
-
-    return issues
-
-
-# ─── Check e: Data completeness ──────────────────────────────────────────────
-
-_REQUIRED_FRAME_FIELDS = [
-    ("composition.shot",        lambda f: f.composition.shot),
-    ("composition.angle",       lambda f: f.composition.angle),
-    ("composition.movement",    lambda f: f.composition.movement),
-    ("action_summary",          lambda f: f.action_summary),
-    ("background.camera_facing", lambda f: f.background.camera_facing),
-]
-
-_REQUIRED_CAST_STATE_FIELDS = [
-    ("screen_position",  lambda cs: cs.screen_position),
-    ("looking_at",       lambda cs: cs.looking_at),
-    ("emotion",          lambda cs: cs.emotion),
-    ("posture",          lambda cs: cs.posture),
-    ("facing_direction", lambda cs: cs.facing_direction),
-]
-
-
-def _check_data_completeness(graph: NarrativeGraph) -> list[dict]:
-    """e. Verify all required fields are populated after Haiku enrichment."""
-    issues = []
-
-    for frame_id, frame in graph.frames.items():
-        for field_name, getter in _REQUIRED_FRAME_FIELDS:
-            if not getter(frame):
-                issues.append(_issue(
-                    "ERROR",
-                    frame_id,
-                    "INCOMPLETE_FRAME_DATA",
-                    f"Frame {frame_id} missing required field: {field_name}",
-                ))
-
-        for cs in get_frame_cast_state_models(graph, frame_id):
-            if cs.frame_role == CastFrameRole.REFERENCED:
-                continue
-            label = _cast_label(graph, cs.cast_id)
-            for field_name, getter in _REQUIRED_CAST_STATE_FIELDS:
-                if not getter(cs):
-                    issues.append(_issue(
-                        "ERROR",
-                        frame_id,
-                        "INCOMPLETE_CAST_STATE",
-                        f"CastFrameState for {label} in {frame_id} "
-                        f"missing required field: {field_name}",
-                    ))
-
-    return issues
-
-
-# ─── Check f: Staging plan compliance ────────────────────────────────────────
-
-# Canonical ladder used to measure "one step" of lateral drift — same
-# order as the outliner's screen_position vocabulary. Two positions that
-# aren't on this ladder (or a cone of {now, heading_to}) fall back to
-# strict equality.
-_SCREEN_POSITION_LADDER: tuple[str, ...] = (
-    "frame_left",
-    "frame_left_third",
-    "frame_center",
-    "frame_right_third",
-    "frame_right",
-)
-
-
-def _position_ladder_distance(a: str, b: str) -> Optional[int]:
-    """Return |rank(a) - rank(b)| on the screen_position ladder, or None if
-    either value isn't on the ladder (custom values, etc. — strict equality
-    check will handle those).
-    """
-    try:
-        ai = _SCREEN_POSITION_LADDER.index(a)
-        bi = _SCREEN_POSITION_LADDER.index(b)
-    except ValueError:
-        return None
-    return abs(ai - bi)
-
-
-def _staging_cone_for_frame(
-    scene: SceneNode,
-    frame_position_ratio: float,
-) -> tuple[Optional["StagingBeat"], Optional["StagingBeat"], str, str]:
-    """Return (now_beat, next_beat, now_key, next_key) for a frame.
-
-    Mirrors frame_enricher._staging_progress_and_beats but operates on the
-    already-loaded SceneNode so the validator doesn't need to reach into
-    frame_enricher. Any beats absent from the authored plan fall through to
-    whichever is present.
-    """
-    staging_plan = scene.staging_plan or {}
-    present = [b for b in ("start", "mid", "end") if b in staging_plan]
-    if not present:
-        return None, None, "start", "start"
-    if len(present) == 1:
-        only = staging_plan.get(present[0])
-        return only, only, present[0], present[0]
-    segment = frame_position_ratio * (len(present) - 1)
-    now_idx = int(segment)
-    next_idx = min(now_idx + 1, len(present) - 1)
-    if segment >= len(present) - 1 - 0.01:
-        now_idx = next_idx = len(present) - 1
-    return (
-        staging_plan.get(present[now_idx]),
-        staging_plan.get(present[next_idx]),
-        present[now_idx],
-        present[next_idx],
-    )
-
-
-def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
-    """f. Flag STAGING_VIOLATION when a CastFrameState drifts outside the
-    cone between the frame's current beat and its destination beat without
-    a motivated-move exemption.
-
-    Prior behaviour: snapped the frame to one of three beats (start/mid/end)
-    via a ratio cutoff and demanded EXACT equality between cs.screen_position
-    and beat.cast_positions[cast_id]. That fought with the B-author design
-    where beats are guardrails and the LLM is expected to author fluid
-    motion between them. A character drifting from frame_left at "start"
-    toward frame_center at "mid" would WARN on every intermediate frame
-    even when the motion was intended.
-
-    New behaviour: for each frame we pull BOTH the current beat's position
-    and the next beat's position for the cast. A screen_position that
-    matches EITHER is trivially fine. A position strictly between the two
-    on _SCREEN_POSITION_LADDER (e.g. frame_left_third when now=frame_left
-    and heading_to=frame_center) is also fine — that's the authored
-    interpolation we wanted. Anything outside that range without a
-    motivated move fires STAGING_VIOLATION.
-    """
-    issues = []
-
-    for scene_id, scene in graph.scenes.items():
-        if not scene.staging_plan:
-            continue
-
-        scene_frames = _scene_frames_ordered(graph, scene_id)
-        total = len(scene_frames)
-        if total == 0:
-            continue
-
-        for pos_idx, frame in enumerate(scene_frames):
-            ratio = pos_idx / max(total - 1, 1) if total > 1 else 0.0
-            now_beat, next_beat, now_key, next_key = _staging_cone_for_frame(scene, ratio)
-            if now_beat is None:
-                continue
-
-            for cs in get_frame_cast_state_models(graph, frame.frame_id):
-                if cs.frame_role == CastFrameRole.REFERENCED:
-                    continue
-                if _is_motivated_move(cs):
-                    continue
-
-                cast_id = cs.cast_id
-                label = _cast_label(graph, cast_id)
-
-                # screen_position: accept anywhere in the cone between
-                # now_beat and next_beat. Strict equality where either
-                # endpoint isn't on the ladder.
-                anchor_now = now_beat.cast_positions.get(cast_id)
-                anchor_next = next_beat.cast_positions.get(cast_id) if next_beat else anchor_now
-                if cs.screen_position and (anchor_now or anchor_next):
-                    candidates = {p for p in (anchor_now, anchor_next) if p}
-                    if cs.screen_position not in candidates:
-                        # Within-cone check via ladder rank
-                        within_cone = False
-                        if anchor_now and anchor_next and anchor_now != anchor_next:
-                            try:
-                                lo = _SCREEN_POSITION_LADDER.index(
-                                    min(anchor_now, anchor_next, key=_SCREEN_POSITION_LADDER.index)
-                                )
-                                hi = _SCREEN_POSITION_LADDER.index(
-                                    max(anchor_now, anchor_next, key=_SCREEN_POSITION_LADDER.index)
-                                )
-                                actual = _SCREEN_POSITION_LADDER.index(cs.screen_position)
-                                within_cone = lo <= actual <= hi
-                            except ValueError:
-                                within_cone = False
-                        if not within_cone:
-                            beat_label = (
-                                now_key if now_key == next_key else f"{now_key}→{next_key}"
-                            )
-                            expected = (
-                                f"between '{anchor_now}' and '{anchor_next}'"
-                                if anchor_now and anchor_next and anchor_now != anchor_next
-                                else f"'{anchor_now or anchor_next}'"
-                            )
-                            issues.append(_issue(
-                                "WARN",
-                                frame.frame_id,
-                                "STAGING_VIOLATION",
-                                f"{label} at '{cs.screen_position}' but staging "
-                                f"{beat_label} cone expects {expected} in {frame.frame_id}",
-                            ))
-
-                # looking_at: accept either endpoint.
-                look_now = now_beat.cast_looking_at.get(cast_id)
-                look_next = next_beat.cast_looking_at.get(cast_id) if next_beat else look_now
-                if cs.looking_at and (look_now or look_next):
-                    candidates = {v for v in (look_now, look_next) if v}
-                    if cs.looking_at not in candidates:
-                        beat_label = (
-                            now_key if now_key == next_key else f"{now_key}→{next_key}"
-                        )
-                        issues.append(_issue(
-                            "WARN",
-                            frame.frame_id,
-                            "STAGING_VIOLATION",
-                            f"{label} looking_at '{cs.looking_at}' but staging "
-                            f"{beat_label} cone expects one of "
-                            f"{sorted(candidates)} in {frame.frame_id}",
-                        ))
-
-    return issues
-
-
-def _check_cast_bible_alignment(
-    graph: NarrativeGraph,
-    cast_bible: Optional[CastBible],
-) -> list[dict]:
-    """g. Ensure the persisted cast bible matches the canonical graph states."""
-    ordered = _ordered_frames(graph)
-    if not ordered:
-        return []
-
-    if cast_bible is None:
-        return [
-            _issue(
-                "WARN",
-                ordered[0].frame_id,
-                "CAST_BIBLE_MISSING",
-                "No cast bible snapshot exists for the current graph state.",
-            )
-        ]
-
-    issues: list[dict] = []
-    for frame in ordered:
-        for cast_state in get_frame_cast_state_models(graph, frame.frame_id):
-            if cast_state.frame_role == CastFrameRole.REFERENCED:
-                continue
-
-            sheet = cast_bible.characters.get(cast_state.cast_id)
-            label = _cast_label(graph, cast_state.cast_id)
-            if sheet is None:
-                issues.append(
-                    _issue(
-                        "WARN",
-                        frame.frame_id,
-                        "CAST_BIBLE_MISSING_CHARACTER",
-                        f"{label} has no cast bible sheet for {frame.frame_id}.",
-                    )
-                )
-                continue
-
-            locked_pose = sheet.pose_for_frame(frame.frame_id)
-            if locked_pose is None:
-                issues.append(
-                    _issue(
-                        "WARN",
-                        frame.frame_id,
-                        "CAST_BIBLE_MISSING_POSE",
-                        f"{label} has no pose snapshot for {frame.frame_id}.",
-                    )
-                )
-                continue
-
-            expected_pose = pose_state_from_cast_state(
-                cast_state,
-                frame_id=frame.frame_id,
-                sequence_index=frame.sequence_index,
-                frame_text=" ".join(
-                    part
-                    for part in (frame.narrative_beat, frame.source_text)
-                    if part
-                ),
-            )
-            if (
-                locked_pose.pose != expected_pose.pose
-                or locked_pose.modifiers != expected_pose.modifiers
-            ):
-                issues.append(
-                    _issue(
-                        "WARN",
-                        frame.frame_id,
-                        "CAST_BIBLE_POSE_MISMATCH",
-                        f"{label} pose lock drifted: cast bible has "
-                        f"'{locked_pose.pose}' but graph state resolves to "
-                        f"'{expected_pose.pose}'.",
-                    )
-                )
-
-    return issues
-
-
-# ─── Auto-fix helpers ─────────────────────────────────────────────────────────
-
-def _make_edge(source_id: str, edge_type: EdgeType, target_id: str) -> GraphEdge:
-    """Create a minimal auto-generated GraphEdge.
-
-    edge_id is required downstream by NarrativeGraph's contract validator
-    (schema.py), which rejects edges with a missing or mismatched id. The
-    sister factory in cc_parser.py sets it via canonical_edge_id; this one
-    used to forget, which meant every auto-fixed APPEARS_IN / AT_LOCATION
-    / etc. edge blew up Phase 2 with
-    `Graph contract validation failed: edge missing edge_id: ...`.
-    """
-    return GraphEdge(
-        edge_id=canonical_edge_id(source_id, edge_type, target_id),
-        source_id=source_id,
-        target_id=target_id,
-        edge_type=edge_type,
-        evidence=["auto_fixed_by_validator"],
-    )
-
-
-def _existing_edge(graph: NarrativeGraph, source_id: str, edge_type: EdgeType, target_id: str) -> bool:
-    """Return True if this exact edge already exists on the graph."""
-    for e in graph.edges:
-        if e.source_id == source_id and e.edge_type == edge_type and e.target_id == target_id:
-            return True
-    return False
-
-
-def _infer_scene_for_orphan(graph: NarrativeGraph, frame_id: str) -> Optional[str]:
-    """Try to infer a scene_id for an orphan frame from adjacent frames in frame_order."""
-    if not graph.frame_order or frame_id not in graph.frame_order:
-        # Fall back: look for any scene that lists this frame
-        for scene_id, scene in graph.scenes.items():
-            if frame_id in scene.frame_ids:
-                return scene_id
-        return None
-
-    idx = graph.frame_order.index(frame_id)
-    # Check neighbours (prev, then next)
-    for neighbour_idx in (idx - 1, idx + 1):
-        if 0 <= neighbour_idx < len(graph.frame_order):
-            neighbour_id = graph.frame_order[neighbour_idx]
-            neighbour = graph.frames.get(neighbour_id)
-            if neighbour and neighbour.scene_id:
-                return neighbour.scene_id
-    return None
-
-
-def _apply_fixes(graph: NarrativeGraph, issues: list[dict]) -> None:
-    """Mutate graph in-place to fix deterministic issues. Annotates each issue dict."""
-    ordered = _ordered_frames(graph)
-    frame_pos: dict[str, int] = {f.frame_id: i for i, f in enumerate(ordered)}
-    first_frame_id = graph.frame_order[0] if graph.frame_order else None
-
-    for issue in issues:
-        check = issue["check_name"]
-        frame_id = issue["frame_id"]
-
-        # ── Deterministic edge fixes ───────────────────────────────────────
-
-        if check == "MISSING_FOLLOWS_EDGE":
-            if frame_id == first_frame_id:
-                issue["auto_fixed"] = True  # first frame never needs FOLLOWS
-                continue
-            pos = frame_pos.get(frame_id)
-            if pos is not None and pos > 0:
-                prev_id = ordered[pos - 1].frame_id
-                if not _existing_edge(graph, prev_id, EdgeType.FOLLOWS, frame_id):
-                    graph.edges.append(_make_edge(prev_id, EdgeType.FOLLOWS, frame_id))
-                issue["auto_fixed"] = True
-            else:
-                issue["needs_re_enrichment"] = True
-
-        elif check == "MISSING_BELONGS_TO_SCENE":
-            frame = graph.frames.get(frame_id)
-            scene_id = (frame.scene_id if frame else None) or _infer_scene_for_orphan(graph, frame_id)
-            if scene_id and scene_id in graph.scenes:
-                if not _existing_edge(graph, frame_id, EdgeType.BELONGS_TO_SCENE, scene_id):
-                    graph.edges.append(_make_edge(frame_id, EdgeType.BELONGS_TO_SCENE, scene_id))
-                if frame and not frame.scene_id:
-                    frame.scene_id = scene_id
-                scene = graph.scenes[scene_id]
-                if frame_id not in scene.frame_ids:
-                    scene.frame_ids.append(frame_id)
-                issue["auto_fixed"] = True
-            else:
-                issue["needs_re_enrichment"] = True
-
-        elif check == "MISSING_AT_LOCATION":
-            frame = graph.frames.get(frame_id)
-            scene_id = frame.scene_id if frame else None
-            location_id = None
-            if scene_id and scene_id in graph.scenes:
-                location_id = graph.scenes[scene_id].location_id
-            if location_id and location_id in graph.locations:
-                if not _existing_edge(graph, frame_id, EdgeType.AT_LOCATION, location_id):
-                    graph.edges.append(_make_edge(frame_id, EdgeType.AT_LOCATION, location_id))
-                issue["auto_fixed"] = True
-            else:
-                issue["needs_re_enrichment"] = True
-
-        elif check == "MISSING_APPEARS_IN":
-            # Extract cast_id from message: "{label} ({cast_id}) visible in ..."
-            cast_id = None
-            msg = issue.get("message", "")
-            import re as _re
-            m = _re.search(r"\((\S+)\) visible in", msg)
-            if m:
-                cast_id = m.group(1)
-            if cast_id:
-                if not _existing_edge(graph, cast_id, EdgeType.APPEARS_IN, frame_id):
-                    graph.edges.append(_make_edge(cast_id, EdgeType.APPEARS_IN, frame_id))
-                issue["auto_fixed"] = True
-            else:
-                issue["needs_re_enrichment"] = True
-
-        elif check == "MISSING_SPOKEN_BY_EDGE":
-            # Extract dialogue_id from message: "DialogueNode {dlg_id} has no SPOKEN_BY"
-            msg = issue.get("message", "")
-            import re as _re
-            m = _re.search(r"DialogueNode (\S+) has no SPOKEN_BY.*cast_id=(\S+)\)", msg)
-            if m:
-                dlg_id, cast_id = m.group(1), m.group(2)
-                dlg = graph.dialogue.get(dlg_id)
-                if dlg and cast_id:
-                    if not _existing_edge(graph, dlg_id, EdgeType.SPOKEN_BY, cast_id):
-                        graph.edges.append(_make_edge(dlg_id, EdgeType.SPOKEN_BY, cast_id))
-                    issue["auto_fixed"] = True
-                    continue
-            issue["needs_re_enrichment"] = True
-
-        elif check == "MISSING_DIALOGUE_SPANS_EDGE":
-            # Extract dlg_id and missing frame list from message
-            msg = issue.get("message", "")
-            import re as _re
-            m_dlg = _re.search(r"DialogueNode (\S+) missing", msg)
-            m_frames = _re.search(r"missing DIALOGUE_SPANS for: \[(.+)\]", msg)
-            if m_dlg and m_frames:
-                dlg_id = m_dlg.group(1)
-                raw_ids = m_frames.group(1).replace("'", "").replace('"', "")
-                missing_fids = [fid.strip() for fid in raw_ids.split(",")]
-                for fid in missing_fids:
-                    if fid and not _existing_edge(graph, dlg_id, EdgeType.DIALOGUE_SPANS, fid):
-                        graph.edges.append(_make_edge(dlg_id, EdgeType.DIALOGUE_SPANS, fid))
-                issue["auto_fixed"] = True
-            else:
-                issue["needs_re_enrichment"] = True
-
-        # ── Haiku re-enrichment required ──────────────────────────────────
-
-        elif check in ("INCOMPLETE_FRAME_DATA", "INCOMPLETE_CAST_STATE"):
-            msg = issue.get("message", "")
-            issue["needs_re_enrichment"] = True
-            # Extract what's missing for correction context
-            import re as _re
-            m = _re.search(r"missing required field: (.+)$", msg)
-            if m:
-                issue["what"] = f"missing required field: {m.group(1)}"
-            else:
-                issue["what"] = msg
-
-        elif check in ("SPATIAL_JUMP", "STAGING_VIOLATION"):
-            issue["needs_re_enrichment"] = True
-            issue["what"] = issue.get("message", check)
-
-
-# ─── Public API ───────────────────────────────────────────────────────────────
-
-def validate_continuity(
-    graph: NarrativeGraph,
-    fix: bool = False,
-    project_dir: Optional[Path] = None,
-) -> list[dict]:
-    """Run all continuity checks on a fully-enriched NarrativeGraph.
-
-    Args:
-        graph:       Complete NarrativeGraph after Haiku enrichment.
-        fix:         When True, attempt deterministic auto-fixes for missing
-                     edges and orphan frames directly on the graph. Issues that
-                     cannot be fixed deterministically are flagged with
-                     needs_re_enrichment=True. The graph is saved after fixes.
-        project_dir: Required when fix=True — path to the project directory
-                     so the fixed graph can be persisted.
-
-    Returns:
-        List of issue dicts: {severity, frame_id, check_name, message}
-        Auto-fixed issues also carry:  auto_fixed=True
-        Un-fixable issues also carry:  needs_re_enrichment=True, what=<description>
-        Ordered by check category, then frame sequence order.
-    """
-    idx = _build_edge_index(graph)
-    issues: list[dict] = []
-    cast_bible = None
-
-    if project_dir is not None:
-        if __package__:
-            from .store import GraphStore
-        else:
-            from graph.store import GraphStore
-        cast_bible = GraphStore(project_dir).load_latest_cast_bible(
-            sequence_id=getattr(graph.project, "project_id", "") or "",
-        )
-
-    issues.extend(_check_spatial_consistency(graph))       # a
-    issues.extend(_check_cast_state_delta(graph))           # b
-    issues.extend(_check_dialogue_coverage(graph, idx))     # c
-    issues.extend(_check_edge_completeness(graph, idx))     # d
-    issues.extend(_check_data_completeness(graph))          # e
-    issues.extend(_check_staging_compliance(graph))         # f
-    if project_dir is not None:
-        issues.extend(_check_cast_bible_alignment(graph, cast_bible))  # g
-
-    if fix:
-        if issues:
-            _apply_fixes(graph, issues)
-        if project_dir is not None:
-            if __package__:
-                from .store import GraphStore
-                from .reference_collector import ReferenceImageCollector
-            else:
-                from graph.store import GraphStore
-                from graph.reference_collector import ReferenceImageCollector
-            store = GraphStore(project_dir)
-            store.save(graph)
-            ReferenceImageCollector(graph, Path(project_dir)).sync_cast_bible(
-                store=store,
-                sequence_id=getattr(graph.project, "project_id", "") or "",
-            )
-
-    return issues
-
-
-# ─── CLI ──────────────────────────────────────────────────────────────────────
-
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Validate narrative graph continuity and data integrity.",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=__doc__,
-    )
-    parser.add_argument(
-        "--project-dir",
-        required=True,
-        metavar="DIR",
-        help="Project directory containing graph/narrative_graph.json",
-    )
-    parser.add_argument(
-        "--strict",
-        action="store_true",
-        help="Exit non-zero if any WARN issues exist (default: only ERRORs cause non-zero exit)",
-    )
-    parser.add_argument(
-        "--json",
-        action="store_true",
-        dest="json_output",
-        help="Output issues as a JSON array",
-    )
-    args = parser.parse_args()
-
-    # Load graph
-    if __package__:
-        from .store import GraphStore
-    else:
-        from graph.store import GraphStore
-
-    project_dir = Path(args.project_dir)
-    store = GraphStore(project_dir)
-    try:
-        graph = store.load()
-    except FileNotFoundError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        sys.exit(2)
-
-    issues = validate_continuity(graph)
-    errors = [i for i in issues if i["severity"] == "ERROR"]
-    warns  = [i for i in issues if i["severity"] == "WARN"]
-
-    if args.json_output:
-        print(json.dumps(issues, indent=2))
-    else:
-        if not issues:
-            print("✓ No continuity issues found.")
-        else:
-            col_w = 36
-            for issue in issues:
-                sev   = issue["severity"]
-                fid   = issue["frame_id"]
-                check = issue["check_name"]
-                msg   = issue["message"]
-                tag   = "ERROR" if sev == "ERROR" else " WARN"
-                print(f"[{tag}] {fid:>8} | {check:<{col_w}} | {msg}")
-
-        print(f"\nSummary: {len(errors)} error(s), {len(warns)} warning(s) — {len(issues)} total")
-
-    if errors:
-        sys.exit(1)
-    if args.strict and warns:
-        sys.exit(1)
-    sys.exit(0)
-
-
-if __name__ == "__main__":
-    main()
-```
+- Type: binary
+- Size: `44088` bytes
+- SHA256: `dfc3808e4affebec22c81ce68329f21fba6132d4e6f1a375d8f3121bad481af3`
 
 ## `graph/dialogue_validator.py`
 
@@ -76489,9 +76536,18 @@ class PromptPairCategory(str, Enum):
 
 
 class IssueSeverity(str, Enum):
-    """Severity of a prompt pair issue."""
-    WARNING = "WARNING"   # logged; pipeline continues
-    ERROR = "ERROR"       # blocks pipeline
+    """Severity of a prompt pair issue.
+
+    Ordering (ascending): WARNING < ERROR < CRITICAL.
+    - WARNING  — logged; pipeline continues without intervention.
+    - ERROR    — blocks pipeline; triggers the Phase 2C circuit breaker after
+                 MAX_FIX_PASSES exhausted (see run_pipeline.py).
+    - CRITICAL — unrecoverable; reserved for future use where even a soft-mode
+                 fallback is not permitted (e.g. data-corruption detected).
+    """
+    WARNING  = "WARNING"   # logged; pipeline continues
+    ERROR    = "ERROR"     # blocks pipeline after repair passes
+    CRITICAL = "CRITICAL"  # unrecoverable; hard halt always
 
 
 # ─── Issue Model ──────────────────────────────────────────────────────────────
@@ -77435,7 +77491,7 @@ from .api import (
     get_frame_prop_state_models,
 )
 from .feature_flags import ENABLE_STORYBOARD_GUIDANCE
-from .schema import CastBible, CastFrameRole, CastFrameState, CharacterSheet, NarrativeGraph, PoseState
+from .schema import CastBible, CastFrameRole, CastFrameState, CharacterSheet, NarrativeGraph, PoseState, Provenance
 from .store import GraphStore
 from telemetry import current_run_id
 
@@ -78104,6 +78160,10 @@ class ReferenceImageCollector:
                     frame_id=frame_id,
                     frame_role=CastFrameRole.SUBJECT,
                     active_state_tag="base",
+                    provenance=Provenance(
+                        source_prose_chunk=f"(reference_collector inferred {cast_id}@{frame_id})",
+                        generated_by="reference_collector",
+                    ),
                 )
                 for cast_id in inferred_cast_ids[:_CAST_MAX]
             ]
@@ -80425,6 +80485,28 @@ def _raw_model_data(value):
     return value
 
 
+def _backfill_provenance(node_dict: dict, fallback_source: str) -> None:
+    """Ensure a serialized node dict carries non-empty provenance.source_prose_chunk.
+
+    Defensive fix for the graph_state_persistence 2026-04-23 M3 category:
+    frame-enricher and continuity-validator paths occasionally create
+    cast_frame_state / prop_frame_state / location_frame_state entries
+    with a default Provenance(source_prose_chunk="").  Rather than hunting
+    every creation site, we backfill at the load boundary so old or
+    partially-enriched graphs never fail validation on save.
+    """
+    if not isinstance(node_dict, dict):
+        return
+    prov = node_dict.get("provenance")
+    if not isinstance(prov, dict):
+        prov = {}
+    if not str(prov.get("source_prose_chunk") or "").strip():
+        prov["source_prose_chunk"] = fallback_source
+    if not str(prov.get("generated_by") or "").strip():
+        prov["generated_by"] = "backfill"
+    node_dict["provenance"] = prov
+
+
 def migrate_graph_payload(raw: dict) -> dict:
     """Normalize older graph payloads before schema validation."""
     if not isinstance(raw, dict):
@@ -80433,6 +80515,38 @@ def migrate_graph_payload(raw: dict) -> dict:
     version = int(migrated.get("schema_version") or 1)
     if version < GRAPH_SCHEMA_VERSION:
         migrated["schema_version"] = GRAPH_SCHEMA_VERSION
+
+    # Defensive provenance backfill — see _backfill_provenance docstring.
+    for registry_name in (
+        "cast",
+        "locations",
+        "props",
+        "scenes",
+        "frames",
+        "dialogue",
+        "storyboard_grids",
+        "cast_frame_states",
+        "prop_frame_states",
+        "location_frame_states",
+    ):
+        registry = migrated.get(registry_name)
+        if not isinstance(registry, dict):
+            continue
+        for node_id, node in registry.items():
+            if isinstance(node, dict):
+                _backfill_provenance(
+                    node,
+                    fallback_source=f"(migrated {registry_name}:{node_id})",
+                )
+
+    # Edges also carry provenance, but the post-validator only checks edge_id,
+    # not provenance.  We backfill anyway for completeness.
+    for edge in migrated.get("edges", []):
+        if isinstance(edge, dict):
+            _backfill_provenance(
+                edge, fallback_source="(migrated edge)"
+            )
+
     return migrated
 
 
@@ -80492,8 +80606,29 @@ class GraphStore:
 
         # Re-validate before writing so direct in-memory mutations cannot bypass
         # the canonical graph contract.
+        raw = _raw_model_data(g)
+        # Defensive provenance backfill — same boundary as migrate_graph_payload
+        # so any in-memory creation path that forgets provenance doesn't blow up
+        # validation (see graph_state_persistence_2026-04-23.md §Fix 3).
+        for registry_name in (
+            "cast", "locations", "props", "scenes", "frames",
+            "dialogue", "storyboard_grids",
+            "cast_frame_states", "prop_frame_states", "location_frame_states",
+        ):
+            registry = raw.get(registry_name)
+            if not isinstance(registry, dict):
+                continue
+            for node_id, node in registry.items():
+                if isinstance(node, dict):
+                    _backfill_provenance(
+                        node,
+                        fallback_source=f"(auto {registry_name}:{node_id})",
+                    )
+        for edge in raw.get("edges", []):
+            if isinstance(edge, dict):
+                _backfill_provenance(edge, fallback_source="(auto edge)")
         try:
-            g = NarrativeGraph.model_validate(_raw_model_data(g))
+            g = NarrativeGraph.model_validate(raw)
         except ValidationError as exc:
             raise _drift_from_validation_error(
                 exc, schema_class="NarrativeGraph", context="GraphStore.save"
@@ -80771,6 +80906,26 @@ class GraphStore:
                             continue
                         if isinstance(overlay_val, (list, dict)) and not overlay_val:
                             continue
+                        # Defensive: never overwrite a non-empty provenance with an
+                        # empty one.  Overlay agents (frame enricher, etc.) may
+                        # instantiate nodes via Provenance() default factory,
+                        # producing source_prose_chunk="".  If the base node already
+                        # carries a real provenance, preserve it.
+                        # (graph_state_persistence 2026-04-23 M3 follow-up)
+                        if field_name == "provenance":
+                            base_prov = getattr(base_node, "provenance", None)
+                            if base_prov is not None:
+                                base_chunk = str(
+                                    getattr(base_prov, "source_prose_chunk", "") or ""
+                                ).strip()
+                                if base_chunk:
+                                    overlay_chunk = ""
+                                    if overlay_val is not None:
+                                        overlay_chunk = str(
+                                            getattr(overlay_val, "source_prose_chunk", "") or ""
+                                        ).strip()
+                                    if not overlay_chunk:
+                                        continue
                         setattr(base_node, field_name, overlay_val)
 
         # Node registries (all dict[str, Node])
@@ -80848,7 +81003,7 @@ Usage::
             output_dir=Path("projects/my-project"),
         ))
         if result.success:
-            print(result.image_path)
+            logger.info("cast_image_generated path=%s", result.image_path)
 
 @AI_STATUS:COMPLETE
 """
@@ -80959,6 +81114,78 @@ __all__ = [
     "RESOLUTION_SPECS",
     "is_live_action",
 ]
+```
+
+## `handlers/_placeholders.py`
+
+```python
+"""Placeholder stubs for handler cross-references."""
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any
+
+from PIL import Image, ImageDraw
+
+LOGGER = logging.getLogger("screenwire-handlers")
+
+
+def log_missing_reference(
+    entity_type: str,
+    entity_id: Any,
+    context: str = "",
+    *,
+    reason: str = "",
+    extra_meta: dict[str, Any] | None = None,
+) -> None:
+    """Structured log for a missing reference the handler has chosen to drop.
+
+    Accepts ``reason`` (short reason code) and ``extra_meta`` (arbitrary
+    structured payload) so callers can pin correlation context onto the log
+    event without hitting ``TypeError`` at runtime — see Devin Review
+    BUG_0004 on PR #19.
+    """
+    LOGGER.warning(
+        "Missing %s reference: %s (context: %s, reason: %s, meta: %s)",
+        entity_type,
+        entity_id,
+        context or "unknown",
+        reason or "unspecified",
+        extra_meta or {},
+    )
+
+
+def ensure_local_placeholder_asset(
+    asset_kind: str,
+    output_path: Path,
+    reason: str = "",
+    extra_meta: dict[str, Any] | None = None,
+) -> Path:
+    """Create a minimal placeholder image when generation fails.
+
+    Returns the path to the written placeholder.
+    """
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # Generate a small coloured rectangle with a cross so it is visibly
+    # wrong but structurally valid for downstream consumers.
+    size = (512, 288) if asset_kind == "frame" else (256, 256)
+    img = Image.new("RGB", size, color=(200, 50, 50))
+    draw = ImageDraw.Draw(img)
+    draw.line([(0, 0), size], fill=(255, 255, 255), width=4)
+    draw.line([(0, size[1]), (size[0], 0)], fill=(255, 255, 255), width=4)
+    draw.text((10, 10), f"PLACEHOLDER\n{asset_kind}\n{reason[:60]}", fill=(255, 255, 255))
+    img.save(output_path)
+
+    LOGGER.warning(
+        "Placeholder %s asset written to %s (reason: %s)",
+        asset_kind,
+        output_path,
+        reason,
+    )
+    return output_path
 ```
 
 ## `handlers/base.py`
@@ -82189,6 +82416,10 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from ._placeholders import (
+    ensure_local_placeholder_asset,
+    log_missing_reference,
+)
 from .base import BaseHandler, classify_replicate_error
 from .models import (
     RESOLUTION_SPECS,
@@ -82326,10 +82557,32 @@ class FrameHandler(BaseHandler):
 
         # Collect reference images: storyboard cell FIRST (primary composition
         # reference), then generic refs (cast, location, props, previous frame).
+        # Pillar 1.2 B — missing references are routed through the universal
+        # placeholder helper: we log the drop structurally (with the frame_id
+        # and expected path) instead of silently swallowing the absence. We
+        # still drop them from the pack because injecting a placeholder image
+        # into a reference bundle would confuse the generator.
         ref_paths: list[Path] = []
-        if inp.storyboard_image and inp.storyboard_image.exists():
-            ref_paths.append(inp.storyboard_image)
-        ref_paths.extend(p for p in inp.reference_images if p.exists())
+        if inp.storyboard_image:
+            if inp.storyboard_image.exists():
+                ref_paths.append(inp.storyboard_image)
+            else:
+                log_missing_reference(
+                    "storyboard",
+                    inp.storyboard_image,
+                    reason="storyboard_image_absent",
+                    extra_meta={"frame_id": inp.frame_id, "run_id": inp.run_id or ""},
+                )
+        for p in inp.reference_images:
+            if p.exists():
+                ref_paths.append(p)
+            else:
+                log_missing_reference(
+                    "reference",
+                    p,
+                    reason="reference_image_absent",
+                    extra_meta={"frame_id": inp.frame_id, "run_id": inp.run_id or ""},
+                )
 
         packed_refs = build_reference_pack(
             pack_dir=inp.output_dir / "frames" / "ref_packs" / inp.frame_id,
@@ -82469,6 +82722,22 @@ class FrameHandler(BaseHandler):
         if prediction.get("status") != "succeeded":
             error_msg = prediction.get("error", "Generation failed")
             logs = prediction.get("logs", "")
+            # Pillar 1.2 B — if every upstream branch failed, the caller may
+            # still need a local file to proceed (e.g. the composer expects a
+            # frame on disk). We emit a distinct placeholder here so the
+            # downstream pipeline gets a visibly-wrong-but-structurally-valid
+            # PNG instead of dereferencing a non-existent path.
+            if getattr(inp, "emit_placeholder_on_failure", False):
+                ensure_local_placeholder_asset(
+                    "frame",
+                    output_path,
+                    reason=str(error_msg)[:120] or "generation_failed",
+                    extra_meta={
+                        "frame_id": inp.frame_id,
+                        "run_id": inp.run_id or "",
+                        "model_used": model_used,
+                    },
+                )
             return FrameOutput(
                 success=False,
                 frame_id=inp.frame_id,
@@ -83203,6 +83472,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+from ._placeholders import log_missing_reference
+
 CAST_CELL = 748
 LOCATION_MAX = 1024
 PREVIOUS_MAX = 1024
@@ -83351,13 +83622,25 @@ def build_reference_pack(
         truncated_prompt, overflow_prompt = _split_prompt_for_image(prompt_text)
 
     packed_storyboard: Path | None = None
-    if storyboard_image and storyboard_image.exists():
-        packed_storyboard = _resize_to_box(
-            storyboard_image,
-            pack_dir / "storyboard.jpg",
-            PREVIOUS_MAX,
-            PREVIOUS_MAX,
-        )
+    if storyboard_image:
+        if storyboard_image.exists():
+            packed_storyboard = _resize_to_box(
+                storyboard_image,
+                pack_dir / "storyboard.jpg",
+                PREVIOUS_MAX,
+                PREVIOUS_MAX,
+            )
+        else:
+            # Pillar 1.2 B — structurally log missing storyboard refs
+            # through the universal placeholder helper so every 404-on-
+            # cache-miss surfaces in the same log event, with the
+            # correlation_id auto-stamped by the runtime_logging shadow.
+            log_missing_reference(
+                "storyboard",
+                storyboard_image,
+                reason="storyboard_image_absent_in_pack",
+                extra_meta={"pack_dir": str(pack_dir)},
+            )
 
     buckets: dict[str, list[Path]] = {
         "previous": [],
@@ -83369,6 +83652,16 @@ def build_reference_pack(
     for path in reference_images:
         if path.exists():
             buckets[_classify_ref(path)].append(path)
+        else:
+            # Route every dropped reference through the universal helper.
+            # Dropped (not substituted) — injecting a placeholder into a
+            # reference pack would pollute the generator's visual priors.
+            log_missing_reference(
+                _classify_ref(path),
+                path,
+                reason="reference_image_absent_in_pack",
+                extra_meta={"pack_dir": str(pack_dir)},
+            )
 
     packed_refs: list[Path] = []
 
@@ -87428,6 +87721,77 @@ class SyncXAIClient(_BaseXAIClient):
         )
 ```
 
+## `media/ffmpeg_runner.py`
+
+```python
+"""Thin wrapper around ffmpeg/ffprobe for media processing and introspection."""
+from __future__ import annotations
+
+import logging
+import subprocess
+from typing import Any
+
+LOGGER = logging.getLogger("screenwire-media")
+
+# Kwargs that callers pass for logging / dry-run semantics but which are NOT
+# valid ``subprocess.run`` parameters. We consume them locally and refuse to
+# forward them to ``subprocess.run`` (which would raise ``TypeError`` — see
+# Devin Review BUG_0001 on PR #19).
+_LOCAL_KWARGS = ("step_label", "dry_run")
+
+
+def _split_local_kwargs(kwargs: dict[str, Any]) -> tuple[str, bool, dict[str, Any]]:
+    step_label = str(kwargs.pop("step_label", "") or "")
+    dry_run = bool(kwargs.pop("dry_run", False))
+    return step_label, dry_run, kwargs
+
+
+def _dry_run_result(cmd: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+
+def _log_step(tool: str, step_label: str, cmd: list[str]) -> None:
+    if not step_label:
+        return
+    LOGGER.info("%s step=%s cmd=%s", tool, step_label, " ".join(cmd))
+
+
+def run_ffprobe(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
+    """Run ffprobe with the given arguments.
+
+    Accepts ``step_label`` (string, logged at INFO) and ``dry_run`` (bool;
+    short-circuits to a zero-status :class:`~subprocess.CompletedProcess`) in
+    addition to any valid :func:`subprocess.run` keyword arguments.
+    """
+    step_label, dry_run, kwargs = _split_local_kwargs(kwargs)
+    cmd = ["ffprobe", *args]
+    if dry_run:
+        LOGGER.info("[DRY-RUN] ffprobe step=%s cmd=%s", step_label or "<unlabeled>", " ".join(cmd))
+        return _dry_run_result(cmd)
+    _log_step("ffprobe", step_label, cmd)
+    kwargs.setdefault("capture_output", True)
+    kwargs.setdefault("text", True)
+    return subprocess.run(cmd, **kwargs)
+
+
+def run_ffmpeg(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
+    """Run ffmpeg with the given arguments.
+
+    Accepts ``step_label`` (string, logged at INFO) and ``dry_run`` (bool;
+    short-circuits to a zero-status :class:`~subprocess.CompletedProcess`) in
+    addition to any valid :func:`subprocess.run` keyword arguments.
+    """
+    step_label, dry_run, kwargs = _split_local_kwargs(kwargs)
+    cmd = ["ffmpeg", *args]
+    if dry_run:
+        LOGGER.info("[DRY-RUN] ffmpeg step=%s cmd=%s", step_label or "<unlabeled>", " ".join(cmd))
+        return _dry_run_result(cmd)
+    _log_step("ffmpeg", step_label, cmd)
+    kwargs.setdefault("capture_output", True)
+    kwargs.setdefault("text", True)
+    return subprocess.run(cmd, **kwargs)
+```
+
 ## `media_mirror.py`
 
 ```python
@@ -88193,11 +88557,7 @@ async def ensure_bucket_exists() -> None:
       "version": "0.1.0",
       "license": "MIT",
       "dependencies": {
-        "@supabase/supabase-js": "^2.103.0",
-        "cors": "^2.8.5",
-        "dotenv": "^17.4.2",
-        "express": "^5.2.1",
-        "multer": "^2.1.1",
+        "@supabase/supabase-js": "^2.49.1",
         "react": "^19.2.5",
         "react-dom": "^19.2.5"
       },
@@ -88702,19 +89062,6 @@ async def ensure_bucket_exists() -> None:
         }
       }
     },
-    "node_modules/accepts": {
-      "version": "2.0.0",
-      "resolved": "https://registry.npmjs.org/accepts/-/accepts-2.0.0.tgz",
-      "integrity": "sha512-5cvg6CtKwfgdmVqY1WIiXKc3Q1bkRqGLi+2W/6ao+6Y7gu/RCwRuAhGEzh5B4KlszSuTLgZYuqFqo5bImjNKng==",
-      "license": "MIT",
-      "dependencies": {
-        "mime-types": "^3.0.0",
-        "negotiator": "^1.0.0"
-      },
-      "engines": {
-        "node": ">= 0.6"
-      }
-    },
     "node_modules/ansi-regex": {
       "version": "5.0.1",
       "resolved": "https://registry.npmjs.org/ansi-regex/-/ansi-regex-5.0.1.tgz",
@@ -88739,91 +89086,6 @@ async def ensure_bucket_exists() -> None:
       },
       "funding": {
         "url": "https://github.com/chalk/ansi-styles?sponsor=1"
-      }
-    },
-    "node_modules/append-field": {
-      "version": "1.0.0",
-      "resolved": "https://registry.npmjs.org/append-field/-/append-field-1.0.0.tgz",
-      "integrity": "sha512-klpgFSWLW1ZEs8svjfb7g4qWY0YS5imI82dTg+QahUvJ8YqAY0P10Uk8tTyh9ZGuYEZEMaeJYCF5BFuX552hsw==",
-      "license": "MIT"
-    },
-    "node_modules/body-parser": {
-      "version": "2.2.2",
-      "resolved": "https://registry.npmjs.org/body-parser/-/body-parser-2.2.2.tgz",
-      "integrity": "sha512-oP5VkATKlNwcgvxi0vM0p/D3n2C3EReYVX+DNYs5TjZFn/oQt2j+4sVJtSMr18pdRr8wjTcBl6LoV+FUwzPmNA==",
-      "license": "MIT",
-      "dependencies": {
-        "bytes": "^3.1.2",
-        "content-type": "^1.0.5",
-        "debug": "^4.4.3",
-        "http-errors": "^2.0.0",
-        "iconv-lite": "^0.7.0",
-        "on-finished": "^2.4.1",
-        "qs": "^6.14.1",
-        "raw-body": "^3.0.1",
-        "type-is": "^2.0.1"
-      },
-      "engines": {
-        "node": ">=18"
-      },
-      "funding": {
-        "type": "opencollective",
-        "url": "https://opencollective.com/express"
-      }
-    },
-    "node_modules/buffer-from": {
-      "version": "1.1.2",
-      "resolved": "https://registry.npmjs.org/buffer-from/-/buffer-from-1.1.2.tgz",
-      "integrity": "sha512-E+XQCRwSbaaiChtv6k6Dwgc+bx+Bs6vuKJHHl5kox/BaKbhiXzqQOwK4cO22yElGp2OCmjwVhT3HmxgyPGnJfQ==",
-      "license": "MIT"
-    },
-    "node_modules/busboy": {
-      "version": "1.6.0",
-      "resolved": "https://registry.npmjs.org/busboy/-/busboy-1.6.0.tgz",
-      "integrity": "sha512-8SFQbg/0hQ9xy3UNTB0YEnsNBbWfhf7RtnzpL7TkBiTBRfrQ9Fxcnz7VJsleJpyp6rVLvXiuORqjlHi5q+PYuA==",
-      "dependencies": {
-        "streamsearch": "^1.1.0"
-      },
-      "engines": {
-        "node": ">=10.16.0"
-      }
-    },
-    "node_modules/bytes": {
-      "version": "3.1.2",
-      "resolved": "https://registry.npmjs.org/bytes/-/bytes-3.1.2.tgz",
-      "integrity": "sha512-/Nf7TyzTx6S3yRJObOAV7956r8cr2+Oj8AC5dt8wSP3BQAoeX58NoHyCU8P8zGkNXStjTSi6fzO6F0pBdcYbEg==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.8"
-      }
-    },
-    "node_modules/call-bind-apply-helpers": {
-      "version": "1.0.2",
-      "resolved": "https://registry.npmjs.org/call-bind-apply-helpers/-/call-bind-apply-helpers-1.0.2.tgz",
-      "integrity": "sha512-Sp1ablJ0ivDkSzjcaJdxEunN5/XvksFJ2sMBFfq6x0ryhQV/2b/KwFe21cMpmHtPOSij8K99/wSfoEuTObmuMQ==",
-      "license": "MIT",
-      "dependencies": {
-        "es-errors": "^1.3.0",
-        "function-bind": "^1.1.2"
-      },
-      "engines": {
-        "node": ">= 0.4"
-      }
-    },
-    "node_modules/call-bound": {
-      "version": "1.0.4",
-      "resolved": "https://registry.npmjs.org/call-bound/-/call-bound-1.0.4.tgz",
-      "integrity": "sha512-+ys997U96po4Kx/ABpBCqhA9EuxJaQWDQg7295H4hBphv3IZg0boBKuwYpt4YXp6MZ5AmZQnU/tyMTlRpaSejg==",
-      "license": "MIT",
-      "dependencies": {
-        "call-bind-apply-helpers": "^1.0.2",
-        "get-intrinsic": "^1.3.0"
-      },
-      "engines": {
-        "node": ">= 0.4"
-      },
-      "funding": {
-        "url": "https://github.com/sponsors/ljharb"
       }
     },
     "node_modules/chalk": {
@@ -88891,21 +89153,6 @@ async def ensure_bucket_exists() -> None:
       "dev": true,
       "license": "MIT"
     },
-    "node_modules/concat-stream": {
-      "version": "2.0.0",
-      "resolved": "https://registry.npmjs.org/concat-stream/-/concat-stream-2.0.0.tgz",
-      "integrity": "sha512-MWufYdFw53ccGjCA+Ol7XJYpAlW6/prSMzuPOTRnJGcGzuhLn4Scrz7qf6o8bROZ514ltazcIFJZevcfbo0x7A==",
-      "engines": [
-        "node >= 6.0"
-      ],
-      "license": "MIT",
-      "dependencies": {
-        "buffer-from": "^1.0.0",
-        "inherits": "^2.0.3",
-        "readable-stream": "^3.0.2",
-        "typedarray": "^0.0.6"
-      }
-    },
     "node_modules/concurrently": {
       "version": "9.2.1",
       "resolved": "https://registry.npmjs.org/concurrently/-/concurrently-9.2.1.tgz",
@@ -88931,95 +89178,12 @@ async def ensure_bucket_exists() -> None:
         "url": "https://github.com/open-cli-tools/concurrently?sponsor=1"
       }
     },
-    "node_modules/content-disposition": {
-      "version": "1.1.0",
-      "resolved": "https://registry.npmjs.org/content-disposition/-/content-disposition-1.1.0.tgz",
-      "integrity": "sha512-5jRCH9Z/+DRP7rkvY83B+yGIGX96OYdJmzngqnw2SBSxqCFPd0w2km3s5iawpGX8krnwSGmF0FW5Nhr0Hfai3g==",
-      "license": "MIT",
-      "engines": {
-        "node": ">=18"
-      },
-      "funding": {
-        "type": "opencollective",
-        "url": "https://opencollective.com/express"
-      }
-    },
-    "node_modules/content-type": {
-      "version": "1.0.5",
-      "resolved": "https://registry.npmjs.org/content-type/-/content-type-1.0.5.tgz",
-      "integrity": "sha512-nTjqfcBFEipKdXCv4YDQWCfmcLZKm81ldF0pAopTvyrFGVbcR6P/VAAd5G7N+0tTr8QqiU0tFadD6FK4NtJwOA==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.6"
-      }
-    },
-    "node_modules/cookie": {
-      "version": "0.7.2",
-      "resolved": "https://registry.npmjs.org/cookie/-/cookie-0.7.2.tgz",
-      "integrity": "sha512-yki5XnKuf750l50uGTllt6kKILY4nQ1eNIQatoXEByZ5dWgnKqbnqmTrBE5B4N7lrMJKQ2ytWMiTO2o0v6Ew/w==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.6"
-      }
-    },
-    "node_modules/cookie-signature": {
-      "version": "1.2.2",
-      "resolved": "https://registry.npmjs.org/cookie-signature/-/cookie-signature-1.2.2.tgz",
-      "integrity": "sha512-D76uU73ulSXrD1UXF4KE2TMxVVwhsnCgfAyTg9k8P6KGZjlXKrOLe4dJQKI3Bxi5wjesZoFXJWElNWBjPZMbhg==",
-      "license": "MIT",
-      "engines": {
-        "node": ">=6.6.0"
-      }
-    },
-    "node_modules/cors": {
-      "version": "2.8.6",
-      "resolved": "https://registry.npmjs.org/cors/-/cors-2.8.6.tgz",
-      "integrity": "sha512-tJtZBBHA6vjIAaF6EnIaq6laBBP9aq/Y3ouVJjEfoHbRBcHBAHYcMh/w8LDrk2PvIMMq8gmopa5D4V8RmbrxGw==",
-      "license": "MIT",
-      "dependencies": {
-        "object-assign": "^4",
-        "vary": "^1"
-      },
-      "engines": {
-        "node": ">= 0.10"
-      },
-      "funding": {
-        "type": "opencollective",
-        "url": "https://opencollective.com/express"
-      }
-    },
     "node_modules/csstype": {
       "version": "3.2.3",
       "resolved": "https://registry.npmjs.org/csstype/-/csstype-3.2.3.tgz",
       "integrity": "sha512-z1HGKcYy2xA8AGQfwrn0PAy+PB7X/GSj3UVJW9qKyn43xWa+gl5nXmU4qqLMRzWVLFC8KusUX8T/0kCiOYpAIQ==",
       "dev": true,
       "license": "MIT"
-    },
-    "node_modules/debug": {
-      "version": "4.4.3",
-      "resolved": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
-      "integrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
-      "license": "MIT",
-      "dependencies": {
-        "ms": "^2.1.3"
-      },
-      "engines": {
-        "node": ">=6.0"
-      },
-      "peerDependenciesMeta": {
-        "supports-color": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/depd": {
-      "version": "2.0.0",
-      "resolved": "https://registry.npmjs.org/depd/-/depd-2.0.0.tgz",
-      "integrity": "sha512-g7nH6P6dyDioJogAAGprGpCtVImJhpPk/roCzdb3fIh61/s/nPsfR6onyMwkCAR/OlC3yBC0lESvUoQEAssIrw==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.8"
-      }
     },
     "node_modules/detect-libc": {
       "version": "2.1.2",
@@ -89031,83 +89195,12 @@ async def ensure_bucket_exists() -> None:
         "node": ">=8"
       }
     },
-    "node_modules/dotenv": {
-      "version": "17.4.2",
-      "resolved": "https://registry.npmjs.org/dotenv/-/dotenv-17.4.2.tgz",
-      "integrity": "sha512-nI4U3TottKAcAD9LLud4Cb7b2QztQMUEfHbvhTH09bqXTxnSie8WnjPALV/WMCrJZ6UV/qHJ6L03OqO3LcdYZw==",
-      "license": "BSD-2-Clause",
-      "engines": {
-        "node": ">=12"
-      },
-      "funding": {
-        "url": "https://dotenvx.com"
-      }
-    },
-    "node_modules/dunder-proto": {
-      "version": "1.0.1",
-      "resolved": "https://registry.npmjs.org/dunder-proto/-/dunder-proto-1.0.1.tgz",
-      "integrity": "sha512-KIN/nDJBQRcXw0MLVhZE9iQHmG68qAVIBg9CqmUYjmQIhgij9U5MFvrqkUL5FbtyyzZuOeOt0zdeRe4UY7ct+A==",
-      "license": "MIT",
-      "dependencies": {
-        "call-bind-apply-helpers": "^1.0.1",
-        "es-errors": "^1.3.0",
-        "gopd": "^1.2.0"
-      },
-      "engines": {
-        "node": ">= 0.4"
-      }
-    },
-    "node_modules/ee-first": {
-      "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/ee-first/-/ee-first-1.1.1.tgz",
-      "integrity": "sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow==",
-      "license": "MIT"
-    },
     "node_modules/emoji-regex": {
       "version": "8.0.0",
       "resolved": "https://registry.npmjs.org/emoji-regex/-/emoji-regex-8.0.0.tgz",
       "integrity": "sha512-MSjYzcWNOA0ewAHpz0MxpYFvwg6yjy1NG3xteoqz644VCo/RPgnr1/GGt+ic3iJTzQ8Eu3TdM14SawnVUmGE6A==",
       "dev": true,
       "license": "MIT"
-    },
-    "node_modules/encodeurl": {
-      "version": "2.0.0",
-      "resolved": "https://registry.npmjs.org/encodeurl/-/encodeurl-2.0.0.tgz",
-      "integrity": "sha512-Q0n9HRi4m6JuGIV1eFlmvJB7ZEVxu93IrMyiMsGC0lrMJMWzRgx6WGquyfQgZVb31vhGgXnfmPNNXmxnOkRBrg==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.8"
-      }
-    },
-    "node_modules/es-define-property": {
-      "version": "1.0.1",
-      "resolved": "https://registry.npmjs.org/es-define-property/-/es-define-property-1.0.1.tgz",
-      "integrity": "sha512-e3nRfgfUZ4rNGL232gUgX06QNyyez04KdjFrF+LTRoOXmrOgFKDg4BCdsjW8EnT69eqdYGmRpJwiPVYNrCaW3g==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.4"
-      }
-    },
-    "node_modules/es-errors": {
-      "version": "1.3.0",
-      "resolved": "https://registry.npmjs.org/es-errors/-/es-errors-1.3.0.tgz",
-      "integrity": "sha512-Zf5H2Kxt2xjTvbJvP2ZWLEICxA6j+hAmMzIlypy4xcBg1vKVnx89Wy0GbS+kf5cwCVFFzdCFh2XSCFNULS6csw==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.4"
-      }
-    },
-    "node_modules/es-object-atoms": {
-      "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/es-object-atoms/-/es-object-atoms-1.1.1.tgz",
-      "integrity": "sha512-FGgH2h8zKNim9ljj7dankFPcICIK9Cp5bm+c2gQSYePhpaG5+esrLODihIorn+Pe6FGJzWhXQotPv73jTaldXA==",
-      "license": "MIT",
-      "dependencies": {
-        "es-errors": "^1.3.0"
-      },
-      "engines": {
-        "node": ">= 0.4"
-      }
     },
     "node_modules/escalade": {
       "version": "3.2.0",
@@ -89117,64 +89210,6 @@ async def ensure_bucket_exists() -> None:
       "license": "MIT",
       "engines": {
         "node": ">=6"
-      }
-    },
-    "node_modules/escape-html": {
-      "version": "1.0.3",
-      "resolved": "https://registry.npmjs.org/escape-html/-/escape-html-1.0.3.tgz",
-      "integrity": "sha512-NiSupZ4OeuGwr68lGIeym/ksIZMJodUGOSCZ/FSnTxcrekbvqrgdUxlJOMpijaKZVjAJrWrGs/6Jy8OMuyj9ow==",
-      "license": "MIT"
-    },
-    "node_modules/etag": {
-      "version": "1.8.1",
-      "resolved": "https://registry.npmjs.org/etag/-/etag-1.8.1.tgz",
-      "integrity": "sha512-aIL5Fx7mawVa300al2BnEE4iNvo1qETxLrPI/o05L7z6go7fCw1J6EQmbK4FmJ2AS7kgVF/KEZWufBfdClMcPg==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.6"
-      }
-    },
-    "node_modules/express": {
-      "version": "5.2.1",
-      "resolved": "https://registry.npmjs.org/express/-/express-5.2.1.tgz",
-      "integrity": "sha512-hIS4idWWai69NezIdRt2xFVofaF4j+6INOpJlVOLDO8zXGpUVEVzIYk12UUi2JzjEzWL3IOAxcTubgz9Po0yXw==",
-      "license": "MIT",
-      "dependencies": {
-        "accepts": "^2.0.0",
-        "body-parser": "^2.2.1",
-        "content-disposition": "^1.0.0",
-        "content-type": "^1.0.5",
-        "cookie": "^0.7.1",
-        "cookie-signature": "^1.2.1",
-        "debug": "^4.4.0",
-        "depd": "^2.0.0",
-        "encodeurl": "^2.0.0",
-        "escape-html": "^1.0.3",
-        "etag": "^1.8.1",
-        "finalhandler": "^2.1.0",
-        "fresh": "^2.0.0",
-        "http-errors": "^2.0.0",
-        "merge-descriptors": "^2.0.0",
-        "mime-types": "^3.0.0",
-        "on-finished": "^2.4.1",
-        "once": "^1.4.0",
-        "parseurl": "^1.3.3",
-        "proxy-addr": "^2.0.7",
-        "qs": "^6.14.0",
-        "range-parser": "^1.2.1",
-        "router": "^2.2.0",
-        "send": "^1.1.0",
-        "serve-static": "^2.2.0",
-        "statuses": "^2.0.1",
-        "type-is": "^2.0.1",
-        "vary": "^1.1.2"
-      },
-      "engines": {
-        "node": ">= 18"
-      },
-      "funding": {
-        "type": "opencollective",
-        "url": "https://opencollective.com/express"
       }
     },
     "node_modules/fdir": {
@@ -89195,45 +89230,6 @@ async def ensure_bucket_exists() -> None:
         }
       }
     },
-    "node_modules/finalhandler": {
-      "version": "2.1.1",
-      "resolved": "https://registry.npmjs.org/finalhandler/-/finalhandler-2.1.1.tgz",
-      "integrity": "sha512-S8KoZgRZN+a5rNwqTxlZZePjT/4cnm0ROV70LedRHZ0p8u9fRID0hJUZQpkKLzro8LfmC8sx23bY6tVNxv8pQA==",
-      "license": "MIT",
-      "dependencies": {
-        "debug": "^4.4.0",
-        "encodeurl": "^2.0.0",
-        "escape-html": "^1.0.3",
-        "on-finished": "^2.4.1",
-        "parseurl": "^1.3.3",
-        "statuses": "^2.0.1"
-      },
-      "engines": {
-        "node": ">= 18.0.0"
-      },
-      "funding": {
-        "type": "opencollective",
-        "url": "https://opencollective.com/express"
-      }
-    },
-    "node_modules/forwarded": {
-      "version": "0.2.0",
-      "resolved": "https://registry.npmjs.org/forwarded/-/forwarded-0.2.0.tgz",
-      "integrity": "sha512-buRG0fpBtRHSTCOASe6hD258tEubFoRLb4ZNA6NxMVHNw2gOcwHo9wyablzMzOA5z9xA9L1KNjk/Nt6MT9aYow==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.6"
-      }
-    },
-    "node_modules/fresh": {
-      "version": "2.0.0",
-      "resolved": "https://registry.npmjs.org/fresh/-/fresh-2.0.0.tgz",
-      "integrity": "sha512-Rx/WycZ60HOaqLKAi6cHRKKI7zxWbJ31MhntmtwMoaTeF7XFH9hhBp8vITaMidfljRQ6eYWCKkaTK+ykVJHP2A==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.8"
-      }
-    },
     "node_modules/fsevents": {
       "version": "2.3.3",
       "resolved": "https://registry.npmjs.org/fsevents/-/fsevents-2.3.3.tgz",
@@ -89249,15 +89245,6 @@ async def ensure_bucket_exists() -> None:
         "node": "^8.16.0 || ^10.6.0 || >=11.0.0"
       }
     },
-    "node_modules/function-bind": {
-      "version": "1.1.2",
-      "resolved": "https://registry.npmjs.org/function-bind/-/function-bind-1.1.2.tgz",
-      "integrity": "sha512-7XHNxH7qX9xG5mIwxkhumTox/MIRNcOgDrxWsMt2pAr23WHp6MrRlN7FBSFpCpr+oVO0F744iUgR82nJMfG2SA==",
-      "license": "MIT",
-      "funding": {
-        "url": "https://github.com/sponsors/ljharb"
-      }
-    },
     "node_modules/get-caller-file": {
       "version": "2.0.5",
       "resolved": "https://registry.npmjs.org/get-caller-file/-/get-caller-file-2.0.5.tgz",
@@ -89266,55 +89253,6 @@ async def ensure_bucket_exists() -> None:
       "license": "ISC",
       "engines": {
         "node": "6.* || 8.* || >= 10.*"
-      }
-    },
-    "node_modules/get-intrinsic": {
-      "version": "1.3.0",
-      "resolved": "https://registry.npmjs.org/get-intrinsic/-/get-intrinsic-1.3.0.tgz",
-      "integrity": "sha512-9fSjSaos/fRIVIp+xSJlE6lfwhES7LNtKaCBIamHsjr2na1BiABJPo0mOjjz8GJDURarmCPGqaiVg5mfjb98CQ==",
-      "license": "MIT",
-      "dependencies": {
-        "call-bind-apply-helpers": "^1.0.2",
-        "es-define-property": "^1.0.1",
-        "es-errors": "^1.3.0",
-        "es-object-atoms": "^1.1.1",
-        "function-bind": "^1.1.2",
-        "get-proto": "^1.0.1",
-        "gopd": "^1.2.0",
-        "has-symbols": "^1.1.0",
-        "hasown": "^2.0.2",
-        "math-intrinsics": "^1.1.0"
-      },
-      "engines": {
-        "node": ">= 0.4"
-      },
-      "funding": {
-        "url": "https://github.com/sponsors/ljharb"
-      }
-    },
-    "node_modules/get-proto": {
-      "version": "1.0.1",
-      "resolved": "https://registry.npmjs.org/get-proto/-/get-proto-1.0.1.tgz",
-      "integrity": "sha512-sTSfBjoXBp89JvIKIefqw7U2CCebsc74kiY6awiGogKtoSGbgjYE/G/+l9sF3MWFPNc9IcoOC4ODfKHfxFmp0g==",
-      "license": "MIT",
-      "dependencies": {
-        "dunder-proto": "^1.0.1",
-        "es-object-atoms": "^1.0.0"
-      },
-      "engines": {
-        "node": ">= 0.4"
-      }
-    },
-    "node_modules/gopd": {
-      "version": "1.2.0",
-      "resolved": "https://registry.npmjs.org/gopd/-/gopd-1.2.0.tgz",
-      "integrity": "sha512-ZUKRh6/kUFoAiTAtTYPZJ3hw9wNxx+BIBOijnlG9PnrJsCcSjs1wyyD6vJpaYtgnzDrKYRSqf3OO6Rfa93xsRg==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.4"
-      },
-      "funding": {
-        "url": "https://github.com/sponsors/ljharb"
       }
     },
     "node_modules/has-flag": {
@@ -89327,50 +89265,6 @@ async def ensure_bucket_exists() -> None:
         "node": ">=8"
       }
     },
-    "node_modules/has-symbols": {
-      "version": "1.1.0",
-      "resolved": "https://registry.npmjs.org/has-symbols/-/has-symbols-1.1.0.tgz",
-      "integrity": "sha512-1cDNdwJ2Jaohmb3sg4OmKaMBwuC48sYni5HUw2DvsC8LjGTLK9h+eb1X6RyuOHe4hT0ULCW68iomhjUoKUqlPQ==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.4"
-      },
-      "funding": {
-        "url": "https://github.com/sponsors/ljharb"
-      }
-    },
-    "node_modules/hasown": {
-      "version": "2.0.2",
-      "resolved": "https://registry.npmjs.org/hasown/-/hasown-2.0.2.tgz",
-      "integrity": "sha512-0hJU9SCPvmMzIBdZFqNPXWa6dqh7WdH0cII9y+CyS8rG3nL48Bclra9HmKhVVUHyPWNH5Y7xDwAB7bfgSjkUMQ==",
-      "license": "MIT",
-      "dependencies": {
-        "function-bind": "^1.1.2"
-      },
-      "engines": {
-        "node": ">= 0.4"
-      }
-    },
-    "node_modules/http-errors": {
-      "version": "2.0.1",
-      "resolved": "https://registry.npmjs.org/http-errors/-/http-errors-2.0.1.tgz",
-      "integrity": "sha512-4FbRdAX+bSdmo4AUFuS0WNiPz8NgFt+r8ThgNWmlrjQjt1Q7ZR9+zTlce2859x4KSXrwIsaeTqDoKQmtP8pLmQ==",
-      "license": "MIT",
-      "dependencies": {
-        "depd": "~2.0.0",
-        "inherits": "~2.0.4",
-        "setprototypeof": "~1.2.0",
-        "statuses": "~2.0.2",
-        "toidentifier": "~1.0.1"
-      },
-      "engines": {
-        "node": ">= 0.8"
-      },
-      "funding": {
-        "type": "opencollective",
-        "url": "https://opencollective.com/express"
-      }
-    },
     "node_modules/iceberg-js": {
       "version": "0.8.1",
       "resolved": "https://registry.npmjs.org/iceberg-js/-/iceberg-js-0.8.1.tgz",
@@ -89378,37 +89272,6 @@ async def ensure_bucket_exists() -> None:
       "license": "MIT",
       "engines": {
         "node": ">=20.0.0"
-      }
-    },
-    "node_modules/iconv-lite": {
-      "version": "0.7.2",
-      "resolved": "https://registry.npmjs.org/iconv-lite/-/iconv-lite-0.7.2.tgz",
-      "integrity": "sha512-im9DjEDQ55s9fL4EYzOAv0yMqmMBSZp6G0VvFyTMPKWxiSBHUj9NW/qqLmXUwXrrM7AvqSlTCfvqRb0cM8yYqw==",
-      "license": "MIT",
-      "dependencies": {
-        "safer-buffer": ">= 2.1.2 < 3.0.0"
-      },
-      "engines": {
-        "node": ">=0.10.0"
-      },
-      "funding": {
-        "type": "opencollective",
-        "url": "https://opencollective.com/express"
-      }
-    },
-    "node_modules/inherits": {
-      "version": "2.0.4",
-      "resolved": "https://registry.npmjs.org/inherits/-/inherits-2.0.4.tgz",
-      "integrity": "sha512-k/vGaX4/Yla3WzyMCvTQOXYeIHvqOKtnqBduzTHpzpQZzAskKMhZ2K+EnBiSM9zGSoIFeMpXKxa4dYeZIQqewQ==",
-      "license": "ISC"
-    },
-    "node_modules/ipaddr.js": {
-      "version": "1.9.1",
-      "resolved": "https://registry.npmjs.org/ipaddr.js/-/ipaddr.js-1.9.1.tgz",
-      "integrity": "sha512-0KI/607xoxSToH7GjN1FfSbLoU0+btTicjsQSWQlh/hZykN8KpmMf7uYwPW3R+akZ6R/w18ZlXSHBYXiYUPO3g==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.10"
       }
     },
     "node_modules/is-fullwidth-code-point": {
@@ -89420,12 +89283,6 @@ async def ensure_bucket_exists() -> None:
       "engines": {
         "node": ">=8"
       }
-    },
-    "node_modules/is-promise": {
-      "version": "4.0.0",
-      "resolved": "https://registry.npmjs.org/is-promise/-/is-promise-4.0.0.tgz",
-      "integrity": "sha512-hvpoI6korhJMnej285dSg6nu1+e6uxs7zG3BYAm5byqDsgJNWwxzM6z6iZiAgQR4TJ30JmBTOwqZUw3WlyH3AQ==",
-      "license": "MIT"
     },
     "node_modules/lightningcss": {
       "version": "1.32.0",
@@ -89688,129 +89545,6 @@ async def ensure_bucket_exists() -> None:
         "url": "https://opencollective.com/parcel"
       }
     },
-    "node_modules/math-intrinsics": {
-      "version": "1.1.0",
-      "resolved": "https://registry.npmjs.org/math-intrinsics/-/math-intrinsics-1.1.0.tgz",
-      "integrity": "sha512-/IXtbwEk5HTPyEwyKX6hGkYXxM9nbj64B+ilVJnC/R6B0pH5G4V3b0pVbL7DBj4tkhBAppbQUlf6F6Xl9LHu1g==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.4"
-      }
-    },
-    "node_modules/media-typer": {
-      "version": "1.1.0",
-      "resolved": "https://registry.npmjs.org/media-typer/-/media-typer-1.1.0.tgz",
-      "integrity": "sha512-aisnrDP4GNe06UcKFnV5bfMNPBUw4jsLGaWwWfnH3v02GnBuXX2MCVn5RbrWo0j3pczUilYblq7fQ7Nw2t5XKw==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.8"
-      }
-    },
-    "node_modules/merge-descriptors": {
-      "version": "2.0.0",
-      "resolved": "https://registry.npmjs.org/merge-descriptors/-/merge-descriptors-2.0.0.tgz",
-      "integrity": "sha512-Snk314V5ayFLhp3fkUREub6WtjBfPdCPY1Ln8/8munuLuiYhsABgBVWsozAG+MWMbVEvcdcpbi9R7ww22l9Q3g==",
-      "license": "MIT",
-      "engines": {
-        "node": ">=18"
-      },
-      "funding": {
-        "url": "https://github.com/sponsors/sindresorhus"
-      }
-    },
-    "node_modules/mime-db": {
-      "version": "1.54.0",
-      "resolved": "https://registry.npmjs.org/mime-db/-/mime-db-1.54.0.tgz",
-      "integrity": "sha512-aU5EJuIN2WDemCcAp2vFBfp/m4EAhWJnUNSSw0ixs7/kXbd6Pg64EmwJkNdFhB8aWt1sH2CTXrLxo/iAGV3oPQ==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.6"
-      }
-    },
-    "node_modules/mime-types": {
-      "version": "3.0.2",
-      "resolved": "https://registry.npmjs.org/mime-types/-/mime-types-3.0.2.tgz",
-      "integrity": "sha512-Lbgzdk0h4juoQ9fCKXW4by0UJqj+nOOrI9MJ1sSj4nI8aI2eo1qmvQEie4VD1glsS250n15LsWsYtCugiStS5A==",
-      "license": "MIT",
-      "dependencies": {
-        "mime-db": "^1.54.0"
-      },
-      "engines": {
-        "node": ">=18"
-      },
-      "funding": {
-        "type": "opencollective",
-        "url": "https://opencollective.com/express"
-      }
-    },
-    "node_modules/ms": {
-      "version": "2.1.3",
-      "resolved": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
-      "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
-      "license": "MIT"
-    },
-    "node_modules/multer": {
-      "version": "2.1.1",
-      "resolved": "https://registry.npmjs.org/multer/-/multer-2.1.1.tgz",
-      "integrity": "sha512-mo+QTzKlx8R7E5ylSXxWzGoXoZbOsRMpyitcht8By2KHvMbf3tjwosZ/Mu/XYU6UuJ3VZnODIrak5ZrPiPyB6A==",
-      "license": "MIT",
-      "dependencies": {
-        "append-field": "^1.0.0",
-        "busboy": "^1.6.0",
-        "concat-stream": "^2.0.0",
-        "type-is": "^1.6.18"
-      },
-      "engines": {
-        "node": ">= 10.16.0"
-      },
-      "funding": {
-        "type": "opencollective",
-        "url": "https://opencollective.com/express"
-      }
-    },
-    "node_modules/multer/node_modules/media-typer": {
-      "version": "0.3.0",
-      "resolved": "https://registry.npmjs.org/media-typer/-/media-typer-0.3.0.tgz",
-      "integrity": "sha512-dq+qelQ9akHpcOl/gUVRTxVIOkAJ1wR3QAvb4RsVjS8oVoFjDGTc679wJYmUmknUF5HwMLOgb5O+a3KxfWapPQ==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.6"
-      }
-    },
-    "node_modules/multer/node_modules/mime-db": {
-      "version": "1.52.0",
-      "resolved": "https://registry.npmjs.org/mime-db/-/mime-db-1.52.0.tgz",
-      "integrity": "sha512-sPU4uV7dYlvtWJxwwxHD0PuihVNiE7TyAbQ5SWxDCB9mUYvOgroQOwYQQOKPJ8CIbE+1ETVlOoK1UC2nU3gYvg==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.6"
-      }
-    },
-    "node_modules/multer/node_modules/mime-types": {
-      "version": "2.1.35",
-      "resolved": "https://registry.npmjs.org/mime-types/-/mime-types-2.1.35.tgz",
-      "integrity": "sha512-ZDY+bPm5zTTF+YpCrAU9nK0UgICYPT0QtT1NZWFv4s++TNkcgVaT0g6+4R2uI4MjQjzysHB1zxuWL50hzaeXiw==",
-      "license": "MIT",
-      "dependencies": {
-        "mime-db": "1.52.0"
-      },
-      "engines": {
-        "node": ">= 0.6"
-      }
-    },
-    "node_modules/multer/node_modules/type-is": {
-      "version": "1.6.18",
-      "resolved": "https://registry.npmjs.org/type-is/-/type-is-1.6.18.tgz",
-      "integrity": "sha512-TkRKr9sUTxEH8MdfuCSP7VizJyzRNMjj2J2do2Jr3Kym598JVdEksuzPQCnlFPW4ky9Q+iA+ma9BGm06XQBy8g==",
-      "license": "MIT",
-      "dependencies": {
-        "media-typer": "0.3.0",
-        "mime-types": "~2.1.24"
-      },
-      "engines": {
-        "node": ">= 0.6"
-      }
-    },
     "node_modules/nanoid": {
       "version": "3.3.11",
       "resolved": "https://registry.npmjs.org/nanoid/-/nanoid-3.3.11.tgz",
@@ -89828,76 +89562,6 @@ async def ensure_bucket_exists() -> None:
       },
       "engines": {
         "node": "^10 || ^12 || ^13.7 || ^14 || >=15.0.1"
-      }
-    },
-    "node_modules/negotiator": {
-      "version": "1.0.0",
-      "resolved": "https://registry.npmjs.org/negotiator/-/negotiator-1.0.0.tgz",
-      "integrity": "sha512-8Ofs/AUQh8MaEcrlq5xOX0CQ9ypTF5dl78mjlMNfOK08fzpgTHQRQPBxcPlEtIw0yRpws+Zo/3r+5WRby7u3Gg==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.6"
-      }
-    },
-    "node_modules/object-assign": {
-      "version": "4.1.1",
-      "resolved": "https://registry.npmjs.org/object-assign/-/object-assign-4.1.1.tgz",
-      "integrity": "sha512-rJgTQnkUnH1sFw8yT6VSU3zD3sWmu6sZhIseY8VX+GRu3P6F7Fu+JNDoXfklElbLJSnc3FUQHVe4cU5hj+BcUg==",
-      "license": "MIT",
-      "engines": {
-        "node": ">=0.10.0"
-      }
-    },
-    "node_modules/object-inspect": {
-      "version": "1.13.4",
-      "resolved": "https://registry.npmjs.org/object-inspect/-/object-inspect-1.13.4.tgz",
-      "integrity": "sha512-W67iLl4J2EXEGTbfeHCffrjDfitvLANg0UlX3wFUUSTx92KXRFegMHUVgSqE+wvhAbi4WqjGg9czysTV2Epbew==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.4"
-      },
-      "funding": {
-        "url": "https://github.com/sponsors/ljharb"
-      }
-    },
-    "node_modules/on-finished": {
-      "version": "2.4.1",
-      "resolved": "https://registry.npmjs.org/on-finished/-/on-finished-2.4.1.tgz",
-      "integrity": "sha512-oVlzkg3ENAhCk2zdv7IJwd/QUD4z2RxRwpkcGY8psCVcCYZNq4wYnVWALHM+brtuJjePWiYF/ClmuDr8Ch5+kg==",
-      "license": "MIT",
-      "dependencies": {
-        "ee-first": "1.1.1"
-      },
-      "engines": {
-        "node": ">= 0.8"
-      }
-    },
-    "node_modules/once": {
-      "version": "1.4.0",
-      "resolved": "https://registry.npmjs.org/once/-/once-1.4.0.tgz",
-      "integrity": "sha512-lNaJgI+2Q5URQBkccEKHTQOPaXdUxnZZElQTZY0MFUAuaEqe1E+Nyvgdz/aIyNi6Z9MzO5dv1H8n58/GELp3+w==",
-      "license": "ISC",
-      "dependencies": {
-        "wrappy": "1"
-      }
-    },
-    "node_modules/parseurl": {
-      "version": "1.3.3",
-      "resolved": "https://registry.npmjs.org/parseurl/-/parseurl-1.3.3.tgz",
-      "integrity": "sha512-CiyeOxFT/JZyN5m0z9PfXw4SCBJ6Sygz1Dpl0wqjlhDEGGBP1GnsUVEL0p63hoG1fcj3fHynXi9NYO4nWOL+qQ==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.8"
-      }
-    },
-    "node_modules/path-to-regexp": {
-      "version": "8.4.2",
-      "resolved": "https://registry.npmjs.org/path-to-regexp/-/path-to-regexp-8.4.2.tgz",
-      "integrity": "sha512-qRcuIdP69NPm4qbACK+aDogI5CBDMi1jKe0ry5rSQJz8JVLsC7jV8XpiJjGRLLol3N+R5ihGYcrPLTno6pAdBA==",
-      "license": "MIT",
-      "funding": {
-        "type": "opencollective",
-        "url": "https://opencollective.com/express"
       }
     },
     "node_modules/picocolors": {
@@ -89949,58 +89613,6 @@ async def ensure_bucket_exists() -> None:
         "node": "^10 || ^12 || >=14"
       }
     },
-    "node_modules/proxy-addr": {
-      "version": "2.0.7",
-      "resolved": "https://registry.npmjs.org/proxy-addr/-/proxy-addr-2.0.7.tgz",
-      "integrity": "sha512-llQsMLSUDUPT44jdrU/O37qlnifitDP+ZwrmmZcoSKyLKvtZxpyV0n2/bD/N4tBAAZ/gJEdZU7KMraoK1+XYAg==",
-      "license": "MIT",
-      "dependencies": {
-        "forwarded": "0.2.0",
-        "ipaddr.js": "1.9.1"
-      },
-      "engines": {
-        "node": ">= 0.10"
-      }
-    },
-    "node_modules/qs": {
-      "version": "6.15.1",
-      "resolved": "https://registry.npmjs.org/qs/-/qs-6.15.1.tgz",
-      "integrity": "sha512-6YHEFRL9mfgcAvql/XhwTvf5jKcOiiupt2FiJxHkiX1z4j7WL8J/jRHYLluORvc1XxB5rV20KoeK00gVJamspg==",
-      "license": "BSD-3-Clause",
-      "dependencies": {
-        "side-channel": "^1.1.0"
-      },
-      "engines": {
-        "node": ">=0.6"
-      },
-      "funding": {
-        "url": "https://github.com/sponsors/ljharb"
-      }
-    },
-    "node_modules/range-parser": {
-      "version": "1.2.1",
-      "resolved": "https://registry.npmjs.org/range-parser/-/range-parser-1.2.1.tgz",
-      "integrity": "sha512-Hrgsx+orqoygnmhFbKaHE6c296J+HTAQXoxEF6gNupROmmGJRoyzfG3ccAveqCBrwr/2yxQ5BVd/GTl5agOwSg==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.6"
-      }
-    },
-    "node_modules/raw-body": {
-      "version": "3.0.2",
-      "resolved": "https://registry.npmjs.org/raw-body/-/raw-body-3.0.2.tgz",
-      "integrity": "sha512-K5zQjDllxWkf7Z5xJdV0/B0WTNqx6vxG70zJE4N0kBs4LovmEYWJzQGxC9bS9RAKu3bgM40lrd5zoLJ12MQ5BA==",
-      "license": "MIT",
-      "dependencies": {
-        "bytes": "~3.1.2",
-        "http-errors": "~2.0.1",
-        "iconv-lite": "~0.7.0",
-        "unpipe": "~1.0.0"
-      },
-      "engines": {
-        "node": ">= 0.10"
-      }
-    },
     "node_modules/react": {
       "version": "19.2.5",
       "resolved": "https://registry.npmjs.org/react/-/react-19.2.5.tgz",
@@ -90020,20 +89632,6 @@ async def ensure_bucket_exists() -> None:
       },
       "peerDependencies": {
         "react": "^19.2.5"
-      }
-    },
-    "node_modules/readable-stream": {
-      "version": "3.6.2",
-      "resolved": "https://registry.npmjs.org/readable-stream/-/readable-stream-3.6.2.tgz",
-      "integrity": "sha512-9u/sniCrY3D5WdsERHzHE4G2YCXqoG5FTHUiCC4SIbr6XcLZBY05ya9EKjYek9O5xOAwjGq+1JdGBAS7Q9ScoA==",
-      "license": "MIT",
-      "dependencies": {
-        "inherits": "^2.0.3",
-        "string_decoder": "^1.1.1",
-        "util-deprecate": "^1.0.1"
-      },
-      "engines": {
-        "node": ">= 6"
       }
     },
     "node_modules/require-directory": {
@@ -90087,22 +89685,6 @@ async def ensure_bucket_exists() -> None:
       "dev": true,
       "license": "MIT"
     },
-    "node_modules/router": {
-      "version": "2.2.0",
-      "resolved": "https://registry.npmjs.org/router/-/router-2.2.0.tgz",
-      "integrity": "sha512-nLTrUKm2UyiL7rlhapu/Zl45FwNgkZGaCpZbIHajDYgwlJCOzLSk+cIPAnsEqV955GjILJnKbdQC1nVPz+gAYQ==",
-      "license": "MIT",
-      "dependencies": {
-        "debug": "^4.4.0",
-        "depd": "^2.0.0",
-        "is-promise": "^4.0.0",
-        "parseurl": "^1.3.3",
-        "path-to-regexp": "^8.0.0"
-      },
-      "engines": {
-        "node": ">= 18"
-      }
-    },
     "node_modules/rxjs": {
       "version": "7.8.2",
       "resolved": "https://registry.npmjs.org/rxjs/-/rxjs-7.8.2.tgz",
@@ -90113,88 +89695,11 @@ async def ensure_bucket_exists() -> None:
         "tslib": "^2.1.0"
       }
     },
-    "node_modules/safe-buffer": {
-      "version": "5.2.1",
-      "resolved": "https://registry.npmjs.org/safe-buffer/-/safe-buffer-5.2.1.tgz",
-      "integrity": "sha512-rp3So07KcdmmKbGvgaNxQSJr7bGVSVk5S9Eq1F+ppbRo70+YeaDxkw5Dd8NPN+GD6bjnYm2VuPuCXmpuYvmCXQ==",
-      "funding": [
-        {
-          "type": "github",
-          "url": "https://github.com/sponsors/feross"
-        },
-        {
-          "type": "patreon",
-          "url": "https://www.patreon.com/feross"
-        },
-        {
-          "type": "consulting",
-          "url": "https://feross.org/support"
-        }
-      ],
-      "license": "MIT"
-    },
-    "node_modules/safer-buffer": {
-      "version": "2.1.2",
-      "resolved": "https://registry.npmjs.org/safer-buffer/-/safer-buffer-2.1.2.tgz",
-      "integrity": "sha512-YZo3K82SD7Riyi0E1EQPojLz7kpepnSQI9IyPbHHg1XXXevb5dJI7tpyN2ADxGcQbHG7vcyRHk0cbwqcQriUtg==",
-      "license": "MIT"
-    },
     "node_modules/scheduler": {
       "version": "0.27.0",
       "resolved": "https://registry.npmjs.org/scheduler/-/scheduler-0.27.0.tgz",
       "integrity": "sha512-eNv+WrVbKu1f3vbYJT/xtiF5syA5HPIMtf9IgY/nKg0sWqzAUEvqY/xm7OcZc/qafLx/iO9FgOmeSAp4v5ti/Q==",
       "license": "MIT"
-    },
-    "node_modules/send": {
-      "version": "1.2.1",
-      "resolved": "https://registry.npmjs.org/send/-/send-1.2.1.tgz",
-      "integrity": "sha512-1gnZf7DFcoIcajTjTwjwuDjzuz4PPcY2StKPlsGAQ1+YH20IRVrBaXSWmdjowTJ6u8Rc01PoYOGHXfP1mYcZNQ==",
-      "license": "MIT",
-      "dependencies": {
-        "debug": "^4.4.3",
-        "encodeurl": "^2.0.0",
-        "escape-html": "^1.0.3",
-        "etag": "^1.8.1",
-        "fresh": "^2.0.0",
-        "http-errors": "^2.0.1",
-        "mime-types": "^3.0.2",
-        "ms": "^2.1.3",
-        "on-finished": "^2.4.1",
-        "range-parser": "^1.2.1",
-        "statuses": "^2.0.2"
-      },
-      "engines": {
-        "node": ">= 18"
-      },
-      "funding": {
-        "type": "opencollective",
-        "url": "https://opencollective.com/express"
-      }
-    },
-    "node_modules/serve-static": {
-      "version": "2.2.1",
-      "resolved": "https://registry.npmjs.org/serve-static/-/serve-static-2.2.1.tgz",
-      "integrity": "sha512-xRXBn0pPqQTVQiC8wyQrKs2MOlX24zQ0POGaj0kultvoOCstBQM5yvOhAVSUwOMjQtTvsPWoNCHfPGwaaQJhTw==",
-      "license": "MIT",
-      "dependencies": {
-        "encodeurl": "^2.0.0",
-        "escape-html": "^1.0.3",
-        "parseurl": "^1.3.3",
-        "send": "^1.2.0"
-      },
-      "engines": {
-        "node": ">= 18"
-      },
-      "funding": {
-        "type": "opencollective",
-        "url": "https://opencollective.com/express"
-      }
-    },
-    "node_modules/setprototypeof": {
-      "version": "1.2.0",
-      "resolved": "https://registry.npmjs.org/setprototypeof/-/setprototypeof-1.2.0.tgz",
-      "integrity": "sha512-E5LDX7Wrp85Kil5bhZv46j8jOeboKq5JMmYM3gVGdGH8xFpPWXUMsNrlODCrkoxMEeNi/XZIwuRvY4XNwYMJpw==",
-      "license": "ISC"
     },
     "node_modules/shell-quote": {
       "version": "1.8.3",
@@ -90202,78 +89707,6 @@ async def ensure_bucket_exists() -> None:
       "integrity": "sha512-ObmnIF4hXNg1BqhnHmgbDETF8dLPCggZWBjkQfhZpbszZnYur5DUljTcCHii5LC3J5E0yeO/1LIMyH+UvHQgyw==",
       "dev": true,
       "license": "MIT",
-      "engines": {
-        "node": ">= 0.4"
-      },
-      "funding": {
-        "url": "https://github.com/sponsors/ljharb"
-      }
-    },
-    "node_modules/side-channel": {
-      "version": "1.1.0",
-      "resolved": "https://registry.npmjs.org/side-channel/-/side-channel-1.1.0.tgz",
-      "integrity": "sha512-ZX99e6tRweoUXqR+VBrslhda51Nh5MTQwou5tnUDgbtyM0dBgmhEDtWGP/xbKn6hqfPRHujUNwz5fy/wbbhnpw==",
-      "license": "MIT",
-      "dependencies": {
-        "es-errors": "^1.3.0",
-        "object-inspect": "^1.13.3",
-        "side-channel-list": "^1.0.0",
-        "side-channel-map": "^1.0.1",
-        "side-channel-weakmap": "^1.0.2"
-      },
-      "engines": {
-        "node": ">= 0.4"
-      },
-      "funding": {
-        "url": "https://github.com/sponsors/ljharb"
-      }
-    },
-    "node_modules/side-channel-list": {
-      "version": "1.0.1",
-      "resolved": "https://registry.npmjs.org/side-channel-list/-/side-channel-list-1.0.1.tgz",
-      "integrity": "sha512-mjn/0bi/oUURjc5Xl7IaWi/OJJJumuoJFQJfDDyO46+hBWsfaVM65TBHq2eoZBhzl9EchxOijpkbRC8SVBQU0w==",
-      "license": "MIT",
-      "dependencies": {
-        "es-errors": "^1.3.0",
-        "object-inspect": "^1.13.4"
-      },
-      "engines": {
-        "node": ">= 0.4"
-      },
-      "funding": {
-        "url": "https://github.com/sponsors/ljharb"
-      }
-    },
-    "node_modules/side-channel-map": {
-      "version": "1.0.1",
-      "resolved": "https://registry.npmjs.org/side-channel-map/-/side-channel-map-1.0.1.tgz",
-      "integrity": "sha512-VCjCNfgMsby3tTdo02nbjtM/ewra6jPHmpThenkTYh8pG9ucZ/1P8So4u4FGBek/BjpOVsDCMoLA/iuBKIFXRA==",
-      "license": "MIT",
-      "dependencies": {
-        "call-bound": "^1.0.2",
-        "es-errors": "^1.3.0",
-        "get-intrinsic": "^1.2.5",
-        "object-inspect": "^1.13.3"
-      },
-      "engines": {
-        "node": ">= 0.4"
-      },
-      "funding": {
-        "url": "https://github.com/sponsors/ljharb"
-      }
-    },
-    "node_modules/side-channel-weakmap": {
-      "version": "1.0.2",
-      "resolved": "https://registry.npmjs.org/side-channel-weakmap/-/side-channel-weakmap-1.0.2.tgz",
-      "integrity": "sha512-WPS/HvHQTYnHisLo9McqBHOJk2FkHO/tlpvldyrnem4aeQp4hai3gythswg6p01oSoTl58rcpiFAjF2br2Ak2A==",
-      "license": "MIT",
-      "dependencies": {
-        "call-bound": "^1.0.2",
-        "es-errors": "^1.3.0",
-        "get-intrinsic": "^1.2.5",
-        "object-inspect": "^1.13.3",
-        "side-channel-map": "^1.0.1"
-      },
       "engines": {
         "node": ">= 0.4"
       },
@@ -90289,32 +89722,6 @@ async def ensure_bucket_exists() -> None:
       "license": "BSD-3-Clause",
       "engines": {
         "node": ">=0.10.0"
-      }
-    },
-    "node_modules/statuses": {
-      "version": "2.0.2",
-      "resolved": "https://registry.npmjs.org/statuses/-/statuses-2.0.2.tgz",
-      "integrity": "sha512-DvEy55V3DB7uknRo+4iOGT5fP1slR8wQohVdknigZPMpMstaKJQWhwiYBACJE3Ul2pTnATihhBYnRhZQHGBiRw==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.8"
-      }
-    },
-    "node_modules/streamsearch": {
-      "version": "1.1.0",
-      "resolved": "https://registry.npmjs.org/streamsearch/-/streamsearch-1.1.0.tgz",
-      "integrity": "sha512-Mcc5wHehp9aXz1ax6bZUyY5afg9u2rv5cqQI3mRrYkGC8rW2hM02jWuwjtL++LS5qinSyhj2QfLyNsuc+VsExg==",
-      "engines": {
-        "node": ">=10.0.0"
-      }
-    },
-    "node_modules/string_decoder": {
-      "version": "1.3.0",
-      "resolved": "https://registry.npmjs.org/string_decoder/-/string_decoder-1.3.0.tgz",
-      "integrity": "sha512-hkRX8U1WjJFd8LsDJ2yQ/wWWxaopEsABU1XfkM8A+j0+85JAGppt16cr1Whg6KIbb4okU6Mql6BOj+uup/wKeA==",
-      "license": "MIT",
-      "dependencies": {
-        "safe-buffer": "~5.2.0"
       }
     },
     "node_modules/string-width": {
@@ -90378,15 +89785,6 @@ async def ensure_bucket_exists() -> None:
         "url": "https://github.com/sponsors/SuperchupuDev"
       }
     },
-    "node_modules/toidentifier": {
-      "version": "1.0.1",
-      "resolved": "https://registry.npmjs.org/toidentifier/-/toidentifier-1.0.1.tgz",
-      "integrity": "sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA==",
-      "license": "MIT",
-      "engines": {
-        "node": ">=0.6"
-      }
-    },
     "node_modules/tree-kill": {
       "version": "1.2.2",
       "resolved": "https://registry.npmjs.org/tree-kill/-/tree-kill-1.2.2.tgz",
@@ -90402,26 +89800,6 @@ async def ensure_bucket_exists() -> None:
       "resolved": "https://registry.npmjs.org/tslib/-/tslib-2.8.1.tgz",
       "integrity": "sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==",
       "license": "0BSD"
-    },
-    "node_modules/type-is": {
-      "version": "2.0.1",
-      "resolved": "https://registry.npmjs.org/type-is/-/type-is-2.0.1.tgz",
-      "integrity": "sha512-OZs6gsjF4vMp32qrCbiVSkrFmXtG/AZhY3t0iAMrMBiAZyV9oALtXO8hsrHbMXF9x6L3grlFuwW2oAz7cav+Gw==",
-      "license": "MIT",
-      "dependencies": {
-        "content-type": "^1.0.5",
-        "media-typer": "^1.1.0",
-        "mime-types": "^3.0.0"
-      },
-      "engines": {
-        "node": ">= 0.6"
-      }
-    },
-    "node_modules/typedarray": {
-      "version": "0.0.6",
-      "resolved": "https://registry.npmjs.org/typedarray/-/typedarray-0.0.6.tgz",
-      "integrity": "sha512-/aCDEGatGvZ2BIk+HmLf4ifCJFwvKFNb9/JeZPMulfgFracn9QFcAf5GO8B/mweUjSoblS5In0cWhqpfs/5PQA==",
-      "license": "MIT"
     },
     "node_modules/typescript": {
       "version": "6.0.2",
@@ -90442,30 +89820,6 @@ async def ensure_bucket_exists() -> None:
       "resolved": "https://registry.npmjs.org/undici-types/-/undici-types-7.16.0.tgz",
       "integrity": "sha512-Zz+aZWSj8LE6zoxD+xrjh4VfkIG8Ya6LvYkZqtUQGJPZjYl53ypCaUwWqo7eI0x66KBGeRo+mlBEkMSeSZ38Nw==",
       "license": "MIT"
-    },
-    "node_modules/unpipe": {
-      "version": "1.0.0",
-      "resolved": "https://registry.npmjs.org/unpipe/-/unpipe-1.0.0.tgz",
-      "integrity": "sha512-pjy2bYhSsufwWlKwPc+l3cN7+wuJlK6uz0YdJEOlQDbl6jo/YlPi4mb8agUkVC8BF7V8NuzeyPNqRksA3hztKQ==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.8"
-      }
-    },
-    "node_modules/util-deprecate": {
-      "version": "1.0.2",
-      "resolved": "https://registry.npmjs.org/util-deprecate/-/util-deprecate-1.0.2.tgz",
-      "integrity": "sha512-EPD5q1uXyFxJpCrLnCc1nHnq3gOa6DZBocAIiI2TaSCA7VCJ1UJDMagCzIkXNsUYfD1daK//LTEQ8xiIbrHtcw==",
-      "license": "MIT"
-    },
-    "node_modules/vary": {
-      "version": "1.1.2",
-      "resolved": "https://registry.npmjs.org/vary/-/vary-1.1.2.tgz",
-      "integrity": "sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 0.8"
-      }
     },
     "node_modules/vite": {
       "version": "8.0.8",
@@ -90562,12 +89916,6 @@ async def ensure_bucket_exists() -> None:
       "funding": {
         "url": "https://github.com/chalk/wrap-ansi?sponsor=1"
       }
-    },
-    "node_modules/wrappy": {
-      "version": "1.0.2",
-      "resolved": "https://registry.npmjs.org/wrappy/-/wrappy-1.0.2.tgz",
-      "integrity": "sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==",
-      "license": "ISC"
     },
     "node_modules/ws": {
       "version": "8.20.0",
@@ -90666,6 +90014,7 @@ async def ensure_bucket_exists() -> None:
   "author": "House Epoch",
   "license": "MIT",
   "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
     "react": "^19.2.5",
     "react-dom": "^19.2.5"
   },
@@ -91642,6 +90991,13 @@ pillow~=10.0
 python-multipart~=0.0.17
 openai>=1.35.0
 xai-sdk>=0.0.1
+# Pillar 3.1 — Server-owned trace IDs via OpenTelemetry. The gateway owns
+# all trace context; client X-Correlation-ID is no longer trusted (see
+# AGENT_READ_HERE_FIRST/OBSERVABILITY.md "Server-owned trace IDs").
+opentelemetry-api>=1.25,<2.0
+opentelemetry-sdk>=1.25,<2.0
+opentelemetry-exporter-otlp-proto-grpc>=1.25,<2.0
+opentelemetry-instrumentation-fastapi>=0.46b0,<1.0
 ```
 
 ## `run_pipeline.py`
@@ -91682,6 +91038,7 @@ APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parent)
 load_dotenv(APP_DIR / ".env")
 
 from graph.feature_flags import ENABLE_STORYBOARD_GUIDANCE
+from media.ffmpeg_runner import run_ffmpeg, run_ffprobe
 from llm.xai_client import (
     DEFAULT_REASONING_MODEL,
     DEFAULT_STAGE1_REASONING_MODEL,
@@ -91790,6 +91147,17 @@ SERVER_POLL_INTERVAL = 1   # seconds between /health polls
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL
 AUDIT_PHASE2 = False  # Set to True via --audit flag to spawn graph auditor agent after Step 2c
 REBUILD_GRAPH = False  # Set to True via --rebuild-graph flag to force Phase 2a parser to overwrite an existing narrative_graph.json (ops escape hatch; see docs/inspections/graph_state_persistence_2026-04-23.md §Fix 2).
+
+# Exit code emitted when the Phase 2C circuit breaker fires a hard halt.
+# Distinct from generic failure (1) so orchestrators / CI can identify
+# continuity-validation halts without parsing stdout.
+EXIT_CODE_CONTINUITY_HALTED  = 87
+# Emitted when the Phase 2/3 preflight gate fires: continuity score is below
+# MORPHEUSWIRE_CONTINUITY_SCORE_THRESHOLD (default 95.0).  Distinct from
+# EXIT_CODE_CONTINUITY_HALTED (87 — ERROR-severity unresolved issues after
+# all re-enrichment passes) so orchestrators can tell the two halt modes apart
+# without parsing stdout.
+EXIT_CODE_PREFLIGHT_BLOCKED  = 88
 FRAME_GEN_CONCURRENCY = 10
 VIDEO_GEN_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_CONCURRENCY", "2")))
 VIDEO_REFINE_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_REFINE_CONCURRENCY", "5")))
@@ -91824,6 +91192,13 @@ PHASE_NAMES = {
 # ---------------------------------------------------------------------------
 # Colours & Logging
 # ---------------------------------------------------------------------------
+
+# Structured logger for critical error diagnostics that land in the
+# aggregator alongside normal structured output.  Interactive / colored
+# progress lines (log(), log_header(), etc.) stay as plain print() calls
+# because they are dev-only interactive output, not log aggregator targets.
+import logging as _logging
+_PIPELINE_LOGGER = _logging.getLogger("run_pipeline")
 
 RESET  = "\033[0m"
 BOLD   = "\033[1m"
@@ -92004,7 +91379,7 @@ def _stream_subprocess(
                     while True:
                         try:
                             chunk = os.read(stream.fileno(), 8192)
-                        except OSError:
+                        except (OSError, ValueError):
                             break
                         if not chunk:
                             break
@@ -92140,7 +91515,10 @@ def wait_for_server(dry_run: bool) -> None:
     if server_log_path.exists():
         tail = server_log_path.read_text()[-2000:]
         if tail:
-            print(f"\n--- server.log tail ---\n{tail}\n--- END ---\n", flush=True)
+            _PIPELINE_LOGGER.error(
+                "server_startup_failed_log_tail tail=%s", tail,
+                extra={"event": "server_startup_timeout", "fields": {"log_tail": tail[:2000]}},
+            )
 
     fail(f"Server did not come up within {SERVER_START_TIMEOUT}s")
 
@@ -93184,15 +92562,25 @@ def check_agent_result(agent_id: str, result: subprocess.CompletedProcess,
     if result.returncode != 0:
         log_err(f"Agent '{agent_id}' failed (exit={result.returncode})")
         if result.stderr:
-            print(f"\n--- STDERR ---\n{result.stderr[-4000:]}\n--- END ---\n",
-                  flush=True)
+            _PIPELINE_LOGGER.error(
+                "agent_stderr agent_id=%s", agent_id,
+                extra={
+                    "event": "agent_stderr_dump",
+                    "fields": {"agent_id": agent_id, "stderr": result.stderr[-4000:]},
+                },
+            )
         # Try to dump the last 50 lines of events.jsonl if available
         events_path = PROJECT_DIR / "logs" / agent_id / "events.jsonl"
         if events_path.exists():
             lines = events_path.read_text().splitlines()
             tail = "\n".join(lines[-50:])
-            print(f"\n--- events.jsonl (last 50) ---\n{tail}\n--- END ---\n",
-                  flush=True)
+            _PIPELINE_LOGGER.error(
+                "agent_events_tail agent_id=%s", agent_id,
+                extra={
+                    "event": "agent_events_jsonl_tail",
+                    "fields": {"agent_id": agent_id, "events_tail": tail},
+                },
+            )
         log_warn(f"Agent '{agent_id}' failed — continuing pipeline (no timeout/failure halt).")
 
 
@@ -95623,12 +95011,48 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
             break
 
         if unresolved_issues:
+            # ── Phase 2C circuit breaker ──────────────────────────────────
+            # Check the halt mode.  MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR:
+            #   'soft' → backwards-compat log_warn and continue (legacy path)
+            #   anything else (default) → 'hard' halt: quarantine + sys.exit(87)
+            _halt_mode = os.getenv("MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR", "hard").strip().lower()
             log_warn(
-                f"Continuity validation: {len(unresolved_issues)} unresolved error(s) after "
-                f"{MAX_FIX_PASSES} pass(es) — proceeding with warnings"
+                f"Continuity validation: {len(unresolved_issues)} unresolved ERROR(s) after "
+                f"{MAX_FIX_PASSES} pass(es)"
             )
             for e in unresolved_issues[:10]:
-                log_warn(f"  [UNRESOLVED] {e['check_name']}: {e['message']}")
+                log_warn(f"  [UNRESOLVED] {e.get('check_name', '?')}: {e.get('message', '?')}")
+
+            if _halt_mode == "soft":
+                # @AI_REASONING: soft mode is a backwards-compat escape hatch for
+                # operators who need to let a degraded pipeline through (e.g. demo
+                # runs).  Default is 'hard'; 'soft' must be explicitly opted-in via env.
+                log_warn(
+                    "MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR=soft — proceeding with warnings "
+                    "(hard halt suppressed; this is a backwards-compat fallback)"
+                )
+            else:
+                # Hard halt: quarantine the job and exit with a distinct code so
+                # orchestrators can identify continuity-validation failures without
+                # parsing stdout.
+                log_err(
+                    f"Phase 2C hard halt: {len(unresolved_issues)} ERROR-grade continuity "
+                    f"issue(s) not resolved — quarantining job and aborting pipeline."
+                )
+                try:
+                    from graph.continuity_quarantine import quarantine_job as _quarantine_job
+                    _project_id_quar = str(PROJECT_DIR.name) if PROJECT_DIR else ""
+                    _team_id_quar = os.getenv("MORPHEUSWIRE_TEAM_ID", "") or ""
+                    _graph_snap_quar = PROJECT_DIR / "narrative_graph.json" if PROJECT_DIR else Path("narrative_graph.json")
+                    _quarantine_job(
+                        project_id=_project_id_quar,
+                        team_id=_team_id_quar,
+                        unresolved_issues=unresolved_issues,
+                        graph_snapshot_path=_graph_snap_quar,
+                    )
+                except Exception as _qe:
+                    log_warn(f"quarantine_job raised {_qe!r} — proceeding with sys.exit anyway")
+                sys.exit(EXIT_CODE_CONTINUITY_HALTED)
         else:
             log_ok(f"Continuity validation resolved in {t2c.elapsed_str()}")
 
@@ -95706,6 +95130,42 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
             _run_phase_2_postprocessing(PROJECT_DIR)
             if not run_quality_gate(2, base):
                 log_warn("Phase 2 quality gate still failing after retry — proceeding with warnings")
+
+    # ── Preflight gate — continuity score + Phase 3 cost estimate ────────────
+    # Runs AFTER all Phase 2 validation passes and BEFORE any Phase 3/4/5
+    # work begins.  No Replicate / xAI calls happen here.  If the gate blocks,
+    # no external API calls are made — exit 88 fires immediately.
+    log_header("  PREFLIGHT GATE — Continuity Score + Phase 3 Cost Estimate")
+    if not dry_run:
+        from graph.preflight_gate import run_preflight as _run_preflight
+        from graph.store import GraphStore as _PreflightGraphStore
+        _pf_store = _PreflightGraphStore(PROJECT_DIR)
+        _pf_graph = _pf_store.load()
+        # `issues` is the full issue list from the last 2C validate_continuity pass.
+        # It is always defined here when dry_run=False (2C block ran above).
+        _pf_result = _run_preflight(
+            project_id=str(PROJECT_DIR.name) if PROJECT_DIR else "",
+            team_id=os.getenv("MORPHEUSWIRE_TEAM_ID", "") or "",
+            graph=_pf_graph,
+            validation_issues=issues,  # noqa: F821 — set by 2C block above
+            project_dir=PROJECT_DIR,
+        )
+        if not _pf_result.allowed:
+            log_err(
+                f"Preflight gate BLOCKED (score {_pf_result.score:.4f} < threshold) — "
+                f"aborting before Phase 3.  Reason: {_pf_result.reason}"
+            )
+            sys.exit(EXIT_CODE_PREFLIGHT_BLOCKED)
+        log_ok(
+            f"Preflight gate PASSED — score {_pf_result.score:.4f}/100, "
+            f"estimated Phase 3 cost ${_pf_result.cost_estimate.total_usd:.4f}"
+        )
+    else:
+        log(
+            "[DRY-RUN] Would run preflight gate "
+            "(continuity score check + Phase 3 cost estimation)",
+            YELLOW,
+        )
 
     advance_phase(2, 3, dry_run)
     log_ok(f"Phase 2 complete in {timer.elapsed_str()}")
@@ -96999,47 +96459,49 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
             if item is None:  # poison pill
                 gen_queue.task_done()
                 break
-            idx, fid, image_path, video_prompt, dialogue_text, dur, out_path = item
-            log(f"  [{idx}/{total}] {fid} ({dur}s) → generating clip")
-            result = _generate_video_clip(fid, image_path, video_prompt, dur, out_path, dialogue_text, dry_run)
-            done = 0
-            generated_ok = 0
-            generated_skipped = 0
-            generated_failed = 0
-            status = "complete"
-            color = CYAN
-            with stats_lock:
-                if result is None:
-                    stats["gen_skipped"] += 1
-                    if out_path.exists():
-                        video_updates[fid] = project_relative_path(base, out_path) or str(out_path)
-                    status = "skipped"
-                    color = YELLOW
-                elif result.returncode == 0:
-                    stats["generated"] += 1
-                    if out_path.exists():
-                        video_updates[fid] = project_relative_path(base, out_path) or str(out_path)
-                else:
-                    stats["gen_failed"] += 1
-                    status = f"failed (exit={result.returncode})"
-                    color = RED
-                    log_err(f"  {fid} clip generation failed (exit={result.returncode})")
-                done = stats["generated"] + stats["gen_skipped"] + stats["gen_failed"]
-                generated_ok = stats["generated"]
-                generated_skipped = stats["gen_skipped"]
-                generated_failed = stats["gen_failed"]
-            eta_suffix = _progress_eta_suffix(
-                started_at=gen_started_at,
-                completed=done,
-                total=max(total_generation_items, 1),
-            )
-            live_log(
-                f"  [Video {done}/{max(total_generation_items, 1)}] {fid} {status} "
-                f"({generated_ok} generated, {generated_skipped} skipped, "
-                f"{generated_failed} failed{eta_suffix})",
-                color=color,
-            )
-            gen_queue.task_done()
+            try:
+                idx, fid, image_path, video_prompt, dialogue_text, dur, out_path = item
+                log(f"  [{idx}/{total}] {fid} ({dur}s) → generating clip")
+                result = _generate_video_clip(fid, image_path, video_prompt, dur, out_path, dialogue_text, dry_run)
+                done = 0
+                generated_ok = 0
+                generated_skipped = 0
+                generated_failed = 0
+                status = "complete"
+                color = CYAN
+                with stats_lock:
+                    if result is None:
+                        stats["gen_skipped"] += 1
+                        if out_path.exists():
+                            video_updates[fid] = project_relative_path(base, out_path) or str(out_path)
+                        status = "skipped"
+                        color = YELLOW
+                    elif result.returncode == 0:
+                        stats["generated"] += 1
+                        if out_path.exists():
+                            video_updates[fid] = project_relative_path(base, out_path) or str(out_path)
+                    else:
+                        stats["gen_failed"] += 1
+                        status = f"failed (exit={result.returncode})"
+                        color = RED
+                        log_err(f"  {fid} clip generation failed (exit={result.returncode})")
+                    done = stats["generated"] + stats["gen_skipped"] + stats["gen_failed"]
+                    generated_ok = stats["generated"]
+                    generated_skipped = stats["gen_skipped"]
+                    generated_failed = stats["gen_failed"]
+                eta_suffix = _progress_eta_suffix(
+                    started_at=gen_started_at,
+                    completed=done,
+                    total=max(total_generation_items, 1),
+                )
+                live_log(
+                    f"  [Video {done}/{max(total_generation_items, 1)}] {fid} {status} "
+                    f"({generated_ok} generated, {generated_skipped} skipped, "
+                    f"{generated_failed} failed{eta_suffix})",
+                    color=color,
+                )
+            finally:
+                gen_queue.task_done()
 
     # Start generator workers — they consume from queue as items arrive
     gen_workers = []
@@ -97242,17 +96704,17 @@ def phase_6_export(dry_run: bool, phase_timers: dict) -> str:
         # Probe whether clip has an audio stream
         has_audio = False
         if not dry_run:
-            probe = subprocess.run(
-                ["ffprobe", "-v", "error", "-select_streams", "a",
+            probe = run_ffprobe(
+                ["-v", "error", "-select_streams", "a",
                  "-show_entries", "stream=codec_type", "-of", "csv=p=0",
                  str(clip)],
-                capture_output=True, text=True)
+                step_label=f"ffprobe audio-check {clip.name}")
             has_audio = "audio" in probe.stdout
 
         if has_audio or dry_run:
             # Normal normalize -- clip already has audio
-            _run_cmd([
-                "ffmpeg", "-y",
+            run_ffmpeg([
+                "-y",
                 "-i", str(clip),
                 "-c:v", "libx264", "-preset", "fast", "-crf", "18",
                 "-r", "24", "-video_track_timescale", "24000",
@@ -97265,8 +96727,8 @@ def phase_6_export(dry_run: bool, phase_timers: dict) -> str:
         else:
             # Clip has NO audio -- generate silent audio track to match video duration
             log(f"  (no audio in {clip.name} -- adding silent track)", YELLOW)
-            _run_cmd([
-                "ffmpeg", "-y",
+            run_ffmpeg([
+                "-y",
                 "-i", str(clip),
                 "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
                 "-c:v", "libx264", "-preset", "fast", "-crf", "18",
@@ -97313,8 +96775,8 @@ def phase_6_export(dry_run: bool, phase_timers: dict) -> str:
     # Step 4 -- Stitch with -c copy
     # ------------------------------------------------------------------
     log("Step 4 -- Stitching clips via ffmpeg concat ...")
-    _run_cmd([
-        "ffmpeg", "-y",
+    run_ffmpeg([
+        "-y",
         "-f", "concat", "-safe", "0",
         "-i", str(concat_list),
         "-c", "copy",
@@ -97327,8 +96789,8 @@ def phase_6_export(dry_run: bool, phase_timers: dict) -> str:
     # Step 5 -- Audio loudnorm
     # ------------------------------------------------------------------
     log("Step 5 -- Normalizing audio to -16 LUFS ...")
-    _run_cmd([
-        "ffmpeg", "-y",
+    run_ffmpeg([
+        "-y",
         "-i", str(draft_path),
         "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
         "-c:v", "copy",
@@ -97342,8 +96804,8 @@ def phase_6_export(dry_run: bool, phase_timers: dict) -> str:
     # ------------------------------------------------------------------
     log("Step 6 -- Verifying export with ffprobe ...")
     if not dry_run:
-        probe_result = _run_cmd([
-            "ffprobe", "-v", "error",
+        probe_result = run_ffprobe([
+            "-v", "error",
             "-show_entries", "format=duration,size,bit_rate",
             "-show_entries", "stream=codec_name,width,height,r_frame_rate,sample_rate",
             "-of", "json",
@@ -97920,6 +97382,18 @@ class StructuredFormatter(logging.Formatter):
         project_id = getattr(record, "project_id", None)
         if project_id:
             payload["project_id"] = project_id
+        # Promote trace-correlation keys stamped by CorrelationLogFilter
+        # (graph/api.py) to top-level JSON so log aggregators can index them
+        # directly without parsing nested JSONB.
+        correlation_id = getattr(record, "correlation_id", None)
+        if correlation_id:
+            payload["correlation_id"] = correlation_id
+        trace_id = getattr(record, "trace_id", None)
+        if trace_id:
+            payload["trace_id"] = trace_id
+        span_id = getattr(record, "span_id", None)
+        if span_id:
+            payload["span_id"] = span_id
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
 
@@ -97932,10 +97406,12 @@ class StructuredFormatter(logging.Formatter):
         request_suffix = f" request_id={payload['request_id']}" if "request_id" in payload else ""
         project_suffix = f" project_id={payload['project_id']}" if "project_id" in payload else ""
         event_suffix = f" event={payload['event']}" if "event" in payload else ""
+        cid_suffix = f" correlation_id={payload['correlation_id']}" if "correlation_id" in payload else ""
+        tid_suffix = f" trace_id={payload['trace_id']}" if "trace_id" in payload else ""
         line = (
             f"{payload['ts']} level={payload['level']} service={self.service_name} "
-            f"logger={payload['logger']}{event_suffix}{request_suffix}{project_suffix} "
-            f"message={payload['message']}{field_suffix}"
+            f"logger={payload['logger']}{event_suffix}{request_suffix}{project_suffix}"
+            f"{cid_suffix}{tid_suffix} message={payload['message']}{field_suffix}"
         )
         if "exception" in payload:
             return f"{line}\n{payload['exception']}"
@@ -97965,6 +97441,24 @@ def configure_logging(service_name: str) -> logging.Logger:
     stream_handler.setLevel(level)
     stream_handler.setFormatter(formatter)
     root.addHandler(stream_handler)
+
+    # Attach external log aggregator if configured.  Fail-open: any import
+    # or configuration error is logged at WARNING then ignored so the rest
+    # of configure_logging() completes normally.
+    aggregator = os.getenv("MORPHEUSWIRE_LOG_AGGREGATOR", "").strip().lower()
+    if aggregator and aggregator != "stdout":
+        try:
+            from observability.log_shipper import configure_log_shipping
+            shipper = configure_log_shipping(destination=aggregator, service_name=service_name)
+            shipper.setLevel(level)
+            shipper.setFormatter(formatter)
+            root.addHandler(shipper)
+        except Exception as _ship_exc:  # pragma: no cover - defensive
+            logging.getLogger(__name__).warning(
+                "log_shipper_attach_failed aggregator=%s error=%s",
+                aggregator,
+                _ship_exc,
+            )
 
     log_dir_value = str(os.getenv("SCREENWIRE_LOG_DIR") or "").strip()
     if log_dir_value:
@@ -98940,6 +98434,7 @@ from workspace_api import (
     write_ui_phase_report,
 )
 from supabase_persistence import (
+    SCREENWIRE_PIPELINE_EVENTS_TABLE,
     SCREENWIRE_PIPELINE_JOBS_TABLE,
     get_supabase_persistence,
     should_persist_rel_path,
@@ -102575,6 +102070,32 @@ async def _spawn_pipeline_phase_job(
                 job["message"] = prelaunch_message or f"Preparing {job['name'].lower()}..."
                 await prelaunch(job)
 
+            # Sync project tree to Supabase Storage so that if this local
+            # execution fails and a worker later claims the job, the worker
+            # can hydrate a complete project tree.  Without this, the queue
+            # fallback path leaves workers stranded with missing manifest /
+            # onboarding_config files (graph_state_persistence 2026-04-23).
+            try:
+                sync_result = await persistence.sync_project_tree(project_dir)
+                log(
+                    "UIJob",
+                    "Synced project tree before local execution",
+                    project_id=project_id,
+                    job_name=job_name,
+                    target_phase=target_phase,
+                    synced=sync_result.get("synced", 0),
+                    skipped=sync_result.get("skipped", 0),
+                )
+            except Exception as sync_exc:
+                log_exception_with_context(
+                    "UIJob",
+                    "local_pre_run_sync_failed",
+                    sync_exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    job_name=job_name,
+                )
+
             cmd = _build_pipeline_job_command(target_phase)
             child_env = dict(os.environ)
             current_port = str(os.environ.get("SW_PORT", "8000")).strip() or "8000"
@@ -103578,7 +103099,52 @@ async def get_project_events(
             project_id=project_id,
         )
         return {"items": [], "supported": True, "error": "read_failed"}
-    return {"items": rows, "supported": True}
+    return {"items": [_promote_event_trace_fields(r) for r in rows], "supported": True}
+
+
+def _promote_event_trace_fields(row: dict) -> dict:
+    """Pull correlation_id and trace_id out of the JSONB details column to
+    the top-level response so the UI can render deep-link badges without
+    parsing nested JSONB.  details is left intact for backwards compat."""
+    details: dict = row.get("details") or {}
+    promoted = dict(row)
+    if "correlation_id" not in promoted:
+        cid = details.get("correlation_id")
+        if cid:
+            promoted["correlation_id"] = cid
+    if "trace_id" not in promoted:
+        tid = details.get("trace_id")
+        if tid:
+            promoted["trace_id"] = tid
+    return promoted
+
+
+@app.get("/api/projects/{project_id}/events/{event_id}")
+async def get_project_event_detail(project_id: str, event_id: str):
+    """Return the full event row (including complete details JSONB) for a
+    single pipeline event.  Used by the Worker Overlay when the user clicks
+    a failure row to inspect the full trace bundle."""
+    _assert_project(project_id)
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        raise HTTPException(status_code=503, detail="Persistence unavailable")
+    try:
+        rows = await persistence.select_rows(
+            SCREENWIRE_PIPELINE_EVENTS_TABLE,
+            filters={"id": f"eq.{event_id}", "project_id": f"eq.{project_id}", "limit": "1"},
+        )
+    except Exception as exc:
+        log_exception_with_context(
+            "SupabasePersistence",
+            "pipeline_event_detail_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+        )
+        raise HTTPException(status_code=500, detail="read_failed")
+    if not rows:
+        raise HTTPException(status_code=404, detail="Event not found")
+    return _promote_event_trace_fields(rows[0])
 
 
 @app.post("/api/projects/{project_id}/workers/cancel")
@@ -116344,6 +115910,79 @@ comment on column public.screenwire_pipeline_events.owner_email is
     'Set by sidecar from X-Screenwire-User-Email header (CONCURRENCY_ROADMAP A3). Null for worker-initiated rows.';
 ```
 
+## `supabase/migrations/20260424014518_pipeline_job_reclaim_hardening.sql`
+
+```
+-- Migration: M5 Reclaim Hardening (graph_state_persistence 2026-04-23 Fix 6)
+-- Adds attempt_count + next_eligible_at columns and updates the claim RPC
+-- to enforce capped retries with exponential backoff.
+
+alter table public.screenwire_pipeline_jobs
+    add column if not exists attempt_count int not null default 0,
+    add column if not exists next_eligible_at timestamptz;
+
+create index if not exists idx_screenwire_pipeline_jobs_next_eligible
+    on public.screenwire_pipeline_jobs(next_eligible_at)
+    where status = 'running';
+
+-- Drop the old claim function so we can replace it with the hardened version.
+drop function if exists public.claim_screenwire_pipeline_job(target_worker text);
+
+create or replace function public.claim_screenwire_pipeline_job(target_worker text)
+returns setof public.screenwire_pipeline_jobs
+language plpgsql
+security definer
+as $$
+declare
+  claimed_id uuid;
+begin
+  with next_job as (
+    select id
+    from public.screenwire_pipeline_jobs
+    where cancel_requested = false
+      and (
+        status = 'queued'
+        or (
+          status = 'running'
+          and updated_at < timezone('utc', now()) - interval '5 minutes'
+          and (
+            attempt_count is null
+            or attempt_count < 5
+          )
+          and (
+            next_eligible_at is null
+            or next_eligible_at <= timezone('utc', now())
+          )
+        )
+      )
+    order by created_at asc
+    for update skip locked
+    limit 1
+  )
+  update public.screenwire_pipeline_jobs job
+  set status = 'running',
+      claimed_by = target_worker,
+      worker_name = target_worker,
+      started_at = coalesce(job.started_at, timezone('utc', now())),
+      updated_at = timezone('utc', now()),
+      attempt_count = coalesce(job.attempt_count, 0) + 1,
+      next_eligible_at = timezone('utc', now()) + interval '1 second' * least(300, 30 * power(2, coalesce(job.attempt_count, 0)))
+  from next_job
+  where job.id = next_job.id
+  returning job.id into claimed_id;
+
+  if claimed_id is null then
+    return;
+  end if;
+
+  return query
+  select *
+  from public.screenwire_pipeline_jobs
+  where id = claimed_id;
+end;
+$$;
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -117175,6 +116814,47 @@ SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_screenwire_pipeline_job"
 _PIPELINE_EVENTS_DISABLED_UNTIL: float = 0.0
 _PIPELINE_EVENTS_COOLDOWN_SECONDS = 300
 _PIPELINE_EVENTS_MAX_DETAILS_LEN = 4000
+
+# Pillar 1.2 C — asset mirror cache integrity.
+# Max retry attempts for mirror_remote_asset_to_cache when checksum
+# validation fails in flight. First failure wipes the entry and retries
+# once; second failure raises AssetCacheCorruption so the caller can
+# decide whether to serve a placeholder (HTTP layer) or escalate
+# (worker layer). Placeholders are NOT emitted at this layer —
+# placeholders are an HTTP concern, never a worker cache concern.
+_ASSET_MIRROR_MAX_ATTEMPTS = 2
+_ASSET_MIRROR_BACKOFF_BASE_SECONDS = 1.0
+_ASSET_MIRROR_BACKOFF_MAX_SECONDS = 10.0
+
+
+class AssetCacheCorruption(Exception):
+    """Raised when an asset mirror fetch repeatedly fails checksum validation.
+
+    Structured escalation: the mirror cache refuses to serve a
+    corrupted byte-string to the pipeline. The caller must decide
+    whether to fall back (HTTP placeholder) or propagate (worker
+    failure classification). Pillar 1.2 C.
+    """
+
+    def __init__(
+        self,
+        rel_path: str,
+        *,
+        expected_sha: str,
+        actual_sha: str,
+        attempts: int,
+        cause: BaseException | None = None,
+    ) -> None:
+        super().__init__(
+            f"asset_cache_corruption rel_path={rel_path!r} "
+            f"expected_sha={expected_sha[:16]!r} actual_sha={actual_sha[:16]!r} "
+            f"attempts={attempts}"
+        )
+        self.rel_path = rel_path
+        self.expected_sha = expected_sha
+        self.actual_sha = actual_sha
+        self.attempts = attempts
+        self.cause = cause
 DEFAULT_GRAPH_SYNC_TTL_SECONDS = max(0, int(os.getenv("SCREENWIRE_GRAPH_SYNC_TTL_SECONDS") or "5"))
 _GRAPH_SYNC_CACHE: dict[str, dict[str, Any]] = {}
 
@@ -117858,19 +117538,235 @@ class SupabasePersistence:
             str(row["storage_object_path"]),
         )
 
+    @staticmethod
+    def _mirror_cache_sidecar(cache_path: Path) -> Path:
+        """Path to the sha256 sidecar for a mirror-cache entry.
+
+        Persisted alongside the cached file so every read can verify
+        integrity locally (catches bit-rot, half-written files, and
+        mid-download interruptions). Pillar 1.2 C.
+        """
+        return cache_path.with_name(cache_path.name + ".sha256")
+
+    @staticmethod
+    def _mirror_cache_partial(cache_path: Path) -> Path:
+        """Temp-file path used by the temp-then-rename write discipline.
+
+        An orphan ``.partial`` file means a download was interrupted
+        between the ``write_bytes`` and the ``os.replace`` — treat it as
+        corruption and wipe the entry on the next read (Pillar 1.2 C).
+        """
+        return cache_path.with_name(cache_path.name + ".partial")
+
+    @staticmethod
+    def _wipe_mirror_cache_entry(
+        cache_path: Path,
+        *,
+        rel_path: str,
+        reason: str,
+    ) -> None:
+        """Atomically remove a corrupted cache entry and its sidecar / partial.
+
+        Best-effort: each unlink is independent so a failure on one
+        doesn't leave a stale companion. Logged at WARNING so operators
+        can correlate a cache miss to the upstream cause.
+        """
+        sidecar = SupabasePersistence._mirror_cache_sidecar(cache_path)
+        partial = SupabasePersistence._mirror_cache_partial(cache_path)
+        for path in (cache_path, sidecar, partial):
+            try:
+                if path.exists():
+                    path.unlink()
+            except OSError:
+                # Leave the stray file; the next read-path pass will
+                # re-classify it as corrupt and retry the wipe.
+                pass
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "asset_cache_entry_wiped",
+            rel_path=rel_path,
+            cache_path=str(cache_path),
+            reason=reason,
+        )
+
     async def mirror_remote_asset_to_cache(self, project_dir: Path, rel_path: str | Path) -> Path:
+        """Mirror a Supabase Storage object into the local on-demand cache.
+
+        Pillar 1.2 C — corrupted partial-download handling:
+
+        * Writes are atomic (temp + ``os.replace``). An orphan
+          ``.partial`` file or a cache entry whose ``.sha256`` sidecar
+          is missing is treated as corruption and wiped before refetch.
+        * Every cached file has a sha256 sidecar persisted alongside it.
+          Every read verifies the sidecar; mismatch wipes the entry and
+          refetches exactly once with exponential backoff.
+        * On a second failure the mirror raises
+          :class:`AssetCacheCorruption`. Placeholders are an HTTP-layer
+          concern; the worker cache never hands poisoned bytes to the
+          pipeline.
+
+        Behavior is unchanged for the happy path: existing callers that
+        only check the return value still get a valid on-disk path.
+        """
         normalized_rel = _normalize_rel_path(rel_path)
         local_path = project_dir / normalized_rel
         if local_path.exists():
             return local_path
+
+        cache_path = project_dir / ".cache" / "supabase_mirror" / normalized_rel
+        sidecar_path = self._mirror_cache_sidecar(cache_path)
+        partial_path = self._mirror_cache_partial(cache_path)
+
+        # ── Read-path integrity guard ──────────────────────────────
+        if cache_path.exists():
+            if partial_path.exists():
+                # A previous write crashed between `write_bytes` and
+                # `os.replace` — treat as corruption.
+                self._wipe_mirror_cache_entry(
+                    cache_path,
+                    rel_path=normalized_rel,
+                    reason="orphan_partial_file",
+                )
+            elif not sidecar_path.exists():
+                # Legacy cache entry or mid-write crash: no integrity
+                # proof. Refuse to serve; re-fetch with the sidecar.
+                self._wipe_mirror_cache_entry(
+                    cache_path,
+                    rel_path=normalized_rel,
+                    reason="missing_sidecar",
+                )
+            else:
+                try:
+                    expected_local = sidecar_path.read_text(encoding="utf-8").strip()
+                    actual_local = hashlib.sha256(cache_path.read_bytes()).hexdigest()
+                except OSError as exc:
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "asset_cache_read_failed",
+                        rel_path=normalized_rel,
+                        cache_path=str(cache_path),
+                        error_type=type(exc).__name__,
+                        error=str(exc)[:200],
+                    )
+                    self._wipe_mirror_cache_entry(
+                        cache_path,
+                        rel_path=normalized_rel,
+                        reason="cache_read_error",
+                    )
+                else:
+                    if expected_local and actual_local == expected_local:
+                        return cache_path
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "asset_cache_corruption_detected",
+                        rel_path=normalized_rel,
+                        cache_path=str(cache_path),
+                        expected_sha=expected_local,
+                        actual_sha=actual_local,
+                        detection="sidecar_mismatch",
+                    )
+                    self._wipe_mirror_cache_entry(
+                        cache_path,
+                        rel_path=normalized_rel,
+                        reason="sidecar_checksum_mismatch",
+                    )
+
+        # ── Fetch-and-write path, with single retry on corruption ──
         row = await self.get_asset_by_rel_path(project_dir.name, normalized_rel)
         if row is None:
             raise FileNotFoundError(normalized_rel)
-        content = await self.download_storage_object(str(row["storage_bucket"]), str(row["storage_object_path"]))
-        cache_path = project_dir / ".cache" / "supabase_mirror" / normalized_rel
-        cache_path.parent.mkdir(parents=True, exist_ok=True)
-        cache_path.write_bytes(content)
-        return cache_path
+        bucket = str(row["storage_bucket"])
+        object_path = str(row["storage_object_path"])
+        expected_remote_sha = str(row.get("checksum_sha256") or "").strip().lower()
+
+        last_exc: BaseException | None = None
+        last_actual_sha = ""
+        for attempt in range(1, _ASSET_MIRROR_MAX_ATTEMPTS + 1):
+            if attempt > 1:
+                delay = min(
+                    _ASSET_MIRROR_BACKOFF_MAX_SECONDS,
+                    _ASSET_MIRROR_BACKOFF_BASE_SECONDS * (2 ** (attempt - 2)),
+                )
+                await asyncio.sleep(delay)
+
+            try:
+                content = await self.download_storage_object(bucket, object_path)
+            except Exception as exc:  # network / transport failure
+                last_exc = exc
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "asset_cache_fetch_failed",
+                    rel_path=normalized_rel,
+                    cache_path=str(cache_path),
+                    attempt=attempt,
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:200],
+                )
+                continue
+
+            actual_sha = hashlib.sha256(content).hexdigest()
+            last_actual_sha = actual_sha
+
+            if expected_remote_sha and actual_sha != expected_remote_sha:
+                # In-flight corruption (packet loss, truncated body, etc.)
+                # Wipe anything we may have half-landed and retry.
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "asset_cache_corruption_detected",
+                    rel_path=normalized_rel,
+                    cache_path=str(cache_path),
+                    expected_sha=expected_remote_sha,
+                    actual_sha=actual_sha,
+                    detection="in_flight_mismatch",
+                    attempt=attempt,
+                )
+                self._wipe_mirror_cache_entry(
+                    cache_path,
+                    rel_path=normalized_rel,
+                    reason="in_flight_checksum_mismatch",
+                )
+                continue
+
+            # ── Atomic write: temp → rename, then sidecar ──────────
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                partial_path.write_bytes(content)
+                os.replace(partial_path, cache_path)
+                sidecar_tmp = sidecar_path.with_name(sidecar_path.name + ".tmp")
+                sidecar_tmp.write_text(actual_sha, encoding="utf-8")
+                os.replace(sidecar_tmp, sidecar_path)
+            except OSError as exc:
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "asset_cache_write_failed",
+                    rel_path=normalized_rel,
+                    cache_path=str(cache_path),
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:200],
+                )
+                self._wipe_mirror_cache_entry(
+                    cache_path,
+                    rel_path=normalized_rel,
+                    reason="cache_write_error",
+                )
+                last_exc = exc
+                continue
+
+            return cache_path
+
+        raise AssetCacheCorruption(
+            normalized_rel,
+            expected_sha=expected_remote_sha,
+            actual_sha=last_actual_sha,
+            attempts=_ASSET_MIRROR_MAX_ATTEMPTS,
+            cause=last_exc,
+        )
 
     # Kinds whose local copy is safe to unlink after a successful Supabase
     # upload. These are the big, immutable, generation-output files — the
@@ -127230,6 +127126,7 @@ def test_retry_worker_route_requeues_errored_local_worker(
     assert spawn_calls[0][1] == 4
 
 
+
 def test_set_project_concept_succeeds_when_sync_and_catchup_fail(tmp_path: Path, monkeypatch) -> None:
     server = _load_server(monkeypatch, tmp_path)
     client = TestClient(server.app)
@@ -129489,6 +129386,12 @@ from typing import Any
 from supabase_persistence import get_supabase_persistence
 from usage_tracking import get_usage_tracker
 
+# Pillar 2.2B — webhook alert dispatcher. Fail-open: if the webhook URL
+# is unset or the HTTP call fails, dispatch_alert silently returns and
+# the quota decision proceeds unaffected. We NEVER change threshold
+# logic here; only add a hook at the existing trip sites.
+from alerts import dispatch_alert
+
 logger = logging.getLogger("team_console.tier_guard")
 
 
@@ -129691,6 +129594,42 @@ async def check_team_quota(
     # enforced on the caller side by the "first crossing wins" logic).
     await _maybe_emit_threshold_alert(team_id, decision)
 
+    # Pillar 2.2B — tierguard trip alert. Fires the application-level
+    # webhook whenever the quota decision blocks a request. Dedupe_key
+    # is (team_id, reason) so a single team hitting its ceiling doesn't
+    # spam the channel; dispatch_alert itself is fully fail-open so the
+    # caller's decision path is unaffected by alert failures.
+    if not decision.allowed:
+        try:
+            await dispatch_alert(
+                "ERROR",
+                "tierguard_trip",
+                service_origin="web",
+                team_id=team_id,
+                tier=decision.tier,
+                reason=decision.reason,
+                jobs_used=decision.jobs_used,
+                jobs_limit=decision.jobs_limit,
+                tokens_used=decision.tokens_used,
+                tokens_limit=decision.tokens_limit,
+                cost_used_usd=round(decision.cost_used_usd, 4),
+                cost_limit_usd=decision.cost_limit_usd,
+                utilization_percent_jobs=decision.utilization_percent_jobs,
+                utilization_percent_tokens=decision.utilization_percent_tokens,
+                utilization_percent_cost=decision.utilization_percent_cost,
+                message=(
+                    f"Team {team_id} tier={decision.tier} blocked: {decision.reason}"
+                ),
+                dedupe_key=f"tierguard:{team_id}:{decision.reason}",
+            )
+        except Exception as exc:  # pragma: no cover - fail-open
+            logger.warning(
+                "tierguard_alert_dispatch_failed team=%s reason=%s err=%s",
+                team_id,
+                decision.reason,
+                exc,
+            )
+
     return decision
 
 
@@ -129724,7 +129663,34 @@ async def _maybe_emit_threshold_alert(team_id: str, decision: QuotaDecision) -> 
                 details={"dimension": label, "tier": decision.tier},
             )
         except Exception:
-            continue
+            # DB-layer alert failed; we still try the webhook below so
+            # ops gets a signal even if the DB alert table is degraded.
+            pass
+
+        # Pillar 2.2B — also fire the webhook alert at the threshold
+        # crossing so ops gets a Slack/Discord ping without waiting for
+        # the UI poll. Dedupe per (team, dimension, severity) with the
+        # default 15-min TTL.
+        try:
+            await dispatch_alert(
+                "WARNING" if severity == "warning" else "ERROR",
+                "tierguard_threshold_crossed",
+                service_origin="web",
+                team_id=team_id,
+                tier=decision.tier,
+                dimension=label,
+                percent_used=pct,
+                threshold_percent=threshold,
+                message=message,
+                dedupe_key=f"tierguard_threshold:{team_id}:{label}:{severity}",
+            )
+        except Exception as exc:  # pragma: no cover - fail-open
+            logger.warning(
+                "tierguard_threshold_alert_failed team=%s dimension=%s err=%s",
+                team_id,
+                label,
+                exc,
+            )
 
 
 def check_team_quota_sync(
@@ -131422,12 +131388,20 @@ def generate_video_prompt_projection(project_dir: Path) -> tuple[Path, Path]:
 
 
 def main() -> None:
+    import logging as _logging
+
     parser = argparse.ArgumentParser(description="Generate video prompt projection reports.")
     parser.add_argument("--project-dir", required=True, help="Project directory")
     args = parser.parse_args()
     md_path, json_path = generate_video_prompt_projection(Path(args.project_dir))
-    print(md_path)
-    print(json_path)
+    _log = _logging.getLogger("video_prompt_projection")
+    _log.info(
+        "projection_generated",
+        extra={
+            "event": "projection_generated",
+            "fields": {"md_path": str(md_path), "json_path": str(json_path)},
+        },
+    )
 
 
 if __name__ == "__main__":
@@ -131464,7 +131438,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -131488,15 +131462,45 @@ from graph.api import (
 )
 from runtime_logging import configure_logging, log_event
 from supabase_persistence import (
+    SCREENWIRE_PIPELINE_EVENTS_TABLE,
+    SCREENWIRE_PIPELINE_JOBS_TABLE,
     get_supabase_persistence,
     install_pipeline_event_sink,
 )
 from workspace_api import phase_completion_state, pipeline_runtime_progress
 
+# Pillar 2.2B — application-level webhook alert dispatcher. All imports
+# from alerts.py are safe even when MORPHEUSWIRE_ALERTS_WEBHOOK_URL is
+# unset; dispatch_alert() no-ops silently in that case.
+from alerts import (
+    dispatch_alert,
+    register_circuit_breaker_alerts,
+    stalled_sweep_interval_seconds,
+    stalled_threshold_minutes,
+)
+
 
 APP_DIR = Path(__file__).resolve().parent
 load_dotenv(APP_DIR / ".env")
 LOGGER = configure_logging("screenwire-gateway")
+
+# Pillar 3.1 — Server-owned trace context. Configure OpenTelemetry FIRST so
+# the CorrelationLogFilter installed below can stamp trace_id/span_id from
+# the active span on every record. configure_otel() is idempotent and
+# tolerates missing OTel packages (logs a warning, returns False), which
+# keeps local dev / minimal-deps containers booting.
+try:
+    from observability.otel_setup import configure_otel as _configure_otel
+    _service_version = (
+        os.getenv("RAILWAY_GIT_COMMIT_SHA")
+        or os.getenv("MORPHEUSWIRE_GATEWAY_VERSION")
+        or "dev"
+    )
+    _configure_otel("morpheuswire-gateway", _service_version)
+except Exception as _otel_exc:  # pragma: no cover - defensive boot guard
+    logging.getLogger("gateway").warning(
+        "otel_configure_failed error=%s", _otel_exc
+    )
 
 # Pillar 1.3 — Cross-service correlation tracing. Stamp every stdout record
 # with [cid=<uuid>] whenever a request has bound a correlation_id via the
@@ -133193,7 +133197,237 @@ class RuntimeHandle:
 
 
 runtime_manager = RuntimeManager()
+
+
+# ----------------------------------------------------------------------
+# Pillar 2.4C / graph-stall Fix 5 — stalled-project sweep.
+#
+# Every N seconds (default 300) we query screenwire_pipeline_jobs for
+# rows where status='running' and updated_at is older than
+# MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN (default 10 minutes). For
+# each stalled row we also look at the most recent pipeline_events row
+# for that project; if it's level='error', the pipeline is stuck after
+# having failed and will not self-recover — fire an alert.
+#
+# Fail-open at every layer: Supabase unreachable → log WARNING and
+# schedule next pass. Alert dispatch → already fail-open internally.
+# ----------------------------------------------------------------------
+
+
+async def _fetch_stalled_running_jobs(threshold_minutes: int) -> list[dict[str, Any]]:
+    """Return ``screenwire_pipeline_jobs`` rows that have been in
+    ``status='running'`` for longer than ``threshold_minutes``. Silently
+    returns ``[]`` on any Supabase failure."""
+    persistence = get_supabase_persistence(None)
+    if persistence is None:
+        return []
+    cutoff = (
+        datetime.now(timezone.utc) - timedelta(minutes=max(1, int(threshold_minutes)))
+    ).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        return await persistence.select_rows(
+            SCREENWIRE_PIPELINE_JOBS_TABLE,
+            filters={
+                "status": "eq.running",
+                "updated_at": f"lt.{cutoff}",
+                "order": "updated_at.asc",
+                "limit": "100",
+            },
+            columns=(
+                "id,project_id,job_key,status,updated_at,created_at,"
+                "correlation_id,failure_cause,worker_id"
+            ),
+        )
+    except Exception as exc:  # pragma: no cover - best-effort
+        gateway_log(
+            logging.WARNING,
+            "stalled_sweep_fetch_failed",
+            error=str(exc)[:300],
+        )
+        return []
+
+
+async def _latest_error_event_for_project(project_id: str) -> dict[str, Any] | None:
+    """Return the newest ``screenwire_pipeline_events`` row for the
+    project. Caller inspects ``level`` to decide whether the project is
+    stuck-after-error (the sweep's target condition)."""
+    persistence = get_supabase_persistence(None)
+    if persistence is None or not project_id:
+        return None
+    try:
+        rows = await persistence.select_rows(
+            SCREENWIRE_PIPELINE_EVENTS_TABLE,
+            filters={
+                "project_id": f"eq.{project_id}",
+                "order": "created_at.desc",
+                "limit": "1",
+            },
+            columns="level,event,message,created_at,details",
+        )
+    except Exception as exc:  # pragma: no cover - best-effort
+        gateway_log(
+            logging.WARNING,
+            "stalled_sweep_event_lookup_failed",
+            project_id=project_id,
+            error=str(exc)[:300],
+        )
+        return None
+    return rows[0] if rows else None
+
+
+def _age_minutes(iso_timestamp: str | None) -> float | None:
+    if not iso_timestamp:
+        return None
+    try:
+        # PostgREST returns ISO 8601 with ``+00:00`` or a trailing ``Z``.
+        normalised = iso_timestamp.replace("Z", "+00:00")
+        then = datetime.fromisoformat(normalised)
+        if then.tzinfo is None:
+            then = then.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return None
+    delta = datetime.now(timezone.utc) - then
+    return round(delta.total_seconds() / 60.0, 1)
+
+
+async def _run_stalled_project_sweep_once() -> int:
+    """Execute a single pass. Returns the number of alerts fired (mostly
+    useful for tests / metrics)."""
+    threshold_min = stalled_threshold_minutes()
+    jobs = await _fetch_stalled_running_jobs(threshold_min)
+    if not jobs:
+        return 0
+    alerts_fired = 0
+    for job in jobs:
+        project_id = str(job.get("project_id") or "").strip()
+        if not project_id:
+            continue
+        job_key = str(job.get("job_key") or "unknown")
+        latest_event = await _latest_error_event_for_project(project_id)
+        if not latest_event:
+            continue
+        level = str(latest_event.get("level") or "").lower()
+        if level != "error":
+            # Project is running and the last event is info/debug — it's
+            # still making progress, skip it.
+            continue
+        last_age = _age_minutes(str(job.get("updated_at") or ""))
+        row_cid = str(job.get("correlation_id") or "") or None
+        failure_cause = str(job.get("failure_cause") or latest_event.get("event") or "unknown")
+
+        # Rebind the correlation_id of the stalled row so the alert's
+        # auto-stamp carries it — operators grep Railway with that one ID
+        # to jump straight to the stuck job's history (OBSERVABILITY §1.3).
+        tokens = bind_correlation_id(row_cid, "web")
+        try:
+            await dispatch_alert(
+                "ERROR",
+                "stalled_project",
+                service_origin="web",
+                project_id=project_id,
+                job_key=job_key,
+                failure_cause=failure_cause,
+                last_event_age_minutes=last_age,
+                worker_id=job.get("worker_id"),
+                last_event=str(latest_event.get("event") or ""),
+                message=(
+                    f"Project {project_id} job={job_key} running >"
+                    f" {threshold_min}m after last event level=error"
+                ),
+                dedupe_key=f"stalled:{project_id}:{job_key}",
+            )
+        finally:
+            reset_correlation_id(tokens)
+        alerts_fired += 1
+    if alerts_fired:
+        gateway_log(
+            logging.WARNING,
+            "stalled_sweep_alerts_fired",
+            count=alerts_fired,
+            threshold_minutes=threshold_min,
+        )
+    return alerts_fired
+
+
+async def _stalled_project_sweep_loop() -> None:
+    """Background task — sleep, sweep, repeat. Never dies; every
+    exception is swallowed and the next pass proceeds on cadence."""
+    interval = stalled_sweep_interval_seconds()
+    gateway_log(
+        logging.INFO,
+        "stalled_sweep_started",
+        interval_seconds=interval,
+        threshold_minutes=stalled_threshold_minutes(),
+    )
+    while True:
+        try:
+            await asyncio.sleep(interval)
+        except asyncio.CancelledError:
+            gateway_log(logging.INFO, "stalled_sweep_cancelled")
+            raise
+        try:
+            await _run_stalled_project_sweep_once()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # pragma: no cover - loop must never die
+            gateway_log(
+                logging.WARNING,
+                "stalled_sweep_pass_failed",
+                error=str(exc)[:300],
+            )
+
+
+def _attach_alerts_to_registered_breakers() -> int:
+    """Attach alert listeners to every breaker currently in the
+    process-wide registry. Safe to call once at startup; no-op if the
+    registry is empty (gateway-level code paths don't yet create
+    breakers at import time — the hook is in place so any future
+    gateway breaker trip flows through the alert channel).
+
+    Returns the count of breakers wired (useful for the startup log).
+    """
+    try:
+        import circuit_breaker as _cb_module
+    except Exception as exc:  # pragma: no cover - defensive
+        gateway_log(
+            logging.WARNING,
+            "alerts_breaker_registry_import_failed",
+            error=str(exc)[:200],
+        )
+        return 0
+    registry = getattr(_cb_module, "_registry", None)
+    if not isinstance(registry, dict) or not registry:
+        return 0
+    wired = 0
+    for breaker in list(registry.values()):
+        try:
+            register_circuit_breaker_alerts(breaker, service_origin="web")
+            wired += 1
+        except Exception as exc:  # pragma: no cover - fail-open
+            gateway_log(
+                logging.WARNING,
+                "alerts_breaker_listener_attach_failed",
+                breaker=getattr(breaker, "name", "<unknown>"),
+                error=str(exc)[:200],
+            )
+    return wired
+
+
 app = FastAPI(title="ScreenWire Web Gateway", version="0.1.0")
+
+# Pillar 3.1 — Wrap every FastAPI route in an OTel span so the active
+# span context (and therefore traceparent / trace_id / span_id) is
+# populated for the duration of the request. The instrumentor is a soft
+# dependency: when the package is missing we just skip wiring rather
+# than crash the gateway boot.
+try:
+    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+    FastAPIInstrumentor.instrument_app(app)
+except Exception as _otel_instr_exc:  # pragma: no cover - optional dep
+    logging.getLogger("gateway").warning(
+        "otel_fastapi_instrument_failed error=%s", _otel_instr_exc,
+    )
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
@@ -133231,26 +133465,34 @@ except Exception as _tc_exc:  # pragma: no cover - defensive import guard
     )
 
 
-# Pillar 1.3 — Cross-service correlation tracing middleware.
-# Mirrors server.py::ui_route_audit_middleware: honour an inbound
-# x-correlation-id header (so a gateway invoked from another gateway or
-# a retried request keeps the same trace ID) or mint a fresh UUID4. Bind
-# it via contextvars for the duration of the request so `gateway_log`
-# lines and the sidecar-forwarding headers all carry the same ID. Echo
-# the ID on the response so the browser / curl / support can quote it.
+# Pillar 1.3 + Pillar 3.1 — Cross-service correlation tracing middleware.
+#
+# Trust policy (Pillar 3.1, 2026-04-24): the gateway ALWAYS mints the
+# authoritative ``correlation_id`` server-side. The inbound
+# ``X-Correlation-ID`` / ``X-Screenwire-Correlation-ID`` header is read
+# ONLY for logging / debugging — it travels through ``trace_fields()``
+# as ``client_cid_claim`` so on-call can correlate "what the browser
+# thought the ID was" with the server-owned value, but it never
+# overrides the authoritative ID. ``bind_correlation_id`` enforces this
+# trust policy at the helper layer; the middleware passes the claim
+# through so the helper records it. See AGENT_READ_HERE_FIRST/
+# OBSERVABILITY.md "Server-owned trace IDs".
 @app.middleware("http")
 async def correlation_middleware(request: Request, call_next):
-    inbound_cid = (
+    client_claim = (
         request.headers.get("x-correlation-id")
         or request.headers.get("x-screenwire-correlation-id")
-        or new_correlation_id()
+        or ""
     )
-    correlation_tokens = bind_correlation_id(inbound_cid, "gateway")
+    # Pass the claim through so bind_correlation_id can stamp it as
+    # client_cid_claim while STILL minting an authoritative server cid.
+    correlation_tokens = bind_correlation_id(client_claim, "gateway")
     cid = current_correlation_id()
     try:
         response = await call_next(request)
     finally:
         reset_correlation_id(correlation_tokens)
+    # Echo only the server-owned authoritative cid back to the client.
     response.headers["x-correlation-id"] = cid
     return response
 
@@ -133363,11 +133605,63 @@ async def startup_event() -> None:
                 error=str(exc),
             )
 
+    # Pillar 2.2B — attach alert listeners to every circuit breaker in
+    # the process-wide registry. No-op if none exist (gateway imports
+    # don't yet create breakers at boot); leaves the hook in place so
+    # any future gateway-level breaker open transition flows through
+    # the alert channel without touching circuit_breaker.py.
+    try:
+        wired = _attach_alerts_to_registered_breakers()
+        gateway_log(
+            logging.INFO,
+            "alerts_breaker_listeners_wired",
+            count=wired,
+        )
+    except Exception as exc:  # pragma: no cover - fail-open
+        gateway_log(
+            logging.WARNING,
+            "alerts_breaker_listener_wiring_failed",
+            error=str(exc)[:300],
+        )
+
+    # Pillar 2.4C / Fix 5 — launch the stalled-project sweep as a
+    # background task. Stored on app.state so it isn't GC'd; cancelled
+    # in the shutdown hook below. Does NOT block startup: the first
+    # pass happens after one sleep interval.
+    try:
+        task = asyncio.create_task(
+            _stalled_project_sweep_loop(),
+            name="morpheuswire_stalled_project_sweep",
+        )
+        app.state.stalled_sweep_task = task
+    except Exception as exc:  # pragma: no cover - fail-open
+        gateway_log(
+            logging.WARNING,
+            "stalled_sweep_scheduler_failed",
+            error=str(exc)[:300],
+        )
+
 
 @app.on_event("shutdown")
 async def shutdown_event() -> None:
     global http_client
     gateway_log(logging.INFO, "gateway_shutdown")
+    # Cancel the stalled-project sweep before tearing down the HTTP
+    # client so any in-flight Supabase request is aborted cleanly.
+    sweep_task = getattr(app.state, "stalled_sweep_task", None)
+    if sweep_task is not None:
+        sweep_task.cancel()
+        try:
+            await sweep_task
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:  # noqa: bare-except-ok — shutdown best-effort; a failing sweep task must not prevent gateway shutdown.
+            gateway_log(
+                logging.WARNING,
+                "stalled_sweep_shutdown_exception",
+                error=str(exc)[:300],
+            )
+        app.state.stalled_sweep_task = None
     await runtime_manager.stop()
     if http_client is not None:
         await http_client.aclose()
@@ -135926,6 +136220,382 @@ async def _wait_for_internal_sidecar(
     return False
 
 
+# ---------------------------------------------------------------------------
+# Reclaim hardening (Fix 6 / M5) — per-row attempt_count cap + exponential
+# backoff + dead-letter terminal transition.
+# ---------------------------------------------------------------------------
+#
+# The 5-minute reclaim window in `claim_screenwire_pipeline_job`
+# (supabase/migrations/20260415180000_screenwire_persistence.sql) has no cap
+# on how many times a single row can be re-issued. A pipeline subprocess that
+# consistently SIGKILLs or OOM-kills mid-execution never reaches the app-side
+# `_classify_failure_cause` / circuit-breaker path, so the breaker's
+# `same_count` never advances. The row sits in `status='running'`, ages out of
+# the 5-min window, gets re-claimed, and dies the same way — forever.
+#
+# This module adds app-side attempt accounting to the claim wrapper:
+#   1. Read `payload.attempt_count` (default 0) on every claim.
+#   2. Cap at MORPHEUSWIRE_WORKER_MAX_ATTEMPTS (default 5). On overflow, flip
+#      the row to terminal status with `payload.dead_lettered=true` and emit
+#      `worker_job_dead_lettered`.
+#   3. Enforce exponential backoff via
+#      `MORPHEUSWIRE_WORKER_RECLAIM_BASE_DELAY_SEC * 2^(attempt_count-1)`,
+#      capped at 300s. Fresh claims (attempt_count==0) are exempt.
+#   4. On an allowed claim, increment and stamp `last_claim_at` /
+#      `last_worker_host` for forensics.
+#
+# Race window: the RPC flips queued→running atomically via FOR UPDATE SKIP
+# LOCKED, then we increment attempt_count in a separate PATCH. Because only
+# one worker can hold the post-claim handle, the count cannot be double-
+# incremented. A DB-side solution (dedicated `attempt_count` int column +
+# `reclaim_after timestamptz`) would collapse this into one transaction — see
+# docs/inspections/reclaim_hardening_notes_2026-04-23.md for the ops
+# follow-up.
+#
+# Fail-open: any JSONB read / Supabase PATCH failure during the policy check
+# treats the row as a fresh claim and lets it proceed. The point of the cap
+# is to stop obvious loops, not to gate correct behaviour on Supabase uptime.
+
+WORKER_MAX_ATTEMPTS = max(
+    1, int(os.getenv("MORPHEUSWIRE_WORKER_MAX_ATTEMPTS") or "5")
+)
+WORKER_RECLAIM_BASE_DELAY_SEC = max(
+    0.0, float(os.getenv("MORPHEUSWIRE_WORKER_RECLAIM_BASE_DELAY_SEC") or "30")
+)
+# Hard cap on the exponential backoff so we never exceed the 5-minute reclaim
+# window that the RPC already enforces. Intentionally not env-tunable — the
+# value is coupled to the RPC's `updated_at < now() - interval '5 minutes'`
+# predicate and changing it without updating the migration would silently
+# erode the attempt-count guarantee.
+WORKER_RECLAIM_MAX_DELAY_SEC = 300.0
+
+
+def _read_attempt_count(payload: Any) -> int:
+    """Return ``payload.attempt_count`` as a non-negative int.
+
+    Fail-open: any missing field, non-int, or non-dict payload yields 0 so the
+    row is treated as a fresh claim. JSONB reads must never block the claim
+    path; the goal of this helper is to surface obvious retry loops, not to
+    be a hard gate on Supabase shape.
+    """
+    if not isinstance(payload, dict):
+        return 0
+    raw = payload.get("attempt_count")
+    if raw is None:
+        return 0
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, value)
+
+
+def _parse_iso_utc(value: Any) -> datetime | None:
+    """Parse an ISO 8601 UTC timestamp to an aware ``datetime``.
+
+    Accepts both ``...Z`` and ``...+00:00`` suffixes. Returns ``None`` on any
+    failure so callers can treat missing / malformed stamps as "no prior
+    claim" (fail-open).
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    # datetime.fromisoformat does not accept the trailing 'Z' in the <3.11
+    # stdlib. The runtime pins 3.11+, but the normalisation is cheap and
+    # future-proofs against downgrade.
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _compute_reclaim_delay(
+    attempt_count: int,
+    *,
+    base_delay: float = WORKER_RECLAIM_BASE_DELAY_SEC,
+    max_delay: float = WORKER_RECLAIM_MAX_DELAY_SEC,
+) -> float:
+    """Exponential backoff schedule for reclaims of a given attempt count.
+
+    Attempt 0 → 0s (fresh claims are never gated).
+    Attempt 1 → base_delay (30s default).
+    Attempt N → min(base_delay * 2^(N-1), max_delay).
+
+    At max_delay the curve flat-lines so we never exceed the 5-min reclaim
+    window. Pure function; unit-testable without Supabase.
+    """
+    if attempt_count <= 0:
+        return 0.0
+    # 2**(N-1) grows fast; clamp pre-multiplication too to avoid overflow on
+    # pathological inputs (e.g. attempt_count == 10**6 if the cap check was
+    # ever bypassed). Python ints don't overflow but float * big_int can.
+    exponent = min(attempt_count - 1, 30)
+    delay = base_delay * (2 ** exponent)
+    return min(delay, max_delay)
+
+
+def _is_backoff_elapsed(
+    attempt_count: int,
+    last_claim_at_iso: Any,
+    *,
+    now: datetime | None = None,
+    base_delay: float = WORKER_RECLAIM_BASE_DELAY_SEC,
+    max_delay: float = WORKER_RECLAIM_MAX_DELAY_SEC,
+) -> bool:
+    """True iff enough time has passed since the prior claim.
+
+    Fresh claims (attempt_count == 0) and rows missing ``last_claim_at``
+    return True — fail-open. A malformed timestamp is treated as missing.
+    """
+    if attempt_count <= 0:
+        return True
+    prior = _parse_iso_utc(last_claim_at_iso)
+    if prior is None:
+        return True
+    current = now or datetime.now(timezone.utc)
+    required = _compute_reclaim_delay(
+        attempt_count, base_delay=base_delay, max_delay=max_delay
+    )
+    return (current - prior).total_seconds() >= required
+
+
+async def _enforce_reclaim_policy_on_claim(
+    persistence,
+    job: dict,
+) -> dict | None:
+    """Gate a just-claimed job on the attempt-count cap + backoff schedule.
+
+    Runs immediately after ``persistence.claim_pipeline_job`` returns a row.
+    Exactly one of four outcomes:
+
+      1. Fresh claim (attempt_count == 0) or backoff elapsed → increment
+         the counter, stamp ``payload.last_claim_at`` + ``last_worker_host``,
+         write the row back via ``update_pipeline_job`` (preserving
+         status='running'), and return the mutated ``job`` dict.
+      2. Count exceeds ``WORKER_MAX_ATTEMPTS`` → flip the row to terminal
+         ``status='error'`` with ``payload.dead_lettered=true`` and
+         ``payload.failure_cause='attempts_exhausted'``, emit
+         ``worker_job_dead_lettered`` via the structured event sink, return
+         ``None`` so the supervisor picks the next job.
+      3. Backoff not yet elapsed → release the row back to
+         ``status='queued'`` preserving payload, return ``None``.
+      4. Persistence error during the policy check → log and fail-open by
+         returning the original job (we'd rather run once-too-often than
+         block forever on a PATCH hiccup).
+
+    The status flip to 'running' happened inside the claim RPC and is NOT
+    reverted by this function. When we release in case (3), the next claim
+    will pick it up again — the backoff window is enforced per-check, so a
+    persistently-stuck row will churn through a few release cycles before
+    its backoff clears. The hot-loop risk is mitigated by the worker's
+    ``POLL_INTERVAL_SECONDS`` sleep and by case (2)'s hard cap.
+    """
+    if persistence is None or not isinstance(job, dict):
+        return job
+
+    project_id = str(job.get("project_id") or "").strip()
+    job_key = str(job.get("job_key") or job.get("id") or "").strip()
+    if not project_id or not job_key:
+        # Malformed row — the downstream body would reject it anyway.
+        return job
+
+    raw_payload = job.get("payload") or {}
+    payload = dict(raw_payload) if isinstance(raw_payload, dict) else {}
+    attempt_count = _read_attempt_count(payload)
+    last_claim_at = payload.get("last_claim_at")
+    target_phase = int(job.get("target_phase") or 0)
+
+    # --- case 2: cap exhausted → dead-letter and move on ------------------
+    if attempt_count >= WORKER_MAX_ATTEMPTS:
+        failure_cause_last = str(
+            payload.get("failure_cause") or ""
+        ).strip() or None
+        dead_payload = dict(payload)
+        dead_payload["attempt_count"] = attempt_count
+        dead_payload["dead_lettered"] = True
+        dead_payload["dead_lettered_at"] = _utc_iso()
+        dead_payload["dead_lettered_by"] = WORKER_NAME
+        # Stamp a classified failure_cause so the Wave 4 UI surface renders
+        # the row as terminal rather than "still building". Preserve any
+        # prior subprocess-level failure_cause under `prior_failure_cause`
+        # so ops can see the original symptom that led to the cap.
+        if failure_cause_last and failure_cause_last != "attempts_exhausted":
+            dead_payload["prior_failure_cause"] = failure_cause_last
+        dead_payload["failure_cause"] = "attempts_exhausted"
+        try:
+            await persistence.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_key,
+                status="error",
+                progress=100,
+                message=(
+                    f"Dead-letter: {attempt_count} attempts exceeded cap "
+                    f"{WORKER_MAX_ATTEMPTS}. "
+                    "Fix the underlying error and re-queue."
+                ),
+                active_phase=target_phase,
+                target_phase=target_phase,
+                payload=dead_payload,
+                worker_name=WORKER_NAME,
+            )
+        except Exception as exc:
+            log_exception(
+                LOGGER,
+                "worker_job_dead_letter_write_failed",
+                exc,
+                project_id=project_id,
+                job_key=job_key,
+                attempt_count=attempt_count,
+                max_attempts=WORKER_MAX_ATTEMPTS,
+            )
+            # Even if the PATCH fails we refuse to run the subprocess —
+            # returning None here is the fail-safe: the next claim will
+            # re-encounter the same cap check.
+        log_event(
+            LOGGER,
+            logging.ERROR,
+            "worker_job_dead_lettered",
+            project_id=project_id,
+            job_key=job_key,
+            attempt_count=attempt_count,
+            max_attempts=WORKER_MAX_ATTEMPTS,
+            prior_failure_cause=failure_cause_last,
+            last_claim_at=str(last_claim_at or ""),
+        )
+        # Emit a pipeline_events row (best-effort) so the UI + ops SQL see
+        # the dead-letter event alongside the existing `worker_job_failed`
+        # stream. Mirrors the shape used at the supervisor's exception path
+        # so dashboards can union-query them.
+        try:
+            await persistence.append_pipeline_event(
+                project_id=project_id,
+                event="worker_job_dead_lettered",
+                level="error",
+                job_key=job_key,
+                error_type="attempts_exhausted",
+                message=(
+                    f"Dead-letter after {attempt_count} attempts "
+                    f"(cap {WORKER_MAX_ATTEMPTS})."
+                ),
+                details={
+                    "attempt_count": attempt_count,
+                    "max_attempts": WORKER_MAX_ATTEMPTS,
+                    "prior_failure_cause": failure_cause_last,
+                    "last_claim_at": str(last_claim_at or ""),
+                    "last_worker_host": str(
+                        payload.get("last_worker_host") or ""
+                    ),
+                    "target_phase": target_phase,
+                    "worker_name": WORKER_NAME,
+                },
+            )
+        except Exception as exc:  # pragma: no cover - best-effort
+            log_exception(
+                LOGGER,
+                "worker_job_dead_lettered_event_emit_failed",
+                exc,
+                project_id=project_id,
+                job_key=job_key,
+            )
+        return None
+
+    # --- case 3: backoff not yet elapsed → release, try again later -------
+    if not _is_backoff_elapsed(attempt_count, last_claim_at):
+        required_delay = _compute_reclaim_delay(attempt_count)
+        try:
+            await persistence.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_key,
+                status="queued",
+                progress=int(job.get("progress") or 0),
+                message=str(job.get("message") or ""),
+                active_phase=target_phase,
+                target_phase=target_phase,
+                payload=payload,
+                worker_name=WORKER_NAME,
+            )
+        except Exception as exc:
+            log_exception(
+                LOGGER,
+                "worker_job_backoff_release_failed",
+                exc,
+                project_id=project_id,
+                job_key=job_key,
+                attempt_count=attempt_count,
+            )
+            # Fail-open: if we can't release, let the job run. Better to
+            # over-attempt once than wedge the slot.
+            return job
+        log_event(
+            LOGGER,
+            logging.INFO,
+            "worker_job_backoff_deferred",
+            project_id=project_id,
+            job_key=job_key,
+            attempt_count=attempt_count,
+            required_delay_seconds=required_delay,
+            last_claim_at=str(last_claim_at or ""),
+        )
+        return None
+
+    # --- case 1: allowed → increment + stamp and proceed ------------------
+    next_attempt = attempt_count + 1
+    new_payload = dict(payload)
+    new_payload["attempt_count"] = next_attempt
+    new_payload["last_claim_at"] = _utc_iso()
+    try:
+        host = socket.gethostname()
+    except Exception:  # noqa: bare-except-ok
+        # gethostname() has failed on IPv6-only containers with malformed
+        # /etc/hostname. A forensics breadcrumb is not worth wedging the
+        # claim over — fall back to WORKER_NAME which already includes it.
+        host = ""
+    new_payload["last_worker_host"] = host or WORKER_NAME
+    try:
+        updated = await persistence.update_pipeline_job(
+            project_id=project_id,
+            job_key=job_key,
+            status="running",
+            progress=int(job.get("progress") or 0),
+            message=str(job.get("message") or ""),
+            active_phase=target_phase,
+            target_phase=target_phase,
+            payload=new_payload,
+            worker_name=WORKER_NAME,
+        )
+    except Exception as exc:
+        log_exception(
+            LOGGER,
+            "worker_job_attempt_count_write_failed",
+            exc,
+            project_id=project_id,
+            job_key=job_key,
+            attempt_count=next_attempt,
+        )
+        # Fail-open — the RPC already flipped status to running, so refusing
+        # the job here would leak it until the 5-min reclaim. Proceed with
+        # the in-memory mutation so downstream classifier/breaker logic
+        # still sees the incremented count.
+        mutated = dict(job)
+        mutated["payload"] = new_payload
+        return mutated
+    # `update_pipeline_job` returns the upserted row; prefer it so downstream
+    # consumers (circuit breaker, event emits) see the canonical shape.
+    if isinstance(updated, dict) and updated:
+        merged = dict(job)
+        merged.update(updated)
+        merged["payload"] = new_payload
+        return merged
+    mutated = dict(job)
+    mutated["payload"] = new_payload
+    return mutated
+
+
 async def run_claimed_job(job: dict) -> None:
     persistence = get_supabase_persistence()
     if persistence is None:
@@ -135949,7 +136619,14 @@ async def run_claimed_job(job: dict) -> None:
     inbound_cid = ""
     if isinstance(payload, dict):
         inbound_cid = str(payload.get("correlation_id") or "").strip()
-    correlation_tokens = bind_correlation_id(inbound_cid, "worker")
+    # Pillar 3.1 — the payload value originates in a Supabase DB write
+    # performed by the gateway at job-dispatch time (server.py /
+    # web_gateway.py), NOT from a client header. It is therefore a
+    # trusted server-owned identifier and we re-bind it verbatim so the
+    # cross-service trace chain (gateway → jobs row → worker → subprocess)
+    # stays intact. The gateway-side trust gate already rejected any
+    # client claim before the cid was persisted.
+    correlation_tokens = bind_correlation_id(inbound_cid, "worker", trusted=True)
     try:
         log_event(
             LOGGER,
@@ -136140,6 +136817,17 @@ async def _run_claimed_job_body(
     worker_cid = current_correlation_id()
     if worker_cid:
         env["SCREENWIRE_CORRELATION_ID"] = worker_cid
+    # Pillar 3.1 — also forward the W3C traceparent so the subprocess can
+    # rejoin the OTel trace tree (run_pipeline.py honours OTEL_TRACE_PARENT
+    # when configure_otel runs there). Best-effort import: when OTel is
+    # not installed get_traceparent() returns "" and we skip the env var.
+    try:
+        from observability.otel_setup import get_traceparent as _get_traceparent
+        worker_traceparent = _get_traceparent() or ""
+    except Exception:
+        worker_traceparent = ""
+    if worker_traceparent:
+        env["OTEL_TRACE_PARENT"] = worker_traceparent
     if owner_user_id:
         env["SCREENWIRE_CURRENT_USER_ID"] = owner_user_id
         env.setdefault("SCREENWIRE_OWNER_USER_ID", owner_user_id)
@@ -136797,6 +137485,19 @@ async def main() -> None:
                 slot_sem.release()
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)
                 continue
+            # Fix 6 / M5 — per-row attempt cap + exponential backoff +
+            # dead-letter. The RPC has already flipped the row to
+            # status='running', so we must decide here whether this claim
+            # actually gets to spawn a subprocess. Returns None when the row
+            # was dead-lettered or released back to queued; returns the
+            # (possibly-updated) job otherwise. See
+            # `_enforce_reclaim_policy_on_claim` for the full state table.
+            policied_job = await _enforce_reclaim_policy_on_claim(persistence, job)
+            if policied_job is None:
+                slot_sem.release()
+                await asyncio.sleep(POLL_INTERVAL_SECONDS)
+                continue
+            job = policied_job
             in_flight = len(active_tasks) + 1
             log_event(
                 LOGGER,

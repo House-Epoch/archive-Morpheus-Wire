@@ -1,4 +1,5 @@
 graph TD
+    alerts["alerts"]
     apps_morpheus_studio_scripts_generate_installer_icons["apps.morpheus-studio.scripts.generate_installer_icons"]
     build_api_reference["build_api_reference"]
     build_architecture_reports["build_architecture_reports"]
@@ -25,6 +26,7 @@ graph TD
     graph_schema["graph.schema"]
     graph_store["graph.store"]
     handlers["handlers"]
+    handlers__placeholders["handlers._placeholders"]
     handlers_base["handlers.base"]
     handlers_cast_image["handlers.cast_image"]
     handlers_frame["handlers.frame"]
@@ -39,6 +41,7 @@ graph TD
     llm_agent_runner["llm.agent_runner"]
     llm_project_tools["llm.project_tools"]
     llm_xai_client["llm.xai_client"]
+    media_ffmpeg_runner["media.ffmpeg_runner"]
     media_mirror["media_mirror"]
     project_report["project_report"]
     run_pipeline["run_pipeline"]
@@ -93,6 +96,7 @@ graph TD
     graph_cc_parser --> graph_api
     graph_cc_parser --> graph_runtime_state
     graph_cc_parser --> graph_schema
+    graph_cc_parser --> media_ffmpeg_runner
     graph_continuity_validator --> graph_api
     graph_continuity_validator --> graph_reference_collector
     graph_continuity_validator --> graph_schema
@@ -154,11 +158,13 @@ graph TD
     handlers_base --> usage_tracking
     handlers_cast_image --> handlers_base
     handlers_cast_image --> handlers_models
+    handlers_frame --> handlers__placeholders
     handlers_frame --> handlers_base
     handlers_frame --> handlers_models
     handlers_frame --> handlers_reference_pack
     handlers_location_grid --> handlers_base
     handlers_location_grid --> handlers_models
+    handlers_reference_pack --> handlers__placeholders
     handlers_storyboard --> handlers_base
     handlers_storyboard --> handlers_models
     handlers_storyboard --> handlers_reference_pack
@@ -175,6 +181,7 @@ graph TD
     llm_xai_client --> circuit_breaker
     llm_xai_client --> usage_tracking
     project_report --> video_prompt_projection
+    run_pipeline --> graph
     run_pipeline --> graph_api
     run_pipeline --> graph_cc_parser
     run_pipeline --> graph_continuity_validator
@@ -193,6 +200,7 @@ graph TD
     run_pipeline --> graph_store
     run_pipeline --> image_tagger
     run_pipeline --> llm_xai_client
+    run_pipeline --> media_ffmpeg_runner
     run_pipeline --> screenwire_contracts
     run_pipeline --> supabase_persistence
     run_pipeline --> telemetry
@@ -281,10 +289,13 @@ graph TD
     tests_test_workspace_api --> tests_live_smoke_graph
     tests_test_workspace_api --> workspace_api
     tests_test_xai_client --> llm_xai_client
+    tier_guard --> alerts
     tier_guard --> supabase_persistence
     tier_guard --> usage_tracking
     train_agent --> llm_xai_client
     usage_tracking --> supabase_persistence
+    web_gateway --> alerts
+    web_gateway --> circuit_breaker
     web_gateway --> graph_api
     web_gateway --> idempotency
     web_gateway --> media_mirror

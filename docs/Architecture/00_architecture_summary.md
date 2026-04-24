@@ -80,28 +80,28 @@ same decision — in **under 10 minutes**.
 
 ## Auto-Generated Repo Inventory
 
-- Generated at: `2026-04-24T01:43:44.779968+00:00`
+- Generated at: `2026-04-24T03:09:57.220689+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
-- Files scanned: `400`
-- Python modules indexed: `85`
-- Internal dependency edges: `218`
+- Files scanned: `404`
+- Python modules indexed: `88`
+- Internal dependency edges: `226`
 - Repo snapshot parts: `1`
 - Repo snapshot max part size: `26214400` bytes
 
 ## Top-Level Directory Coverage
 
-- `apps`: `178` files, `4552521` bytes
-- `.`: `42` files, `1252128` bytes
+- `apps`: `178` files, `4554991` bytes
+- `.`: `43` files, `1254651` bytes
 - `skills`: `31` files, `151024` bytes
-- `tests`: `25` files, `359723` bytes
-- `supabase`: `23` files, `141290` bytes
-- `graph`: `19` files, `747870` bytes
-- `AGENT_READ_HERE_FIRST`: `17` files, `189703` bytes
+- `tests`: `25` files, `359724` bytes
+- `supabase`: `24` files, `143437` bytes
+- `graph`: `19` files, `760164` bytes
+- `AGENT_READ_HERE_FIRST`: `17` files, `232417` bytes
 - `src`: `15` files, `106393` bytes
 - `agent_prompts`: `12` files, `138898` bytes
-- `handlers`: `9` files, `112838` bytes
+- `handlers`: `10` files, `117920` bytes
 - `templates`: `7` files, `19846` bytes
 - `build_specs`: `6` files, `75159` bytes
 - `public`: `5` files, `361706` bytes
@@ -110,15 +110,16 @@ same decision — in **under 10 minutes**.
 - `.claude`: `1` files, `222` bytes
 - `PROJECT_STATUS`: `1` files, `18534` bytes
 - `bin`: `1` files, `8246` bytes
+- `media`: `1` files, `2605` bytes
 - `tools`: `1` files, `11291` bytes
-- `workers`: `1` files, `75149` bytes
+- `workers`: `1` files, `92744` bytes
 
 ## Largest Files
 
 - `apps/morpheus-studio/package-lock.json`: `492985` bytes
 - `apps/morpheus-studio/public/media-styles/live_retro_grain.jpg`: `272179` bytes
-- `server.py`: `262168` bytes
-- `run_pipeline.py`: `255473` bytes
+- `server.py`: `265256` bytes
+- `run_pipeline.py`: `261247` bytes
 - `apps/morpheus-studio/public/media-styles/live_soft_light.jpg`: `228708` bytes
 - `apps/morpheus-studio/public/media-styles/chiaroscuro_3d.jpg`: `214135` bytes
 - `apps/morpheus-studio/public/media-styles/new_digital_anime.jpg`: `207252` bytes
@@ -126,23 +127,23 @@ same decision — in **under 10 minutes**.
 - `apps/morpheus-studio/public/media-styles/black_ink_anime.jpg`: `200780` bytes
 - `apps/morpheus-studio/public/media-styles/chiaroscuro_live.jpg`: `188187` bytes
 - `apps/morpheus-studio/public/media-styles/live_clear.jpg`: `177213` bytes
-- `web_gateway.py`: `147656` bytes
+- `web_gateway.py`: `160239` bytes
 - `apps/morpheus-studio/src/App.css`: `129558` bytes
 - `graph/prompt_assembler.py`: `124956` bytes
 - `workspace_api.py`: `120048` bytes
+- `graph/api.py`: `117375` bytes
 - `apps/morpheus-studio/public/location-01.jpg`: `115947` bytes
-- `graph/api.py`: `110390` bytes
 - `apps/morpheus-studio/public/timeline-01.jpg`: `103036` bytes
 - `public/timeline-01.jpg`: `103036` bytes
-- `graph/cc_parser.py`: `96232` bytes
+- `graph/cc_parser.py`: `96225` bytes
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260424T014343Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260424T014343Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260424T014343Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260424T014343Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260424T014343Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260424T030955Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260424T030955Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260424T030955Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260424T030955Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260424T030955Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 
