@@ -4592,7 +4592,7 @@
     linear-gradient(135deg, rgba(101, 211, 255, 0.11), rgba(255, 255, 255, 0.025)),
     rgba(7, 12, 18, 0.72);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.025);
-  cursor: ew-resize;
+  cursor: pointer;
   user-select: none;
   touch-action: none;
 }
@@ -4697,6 +4697,18 @@
   overflow-x: auto;
   overflow-y: hidden;
   padding: 22px 20px 18px;
+  background:
+    radial-gradient(ellipse at left center, var(--timeline-edge-left-core, transparent) 0%, var(--timeline-edge-left-color, transparent) 42%, transparent 100%) left center / 15% 100% no-repeat,
+    radial-gradient(ellipse at right center, var(--timeline-edge-right-core, transparent) 0%, var(--timeline-edge-right-color, transparent) 42%, transparent 100%) right center / 15% 100% no-repeat;
+  transition: background 120ms linear;
+}
+
+.timeline-bar-content.is-edge-scroll-left {
+  cursor: w-resize;
+}
+
+.timeline-bar-content.is-edge-scroll-right {
+  cursor: e-resize;
 }
 
 .timeline-rail {

@@ -30,8 +30,12 @@ const EXPANDED_FRAME_HEIGHT = 156;
 const TRIM_HANDLE_WIDTH = 12;
 const TIMELINE_DIALOGUE_FONT_VAR = '--timeline-dialogue-font-size' as const;
 const TIMELINE_MEDIA_RADIUS = 25;
+const EDGE_HOVER_ZONE_RATIO = 0.15;
+const EDGE_HOVER_MAX_SCROLL_PX_PER_SECOND = 1250;
+const EDGE_HOVER_MIN_SCROLL_PX_PER_SECOND = 80;
 
 type ResizeSide = 'left' | 'right';
+type EdgeScrollDirection = 'left' | 'right' | null;
 
 interface FrameTimingDraft {
   duration: number;
@@ -179,6 +183,10 @@ export function TimelineBar() {
   const [draftTimings, setDraftTimings] = useState<Record<string, FrameTimingDraft>>({});
   const [resizeState, setResizeState] = useState<ResizeState | null>(null);
   const [timelineWindowCenterIndex, setTimelineWindowCenterIndex] = useState(0);
+  const [edgeScrollState, setEdgeScrollState] = useState<{ direction: EdgeScrollDirection; intensity: number }>({
+    direction: null,
+    intensity: 0,
+  });
   const [activeClipFrameId, setActiveClipFrameId] = useState<string | null>(null);
   // Track an in-flight mutation (regen / edit / expand / remove) per frame so
   // the menu disables itself while the request is pending. Without this, a
@@ -188,8 +196,12 @@ export function TimelineBar() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const timelineScrollRef = useRef<HTMLDivElement>(null);
   const scrollRafRef = useRef<number | null>(null);
-  const minimapRafRef = useRef<number | null>(null);
-  const minimapTargetIndexRef = useRef<number | null>(null);
+  const edgeScrollRafRef = useRef<number | null>(null);
+  const edgeScrollStateRef = useRef<{ direction: EdgeScrollDirection; intensity: number }>({
+    direction: null,
+    intensity: 0,
+  });
+  const edgeScrollLastTimestampRef = useRef<number | null>(null);
   const [uploadTargetFrame, setUploadTargetFrame] = useState<string | null>(null);
   const draftTimingsRef = useRef<Record<string, FrameTimingDraft>>({});
   const resizeStateRef = useRef<ResizeState | null>(null);
@@ -201,6 +213,10 @@ export function TimelineBar() {
   useEffect(() => {
     resizeStateRef.current = resizeState;
   }, [resizeState]);
+
+  useEffect(() => {
+    edgeScrollStateRef.current = edgeScrollState;
+  }, [edgeScrollState]);
 
   const totalDuration = timelineFrames.reduce((acc, frame) => acc + frame.duration, 0);
   // When collapsed, the timeline shrinks to a header-only bar so the outline,
@@ -329,6 +345,92 @@ export function TimelineBar() {
     });
   }, [timelineFrames.length]);
 
+  const stopEdgeHoverScroll = useCallback(() => {
+    edgeScrollStateRef.current = { direction: null, intensity: 0 };
+    edgeScrollLastTimestampRef.current = null;
+    setEdgeScrollState((current) => (
+      current.direction === null && current.intensity === 0
+        ? current
+        : { direction: null, intensity: 0 }
+    ));
+    if (edgeScrollRafRef.current !== null) {
+      window.cancelAnimationFrame(edgeScrollRafRef.current);
+      edgeScrollRafRef.current = null;
+    }
+  }, []);
+
+  const runEdgeHoverScroll = useCallback((timestamp: number) => {
+    const rail = timelineScrollRef.current;
+    const { direction, intensity } = edgeScrollStateRef.current;
+    if (!rail || !direction || intensity <= 0 || resizeStateRef.current) {
+      edgeScrollRafRef.current = null;
+      edgeScrollLastTimestampRef.current = null;
+      return;
+    }
+
+    const previousTimestamp = edgeScrollLastTimestampRef.current ?? timestamp;
+    edgeScrollLastTimestampRef.current = timestamp;
+    const elapsedSeconds = Math.min(0.05, Math.max(0, (timestamp - previousTimestamp) / 1000));
+    const shapedIntensity = Math.pow(intensity, 1.35);
+    const speed =
+      EDGE_HOVER_MIN_SCROLL_PX_PER_SECOND +
+      (EDGE_HOVER_MAX_SCROLL_PX_PER_SECOND - EDGE_HOVER_MIN_SCROLL_PX_PER_SECOND) * shapedIntensity;
+    const delta = speed * elapsedSeconds * (direction === 'left' ? -1 : 1);
+    const maxScrollLeft = Math.max(0, rail.scrollWidth - rail.clientWidth);
+    const nextScrollLeft = Math.max(0, Math.min(maxScrollLeft, rail.scrollLeft + delta));
+
+    if (nextScrollLeft === rail.scrollLeft && (nextScrollLeft === 0 || nextScrollLeft === maxScrollLeft)) {
+      edgeScrollRafRef.current = null;
+      edgeScrollLastTimestampRef.current = null;
+      return;
+    }
+
+    rail.scrollLeft = nextScrollLeft;
+    edgeScrollRafRef.current = window.requestAnimationFrame(runEdgeHoverScroll);
+  }, []);
+
+  const startEdgeHoverScroll = useCallback((direction: EdgeScrollDirection, intensity: number) => {
+    const nextState = { direction, intensity };
+    edgeScrollStateRef.current = nextState;
+    setEdgeScrollState((current) => (
+      current.direction === direction && Math.abs(current.intensity - intensity) < 0.02
+        ? current
+        : nextState
+    ));
+    if (direction && intensity > 0 && edgeScrollRafRef.current === null) {
+      edgeScrollLastTimestampRef.current = null;
+      edgeScrollRafRef.current = window.requestAnimationFrame(runEdgeHoverScroll);
+    }
+  }, [runEdgeHoverScroll]);
+
+  const handleTimelinePointerMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    if (isTimelineCollapsed || timelineFrames.length === 0 || resizeStateRef.current) {
+      stopEdgeHoverScroll();
+      return;
+    }
+    const rail = timelineScrollRef.current;
+    if (!rail || rail.scrollWidth <= rail.clientWidth) {
+      stopEdgeHoverScroll();
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    const featherWidth = rect.width * EDGE_HOVER_ZONE_RATIO;
+    if (featherWidth <= 0) {
+      stopEdgeHoverScroll();
+      return;
+    }
+    const x = event.clientX - rect.left;
+    if (x < featherWidth) {
+      startEdgeHoverScroll('left', Math.max(0, Math.min(1, (featherWidth - x) / featherWidth)));
+      return;
+    }
+    if (x > rect.width - featherWidth) {
+      startEdgeHoverScroll('right', Math.max(0, Math.min(1, (x - (rect.width - featherWidth)) / featherWidth)));
+      return;
+    }
+    stopEdgeHoverScroll();
+  }, [isTimelineCollapsed, startEdgeHoverScroll, stopEdgeHoverScroll, timelineFrames.length]);
+
   const updateTimelineWindowFromScroll = useCallback(() => {
     const rail = timelineScrollRef.current;
     if (!rail || timelineFrames.length === 0) {
@@ -369,12 +471,18 @@ export function TimelineBar() {
         window.cancelAnimationFrame(scrollRafRef.current);
         scrollRafRef.current = null;
       }
-      if (minimapRafRef.current !== null) {
-        window.cancelAnimationFrame(minimapRafRef.current);
-        minimapRafRef.current = null;
+      if (edgeScrollRafRef.current !== null) {
+        window.cancelAnimationFrame(edgeScrollRafRef.current);
+        edgeScrollRafRef.current = null;
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (isTimelineCollapsed || resizeState) {
+      stopEdgeHoverScroll();
+    }
+  }, [isTimelineCollapsed, resizeState, stopEdgeHoverScroll]);
 
   useEffect(() => {
     setTimelineWindowCenterIndex((current) => Math.max(0, Math.min(timelineFrames.length - 1, current)));
@@ -387,38 +495,11 @@ export function TimelineBar() {
     scrollTimelineToIndex(selectedTimelineIndex, 'smooth');
   }, [scrollTimelineToIndex, selectedTimelineIndex]);
 
-  const handleMinimapPointerMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    if (timelineFrames.length === 0 || isTimelineCollapsed) {
+  const handleMinimapPointerDown = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    if (timelineFrames.length === 0 || isTimelineCollapsed || (event.pointerType === 'mouse' && event.button !== 0)) {
       return;
     }
-    const track = event.currentTarget.querySelector<HTMLElement>('.timeline-minimap-track');
-    const rect = (track ?? event.currentTarget).getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    const nextIndex = Math.round(ratio * (timelineFrames.length - 1));
-    if (minimapTargetIndexRef.current === nextIndex) {
-      return;
-    }
-    minimapTargetIndexRef.current = nextIndex;
-    if (minimapRafRef.current !== null) {
-      return;
-    }
-    minimapRafRef.current = window.requestAnimationFrame(() => {
-      minimapRafRef.current = null;
-      const targetIndex = minimapTargetIndexRef.current;
-      if (targetIndex !== null) {
-        scrollTimelineToIndex(targetIndex, 'auto');
-      }
-    });
-  }, [isTimelineCollapsed, scrollTimelineToIndex, timelineFrames.length]);
-
-  const handleMinimapPointerLeave = useCallback(() => {
-    minimapTargetIndexRef.current = null;
-  }, []);
-
-  const handleMinimapClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    if (timelineFrames.length === 0) {
-      return;
-    }
+    event.preventDefault();
     const track = event.currentTarget.querySelector<HTMLElement>('.timeline-minimap-track');
     const rect = (track ?? event.currentTarget).getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
@@ -427,7 +508,7 @@ export function TimelineBar() {
     if (frame) {
       setTimelineSelection(frame.id);
     }
-  }, [setTimelineSelection, timelineFrames]);
+  }, [isTimelineCollapsed, setTimelineSelection, timelineFrames]);
 
   const handleMinimapKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', ' '].includes(event.key) || timelineFrames.length === 0) {
@@ -1120,6 +1201,12 @@ export function TimelineBar() {
     '--timeline-minimap-window-left': `${minimapWindowLeftPercent}%`,
     '--timeline-minimap-window-width': `${minimapWindowWidthPercent}%`,
   } as CSSProperties;
+  const timelineEdgeStyle = {
+    '--timeline-edge-left-color': `rgba(101, 211, 255, ${edgeScrollState.direction === 'left' ? 0.08 + edgeScrollState.intensity * 0.24 : 0})`,
+    '--timeline-edge-left-core': `rgba(57, 255, 20, ${edgeScrollState.direction === 'left' ? edgeScrollState.intensity * 0.16 : 0})`,
+    '--timeline-edge-right-color': `rgba(101, 211, 255, ${edgeScrollState.direction === 'right' ? 0.08 + edgeScrollState.intensity * 0.24 : 0})`,
+    '--timeline-edge-right-core': `rgba(57, 255, 20, ${edgeScrollState.direction === 'right' ? edgeScrollState.intensity * 0.16 : 0})`,
+  } as CSSProperties;
 
   const clipModal = activeClipFrame?.videoUrl
     ? createPortal(
@@ -1286,11 +1373,9 @@ export function TimelineBar() {
               aria-valuemax={timelineFrames.length}
               aria-valuenow={timelineWindowCenter + 1}
               aria-valuetext={`Frame ${minimapActiveFrame?.sequence ?? timelineWindowCenter + 1}`}
-              title={isTimelineCollapsed ? 'Expand timeline to use hover navigation' : 'Hover to scroll timeline, click to select frame'}
+              title={isTimelineCollapsed ? 'Expand timeline to use minimap navigation' : 'Tap or click to select a timeline frame'}
               style={minimapStyle}
-              onPointerMove={handleMinimapPointerMove}
-              onPointerLeave={handleMinimapPointerLeave}
-              onClick={handleMinimapClick}
+              onPointerDown={handleMinimapPointerDown}
               onKeyDown={handleMinimapKeyDown}
             >
               <div className="timeline-minimap-track" aria-hidden="true">
@@ -1328,8 +1413,15 @@ export function TimelineBar() {
       {isTimelineCollapsed ? null : (
         <div
           ref={timelineScrollRef}
-          className="timeline-bar-content"
+          className={[
+            'timeline-bar-content',
+            edgeScrollState.direction === 'left' ? 'is-edge-scroll-left' : '',
+            edgeScrollState.direction === 'right' ? 'is-edge-scroll-right' : '',
+          ].filter(Boolean).join(' ')}
+          style={timelineEdgeStyle}
           onScroll={handleTimelineScroll}
+          onPointerMove={handleTimelinePointerMove}
+          onPointerLeave={stopEdgeHoverScroll}
         >
           <div
             className="timeline-rail timeline-linear-strip"
