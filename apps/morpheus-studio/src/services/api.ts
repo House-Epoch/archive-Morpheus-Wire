@@ -384,8 +384,13 @@ async function resolveProjectMediaUrl(
         return undefined;
       }
 
-      const payload = (await response.json()) as { signedUrl?: string; ttlSeconds?: number };
-      const signedUrl = typeof payload.signedUrl === 'string' && payload.signedUrl ? payload.signedUrl : undefined;
+      const payload = (await response.json()) as { signedUrl?: string; url?: string; ttlSeconds?: number };
+      const signedUrl =
+        typeof payload.signedUrl === 'string' && payload.signedUrl
+          ? payload.signedUrl
+          : typeof payload.url === 'string' && payload.url
+            ? payload.url
+            : undefined;
       if (!signedUrl) {
         return undefined;
       }

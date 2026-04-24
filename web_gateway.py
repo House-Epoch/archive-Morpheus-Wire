@@ -2999,7 +2999,14 @@ async def bridge_media_signed_url(
                         row["storage_object_path"],
                         expires_in=ttl_seconds,
                     )
-                    return {"url": signed, "object_key": row["storage_object_path"], "bucket": row["storage_bucket"]}
+                    return {
+                        "url": signed,
+                        "signedUrl": signed,
+                        "object_key": row["storage_object_path"],
+                        "objectKey": row["storage_object_path"],
+                        "bucket": row["storage_bucket"],
+                        "ttlSeconds": ttl_seconds,
+                    }
                 except Exception as exc:
                     gateway_log(
                         logging.WARNING,

@@ -185,6 +185,53 @@ def test_bridge_media_signed_url_forwards_thumbnail_transform(tmp_path: Path, mo
     assert result["signedUrl"].endswith("?width=320")
 
 
+def test_bridge_media_signed_url_project_asset_shape_is_client_compatible(tmp_path: Path, monkeypatch) -> None:
+    project_dir = tmp_path / "project"
+    project_dir.mkdir(parents=True, exist_ok=True)
+
+    class FakePersistence:
+        async def get_asset_by_rel_path(self, project_id: str, rel_path: str) -> dict[str, str] | None:
+            assert project_id == "proj-123"
+            assert rel_path == "cast/composites/cast_lyron_ref.png"
+            return {
+                "logical_path": rel_path,
+                "storage_bucket": "project-assets",
+                "storage_object_path": "proj-123/cast/composites/cast_lyron_ref.png",
+            }
+
+        async def create_signed_url(self, bucket: str, object_key: str, *, expires_in: int = 3600) -> str:
+            assert bucket == "project-assets"
+            assert object_key == "proj-123/cast/composites/cast_lyron_ref.png"
+            assert expires_in == 600
+            return "https://signed.example/project-assets/cast_lyron_ref.png"
+
+    async def fake_require_authenticated_user(_request: Request) -> dict[str, str]:
+        return {"id": "user-123"}
+
+    async def fake_resolve_authorized_project_dir(_owner_user_id: str, _project_id: str) -> Path:
+        return project_dir
+
+    monkeypatch.setattr(web_gateway, "require_authenticated_user", fake_require_authenticated_user)
+    monkeypatch.setattr(web_gateway, "resolve_authorized_project_dir", fake_resolve_authorized_project_dir)
+    monkeypatch.setattr(web_gateway, "get_supabase_persistence", lambda _: FakePersistence())
+
+    result = asyncio.run(
+        web_gateway.bridge_media_signed_url(
+            "proj-123",
+            _request("/bridge/projects/proj-123/media/signed-url"),
+            "cast",
+            "cast_lyron_ref.png",
+            ttl=600,
+        )
+    )
+
+    assert result["url"] == "https://signed.example/project-assets/cast_lyron_ref.png"
+    assert result["signedUrl"] == result["url"]
+    assert result["object_key"] == "proj-123/cast/composites/cast_lyron_ref.png"
+    assert result["objectKey"] == result["object_key"]
+    assert result["ttlSeconds"] == 600
+
+
 def test_bridge_media_signed_url_returns_404_when_local_media_is_missing(tmp_path: Path, monkeypatch) -> None:
     project_dir = tmp_path / "project"
     project_dir.mkdir(parents=True, exist_ok=True)
