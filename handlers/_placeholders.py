@@ -10,12 +10,28 @@ from PIL import Image, ImageDraw
 LOGGER = logging.getLogger("screenwire-handlers")
 
 
-def log_missing_reference(entity_type: str, entity_id: str, context: str = "") -> None:
+def log_missing_reference(
+    entity_type: str,
+    entity_id: Any,
+    context: str = "",
+    *,
+    reason: str = "",
+    extra_meta: dict[str, Any] | None = None,
+) -> None:
+    """Structured log for a missing reference the handler has chosen to drop.
+
+    Accepts ``reason`` (short reason code) and ``extra_meta`` (arbitrary
+    structured payload) so callers can pin correlation context onto the log
+    event without hitting ``TypeError`` at runtime — see Devin Review
+    BUG_0004 on PR #19.
+    """
     LOGGER.warning(
-        "Missing %s reference: %s (context: %s)",
+        "Missing %s reference: %s (context: %s, reason: %s, meta: %s)",
         entity_type,
         entity_id,
         context or "unknown",
+        reason or "unspecified",
+        extra_meta or {},
     )
 
 
