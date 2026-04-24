@@ -1217,22 +1217,48 @@ async def tag_all_frames(
 
     _log("Batch", f"Tagging {len(frame_ids)} frames (concurrency={concurrency})")
 
+    from graph.progress_markers import emit_activity, emit_checkpoint, emit_substage
+
+    emit_substage(
+        phase=2,
+        stage="2b5",
+        label=f"Grok cinematic tagging ({len(frame_ids)} frames)",
+    )
+
     sem = asyncio.Semaphore(concurrency)
     results: dict = {"tagged": 0, "failed": 0, "skipped": 0, "tag_distribution": {}}
 
     key = api_key or XAI_API_KEY
 
     client = XAIClient(api_key=key)
+    total = len(frame_ids)
+    completed = 0
+    completed_lock = asyncio.Lock()
 
     async def _tag_one(frame_id: str) -> None:
+        nonlocal completed
         frame = graph.frames[frame_id]
 
         # Skip already-tagged frames (tag is non-empty)
         if frame.cinematic_tag.tag:
             results["skipped"] += 1
+            emit_checkpoint(
+                kind="frame",
+                id=frame_id,
+                status="succeeded",
+                action="grok_tag",
+                skipped=True,
+            )
             return
 
         async with sem:
+            emit_activity(
+                kind="frame",
+                id=frame_id,
+                action="grok_tag",
+                done=completed,
+                total=total,
+            )
             t0 = time.monotonic()
             try:
                 context = _build_frame_context(graph, frame_id)
@@ -1249,10 +1275,28 @@ async def tag_all_frames(
 
                 elapsed = round(time.monotonic() - t0, 2)
                 _log(frame_id, f"→ {cinematic_tag.full_tag} ({elapsed}s)")
+                emit_checkpoint(
+                    kind="frame",
+                    id=frame_id,
+                    status="succeeded",
+                    action="grok_tag",
+                    duration_ms=int(elapsed * 1000),
+                    tag=cinematic_tag.full_tag,
+                )
 
             except Exception as exc:
                 results["failed"] += 1
                 _log(frame_id, f"Failed: {exc}")
+                emit_checkpoint(
+                    kind="frame",
+                    id=frame_id,
+                    status="failed",
+                    action="grok_tag",
+                    error_type=type(exc).__name__,
+                )
+            finally:
+                async with completed_lock:
+                    completed += 1
 
     await asyncio.gather(*[_tag_one(fid) for fid in frame_ids])
 

@@ -953,6 +953,19 @@ def validate_continuity(
     issues: list[dict] = []
     cast_bible = None
 
+    # Progress markers so the UI shows "Validating spatial continuity" /
+    # "Validating cast state delta" / ... instead of a static "Building the
+    # narrative graph" heading during the validator sweep. Kept local so a
+    # brand-new deploy missing graph.progress_markers still runs.
+    try:
+        from graph.progress_markers import emit_activity, emit_substage  # type: ignore
+
+        emit_substage(phase=2, stage="2c", label="Validating continuity")
+        _emit_activity = emit_activity
+    except Exception:  # noqa: BLE001
+        def _emit_activity(**_: object) -> None:  # type: ignore[misc]
+            pass
+
     if project_dir is not None:
         if __package__:
             from .store import GraphStore
@@ -962,14 +975,21 @@ def validate_continuity(
             sequence_id=getattr(graph.project, "project_id", "") or "",
         )
 
-    issues.extend(_check_spatial_consistency(graph))       # a
-    issues.extend(_check_cast_state_delta(graph))           # b
-    issues.extend(_check_dialogue_coverage(graph, idx))     # c
-    issues.extend(_check_edge_completeness(graph, idx))     # d
-    issues.extend(_check_data_completeness(graph))          # e
-    issues.extend(_check_staging_compliance(graph))         # f
+    checks: list[tuple[str, object]] = [
+        ("spatial_consistency", lambda: _check_spatial_consistency(graph)),
+        ("cast_state_delta", lambda: _check_cast_state_delta(graph)),
+        ("dialogue_coverage", lambda: _check_dialogue_coverage(graph, idx)),
+        ("edge_completeness", lambda: _check_edge_completeness(graph, idx)),
+        ("data_completeness", lambda: _check_data_completeness(graph)),
+        ("staging_compliance", lambda: _check_staging_compliance(graph)),
+    ]
     if project_dir is not None:
-        issues.extend(_check_cast_bible_alignment(graph, cast_bible))  # g
+        checks.append(
+            ("cast_bible_alignment", lambda: _check_cast_bible_alignment(graph, cast_bible))
+        )
+    for check_name, runner in checks:
+        _emit_activity(kind="check", id=check_name, action="validate")
+        issues.extend(runner())  # type: ignore[misc]
 
     if fix:
         if issues:

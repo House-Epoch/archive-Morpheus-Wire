@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import sys
+import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
@@ -447,6 +448,19 @@ def _nullable_number_schema() -> dict:
     return {"type": ["number", "null"]}
 
 
+def _required_string_schema() -> dict:
+    """Non-nullable string with minLength=1.
+
+    `{"type": "string"}` alone admits empty strings, which then get silently
+    dropped in apply_frame_enrichment's truthy guards — the frame keeps the
+    default empty value and the continuity validator fires INCOMPLETE_FRAME_DATA
+    later. Using minLength=1 makes Grok's strict json_schema decoder reject an
+    empty-string response up front so we either get a populated field or a
+    schema error we can retry on.
+    """
+    return {"type": "string", "minLength": 1}
+
+
 _STRING_LIST_SCHEMA = {"type": "array", "items": {"type": "string"}}
 
 FRAME_ENRICHER_RESPONSE_SCHEMA = {
@@ -459,10 +473,10 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
         # json_schema decoder to emit concrete strings so downstream validators
         # (graph_validate_video_direction, continuity_validator) get populated
         # data instead of silently accepting nulls.
-        "action_summary": {"type": "string"},
-        "video_optimized_prompt_block": {"type": "string"},
-        "emotional_arc": {"type": "string"},
-        "visual_flow_element": {"type": "string"},
+        "action_summary": _required_string_schema(),
+        "video_optimized_prompt_block": _required_string_schema(),
+        "emotional_arc": _required_string_schema(),
+        "visual_flow_element": _required_string_schema(),
         "composition": {
             "type": "object",
             "additionalProperties": False,
@@ -470,9 +484,9 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
                 # shot/angle/movement are required by graph.continuity_validator
                 # _REQUIRED_FRAME_FIELDS. Keep these non-nullable so Phase 2c
                 # never sees an empty composition coming out of the enricher.
-                "shot": {"type": "string"},
-                "angle": {"type": "string"},
-                "movement": {"type": "string"},
+                "shot": _required_string_schema(),
+                "angle": _required_string_schema(),
+                "movement": _required_string_schema(),
                 "focus": _nullable_string_schema(),
                 "placement": _nullable_string_schema(),
                 "grouping": _nullable_string_schema(),
@@ -493,8 +507,8 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
                         # lighting.direction + quality are required by
                         # _frame_needs_frame_enrichment in run_pipeline.py so
                         # mark them non-nullable too.
-                        "direction": {"type": "string"},
-                        "quality": {"type": "string"},
+                        "direction": _required_string_schema(),
+                        "quality": _required_string_schema(),
                         "color_temp": _nullable_string_schema(),
                         "motivated_source": _nullable_string_schema(),
                         "shadow_behavior": _nullable_string_schema(),
@@ -525,7 +539,7 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
                 # camera_facing is required by graph.continuity_validator
                 # _REQUIRED_FRAME_FIELDS. Inherit from the input if possible
                 # but the model MUST emit a concrete string.
-                "camera_facing": {"type": "string"},
+                "camera_facing": _required_string_schema(),
                 "background_action": _nullable_string_schema(),
                 "background_sound": _nullable_string_schema(),
                 "background_music": _nullable_string_schema(),
@@ -542,10 +556,10 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
                 # graph/video_direction_validator.py; marking them
                 # non-nullable prevents Grok from returning nulls that get
                 # silently dropped by apply_frame_enrichment.
-                "dramatic_purpose": {"type": "string"},
-                "beat_turn": {"type": "string"},
-                "pov_owner": {"type": "string"},
-                "camera_motivation": {"type": "string"},
+                "dramatic_purpose": _required_string_schema(),
+                "beat_turn": _required_string_schema(),
+                "pov_owner": _required_string_schema(),
+                "camera_motivation": _required_string_schema(),
                 "viewer_knowledge_delta": _nullable_string_schema(),
                 "power_dynamic": _nullable_string_schema(),
                 "tension_source": _nullable_string_schema(),
@@ -562,15 +576,15 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
                 "type": "object",
                 "additionalProperties": False,
                 "properties": {
-                    "cast_id": {"type": "string"},
+                    "cast_id": _required_string_schema(),
                     # screen_position/looking_at/facing_direction/emotion/posture
                     # are required by continuity_validator._REQUIRED_CAST_STATE_FIELDS.
-                    "screen_position": {"type": "string"},
-                    "looking_at": {"type": "string"},
-                    "facing_direction": {"type": "string"},
-                    "emotion": {"type": "string"},
+                    "screen_position": _required_string_schema(),
+                    "looking_at": _required_string_schema(),
+                    "facing_direction": _required_string_schema(),
+                    "emotion": _required_string_schema(),
                     "emotion_intensity": _nullable_number_schema(),
-                    "posture": {"type": "string"},
+                    "posture": _required_string_schema(),
                     "action": _nullable_string_schema(),
                     "frame_role": _nullable_string_schema(),
                     "props_held": _STRING_LIST_SCHEMA,
@@ -1060,21 +1074,65 @@ def _get_xai_client(api_key: str) -> XAIClient:
     return XAIClient(api_key=api_key)
 
 
+# Required-string paths on the enricher response. If any of these come back
+# empty after a successful schema decode, we run a single targeted retry
+# prompt asking Grok to fill them — much cheaper than letting the frame
+# arrive at Phase 2c as INCOMPLETE_FRAME_DATA and trigger a full re-enrich.
+_REQUIRED_FRAME_PATHS: tuple[tuple[str, ...], ...] = (
+    ("action_summary",),
+    ("video_optimized_prompt_block",),
+    ("emotional_arc",),
+    ("visual_flow_element",),
+    ("composition", "shot"),
+    ("composition", "angle"),
+    ("composition", "movement"),
+    ("environment", "lighting", "direction"),
+    ("environment", "lighting", "quality"),
+    ("background", "camera_facing"),
+    ("directing", "dramatic_purpose"),
+    ("directing", "beat_turn"),
+    ("directing", "pov_owner"),
+    ("directing", "camera_motivation"),
+)
+
+
+def _empty_required_paths(result: dict) -> list[str]:
+    """Return dotted paths for required fields that came back empty."""
+    missing: list[str] = []
+    for path in _REQUIRED_FRAME_PATHS:
+        node: object = result
+        for key in path:
+            if not isinstance(node, dict):
+                node = None
+                break
+            node = node.get(key)
+        text = str(node or "").strip()
+        if not text:
+            missing.append(".".join(path))
+    return missing
+
+
 async def enrich_single_frame(input_dict: dict, api_key: str) -> dict:
     """Send one frame to the frame enricher and parse the JSON response.
 
     On API failure: logs error and returns a minimal dict with the
     frame_id and an 'error' field so the caller can continue.
+
+    On a successful decode where required fields still arrive empty,
+    run a single targeted retry asking Grok to populate the specific
+    missing paths. The schema enforces minLength=1 on these fields
+    (so well-behaved responses can't get here) — the retry covers the
+    case where a buggy model response somehow slips past the decoder.
     """
     frame_id = input_dict.get("frame_id", "unknown")
     client = _get_xai_client(api_key or os.environ.get("XAI_API_KEY", ""))
 
     user_message = json.dumps(input_dict, indent=2, ensure_ascii=False)
 
-    try:
-        result = await client.generate_json(
+    async def _call(prompt: str) -> dict:
+        return await client.generate_json(
             system_prompt=FRAME_ENRICHER_SYSTEM_PROMPT,
-            prompt=user_message,
+            prompt=prompt,
             schema=FRAME_ENRICHER_RESPONSE_SCHEMA,
             model=FRAME_ENRICHER_MODEL,
             temperature=FRAME_ENRICHER_TEMPERATURE,
@@ -1083,7 +1141,44 @@ async def enrich_single_frame(input_dict: dict, api_key: str) -> dict:
             task_hint="frame_enrichment",
             schema_name="frame_enrichment",
         )
-        result["frame_id"] = frame_id  # Ensure frame_id is always present
+
+    try:
+        result = await _call(user_message)
+        result["frame_id"] = frame_id
+
+        missing = _empty_required_paths(result)
+        if missing:
+            # One targeted retry with the empty-field list spelled out for
+            # the model. If it still comes back incomplete we return the
+            # (partially) populated result + an `empty_fields` marker so
+            # the caller can route it through continuity re-enrichment.
+            logger.warning(
+                "Frame %s: %d required field(s) empty after first pass — retrying: %s",
+                frame_id,
+                len(missing),
+                ", ".join(missing),
+            )
+            retry_prompt = (
+                user_message
+                + "\n\n---\n"
+                + "PRIOR RESPONSE HAD EMPTY REQUIRED FIELDS. Re-emit the "
+                + "FULL JSON response with every required field non-empty. "
+                + "Specifically, populate these paths with concrete values "
+                + "(never an empty string): "
+                + ", ".join(missing)
+            )
+            retry_result = await _call(retry_prompt)
+            retry_result["frame_id"] = frame_id
+            still_missing = _empty_required_paths(retry_result)
+            if still_missing:
+                retry_result["empty_fields"] = still_missing
+                logger.error(
+                    "Frame %s: retry still produced %d empty field(s): %s",
+                    frame_id,
+                    len(still_missing),
+                    ", ".join(still_missing),
+                )
+            return retry_result
         return result
 
     except json.JSONDecodeError as e:
@@ -1103,12 +1198,61 @@ async def frame_enricher_batch_enrich(
 
     Failures are captured per-frame and do not abort the batch.
     Returns results in the same order as inputs.
+
+    Emits SUBSTAGE + per-frame ACTIVITY/CHECKPOINT markers so the worker
+    UI shows a live "Enriching frame f_023/85 via Grok" instead of a
+    static "Building the narrative graph" for the duration of the fan-out.
     """
+    from graph.progress_markers import emit_activity, emit_checkpoint, emit_substage
+
+    total = len(inputs)
     semaphore = asyncio.Semaphore(max_concurrent)
+    emit_substage(
+        phase=2,
+        stage="2b",
+        label=f"Enriching {total} frame(s) via Grok",
+    )
+
+    completed = 0
+    completed_lock = asyncio.Lock()
 
     async def bounded_enrich(inp: dict) -> dict:
+        nonlocal completed
+        frame_id = str(inp.get("frame_id") or "frame")
         async with semaphore:
-            return await enrich_single_frame(inp, api_key)
+            emit_activity(
+                kind="frame",
+                id=frame_id,
+                action="grok_enrich",
+                done=completed,
+                total=total,
+            )
+            started = time.time()
+            try:
+                result = await enrich_single_frame(inp, api_key)
+            except Exception as exc:  # noqa: BLE001 — covered by per-frame error envelope below
+                result = {"frame_id": frame_id, "error": f"unexpected_error: {exc}"}
+            duration_ms = int((time.time() - started) * 1000)
+            if "error" in result:
+                status = "failed"
+                error_type = str(result.get("error") or "").split(":", 1)[0] or "api_error"
+            elif result.get("empty_fields"):
+                status = "failed"
+                error_type = "empty_required_fields"
+            else:
+                status = "succeeded"
+                error_type = None
+            emit_checkpoint(
+                kind="frame",
+                id=frame_id,
+                status=status,
+                action="grok_enrich",
+                duration_ms=duration_ms,
+                error_type=error_type,
+            )
+            async with completed_lock:
+                completed += 1
+            return result
 
     tasks = [bounded_enrich(inp) for inp in inputs]
     results = await asyncio.gather(*tasks, return_exceptions=False)

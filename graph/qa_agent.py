@@ -250,6 +250,25 @@ class DialogueDensityTidier:
         if not gaps:
             return result
 
+        # Progress markers so the UI shows which silent frame we're
+        # currently inferring coverage for, not just a generic "QA tidy".
+        try:
+            from graph.progress_markers import emit_activity, emit_checkpoint, emit_substage  # type: ignore
+
+            emit_substage(
+                phase=2,
+                stage="2d",
+                label=f"QA dialogue tidy ({len(gaps)} silent frames)",
+            )
+            _emit_activity = emit_activity
+            _emit_checkpoint = emit_checkpoint
+        except Exception:  # noqa: BLE001
+            def _emit_activity(**_: object) -> None:  # type: ignore[misc]
+                pass
+
+            def _emit_checkpoint(**_: object) -> None:  # type: ignore[misc]
+                pass
+
         # Pre-index dialogues by scene so the Grok prompt can enumerate
         # realistic candidates per gap without round-tripping the whole list.
         dialogues_by_scene: dict[str, list[DialogueNode]] = {}
@@ -259,9 +278,20 @@ class DialogueDensityTidier:
 
         client = _xai_client(api_key)
         semaphore = asyncio.Semaphore(max(1, concurrency))
+        total = len(gaps)
+        completed = 0
+        completed_lock = asyncio.Lock()
 
         async def classify(gap: QAGap) -> dict[str, Any]:
+            nonlocal completed
             frame_id = gap.gap_id
+            _emit_activity(
+                kind="frame",
+                id=frame_id,
+                action="qa_dialogue_tidy",
+                done=completed,
+                total=total,
+            )
             scene_id = str(gap.data.get("scene_id") or "")
             candidates = dialogues_by_scene.get(scene_id, [])
             # Rank candidates by proximity to the silent frame, cap to
@@ -278,6 +308,16 @@ class DialogueDensityTidier:
                 candidates = sorted(candidates, key=_distance)[:_MAX_WINDOW_DIALOGUES]
 
             if not candidates:
+                _emit_checkpoint(
+                    kind="frame",
+                    id=frame_id,
+                    status="succeeded",
+                    action="qa_dialogue_tidy",
+                    resolution="skip",
+                    reason="no-candidates",
+                )
+                async with completed_lock:
+                    completed += 1
                 return {"frame_id": frame_id, "action": "skip", "rationale": "no-candidates"}
 
             frame_summary = _summarize_frame(graph, frame_id)
@@ -306,9 +346,27 @@ class DialogueDensityTidier:
                         schema_name="dialogue_tidy",
                     )
                     response["frame_id"] = frame_id
+                    _emit_checkpoint(
+                        kind="frame",
+                        id=frame_id,
+                        status="succeeded",
+                        action="qa_dialogue_tidy",
+                        resolution=str(response.get("action") or "skip"),
+                    )
+                    async with completed_lock:
+                        completed += 1
                     return response
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("qa_dialogue_tidy frame %s failed: %s", frame_id, exc)
+                    _emit_checkpoint(
+                        kind="frame",
+                        id=frame_id,
+                        status="failed",
+                        action="qa_dialogue_tidy",
+                        error_type=type(exc).__name__,
+                    )
+                    async with completed_lock:
+                        completed += 1
                     return {"frame_id": frame_id, "action": "skip", "rationale": f"api_error:{exc}"}
 
         responses = await asyncio.gather(*(classify(g) for g in gaps), return_exceptions=False)
