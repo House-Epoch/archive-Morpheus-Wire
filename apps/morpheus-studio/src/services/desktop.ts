@@ -1,5 +1,6 @@
 import type { Project } from '../types';
 import { configureBackendBase, refreshApiAccessToken } from './api';
+import { isElectronHost as isElectronRuntime, resolveBrowserBaseUrl } from '../lib/runtime';
 import type {
   DesktopBackendState,
   DesktopCreateProjectRequest,
@@ -7,20 +8,10 @@ import type {
 } from '../types/electron';
 
 const bridgeBaseUrl = (() => {
-  const explicit = import.meta.env.VITE_DESKTOP_BRIDGE_URL as string | undefined;
-  if (explicit) {
-    return explicit.replace(/\/+$/, '');
-  }
-
-  if (typeof window === 'undefined') {
-    return 'http://127.0.0.1:8000';
-  }
-
-  const { origin, hostname, port, protocol } = window.location;
-  if (port === '5173' || port === '4173') {
-    return `${protocol}//${hostname}:8000`;
-  }
-  return origin.replace(/\/+$/, '');
+  return resolveBrowserBaseUrl(
+    import.meta.env.VITE_DESKTOP_BRIDGE_URL as string | undefined,
+    'http://127.0.0.1:8000',
+  );
 })();
 
 // Supplies the Supabase access token on every bridge call so the gateway can
@@ -148,7 +139,7 @@ function toProject(summary: DesktopProjectSummary): Project {
 
 export const desktopService = {
   isElectronHost(): boolean {
-    return typeof navigator !== 'undefined' && /Electron/i.test(navigator.userAgent || '');
+    return isElectronRuntime();
   },
 
   isAvailable(): boolean {

@@ -245,7 +245,7 @@ export function OnboardingWizard() {
       }
 
       if (!desktopService.isAvailable()) {
-        setSubmitError('Desktop backend is unavailable. Fully restart Morpheus and try again.');
+        setSubmitError('Project runtime is unavailable. Start the local gateway or reconnect to the web workspace and try again.');
         return;
       }
 

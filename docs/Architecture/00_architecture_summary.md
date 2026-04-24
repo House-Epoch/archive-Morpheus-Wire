@@ -80,11 +80,11 @@ same decision — in **under 10 minutes**.
 
 ## Auto-Generated Repo Inventory
 
-- Generated at: `2026-04-24T03:09:57.220689+00:00`
-- Repo root: `/home/ubuntu/repos/morpheuse-wire`
+- Generated at: `2026-04-24T04:03:11.360846+00:00`
+- Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
-- Files scanned: `404`
+- Files scanned: `418`
 - Python modules indexed: `88`
 - Internal dependency edges: `226`
 - Repo snapshot parts: `1`
@@ -92,11 +92,11 @@ same decision — in **under 10 minutes**.
 
 ## Top-Level Directory Coverage
 
-- `apps`: `178` files, `4554991` bytes
-- `.`: `43` files, `1254651` bytes
+- `apps`: `182` files, `4568666` bytes
+- `.`: `43` files, `1256758` bytes
+- `supabase`: `33` files, `143743` bytes
 - `skills`: `31` files, `151024` bytes
 - `tests`: `25` files, `359724` bytes
-- `supabase`: `24` files, `143437` bytes
 - `graph`: `19` files, `760164` bytes
 - `AGENT_READ_HERE_FIRST`: `17` files, `232417` bytes
 - `src`: `15` files, `106393` bytes
@@ -108,6 +108,7 @@ same decision — in **under 10 minutes**.
 - `llm`: `4` files, `78094` bytes
 - `scripts`: `2` files, `18563` bytes
 - `.claude`: `1` files, `222` bytes
+- `.devin`: `1` files, `104` bytes
 - `PROJECT_STATUS`: `1` files, `18534` bytes
 - `bin`: `1` files, `8246` bytes
 - `media`: `1` files, `2605` bytes
@@ -118,7 +119,7 @@ same decision — in **under 10 minutes**.
 
 - `apps/morpheus-studio/package-lock.json`: `492985` bytes
 - `apps/morpheus-studio/public/media-styles/live_retro_grain.jpg`: `272179` bytes
-- `server.py`: `265256` bytes
+- `server.py`: `266743` bytes
 - `run_pipeline.py`: `261247` bytes
 - `apps/morpheus-studio/public/media-styles/live_soft_light.jpg`: `228708` bytes
 - `apps/morpheus-studio/public/media-styles/chiaroscuro_3d.jpg`: `214135` bytes
@@ -139,11 +140,11 @@ same decision — in **under 10 minutes**.
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260424T030955Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260424T030955Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260424T030955Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260424T030955Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260424T030955Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260424T040310Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260424T040310Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260424T040310Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260424T040310Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260424T040310Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 

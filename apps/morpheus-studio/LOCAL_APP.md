@@ -1,6 +1,9 @@
 # Morpheus Studio Local App Shell
 
-This app is the local Electron shell for the ScreenWire pipeline.
+This app supports two local development modes:
+
+- Electron shell mode for desktop packaging and IPC validation
+- Browser cloud-parity mode for exercising the same gateway route surface the deployed web app uses
 
 ## Architecture
 
@@ -39,6 +42,24 @@ This runs:
 
 The Python backend is started by Electron only after a project is selected.
 
+## Cloud-Parity Browser Development
+
+To mirror the deployed Supabase-backed routing model locally, run:
+
+```bash
+cd apps/morpheus-studio
+npm run dev:cloud
+```
+
+This starts:
+
+- Vite on `http://127.0.0.1:5173`
+- `web_gateway.py` on `http://127.0.0.1:8000`
+
+Vite proxies `/auth`, `/bridge`, `/api`, `/runtime`, `/health`, and `/ready`
+to the gateway. That keeps the browser on the Vite origin while exercising the
+same same-origin route layout production uses.
+
 ## Local Smoke Harness
 
 The app includes a hidden Electron smoke run that exercises the real UI flow:
@@ -68,8 +89,8 @@ Artifacts:
 
 ## Next Integration Slices
 
-1. Replace mock `HomeScreen` projects with `desktopService.listProjects()`
-2. Route onboarding wizard actions through `desktopService.createProject()`
-3. Add workspace snapshot routes for the selected project
+1. Expand cloud-parity Playwright coverage beyond create/open/save to full timeline and export flows
+2. Keep Electron packaging validation separate from browser gateway parity tests
+3. Continue removing user-facing language that implies desktop-only orchestration
 4. Introduce approval gates for skeleton, entities, storyboard, timeline, and video
 5. Make Morpheus chat issue graph-aware read/write commands with focus context

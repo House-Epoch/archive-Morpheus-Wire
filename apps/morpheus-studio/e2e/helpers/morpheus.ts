@@ -60,6 +60,13 @@ export type WorkflowApiScenario = {
   workers?: unknown[];
   approvalResponses?: Partial<Record<Gate, WorkflowSnapshot | ErrorResponse>>;
   changeRequestResponses?: Partial<Record<Gate, { status?: number; message?: string }>>;
+  graphPatchResponses?: Record<string, WorkflowSnapshot | ErrorResponse>;
+  onGraphPatch?: (request: {
+    nodeType: string;
+    nodeId: string;
+    path: string;
+    updates: Record<string, unknown>;
+  }) => void;
 };
 
 const STORAGE_KEY = 'morpheus-storage';
@@ -67,6 +74,11 @@ const FIXTURE_TIMESTAMP = '2026-04-12T20:00:00.000Z';
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function buildProjectPathRegex(projectId: string, suffix: string) {
+  const escapedProjectId = projectId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^(?:/runtime/[^/]+)?/api/projects/${escapedProjectId}${suffix}$`);
 }
 
 function fulfillJson(route: Route, body: unknown, status = 200) {
@@ -140,20 +152,25 @@ export async function mockWorkflowApi(page: Page, scenario: WorkflowApiScenario)
   let currentSnapshot = clone(scenario.initialSnapshot);
   const workers = clone(scenario.workers || []);
   const projectId = currentSnapshot.project.id;
+  const workspacePath = buildProjectPathRegex(projectId, '/workspace');
+  const workersPath = buildProjectPathRegex(projectId, '/workers');
+  const approvePath = buildProjectPathRegex(projectId, '/approve');
+  const requestChangesPath = buildProjectPathRegex(projectId, '/request-changes');
+  const graphPatchPath = buildProjectPathRegex(projectId, '/graph/([^/]+)/([^/]+)');
 
   await page.route('**/api/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
 
-    if (url.pathname === `/api/projects/${projectId}/workspace` && request.method() === 'GET') {
+    if (workspacePath.test(url.pathname) && request.method() === 'GET') {
       return fulfillJson(route, currentSnapshot);
     }
 
-    if (url.pathname === `/api/projects/${projectId}/workers` && request.method() === 'GET') {
+    if (workersPath.test(url.pathname) && request.method() === 'GET') {
       return fulfillJson(route, workers);
     }
 
-    if (url.pathname === `/api/projects/${projectId}/approve` && request.method() === 'POST') {
+    if (approvePath.test(url.pathname) && request.method() === 'POST') {
       const body = JSON.parse(request.postData() || '{}') as { gate?: Gate };
       const gate = body.gate as Gate | undefined;
       const response = gate ? scenario.approvalResponses?.[gate] : undefined;
@@ -169,7 +186,7 @@ export async function mockWorkflowApi(page: Page, scenario: WorkflowApiScenario)
       return fulfillJson(route, currentSnapshot);
     }
 
-    if (url.pathname === `/api/projects/${projectId}/request-changes` && request.method() === 'POST') {
+    if (requestChangesPath.test(url.pathname) && request.method() === 'POST') {
       const body = JSON.parse(request.postData() || '{}') as { gate?: Gate; feedback?: string };
       const gate = body.gate as Gate | undefined;
       const response = gate ? scenario.changeRequestResponses?.[gate] : undefined;
@@ -199,6 +216,31 @@ export async function mockWorkflowApi(page: Page, scenario: WorkflowApiScenario)
         ok: true,
         changeRequests,
       });
+    }
+
+    const graphPatchMatch = url.pathname.match(graphPatchPath);
+    if (graphPatchMatch && request.method() === 'PATCH') {
+      const [, nodeType, nodeId] = graphPatchMatch;
+      const body = JSON.parse(request.postData() || '{}') as {
+        updates?: Record<string, unknown>;
+      };
+      scenario.onGraphPatch?.({
+        nodeType,
+        nodeId,
+        path: url.pathname,
+        updates: body.updates || {},
+      });
+
+      const response = scenario.graphPatchResponses?.[`${nodeType}:${nodeId}`];
+      if (response && 'status' in response && typeof response.status === 'number') {
+        return fulfillJson(route, { message: response.message }, response.status);
+      }
+
+      if (response) {
+        currentSnapshot = clone(response);
+      }
+
+      return fulfillJson(route, currentSnapshot);
     }
 
     return fulfillJson(route, {});

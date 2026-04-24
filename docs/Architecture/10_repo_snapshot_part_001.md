@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-24T03:09:57.175755+00:00`
-- Repo root: `/home/ubuntu/repos/morpheuse-wire`
+- Generated at: `2026-04-24T04:03:11.334499+00:00`
+- Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `404`
-- Text files embedded: `373`
+- Included files: `418`
+- Text files embedded: `387`
 - Binary files summarized: `31`
-- Total bytes scanned: `8506629`
+- Total bytes scanned: `8522821`
 
 ## `.claude/launch.json`
 
@@ -22,6 +22,18 @@
       "port": 5173
     }
   ]
+}
+```
+
+## `.devin/config.local.json`
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Exec(/home/nikoles16/.local/bin/railway version)"
+    ]
+  }
 }
 ```
 
@@ -8152,7 +8164,10 @@ On packaged launches, the app now warns immediately if those prerequisites are m
 ```md
 # Morpheus Studio Local App Shell
 
-This app is the local Electron shell for the ScreenWire pipeline.
+This app supports two local development modes:
+
+- Electron shell mode for desktop packaging and IPC validation
+- Browser cloud-parity mode for exercising the same gateway route surface the deployed web app uses
 
 ## Architecture
 
@@ -8191,6 +8206,24 @@ This runs:
 
 The Python backend is started by Electron only after a project is selected.
 
+## Cloud-Parity Browser Development
+
+To mirror the deployed Supabase-backed routing model locally, run:
+
+```bash
+cd apps/morpheus-studio
+npm run dev:cloud
+```
+
+This starts:
+
+- Vite on `http://127.0.0.1:5173`
+- `web_gateway.py` on `http://127.0.0.1:8000`
+
+Vite proxies `/auth`, `/bridge`, `/api`, `/runtime`, `/health`, and `/ready`
+to the gateway. That keeps the browser on the Vite origin while exercising the
+same same-origin route layout production uses.
+
 ## Local Smoke Harness
 
 The app includes a hidden Electron smoke run that exercises the real UI flow:
@@ -8220,9 +8253,9 @@ Artifacts:
 
 ## Next Integration Slices
 
-1. Replace mock `HomeScreen` projects with `desktopService.listProjects()`
-2. Route onboarding wizard actions through `desktopService.createProject()`
-3. Add workspace snapshot routes for the selected project
+1. Expand cloud-parity Playwright coverage beyond create/open/save to full timeline and export flows
+2. Keep Electron packaging validation separate from browser gateway parity tests
+3. Continue removing user-facing language that implies desktop-only orchestration
 4. Introduce approval gates for skeleton, entities, storyboard, timeline, and video
 5. Make Morpheus chat issue graph-aware read/write commands with focus context
 ```
@@ -8589,6 +8622,132 @@ Place these images in the `public/` directory:
   },
   "registries": {}
 }
+```
+
+## `apps/morpheus-studio/e2e/cloud-setup.spec.ts`
+
+```typescript
+import { expect, test } from '@playwright/test';
+import { generatingAssetsSnapshot } from './fixtures/workflow-fixtures';
+import { mockAuthenticatedStudio } from './helpers/auth';
+import { buildCloudProject, mockCloudBridge } from './helpers/cloud';
+import { mockWorkflowApi } from './helpers/morpheus';
+
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function snapshotForProject(projectId: string, name: string) {
+  const snapshot = clone(generatingAssetsSnapshot);
+  snapshot.project.id = projectId;
+  snapshot.project.name = name;
+  snapshot.project.description = `Cloud-routed fixture for ${name}.`;
+  snapshot.project.createdAt = '2026-04-12T20:00:00.000Z';
+  snapshot.project.updatedAt = '2026-04-12T20:00:00.000Z';
+  return snapshot;
+}
+
+test.beforeEach(async ({ page }) => {
+  await mockAuthenticatedStudio(page);
+});
+
+test('browser cloud flow creates through /bridge and opens through /runtime', async ({ page }) => {
+  const project = buildCloudProject({
+    id: 'cloud-created-project',
+    name: 'Cloud Setup Fixture',
+    description: 'Created through the cloud bridge.',
+    status: 'generating_assets',
+  });
+  const bridgeCalls = await mockCloudBridge(page, {
+    projects: [],
+    createProjectResult: project,
+  });
+  await mockWorkflowApi(page, {
+    initialSnapshot: snapshotForProject(project.id, project.name),
+    workers: [
+      {
+        id: 'worker-1',
+        name: 'Preproduction Build',
+        status: 'running',
+        progress: 42,
+        message: 'Cloud bridge runtime is warming up.',
+      },
+    ],
+  });
+
+  await page.goto('/');
+  await page.getByTestId('home-start-creating').click();
+  await page.getByTestId('create-project-name').fill(project.name);
+  await page.getByTestId('create-project-submit').click();
+
+  await expect(page.getByTestId('create-project-modal')).toHaveCount(0);
+  await expect(page.getByTestId(`featured-project-${project.id}`)).toBeVisible();
+  expect(bridgeCalls.createProject).toHaveLength(1);
+  expect(bridgeCalls.selectProject).toEqual([project.id]);
+
+  await page.getByTestId(`featured-project-${project.id}`).click();
+
+  await expect(page.getByTestId('project-workspace')).toBeVisible();
+  await expect(page.getByTestId('nav-worker-strip')).toBeVisible();
+  await expect(page.getByText('Cloud bridge runtime is warming up.')).toBeVisible();
+  expect(bridgeCalls.selectProject).toEqual([project.id, project.id]);
+});
+
+test('graph saves from the browser use the runtime-scoped cloud endpoint', async ({ page }) => {
+  const project = buildCloudProject({
+    id: 'cloud-graph-project',
+    name: 'Cloud Graph Fixture',
+    description: 'Graph patch routing fixture.',
+    status: 'generating_assets',
+  });
+  await mockCloudBridge(page, {
+    projects: [project],
+  });
+
+  const graphPatchRequests: Array<{
+    path: string;
+    nodeType: string;
+    nodeId: string;
+    updates: Record<string, unknown>;
+  }> = [];
+  const updatedSnapshot = snapshotForProject(project.id, project.name);
+  const updatedEntity = updatedSnapshot.entities.find((entity) => entity.id === 'cast-mara');
+  if (updatedEntity) {
+    updatedEntity.description = 'Updated through the cloud runtime.';
+  }
+
+  await mockWorkflowApi(page, {
+    initialSnapshot: snapshotForProject(project.id, project.name),
+    graphPatchResponses: {
+      'cast:cast-mara': updatedSnapshot,
+    },
+    onGraphPatch: (request) => {
+      graphPatchRequests.push(request);
+    },
+  });
+
+  await page.goto('/');
+  await page.getByTestId(`featured-project-${project.id}`).click();
+  await expect(page.getByTestId('project-workspace')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Cast' }).click();
+  await page.getByTestId('entity-card-cast-mara').click();
+  await page.getByPlaceholder('Description').fill('Updated through the cloud runtime.');
+  await page.getByRole('button', { name: 'Save' }).click();
+
+  await expect
+    .poll(() => graphPatchRequests.length, {
+      message: 'expected a graph PATCH request to be sent through the runtime route',
+    })
+    .toBe(1);
+
+  expect(graphPatchRequests[0]?.path).toBe(
+    `/runtime/${project.id}/api/projects/${project.id}/graph/cast/cast-mara`,
+  );
+  expect(graphPatchRequests[0]?.nodeType).toBe('cast');
+  expect(graphPatchRequests[0]?.nodeId).toBe('cast-mara');
+  expect(graphPatchRequests[0]?.updates.description).toBe('Updated through the cloud runtime.');
+});
 ```
 
 ## `apps/morpheus-studio/e2e/error-handling.spec.ts`
@@ -9037,6 +9196,208 @@ export async function mockAuthenticatedStudio(page: Page, scenario: AuthScenario
 }
 ```
 
+## `apps/morpheus-studio/e2e/helpers/cloud.ts`
+
+```typescript
+import type { Page, Route } from '@playwright/test';
+import type {
+  DesktopBackendState,
+  DesktopCreateProjectRequest,
+  DesktopProjectSummary,
+} from '../../src/types/electron';
+
+type SelectProjectResult = {
+  projectId: string;
+  projectDir?: string | null;
+  apiBaseUrl: string;
+};
+
+type ErrorResponse = {
+  status?: number;
+  message: string;
+};
+
+export type CloudBridgeScenario = {
+  projects?: DesktopProjectSummary[];
+  backendState?: DesktopBackendState;
+  createProjectResult?: DesktopProjectSummary | null;
+  createProjectError?: ErrorResponse;
+  selectProjectResult?: SelectProjectResult | null;
+  selectProjectError?: ErrorResponse;
+  returnToProjectsError?: ErrorResponse;
+};
+
+export type CloudBridgeCallLog = {
+  listProjects: number;
+  getBackendState: number;
+  createProject: DesktopCreateProjectRequest[];
+  selectProject: string[];
+  returnToProjects: number;
+};
+
+function fulfillJson(route: Route, body: unknown, status = 200) {
+  return route.fulfill({
+    status,
+    contentType: 'application/json',
+    body: JSON.stringify(body),
+  });
+}
+
+const FIXTURE_TIMESTAMP = '2026-04-12T20:00:00.000Z';
+
+export function buildCloudProject(
+  overrides: Partial<DesktopProjectSummary> = {},
+): DesktopProjectSummary {
+  return {
+    id: 'cloud-project',
+    name: 'Cloud Fixture Project',
+    description: 'Cloud bridge fixture project.',
+    status: 'onboarding',
+    createdAt: FIXTURE_TIMESTAMP,
+    updatedAt: FIXTURE_TIMESTAMP,
+    creativityLevel: 'balanced',
+    generationMode: 'assisted',
+    progress: 0,
+    projectDir: '',
+    coverImageUrl: null,
+    coverSummary: null,
+    ...overrides,
+  };
+}
+
+export async function mockCloudBridge(
+  page: Page,
+  scenario: CloudBridgeScenario,
+): Promise<CloudBridgeCallLog> {
+  const calls: CloudBridgeCallLog = {
+    listProjects: 0,
+    getBackendState: 0,
+    createProject: [],
+    selectProject: [],
+    returnToProjects: 0,
+  };
+
+  let projects = [...(scenario.projects || [])];
+  let backendState =
+    scenario.backendState || {
+      currentProjectId: null,
+      apiBaseUrl: 'http://127.0.0.1:4173',
+      running: false,
+    };
+
+  await page.route('**/bridge/**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+
+    if (url.pathname === '/bridge/backend-state') {
+      calls.getBackendState += 1;
+      return fulfillJson(route, backendState);
+    }
+
+    if (url.pathname === '/bridge/return-to-projects') {
+      calls.returnToProjects += 1;
+      if (scenario.returnToProjectsError) {
+        return fulfillJson(
+          route,
+          { message: scenario.returnToProjectsError.message },
+          scenario.returnToProjectsError.status || 500,
+        );
+      }
+      backendState = {
+        currentProjectId: null,
+        apiBaseUrl: 'http://127.0.0.1:4173',
+        running: false,
+      };
+      return fulfillJson(route, backendState);
+    }
+
+    if (url.pathname === '/bridge/projects') {
+      if (request.method() === 'GET') {
+        calls.listProjects += 1;
+        const limit = Math.max(1, Number(url.searchParams.get('limit') || '20'));
+        const offset = Math.max(0, Number(url.searchParams.get('offset') || '0'));
+        const items = projects.slice(offset, offset + limit);
+        const nextOffset = offset + limit < projects.length ? offset + limit : null;
+        return fulfillJson(route, {
+          items,
+          total: projects.length,
+          limit,
+          offset,
+          nextOffset,
+        });
+      }
+
+      if (request.method() === 'POST') {
+        const payload = JSON.parse(request.postData() || '{}') as DesktopCreateProjectRequest;
+        calls.createProject.push(payload);
+        if (scenario.createProjectError) {
+          return fulfillJson(
+            route,
+            { message: scenario.createProjectError.message },
+            scenario.createProjectError.status || 500,
+          );
+        }
+        if (scenario.createProjectResult === null) {
+          return fulfillJson(route, null);
+        }
+
+        const created =
+          scenario.createProjectResult ||
+          buildCloudProject({
+            id: `created-${Date.now()}`,
+            name: payload.name,
+            description: payload.description || '',
+          });
+        projects = [created, ...projects.filter((project) => project.id !== created.id)];
+        return fulfillJson(route, created);
+      }
+
+      return fulfillJson(route, {});
+    }
+
+    const selectMatch = url.pathname.match(/^\/bridge\/projects\/([^/]+)\/select$/);
+    if (selectMatch) {
+      const projectId = decodeURIComponent(selectMatch[1] || '');
+      calls.selectProject.push(projectId);
+
+      if (scenario.selectProjectError) {
+        return fulfillJson(
+          route,
+          { message: scenario.selectProjectError.message },
+          scenario.selectProjectError.status || 500,
+        );
+      }
+      if (scenario.selectProjectResult === null) {
+        return fulfillJson(route, null);
+      }
+
+      const result =
+        scenario.selectProjectResult || {
+          projectId,
+          projectDir: null,
+          apiBaseUrl: `http://127.0.0.1:4173/runtime/${projectId}`,
+        };
+
+      backendState = {
+        currentProjectId: projectId,
+        apiBaseUrl: result.apiBaseUrl,
+        running: true,
+      };
+
+      return fulfillJson(route, {
+        projectId: result.projectId,
+        projectDir: result.projectDir || null,
+        apiBaseUrl: result.apiBaseUrl,
+      });
+    }
+
+    return fulfillJson(route, {});
+  });
+
+  return calls;
+}
+```
+
 ## `apps/morpheus-studio/e2e/helpers/desktop.ts`
 
 ```typescript
@@ -9257,6 +9618,13 @@ export type WorkflowApiScenario = {
   workers?: unknown[];
   approvalResponses?: Partial<Record<Gate, WorkflowSnapshot | ErrorResponse>>;
   changeRequestResponses?: Partial<Record<Gate, { status?: number; message?: string }>>;
+  graphPatchResponses?: Record<string, WorkflowSnapshot | ErrorResponse>;
+  onGraphPatch?: (request: {
+    nodeType: string;
+    nodeId: string;
+    path: string;
+    updates: Record<string, unknown>;
+  }) => void;
 };
 
 const STORAGE_KEY = 'morpheus-storage';
@@ -9264,6 +9632,11 @@ const FIXTURE_TIMESTAMP = '2026-04-12T20:00:00.000Z';
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function buildProjectPathRegex(projectId: string, suffix: string) {
+  const escapedProjectId = projectId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^(?:/runtime/[^/]+)?/api/projects/${escapedProjectId}${suffix}$`);
 }
 
 function fulfillJson(route: Route, body: unknown, status = 200) {
@@ -9337,20 +9710,25 @@ export async function mockWorkflowApi(page: Page, scenario: WorkflowApiScenario)
   let currentSnapshot = clone(scenario.initialSnapshot);
   const workers = clone(scenario.workers || []);
   const projectId = currentSnapshot.project.id;
+  const workspacePath = buildProjectPathRegex(projectId, '/workspace');
+  const workersPath = buildProjectPathRegex(projectId, '/workers');
+  const approvePath = buildProjectPathRegex(projectId, '/approve');
+  const requestChangesPath = buildProjectPathRegex(projectId, '/request-changes');
+  const graphPatchPath = buildProjectPathRegex(projectId, '/graph/([^/]+)/([^/]+)');
 
   await page.route('**/api/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
 
-    if (url.pathname === `/api/projects/${projectId}/workspace` && request.method() === 'GET') {
+    if (workspacePath.test(url.pathname) && request.method() === 'GET') {
       return fulfillJson(route, currentSnapshot);
     }
 
-    if (url.pathname === `/api/projects/${projectId}/workers` && request.method() === 'GET') {
+    if (workersPath.test(url.pathname) && request.method() === 'GET') {
       return fulfillJson(route, workers);
     }
 
-    if (url.pathname === `/api/projects/${projectId}/approve` && request.method() === 'POST') {
+    if (approvePath.test(url.pathname) && request.method() === 'POST') {
       const body = JSON.parse(request.postData() || '{}') as { gate?: Gate };
       const gate = body.gate as Gate | undefined;
       const response = gate ? scenario.approvalResponses?.[gate] : undefined;
@@ -9366,7 +9744,7 @@ export async function mockWorkflowApi(page: Page, scenario: WorkflowApiScenario)
       return fulfillJson(route, currentSnapshot);
     }
 
-    if (url.pathname === `/api/projects/${projectId}/request-changes` && request.method() === 'POST') {
+    if (requestChangesPath.test(url.pathname) && request.method() === 'POST') {
       const body = JSON.parse(request.postData() || '{}') as { gate?: Gate; feedback?: string };
       const gate = body.gate as Gate | undefined;
       const response = gate ? scenario.changeRequestResponses?.[gate] : undefined;
@@ -9396,6 +9774,31 @@ export async function mockWorkflowApi(page: Page, scenario: WorkflowApiScenario)
         ok: true,
         changeRequests,
       });
+    }
+
+    const graphPatchMatch = url.pathname.match(graphPatchPath);
+    if (graphPatchMatch && request.method() === 'PATCH') {
+      const [, nodeType, nodeId] = graphPatchMatch;
+      const body = JSON.parse(request.postData() || '{}') as {
+        updates?: Record<string, unknown>;
+      };
+      scenario.onGraphPatch?.({
+        nodeType,
+        nodeId,
+        path: url.pathname,
+        updates: body.updates || {},
+      });
+
+      const response = scenario.graphPatchResponses?.[`${nodeType}:${nodeId}`];
+      if (response && 'status' in response && typeof response.status === 'number') {
+        return fulfillJson(route, { message: response.message }, response.status);
+      }
+
+      if (response) {
+        currentSnapshot = clone(response);
+      }
+
+      return fulfillJson(route, currentSnapshot);
     }
 
     return fulfillJson(route, {});
@@ -11202,6 +11605,15 @@ Place in `public/` directory:
 - The FAQ answer text is rendered as a single paragraph (no sentence splitting)
 - Price values animate from 0 to target value when scrolled into view
 - The `language` field in siteConfig should be set to match the content language (e.g., "en", "zh-CN", "ja")
+```
+
+## `apps/morpheus-studio/output/playwright/.last-run.json`
+
+```json
+{
+  "status": "passed",
+  "failedTests": []
+}
 ```
 
 ## `apps/morpheus-studio/package-lock.json`
@@ -24844,6 +25256,8 @@ Place in `public/` directory:
   "type": "module",
   "scripts": {
     "dev": "concurrently -k \"npm:dev:web\" \"npm:dev:electron\"",
+    "dev:cloud": "concurrently -k \"npm:dev:gateway\" \"npm:dev:web\"",
+    "dev:gateway": "python3 ../../web_gateway.py",
     "dev:web": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "dev:electron": "wait-on tcp:5173 && electron --no-sandbox electron/main.mjs",
     "generate:icons": "python3 scripts/generate_installer_icons.py",
@@ -25030,6 +25444,14 @@ Place in `public/` directory:
 ```typescript
 import { defineConfig } from '@playwright/test';
 
+const previewHost = process.env.PLAYWRIGHT_HOST || '127.0.0.1';
+const previewPort = process.env.PLAYWRIGHT_PORT || '4173';
+const previewBaseUrl =
+  process.env.PLAYWRIGHT_BASE_URL || `http://${previewHost}:${previewPort}`;
+const previewCommand =
+  process.env.PLAYWRIGHT_WEB_SERVER_COMMAND
+  || `npm run preview -- --host ${previewHost} --port ${previewPort} --strictPort`;
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -25041,14 +25463,14 @@ export default defineConfig({
   reporter: 'list',
   outputDir: 'output/playwright',
   use: {
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: previewBaseUrl,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
   },
   webServer: {
-    command: 'npm run preview:e2e',
-    url: 'http://127.0.0.1:4173',
+    command: previewCommand,
+    url: previewBaseUrl,
     reuseExistingServer: true,
     timeout: 30_000,
   },
@@ -35850,7 +36272,7 @@ export function HomeScreen() {
         console.error('Failed to load desktop projects:', error);
         if (!cancelled) {
           if (surfaceErrors) {
-            setActionError('Failed to load local projects.');
+            setActionError('Failed to load projects.');
           }
           setDisplayProjects(projects);
         }
@@ -35919,7 +36341,7 @@ export function HomeScreen() {
       return;
     }
     if (!desktopService.isAvailable()) {
-      setActionError('Desktop backend is unavailable. Launch Morpheus through Electron to create a project.');
+      setActionError('Project service is unavailable. Start the local gateway or reconnect to the web workspace and try again.');
       return;
     }
     setIsCreatingProject(true);
@@ -35942,7 +36364,7 @@ export function HomeScreen() {
       }
       const selected = await desktopService.selectProject(created.id);
       if (!selected) {
-        setActionError('Project backend failed to start. Check the local backend logs and try again.');
+        setActionError('Project runtime failed to start. Check the gateway or runtime logs and try again.');
         return;
       }
       rememberProject(created.id);
@@ -35956,7 +36378,7 @@ export function HomeScreen() {
       setShowNewProjectModal(false);
       setNewProjectName('');
     } catch (error) {
-      console.error('Failed to create desktop project:', error);
+      console.error('Failed to create project:', error);
       setActionError(error instanceof Error ? error.message : 'Failed to create project.');
     } finally {
       setIsCreatingProject(false);
@@ -36001,7 +36423,7 @@ export function HomeScreen() {
       return;
     }
     if (!desktopService.isAvailable()) {
-      setActionError('Desktop backend is unavailable. Launch Morpheus through Electron to open a project.');
+      setActionError('Project service is unavailable. Start the local gateway or reconnect to the web workspace and try again.');
       return;
     }
     // Navigate to ProjectWorkspace immediately so the user sees the
@@ -36018,11 +36440,11 @@ export function HomeScreen() {
     try {
       const selected = await desktopService.selectProject(project.id);
       if (!selected) {
-        restoreHomeWithError('Project backend failed to start. Check the local backend logs and try again.');
+        restoreHomeWithError('Project runtime failed to start. Check the gateway or runtime logs and try again.');
         return;
       }
     } catch (error) {
-      console.error('Failed to select desktop project:', error);
+      console.error('Failed to select project:', error);
       restoreHomeWithError(error instanceof Error ? error.message : 'Failed to open project.');
     } finally {
       setOpeningProjectId(null);
@@ -39825,7 +40247,7 @@ export function OnboardingWizard() {
       }
 
       if (!desktopService.isAvailable()) {
-        setSubmitError('Desktop backend is unavailable. Fully restart Morpheus and try again.');
+        setSubmitError('Project runtime is unavailable. Start the local gateway or reconnect to the web workspace and try again.');
         return;
       }
 
@@ -53773,6 +54195,33 @@ export function formatRoleLabel(role: string) {
 }
 ```
 
+## `apps/morpheus-studio/src/lib/runtime.ts`
+
+```typescript
+function trimTrailingSlashes(url: string): string {
+  return url.replace(/\/+$/, '');
+}
+
+export function resolveBrowserBaseUrl(
+  explicit: string | undefined,
+  fallback: string,
+): string {
+  if (explicit && explicit.trim()) {
+    return trimTrailingSlashes(explicit.trim());
+  }
+
+  if (typeof window === 'undefined') {
+    return fallback;
+  }
+
+  return trimTrailingSlashes(window.location.origin);
+}
+
+export function isElectronHost(): boolean {
+  return typeof navigator !== 'undefined' && /Electron/i.test(navigator.userAgent || '');
+}
+```
+
 ## `apps/morpheus-studio/src/lib/tabSync.ts`
 
 ```typescript
@@ -56669,24 +57118,15 @@ import type {
   WorkflowState,
   FrameContext,
 } from '../types';
+import { resolveBrowserBaseUrl } from '../lib/runtime';
 
 // API Configuration
 function resolveDefaultApiBaseUrl() {
-  const explicit = import.meta.env.VITE_API_URL as string | undefined;
-  if (explicit) {
-    return explicit.replace(/\/+$/, '');
-  }
-
-  if (typeof window === 'undefined') {
-    return 'http://localhost:8000';
-  }
-
-  const { origin, hostname, port, protocol } = window.location;
-  if (port === '5173' || port === '4173') {
-    return `${protocol}//${hostname}:8000`;
-  }
-
-  return origin.replace(/\/+$/, '');
+  // Browser traffic should hit the same-origin gateway surface so local
+  // development exercises the same /auth, /bridge, /runtime, and /api route
+  // layout as the deployed web app. Vite dev mode proxies those paths to the
+  // gateway, while runtime selection still rebinds apiBaseUrl to /runtime/:id.
+  return resolveBrowserBaseUrl(import.meta.env.VITE_API_URL as string | undefined, 'http://localhost:8000');
 }
 
 function resolveDefaultWsBaseUrl(apiUrl: string) {
@@ -56701,18 +57141,10 @@ let apiBaseUrl = resolveDefaultApiBaseUrl();
 let wsBaseUrl = resolveDefaultWsBaseUrl(apiBaseUrl);
 let apiAccessToken: string | null = null;
 const bridgeBaseUrl = (() => {
-  const explicit = import.meta.env.VITE_DESKTOP_BRIDGE_URL as string | undefined;
-  if (explicit) {
-    return explicit.replace(/\/+$/, '');
-  }
-  if (typeof window === 'undefined') {
-    return 'http://127.0.0.1:8000';
-  }
-  const { origin, hostname, port, protocol } = window.location;
-  if (port === '5173' || port === '4173') {
-    return `${protocol}//${hostname}:8000`;
-  }
-  return origin.replace(/\/+$/, '');
+  return resolveBrowserBaseUrl(
+    import.meta.env.VITE_DESKTOP_BRIDGE_URL as string | undefined,
+    'http://127.0.0.1:8000',
+  );
 })();
 const preloadedImageUrls = new Set<string>();
 const preloadedVideoUrls = new Set<string>();
@@ -58287,6 +58719,7 @@ export default API;
 ```typescript
 import type { Project } from '../types';
 import { configureBackendBase, refreshApiAccessToken } from './api';
+import { isElectronHost as isElectronRuntime, resolveBrowserBaseUrl } from '../lib/runtime';
 import type {
   DesktopBackendState,
   DesktopCreateProjectRequest,
@@ -58294,20 +58727,10 @@ import type {
 } from '../types/electron';
 
 const bridgeBaseUrl = (() => {
-  const explicit = import.meta.env.VITE_DESKTOP_BRIDGE_URL as string | undefined;
-  if (explicit) {
-    return explicit.replace(/\/+$/, '');
-  }
-
-  if (typeof window === 'undefined') {
-    return 'http://127.0.0.1:8000';
-  }
-
-  const { origin, hostname, port, protocol } = window.location;
-  if (port === '5173' || port === '4173') {
-    return `${protocol}//${hostname}:8000`;
-  }
-  return origin.replace(/\/+$/, '');
+  return resolveBrowserBaseUrl(
+    import.meta.env.VITE_DESKTOP_BRIDGE_URL as string | undefined,
+    'http://127.0.0.1:8000',
+  );
 })();
 
 // Supplies the Supabase access token on every bridge call so the gateway can
@@ -58435,7 +58858,7 @@ function toProject(summary: DesktopProjectSummary): Project {
 
 export const desktopService = {
   isElectronHost(): boolean {
-    return typeof navigator !== 'undefined' && /Electron/i.test(navigator.userAgent || '');
+    return isElectronRuntime();
   },
 
   isAvailable(): boolean {
@@ -59994,10 +60417,49 @@ const APP_COMMIT = (
   || "dev"
 ).slice(0, 12);
 
+const GATEWAY_PROXY_TARGET =
+  process.env.MORPHEUS_GATEWAY_URL
+  || process.env.VITE_GATEWAY_URL
+  || "http://127.0.0.1:8000";
+
+const cloudParityProxy = {
+  "/auth": {
+    target: GATEWAY_PROXY_TARGET,
+    changeOrigin: true,
+  },
+  "/bridge": {
+    target: GATEWAY_PROXY_TARGET,
+    changeOrigin: true,
+  },
+  "/api": {
+    target: GATEWAY_PROXY_TARGET,
+    changeOrigin: true,
+  },
+  "/runtime": {
+    target: GATEWAY_PROXY_TARGET,
+    changeOrigin: true,
+    ws: true,
+  },
+  "/health": {
+    target: GATEWAY_PROXY_TARGET,
+    changeOrigin: true,
+  },
+  "/ready": {
+    target: GATEWAY_PROXY_TARGET,
+    changeOrigin: true,
+  },
+};
+
 // https://vite.dev/config/
 export default defineConfig({
   base: process.env.MORPHEUS_VITE_BASE ?? '/',
   plugins: [react()],
+  // Keep the browser on the Vite origin while proxying the same route surface
+  // that production uses. That makes local browser QA and Playwright hit
+  // /auth, /bridge, /runtime, and /api exactly the way Railway does.
+  server: {
+    proxy: cloudParityProxy,
+  },
   define: {
     __APP_COMMIT__: JSON.stringify(APP_COMMIT),
     // Log deep-link template used by WorkerOverlay CID badges (Task 3.2).
@@ -102158,6 +102620,30 @@ async def _spawn_pipeline_phase_job(
             job["activePhase"] = target_phase
             job["message"] = completion_message or _default_job_complete_message(job_name, target_phase)
             _schedule_job_sync(job)
+            # Post-run sync: push all generated media + manifest to Supabase so
+            # local dev behaves identically to Railway. Without this, frames and
+            # clips generated during local execution are invisible to the web UI
+            # after container restart (ephemeral disk) and never reach the worker.
+            try:
+                if persistence is not None:
+                    sync_result = await persistence.sync_project_tree(project_dir)
+                    log(
+                        "UIJob",
+                        "Post-run project tree sync complete",
+                        project_id=project_id,
+                        job_name=job_name,
+                        synced=sync_result.get("synced", 0),
+                        skipped=sync_result.get("skipped", 0),
+                    )
+            except Exception as sync_exc:
+                log_exception_with_context(
+                    "UIJob",
+                    "local_post_run_sync_failed",
+                    sync_exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    job_name=job_name,
+                )
             await _ensure_pipeline_catchup(project_id)
         except asyncio.CancelledError:
             return
@@ -102177,6 +102663,13 @@ async def _spawn_pipeline_phase_job(
                 queue_fallback_reason=queue_fallback_reason or None,
             )
             _schedule_job_sync(job)
+            # Best-effort partial sync on failure so operators can inspect
+            # whatever frames/clips did generate before the crash.
+            try:
+                if persistence is not None:
+                    await persistence.sync_project_tree(project_dir)
+            except Exception:
+                pass
 
     job["task"] = asyncio.create_task(_watch())
     return job
@@ -113152,6 +113645,60 @@ export interface AdminSnapshot {
 .env.*.local
 ```
 
+## `supabase/.temp/cli-latest`
+
+```
+v2.90.0
+```
+
+## `supabase/.temp/gotrue-version`
+
+```
+v2.188.1
+```
+
+## `supabase/.temp/linked-project.json`
+
+```json
+{"ref":"ecemhjaqlfzbirxwtudc","name":"morpheus-wire","organization_id":"ysyxdfipqrnzncvvqqhk","organization_slug":"ysyxdfipqrnzncvvqqhk"}
+```
+
+## `supabase/.temp/pooler-url`
+
+```
+postgresql://postgres.ecemhjaqlfzbirxwtudc@aws-1-us-east-1.pooler.supabase.com:5432/postgres
+```
+
+## `supabase/.temp/postgres-version`
+
+```
+17.6.1.104
+```
+
+## `supabase/.temp/project-ref`
+
+```
+ecemhjaqlfzbirxwtudc
+```
+
+## `supabase/.temp/rest-version`
+
+```
+v14.5
+```
+
+## `supabase/.temp/storage-migration`
+
+```
+operation-ergonomics
+```
+
+## `supabase/.temp/storage-version`
+
+```
+v1.54.0
+```
+
 ## `supabase/AUTH_EMAIL_ROLLOUT.md`
 
 ```md
@@ -118667,6 +119214,16 @@ def schedule_graph_persistence(
                 payload=payload,
             )
             await persistence.upsert_graph_snapshot(project_dir, reason=operation)
+            # Sync the two coordination files that every downstream consumer
+            # (worker hydration, web scaffold refresh) needs.  This makes local
+            # dev behave identically to Railway: the graph + manifest are in
+            # Supabase Storage immediately after every mutation.
+            for rel in ("project_manifest.json", "graph/narrative_graph.json"):
+                target = project_dir / rel
+                if target.exists() and target.is_file():
+                    await persistence.ensure_asset_synced(
+                        project_dir, rel, local_path=target
+                    )
         except Exception as exc:
             logging.getLogger("SupabasePersistence").exception(
                 "graph persistence failed",

@@ -1,7 +1,7 @@
 # Python Dependency Report
 
-- Generated at: `2026-04-24T03:09:57.218757+00:00`
-- Repo root: `/home/ubuntu/repos/morpheuse-wire`
+- Generated at: `2026-04-24T04:03:11.359972+00:00`
+- Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `88`
 - Internal dependency edges: `226`
 - Standard-library modules referenced: `49`
@@ -17,45 +17,45 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_alignment_contracts` -> `20` internal imports
 - `server` -> `17` internal imports
 - `web_gateway` -> `10` internal imports
-- `handlers.base` -> `7` internal imports
 - `tests.test_pipeline_smoke_e2e` -> `7` internal imports
 - `handlers` -> `7` internal imports
+- `handlers.base` -> `7` internal imports
 - `graph.reference_collector` -> `6` internal imports
 - `graph.prompt_assembler` -> `6` internal imports
-- `llm.project_tools` -> `5` internal imports
-- `tests.test_prompt_refactor_unit` -> `5` internal imports
-- `workers.supabase_pipeline_worker` -> `5` internal imports
 - `graph.frame_enricher` -> `5` internal imports
-- `workspace_api` -> `4` internal imports
-- `graph.grok_tagger` -> `4` internal imports
-- `handlers.frame` -> `4` internal imports
-- `graph.continuity_validator` -> `4` internal imports
-- `tests.test_composition_blocking_and_dedup` -> `4` internal imports
-- `graph.cc_parser` -> `4` internal imports
+- `workers.supabase_pipeline_worker` -> `5` internal imports
+- `tests.test_prompt_refactor_unit` -> `5` internal imports
+- `llm.project_tools` -> `5` internal imports
 - `graph.runtime_state` -> `4` internal imports
+- `graph.grok_tagger` -> `4` internal imports
+- `tests.test_composition_blocking_and_dedup` -> `4` internal imports
+- `handlers.frame` -> `4` internal imports
+- `graph.cc_parser` -> `4` internal imports
+- `workspace_api` -> `4` internal imports
+- `graph.materializer` -> `4` internal imports
 
 ## Highest Fan-In Modules
 
-- `graph.api` <- `19` internal dependents
 - `graph.store` <- `19` internal dependents
+- `graph.api` <- `19` internal dependents
 - `graph.schema` <- `18` internal dependents
-- `supabase_persistence` <- `11` internal dependents
 - `llm.xai_client` <- `11` internal dependents
+- `supabase_persistence` <- `11` internal dependents
 - `handlers.models` <- `8` internal dependents
-- `handlers.base` <- `7` internal dependents
-- `telemetry` <- `7` internal dependents
 - `graph.prompt_assembler` <- `7` internal dependents
+- `telemetry` <- `7` internal dependents
+- `handlers.base` <- `7` internal dependents
 - `usage_tracking` <- `7` internal dependents
 - `graph.reference_collector` <- `7` internal dependents
 - `runtime_logging` <- `6` internal dependents
-- `workspace_api` <- `5` internal dependents
 - `run_pipeline` <- `5` internal dependents
+- `workspace_api` <- `5` internal dependents
+- `graph.materializer` <- `4` internal dependents
 - `graph.runtime_state` <- `4` internal dependents
+- `video_prompt_projection` <- `4` internal dependents
 - `tests.live_smoke_graph` <- `4` internal dependents
 - `handlers.reference_pack` <- `4` internal dependents
-- `video_prompt_projection` <- `4` internal dependents
-- `graph.materializer` <- `4` internal dependents
-- `circuit_breaker` <- `3` internal dependents
+- `screenwire_contracts` <- `3` internal dependents
 
 ## Standard Library Modules
 

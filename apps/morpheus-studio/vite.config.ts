@@ -12,10 +12,49 @@ const APP_COMMIT = (
   || "dev"
 ).slice(0, 12);
 
+const GATEWAY_PROXY_TARGET =
+  process.env.MORPHEUS_GATEWAY_URL
+  || process.env.VITE_GATEWAY_URL
+  || "http://127.0.0.1:8000";
+
+const cloudParityProxy = {
+  "/auth": {
+    target: GATEWAY_PROXY_TARGET,
+    changeOrigin: true,
+  },
+  "/bridge": {
+    target: GATEWAY_PROXY_TARGET,
+    changeOrigin: true,
+  },
+  "/api": {
+    target: GATEWAY_PROXY_TARGET,
+    changeOrigin: true,
+  },
+  "/runtime": {
+    target: GATEWAY_PROXY_TARGET,
+    changeOrigin: true,
+    ws: true,
+  },
+  "/health": {
+    target: GATEWAY_PROXY_TARGET,
+    changeOrigin: true,
+  },
+  "/ready": {
+    target: GATEWAY_PROXY_TARGET,
+    changeOrigin: true,
+  },
+};
+
 // https://vite.dev/config/
 export default defineConfig({
   base: process.env.MORPHEUS_VITE_BASE ?? '/',
   plugins: [react()],
+  // Keep the browser on the Vite origin while proxying the same route surface
+  // that production uses. That makes local browser QA and Playwright hit
+  // /auth, /bridge, /runtime, and /api exactly the way Railway does.
+  server: {
+    proxy: cloudParityProxy,
+  },
   define: {
     __APP_COMMIT__: JSON.stringify(APP_COMMIT),
     // Log deep-link template used by WorkerOverlay CID badges (Task 3.2).

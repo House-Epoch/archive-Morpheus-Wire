@@ -15,6 +15,8 @@
   "type": "module",
   "scripts": {
     "dev": "concurrently -k \"npm:dev:web\" \"npm:dev:electron\"",
+    "dev:cloud": "concurrently -k \"npm:dev:gateway\" \"npm:dev:web\"",
+    "dev:gateway": "python3 ../../web_gateway.py",
     "dev:web": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "dev:electron": "wait-on tcp:5173 && electron --no-sandbox electron/main.mjs",
     "generate:icons": "python3 scripts/generate_installer_icons.py",

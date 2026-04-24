@@ -133,7 +133,7 @@ export function HomeScreen() {
         console.error('Failed to load desktop projects:', error);
         if (!cancelled) {
           if (surfaceErrors) {
-            setActionError('Failed to load local projects.');
+            setActionError('Failed to load projects.');
           }
           setDisplayProjects(projects);
         }
@@ -202,7 +202,7 @@ export function HomeScreen() {
       return;
     }
     if (!desktopService.isAvailable()) {
-      setActionError('Desktop backend is unavailable. Launch Morpheus through Electron to create a project.');
+      setActionError('Project service is unavailable. Start the local gateway or reconnect to the web workspace and try again.');
       return;
     }
     setIsCreatingProject(true);
@@ -225,7 +225,7 @@ export function HomeScreen() {
       }
       const selected = await desktopService.selectProject(created.id);
       if (!selected) {
-        setActionError('Project backend failed to start. Check the local backend logs and try again.');
+        setActionError('Project runtime failed to start. Check the gateway or runtime logs and try again.');
         return;
       }
       rememberProject(created.id);
@@ -239,7 +239,7 @@ export function HomeScreen() {
       setShowNewProjectModal(false);
       setNewProjectName('');
     } catch (error) {
-      console.error('Failed to create desktop project:', error);
+      console.error('Failed to create project:', error);
       setActionError(error instanceof Error ? error.message : 'Failed to create project.');
     } finally {
       setIsCreatingProject(false);
@@ -284,7 +284,7 @@ export function HomeScreen() {
       return;
     }
     if (!desktopService.isAvailable()) {
-      setActionError('Desktop backend is unavailable. Launch Morpheus through Electron to open a project.');
+      setActionError('Project service is unavailable. Start the local gateway or reconnect to the web workspace and try again.');
       return;
     }
     // Navigate to ProjectWorkspace immediately so the user sees the
@@ -301,11 +301,11 @@ export function HomeScreen() {
     try {
       const selected = await desktopService.selectProject(project.id);
       if (!selected) {
-        restoreHomeWithError('Project backend failed to start. Check the local backend logs and try again.');
+        restoreHomeWithError('Project runtime failed to start. Check the gateway or runtime logs and try again.');
         return;
       }
     } catch (error) {
-      console.error('Failed to select desktop project:', error);
+      console.error('Failed to select project:', error);
       restoreHomeWithError(error instanceof Error ? error.message : 'Failed to open project.');
     } finally {
       setOpeningProjectId(null);

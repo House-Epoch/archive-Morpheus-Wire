@@ -17,24 +17,15 @@ import type {
   WorkflowState,
   FrameContext,
 } from '../types';
+import { resolveBrowserBaseUrl } from '../lib/runtime';
 
 // API Configuration
 function resolveDefaultApiBaseUrl() {
-  const explicit = import.meta.env.VITE_API_URL as string | undefined;
-  if (explicit) {
-    return explicit.replace(/\/+$/, '');
-  }
-
-  if (typeof window === 'undefined') {
-    return 'http://localhost:8000';
-  }
-
-  const { origin, hostname, port, protocol } = window.location;
-  if (port === '5173' || port === '4173') {
-    return `${protocol}//${hostname}:8000`;
-  }
-
-  return origin.replace(/\/+$/, '');
+  // Browser traffic should hit the same-origin gateway surface so local
+  // development exercises the same /auth, /bridge, /runtime, and /api route
+  // layout as the deployed web app. Vite dev mode proxies those paths to the
+  // gateway, while runtime selection still rebinds apiBaseUrl to /runtime/:id.
+  return resolveBrowserBaseUrl(import.meta.env.VITE_API_URL as string | undefined, 'http://localhost:8000');
 }
 
 function resolveDefaultWsBaseUrl(apiUrl: string) {
@@ -49,18 +40,10 @@ let apiBaseUrl = resolveDefaultApiBaseUrl();
 let wsBaseUrl = resolveDefaultWsBaseUrl(apiBaseUrl);
 let apiAccessToken: string | null = null;
 const bridgeBaseUrl = (() => {
-  const explicit = import.meta.env.VITE_DESKTOP_BRIDGE_URL as string | undefined;
-  if (explicit) {
-    return explicit.replace(/\/+$/, '');
-  }
-  if (typeof window === 'undefined') {
-    return 'http://127.0.0.1:8000';
-  }
-  const { origin, hostname, port, protocol } = window.location;
-  if (port === '5173' || port === '4173') {
-    return `${protocol}//${hostname}:8000`;
-  }
-  return origin.replace(/\/+$/, '');
+  return resolveBrowserBaseUrl(
+    import.meta.env.VITE_DESKTOP_BRIDGE_URL as string | undefined,
+    'http://127.0.0.1:8000',
+  );
 })();
 const preloadedImageUrls = new Set<string>();
 const preloadedVideoUrls = new Set<string>();
