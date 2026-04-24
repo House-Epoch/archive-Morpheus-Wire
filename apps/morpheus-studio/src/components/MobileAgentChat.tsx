@@ -111,7 +111,7 @@ export function MobileAgentChat() {
       console.error('Failed to send mobile Morpheus message:', error);
       addMessage({
         role: 'agent',
-        content: 'I could not reach the local Morpheus backend. Check that the project server is running and try again.',
+        content: 'I could not reach the Morpheus runtime. Check the deployment logs and try again.',
       });
     } finally {
       setIsTyping(false);

@@ -1,4 +1,4 @@
-"""UI-facing workspace snapshot helpers for the local Morpheus app."""
+"""UI-facing workspace snapshot helpers for Morpheus runtime projects."""
 
 from __future__ import annotations
 
@@ -1817,16 +1817,37 @@ def classify_ui_gate(path: str) -> str:
 def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str, Any]) -> dict[str, Any]:
     count = lambda pattern: len(list(pattern))
     artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph)
+
+    def _graph_storage_count(registry_name: str) -> int:
+        return sum(
+            1
+            for record in _graph_registry(graph, registry_name).values()
+            if str(record.get("storage_object_path") or "").strip()
+        )
+
+    cast_reference_count = max(
+        count((project_dir / "cast" / "composites").glob("*.png")),
+        _graph_storage_count("cast"),
+    )
+    location_reference_count = max(
+        count((project_dir / "locations" / "primary").glob("*.png")),
+        _graph_storage_count("locations"),
+    )
+    prop_reference_count = max(
+        count((project_dir / "props" / "generated").glob("*.png")),
+        _graph_storage_count("props"),
+    )
+
     return {
         "hasOnboardingConfig": (project_dir / "source_files" / "onboarding_config.json").exists(),
         "hasSkeleton": (project_dir / "creative_output" / "outline_skeleton.md").exists(),
         "hasCreativeOutput": (project_dir / "creative_output" / "creative_output.md").exists(),
         "hasGraph": (project_dir / "graph" / "narrative_graph.json").exists(),
         "hasDialogue": (project_dir / "dialogue.json").exists(),
-        "castReferenceCount": count((project_dir / "cast" / "composites").glob("*.png")),
-        "locationReferenceCount": count((project_dir / "locations" / "primary").glob("*.png")),
+        "castReferenceCount": cast_reference_count,
+        "locationReferenceCount": location_reference_count,
         "locationVariantCount": count((project_dir / "locations" / "variants").glob("*.png")),
-        "propReferenceCount": count((project_dir / "props" / "generated").glob("*.png")),
+        "propReferenceCount": prop_reference_count,
         "imagePromptCount": count((project_dir / "frames" / "prompts").glob("*_image.json")),
         "videoPromptCount": count((project_dir / "video" / "prompts").glob("*_video.json")),
         "composedFrameCount": artifact_progress["composedFrameCount"],
@@ -2623,12 +2644,31 @@ def _prop_ids_for_frame(graph: dict[str, Any], frame_id: str) -> list[str]:
 
 
 def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any]) -> list[dict[str, Any]]:
-    manifest_frames = [
-        frame
-        for frame in (manifest.get("frames") or [])
-        if isinstance(frame, dict) and frame.get("frameId")
-    ]
     graph_frames = _graph_registry(graph, "frames")
+    manifest_frames: list[dict[str, Any]] = []
+    for frame in (manifest.get("frames") or []):
+        if not isinstance(frame, dict) or not frame.get("frameId"):
+            continue
+        materialized = dict(frame)
+        frame_id = str(frame.get("frameId") or "").strip()
+        graph_frame = graph_frames.get(frame_id) or {}
+        if isinstance(graph_frame, dict):
+            # Web deployment hydrates manifest/graph scaffolds separately from
+            # bulk media. The worker may patch storage pointers into the graph
+            # after the manifest frame list is already materialized; merge those
+            # pointers here so timeline/storyboard cards get signable URLs
+            # without relying on local media files.
+            if not materialized.get("generatedImagePath") and graph_frame.get("composed_image_path"):
+                materialized["generatedImagePath"] = graph_frame.get("composed_image_path")
+            for key in (
+                "storage_object_path",
+                "storage_bucket",
+                "video_storage_object_path",
+                "video_storage_bucket",
+            ):
+                if not materialized.get(key) and graph_frame.get(key):
+                    materialized[key] = graph_frame.get(key)
+        manifest_frames.append(materialized)
     scene_registry = _graph_registry(graph, "scenes")
     order = list(graph.get("frame_order") or [])
 

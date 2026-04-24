@@ -112,6 +112,37 @@ def test_workspace_snapshot_exposes_ui_phase_report_link(tmp_path: Path) -> None
     assert str(snapshot["reports"]["projectCover"]).startswith(f"/api/projects/{project_id}/file/reports/project_cover.png?v=")
 
 
+def test_workspace_snapshot_uses_graph_storage_for_manifest_frames(tmp_path: Path) -> None:
+    project_id, project_dir = _make_project(tmp_path)
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    graph["frames"]["f_001"]["storage_object_path"] = "owner/proj_001/frames/composed/f_001_gen.png"
+    graph["frames"]["f_001"]["storage_bucket"] = "project-assets"
+    graph_path.write_text(json.dumps(graph, indent=2), encoding="utf-8")
+
+    snapshot = build_workspace_snapshot(project_id, project_dir)
+
+    assert snapshot["timelineFrames"][0]["imageUrl"] == f"/api/projects/{project_id}/file/frames/composed/f_001_gen.png"
+    assert snapshot["storyboardFrames"][0]["imageUrl"] == f"/api/projects/{project_id}/file/frames/composed/f_001_gen.png"
+
+
+def test_ui_phase_report_counts_storage_backed_reference_assets(tmp_path: Path) -> None:
+    project_id, project_dir = _make_project(tmp_path)
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    graph["cast"] = {"cast_nova": {"cast_id": "cast_nova", "storage_object_path": "owner/proj/cast/composites/cast_nova_ref.png"}}
+    graph["locations"]["loc_001"]["storage_object_path"] = "owner/proj/locations/primary/loc_001.png"
+    graph["props"] = {"prop_key": {"prop_id": "prop_key", "storage_object_path": "owner/proj/props/generated/prop_key.png"}}
+    graph_path.write_text(json.dumps(graph, indent=2), encoding="utf-8")
+
+    report_path = write_ui_phase_report(project_id, project_dir)
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+
+    assert report["artifacts"]["castReferenceCount"] == 1
+    assert report["artifacts"]["locationReferenceCount"] == 1
+    assert report["artifacts"]["propReferenceCount"] == 1
+
+
 def test_workspace_snapshot_reuses_cache_until_signature_changes(tmp_path: Path, monkeypatch) -> None:
     project_id, project_dir = _make_project(tmp_path)
     call_count = 0

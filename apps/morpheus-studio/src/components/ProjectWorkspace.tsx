@@ -378,7 +378,7 @@ export function ProjectWorkspace() {
         <div className="workspace-empty-card glass-panel">
           <span className="workspace-empty-kicker">No project selected</span>
           <h2>Pick a production from the dashboard.</h2>
-          <p>The workspace opens once a project is active in the local desktop pipeline.</p>
+          <p>The workspace opens once a project is active in the web runtime pipeline.</p>
         </div>
       </div>
     );

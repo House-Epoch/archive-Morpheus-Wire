@@ -224,7 +224,7 @@ export function HomeScreen() {
       }
       const selected = await desktopService.selectProject(created.id);
       if (!selected) {
-        setActionError('Project backend failed to start. Check the local backend logs and try again.');
+        setActionError('Project runtime failed to start. Check the deployment logs and try again.');
         return;
       }
       rememberProject(created.id);
@@ -300,7 +300,7 @@ export function HomeScreen() {
     try {
       const selected = await desktopService.selectProject(project.id);
       if (!selected) {
-        restoreHomeWithError('Project backend failed to start. Check the local backend logs and try again.');
+        restoreHomeWithError('Project runtime failed to start. Check the deployment logs and try again.');
         return;
       }
     } catch (error) {

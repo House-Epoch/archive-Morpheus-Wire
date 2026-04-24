@@ -727,7 +727,7 @@ class BaseHandler(ABC):
                 continue
 
             except httpx.HTTPStatusError as exc:
-                if exc.response.status_code in (429, 502, 503):
+                if exc.response.status_code in (429, 500, 502, 503):
                     log_exception(
                         logger,
                         "handler_model_http_retry_exhausted",

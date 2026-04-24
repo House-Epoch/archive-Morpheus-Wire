@@ -24,6 +24,7 @@ class _FakePersistence:
     def __init__(self, rows: list[dict[str, Any]]):
         self._rows = rows
         self.calls: list[tuple[str, list[str] | None]] = []
+        self.graph_snapshot_reasons: list[str] = []
 
     async def list_project_assets(
         self,
@@ -33,6 +34,10 @@ class _FakePersistence:
     ) -> list[dict[str, Any]]:
         self.calls.append((project_id, asset_kinds))
         return list(self._rows)
+
+    async def upsert_graph_snapshot(self, project_dir: Path, *, reason: str) -> dict[str, Any]:
+        self.graph_snapshot_reasons.append(reason)
+        return {"project_id": project_dir.name, "metadata": {"reason": reason}}
 
 
 def test_parse_logical_path_frame_image() -> None:
@@ -145,6 +150,7 @@ async def test_overlay_fills_missing_storage_pointers(tmp_path: Path) -> None:
     # Scene 2 already had a pointer — overlay must not overwrite.
     assert patched["frames"]["scene_02"]["storage_object_path"] == "already/set.png"
     assert patched["cast"]["nova"]["storage_object_path"].endswith("nova_ref.png")
+    assert fake.graph_snapshot_reasons == ["asset_index_overlay"]
 
 
 @pytest.mark.asyncio
@@ -164,6 +170,7 @@ async def test_overlay_noop_when_no_rows(tmp_path: Path) -> None:
     # that would invalidate the snapshot cache).
     assert path.stat().st_mtime_ns == mtime_before
     assert json.loads(path.read_text(encoding="utf-8")) == before
+    assert fake.graph_snapshot_reasons == []
 
 
 @pytest.mark.asyncio

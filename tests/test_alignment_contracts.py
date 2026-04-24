@@ -2085,6 +2085,29 @@ def test_run_model_chain_advances_to_pro_before_xai_on_model_error() -> None:
     assert model_used == "google/nano-banana-pro"
 
 
+def test_run_model_chain_advances_to_pro_after_primary_http_500() -> None:
+    handler = FrameHandler(replicate_token="test-token")
+    attempted_models: list[str] = []
+
+    async def _fake_predict(model: str, pred_input: dict, *, extra_headers=None):
+        attempted_models.append(model)
+        if model == "google/nano-banana-2":
+            request = httpx.Request("POST", "https://api.replicate.com/v1/models/google/nano-banana-2/predictions")
+            response = httpx.Response(500, request=request, text="upstream error")
+            raise httpx.HTTPStatusError("upstream error", request=request, response=response)
+        return {"status": "succeeded", "output": "https://example.test/frame.png"}
+
+    handler._replicate_predict = _fake_predict  # type: ignore[method-assign]
+
+    prediction, model_used = asyncio.run(
+        handler._run_model_chain("frame", {"prompt": "Generate a frame."})
+    )
+
+    assert attempted_models == ["google/nano-banana-2", "google/nano-banana-pro"]
+    assert prediction["status"] == "succeeded"
+    assert model_used == "google/nano-banana-pro"
+
+
 def test_server_project_api_reads_manifest_from_disk(tmp_path: Path, monkeypatch) -> None:
     manifest_path = tmp_path / "project_manifest.json"
     _write_json(manifest_path, {"version": 1, "status": "fresh", "frames": [{"frameId": "f_001"}]})

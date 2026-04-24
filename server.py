@@ -3212,6 +3212,15 @@ async def _overlay_asset_index_onto_local_graph(
             json.dumps(graph, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
+        try:
+            await persistence.upsert_graph_snapshot(project_dir, reason="asset_index_overlay")
+        except Exception as exc:
+            logging.getLogger("ScaffoldRefresh").warning(
+                "Asset-index graph snapshot sync failed for %s: %s",
+                project_id,
+                exc,
+                extra={"event": "asset_index_graph_snapshot_sync_failed", "project_id": project_id},
+            )
 
 
 async def _ensure_pipeline_catchup(project_id: str) -> None:
@@ -3687,13 +3696,13 @@ def _run_morpheus_chat(
 ) -> str:
     if not XAI_API_KEY:
         return (
-            "Morpheus is not configured yet because XAI_API_KEY is missing on the local backend. "
+            "Morpheus is not configured yet because XAI_API_KEY is missing on the runtime backend. "
             "The workspace is loaded, but chat reasoning is unavailable."
         )
 
     mode_normalized = str(mode or "suggest").strip().lower()
     system_prompt = (
-        "You are Morpheus, the local ScreenWire creative assistant. "
+        "You are Morpheus, the ScreenWire creative assistant. "
         "You help the user understand, edit, and regenerate the currently selected project. "
         "Use the provided tools to inspect the project files, Greenlight reports, graph, prompts, and assets. "
         "Prefer structured graph edits and targeted media actions over loose freeform rewrites. "
