@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-23T20:30:14.189747+00:00`
-- Repo root: `/home/ubuntu/repos/morpheuse-wire`
+- Generated at: `2026-04-24T01:15:36.762718+00:00`
+- Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `391`
-- Text files embedded: `361`
+- Included files: `420`
+- Text files embedded: `390`
 - Binary files summarized: `30`
-- Total bytes scanned: `8229163`
+- Total bytes scanned: `8720995`
 
 ## `.claude/launch.json`
 
@@ -22,6 +22,18 @@
       "port": 5173
     }
   ]
+}
+```
+
+## `.devin/config.local.json`
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Exec(/home/nikoles16/.local/bin/railway version)"
+    ]
+  }
 }
 ```
 
@@ -51,6 +63,54 @@ projects/*
 !projects/_template/**
 supabase/.temp/
 supabase/.branches/
+```
+
+## `.flake8`
+
+```
+# Morpheus Wire IO — flake8 configuration.
+#
+# Pillar 2.1 (docs/operational_symmetry_and_observability_plan.md):
+# bare `except Exception` blocks without logging are blocked by the
+# in-tree AST plugin `tools/morpheus_lint.py::BareExceptChecker`
+# (rule code: MW001).
+#
+# The same rule also runs standalone in pre-commit (see
+# .pre-commit-config.yaml) so contributors do not need flake8 installed
+# locally — flake8 is the CI integration path.
+#
+# To activate the plugin under flake8 you must either (a) install the plugin
+# via a local editable setup that registers the `flake8.extension` entry
+# point for `tools.morpheus_lint:BareExceptChecker`, or (b) run flake8 with
+# `--append-config` / `--select` as below. The standalone CLI
+# (`python tools/morpheus_lint.py <paths>`) works without either.
+
+[flake8]
+# Scope: project Python only. Skip vendored / generated trees.
+exclude =
+    .git,
+    __pycache__,
+    node_modules,
+    apps/morpheus-studio/node_modules,
+    dist,
+    build,
+    .venv,
+    venv
+
+max-line-length = 120
+
+# Morpheus-local rule codes:
+#   MW001 — bare `except Exception` without logging / raise / suppression.
+# Keep in `extend-select` (not `select`) so it stacks on top of any default
+# or user-provided rule set rather than replacing it.
+extend-select = MW001
+
+# Local plugin registration (used when the plugin is installed via entry
+# points — see the comment above for the entry-point string).
+# Flake8 versions <6 honour this [flake8.plugins] section; newer versions
+# expect a setup.cfg / pyproject.toml entry_points mapping. The standalone
+# CLI is the canonical enforcement path; this block documents the flake8
+# integration for CI environments that prefer it.
 ```
 
 ## `.gitattributes`
@@ -102,6 +162,1517 @@ docs/Architecture/0_archived/
 # Test artifacts
 tests/projects/
 .claude/scheduled_tasks.lock
+```
+
+## `.playwright-cli/console-2026-04-23T03-07-14-337Z.log`
+
+```
+[   26508ms] [ERROR] Failed to load resource: the server responded with a status of 500 (Internal Server Error) @ http://127.0.0.1:8000/auth/lookup?email=test%40example.com:0
+[  240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776913874434:0
+[  300098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776913934434:0
+[  360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776913994434:0
+[  420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914054434:0
+[  480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914114434:0
+[  540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914174434:0
+[  600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914234434:0
+[  660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914294434:0
+[  720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914354434:0
+[  780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914414434:0
+[  840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914474434:0
+[  900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914534434:0
+[  960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914594434:0
+[ 1020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914654434:0
+[ 1080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914714434:0
+[ 1140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914774434:0
+[ 1200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914834434:0
+[ 1260098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914894434:0
+[ 1320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914954434:0
+[ 1380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915014434:0
+[ 1440098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915074434:0
+[ 1500098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915134434:0
+[ 1560098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915194434:0
+[ 1620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915254434:0
+[ 1680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915314434:0
+[ 1740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915374434:0
+[ 1800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915434434:0
+[ 1860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915494434:0
+[ 1920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915554434:0
+[ 1980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915614434:0
+[ 2040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915674434:0
+[ 2100098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915734434:0
+[ 2160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915794434:0
+[ 2220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915854434:0
+[ 2280098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915914434:0
+[ 2340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915974434:0
+[ 2400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916034434:0
+[ 2460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916094434:0
+[ 2520098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916154434:0
+[ 2580098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916214434:0
+[ 2640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916274434:0
+[ 2700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916334434:0
+[ 2760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916394434:0
+[ 2820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916454434:0
+[ 2880098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916514434:0
+[ 2940098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916574434:0
+[ 3000098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916634434:0
+[ 3060098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916694434:0
+[ 3120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916754434:0
+[ 3180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916814434:0
+[ 3240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916874434:0
+[ 3300098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916934434:0
+[ 3360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916994434:0
+[ 3420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917054434:0
+[ 3480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917114434:0
+[ 3540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917174434:0
+[ 3600098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917234434:0
+[ 3660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917294434:0
+[ 3720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917354434:0
+[ 3780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917414434:0
+[ 3840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917474434:0
+[ 3900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917534434:0
+[ 3960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917594434:0
+[ 4020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917654434:0
+[ 4080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917714434:0
+[ 4140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917774434:0
+[ 4200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917834434:0
+[ 4260098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917894434:0
+[ 4320098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917954434:0
+[ 4380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918014434:0
+[ 4440098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918074434:0
+[ 4500098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918134434:0
+[ 4560098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918194434:0
+[ 4620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918254434:0
+[ 4680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918314434:0
+[ 4740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918374434:0
+[ 4800098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918434434:0
+[ 4860098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918494434:0
+[ 4920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918554434:0
+[ 4980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918614434:0
+[ 5040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918674434:0
+[ 5100098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918734434:0
+[ 5160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918794434:0
+[ 5220098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918854434:0
+[ 5280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918914434:0
+[ 5340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918974434:0
+[ 5400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919034434:0
+[ 5460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919094434:0
+[ 5520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919154434:0
+[ 5580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919214434:0
+[ 5640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919274434:0
+[ 5700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919334434:0
+[ 5760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919394434:0
+[ 5820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919454434:0
+[ 5880098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919514434:0
+[ 5940098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919574434:0
+[ 6000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919634434:0
+[ 6060098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919694434:0
+[ 6120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919754434:0
+[ 6180098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919814434:0
+[ 6240101ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919874434:0
+[ 6300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919934434:0
+[ 6360098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919994434:0
+[ 6420098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920054434:0
+[ 6480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920114434:0
+[ 6540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920174434:0
+[ 6600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920234434:0
+[ 6660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920294434:0
+[ 6720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920354434:0
+[ 6780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920414434:0
+[ 6840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920474434:0
+[ 6900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920534434:0
+[ 6960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920594434:0
+[ 7020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920654434:0
+[ 7080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920714434:0
+[ 7140098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920774434:0
+[ 7200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920834434:0
+[ 7260098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920894434:0
+[ 7320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920954434:0
+[ 7380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921014434:0
+[ 7440098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921074434:0
+[ 7500098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921134434:0
+[ 7560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921194434:0
+[ 7620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921254434:0
+[ 7680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921314434:0
+[ 7740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921374434:0
+[ 7800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921434434:0
+[ 7860098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921494434:0
+[ 7920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921554434:0
+[ 7980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921614434:0
+[ 8040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921674434:0
+[ 8100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921734434:0
+[ 8160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921794434:0
+[ 8220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921854434:0
+[ 8280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921914434:0
+[ 8340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921974434:0
+[ 8400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922034434:0
+[ 8460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922094434:0
+[ 8520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922154434:0
+[ 8580098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922214434:0
+[ 8640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922274434:0
+[ 8700098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922334434:0
+[ 8760098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922394434:0
+[ 8820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922454434:0
+[ 8880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922514434:0
+[ 8940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922574434:0
+[ 9000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922634434:0
+[ 9060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922694434:0
+[ 9120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922754434:0
+[ 9180098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922814434:0
+[ 9240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922874434:0
+[ 9300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922934434:0
+[ 9360098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922994434:0
+[ 9420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923054434:0
+[ 9480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923114434:0
+[ 9540098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923174434:0
+[ 9600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923234434:0
+[ 9660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923294434:0
+[ 9720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923354434:0
+[ 9780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923414434:0
+[ 9840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923474434:0
+[ 9900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923534434:0
+[ 9960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923594434:0
+[10020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923654434:0
+[10080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923714434:0
+[10140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923774434:0
+[10200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923834434:0
+[10260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923894434:0
+[10320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923954434:0
+[10380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924014434:0
+[10440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924074434:0
+[10500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924134434:0
+[10560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924194434:0
+[10620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924254434:0
+[10680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924314434:0
+[10740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924374434:0
+[10800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924434434:0
+[10860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924494434:0
+[10920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924554434:0
+[10980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924614434:0
+[11040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924674434:0
+[11100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924734434:0
+[11160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924794434:0
+[11220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924854434:0
+[11280098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924914434:0
+[11340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924974434:0
+[11400098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925034434:0
+[11460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925094434:0
+[11520098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925154434:0
+[11580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925214434:0
+[11640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925274434:0
+[11700098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925334434:0
+[11760098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925394434:0
+[11820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925454434:0
+[11880098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925514434:0
+[11940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925574434:0
+[12000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925634434:0
+[12060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925694434:0
+[12120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925754434:0
+[12180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925814434:0
+[12240098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925874434:0
+[12300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925934434:0
+[12360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925994434:0
+[12420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926054434:0
+[12480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926114434:0
+[12540098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926174434:0
+[12600098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926234434:0
+[12660098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926294434:0
+[12720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926354434:0
+[12780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926414434:0
+[12840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926474434:0
+[12900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926534434:0
+[12960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926594434:0
+[13020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926654434:0
+[13080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926714434:0
+[13140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926774434:0
+[13200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926834434:0
+[13260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926894434:0
+[13320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926954434:0
+[13380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927014434:0
+[13440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927074434:0
+[13500098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927134434:0
+[13560098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927194434:0
+[13620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927254434:0
+[13680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927314434:0
+[13740098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927374434:0
+[13800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927434434:0
+[13860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927494434:0
+[13920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927554434:0
+[13980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927614434:0
+[14040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927674434:0
+[14100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927734434:0
+[14160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927794434:0
+[14220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927854434:0
+[14280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927914434:0
+[14340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927974434:0
+[14400098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928034434:0
+[14460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928094434:0
+[14520098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928154434:0
+[14580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928214434:0
+[14640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928274434:0
+[14700098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928334434:0
+[14760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928394434:0
+[14820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928454434:0
+[14880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928514434:0
+[14940098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928574434:0
+[15000098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928634434:0
+[15060098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928694434:0
+[15120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928754434:0
+[15180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928814434:0
+[15240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928874434:0
+[15300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928934434:0
+[15360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928994434:0
+[15420098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929054434:0
+[15480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929114434:0
+[15540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929174434:0
+[15600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929234434:0
+[15660098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929294434:0
+[15720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929354434:0
+[15780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929414434:0
+[15840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929474434:0
+[15900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929534434:0
+[15960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929594434:0
+[16020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929654434:0
+[16080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929714434:0
+[16140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929774434:0
+[16200098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929834434:0
+[16260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929894434:0
+[16320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929954434:0
+[16380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930014434:0
+[16440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930074434:0
+[16500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930134434:0
+[16560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930194434:0
+[16620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930254434:0
+[16680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930314434:0
+[16740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930374434:0
+[16800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930434434:0
+[16860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930494434:0
+[16920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930554434:0
+[16980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930614434:0
+[17040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930674434:0
+[17100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930734434:0
+[17160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930794434:0
+[17220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930854434:0
+[17280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930914434:0
+[17340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930974434:0
+[17400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931034434:0
+[17460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931094434:0
+[17520098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931154434:0
+[17580098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931214434:0
+[17640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931274434:0
+[17700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931334434:0
+[17760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931394434:0
+[17820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931454434:0
+[17880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931514434:0
+[17940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931574434:0
+[18000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931634434:0
+[18060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931694434:0
+[18120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931754434:0
+[18180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931814434:0
+[18240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931874434:0
+[18300098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931934434:0
+[18360098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931994434:0
+[18420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932054434:0
+[18480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932114434:0
+[18540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932174434:0
+[18600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932234434:0
+[18660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932294434:0
+[18720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932354434:0
+[18780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932414434:0
+[18840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932474434:0
+[18900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932534434:0
+[18960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932594434:0
+[19020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932654434:0
+[19080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932714434:0
+[19140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932774434:0
+[19200098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932834434:0
+[19260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932894434:0
+[19320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932954434:0
+[19380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933014434:0
+[19440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933074434:0
+[19500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933134434:0
+[19560098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933194434:0
+[19620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933254434:0
+[19680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933314434:0
+[19740098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933374434:0
+[19800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933434434:0
+[19860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933494434:0
+[19920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933554434:0
+[19980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933614434:0
+[20040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933674434:0
+[20100098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933734434:0
+[20160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933794434:0
+[20220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933854434:0
+[20280098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933914434:0
+[20340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933974434:0
+[20400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934034434:0
+[20460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934094434:0
+[20520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934154434:0
+[20580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934214434:0
+[20640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934274434:0
+[20700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934334434:0
+[20760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934394434:0
+[20820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934454434:0
+[20880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934514434:0
+[20940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934574434:0
+[21000098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934634434:0
+[21060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934694434:0
+[21120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934754434:0
+[21180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934814434:0
+[21240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934874434:0
+[21300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934934434:0
+[21360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934994434:0
+[21420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935054434:0
+[21480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935114434:0
+[21540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935174434:0
+[21600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935234434:0
+[21660102ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935294434:0
+[21720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935354434:0
+[21780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935414434:0
+[21840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935474434:0
+[21900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935534434:0
+[21960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935594434:0
+[22020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935654434:0
+[22080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935714434:0
+[22140098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935774434:0
+[22200098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935834434:0
+[22260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935894434:0
+[22320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935954434:0
+[22380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936014434:0
+[22440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936074434:0
+[22500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936134434:0
+[22560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936194434:0
+[22620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936254434:0
+[22680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936314434:0
+[22740098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936374434:0
+[22800098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936434434:0
+[22860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936494434:0
+[22920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936554434:0
+[22980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936614434:0
+[23040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936674434:0
+[23100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936734434:0
+[23160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936794434:0
+[23220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936854434:0
+[23280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936914434:0
+[23340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936974434:0
+[23400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937034434:0
+[23460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937094434:0
+[23520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937154434:0
+[23580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937214434:0
+[23640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937274434:0
+[23700098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937334434:0
+[23760098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937394434:0
+[23820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937454434:0
+[23880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937514434:0
+[23940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937574434:0
+[24000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937634434:0
+[24060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937694434:0
+[24120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937754434:0
+[24180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937814434:0
+[24240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937874434:0
+[24300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937934434:0
+[24360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937994434:0
+[24420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938054434:0
+[24480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938114434:0
+[24540098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938174434:0
+[24600098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938234434:0
+[24660098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938294434:0
+[24720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938354434:0
+[24780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938414434:0
+[24840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938474434:0
+[24900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938534434:0
+[24960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938594434:0
+[25020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938654434:0
+[25080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938714434:0
+[25140098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938774434:0
+[25200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938834434:0
+[25260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938894434:0
+[25320098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938954434:0
+[25380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939014434:0
+[25440098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939074434:0
+[25500098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939134434:0
+[25560098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939194434:0
+[25620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939254434:0
+[25680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939314434:0
+[25740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939374434:0
+[25800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939434434:0
+[25860098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939494434:0
+[25920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939554434:0
+[25980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939614434:0
+[26040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939674434:0
+[26100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939734434:0
+[26160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939794434:0
+[26220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939854434:0
+[26280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939914434:0
+[26340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939974434:0
+[26400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940034434:0
+[26460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940094434:0
+[26520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940154434:0
+[26580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940214434:0
+[26640098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940274434:0
+[26700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940334434:0
+[26760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940394434:0
+[26820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940454434:0
+[26880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940514434:0
+[26940098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940574434:0
+[27000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940634434:0
+[27060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940694434:0
+[27120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940754434:0
+[27180098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940814434:0
+[27240098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940874434:0
+[27300098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940934434:0
+[27360098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940994434:0
+[27420098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941054434:0
+[27480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941114434:0
+[27540098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941174434:0
+[27600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941234434:0
+[27660098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941294434:0
+[27720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941354434:0
+[27780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941414434:0
+[27840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941474434:0
+[27900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941534434:0
+[27960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941594434:0
+[28020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941654434:0
+[28080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941714434:0
+[28140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941774434:0
+[28200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941834434:0
+[28260098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941894434:0
+[28320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941954434:0
+[28380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942014434:0
+[28440098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942074434:0
+[28500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942134434:0
+[28560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942194434:0
+[28620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942254434:0
+[28680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942314434:0
+[28740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942374434:0
+[28800098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942434434:0
+[28860098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942494434:0
+[28920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942554434:0
+[28980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942614434:0
+[29040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942674434:0
+[29100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942734434:0
+[29160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942794434:0
+[29220098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942854434:0
+[29280098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942914434:0
+[29340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942974434:0
+[29400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943034434:0
+[29460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943094434:0
+[29520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943154434:0
+[29580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943214434:0
+[29640098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943274434:0
+[29700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943334434:0
+[29760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943394434:0
+[29820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943454434:0
+[29880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943514434:0
+[29940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943574434:0
+[30000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943634434:0
+[30060098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943694434:0
+[30120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943754434:0
+[30180098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943814434:0
+[30240098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943874434:0
+[30300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943934434:0
+[30360098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943994434:0
+[30420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944054434:0
+[30480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944114434:0
+[30540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944174434:0
+[30600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944234434:0
+[30660098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944294434:0
+[30720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944354434:0
+[30780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944414434:0
+[30840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944474434:0
+[30900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944534434:0
+[30960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944594434:0
+[31020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944654434:0
+[31080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944714434:0
+[31140098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944774434:0
+[31200098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944834434:0
+[31260098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944894434:0
+[31320098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944954434:0
+[31380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945014434:0
+[31440098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945074434:0
+[31500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945134434:0
+[31560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945194434:0
+[31620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945254434:0
+[31680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945314434:0
+[31740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945374434:0
+[31800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945434434:0
+[31860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945494434:0
+[31920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945554434:0
+[31980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945614434:0
+[32040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945674434:0
+[32100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945734434:0
+[32160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945794434:0
+[32220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945854434:0
+[32280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945914434:0
+[32340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945974434:0
+[32400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946034434:0
+[32460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946094434:0
+[32520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946154434:0
+[32580098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946214434:0
+[32640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946274434:0
+[32700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946334434:0
+[32760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946394434:0
+[32820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946454434:0
+[32880098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946514434:0
+[32940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946574434:0
+[33000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946634434:0
+[33060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946694434:0
+[33120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946754434:0
+[33180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946814434:0
+[33240098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946874434:0
+[33300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946934434:0
+[33360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946994434:0
+[33420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947054434:0
+[33480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947114434:0
+[33540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947174434:0
+[33600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947234434:0
+[33660098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947294434:0
+[33720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947354434:0
+[33780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947414434:0
+[33840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947474434:0
+[33900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947534434:0
+[33960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947594434:0
+[34020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947654434:0
+[34080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947714434:0
+[34140098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947774434:0
+[34200098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947834434:0
+[34260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947894434:0
+[34320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947954434:0
+[34380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948014434:0
+[34440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948074434:0
+[34500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948134434:0
+[34560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948194434:0
+[34620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948254434:0
+[34680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948314434:0
+[34740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948374434:0
+[34800098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948434434:0
+[34860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948494434:0
+[34920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948554434:0
+[34980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948614434:0
+[35040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948674434:0
+[35100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948734434:0
+[35160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948794434:0
+[35220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948854434:0
+[35280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948914434:0
+[35340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948974434:0
+[35400098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949034434:0
+[35460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949094434:0
+[35520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949154434:0
+[35580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949214434:0
+[35640098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949274434:0
+[35700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949334434:0
+[35760098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949394434:0
+[35820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949454434:0
+[35880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949514434:0
+[35940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949574434:0
+[36000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949634434:0
+[36060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949694434:0
+[36120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949754434:0
+[36180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949814434:0
+[36240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949874434:0
+[36300098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949934434:0
+[36360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949994434:0
+[36420098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950054434:0
+[36480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950114434:0
+[36540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950174434:0
+[36600098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950234434:0
+[36660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950294434:0
+[36720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950354434:0
+[36780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950414434:0
+[36840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950474434:0
+[36900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950534434:0
+[36960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950594434:0
+[37020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950654434:0
+[37080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950714434:0
+[37140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950774434:0
+[37200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950834434:0
+[37260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950894434:0
+[37320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950954434:0
+[37380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951014434:0
+[37440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951074434:0
+[37500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951134434:0
+[37560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951194434:0
+[37620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951254434:0
+[37680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951314434:0
+[37740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951374434:0
+[37800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951434434:0
+[37860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951494434:0
+[37920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951554434:0
+[37980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951614434:0
+[38040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951674434:0
+[38100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951734434:0
+[38160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951794434:0
+[38220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951854434:0
+[38280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951914434:0
+[38340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951974434:0
+[38400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952034434:0
+[38460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952094434:0
+[38520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952154434:0
+[38580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952214434:0
+[38640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952274434:0
+[38700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952334434:0
+[38760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952394434:0
+[38820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952454434:0
+[38880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952514434:0
+[38940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952574434:0
+[39000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952634434:0
+[39060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952694434:0
+[39120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952754434:0
+[39180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952814434:0
+[39240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952874434:0
+[39300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952934434:0
+[39360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952994434:0
+[39420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953054434:0
+[39480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953114434:0
+[39540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953174434:0
+[39600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953234434:0
+[39660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953294434:0
+[39720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953354434:0
+[39780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953414434:0
+[39840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953474434:0
+[39900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953534434:0
+[39960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953594434:0
+[40020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953654434:0
+[40080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953714434:0
+[40140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953774434:0
+[40200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953834434:0
+[40260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953894434:0
+[40320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953954434:0
+[40380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954014434:0
+[40440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954074434:0
+[40500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954134434:0
+[40560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954194434:0
+[40620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954254434:0
+[40680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954314434:0
+[40740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954374434:0
+[40800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954434434:0
+[40860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954494434:0
+[40920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954554434:0
+[40980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954614434:0
+[41040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954674434:0
+[41100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954734434:0
+[41160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954794434:0
+[41220098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954854434:0
+[41280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954914434:0
+[41340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954974434:0
+[41400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955034434:0
+[41460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955094434:0
+[41520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955154434:0
+[41580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955214434:0
+[41640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955274434:0
+[41700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955334434:0
+[41760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955394434:0
+[41820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955454434:0
+[41880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955514434:0
+[41940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955574434:0
+[42000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955634434:0
+[42060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955694434:0
+[42120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955754434:0
+[42180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955814434:0
+[42240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955874434:0
+[42300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955934434:0
+[42360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955994434:0
+[42420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956054434:0
+[42480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956114434:0
+[42540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956174434:0
+[42600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956234434:0
+[42660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956294434:0
+[42720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956354434:0
+[42780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956414434:0
+[42840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956474434:0
+[42900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956534434:0
+[42960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956594434:0
+[43020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956654434:0
+[43080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956714434:0
+[43140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956774434:0
+[43200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956834434:0
+[43260098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956894434:0
+[43320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956954434:0
+[43380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957014434:0
+[43440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957074434:0
+[43500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957134434:0
+[43560098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957194434:0
+[43620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957254434:0
+[43680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957314434:0
+[43740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957374434:0
+[43800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957434434:0
+[43860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957494434:0
+[43920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957554434:0
+[43980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957614434:0
+[44040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957674434:0
+[44100098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957734434:0
+[44160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957794434:0
+[44220098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957854434:0
+[44280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957914434:0
+[44340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957974434:0
+[44400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958034434:0
+[44460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958094434:0
+[44520098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958154434:0
+[44580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958214434:0
+[44640098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958274434:0
+[44700098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958334434:0
+[44760098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958394434:0
+[44820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958454434:0
+[44880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958514434:0
+[44940098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958574434:0
+[45000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958634434:0
+[45060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958694434:0
+[45120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958754434:0
+[45180098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958814434:0
+[45240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958874434:0
+[45300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958934434:0
+[45360098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958994434:0
+[45420098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959054434:0
+[45480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959114434:0
+[45540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959174434:0
+[45600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959234434:0
+[45660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959294434:0
+[45720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959354434:0
+[45780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959414434:0
+[45840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959474434:0
+[45900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959534434:0
+[45960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959594434:0
+[46020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959654434:0
+[46080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959714434:0
+[46140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959774434:0
+[46200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959834434:0
+[46260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959894434:0
+[46320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959954434:0
+[46380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960014434:0
+[46440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960074434:0
+[46500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960134434:0
+[46560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960194434:0
+[46620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960254434:0
+[46680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960314434:0
+[46740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960374434:0
+[46800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960434434:0
+[46860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960494434:0
+[46920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960554434:0
+[46980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960614434:0
+[47040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960674434:0
+[47100098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960734434:0
+[47160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960794434:0
+[47220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960854434:0
+[47280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960914434:0
+[47340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960974434:0
+[47400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961034434:0
+[47460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961094434:0
+[47520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961154434:0
+[47580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961214434:0
+[47640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961274434:0
+[47700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961334434:0
+[47760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961394434:0
+[47820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961454434:0
+[47880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961514434:0
+[47940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961574434:0
+[48000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961634434:0
+[48060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961694434:0
+[48120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961754434:0
+[48180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961814434:0
+[48240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961874434:0
+[48300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961934434:0
+[48360098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961994434:0
+[48420098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962054434:0
+[48480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962114434:0
+[48540098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962174434:0
+[48600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962234434:0
+[48660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962294434:0
+[48720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962354434:0
+[48780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962414434:0
+[48840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962474434:0
+[48900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962534434:0
+[48960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962594434:0
+[49020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962654434:0
+[49080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962714434:0
+[49140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962774434:0
+[49200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962834434:0
+[49260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962894434:0
+[49320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962954434:0
+[49380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963014434:0
+[49440098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963074434:0
+[49500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963134434:0
+[49560098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963194434:0
+[49620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963254434:0
+[49680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963314434:0
+[49740098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963374434:0
+[49800098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963434434:0
+[49860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963494434:0
+[49920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963554434:0
+[49980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963614434:0
+[50040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963674434:0
+[50100098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963734434:0
+[50160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963794434:0
+[50220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963854434:0
+[50280098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963914434:0
+[50340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963974434:0
+[50400098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964034434:0
+[50460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964094434:0
+[50520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964154434:0
+[50580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964214434:0
+[50640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964274434:0
+[50700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964334434:0
+[50760098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964394434:0
+[50820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964454434:0
+[50880098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964514434:0
+[50940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964574434:0
+[51000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964634434:0
+[51060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964694434:0
+[51120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964754434:0
+[51180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964814434:0
+[51240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964874434:0
+[51300098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964934434:0
+[51360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964994434:0
+[51420098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965054434:0
+[51480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965114434:0
+[51540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965174434:0
+[51600098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965234434:0
+[51660098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965294434:0
+[51720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965354434:0
+[51780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965414434:0
+[51840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965474434:0
+[51900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965534434:0
+[51960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965594434:0
+[52020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965654434:0
+[52080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965714434:0
+[52140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965774434:0
+[52200098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965834434:0
+[52260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965894434:0
+[52320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965954434:0
+[52380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966014434:0
+[52440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966074434:0
+[52500098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966134434:0
+[52560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966194434:0
+[52620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966254434:0
+[52680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966314434:0
+[52740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966374434:0
+[52800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966434434:0
+[52860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966494434:0
+[52920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966554434:0
+[52980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966614434:0
+[53040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966674434:0
+[53100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966734434:0
+[53160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966794434:0
+[53220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966854434:0
+[53280098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966914434:0
+[53340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966974434:0
+[53400098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967034434:0
+[53460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967094434:0
+[53520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967154434:0
+[53580098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967214434:0
+[53640098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967274434:0
+[53700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967334434:0
+[53760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967394434:0
+[53820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967454434:0
+[53880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967514434:0
+[53940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967574434:0
+[54000098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967634434:0
+[54060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967694434:0
+[54120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967754434:0
+[54180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967814434:0
+[54240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967874434:0
+[54300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967934434:0
+[54360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967994434:0
+[54420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968054434:0
+[54480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968114434:0
+[54540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968174434:0
+[54600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968234434:0
+[54660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968294434:0
+[54720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968354434:0
+[54780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968414434:0
+[54840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968474434:0
+[54900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968534434:0
+[54960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968594434:0
+[55020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968654434:0
+[55080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968714434:0
+[55140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968774434:0
+[55200098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968834434:0
+[55260098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968894434:0
+[55320098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968954434:0
+[55380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969014434:0
+[55440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969074434:0
+[55500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969134434:0
+[55560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969194434:0
+[55620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969254434:0
+[55680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969314434:0
+[55740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969374434:0
+[55800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969434434:0
+[55860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969494434:0
+[55920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969554434:0
+[55980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969614434:0
+[56040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969674434:0
+[56100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969734434:0
+[56160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969794434:0
+[56220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969854434:0
+[56280098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969914434:0
+[56340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969974434:0
+[56400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970034434:0
+[56460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970094434:0
+[56520098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970154434:0
+[56580098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970214434:0
+[56640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970274434:0
+[56700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970334434:0
+[56760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970394434:0
+[56820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970454434:0
+[56880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970514434:0
+[56940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970574434:0
+[57000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970634434:0
+[57060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970694434:0
+[57120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970754434:0
+[57180098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970814434:0
+[57240098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970874434:0
+[57300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970934434:0
+[57360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970994434:0
+[57420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971054434:0
+[57480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971114434:0
+[57540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971174434:0
+[57600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971234434:0
+[57660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971294434:0
+[57720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971354434:0
+[57780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971414434:0
+[57840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971474434:0
+[57900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971534434:0
+[57960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971594434:0
+[58020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971654434:0
+[58080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971714434:0
+[58140098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971774434:0
+[58200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971834434:0
+[58260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971894434:0
+[58320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971954434:0
+[58380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972014434:0
+[58440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972074434:0
+[58500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972134434:0
+[58560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972194434:0
+[58620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972254434:0
+[58680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972314434:0
+[58740098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972374434:0
+[58800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972434434:0
+[58860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972494434:0
+[58920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972554434:0
+[58980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972614434:0
+[59040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972674434:0
+[59100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972734434:0
+[59160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972794434:0
+[59220098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972854434:0
+[59280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972914434:0
+[59340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972974434:0
+[59400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973034434:0
+[59460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973094434:0
+[59520098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973154434:0
+[59580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973214434:0
+[59640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973274434:0
+[59700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973334434:0
+[59760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973394434:0
+[59820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973454434:0
+[59880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973514434:0
+[59940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973574434:0
+[60000098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973634434:0
+[60060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973694434:0
+[60120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973754434:0
+[60180098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973814434:0
+[60240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973874434:0
+[60300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973934434:0
+[60360098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973994434:0
+[60420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974054434:0
+[60480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974114434:0
+[60540098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974174434:0
+[60600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974234434:0
+[60660098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974294434:0
+[60720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974354434:0
+[60780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974414434:0
+[60840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974474434:0
+[60900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974534434:0
+[60960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974594434:0
+[61020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974654434:0
+[61080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974714434:0
+[61140098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974774434:0
+[61200098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974834434:0
+[61260098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974894434:0
+[61320098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974954434:0
+[61380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975014434:0
+[61440098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975074434:0
+[61500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975134434:0
+[61560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975194434:0
+[61620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975254434:0
+[61680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975314434:0
+[61740098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975374434:0
+[61800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975434434:0
+[61860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975494434:0
+[61920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975554434:0
+[61980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975614434:0
+[62040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975674434:0
+[62100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975734434:0
+[62160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975794434:0
+[62220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975854434:0
+[62280098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975914434:0
+[62340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975974434:0
+[62400098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976034434:0
+[62460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976094434:0
+[62520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976154434:0
+[62580098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976214434:0
+[62640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976274434:0
+[62700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976334434:0
+[62760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976394434:0
+[62820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976454434:0
+[62880098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976514434:0
+[62940098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976574434:0
+[63000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976634434:0
+[63060098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976694434:0
+[63120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976754434:0
+[63180098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976814434:0
+[63240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976874434:0
+[63300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976934434:0
+[63360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976994434:0
+[63420098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977054434:0
+[63480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977114434:0
+[63540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977174434:0
+[63600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977234434:0
+[63660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977294434:0
+[63720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977354434:0
+[63780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977414434:0
+[63840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977474434:0
+[63900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977534434:0
+[63960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977594434:0
+[64020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977654434:0
+[64080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977714434:0
+[64140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977774434:0
+[64200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977834434:0
+[64260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977894434:0
+[64320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977954434:0
+[64380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978014434:0
+[64440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978074434:0
+[64500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978134434:0
+[64560098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978194434:0
+[64620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978254434:0
+[64680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978314434:0
+[64740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978374434:0
+[64800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978434434:0
+[64860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978494434:0
+[64920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978554434:0
+[64980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978614434:0
+[65040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978674434:0
+[65100098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978734434:0
+[65160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978794434:0
+[65220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978854434:0
+[65280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978914434:0
+[65340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978974434:0
+[65400098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979034434:0
+[65460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979094434:0
+[65520098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979154434:0
+[65580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979214434:0
+[65640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979274434:0
+[65700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979334434:0
+[65760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979394434:0
+[65820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979454434:0
+[65880098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979514434:0
+[65940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979574434:0
+[66000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979634434:0
+[66060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979694434:0
+[66120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979754434:0
+[66180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979814434:0
+[66240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979874434:0
+[66300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979934434:0
+[66360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979994434:0
+[66420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980054434:0
+[66480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980114434:0
+[66540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980174434:0
+[66600098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980234434:0
+[66660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980294434:0
+[66720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980354434:0
+[66780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980414434:0
+[66840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980474434:0
+[66900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980534434:0
+[66960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980594434:0
+[67020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980654434:0
+[67080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980714434:0
+[67140098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980774434:0
+[67200098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980834434:0
+[67260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980894434:0
+[67320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980954434:0
+[67380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981014434:0
+[67440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981074434:0
+[67500098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981134434:0
+[67560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981194434:0
+[67620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981254434:0
+[67680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981314434:0
+[67740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981374434:0
+[67800098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981434434:0
+[67860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981494434:0
+[67920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981554434:0
+[67980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981614434:0
+[68040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981674434:0
+[68100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981734434:0
+[68160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981794434:0
+[68220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981854434:0
+[68280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981914434:0
+[68340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981974434:0
+[68400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982034434:0
+[68460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982094434:0
+[68520098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982154434:0
+[68580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982214434:0
+[68640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982274434:0
+[68700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982334434:0
+[68760098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982394434:0
+[68820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982454434:0
+[68880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982514434:0
+[68940098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982574434:0
+[69000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982634434:0
+[69060098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982694434:0
+[69120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982754434:0
+[69180098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982814434:0
+[69240098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982874434:0
+[69300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982934434:0
+[69360098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982994434:0
+[69420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983054434:0
+[69480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983114434:0
+[69540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983174434:0
+[69600098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983234434:0
+[69660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983294434:0
+[69720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983354434:0
+[69780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983414434:0
+[69840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983474434:0
+[69900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983534434:0
+[69960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983594434:0
+[70020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983654434:0
+[70080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983714434:0
+[70140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983774434:0
+[70200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983834434:0
+[70260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983894434:0
+[70320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983954434:0
+[70380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984014434:0
+[70440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984074434:0
+[70500098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984134434:0
+[70560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984194434:0
+[70620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984254434:0
+[70680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984314434:0
+[70740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984374434:0
+[70800098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984434434:0
+[70860098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984494434:0
+[70920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984554434:0
+[70980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984614434:0
+[71040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984674434:0
+[71100098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984734434:0
+[71160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984794434:0
+[71220098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984854434:0
+[71280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984914434:0
+[71340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984974434:0
+[71400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985034434:0
+[71460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985094434:0
+[71520098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985154434:0
+[71580098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985214434:0
+[71640098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985274434:0
+[71700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985334434:0
+[71760098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985394434:0
+[71820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985454434:0
+[71880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985514434:0
+[71940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985574434:0
+[72000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985634434:0
+[72060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985694434:0
+[72120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985754434:0
+[72180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985814434:0
+[72240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985874434:0
+[72300098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985934434:0
+[72360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985994434:0
+[72420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986054434:0
+[72480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986114434:0
+[72540098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986174434:0
+[72600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986234434:0
+[72660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986294434:0
+[72720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986354434:0
+[72780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986414434:0
+[72840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986474434:0
+[72900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986534434:0
+[72960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986594434:0
+[73020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986654434:0
+[73080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986714434:0
+[73140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986774434:0
+[73200102ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986834434:0
+[73260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986894434:0
+[73320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986954434:0
+[73380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987014434:0
+[73440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987074434:0
+[73500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987134434:0
+[73560098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987194434:0
+[73620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987254434:0
+[73680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987314434:0
+[73740098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987374434:0
+[73800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987434434:0
+[73860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987494434:0
+[73920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987554434:0
+[73980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987614434:0
+[74040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987674434:0
+[74100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987734434:0
+[74160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987794434:0
+[74220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987854434:0
+[74280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987914434:0
+[74340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987974434:0
+[74400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988034434:0
+[74460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988094434:0
+[74520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988154434:0
+[74580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988214434:0
+[74640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988274434:0
+[74700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988334434:0
+[74760098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988394434:0
+[74820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988454434:0
+[74880098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988514434:0
+[74940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988574434:0
+[75000098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988634434:0
+[75060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988694434:0
+[75120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988754434:0
+[75180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988814434:0
+[75240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988874434:0
+[75300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988934434:0
+[75360098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988994434:0
+[75420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989054434:0
+[75480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989114434:0
+[75540098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989174434:0
+[75600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989234434:0
+[75660098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989294434:0
+[75720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989354434:0
+[75780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989414434:0
+[75840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989474434:0
+[75900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989534434:0
+[75960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989594434:0
+[76020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989654434:0
+[76080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989714434:0
+[76140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989774434:0
+[76200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989834434:0
+[76260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989894434:0
+[76320098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989954434:0
+[76380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990014434:0
+[76440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990074434:0
+[76500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990134434:0
+[76560098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990194434:0
+[76620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990254434:0
+[76680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990314434:0
+[76740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990374434:0
+[76800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990434434:0
+[76860098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990494434:0
+[76920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990554434:0
+[76980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990614434:0
+[77040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990674434:0
+[77100098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990734434:0
+[77160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990794434:0
+[77220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990854434:0
+[77280098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990914434:0
+[77340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990974434:0
+[77400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991034434:0
+[77460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991094434:0
+[77520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991154434:0
+[77580098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991214434:0
+[77640098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991274434:0
+[77700098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991334434:0
+[77760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991394434:0
+[77820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991454434:0
+[77880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991514434:0
+[77940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991574434:0
+[78000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991634434:0
+[78060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991694434:0
+[78120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991754434:0
+[78180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991814434:0
+[78240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991874434:0
+[78300098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991934434:0
+[78360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991994434:0
+[78420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992054434:0
+[78480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992114434:0
+[78540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992174434:0
+[78600098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992234434:0
+[78660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992294434:0
+[78720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992354434:0
+[78780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992414434:0
+[78840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992474434:0
+[78900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992534434:0
+[78960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992594434:0
+[79020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992654434:0
+[79080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992714434:0
+[79140098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992774434:0
+[79200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992834434:0
+[79260098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992894434:0
+[79320098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992954434:0
+[79380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776993014434:0
+[79440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776993074434:0
+[79500098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776993134434:0
+[79560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776993194434:0
+[79620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776993254434:0
+[79680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776993314434:0
+```
+
+## `.playwright-cli/console-2026-04-23T03-07-53-620Z.log`
+
+```
+[     135ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=1143fad2:20102
+[  145293ms] [LOG] [vite] server connection lost. Polling for restart... @ http://127.0.0.1:5173/@vite/client:864
+```
+
+## `.playwright-cli/page-2026-04-23T03-07-14-532Z.yml`
+
+```yaml
+- generic [ref=e3]:
+  - img "Morpheus Wire access background" [ref=e5]
+  - generic [ref=e6]:
+    - generic [ref=e7]:
+      - paragraph [ref=e8]: "Invite Only:"
+      - heading "Natural Language Production Suite." [level=1] [ref=e9]
+      - paragraph [ref=e10]: Longform Video Generation with natural language.
+      - paragraph [ref=e11]: To stay up to date with roadmap and developer note releases subscribe to our newsletter and be the first to know.
+      - paragraph [ref=e12]: Apply to be a Beta Tester.
+    - generic [ref=e13]:
+      - generic [ref=e14]:
+        - paragraph [ref=e15]: Access control
+        - heading "Enter Email to login in or register." [level=2] [ref=e16]
+        - paragraph [ref=e17]: We verify the whitelist registry before exposing credential entry or the studio workspace.
+      - generic [ref=e18]:
+        - generic [ref=e19]:
+          - generic [ref=e20]: Email address
+          - textbox "Email address" [ref=e21]:
+            - /placeholder: you@company.com
+        - button "Continue" [ref=e22] [cursor=pointer]
+      - generic [ref=e23]:
+        - strong [ref=e24]: Want to learn more? Contact us.
+        - link "info@houseepoch.com" [ref=e26] [cursor=pointer]:
+          - /url: mailto:info@houseepoch.com
+      - paragraph [ref=e27]: Approved members continue into sign in or account creation after the whitelist check clears.
+```
+
+## `.playwright-cli/page-2026-04-23T03-07-42-839Z.yml`
+
+```yaml
+- generic [ref=e3]:
+  - img "Morpheus Wire access background" [ref=e5]
+  - generic [ref=e6]:
+    - generic [ref=e7]:
+      - paragraph [ref=e8]: "Invite Only:"
+      - heading "Natural Language Production Suite." [level=1] [ref=e9]
+      - paragraph [ref=e10]: Longform Video Generation with natural language.
+      - paragraph [ref=e11]: To stay up to date with roadmap and developer note releases subscribe to our newsletter and be the first to know.
+      - paragraph [ref=e12]: Apply to be a Beta Tester.
+    - generic [ref=e13]:
+      - generic [ref=e14]:
+        - paragraph [ref=e15]: Access control
+        - heading "Enter Email to login in or register." [level=2] [ref=e16]
+        - paragraph [ref=e17]: We verify the whitelist registry before exposing credential entry or the studio workspace.
+      - generic [ref=e18]:
+        - generic [ref=e19]:
+          - generic [ref=e20]: Email address
+          - textbox "Email address" [ref=e21]:
+            - /placeholder: you@company.com
+            - text: test@example.com
+        - button "Continue" [ref=e22] [cursor=pointer]
+      - generic [ref=e23]:
+        - strong [ref=e24]: Want to learn more? Contact us.
+        - link "info@houseepoch.com" [ref=e26] [cursor=pointer]:
+          - /url: mailto:info@houseepoch.com
+      - paragraph [ref=e27]: Approved members continue into sign in or account creation after the whitelist check clears.
+      - paragraph [ref=e28]: Request failed with status 500
+```
+
+## `.playwright-cli/page-2026-04-23T03-07-53-855Z.yml`
+
+```yaml
+- generic [ref=e3]:
+  - img "Invite only backdrop" [ref=e5]
+  - generic [ref=e6]:
+    - generic [ref=e7]:
+      - paragraph [ref=e8]: Invitation page
+      - heading "The studio is private, but the workflow can still be previewed." [level=1] [ref=e9]
+      - paragraph [ref=e10]: This host is invite only, so unregistered visitors are routed through a static product walkthrough instead of the live workspace.
+      - generic [ref=e11]:
+        - button "Open step 1" [ref=e12] [cursor=pointer]
+        - button "Open step 2" [ref=e13] [cursor=pointer]
+        - button "Open step 3" [ref=e14] [cursor=pointer]
+        - button "Open step 4" [ref=e15] [cursor=pointer]
+        - button "Open step 5" [ref=e16] [cursor=pointer]
+      - generic [ref=e17]:
+        - generic [ref=e18]: Step 1 of 5
+        - heading "Drop in the story brief" [level=2] [ref=e19]
+        - paragraph [ref=e20]: Scripts, decks, and loose notes get normalized into one production starting point.
+        - generic [ref=e21]: The entry step collapses messy source material into a clean brief so the team sees one aligned kickoff instead of chasing files.
+      - generic [ref=e22]:
+        - button "Back" [disabled] [ref=e23]:
+          - img [ref=e24]
+          - text: Back
+        - button "Next step" [ref=e26] [cursor=pointer]:
+          - text: Next step
+          - img [ref=e27]
+      - paragraph [ref=e29]:
+        - text: Need direct access now? Contact
+        - link "info@morpheuswire.io" [ref=e30] [cursor=pointer]:
+          - /url: mailto:info@morpheuswire.io
+        - text: .
+    - generic [ref=e31]:
+      - generic [ref=e32]:
+        - generic [ref=e33]:
+          - paragraph [ref=e34]: Demo snapshot
+          - heading "Five steps, one pipeline view" [level=2] [ref=e35]
+        - generic [ref=e36]:
+          - img [ref=e37]
+          - text: Guided cursor preview
+      - generic [ref=e39]:
+        - article [ref=e40]:
+          - img [ref=e42]
+          - generic [ref=e44]:
+            - heading "Source ingest" [level=3] [ref=e45]
+            - paragraph [ref=e46]: Story brief, deck, or script pages become one starting packet.
+        - article [ref=e47]:
+          - img [ref=e49]
+          - generic [ref=e52]:
+            - heading "Concept pass" [level=3] [ref=e53]
+            - paragraph [ref=e54]: Scene logic, world tone, and approvals resolve before image generation.
+        - article [ref=e55]:
+          - img [ref=e57]
+          - generic [ref=e61]:
+            - heading "Entity review" [level=3] [ref=e62]
+            - paragraph [ref=e63]: Cast, locations, and props resolve in a single reference lane.
+        - article [ref=e64]:
+          - img [ref=e66]
+          - generic [ref=e68]:
+            - heading "Timeline pass" [level=3] [ref=e69]
+            - paragraph [ref=e70]: Frames, prompts, and dialogue condense into one review rail.
+        - article [ref=e71]:
+          - img [ref=e73]
+          - generic [ref=e76]:
+            - heading "Delivery gate" [level=3] [ref=e77]
+            - paragraph [ref=e78]: Exports and demo access stay behind the invite list during rollout.
+        - generic:
+          - img
+```
+
+## `.pre-commit-config.yaml`
+
+```yaml
+# Morpheus Wire IO — pre-commit configuration.
+#
+# Enforces Pillar 2.1 of
+# docs/operational_symmetry_and_observability_plan.md:
+#   "No bare `except Exception: pass` can be merged to main without
+#    explicit suppression or logging."
+#
+# The hook shells out to the standalone AST linter at
+# `tools/morpheus_lint.py`, so flake8 does NOT need to be installed on
+# developer machines — only a Python interpreter. CI still runs flake8
+# with the same plugin for a second line of defence (see .flake8).
+
+repos:
+  - repo: local
+    hooks:
+      - id: morpheus-bare-except
+        name: Morpheus MW001 — bare-except audit
+        description: >-
+          AST-based check that blocks `except Exception` / `except
+          BaseException` blocks lacking a logging call or explicit
+          `# noqa: bare-except-ok` suppression. See
+          docs/operational_symmetry_and_observability_plan.md §2.1.
+        entry: python3 tools/morpheus_lint.py
+        language: system
+        types: [python]
+        # Skip vendored and generated Python trees.
+        exclude: |
+          (?x)^(
+            apps/morpheus-studio/node_modules/.*|
+            node_modules/.*|
+            dist/.*|
+            build/.*|
+            \.venv/.*|
+            venv/.*
+          )$
 ```
 
 ## `AGENTS.md`
@@ -967,6 +2538,62 @@ get there already exists; this doc is the map from here to zero-volume.
 
 ---
 
+## 0. Framing: one system, one cleanup rule
+
+Before the section-by-section mechanics, read the system the way it's
+actually designed: **web and worker are one system with one rule,
+applied twice.** Treating them as two independent services is the
+single biggest source of drift between what's documented and what ships.
+
+### The restaurant analogy
+
+- **Web service = Front of House.** Greets the customer (auth,
+  bridge/API, UI delivery). Takes orders (create project, dispatch
+  job). Plates the result (signed URLs, thumbnails, streamed video).
+  Never cooks the food.
+- **Worker service = Back of House.** The kitchen. Runs the pipeline,
+  composes frames, generates video, writes to Supabase. The customer
+  never sees the counters, the prep surfaces, or the temporary scratch
+  space.
+- **Shared cleanup protocols = Ephemeral storage discipline.** Both
+  sides of the house follow the same rule: *stage work on the local
+  counter, push the finished dish to the shared pantry (Supabase
+  Storage + Postgres), then wipe the counter.* The moment the shared
+  pantry has the authoritative copy, the local scratch becomes a
+  liability.
+
+### Side-by-side comparison (web vs. worker)
+
+| Dimension | Web Service (Front of House) | Worker Service (Back of House) |
+|---|---|---|
+| **Role** | Gateway: auth, API requests, user-facing delivery | Heavy-lifter: pipeline runs, video generation, asset composition |
+| **Storage Threat** | Massive temp files fill disk → container crash | Massive temp files fill disk → container crash |
+| **Ephemeral Strategy** | Move `/data` to the ephemeral overlay (retire persistent volume) | `unlink()` each local file immediately after Supabase Storage write confirms |
+| **Bounded Local Usage** | **Detach Railway volume on web** (see §6 Step 4) | **Delete-after-sync worker mechanism** (see §6 Step 3) |
+| **Network Dependency** | Supabase + Cloudflare CDN brings assets back on demand | Supabase + Cloudflare CDN brings assets back on demand |
+| **Authoritative Store** | Supabase Storage + Postgres | Supabase Storage + Postgres |
+
+### Shared engineering philosophy
+
+> **One rule applied in two different contexts.**
+>
+> *Local disk is a staging counter, never a pantry.* Durable state
+> lives in Supabase (Storage for bytes, Postgres for structure). Local
+> copies exist only as long as a job needs them. The moment the
+> authoritative write lands, the local copy is a liability.
+>
+> Web applies this rule by retiring its persistent volume. Worker
+> applies it by unlinking after sync. **Different mechanism, same
+> philosophy.** A change to one side's storage model is a change to the
+> whole system's storage model — design reviews for `/data` changes
+> must cover both services.
+
+See also: [`docs/Architecture/00_architecture_summary.md`](../docs/Architecture/00_architecture_summary.md)
+for the repo-wide framing and [`OBSERVABILITY.md §0`](OBSERVABILITY.md)
+for how the shared pantry applies to logs too.
+
+---
+
 ## 1. Current state of the two services
 
 | Service | `RAILWAY_VOLUME_MOUNT_PATH` | `/data` is | Today's usage |
@@ -1230,19 +2857,57 @@ All other files load on demand via `mirror_remote_asset_to_cache` (→
 bytes. The `.cache` subdir is small enough to live on the ephemeral
 overlay.
 
-### Step 3 — delete-after-sync on the worker
+### Steps 3 + 4 — Symmetric bounded local usage *(one rule, both services)*
+
+Steps 3 and 4 are intentionally presented together: they are **the same
+engineering rule applied to the two sides of the house.** Do not ship
+one without the other — the asymmetry is what made the volume grow to
+76% in the first place.
+
+**The shared rule:** local disk is a staging counter, not a pantry.
+Once Supabase Storage has the authoritative copy, the local file is a
+liability. Web and worker just implement the rule with different
+mechanisms.
+
+#### Step 3 (Back of House) — delete-after-sync on the worker
 In `supabase_persistence.sync_project_tree`, track successful uploads
 and `unlink()` the local file after the Supabase Storage write
 confirms. Keeps the worker ephemeral usage bounded during a long
 pipeline run (phase 5 video writes can briefly hit 1 GB).
 
-### Step 4 — detach the Railway volume on `web`
-Once Steps 1–3 are in prod and the volume is no longer growing:
+- **Mechanism:** explicit `unlink()` after the Storage `.upload()`
+  response returns 200/201 and the `screenwire_project_assets` row is
+  indexed.
+- **Invariant:** at any point in a pipeline run, the worker holds only
+  the files actively being read/written *right now*. Everything else
+  lives in Supabase.
+- **Failure mode:** if Supabase write fails, **do not** unlink — the
+  local file is the only surviving copy until the next retry succeeds.
+
+#### Step 4 (Front of House) — detach the Railway volume on `web`
+Once Steps 1–3 are in prod and the volume is no longer growing, retire
+the persistent volume. Web now follows the same cleanup discipline as
+worker — stage in the ephemeral overlay, fetch from Supabase on
+demand, never accumulate.
+
 - Railway dashboard → `web` service → Volumes → detach.
 - Remove `RAILWAY_VOLUME_MOUNT_PATH` env var.
-- `/data` now resolves to the ephemeral overlay.
+- `/data` now resolves to the ephemeral overlay (matches worker behavior).
 - First cold deploy pulls scaffolds on demand.
-- The `worker` service already works this way; `web` becomes symmetrical.
+- `.cache/supabase_mirror/` continues to hold on-demand fetches, but
+  it's small (per-asset, TTL-able) and wiped on deploy.
+
+#### Why they belong together
+
+| Symptom if you ship only Step 4 | Symptom if you ship only Step 3 |
+|---|---|
+| Web volume detached, but worker still accumulates 1 GB/run on its ephemeral overlay — risk of mid-run OOM during phase 5 video composition | Worker cleans up nicely, but the web volume still fills to 76% because project hydrations never shrink the persistent disk |
+| Shipped half the system | Shipped half the system |
+
+Ship 3 and 4 as a matched pair (behind a feature flag if you want a
+rollback path). After both land, **web and worker have symmetric
+storage lifecycles**: stage → sync → purge. Different house, same
+cleanup.
 
 ### Step 5 — optional: add transform-aware Cache-Control on uploads
 In `media_mirror.mirror_project_tree` (the upload path), pass
@@ -1275,7 +2940,225 @@ Before Step 4, run these three checks. If all green, detach the volume.
 
 ---
 
-## 8. Related references
+## 8. CDN Asset Delivery — Fallback Paths & Edge Cases
+
+Implements Pillar 1.2 of `docs/operational_symmetry_and_observability_plan.md`.
+The earlier sections describe the happy path (CF cache HIT, signed URL
+resolves, image transform served). This section codifies what the
+system does when that happy path *doesn't* hold.
+
+### Asset lifecycle with failure branches (at a glance)
+
+```
+┌────────────────────────────────────────────────────────────┐
+│ Client asks for an asset by logical path (frame / cast …)  │
+└────────────────────────────────────────────────────────────┘
+                │
+                ▼
+     ┌─────────────────────────┐
+     │ Signed URL available?   │── no ──▶ 8.1 Cache-Control
+     └─────────────────────────┘          failure fallback
+                │ yes                     (origin fetch, never halt)
+                ▼
+     ┌─────────────────────────┐
+     │ CDN / origin responds?  │── 404 ─▶ 8.2 Universal 404
+     └─────────────────────────┘          placeholder standard
+                │ 200                     (serve_missing_asset_placeholder)
+                ▼
+     ┌──────────────────────────┐
+     │ Bytes arrive intact?     │── no ─▶ 8.3 Corrupted-partial
+     └──────────────────────────┘         handling (wipe + retry +
+                │ yes                     AssetCacheCorruption)
+                ▼
+       serve to pipeline / UI
+```
+
+Every branch logs a structured event. The Wave 2 logging shadow
+auto-stamps `correlation_id` onto each record so operators can jump
+from a UI breadcrumb straight to the Railway stdout trace —
+`grep <correlation_id> <railway_stdout_log>`. See
+[`OBSERVABILITY.md §1.3`](OBSERVABILITY.md) for the correlation-id
+operator drill.
+
+### 8.1 Cache-Control failure behavior
+
+Uploads (`media_mirror.mirror_project_tree`) pass
+`cacheControl="31536000, immutable"` for artifacts that never change
+once written (frames, video clips, cast composites, location grids —
+see §6 Step 5). If Supabase Storage **fails to apply the header** —
+for example, because a new `cacheControl` keyword hasn't shipped yet,
+or the SDK silently drops the parameter on an upgrade — the CDN falls
+back to its default 1-hour browser TTL.
+
+**The system does not halt.** We fall back to origin fetching: every
+browser hit past the 1-hour mark round-trips to Supabase Storage
+instead of being served from the edge. The artifact is still
+correct; the delivery is just more expensive.
+
+**Expected metric signal.** The early-warning indicator is an
+unexpected spike in Supabase egress for a specific asset pattern.
+Dashboard → Reports → Storage egress, broken down by object prefix:
+
+| Prefix | Expected egress pattern | Alarm if |
+|---|---|---|
+| `frames/composed/` | Near-zero after first load (immutable) | Repeat egress for the same path within 24 h — header didn't stick |
+| `video/clips/` | Near-zero after first load (immutable) | Same |
+| `cast/composites/` | Near-zero after first load (immutable) | Same |
+| `locations/grids/` | Near-zero after first load (immutable) | Same |
+
+**Fallback decision block:**
+
+```
+1. cacheControl upload failure detected (or suspected via egress)
+2. Immutable artifacts continue to serve correctly (content-stable)
+3. Browser TTL defaults to 1h instead of 1y — more origin hits
+4. Operator action: re-upload affected prefix with correct header,
+   OR extend the origin cache at Supabase default; DO NOT halt the
+   pipeline.
+```
+
+No application-level guard fires for a cache-control miss — it is a
+performance regression, not a correctness failure. Correctness is
+guarded by §8.3's checksum layer.
+
+### 8.2 Universal 404 placeholder standard
+
+The original 404 handler (`GET /bridge/projects/{id}/cover` in
+[`web_gateway.py:3335`](../web_gateway.py)) falls back to a signed-URL
+redirect on the home-screen project-cover path, and only raises a
+genuine 404 after that fails. This behavior is now the **universal
+standard** for every asset type loaded on demand via
+`mirror_remote_asset_to_cache`.
+
+**Helper:** `handlers/_placeholders.py`.
+
+```python
+from handlers._placeholders import serve_missing_asset_placeholder
+
+@app.get("/api/.../thumbnail/{path:path}")
+async def thumbnail(...):
+    try:
+        ...  # normal fetch
+    except FileNotFoundError:
+        return serve_missing_asset_placeholder(
+            "thumbnail",
+            extra_meta={"project_id": project_id, "path": path},
+            reason="supabase_404",
+        )
+```
+
+**Helper surfaces:**
+
+| Function | Use when | Returns |
+|---|---|---|
+| `serve_missing_asset_placeholder(asset_type, ...)` | HTTP endpoint hits 404 on asset fetch | FastAPI `Response` (always 200) |
+| `ensure_local_placeholder_asset(asset_type, path, ...)` | Worker-side handler needs an on-disk stand-in (generator expects a file path) | `Path` — placeholder file written via temp+rename |
+| `log_missing_reference(asset_type, path, ...)` | Handler is safely **dropping** a ref rather than substituting (placeholders would confuse the generator) | None — structured log only |
+| `render_placeholder_png_bytes(asset_type, ...)` | Raw bytes (tests, alternate surfaces) | `bytes` — deterministic PNG |
+
+**Which handlers participate today:**
+
+| Handler / endpoint | Integration |
+|---|---|
+| `GET /bridge/projects/{id}/cover` | Existing signed-URL-redirect fallback; upgrade path is to route the final 404 through `serve_missing_asset_placeholder("project_cover")` |
+| `handlers/frame.py` | Missing storyboard / reference images routed through `log_missing_reference`; final generation failure optionally writes `ensure_local_placeholder_asset("frame", output_path)` when caller opts in via `emit_placeholder_on_failure` |
+| `handlers/reference_pack.py` | Missing storyboard / references structurally logged; deliberately **not** substituted (a placeholder image inside a reference pack would pollute the generator's visual priors) |
+| Thumbnail / preview endpoints in `server.py` | Opt-in: wrap existing 404 branches in `serve_missing_asset_placeholder("thumbnail")` as part of the Pillar 2 rollout |
+
+**Response-header contract (enforced by the helper):**
+
+| Header | Value | Purpose |
+|---|---|---|
+| `Content-Type` | `image/png` | Browsers render the placeholder even if the tag expected WebP / JPEG |
+| `x-morpheuswire-asset-status` | `missing_placeholder` | UI hook — cards can render a "placeholder" badge / re-fetch timer |
+| `x-morpheuswire-asset-type` | `frame` / `cast` / `thumbnail` / … | UI telemetry — which asset family hit a 404 |
+| `Cache-Control` | `private, max-age=60` | Short TTL — next real asset shows up within ~1 minute |
+
+The placeholder helper **never bubbles a 5xx** for a missing asset.
+Fail-safe for the HTTP layer is the rule: every missing-asset code
+path returns a 200 with a distinct visual + header, so the UI is
+never broken by an operational gap.
+
+Each placeholder served logs a structured `missing_asset_placeholder_served`
+event at INFO. The correlation_id is auto-stamped by the Wave 2
+`runtime_logging.log_event` shadow — grep the event in the pipeline
+event stream to count placeholder serves per project.
+
+### 8.3 Corrupted partial download handling
+
+**Scenario (from the plan):** the worker composes a 19 MB 4K frame.
+The Supabase mirror cache fetches it on demand. A packet drops at
+18 MB. Without guards, the truncated PNG lands in
+`.cache/supabase_mirror/frames/composed/f_023_gen.png` and gets piped
+into the video compositor, which produces garbled output the UI never
+flags.
+
+**Guard — implemented in `SupabasePersistence.mirror_remote_asset_to_cache`
+([`supabase_persistence.py`](../supabase_persistence.py)):**
+
+1. **Atomic writes.** Downloads land at `<path>.partial`, then
+   `os.replace()` promotes them to the final cache path. A crash
+   before the rename leaves a `.partial` file behind — the next read
+   detects it and treats the entry as corrupted.
+2. **sha256 sidecar.** Every cached file has a sibling `.sha256` file
+   with the hex-encoded digest of the bytes as written. Sidecar
+   writes are also temp-then-rename.
+3. **Read-path validation.** Before serving a cached file the mirror
+   recomputes sha256 and compares against the sidecar. Mismatch →
+   wipe + refetch.
+4. **In-flight validation.** When the remote asset row carries a
+   `checksum_sha256`, the downloaded bytes are validated before they
+   ever touch disk. Mismatch → wipe + retry.
+5. **Single retry with exponential backoff.** Base 1 s, max 10 s
+   (the current config uses 1 s with a bounded ceiling for forward
+   compatibility). Total attempts = 2.
+6. **Structured escalation.** A second failure raises
+   `supabase_persistence.AssetCacheCorruption`, carrying
+   `rel_path`, `expected_sha`, `actual_sha`, `attempts`, and the
+   underlying network exception if any. The worker's caller classifies
+   the failure (Pillar 2.4) and surfaces it to the pipeline event
+   stream — it **never** hands the poisoned bytes to the compositor.
+
+**Events emitted:**
+
+| Event | Level | Fields |
+|---|---|---|
+| `asset_cache_corruption_detected` | WARNING | `rel_path`, `cache_path`, `expected_sha`, `actual_sha`, `detection` (`sidecar_mismatch` / `in_flight_mismatch`), `attempt` |
+| `asset_cache_entry_wiped` | WARNING | `rel_path`, `cache_path`, `reason` (`orphan_partial_file` / `missing_sidecar` / `sidecar_checksum_mismatch` / `in_flight_checksum_mismatch` / `cache_read_error` / `cache_write_error`) |
+| `asset_cache_fetch_failed` | WARNING | `rel_path`, `cache_path`, `attempt`, `error_type`, `error` |
+| `asset_cache_read_failed` | WARNING | `rel_path`, `cache_path`, `error_type`, `error` |
+| `asset_cache_write_failed` | WARNING | `rel_path`, `cache_path`, `error_type`, `error` |
+
+All events carry the auto-stamped `correlation_id`. The operator
+playbook is the same as every other Pillar 2 event:
+
+```
+grep <correlation_id> <railway_stdout_log>
+```
+
+See [`OBSERVABILITY.md §1.3`](OBSERVABILITY.md) for the full
+correlation-id ops drill.
+
+**Invariant:** the worker cache never serves bytes whose checksum
+doesn't match the sidecar. Placeholders are an HTTP-layer concern
+only — the worker layer escalates via `AssetCacheCorruption` so the
+caller explicitly chooses whether to fail the job or degrade.
+
+### 8.4 Summary — one-page operator matrix
+
+| Edge case | Who guards | Fail-open? | Signal |
+|---|---|---|---|
+| Signed URL expires mid-session | Browser refetches from `/bridge/.../signed-url`; server re-signs | Yes | Normal; 401 on stale URL → client retries |
+| cacheControl header doesn't stick on upload | None application-side | Yes (correctness intact, cost ↑) | Supabase egress spike for immutable prefix |
+| Asset missing on Supabase (404) | `serve_missing_asset_placeholder` | Yes — always 200 with placeholder | `missing_asset_placeholder_served` event |
+| Cached file corrupted on disk | Sidecar check in `mirror_remote_asset_to_cache` | Partial — wipes + retries once, then raises | `asset_cache_corruption_detected` event |
+| Download truncated in flight | Remote-checksum validation pre-write | Partial — wipes + retries once, then raises | `asset_cache_corruption_detected` event |
+| Worker crashes mid-write | `.partial` orphan + missing sidecar detection on next read | Yes — refetches | `asset_cache_entry_wiped` event |
+| Generation fully fails | Opt-in `ensure_local_placeholder_asset("frame", …)` | Yes when opted-in | `missing_asset_placeholder_written` event |
+
+---
+
+## 9. Related references
 
 - [OBSERVABILITY.md](OBSERVABILITY.md) — where to read the logs when one
   of these endpoints misbehaves.
@@ -1299,6 +3182,56 @@ section 3.*
 Priority 0 reference for any agent debugging a live (Railway) incident.
 Three independent log surfaces exist. Pick the right one first; don't
 chase a tail in `railway logs` when the answer is already in Supabase.
+
+---
+
+## 0. Framing: web and worker share one observability surface
+
+This doc covers logs, health, and usage for **one system**, not two.
+The same "one rule, two contexts" discipline that governs storage (see
+[`MEDIA_DELIVERY.md §0`](MEDIA_DELIVERY.md) and
+[`docs/Architecture/00_architecture_summary.md`](../docs/Architecture/00_architecture_summary.md))
+applies to observability.
+
+### Restaurant analogy, extended
+
+- **Web (Front of House)** emits gateway events: auth, bridge/API
+  requests, circuit-breaker trips, CDN proxy errors.
+- **Worker (Back of House)** emits kitchen events: `worker_job_claimed`,
+  `worker_pipeline_stdout`, handler-level Replicate/xAI errors, per-phase
+  composition progress.
+- **Shared cleanup protocol = one pantry for logs, same as assets.**
+  Both services drain WARNING+ events through
+  `install_pipeline_event_sink` (`supabase_persistence.py:904`) into the
+  **same Supabase table** — `screenwire_pipeline_events`. The UI polls
+  one table; on-call reads one table; SQL queries hit one table.
+
+### Side-by-side observability comparison
+
+| Dimension | Web Service (Front of House) | Worker Service (Back of House) |
+|---|---|---|
+| **Role** | Gateway: auth, API, user-facing delivery | Heavy-lifter: pipeline runs, video generation |
+| **Primary emitter** | `server.py`, `web_gateway.py`, `workspace_api.py` | `workers/supabase_pipeline_worker.py`, `run_pipeline.py`, `handlers/*` |
+| **Boot-stage logs** | Railway stdout (`web` service) | Railway stdout (`worker` service) — `bin/start-service.sh` emits `worker_sidecar_spawn` / `worker_main_spawn` markers |
+| **Structured sink** | `screenwire_pipeline_events` (shared) | `screenwire_pipeline_events` (shared) |
+| **Pre-sink fallback** | `events.jsonl` on local disk until sink online | `events.jsonl` on local disk until sink online |
+| **Health endpoint** | `GET /health` on `web` | sidecar `GET /health` on `worker` |
+
+### Shared engineering philosophy (observability edition)
+
+> **One rule applied in two different contexts.**
+>
+> *Every WARNING+ event, from either service, lands in the same
+> Supabase table with the same schema.* That's the whole observability
+> contract. Operators don't ask "is this a web problem or a worker
+> problem?" — they query one table, filter by `project_id`, and let the
+> rows tell them which side of the house tripped.
+>
+> This mirrors the storage model: different service, same sink.
+
+Everything below is the mechanics of that contract — how to query the
+shared sink, where to escape to raw logs when the sink isn't online
+(boot failures, crash loops), and how to correlate across services.
 
 ---
 
@@ -1376,6 +3309,299 @@ discarded on insert — don't assume a week-old error is still queryable.
 - If the migration hasn't run yet the sink cools down for 5 minutes per
   `_PIPELINE_EVENTS_DISABLED_UNTIL`; you'll see `events.jsonl` on the
   volume but nothing in SQL. Self-heals after the migration lands.
+
+---
+
+## 1.3 Cross-Service Tracing Protocol (Pillar 1.3)
+
+> **The database row is an index card, not the full novel.** Every
+> truncated 4000-char JSONB entry must be usable as a jump-off point
+> into raw Railway stdout. The mechanism: a single `correlation_id`
+> (UUID4 hex) threads from the browser request, through the gateway,
+> into the pipeline_events table, across the web→worker boundary, and
+> into every worker stdout line prefixed with `[cid=<id>]`.
+
+### Why the limits exist — and why they don't matter if you have the ID
+
+| Limit | Where | Why it exists |
+|---|---|---|
+| **2000 rows per project** | `trim_screenwire_pipeline_events` trigger (migration `20260418060000_screenwire_pipeline_events.sql:48`) | UI polling (`WorkerOverlay` queries the last N events on a 2s cadence). An unbounded table turns the polling query into a full scan and the UI into a stuttering mess. 2000 rows is ~1 week of WARNING+ traffic on an active project, which the UI can page in one SELECT. |
+| **4000-char `details` JSONB cap** | `_PIPELINE_EVENTS_MAX_DETAILS_LEN` in `supabase_persistence.py` | Prevents a single runaway stack trace (pydantic ValidationError over a 500-frame project, Replicate error payloads, full tracebacks with 80-frame stack) from bloating the row to hundreds of KB. One bad row could push the table past its partition size budget and starve the trim trigger. 4000 chars is enough for a summary + the correlation_id — the full story lives in Railway stdout, which has no such cap. |
+
+**Consequence:** the database row cannot and will not tell the whole
+story. You must be able to pivot from a truncated row into the raw
+logs without a search party. That pivot is the correlation_id.
+
+### The mandatory trace bundle
+
+Every pipeline_events row written after 2026-04-23 carries these three
+keys inside the JSONB `details` column:
+
+| Key | Source | Example |
+|---|---|---|
+| `correlation_id` | UUID4 hex, minted at request entry in `server.py::ui_route_audit_middleware` or adopted from the `x-correlation-id` / `x-screenwire-correlation-id` header | `a1b2c3d4e5f6...` |
+| `service_origin` | `"web"` when the row is emitted by `server.py` / `web_gateway.py`; `"worker"` when emitted by `workers/supabase_pipeline_worker.py` or downstream `run_pipeline.py` subprocess | `"web"` or `"worker"` |
+| `timestamp_utc` | `datetime.now(timezone.utc).isoformat()` at the moment the log event was built (NOT the DB insert time — rows may be buffered by the sink) | `"2026-04-23T18:05:22.874913+00:00"` |
+
+These are injected automatically:
+
+- **Web side** — `server.py::_inject_trace_fields` wraps `log_event` /
+  `log_exception` and `log()` / `log_exception_with_context()` to stamp
+  every call. Caller-supplied values win.
+- **Worker side** — `workers/supabase_pipeline_worker.py::_inject_worker_trace_fields`
+  shadows the imported `log_event` / `log_exception` symbols with the
+  same idempotent injection, reading the ContextVar bound inside
+  `run_claimed_job()` when the worker picks up a job.
+- **ContextVar infrastructure** — `graph/api.py` defines
+  `correlation_id_var`, `service_origin_var`, `bind_correlation_id()`,
+  `reset_correlation_id()`, `current_correlation_id()`, `trace_fields()`,
+  and `CorrelationLogFilter`. Both services import from here so the
+  vocabulary is single-sourced. No migration was required — the
+  `details` JSONB column is append-friendly.
+
+### The web→worker boundary
+
+When `server.py` queues a job it stamps the correlation_id into the
+job's `payload` JSONB:
+
+```python
+payload={
+    "phaseNumbers": phases,
+    "cancelRequested": False,
+    "correlation_id": current_correlation_id(),   # <-- the handoff
+}
+```
+
+When the worker claims the job (`run_claimed_job()` in
+`workers/supabase_pipeline_worker.py`) it reads the ID back off
+`job["payload"]["correlation_id"]` and calls `bind_correlation_id(...)`
+so every subsequent log line emitted from that async task inherits the
+same ID. The subprocess that runs the actual pipeline
+(`run_pipeline.py`) receives the ID via the `SCREENWIRE_CORRELATION_ID`
+environment variable so its stdout carries the same `[cid=...]` prefix.
+
+```
+browser ──(x-correlation-id header)──▶ gateway
+gateway ──(bind_correlation_id / ContextVar)──▶ server.py
+server.py ──(payload.correlation_id)──▶ screenwire_pipeline_jobs
+screenwire_pipeline_jobs ──(claim_pipeline_job)──▶ worker
+worker ──(bind_correlation_id / ContextVar)──▶ log_event → pipeline_events.details.correlation_id
+worker ──(SCREENWIRE_CORRELATION_ID env)──▶ run_pipeline.py subprocess ──▶ stdout [cid=...]
+```
+
+### Operator navigation guide — 4000-char row → Railway stdout in 60s
+
+You just pulled a `pipeline_events` row in the UI (or in the SQL editor)
+and the `details` JSONB shows `_truncated: true`. You need the full
+stack trace. Here is the drill:
+
+1. **Pull the `correlation_id` from the row's `details`.**
+   ```sql
+   select created_at, event, level, error_type, message,
+          details->>'correlation_id' as cid,
+          details->>'service_origin'  as origin,
+          details->>'timestamp_utc'   as when_utc
+     from screenwire_pipeline_events
+    where project_id = '<project_id>'
+      and level in ('error','critical')
+    order by created_at desc
+    limit 5;
+   ```
+   Grab the `cid` value from the row you care about.
+2. **Pick the Railway service by `origin`.** `web` → the `web` service's
+   stdout. `worker` → the `worker` service's stdout.
+3. **Grep the raw logs.** The structured stdout formatter emits JSON per
+   line, and every line emitted during a bound request carries
+   `[cid=<id>]` in the `message` field plus a top-level
+   `correlation_id`. Any of these work:
+   ```bash
+   # Dashboard: Railway → service → Deployments → View Logs → search box
+   <paste the cid>
+
+   # CLI (if you have the Railway CLI installed):
+   railway logs -s web    | grep <cid>
+   railway logs -s worker | grep <cid>
+
+   # Need more context? Pull a chunk and pipe through jq to read the
+   # message/event/exception cleanly:
+   railway logs -s worker -n 5000 | grep <cid> | \
+     jq -r '[.ts,.level,.event,.message] | @tsv'
+   ```
+4. **Cross-service correlation.** If the `origin` was `web` but the
+   failure signature points at the worker (job stalled, subprocess
+   return code non-zero), grep both services with the same ID —
+   that's the whole point of making it cross-service. No messy
+   timestamp alignment, no guessing which service touched the job
+   first.
+5. **Narrow to the exception line.** The traceback lives in the
+   `exception` field of the JSON record emitted by
+   `runtime_logging.StructuredFormatter`:
+   ```bash
+   railway logs -s worker -n 5000 | grep <cid> | \
+     jq -r 'select(.exception) | .exception'
+   ```
+
+**Target time budget:** 60 seconds from "I see a failure card in the
+UI" to "I'm reading the exact line of Python that raised it." If the
+drill takes longer, the row is missing its `correlation_id` — open an
+issue, that's a bug in the injection wrapper.
+
+### Retry hygiene — keep the trace intact
+
+When the frontend retries a failed request, it should echo the
+`x-correlation-id` header from the original response so the retry,
+the original failure, and any worker job that was already dispatched
+all share the same ID. The middleware already writes the ID to
+`response.headers["x-correlation-id"]` on every request; clients
+should cache it per user action and forward it on retry.
+
+### Verification checklist
+
+- [ ] A fresh WARNING+ `pipeline_events` row's `details` JSONB contains
+      `correlation_id`, `service_origin`, and `timestamp_utc`.
+- [ ] Same row's `correlation_id` appears at least once in Railway
+      stdout for the matching service (`grep <id>` returns ≥ 1 line).
+- [ ] A failed job queued via `server.py` produces events from both
+      `service_origin: "web"` and `service_origin: "worker"` — all
+      sharing one `correlation_id` value.
+- [ ] Worker stdout lines during an active job are prefixed with
+      `[cid=<id>] …`; lines during idle poll are NOT (ContextVar is
+      empty between jobs — that's deliberate, not a bug).
+
+---
+
+## 1.4 Application-level webhook alerts (Pillar 2.2B)
+
+Critical events reach the team within seconds by posting directly from
+the Python runtime to a Slack/Discord/PagerDuty webhook — no email
+digest, no Railway dashboard poll, no Gmail filter delay. The alert
+pipeline is a **parallel** signal to the structured `pipeline_events`
+sink: every alert-firing site still writes its normal event row (for
+SQL post-mortems), and **additionally** posts a one-line Slack-style
+message so on-call sees the incident in real time.
+
+### The dispatcher — `alerts.dispatch_alert`
+
+```python
+from alerts import dispatch_alert
+
+await dispatch_alert(
+    "ERROR",                       # level: CRITICAL / ERROR / WARNING / INFO
+    "circuit_breaker_open",        # alert_type — stable machine identifier
+    service_origin="web",          # or "worker"
+    breaker_name="xai.chat",
+    message="xAI returning 5xx at 12 req/min",
+    dedupe_key="circuit_breaker_open:xai.chat",
+)
+```
+
+**Fail-open at every layer** (mirrors `bin/start-service.sh`):
+
+| Failure mode | Behaviour |
+|---|---|
+| `MORPHEUSWIRE_ALERTS_WEBHOOK_URL` unset | silent skip, DEBUG log |
+| DNS failure / TCP reset | WARNING log, swallowed |
+| 5s timeout | WARNING log, swallowed |
+| Non-2xx response | WARNING log with status + body prefix |
+| Generic exception in format / dedupe | WARNING log, swallowed |
+
+A broken alert path **MUST NEVER** break the code path that fired it.
+Every caller (circuit breaker listener, tierguard, stalled-project
+sweep, worker failure hook) can `await dispatch_alert(...)` without a
+`try/except` and trust the contract.
+
+### Auto-stamped fields on every alert
+
+| Field | Source |
+|---|---|
+| `correlation_id` | `graph.api.current_correlation_id()` — the active ContextVar |
+| `service_origin` | kwarg, default `"web"` |
+| `timestamp_utc` | ISO 8601 UTC at dispatch time |
+| `host` | `socket.gethostname()` — which Railway replica fired |
+| `level` / `alert_type` | caller args |
+
+Operators jumping from a Slack ping back to the full trace follow the
+§1.3 drill: grep Railway stdout for the `correlation_id` value shown
+in the alert.
+
+### Dedupe contract
+
+`(alert_type, dedupe_key)` is cached in-process with a TTL of
+`MORPHEUSWIRE_ALERTS_DEDUPE_TTL_SEC` (default **900s / 15 minutes**).
+Within that window, a second call with the same key is suppressed; a
+new key (different team, different project, different breaker) always
+fires. Pass `dedupe_key=None` to skip dedupe entirely (used by
+`worker_job_failed` where every distinct failure should be visible).
+
+Cross-replica: dedupe is **per-process**. Two Railway workers firing
+the same alert within the same window will both post. That's
+intentional — a split-brain dedupe needs shared storage and the cost
+isn't worth the noise reduction for this signal.
+
+### Env knobs
+
+```bash
+MORPHEUSWIRE_ALERTS_WEBHOOK_URL=https://hooks.slack.com/services/T.../B.../...
+MORPHEUSWIRE_ALERTS_DEDUPE_TTL_SEC=900
+MORPHEUSWIRE_ALERTS_STALLED_SWEEP_INTERVAL_SEC=300
+MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN=10
+```
+
+Hot-swap: the URL is re-read on every `dispatch_alert` call, so a
+deploy-time env change takes effect without a restart.
+
+### Integration sites
+
+| Site | File | Alert type | Level |
+|---|---|---|---|
+| Gateway circuit-breaker `on_open` | `web_gateway.py` startup hook attaches `register_circuit_breaker_alerts` to every breaker in the process-wide registry | `circuit_breaker_open` | ERROR |
+| Tierguard quota block | `tier_guard.py:check_team_quota` — when `allowed=False` | `tierguard_trip` | ERROR |
+| Tierguard threshold crossing | `tier_guard.py:_maybe_emit_threshold_alert` — when usage ≥ `alert_threshold_percent` | `tierguard_threshold_crossed` | WARNING / ERROR |
+| Stalled-project sweep | `web_gateway.py:_run_stalled_project_sweep_once` — running jobs > threshold_min with latest event level=error | `stalled_project` | ERROR |
+| Worker job failed (wave 4) | `workers/supabase_pipeline_worker.py` — same event shape as the pipeline_events emit | `worker_job_failed` | ERROR |
+
+### Pillar 2.4C — stalled-project sweep (Fix 5)
+
+Background task launched from `web_gateway.py` startup. Every
+`MORPHEUSWIRE_ALERTS_STALLED_SWEEP_INTERVAL_SEC` seconds (default 300):
+
+1. Query `screenwire_pipeline_jobs` for rows with
+   `status='running'` and `updated_at` older than
+   `MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN` (default 10 min).
+2. For each, read the latest `screenwire_pipeline_events` row for the
+   project. If `level='error'`, the pipeline is stuck after failing
+   and will not self-recover → fire `stalled_project` alert.
+3. Dedupe by `stalled:{project_id}:{job_key}` with the default 15-min
+   TTL so the same stuck project does not alert every sweep.
+
+Failure modes are all fail-open: Supabase unreachable → WARNING log,
+next pass proceeds on cadence. The loop lives until the FastAPI
+shutdown hook cancels `app.state.stalled_sweep_task`.
+
+### Verification checklist
+
+- [ ] With `MORPHEUSWIRE_ALERTS_WEBHOOK_URL` unset, a forced circuit
+      breaker open produces no webhook call and no exception.
+- [ ] With the URL pointed at Slack, a forced breaker open posts a
+      `circuit_breaker_open` message within 5 seconds.
+- [ ] Two tierguard trips for the same `(team_id, reason)` within 15
+      minutes produce one Slack post, not two.
+- [ ] A stalled job (status=running, updated_at > 10 min ago, last
+      event level=error) produces exactly one `stalled_project` alert
+      per 15 minutes until it resolves.
+- [ ] The alert's `correlation_id` field matches a value present in
+      Railway stdout for the same time window.
+
+### Adding a new alert site
+
+1. `from alerts import dispatch_alert` at module top.
+2. At the trip site, `await dispatch_alert(level, alert_type, ...)` —
+   **do not** wrap in `try/except`; the dispatcher is fail-open by
+   contract.
+3. Pick a stable `alert_type` string (machine-readable, snake_case).
+4. Pick a `dedupe_key` that identifies the specific incident (team id,
+   project id, breaker name — not the timestamp).
+5. Add the site to the **Integration sites** table above.
 
 ---
 
@@ -3967,7 +6193,15 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 COPY --from=frontend-build /app/apps/morpheus-studio/dist /app/apps/morpheus-studio/dist
 
-RUN chmod +x /app/bin/start-service.sh
+RUN chmod +x /app/bin/start-service.sh \
+    && useradd --create-home --shell /bin/bash morpheuswire \
+    && mkdir -p /data/projects /data/logs /data/tmp \
+    && chown -R morpheuswire:morpheuswire /data /app
+
+# Volumeless architecture: /data is ephemeral container disk only.
+# All durable state lives in Supabase DB and Supabase Storage.
+# Do NOT mount a persistent volume at /data.
+USER morpheuswire
 
 EXPOSE 8000
 
@@ -4201,21 +6435,27 @@ on `main` and verified live via Chrome MCP against `app.morpheuswire.io`.
 - **Effort:** ~4 hrs (after OBJ-017).
 
 ## OBJ-021: Circuit breakers + per-job worker timeout
-- **Status:** OPEN — not started
+- **Status:** SHIPPED — implemented on branch `fix/wave-1-incidents`
 - **Priority:** Medium
-- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Commit:** (pending merge)
 - **Context:** When xAI/Replicate is degraded, tenacity retries
   amplify the outage. No per-job deadline means a wedged subprocess
   blocks a worker forever.
-- **Work:**
-  1. `aiobreaker` around xAI, Replicate, Supabase REST bulk list calls.
-     10 failures / 60s → open 30s → half-open 1 probe.
-  2. `asyncio.wait_for(..., timeout=1800)` on worker subprocess in
-     `workers/supabase_pipeline_worker.py`; on timeout, set
-     `cancel_requested=true`, SIGTERM, mark job `error` with reason
-     `"worker_timeout"`.
-  3. Emit `breaker_opened` / `breaker_closed` events to
-     `pipeline_events` for OBSERVABILITY.md traceability.
+- **Shipped:**
+  1. Per-job timeout: `JOB_TIMEOUT_SECONDS` (default 30 min) in
+     `workers/supabase_pipeline_worker.py`; on timeout, SIGTERM + mark
+     job `error` with reason `"worker_timeout"`.
+  2. Enhanced circuit breaker: added `total_count` and
+     `distinct_signatures` thresholds alongside the existing `same_count`.
+     Jobs that churn with different error signatures (e.g.
+     MISSING_APPEARS_IN with different cast×frame combos) now quarantine
+     after `CIRCUIT_BREAKER_MAX_TOTAL_FAILURES` (10) total failures or
+     `CIRCUIT_BREAKER_MAX_DISTINCT_SIGNATURES` (5) distinct signatures.
+  3. Mid-phase sync exponential backoff so transient Supabase failures
+     don't spam the sync loop.
+  4. Marker scraping fix: ANSI codes + `[label]` prefixes are stripped
+     from subprocess stdout before `[SUBSTAGE|ACTIVITY|CHECKPOINT]`
+     parsing, restoring progress visibility in phases 3/4/5 UI.
 - **Acceptance:** Forced xAI outage doesn't drive worker CPU to 100%;
   wedged job killed at 30 min instead of stuck forever.
 - **Effort:** ~1 day.
@@ -6791,6 +9031,462 @@ Before finalizing any scene draft, verify against Narrative Atomization's expect
 - [ ] Every sentence earns its place (frameable moment, plot advancement, or dialogue delivery)
 ```
 
+## `alerts.py`
+
+```python
+"""Application-level webhook alert dispatcher — Pillar 2.2B.
+
+Purpose: when a gateway circuit breaker opens, a tierguard quota trips, a
+worker job fails, or the stalled-project sweep spots a pipeline that
+hasn't moved, the application itself pings a Slack / Discord / PagerDuty
+webhook so the team sees the incident within seconds — bypassing Gmail
+filters, cron-driven digests, and the human-in-the-loop latency that
+email-based alerting adds.
+
+Contract (all callers depend on this):
+
+    * Fail-open at every layer. Missing webhook URL, DNS failure,
+      timeout, non-2xx response, malformed payload — NONE of these
+      propagate. A broken alert path MUST NEVER break the code path
+      that fired it. This mirrors the fail-open discipline used by the
+      boot watchdog in ``bin/start-service.sh``.
+    * Every alert auto-stamps ``correlation_id`` (from
+      ``graph.api.current_correlation_id``), ``service_origin``,
+      ``timestamp_utc`` (ISO 8601 UTC), and ``host``
+      (``socket.gethostname``).
+    * Every alert is rate-limited by ``(alert_type, dedupe_key)`` with a
+      configurable TTL (``MORPHEUSWIRE_ALERTS_DEDUPE_TTL_SEC``, default
+      900s) so a stuck incident can't spam the channel.
+    * The webhook URL is read from the environment on **every** call so
+      ops can hot-swap via a Railway env var update without restarting
+      the service.
+
+See ``AGENT_READ_HERE_FIRST/OBSERVABILITY.md`` §1.4 for the operator
+contract and receiver-setup notes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import socket
+import time
+from datetime import datetime, timezone
+from typing import Any
+
+import httpx
+
+try:
+    from graph.api import current_correlation_id
+except Exception:  # noqa: bare-except-ok — defensive import during boot; graph.api is pure-stdlib but we never want a missing ContextVar helper to block the alerts module from loading.
+
+    def current_correlation_id() -> str:  # type: ignore[misc]
+        return ""
+
+
+LOGGER = logging.getLogger("morpheuswire.alerts")
+
+
+# --- Environment -----------------------------------------------------------
+
+ENV_WEBHOOK_URL = "MORPHEUSWIRE_ALERTS_WEBHOOK_URL"
+ENV_DEDUPE_TTL_SEC = "MORPHEUSWIRE_ALERTS_DEDUPE_TTL_SEC"
+ENV_STALLED_SWEEP_INTERVAL = "MORPHEUSWIRE_ALERTS_STALLED_SWEEP_INTERVAL_SEC"
+ENV_STALLED_THRESHOLD_MIN = "MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN"
+
+_DEFAULT_DEDUPE_TTL_SEC = 900.0
+_DEFAULT_STALLED_SWEEP_INTERVAL_SEC = 300.0
+_DEFAULT_STALLED_THRESHOLD_MIN = 10
+_HTTP_TIMEOUT_SEC = 5.0
+
+
+def _webhook_url() -> str:
+    """Read the webhook URL on every call — ops can hot-swap via env."""
+    return (os.getenv(ENV_WEBHOOK_URL) or "").strip()
+
+
+def _dedupe_ttl_seconds() -> float:
+    raw = (os.getenv(ENV_DEDUPE_TTL_SEC) or "").strip()
+    if not raw:
+        return _DEFAULT_DEDUPE_TTL_SEC
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return _DEFAULT_DEDUPE_TTL_SEC
+    return max(0.0, value)
+
+
+def stalled_sweep_interval_seconds() -> float:
+    """Interval for the background stalled-project sweep. Exported so
+    ``web_gateway.py`` can schedule the task with the same knob."""
+    raw = (os.getenv(ENV_STALLED_SWEEP_INTERVAL) or "").strip()
+    if not raw:
+        return _DEFAULT_STALLED_SWEEP_INTERVAL_SEC
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return _DEFAULT_STALLED_SWEEP_INTERVAL_SEC
+    return max(30.0, value)  # floor at 30s to prevent runaway sweeps
+
+
+def stalled_threshold_minutes() -> int:
+    """Age (in minutes) a ``running`` pipeline job must exceed before
+    the sweep flags it as stalled."""
+    raw = (os.getenv(ENV_STALLED_THRESHOLD_MIN) or "").strip()
+    if not raw:
+        return _DEFAULT_STALLED_THRESHOLD_MIN
+    try:
+        value = int(float(raw))
+    except (TypeError, ValueError):
+        return _DEFAULT_STALLED_THRESHOLD_MIN
+    return max(1, value)
+
+
+# --- Level metadata --------------------------------------------------------
+
+# Slack / Discord render ``:word:`` shortcodes as inline emoji; keeping the
+# emoji as text keeps this Python source free of emoji per project style.
+_LEVEL_EMOJI: dict[str, str] = {
+    "CRITICAL": ":rotating_light:",
+    "ERROR": ":warning:",
+    "WARNING": ":large_orange_diamond:",
+    "INFO": ":information_source:",
+    "DEBUG": ":mag:",
+}
+
+
+def _normalise_level(level: str) -> str:
+    return (level or "INFO").strip().upper() or "INFO"
+
+
+def _level_emoji(level: str) -> str:
+    return _LEVEL_EMOJI.get(_normalise_level(level), _LEVEL_EMOJI["INFO"])
+
+
+# --- Dedupe cache ----------------------------------------------------------
+
+# Keyed by ``(alert_type, dedupe_key)``. Value is the monotonic timestamp
+# of the last dispatch. A plain ``asyncio.Lock`` is sufficient: the critical
+# section is trivial (dict lookup + insert), the lock is never held across
+# network I/O, and the cache is per-process so cross-replica duplication
+# is both expected and acceptable.
+_dedupe_cache: dict[tuple[str, str], float] = {}
+_dedupe_lock = asyncio.Lock()
+
+
+async def _should_dispatch(alert_type: str, dedupe_key: str | None) -> bool:
+    """Return True if the alert should be sent; False if suppressed by
+    the dedupe window. ``dedupe_key=None`` means "never dedupe"."""
+    if not dedupe_key:
+        return True
+    ttl = _dedupe_ttl_seconds()
+    if ttl <= 0:
+        return True
+    key = (alert_type, dedupe_key)
+    now = time.monotonic()
+    async with _dedupe_lock:
+        last = _dedupe_cache.get(key)
+        if last is not None and (now - last) < ttl:
+            return False
+        _dedupe_cache[key] = now
+        # Opportunistic GC: prune entries older than 2x TTL so the cache
+        # cannot grow unbounded on a long-lived process.
+        cutoff = now - (2.0 * ttl)
+        if len(_dedupe_cache) > 256:
+            for stale_key in [k for k, ts in _dedupe_cache.items() if ts < cutoff]:
+                _dedupe_cache.pop(stale_key, None)
+    return True
+
+
+async def reset_dedupe_cache() -> None:
+    """Test helper: clear the dedupe cache between cases."""
+    async with _dedupe_lock:
+        _dedupe_cache.clear()
+
+
+# --- Payload formatting ----------------------------------------------------
+
+
+def _iso_utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _stamp_fields(
+    level: str,
+    alert_type: str,
+    service_origin: str,
+    fields: dict[str, Any],
+) -> dict[str, Any]:
+    """Attach the mandatory trace bundle to every alert. Caller-supplied
+    values win over auto-stamps so tests / explicit injections aren't
+    overridden."""
+    stamped: dict[str, Any] = {
+        "level": _normalise_level(level),
+        "alert_type": alert_type,
+        "service_origin": service_origin,
+        "correlation_id": current_correlation_id(),
+        "timestamp_utc": _iso_utc_now(),
+        "host": socket.gethostname(),
+    }
+    for key, value in fields.items():
+        if key in {"level", "alert_type"}:
+            # Caller can't override the identity of the alert.
+            continue
+        if value is None:
+            continue
+        stamped[key] = value
+    return stamped
+
+
+def format_slack_message(level: str, alert_type: str, **fields: Any) -> dict[str, Any]:
+    """Build a Slack-compatible payload.
+
+    The output is accepted verbatim by Slack Incoming Webhooks, Discord
+    webhooks (which accept the Slack shape at
+    ``/webhooks/<id>/<token>/slack``), and most generic webhook receivers
+    that read a top-level ``text`` field.
+
+    The ``text`` field is the primary carrier so receivers that don't
+    render ``attachments`` / ``blocks`` still show the full incident on
+    one line.
+    """
+    normalised_level = _normalise_level(level)
+    emoji = _level_emoji(normalised_level)
+    stamped = _stamp_fields(normalised_level, alert_type, fields.pop("service_origin", "web"), fields)
+
+    # Stable field ordering: identity first, then trace bundle, then
+    # caller fields alphabetically so the Slack render is predictable
+    # and dedupe-diffable.
+    identity_keys = ("alert_type", "level", "service_origin", "host")
+    trace_keys = ("correlation_id", "timestamp_utc")
+    other_keys = sorted(k for k in stamped.keys() if k not in identity_keys + trace_keys)
+    ordered_keys = [k for k in identity_keys if k in stamped]
+    ordered_keys += [k for k in trace_keys if k in stamped]
+    ordered_keys += other_keys
+
+    lines = [f"{emoji} *[{normalised_level}]* `{alert_type}` — morpheuswire alert"]
+    for key in ordered_keys:
+        value = stamped.get(key)
+        if value is None:
+            continue
+        rendered = str(value)
+        if len(rendered) > 500:
+            rendered = rendered[:497] + "..."
+        lines.append(f"• `{key}` = {rendered}")
+
+    text = "\n".join(lines)
+    return {
+        "text": text,
+        "attachments": [
+            {
+                "color": _attachment_color(normalised_level),
+                "fallback": text,
+                "fields": [
+                    {"title": key, "value": str(stamped[key])[:500], "short": key not in ("message",)}
+                    for key in ordered_keys
+                    if stamped.get(key) is not None
+                ],
+            }
+        ],
+    }
+
+
+def _attachment_color(level: str) -> str:
+    return {
+        "CRITICAL": "#b00020",
+        "ERROR": "#d93025",
+        "WARNING": "#f4b400",
+        "INFO": "#1a73e8",
+        "DEBUG": "#5f6368",
+    }.get(level, "#1a73e8")
+
+
+# --- Dispatch --------------------------------------------------------------
+
+
+async def dispatch_alert(
+    level: str,
+    alert_type: str,
+    *,
+    service_origin: str = "web",
+    dedupe_key: str | None = None,
+    **fields: Any,
+) -> None:
+    """Fire a webhook alert. Non-blocking, fail-open.
+
+    Parameters
+    ----------
+    level:
+        Severity string. ``CRITICAL``, ``ERROR``, ``WARNING``, ``INFO`` or
+        ``DEBUG`` — case-insensitive. Unknown levels are treated as INFO
+        for colour / emoji selection.
+    alert_type:
+        Stable machine-readable identifier — e.g. ``circuit_breaker_open``,
+        ``tierguard_trip``, ``stalled_project``, ``worker_job_failed``.
+    service_origin:
+        Which service is emitting. Defaults to ``"web"``. Workers pass
+        ``"worker"``.
+    dedupe_key:
+        If provided, suppresses duplicate alerts for
+        ``(alert_type, dedupe_key)`` within the TTL window
+        (``MORPHEUSWIRE_ALERTS_DEDUPE_TTL_SEC``, default 900s). Pass
+        ``None`` to skip dedupe entirely.
+    **fields:
+        Structured context merged into the payload. ``correlation_id``,
+        ``timestamp_utc``, ``host`` are auto-stamped if absent.
+
+    Returns
+    -------
+    None. Never raises — every failure mode (unset URL, DNS failure,
+    timeout, non-2xx, client exception) is logged at DEBUG/WARNING and
+    swallowed.
+    """
+    url = _webhook_url()
+    if not url:
+        LOGGER.debug(
+            "alerts_webhook_unset alert_type=%s level=%s (skip)",
+            alert_type,
+            level,
+        )
+        return
+
+    try:
+        should_send = await _should_dispatch(alert_type, dedupe_key)
+    except Exception as exc:  # pragma: no cover - dedupe must never raise
+        LOGGER.warning(
+            "alerts_dedupe_error alert_type=%s err=%s (allowing through)",
+            alert_type,
+            exc,
+        )
+        should_send = True
+
+    if not should_send:
+        LOGGER.debug(
+            "alerts_deduped alert_type=%s dedupe_key=%s",
+            alert_type,
+            dedupe_key,
+        )
+        return
+
+    # Merge service_origin into the payload before formatting so the
+    # Slack message carries the origin tag.
+    payload_fields = dict(fields)
+    payload_fields["service_origin"] = service_origin
+    try:
+        payload = format_slack_message(level, alert_type, **payload_fields)
+    except Exception as exc:  # pragma: no cover - formatting must never raise
+        LOGGER.warning(
+            "alerts_format_failed alert_type=%s err=%s (falling back to text)",
+            alert_type,
+            exc,
+        )
+        payload = {"text": f"[{_normalise_level(level)}] {alert_type} (format_failed: {exc})"}
+
+    try:
+        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SEC) as client:
+            response = await client.post(url, json=payload)
+            # Slack returns 200 with body "ok"; Discord returns 204.
+            # PagerDuty returns 202. Any 2xx is fine.
+            if response.status_code >= 300:
+                LOGGER.warning(
+                    "alerts_webhook_non_2xx alert_type=%s status=%s body=%s",
+                    alert_type,
+                    response.status_code,
+                    (response.text or "")[:200],
+                )
+    except httpx.TimeoutException as exc:
+        LOGGER.warning(
+            "alerts_webhook_timeout alert_type=%s timeout=%ss err=%s",
+            alert_type,
+            _HTTP_TIMEOUT_SEC,
+            exc,
+        )
+    except httpx.HTTPError as exc:
+        LOGGER.warning(
+            "alerts_webhook_http_error alert_type=%s err=%s",
+            alert_type,
+            exc,
+        )
+    except Exception as exc:  # noqa: BLE001 — fail-open contract
+        # Broad catch is deliberate: a failing alert path must NEVER
+        # break the caller (circuit-breaker handler, tierguard, stalled
+        # sweep). Logged so the failure is diagnosable via Railway
+        # stdout + Supabase sink.
+        LOGGER.warning(
+            "alerts_webhook_unexpected_error alert_type=%s err_type=%s err=%s",
+            alert_type,
+            type(exc).__name__,
+            exc,
+        )
+
+
+# --- Circuit breaker wiring ------------------------------------------------
+
+
+def register_circuit_breaker_alerts(breaker: Any, *, service_origin: str = "web") -> None:
+    """Attach a fail-open ``on_open`` listener to a CircuitBreaker.
+
+    Importable from ``web_gateway.py`` at startup so any gateway-level
+    breaker trips go through the alert pipeline without leaking a
+    blocking dispatch into the breaker's critical section — the listener
+    schedules ``dispatch_alert`` as a background task and returns
+    immediately.
+
+    Safe to call repeatedly for the same breaker; duplicate listeners
+    still only enqueue one task per open event (registering twice would
+    double-fire, so callers should use an idempotency guard — see
+    ``web_gateway.py`` startup hook).
+    """
+
+    def _listener(name: str) -> None:
+        try:
+            loop = asyncio.get_event_loop()
+        except RuntimeError:
+            LOGGER.debug("alerts_breaker_listener_no_loop breaker=%s", name)
+            return
+        try:
+            loop.create_task(
+                dispatch_alert(
+                    "ERROR",
+                    "circuit_breaker_open",
+                    service_origin=service_origin,
+                    breaker_name=name,
+                    dedupe_key=f"circuit_breaker_open:{name}",
+                    message=f"Circuit breaker '{name}' opened — downstream failing",
+                )
+            )
+        except Exception as exc:  # pragma: no cover - fail-open
+            LOGGER.warning(
+                "alerts_breaker_listener_schedule_failed breaker=%s err=%s",
+                name,
+                exc,
+            )
+
+    try:
+        breaker.on_open(_listener)
+    except Exception as exc:  # pragma: no cover - defensive
+        LOGGER.warning(
+            "alerts_breaker_listener_attach_failed breaker=%s err=%s",
+            getattr(breaker, "name", "<unknown>"),
+            exc,
+        )
+
+
+__all__ = [
+    "ENV_WEBHOOK_URL",
+    "ENV_DEDUPE_TTL_SEC",
+    "ENV_STALLED_SWEEP_INTERVAL",
+    "ENV_STALLED_THRESHOLD_MIN",
+    "dispatch_alert",
+    "format_slack_message",
+    "register_circuit_breaker_alerts",
+    "reset_dedupe_cache",
+    "stalled_sweep_interval_seconds",
+    "stalled_threshold_minutes",
+]
+```
+
 ## `apps/morpheus-studio/INSTALLERS.md`
 
 ```md
@@ -8145,7 +10841,7 @@ import { expect, test } from '@playwright/test';
 import { fixtureProjectId, generatingAssetsSnapshot, onboardingProject } from './fixtures/workflow-fixtures';
 import { mockAuthenticatedStudio } from './helpers/auth';
 import { buildDesktopProject, mockDesktopBridge, readDesktopCallLog } from './helpers/desktop';
-import { buildPersistedState, mockWorkflowApi, seedPersistedState } from './helpers/morpheus';
+import { mockWorkflowApi } from './helpers/morpheus';
 
 test.beforeEach(async ({ page }) => {
   await mockAuthenticatedStudio(page);
@@ -30897,7 +33593,7 @@ function StudioRuntime({
         if (
           !autoSelectedBackendRef.current
           && !userDismissedAutoSelect
-          && !currentProject
+          && !currentProjectId
           && currentView === 'home'
         ) {
           const activeProjectId = backendState?.currentProjectId || null;
@@ -31713,7 +34409,7 @@ declare const __APP_COMMIT__: string;
 ## `apps/morpheus-studio/src/components/AccessPortal.tsx`
 
 ```tsx
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { getPasswordPolicyState } from '../lib/authSecurity';
 
 type AccessPortalMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
@@ -31766,28 +34462,27 @@ export function AccessPortal({
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
-  useEffect(() => {
-    // Sync the recommended tab whenever the parent signals a new hint
-    // (e.g. the whitelist lookup just resolved for a new email) AND
-    // whenever the outer mode changes back to credentials from
-    // forgot_password / reset_password. Without the mode dep, a user
-    // who routed credentials → forgot_password → credentials (via the
-    // "No account exists for this email yet" redirect in
-    // handleForgotPassword) kept whatever tab they'd last toggled
-    // manually — so they landed on Sign in when the banner was telling
-    // them to Create account below. Re-firing on mode change forces the
-    // tab back to the recommendation whenever the auth surface itself
-    // transitions, while in-surface manual tab toggles still stick
-    // because mode doesn't change during them.
-    if (recommendedCredentialTab) {
-      setCredentialTab(recommendedCredentialTab);
-    }
-  }, [recommendedCredentialTab, email, mode]);
+  // Render-time state adjustment (replaces useEffect setState).
+  // React supports calling setState during render to derive state from
+  // props — see https://react.dev/reference/react/useState#storing-information-from-previous-renders
+  const [prevTabHint, setPrevTabHint] = useState({ tab: recommendedCredentialTab, email, mode });
+  if (
+    recommendedCredentialTab &&
+    (prevTabHint.tab !== recommendedCredentialTab ||
+      prevTabHint.email !== email ||
+      prevTabHint.mode !== mode)
+  ) {
+    setPrevTabHint({ tab: recommendedCredentialTab, email, mode });
+    setCredentialTab(recommendedCredentialTab);
+  }
 
-  useEffect(() => {
+  const [prevResetKey, setPrevResetKey] = useState(`${mode}|${credentialTab}|${email}`);
+  const resetKey = `${mode}|${credentialTab}|${email}`;
+  if (prevResetKey !== resetKey) {
+    setPrevResetKey(resetKey);
     setPassword('');
     setConfirmPassword('');
-  }, [mode, credentialTab, email]);
+  }
 
   const title = useMemo(() => {
     if (mode === 'reset_password') {
@@ -36519,7 +39214,7 @@ function FullVideoPreview({
 ## `apps/morpheus-studio/src/components/MediaImage.tsx`
 
 ```tsx
-import { useEffect, useMemo, useRef, useState, type ImgHTMLAttributes } from 'react';
+import { useMemo, useState, type ImgHTMLAttributes } from 'react';
 import { useInViewport } from '../hooks/useInViewport';
 
 /**
@@ -36597,14 +39292,14 @@ export function MediaImage({
   const [state, setState] = useState<'loading' | 'loaded' | 'error'>(() =>
     src ? 'loading' : 'error',
   );
-  const lastSrcRef = useRef<string | null | undefined>(src);
+  const [prevSrc, setPrevSrc] = useState(src);
   const [wrapperRef, hasEnteredViewport] = useInViewport<HTMLDivElement>({ eager });
 
-  useEffect(() => {
-    if (lastSrcRef.current === src) return;
-    lastSrcRef.current = src;
+  // Render-time state adjustment: reset loading state when src changes.
+  if (prevSrc !== src) {
+    setPrevSrc(src);
     setState(src ? 'loading' : 'error');
-  }, [src]);
+  }
 
   const overlayVisible = forceOverlay || !src || !hasEnteredViewport || state === 'loading';
 
@@ -39138,9 +41833,22 @@ export function ProjectWorkspace() {
   const { isMobile } = useWindowSize();
   const projectId = currentProject?.id ?? null;
   const projectStatus = currentProject?.status ?? null;
+  const hasInFlightWorker = workers.some(
+    (worker) => worker.status === 'queued' || worker.status === 'running' || worker.status === 'idle',
+  );
+  const hasErrorWorker = workers.some((worker) => worker.status === 'error');
+  const hasVisibleWorker = workers.some(
+    (worker) =>
+      worker.status === 'queued' ||
+      worker.status === 'running' ||
+      worker.status === 'idle' ||
+      worker.status === 'error',
+  );
+  const isGeneratingStatus = ['generating_assets', 'generating_frames', 'generating_video'].includes(
+    projectStatus ?? '',
+  );
   const isActiveGeneration =
-    workers.some((worker) => worker.status === 'running' || worker.status === 'idle') ||
-    ['generating_assets', 'generating_frames', 'generating_video'].includes(projectStatus ?? '');
+    hasInFlightWorker || (isGeneratingStatus && !hasErrorWorker);
   const refreshIntervalMs = isActiveGeneration ? ACTIVE_REFRESH_INTERVAL_MS : IDLE_REFRESH_INTERVAL_MS;
 
   // Track first-load state per project so we can render a standard
@@ -39505,8 +42213,7 @@ export function ProjectWorkspace() {
   }
 
   const showWorkers =
-    workers.some((worker) => worker.status === 'running' || worker.status === 'idle') ||
-    ['generating_assets', 'generating_frames', 'generating_video'].includes(currentProject.status);
+    hasVisibleWorker || isGeneratingStatus;
 
   // Mobile Layout
   if (isMobile) {
@@ -39537,7 +42244,7 @@ export function ProjectWorkspace() {
 ## `apps/morpheus-studio/src/components/TeamConsoleWorkspace.tsx`
 
 ```tsx
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BriefcaseBusiness,
@@ -39671,11 +42378,10 @@ export function TeamConsoleWorkspace({
   );
   const [activeTab, setActiveTab] = useState<TeamConsoleTabId>(availableTabs[0]?.id ?? 'overview');
 
-  useEffect(() => {
-    if (!availableTabs.some((tab) => tab.id === activeTab)) {
-      setActiveTab(availableTabs[0]?.id ?? 'overview');
-    }
-  }, [activeTab, availableTabs]);
+  // Render-time correction: reset tab when viewer permissions change.
+  if (!availableTabs.some((tab) => tab.id === activeTab)) {
+    setActiveTab(availableTabs[0]?.id ?? 'overview');
+  }
 
   const hostname = typeof window !== 'undefined' ? window.location.host : 'app.morpheuswire.io';
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://app.morpheuswire.io';
@@ -41911,7 +44617,7 @@ export function VideoExportWizard() {
 ## `apps/morpheus-studio/src/components/WorkerActivity.tsx`
 
 ```tsx
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -41922,6 +44628,7 @@ import {
   LayoutGrid,
   Loader2,
   MapPin,
+  RefreshCw,
   Square,
 } from 'lucide-react';
 import { useMorpheusStore } from '../store';
@@ -42036,8 +44743,20 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
   );
 }
 
+const STALENESS_TICK_MS = 15_000;
+
+function useNow(intervalMs = STALENESS_TICK_MS): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(id);
+  }, [intervalMs]);
+  return now;
+}
+
 export function WorkerNavStrip() {
   const { currentProject, workers } = useMorpheusStore();
+  const now = useNow();
   const {
     displayWorkers,
     completedWorkers,
@@ -42067,14 +44786,14 @@ export function WorkerNavStrip() {
   // Stale-review-gate override — if the last worker status update is
   // >60 s old AND the project is parked at a *_review gate, the frozen
   // progress message is misleading (looks like a hang). Replace it with
-  // a clear call-to-action. Uses the same Date.now() + statusAsOf
-  // primitive already in staleBanner() — no new effects or subscriptions.
+  // a clear call-to-action. `now` comes from useNow() which ticks every
+  // 15 s so the staleness check stays live without manual polling.
   const _lastStatusTs = primaryWorker?.statusAsOf
     ? Date.parse(primaryWorker.statusAsOf)
     : null;
   const _lastMessageAgeSeconds =
     _lastStatusTs != null && Number.isFinite(_lastStatusTs)
-      ? Math.max(0, (Date.now() - _lastStatusTs) / 1000)
+      ? Math.max(0, (now - _lastStatusTs) / 1000)
       : null;
   const isStaleReviewGate =
     _lastMessageAgeSeconds !== null &&
@@ -42083,12 +44802,66 @@ export function WorkerNavStrip() {
 
   // CONCURRENCY_ROADMAP F3 + F6 — structured sub-counter + ETA rendered
   // next to the percent. Falls back gracefully when either is null.
+  //
+  // graph_state_persistence 2026-04-23 Fix 1 — the `subProgress` slot
+  // now also carries failure / stalled sentinels from the backend. We
+  // branch on `kind` before rendering the counter so those two terminal
+  // states get their own (red / amber) affordance instead of being
+  // shoehorned into the "17/26 frames" text.
   const subProgress = primaryWorker?.subProgress ?? null;
+  const isFailureSentinel = subProgress?.kind === 'failure';
+  const isStalledSentinel = subProgress?.kind === 'stalled';
   const etaSeconds = primaryWorker?.etaSeconds ?? null;
-  const subCounterText = subProgress
-    ? `${subProgress.done}/${subProgress.expected} ${formatSubProgressKind(subProgress.kind)}`
-    : null;
-  const etaText = etaSeconds != null ? formatEtaRelative(etaSeconds) : null;
+  const subCounterText =
+    subProgress && !isFailureSentinel && !isStalledSentinel
+      ? `${subProgress.done ?? 0}/${subProgress.expected ?? 0} ${formatSubProgressKind(subProgress.kind)}`
+      : null;
+  const etaText =
+    etaSeconds != null && !isFailureSentinel && !isStalledSentinel
+      ? formatEtaRelative(etaSeconds)
+      : null;
+
+  // Failure state — `screenwire_pipeline_jobs.status === 'error'`. The
+  // backend sets `subProgress.kind = "failure"` and pins progress at the
+  // end of the active phase band. The UI surfaces a red failure badge
+  // in place of the progress bar plus an inline Retry CTA.
+  if (isFailureSentinel) {
+    const failureMessage = subProgress?.lastFailureMessage || lineCopy;
+    return (
+      <div className="nav-worker-strip" data-testid="nav-worker-strip">
+        <div className="nav-worker-strip-main">
+          <div className="worker-icon-wrap">
+            <AlertCircle size={12} />
+          </div>
+          <div className="nav-worker-strip-copy">
+            <span className="nav-worker-strip-message">
+              {primaryWorker?.message || 'Build failed'}
+            </span>
+            {failureMessage && failureMessage !== primaryWorker?.message ? (
+              <span className="nav-worker-strip-meta" data-testid="nav-worker-strip-meta">
+                {failureMessage}
+              </span>
+            ) : null}
+          </div>
+        </div>
+        <div className="nav-worker-strip-side">
+          <span
+            className="worker-events-badge is-error"
+            data-testid="nav-worker-failure-badge"
+            title={failureMessage || 'Build failed'}
+          >
+            Failed
+          </span>
+          {subProgress?.retryable !== false ? (
+            <WorkerRetryButton
+              workerId={primaryWorker?.id ?? null}
+              failureMessage={failureMessage || null}
+            />
+          ) : null}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="nav-worker-strip" data-testid="nav-worker-strip">
@@ -42106,7 +44879,11 @@ export function WorkerNavStrip() {
         </div>
         <div className="nav-worker-strip-copy">
           <span className="nav-worker-strip-message">
-            {isStaleReviewGate ? 'Ready for review — click Continue' : lineCopy}
+            {isStaleReviewGate
+              ? 'Ready for review — click Continue'
+              : isStalledSentinel
+                ? 'Investigating — build appears stalled'
+                : lineCopy}
           </span>
           {(subCounterText || etaText) && (
             <span className="nav-worker-strip-meta" data-testid="nav-worker-strip-meta">
@@ -42119,13 +44896,21 @@ export function WorkerNavStrip() {
       </div>
       <div className="nav-worker-strip-side">
         <WorkerStopButton compact />
-        {staleBanner(primaryWorker?.statusAsOf) ? (
+        {isStalledSentinel ? (
+          <span
+            className="nav-worker-stale-banner nav-worker-stalled-indicator"
+            data-testid="nav-worker-stalled-indicator"
+            title={`Build appears stalled (${Math.round(subProgress?.stalledForSeconds ?? 0)}s since last update)`}
+          >
+            Investigating
+          </span>
+        ) : staleBanner(primaryWorker?.statusAsOf, now) ? (
           <span
             className="nav-worker-stale-banner"
             data-testid="nav-worker-stale-banner"
             title={`Last update: ${primaryWorker?.statusAsOf}`}
           >
-            {staleBanner(primaryWorker?.statusAsOf)}
+            {staleBanner(primaryWorker?.statusAsOf, now)}
           </span>
         ) : null}
         <span className="nav-worker-strip-progress">{Math.round(targetProgress)}%</span>
@@ -42135,6 +44920,61 @@ export function WorkerNavStrip() {
         />
       </div>
     </div>
+  );
+}
+
+/**
+ * graph_state_persistence 2026-04-23 Fix 1 — inline Retry CTA rendered
+ * next to the failure badge. Retries go through the backend so the
+ * failed queue row is explicitly re-queued instead of relying on
+ * polling-side auto-catchup to silently revive the job.
+ */
+function WorkerRetryButton({
+  workerId,
+  failureMessage,
+}: {
+  workerId: string | null;
+  failureMessage: string | null;
+}) {
+  const { currentProject, hydrateWorkspace, setWorkers } = useMorpheusStore();
+  const [isRetrying, setIsRetrying] = useState(false);
+
+  if (!currentProject || !workerId) {
+    return null;
+  }
+
+  const handleRetry = async () => {
+    setIsRetrying(true);
+    const projectId = currentProject.id;
+    try {
+      await API.workers.retry(projectId, workerId);
+    } catch (error) {
+      console.error('Worker retry failed:', error);
+    } finally {
+      const [snapshot, workerState] = await Promise.all([
+        API.workspace.get(projectId),
+        API.workers.getStatus(projectId).catch(() => []),
+      ]);
+      hydrateWorkspace({ ...snapshot, workers: workerState });
+      setWorkers(workerState);
+      setIsRetrying(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      className="worker-stop-btn is-compact"
+      onClick={() => void handleRetry()}
+      disabled={isRetrying}
+      data-testid="nav-worker-retry-btn"
+      data-worker-id={workerId}
+      aria-label={failureMessage ? `Retry failed build: ${failureMessage}` : 'Retry failed build'}
+      title={failureMessage ? `Retry: ${failureMessage}` : 'Retry failed build'}
+    >
+      <RefreshCw size={11} />
+      <span>{isRetrying ? 'Retrying...' : 'Retry'}</span>
+    </button>
   );
 }
 
@@ -42154,11 +44994,8 @@ const PHASE_WEIGHTS: readonly number[] = [24, 21, 13, 12, 10, 16, 4] as const;
  */
 function SegmentedPhaseBar({ totalProgress, complete }: { totalProgress: number; complete: boolean }) {
   const clamped = Math.max(0, Math.min(100, totalProgress));
-  let used = 0;
-  const segmentFills = PHASE_WEIGHTS.map((weight) => {
-    const segStart = used;
-    const segEnd = used + weight;
-    used = segEnd;
+  const segmentFills = PHASE_WEIGHTS.map((weight, idx) => {
+    const segStart = PHASE_WEIGHTS.slice(0, idx).reduce((a, b) => a + b, 0);
     const remaining = Math.max(0, clamped - segStart);
     const fillFraction = Math.max(0, Math.min(1, remaining / weight));
     return { weight, fillFraction };
@@ -42189,11 +45026,11 @@ function SegmentedPhaseBar({ totalProgress, complete }: { totalProgress: number;
  *  Returns null when the timestamp is fresh enough, otherwise "Xm ago"
  *  style copy. Hidden by default (null); becomes visible only when the
  *  user really needs to know the feed is stuck. */
-function staleBanner(statusAsOf: string | null | undefined): string | null {
+function staleBanner(statusAsOf: string | null | undefined, now: number): string | null {
   if (!statusAsOf) return null;
   const ts = Date.parse(statusAsOf);
   if (!Number.isFinite(ts)) return null;
-  const ageSec = Math.max(0, (Date.now() - ts) / 1000);
+  const ageSec = Math.max(0, (now - ts) / 1000);
   if (ageSec < 60) return null;
   if (ageSec < 60 * 5) {
     return `updated ${Math.round(ageSec / 60)}m ago`;
@@ -49702,6 +52539,7 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
     (worker) => worker.status === 'running' || worker.status === 'idle' || worker.status === 'queued',
   );
   const completedWorkers = displayWorkers.filter((worker) => worker.status === 'complete');
+  const errorWorkers = displayWorkers.filter((worker) => worker.status === 'error');
   // Prefer a running worker over a queued one when picking the primary —
   // that way if the user has two jobs, one in flight and one waiting, the
   // headline follows the one actually doing work. Falls back to the queued
@@ -49774,12 +52612,14 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
 
   const showAsActive =
     activeWorkers.length > 0 ||
+    errorWorkers.length > 0 ||
     ['generating_assets', 'generating_frames', 'generating_video'].includes(currentProject?.status ?? '');
 
   return {
     displayWorkers,
     activeWorkers,
     completedWorkers,
+    errorWorkers,
     primaryWorker,
     targetProgress,
     statusLabel,
@@ -51271,16 +54111,12 @@ export function useInViewport<T extends Element = HTMLDivElement>(
 ): [React.MutableRefObject<T | null>, boolean] {
   const { rootMargin = '200px', eager = false } = options;
   const ref = useRef<T | null>(null);
-  const [hasEntered, setHasEntered] = useState<boolean>(eager);
+  const noObserver = typeof window === 'undefined' || typeof IntersectionObserver === 'undefined';
+  const [hasEntered, setHasEntered] = useState<boolean>(eager || noObserver);
 
   useEffect(() => {
     if (hasEntered) return;
-    if (typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') {
-      // Fallback: no IntersectionObserver (extremely old browsers,
-      // SSR snapshots) — just resolve eagerly so content renders.
-      setHasEntered(true);
-      return;
-    }
+    if (noObserver) return;
     const node = ref.current;
     if (!node) return;
     const observer = new IntersectionObserver(
@@ -51297,7 +54133,7 @@ export function useInViewport<T extends Element = HTMLDivElement>(
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasEntered, rootMargin]);
+  }, [hasEntered, noObserver, rootMargin]);
 
   return [ref, hasEntered];
 }
@@ -52527,13 +55363,20 @@ async function request<T>(
     } catch {
       detail = null;
     }
-    const error = new Error(
-      `Team Console API ${response.status}: ${
-        typeof detail === 'string' ? detail : (detail as any)?.detail ?? response.statusText
-      }`,
+    const rawDetail =
+      detail != null && typeof detail === 'object' && 'detail' in detail
+        ? (detail as Record<string, unknown>).detail
+        : undefined;
+    const detailMessage =
+      typeof detail === 'string'
+        ? detail
+        : rawDetail != null
+          ? String(rawDetail)
+          : response.statusText;
+    const error: Error & { status?: number; detail?: unknown } = Object.assign(
+      new Error(`Team Console API ${response.status}: ${detailMessage}`),
+      { status: response.status, detail },
     );
-    (error as any).status = response.status;
-    (error as any).detail = detail;
     throw error;
   }
   return (await response.json()) as T;
@@ -56507,6 +59350,10 @@ export const WorkersAPI = {
   cancelAll: (projectId: string): Promise<void> =>
     fetchApi(`/api/projects/${projectId}/workers/cancel`, { method: 'POST' }),
 
+  // POST /api/projects/:id/workers/:workerId/retry - Retry a failed worker
+  retry: (projectId: string, workerId: string): Promise<void> =>
+    fetchApi(`/api/projects/${projectId}/workers/${workerId}/retry`, { method: 'POST' }),
+
   // POST /api/workers/:workerId/cancel - Cancel specific worker
   cancel: (workerId: string): Promise<void> =>
     fetchApi(`/api/workers/${workerId}/cancel`, { method: 'POST' }),
@@ -58078,6 +60925,13 @@ export interface WorkerLastCompleted {
 // CONCURRENCY_ROADMAP F3 — structured counter emitted alongside the
 // opaque `message` string. Rendered as "17/26 frames" next to the
 // progress bar so the UI doesn't have to regex the message.
+//
+// graph_state_persistence 2026-04-23 Fix 1 — the same `subProgress`
+// slot now also carries terminal-state sentinels from the backend
+// (kind="failure" when `screenwire_pipeline_jobs.status` is `error`
+// and kind="stalled" when a running job hasn't posted an update in
+// >60 s). These two kinds omit `done`/`expected` and carry their own
+// shape — `WorkerActivity.tsx` narrows on `kind` before rendering.
 export interface WorkerSubProgress {
   kind:
     | 'scenes_written'
@@ -58085,9 +60939,16 @@ export interface WorkerSubProgress {
     | 'reference_entities'
     | 'frames_composed'
     | 'clips_rendered'
+    | 'failure'
+    | 'stalled'
     | string; // future-proof — allow unknown kinds to forward-compat
-  done: number;
-  expected: number;
+  done?: number;
+  expected?: number;
+  // Failure sentinel fields (kind === 'failure').
+  retryable?: boolean;
+  lastFailureMessage?: string;
+  // Stalled sentinel field (kind === 'stalled').
+  stalledForSeconds?: number;
 }
 
 export interface WorkerStatus {
@@ -58200,8 +61061,10 @@ export interface User {
 ## `apps/morpheus-studio/tailwind.config.js`
 
 ```javascript
+import tailwindcssAnimate from 'tailwindcss-animate';
+
 /** @type {import('tailwindcss').Config} */
-module.exports = {
+export default {
   darkMode: ["class"],
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
@@ -58354,7 +61217,7 @@ module.exports = {
       },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [tailwindcssAnimate],
 }
 ```
 
@@ -58492,6 +61355,9 @@ ROLE="${SCREENWIRE_SERVICE_ROLE:-${SERVICE_MODE:-web}}"
 INLINE_WORKER="${ENABLE_INLINE_WORKER:-false}"
 export PYTHONUNBUFFERED=1
 export PYTHONDONTWRITEBYTECODE=1
+# Volumeless architecture: /data is ephemeral container disk only.
+# All durable state syncs to Supabase DB and Supabase Storage.
+# Do NOT assume /data persists across container restarts.
 export SCREENWIRE_PROJECTS_ROOT="${SCREENWIRE_PROJECTS_ROOT:-/data/projects}"
 export SCREENWIRE_LOG_DIR="${SCREENWIRE_LOG_DIR:-/data/logs}"
 mkdir -p "${SCREENWIRE_PROJECTS_ROOT}" "${SCREENWIRE_LOG_DIR}" /data/tmp
@@ -58509,6 +61375,64 @@ log_jsonl() {
   local message="$3"
   printf '{"ts":"%s","level":"%s","service":"start-service","event":"%s","message":"%s","role":"%s"}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$level" "$event" "$message" "$ROLE"
+}
+
+# ---------------------------------------------------------------------------
+# Pillar 2.3B: Boot-sequence watchdog ("flare gun")
+# ---------------------------------------------------------------------------
+# Fires a one-shot HTTP webhook if the worker_main_spawn marker is not emitted
+# within 30 seconds of starting this script. This catches silent initialization
+# failures BEFORE structured logging is online — the exact gap where the system
+# is normally blindest.
+#
+# Fail-open contract (strict): every failure mode — missing env var, broken
+# webhook URL, DNS failure, curl not installed, slow endpoint, write-protected
+# /tmp — MUST result in normal boot proceeding. Nothing here is allowed to
+# break the boot sequence.
+#
+# Cancellation: start_boot_watchdog spawns a background subshell that sleeps 30s,
+# then checks for $BOOT_WATCHDOG_CANCEL_FILE. If the file exists, the watchdog
+# stands down. cancel_boot_watchdog creates that file AND sends SIGTERM to the
+# subshell (belt-and-suspenders — either mechanism alone is sufficient).
+BOOT_WATCHDOG_CANCEL_FILE="/tmp/mw_boot_watchdog_$$.cancel"
+BOOT_WATCHDOG_PID=""
+
+start_boot_watchdog() {
+  # Skip silently if no webhook URL is configured. This is intentional: ops
+  # without webhook infrastructure still boot normally.
+  if [[ -z "${MORPHEUSWIRE_BOOT_WATCHDOG_WEBHOOK_URL:-}" ]]; then
+    return 0
+  fi
+  # Ensure stale cancel marker from a previous run is cleared.
+  rm -f "${BOOT_WATCHDOG_CANCEL_FILE}" 2>/dev/null || true
+  (
+    # Subshell inherits set -euo pipefail; every external call is guarded with
+    # `|| true` so no failure here ever propagates.
+    sleep 30 || true
+    if [[ -f "${BOOT_WATCHDOG_CANCEL_FILE}" ]]; then
+      exit 0
+    fi
+    # Fire-and-forget. --max-time 5 bounds total wait; || true handles curl
+    # missing, DNS failure, TLS errors, non-2xx responses, etc.
+    curl -sS -X POST \
+      --max-time 5 \
+      -H "Content-Type: application/json" \
+      -d "{\"level\":\"CRITICAL\",\"service\":\"worker\",\"event\":\"boot_failure\",\"marker\":\"worker_main_spawn\",\"timeout_sec\":30,\"host\":\"${HOSTNAME:-unknown}\"}" \
+      "${MORPHEUSWIRE_BOOT_WATCHDOG_WEBHOOK_URL}" >/dev/null 2>&1 || true
+  ) &
+  BOOT_WATCHDOG_PID=$!
+}
+
+cancel_boot_watchdog() {
+  # Idempotent. Called from the happy path (right after worker_main_spawn) and
+  # may also be called defensively from cleanup traps.
+  touch "${BOOT_WATCHDOG_CANCEL_FILE}" 2>/dev/null || true
+  if [[ -n "${BOOT_WATCHDOG_PID}" ]]; then
+    kill "${BOOT_WATCHDOG_PID}" 2>/dev/null || true
+    wait "${BOOT_WATCHDOG_PID}" 2>/dev/null || true
+    BOOT_WATCHDOG_PID=""
+  fi
+  rm -f "${BOOT_WATCHDOG_CANCEL_FILE}" 2>/dev/null || true
 }
 
 cleanup_runtime_files() {
@@ -58546,6 +61470,10 @@ stop_maintenance_loop() {
 start_maintenance_loop
 
 if [[ "${ROLE}" == "worker" ]]; then
+  # Pillar 2.3B: arm the boot-sequence watchdog before any heavy init work.
+  # If worker_main_spawn is not emitted within 30s, an external webhook fires.
+  start_boot_watchdog
+
   # Worker mode must still expose server.py's /internal/generate-* endpoints
   # so the pipeline subprocess chain (run_pipeline.py -> skills/graph_generate_assets
   # -> POST /internal/generate-image) can reach Replicate. Without this the
@@ -58562,11 +61490,16 @@ if [[ "${ROLE}" == "worker" ]]; then
   spawn_server
 
   log_jsonl info worker_main_spawn "Starting supabase_pipeline_worker.py"
+  # Pillar 2.3B: worker_main_spawn marker emitted — stand down the watchdog.
+  cancel_boot_watchdog
   python3 workers/supabase_pipeline_worker.py &
   WORKER_PID=$!
 
   cleanup_worker() {
     log_jsonl info worker_shutdown "Worker container shutting down"
+    # Defensive: ensure the watchdog is not lingering if we exit before the
+    # marker was emitted (e.g. spawn_server died under set -e).
+    cancel_boot_watchdog
     stop_maintenance_loop
     kill "${SERVER_PID}" "${WORKER_PID}" 2>/dev/null || true
   }
@@ -62064,12 +64997,19 @@ down the graph.
 
 from __future__ import annotations
 
+import contextvars
+import logging
+import uuid
 from collections import defaultdict
+from datetime import datetime, timezone
 from itertools import chain
 from typing import Any, Optional
 import re
 import weakref
 
+from pydantic import ValidationError
+
+from .errors import GraphSchemaDriftError
 from .schema import (
     NarrativeGraph,
     CastNode, CastFrameState,
@@ -62081,6 +65021,194 @@ from .schema import (
     GraphEdge, EdgeType, Provenance, canonical_edge_id,
 )
 from .store import GraphStore
+
+
+def _raise_schema_drift(
+    exc: ValidationError, *, schema_class: str, context: str
+) -> GraphSchemaDriftError:
+    """Translate a pydantic.ValidationError into a GraphSchemaDriftError.
+
+    Mirrors the helper in ``graph/store.py`` so every ``model_validate``
+    site in the graph layer surfaces the same structured exception type to
+    the worker classifier (Pillar 2.4D).
+    """
+    errors = exc.errors()
+    first = errors[0] if errors else None
+    field_path = None
+    error_msg = None
+    if first is not None:
+        loc = first.get("loc") or ()
+        field_path = ".".join(str(part) for part in loc) or None
+        error_msg = first.get("msg") or None
+    return GraphSchemaDriftError(
+        f"{schema_class} schema drift during {context}",
+        schema_class=schema_class,
+        field_path=field_path,
+        error_msg=error_msg,
+    )
+
+
+# ============================================================================
+# Cross-Service Correlation Tracing (Pillar 1.3)
+# ============================================================================
+#
+# A shared correlation_id (UUID4) threads through every request from the web
+# gateway -> pipeline_events row -> dispatched job payload -> worker logs.
+# Operators use the ID to jump from a truncated 4000-char SQL row in the UI to
+# the full stack trace in Railway stdout:
+#
+#     grep <correlation_id> <railway_stdout_log>
+#
+# This block is imported by server.py and workers/supabase_pipeline_worker.py
+# so both services speak the same tracing vocabulary. It intentionally has no
+# dependency on runtime_logging or supabase_persistence: it is pure stdlib so
+# it can be imported at any point during boot without creating cycles. See
+# AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3 for the operator drill.
+
+# ContextVar-backed trace state. Empty string means "not set" (ContextVar
+# treats LookupError as not-configured; we use "" instead so every call site
+# can treat it as falsy without a try/except).
+correlation_id_var: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "morpheus_correlation_id", default=""
+)
+service_origin_var: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "morpheus_service_origin", default=""
+)
+
+
+def new_correlation_id() -> str:
+    """Return a fresh UUID4 hex string for a new request/job.
+
+    Hex (no dashes) so it greps cleanly and fits comfortably in log prefixes.
+    """
+    return uuid.uuid4().hex
+
+
+def current_correlation_id() -> str:
+    """Return the currently-bound correlation_id, or empty string if unset."""
+    try:
+        return correlation_id_var.get() or ""
+    except LookupError:
+        return ""
+
+
+def current_service_origin() -> str:
+    """Return the currently-bound service_origin (``"web"``/``"worker"``)."""
+    try:
+        return service_origin_var.get() or ""
+    except LookupError:
+        return ""
+
+
+def bind_correlation_id(
+    correlation_id: str | None,
+    service_origin: str,
+) -> tuple[contextvars.Token, contextvars.Token]:
+    """Bind correlation_id + service_origin for the current async task.
+
+    Returns a pair of tokens that callers MAY pass to
+    :func:`reset_correlation_id` to restore the previous values. Middleware
+    and job-claim sites use the returned tokens in a try/finally so context
+    never leaks between requests/jobs.
+
+    A falsy ``correlation_id`` is replaced with a fresh UUID4 so this helper
+    is safe as the single ON-BY-DEFAULT entry point.
+    """
+    cid = correlation_id.strip() if isinstance(correlation_id, str) else ""
+    if not cid:
+        cid = new_correlation_id()
+    origin = (service_origin or "").strip()
+    return (
+        correlation_id_var.set(cid),
+        service_origin_var.set(origin),
+    )
+
+
+def reset_correlation_id(
+    tokens: tuple[contextvars.Token, contextvars.Token] | None,
+) -> None:
+    """Reset both ContextVars from the tokens returned by ``bind_correlation_id``."""
+    if not tokens:
+        return
+    cid_token, origin_token = tokens
+    try:
+        correlation_id_var.reset(cid_token)
+    except (ValueError, LookupError):
+        pass
+    try:
+        service_origin_var.reset(origin_token)
+    except (ValueError, LookupError):
+        pass
+
+
+def trace_fields() -> dict[str, str]:
+    """Return the canonical 3-field trace bundle for pipeline_events ``details``.
+
+    Every pipeline_events row written after Pillar 1.3 must contain these
+    three keys (see OBSERVABILITY.md section 1.3). Missing values are the
+    empty string rather than absent so JSONB field checks stay simple.
+    """
+    return {
+        "correlation_id": current_correlation_id(),
+        "service_origin": current_service_origin(),
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+class CorrelationLogFilter(logging.Filter):
+    """Prefix every log record with ``[cid=<hex>]`` so ``grep <id>`` works.
+
+    Installed on the root logger at web gateway and worker startup so every
+    stdout line carries the active request/job correlation_id — the same ID
+    that lands in the pipeline_events JSONB ``details.correlation_id``
+    column. Records emitted outside a bound request (boot, idle polling)
+    are passed through unchanged rather than stamped with an empty prefix.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:  # noqa: D401
+        cid = current_correlation_id()
+        if not cid:
+            return True
+        # The JSON formatter (runtime_logging.StructuredFormatter) calls
+        # record.getMessage() which applies args to msg. Stamping record.msg
+        # before formatting keeps the prefix in both the JSON payload's
+        # ``message`` field and the text-mode line.
+        try:
+            existing = str(record.msg)
+        except Exception:
+            return True
+        if existing.startswith("[cid="):
+            return True
+        record.msg = f"[cid={cid}] {existing}"
+        # Also surface on the record itself so downstream handlers that
+        # serialize record.__dict__ (Railway stdout, file handler) see it.
+        record.correlation_id = cid
+        return True
+
+
+def install_correlation_log_filter(logger: logging.Logger | None = None) -> None:
+    """Attach :class:`CorrelationLogFilter` to ``logger`` (defaults to root).
+
+    Idempotent: repeated calls never stack duplicate filters.
+    """
+    target = logger if logger is not None else logging.getLogger()
+    for existing in target.filters:
+        if isinstance(existing, CorrelationLogFilter):
+            return
+    target.addFilter(CorrelationLogFilter())
+    # Also attach to each existing handler so records that go directly to a
+    # handler (rather than propagating through the logger tree) still get
+    # stamped. New handlers added later will pick up the logger-level filter.
+    for handler in target.handlers:
+        has_filter = any(isinstance(f, CorrelationLogFilter) for f in handler.filters)
+        if not has_filter:
+            handler.addFilter(CorrelationLogFilter())
+
+
+# --------------------------------------------------------------------------
+# End of cross-service correlation tracing block
+# --------------------------------------------------------------------------
+
 
 _SCREEN_CONTEXT_TOKENS = [REDACTED]
     "screen",
@@ -62609,9 +65737,6 @@ def _frame_subject_text(frame: FrameNode, ctx: dict[str, Any], audio: ShotAudioB
         frame.narrative_beat,
         frame.action_summary,
         frame.source_text,
-        getattr(frame.directing, "dramatic_purpose", None),
-        getattr(frame.directing, "viewer_knowledge_delta", None),
-        getattr(frame.directing, "reaction_target", None),
     ]
     for turn in audio.turns:
         parts.extend([
@@ -63417,7 +66542,12 @@ def upsert_node(
 
     Raises ValueError if provenance is missing source_prose_chunk.
     """
-    prov = Provenance.model_validate(provenance)
+    try:
+        prov = Provenance.model_validate(provenance)
+    except ValidationError as exc:
+        raise _raise_schema_drift(
+            exc, schema_class="Provenance", context="upsert_node"
+        ) from exc
     if not prov.source_prose_chunk.strip():
         raise ValueError(
             "REJECTED: upsert_node requires provenance.source_prose_chunk. "
@@ -63449,10 +66579,20 @@ def upsert_node(
         existing = registry[node_id]
         existing_dict = existing.model_dump()
         existing_dict.update(data)
-        registry[node_id] = model_cls.model_validate(existing_dict)
+        try:
+            registry[node_id] = model_cls.model_validate(existing_dict)
+        except ValidationError as exc:
+            raise _raise_schema_drift(
+                exc, schema_class=model_cls.__name__, context=f"upsert_node({node_type}) update"
+            ) from exc
     else:
         # Insert new node
-        registry[node_id] = model_cls.model_validate(data)
+        try:
+            registry[node_id] = model_cls.model_validate(data)
+        except ValidationError as exc:
+            raise _raise_schema_drift(
+                exc, schema_class=model_cls.__name__, context=f"upsert_node({node_type}) insert"
+            ) from exc
 
     # Track frame ordering
     if node_type == "frame" and node_id not in graph.frame_order:
@@ -63477,7 +66617,12 @@ def upsert_frame_state(
 
     Key format: "{entity_id}@{frame_id}"
     """
-    prov = Provenance.model_validate(provenance)
+    try:
+        prov = Provenance.model_validate(provenance)
+    except ValidationError as exc:
+        raise _raise_schema_drift(
+            exc, schema_class="Provenance", context="upsert_frame_state"
+        ) from exc
     if not prov.source_prose_chunk.strip():
         raise ValueError("REJECTED: frame state upsert requires provenance.source_prose_chunk.")
 
@@ -63501,9 +66646,19 @@ def upsert_frame_state(
     if key in registry:
         existing_dict = registry[key].model_dump()
         existing_dict.update(data)
-        registry[key] = model_cls.model_validate(existing_dict)
+        try:
+            registry[key] = model_cls.model_validate(existing_dict)
+        except ValidationError as exc:
+            raise _raise_schema_drift(
+                exc, schema_class=model_cls.__name__, context=f"upsert_frame_state({state_type}) update"
+            ) from exc
     else:
-        registry[key] = model_cls.model_validate(data)
+        try:
+            registry[key] = model_cls.model_validate(data)
+        except ValidationError as exc:
+            raise _raise_schema_drift(
+                exc, schema_class=model_cls.__name__, context=f"upsert_frame_state({state_type}) insert"
+            ) from exc
 
     return key
 
@@ -63528,7 +66683,12 @@ def create_edge(
 
     For temporal edges (possession, state changes), use start_frame/end_frame.
     """
-    prov = Provenance.model_validate(provenance)
+    try:
+        prov = Provenance.model_validate(provenance)
+    except ValidationError as exc:
+        raise _raise_schema_drift(
+            exc, schema_class="Provenance", context="create_edge"
+        ) from exc
     if not prov.source_prose_chunk.strip():
         raise ValueError("REJECTED: edge creation requires provenance.source_prose_chunk.")
 
@@ -66698,12 +69858,27 @@ def wire_edges(graph: NarrativeGraph, warnings: list[str]) -> list[GraphEdge]:
         # Dana's audit surfaced without waiting for a re-enrichment pass.
         # Only the primary_visual_frame is treated as conclusive; J/L-cut
         # frames in [start_frame..end_frame] might not show the speaker.
-        if dlg.cast_id and dlg.primary_visual_frame and dlg.primary_visual_frame in graph.frames:
+        # Fallback: legacy dialogue nodes may have primary_visual_frame=null;
+        # use start_frame so APPEARS_IN is still derivable, but tag the
+        # evidence differently so downstream consumers that assume visual
+        # presence can distinguish a conclusive primary-frame derivation
+        # from a pragmatic legacy fallback (start_frame can land on a J/L
+        # cut where the speaker is audio-only, not visible).
+        primary_frame = dlg.primary_visual_frame
+        evidence = ["dialogue_spoken_by"]
+        # primary_visual_frame is typed as str (graph/schema.py:1095), so
+        # legacy/malformed data surfaces as "" rather than None — mirror the
+        # `or`-style falsy check used elsewhere (cc_parser.py:2241) so the
+        # fallback fires for both shapes.
+        if not primary_frame:
+            primary_frame = dlg.start_frame
+            evidence.append("legacy_start_frame_fallback")
+        if dlg.cast_id and primary_frame and primary_frame in graph.frames:
             add_edge(_make_edge(
                 dlg.cast_id,
                 EdgeType.APPEARS_IN,
-                dlg.primary_visual_frame,
-                evidence=["dialogue_spoken_by"],
+                primary_frame,
+                evidence=evidence,
             ))
 
         # DIALOGUE_SPANS — cover full start..end frame range
@@ -68300,6 +71475,62 @@ if __name__ == "__main__":
     main()
 ```
 
+## `graph/errors.py`
+
+```python
+"""
+Graph-level exceptions
+======================
+
+Centralized, dependency-light exception types raised from the graph layer.
+Intentionally pure-stdlib: do not import pydantic, supabase_persistence, or
+runtime_logging here — this module is imported by ``graph.store`` and
+``graph.api`` at module load time, so any upstream dependency introduces a
+circular-import hazard on a cold boot.
+
+@AI_STATUS:COMPLETE
+@AI_REASONING: Fixes 3 + 4 of docs/inspections/graph_state_persistence_2026-04-23.md
+(Pillar 2.4D). A dedicated exception type lets calling code match on
+``GraphSchemaDriftError`` instead of bare ``pydantic.ValidationError``, which
+is the correct pivot point for structured event emission.
+"""
+
+from __future__ import annotations
+
+
+class GraphSchemaDriftError(Exception):
+    """Raised when a graph model fails pydantic validation on load/save.
+
+    Carries structured diagnostics so callers (and the worker classifier)
+    can route the failure into ``screenwire_pipeline_events.details``
+    without re-parsing a raw stack trace.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        schema_class: str | None = None,
+        field_path: str | None = None,
+        error_msg: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.schema_class = schema_class
+        self.field_path = field_path
+        self.error_msg = error_msg
+
+    def to_dict(self) -> dict[str, str | None]:
+        """Return the structured payload used in pipeline_events details."""
+        return {
+            "schema_class": self.schema_class,
+            "field_path": self.field_path,
+            "error_msg": self.error_msg,
+        }
+
+
+__all__ = ["GraphSchemaDriftError"]
+```
+
 ## `graph/feature_flags.py`
 
 ```python
@@ -68368,6 +71599,7 @@ from .schema import (
     FrameEnvironment,
     FrameLighting,
     NarrativeGraph,
+    Provenance,
 )
 from .store import GraphStore
 
@@ -69467,6 +72699,37 @@ def apply_frame_enrichment(graph: NarrativeGraph, result: dict) -> None:
         logger.warning("Frame enricher result references unknown frame %s — skipping", frame_id)
         return
 
+    provenance_source = next(
+        (
+            str(candidate).strip()
+            for candidate in (
+                getattr(frame, "source_text", ""),
+                result.get("action_summary"),
+                result.get("video_optimized_prompt_block"),
+                getattr(frame, "narrative_beat", ""),
+            )
+            if str(candidate or "").strip()
+        ),
+        f"(frame_enricher prop state for {frame_id})",
+    )
+
+    def _ensure_prop_state_provenance(state: object) -> None:
+        provenance = getattr(state, "provenance", None)
+        if provenance is None:
+            setattr(
+                state,
+                "provenance",
+                Provenance(
+                    source_prose_chunk=provenance_source,
+                    generated_by="frame_enricher",
+                ),
+            )
+            return
+        if not str(getattr(provenance, "source_prose_chunk", "") or "").strip():
+            provenance.source_prose_chunk = provenance_source
+        if not str(getattr(provenance, "generated_by", "") or "").strip():
+            provenance.generated_by = "frame_enricher"
+
     # ── Frame-level fields ─────────────────────────────────────────────────
     action_summary = _coerce_text_scalar(result.get("action_summary"))
     if action_summary:
@@ -69657,6 +72920,7 @@ def apply_frame_enrichment(graph: NarrativeGraph, result: dict) -> None:
         if existing is None:
             existing = PropFrameState(prop_id=prop_id, frame_id=frame_id)
             graph.prop_frame_states[key] = existing
+        _ensure_prop_state_provenance(existing)
 
         # Scalar fields
         for field in (
@@ -69728,6 +72992,7 @@ def apply_frame_enrichment(graph: NarrativeGraph, result: dict) -> None:
             if existing is None:
                 existing = PropFrameState(prop_id=prop_id, frame_id=frame_id)
                 graph.prop_frame_states[key] = existing
+            _ensure_prop_state_provenance(existing)
             if existing.interacting_cast.get(cast_id) != relation:
                 existing.interacting_cast[cast_id] = str(relation)
 
@@ -73306,23 +76571,96 @@ def _image_cast_lines(packet, *, mode: str) -> list[str]:
     ]
 
 
+# Prop blocking lines use spatial_position values that are distinct from
+# cast screen_position / spatial_position. When the enricher cannot assign
+# a screen_position to a prop it falls back to values like "on_table" or
+# "in_hand" (see graph/schema.py::PropFrameState.spatial_position and
+# frame_enricher.py). Matching against these prefixes lets us exclude
+# pure-prop rows from _blocking_names without relying on the presence of a
+# "frame_" substring, which legitimately-positioned cast rows ("at
+# center_frame", "at foreground_left") do not contain.
+_PROP_AT_MARKER_PREFIXES: tuple[str, ...] = (
+    "at in_",
+    "at on_",
+    "at mounted_",
+    "at held_",
+)
+
+
+def _cast_id_key(cast_id: str) -> str:
+    """Normalize a cast identifier for comparison against rendered display names.
+
+    Blocking lines carry rendered names ("Lyra"), while packets carry cast ids
+    ("cast_lyra" or the bare "lyra"). Strip the optional "cast_" prefix and
+    lowercase so both shapes compare equal. Using ``removeprefix`` rather than
+    ``replace('cast_', '')`` avoids corrupting ids such as ``broadcast_host``
+    that incidentally contain the substring.
+    """
+    if not cast_id:
+        return ""
+    return cast_id.removeprefix("cast_").lower()
+
+
 def _line_action(line: str) -> str:
+    """Return the action/posture segment of a blocking line, regardless of order.
+
+    ``_build_blocking_lines`` in graph/api.py emits cast rows as
+    ``Name | at {position} | facing {direction} | {action/posture} | looking at ... | ...``
+    where most middle segments are optional. ``facing_direction`` is MANDATORY
+    per the enricher contract (graph/frame_enricher.py) but is absent in
+    legacy/test data. Rather than relying on a fixed index (which flips between
+    parts[2] and parts[3] depending on whether ``facing`` is present and would
+    otherwise surface "facing profile_left" as the action), skip over the known
+    non-action prefixes and return the first remaining segment.
+    """
     parts = [_compact_text(part) for part in (line or "").split("|")]
-    if len(parts) >= 4 and parts[3]:
-        return parts[3]
+    # Only skip "looking at " (the gaze-target shape emitted by
+    # _build_blocking_lines); legitimate actions like "looking out the
+    # window" or "looking down at the floor" must still be returned.
+    non_action_prefixes = ("at ", "facing ", "looking at ", "eyes ")
+    for part in parts[1:]:
+        if not part:
+            continue
+        if part.lower().startswith(non_action_prefixes):
+            continue
+        return part
     return "holds position"
 
 
 def _blocking_names(lines: list[str]) -> list[str]:
+    """Return unique display names from blocking lines, skipping pure-prop rows.
+
+    Prop blocking lines (emitted by graph/api._build_blocking_lines for props
+    without cast interactions) use ``at {spatial_position}`` values like
+    ``at in_hand`` / ``at on_table`` that never appear on cast rows. Filtering
+    on those prefixes lets cast rows with spatial_position values ("at
+    center_frame", "at foreground_left") pass through, which the previous
+    ``"frame_" in line`` heuristic would have dropped.
+    """
     names: list[str] = []
     seen: set[str] = set()
     for line in lines:
         name = _line_name(line)
         key = name.lower()
-        if name and key not in seen:
-            names.append(name)
-            seen.add(key)
+        if not name or key in seen:
+            continue
+        low = line.lower()
+        if any(marker in low for marker in _PROP_AT_MARKER_PREFIXES):
+            continue
+        names.append(name)
+        seen.add(key)
     return names
+
+
+def _cast_blocking_names(packet, lines: list[str]) -> list[str]:
+    """Return display names from blocking lines that match a visible cast id.
+
+    Compares normalized cast id keys (see ``_cast_id_key``) so that names like
+    ``Lyra`` match ids ``cast_lyra`` or ``lyra`` without the brittle
+    ``replace('cast_', '')`` substring rewrite previously used inline.
+    """
+    cast_keys = {_cast_id_key(cid) for cid in packet.visible_cast_ids}
+    return [name for name in _blocking_names(lines) if name.lower() in cast_keys]
 
 
 def _shot_descriptor_text(packet, frame) -> str:
@@ -73338,7 +76676,9 @@ def _shot_descriptor_text(packet, frame) -> str:
 def _is_single_subject_focus(packet, mode: str, frame, blocking_lines: list[str]) -> bool:
     if mode != "standard":
         return False
-    if len(_blocking_names(blocking_lines)) != 1:
+    # Count only cast members, not props, so a frame with one cast + one
+    # prop (e.g. "holding needle") still qualifies as a single-subject focus.
+    if len(_cast_blocking_names(packet, blocking_lines)) != 1:
         return False
     shot_text = _shot_descriptor_text(packet, frame)
     return any(token in shot_text for token in _SINGLE_SUBJECT_DIRECTIVE_TOKENS)
@@ -73347,7 +76687,9 @@ def _is_single_subject_focus(packet, mode: str, frame, blocking_lines: list[str]
 def _is_profile_two_shot(packet, mode: str, frame, blocking_lines: list[str]) -> bool:
     if mode != "standard":
         return False
-    if len(_blocking_names(blocking_lines)) != 2:
+    # Count only cast members, not props, so a frame with two cast + one
+    # prop (e.g. "holding needle") still qualifies as a profile two-shot.
+    if len(_cast_blocking_names(packet, blocking_lines)) != 2:
         return False
     shot_text = _shot_descriptor_text(packet, frame)
     return any(token in shot_text for token in _PROFILE_TWO_SHOT_TOKENS)
@@ -73372,10 +76714,19 @@ def _filter_pose_snapshot(snapshot: dict | None, allowed_names: list[str]) -> di
 def _image_blocking_lines(packet, *, mode: str, profile_two_shot: bool = False) -> list[str]:
     lines = list(packet.blocking)
     if profile_two_shot:
-        names = _blocking_names(lines)
+        # Filter to cast-only names so props don't inflate the count.
+        names = _cast_blocking_names(packet, lines)
         if len(names) == 2:
-            left_action = _line_action(lines[0])
-            right_action = _line_action(lines[1]) if len(lines) > 1 else "holds position"
+            # Find the original lines for each name to preserve actions.
+            name_to_line = {}
+            for line in lines:
+                n = _line_name(line)
+                if n and n.lower() in {name.lower() for name in names} and n not in name_to_line:
+                    name_to_line[n] = line
+            # Sort by original screen position so left stays left and right stays right.
+            names = sorted(names, key=lambda name: _line_screen_position_rank(name_to_line.get(name, "")))
+            left_action = _line_action(name_to_line.get(names[0], lines[0]))
+            right_action = _line_action(name_to_line.get(names[1], lines[1] if len(lines) > 1 else lines[0]))
             return [
                 f"{names[0]} | at frame_left | facing profile_right | {left_action} | looking at {names[1]}",
                 f"{names[1]} | at frame_right | facing profile_left | {right_action} | looking at {names[0]}",
@@ -74190,7 +77541,9 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
     subject_count_override = 1 if single_subject_focus else None
     pose_snapshot = cast_bible_snapshot
     if single_subject_focus:
-        pose_snapshot = _filter_pose_snapshot(cast_bible_snapshot, _blocking_names(image_blocking_lines))
+        pose_snapshot = _filter_pose_snapshot(
+            cast_bible_snapshot, _cast_blocking_names(packet, image_blocking_lines)
+        )
 
     # Shared core: SHOT INTENT, CONTINUITY, VISUAL ANCHORS, AUDIO CONTEXT
     core = _build_core_sections(
@@ -79259,8 +82612,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
+from .errors import GraphSchemaDriftError
 from .schema import (
     GRAPH_SCHEMA_VERSION,
     CastBible,
@@ -79269,6 +82623,31 @@ from .schema import (
     PoseState,
     ProjectNode,
 )
+
+
+def _drift_from_validation_error(
+    exc: ValidationError, *, schema_class: str, context: str
+) -> GraphSchemaDriftError:
+    """Convert a pydantic ValidationError into a GraphSchemaDriftError.
+
+    Extracts the first validation error so callers see a structured
+    field_path / error_msg instead of a raw multi-line dump. See
+    ``docs/inspections/graph_state_persistence_2026-04-23.md`` Section 5 Fix 3C.
+    """
+    errors = exc.errors()
+    first = errors[0] if errors else None
+    field_path = None
+    error_msg = None
+    if first is not None:
+        loc = first.get("loc") or ()
+        field_path = ".".join(str(part) for part in loc) or None
+        error_msg = first.get("msg") or None
+    return GraphSchemaDriftError(
+        f"{schema_class} schema drift during {context}",
+        schema_class=schema_class,
+        field_path=field_path,
+        error_msg=error_msg,
+    )
 
 
 def _now_iso() -> str:
@@ -79338,7 +82717,12 @@ class GraphStore:
                 "Use initialize() to create one."
             )
         raw = migrate_graph_payload(json.loads(self.graph_path.read_text(encoding="utf-8")))
-        self._graph = NarrativeGraph.model_validate(raw)
+        try:
+            self._graph = NarrativeGraph.model_validate(raw)
+        except ValidationError as exc:
+            raise _drift_from_validation_error(
+                exc, schema_class="NarrativeGraph", context="GraphStore.load"
+            ) from exc
         return self._graph
 
     def save(self, graph: Optional[NarrativeGraph] = None) -> Path:
@@ -79355,7 +82739,12 @@ class GraphStore:
 
         # Re-validate before writing so direct in-memory mutations cannot bypass
         # the canonical graph contract.
-        g = NarrativeGraph.model_validate(_raw_model_data(g))
+        try:
+            g = NarrativeGraph.model_validate(_raw_model_data(g))
+        except ValidationError as exc:
+            raise _drift_from_validation_error(
+                exc, schema_class="NarrativeGraph", context="GraphStore.save"
+            ) from exc
 
         self.ensure_dirs()
 
@@ -79579,7 +82968,14 @@ class GraphStore:
 
         for op in overlay_paths:
             raw = json.loads(op.read_text(encoding="utf-8"))
-            overlay = NarrativeGraph.model_validate(raw)
+            try:
+                overlay = NarrativeGraph.model_validate(raw)
+            except ValidationError as exc:
+                raise _drift_from_validation_error(
+                    exc,
+                    schema_class="NarrativeGraph",
+                    context=f"GraphStore.load_overlay({op.name})",
+                ) from exc
             graph = self._merge_overlay_into(graph, overlay)
 
         self.save(graph)
@@ -79809,6 +83205,320 @@ __all__ = [
     "MODEL_ROUTES",
     "RESOLUTION_SPECS",
     "is_live_action",
+]
+```
+
+## `handlers/_placeholders.py`
+
+```python
+"""Universal missing-asset placeholder helper.
+
+Pillar 1.2 B of ``docs/operational_symmetry_and_observability_plan.md``:
+the bridge-project-cover 404 handler is generalized into a single
+reusable path for every asset type that can be loaded on demand —
+thumbnails, frames, storyboards, video posters, cast / location /
+prop references, and project covers.
+
+Two surfaces:
+
+* ``serve_missing_asset_placeholder(asset_type, ...) -> fastapi.Response``
+  — HTTP-layer fallback. Always returns a 200 Response with a
+  deterministic placeholder PNG and the
+  ``x-morpheuswire-asset-status: missing_placeholder`` header so the
+  UI can visually distinguish a placeholder from a real asset. Never
+  bubbles a 5xx for a missing asset.
+* ``ensure_local_placeholder_asset(asset_type, target_path, ...) -> Path``
+  — worker-side fallback. Writes a placeholder file atomically
+  (temp-then-rename) when a generation handler expects an input on
+  disk that does not exist. Lets the pipeline proceed with a visibly
+  distinct stand-in rather than silently dropping the reference.
+
+Both surfaces route every call through the shared structured-log
+shadow so Wave 2 correlation_id auto-stamping takes effect for free.
+
+# @AI_STATUS:COMPLETE
+# @AI_REASONING: single choke point for missing-asset handling — any
+# downstream 404 path is required to call through this helper so the
+# UI contract (placeholder content + distinct response header) is
+# enforced in one place.
+"""
+
+from __future__ import annotations
+
+import io
+import logging
+from pathlib import Path
+from typing import Any, Mapping
+
+try:  # Optional Pillow — imported lazily in case Pillow is absent in a test env.
+    from PIL import Image, ImageDraw, ImageFont  # type: ignore
+
+    _PIL_AVAILABLE = True
+except Exception:  # noqa: bare-except-ok  # pragma: no cover - PIL-missing fallback, degrades to tiny PNG
+    Image = None  # type: ignore
+    ImageDraw = None  # type: ignore
+    ImageFont = None  # type: ignore
+    _PIL_AVAILABLE = False
+
+try:
+    from runtime_logging import configure_logging, log_event
+except Exception:  # noqa: bare-except-ok  # pragma: no cover - isolated test harness shim
+    configure_logging = None  # type: ignore
+
+    def log_event(*args: Any, **kwargs: Any) -> None:  # type: ignore[override]
+        logging.getLogger("handlers.placeholders").info(
+            "missing_asset_placeholder_served fallback=%s", kwargs
+        )
+
+
+LOGGER = (
+    configure_logging("handlers.placeholders")  # type: ignore[misc]
+    if configure_logging is not None
+    else logging.getLogger("handlers.placeholders")
+)
+
+# Response header contract — the UI reads this to tell a placeholder from a
+# real asset. Exposed as constants so tests and UI-contract docs stay in sync.
+ASSET_STATUS_HEADER = "x-morpheuswire-asset-status"
+ASSET_TYPE_HEADER = "x-morpheuswire-asset-type"
+ASSET_STATUS_MISSING = "missing_placeholder"
+
+# Short cache window on placeholders: the real asset may appear in
+# Supabase moments later and we want the next fetch to pick it up.
+_PLACEHOLDER_CACHE_CONTROL = "private, max-age=60"
+
+# Minimal valid 1×1 black PNG, used when Pillow is not importable (test
+# harness, slim container). Still carries the ``missing_placeholder``
+# response header so the UI contract stays intact.
+_FALLBACK_PNG_BYTES = (
+    b"\x89PNG\r\n\x1a\n"
+    b"\x00\x00\x00\rIHDR"
+    b"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+    b"\x00\x00\x00\x0cIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\r\n-\xb4"
+    b"\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+
+# Canonical placeholder dimensions / label per asset type. Distinct sizes
+# let downstream code (and the UI) tell asset families apart even in
+# thumbnail form. Labels are short, monospace-friendly, all caps.
+_PLACEHOLDER_SPEC: dict[str, dict[str, Any]] = {
+    "frame": {"size": (640, 360), "bg": (17, 17, 17), "label": "FRAME\nMISSING"},
+    "storyboard": {"size": (512, 288), "bg": (10, 10, 10), "label": "STORYBOARD\nMISSING"},
+    "video_clip_poster": {"size": (512, 288), "bg": (5, 5, 5), "label": "CLIP\nMISSING"},
+    "cast": {"size": (512, 512), "bg": (26, 26, 26), "label": "CAST\nMISSING"},
+    "location": {"size": (768, 432), "bg": (26, 26, 26), "label": "LOCATION\nMISSING"},
+    "prop": {"size": (384, 384), "bg": (26, 26, 26), "label": "PROP\nMISSING"},
+    "reference": {"size": (384, 384), "bg": (26, 26, 26), "label": "REF\nMISSING"},
+    "thumbnail": {"size": (320, 320), "bg": (17, 17, 17), "label": "MISSING"},
+    "project_cover": {"size": (640, 960), "bg": (17, 17, 17), "label": "NO\nCOVER"},
+    "generic": {"size": (512, 512), "bg": (26, 26, 26), "label": "MISSING"},
+}
+
+#: Exported so callers / tests can enumerate the known asset taxonomy.
+KNOWN_ASSET_TYPES: frozenset[str] = frozenset(_PLACEHOLDER_SPEC.keys())
+
+
+def _spec_for(asset_type: str) -> dict[str, Any]:
+    return _PLACEHOLDER_SPEC.get(asset_type, _PLACEHOLDER_SPEC["generic"])
+
+
+def _load_font(size: int):  # type: ignore[no-untyped-def]
+    if not _PIL_AVAILABLE:  # pragma: no cover - guarded at callsite
+        return None
+    try:
+        return ImageFont.truetype("DejaVuSans-Bold.ttf", size=size)
+    except Exception:  # noqa: bare-except-ok — fallback to default font when DejaVu isn't installed
+        return ImageFont.load_default()
+
+
+def render_placeholder_png_bytes(
+    asset_type: str,
+    *,
+    extra_label: str | None = None,
+) -> bytes:
+    """Render a deterministic placeholder PNG for ``asset_type``.
+
+    The bytes are safe to stream back to the UI or write to local disk.
+    Falls back to a 1×1 black PNG if Pillow isn't importable so the
+    contract (bytes you can hand to a FastAPI Response or ``write_bytes``)
+    still holds.
+    """
+    spec = _spec_for(asset_type)
+    if not _PIL_AVAILABLE:
+        return _FALLBACK_PNG_BYTES
+
+    size = spec["size"]
+    img = Image.new("RGB", size, spec["bg"])
+    draw = ImageDraw.Draw(img)
+    label = spec["label"]
+    if extra_label:
+        label = f"{label}\n{extra_label}"
+    font = _load_font(max(18, size[0] // 16))
+    try:
+        bbox = draw.multiline_textbbox((0, 0), label, font=font, spacing=6, align="center")
+        tw = bbox[2] - bbox[0]
+        th = bbox[3] - bbox[1]
+    except Exception:  # noqa: bare-except-ok — Pillow default-font path lacks textbbox; approximate center
+        tw, th = size[0] // 2, size[1] // 2
+    draw.multiline_text(
+        ((size[0] - tw) / 2, (size[1] - th) / 2),
+        label,
+        font=font,
+        fill=(245, 245, 245),
+        align="center",
+        spacing=6,
+    )
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
+
+
+def _log_placeholder_event(
+    event: str,
+    *,
+    asset_type: str,
+    reason: str | None,
+    extra_meta: Mapping[str, Any] | None,
+    level: int = logging.INFO,
+) -> None:
+    fields: dict[str, Any] = {"asset_type": asset_type}
+    if reason:
+        fields["reason"] = reason
+    if extra_meta:
+        for key, value in extra_meta.items():
+            if key not in fields:
+                fields[key] = value
+    try:
+        # Wave 2 shadow auto-stamps correlation_id into the log record.
+        log_event(LOGGER, level, event, **fields)  # type: ignore[arg-type]
+    except TypeError:
+        # Older / mocked log_event signatures — best-effort fallback.
+        LOGGER.log(level, "%s %s", event, fields)
+    except Exception:  # pragma: no cover - purely defensive
+        LOGGER.log(level, "%s %s", event, fields)
+
+
+def ensure_local_placeholder_asset(
+    asset_type: str,
+    target_path: Path,
+    *,
+    reason: str | None = None,
+    correlation_id: str | None = None,
+    extra_meta: Mapping[str, Any] | None = None,
+) -> Path:
+    """Atomically write a placeholder file to ``target_path``.
+
+    Atomic discipline: writes to ``<target>.placeholder.partial`` first,
+    then renames. If the process dies mid-write the partial file is left
+    behind (never a half-written final path).
+
+    Intended for worker-side handlers that need a local file stand-in
+    when an upstream asset is missing and re-fetching would block the
+    pipeline. Always returns ``target_path`` so callers can treat it
+    like any other generated file.
+    """
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    data = render_placeholder_png_bytes(asset_type, extra_label=reason)
+    tmp = target_path.with_name(target_path.name + ".placeholder.partial")
+    tmp.write_bytes(data)
+    tmp.replace(target_path)
+
+    combined_meta: dict[str, Any] = {"target_path": str(target_path)}
+    if correlation_id:
+        combined_meta["correlation_id"] = correlation_id
+    if extra_meta:
+        for key, value in extra_meta.items():
+            combined_meta.setdefault(key, value)
+    _log_placeholder_event(
+        "missing_asset_placeholder_written",
+        asset_type=asset_type,
+        reason=reason,
+        extra_meta=combined_meta,
+    )
+    return target_path
+
+
+def log_missing_reference(
+    asset_type: str,
+    missing_path: Path | str,
+    *,
+    reason: str | None = None,
+    extra_meta: Mapping[str, Any] | None = None,
+) -> None:
+    """Structured log for a missing reference that the handler is safely
+    dropping (not substituting with a placeholder).
+
+    Used by generation handlers when continuing without the reference is
+    preferable to injecting a placeholder image into the generator's
+    reference pack (placeholders would confuse the model).
+    """
+    combined_meta: dict[str, Any] = {"missing_path": str(missing_path)}
+    if extra_meta:
+        for key, value in extra_meta.items():
+            combined_meta.setdefault(key, value)
+    _log_placeholder_event(
+        "missing_asset_reference_dropped",
+        asset_type=asset_type,
+        reason=reason,
+        extra_meta=combined_meta,
+    )
+
+
+def serve_missing_asset_placeholder(
+    asset_type: str,
+    *,
+    extra_meta: Mapping[str, Any] | None = None,
+    reason: str | None = None,
+):
+    """Return a FastAPI ``Response`` carrying a placeholder PNG.
+
+    Fail-safe contract: this helper **always** returns a 200 Response.
+    It never raises a 404 / 5xx for a missing asset — serving a
+    placeholder is the universal UI-side fallback.
+
+    Response headers:
+        * ``Content-Type: image/png``
+        * ``x-morpheuswire-asset-status: missing_placeholder``
+        * ``x-morpheuswire-asset-type: <asset_type>``
+        * ``Cache-Control: private, max-age=60``
+    """
+    try:
+        from fastapi import Response  # lazy: handlers/ is imported headlessly too
+    except Exception as exc:  # pragma: no cover - fastapi always present in app
+        raise RuntimeError(
+            "serve_missing_asset_placeholder requires FastAPI; "
+            "use ensure_local_placeholder_asset for on-disk writes"
+        ) from exc
+
+    png = render_placeholder_png_bytes(asset_type, extra_label=reason)
+    headers = {
+        ASSET_STATUS_HEADER: ASSET_STATUS_MISSING,
+        ASSET_TYPE_HEADER: asset_type,
+        "Cache-Control": _PLACEHOLDER_CACHE_CONTROL,
+    }
+    _log_placeholder_event(
+        "missing_asset_placeholder_served",
+        asset_type=asset_type,
+        reason=reason,
+        extra_meta=extra_meta,
+    )
+    return Response(
+        content=png,
+        media_type="image/png",
+        headers=headers,
+        status_code=200,
+    )
+
+
+__all__ = [
+    "ASSET_STATUS_HEADER",
+    "ASSET_STATUS_MISSING",
+    "ASSET_TYPE_HEADER",
+    "KNOWN_ASSET_TYPES",
+    "ensure_local_placeholder_asset",
+    "log_missing_reference",
+    "render_placeholder_png_bytes",
+    "serve_missing_asset_placeholder",
 ]
 ```
 
@@ -81040,6 +84750,10 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from ._placeholders import (
+    ensure_local_placeholder_asset,
+    log_missing_reference,
+)
 from .base import BaseHandler, classify_replicate_error
 from .models import (
     RESOLUTION_SPECS,
@@ -81177,10 +84891,32 @@ class FrameHandler(BaseHandler):
 
         # Collect reference images: storyboard cell FIRST (primary composition
         # reference), then generic refs (cast, location, props, previous frame).
+        # Pillar 1.2 B — missing references are routed through the universal
+        # placeholder helper: we log the drop structurally (with the frame_id
+        # and expected path) instead of silently swallowing the absence. We
+        # still drop them from the pack because injecting a placeholder image
+        # into a reference bundle would confuse the generator.
         ref_paths: list[Path] = []
-        if inp.storyboard_image and inp.storyboard_image.exists():
-            ref_paths.append(inp.storyboard_image)
-        ref_paths.extend(p for p in inp.reference_images if p.exists())
+        if inp.storyboard_image:
+            if inp.storyboard_image.exists():
+                ref_paths.append(inp.storyboard_image)
+            else:
+                log_missing_reference(
+                    "storyboard",
+                    inp.storyboard_image,
+                    reason="storyboard_image_absent",
+                    extra_meta={"frame_id": inp.frame_id, "run_id": inp.run_id or ""},
+                )
+        for p in inp.reference_images:
+            if p.exists():
+                ref_paths.append(p)
+            else:
+                log_missing_reference(
+                    "reference",
+                    p,
+                    reason="reference_image_absent",
+                    extra_meta={"frame_id": inp.frame_id, "run_id": inp.run_id or ""},
+                )
 
         packed_refs = build_reference_pack(
             pack_dir=inp.output_dir / "frames" / "ref_packs" / inp.frame_id,
@@ -81320,6 +85056,22 @@ class FrameHandler(BaseHandler):
         if prediction.get("status") != "succeeded":
             error_msg = prediction.get("error", "Generation failed")
             logs = prediction.get("logs", "")
+            # Pillar 1.2 B — if every upstream branch failed, the caller may
+            # still need a local file to proceed (e.g. the composer expects a
+            # frame on disk). We emit a distinct placeholder here so the
+            # downstream pipeline gets a visibly-wrong-but-structurally-valid
+            # PNG instead of dereferencing a non-existent path.
+            if getattr(inp, "emit_placeholder_on_failure", False):
+                ensure_local_placeholder_asset(
+                    "frame",
+                    output_path,
+                    reason=str(error_msg)[:120] or "generation_failed",
+                    extra_meta={
+                        "frame_id": inp.frame_id,
+                        "run_id": inp.run_id or "",
+                        "model_used": model_used,
+                    },
+                )
             return FrameOutput(
                 success=False,
                 frame_id=inp.frame_id,
@@ -82054,6 +85806,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+from ._placeholders import log_missing_reference
+
 CAST_CELL = 748
 LOCATION_MAX = 1024
 PREVIOUS_MAX = 1024
@@ -82202,13 +85956,25 @@ def build_reference_pack(
         truncated_prompt, overflow_prompt = _split_prompt_for_image(prompt_text)
 
     packed_storyboard: Path | None = None
-    if storyboard_image and storyboard_image.exists():
-        packed_storyboard = _resize_to_box(
-            storyboard_image,
-            pack_dir / "storyboard.jpg",
-            PREVIOUS_MAX,
-            PREVIOUS_MAX,
-        )
+    if storyboard_image:
+        if storyboard_image.exists():
+            packed_storyboard = _resize_to_box(
+                storyboard_image,
+                pack_dir / "storyboard.jpg",
+                PREVIOUS_MAX,
+                PREVIOUS_MAX,
+            )
+        else:
+            # Pillar 1.2 B — structurally log missing storyboard refs
+            # through the universal placeholder helper so every 404-on-
+            # cache-miss surfaces in the same log event, with the
+            # correlation_id auto-stamped by the runtime_logging shadow.
+            log_missing_reference(
+                "storyboard",
+                storyboard_image,
+                reason="storyboard_image_absent_in_pack",
+                extra_meta={"pack_dir": str(pack_dir)},
+            )
 
     buckets: dict[str, list[Path]] = {
         "previous": [],
@@ -82220,6 +85986,16 @@ def build_reference_pack(
     for path in reference_images:
         if path.exists():
             buckets[_classify_ref(path)].append(path)
+        else:
+            # Route every dropped reference through the universal helper.
+            # Dropped (not substituted) — injecting a placeholder into a
+            # reference pack would pollute the generator's visual priors.
+            log_missing_reference(
+                _classify_ref(path),
+                path,
+                reason="reference_image_absent_in_pack",
+                extra_meta={"pack_dir": str(pack_dir)},
+            )
 
     packed_refs: list[Path] = []
 
@@ -89532,6 +93308,350 @@ async def ensure_bucket_exists() -> None:
 }
 ```
 
+## `pipeline_observability_plan.md`
+
+```md
+# Pipeline Observability Plan
+
+> Where we are, where the blind spots are, and what to instrument next.
+>
+> Last updated: 2026-04-23
+
+---
+
+## 1. Current state
+
+### What works today
+
+| Surface | Coverage | How to access |
+|---|---|---|
+| `screenwire_pipeline_events` | WARNING+ from gateway, server, worker, handlers | Supabase SQL, `/api/projects/{id}/events`, UI "Recent Failures" strip |
+| `screenwire_pipeline_jobs` | Queue state, progress %, status, cancel_requested, circuit_breaker JSON | `/api/projects/{id}/workers`, UI WorkerOverlay |
+| Railway stdout | Boot crashes, subprocess stdout, worker claims | `railway logs -s {web\|worker}` |
+| `/data/.../events.jsonl` | Per-project INFO+ telemetry (volume-only) | `railway ssh` |
+| Team Console | Usage, cost, quota alerts, token-level pricing | UI UsageHub, REST `/api/team/...` |
+| `GET /version` | Live commit hash | Browser or curl |
+
+### What we just shipped (Wave 1)
+
+- **Marker scraping fix** — ANSI + label-prefix stripping restores progress counts in phases 3/4/5 UI.
+- **Circuit breaker enhancement** — `total_count` + `distinct_signatures` thresholds quarantine churning failures (e.g. `MISSING_APPEARS_IN` with different cast×frame combos every retry).
+- **Per-job timeout** — 30 min hard cap kills wedged subprocesses.
+- **Mid-phase sync backoff** — Exponential backoff prevents sync-loop spam on transient Supabase failures.
+- **Delete-before-cancel fix** — `_cascade_delete_project_state` now cancels jobs + stops backend before `rm -rf`.
+
+---
+
+## 2. Blind spots & pain points
+
+### 2.1 Worker slot utilization is invisible
+
+- The worker caps at 4 concurrent jobs (`SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS`).
+- There is **no metric** for: slots free, slots held by backoff, average queue depth, average wait time.
+- A user sees "Queued" in the UI but cannot tell if the delay is 10 seconds or 10 minutes.
+
+**Evidence:** In the 5-day window before Wave 1, 52.9 worker-hours were lost to failed `preproduction_build` retries. We only knew this because the Railway bill was high — not because an alert fired.
+
+### 2.2 Frame-level progress is opaque
+
+- Phase 3 (frame generation) and Phase 4 (video generation) emit `[CHECKPOINT]` markers per frame.
+- The UI shows a progress bar, but if 3 of 24 frames fail, the operator must grep `events.jsonl` or Railway logs to find which ones.
+- There is **no structured per-frame status table**.
+
+### 2.3 Circuit breaker trips are quiet
+
+- When the breaker quarantines a job, the user sees "error" in the UI with a generic message.
+- There is **no `breaker_opened` event** emitted to `pipeline_events` (noted in OBJ-021 but not yet implemented).
+- Operators cannot distinguish "xAI is down" from "my prompt is broken" without reading the job message.
+
+### 2.4 Retry storms lack early warning
+
+- `MISSING_APPEARS_IN` was retrying 42 times across 6 projects because `dialogue[].frame_id = null` blocked edge derivation.
+- The cost burn ($10.43 of $10.63 = 98%) happened gradually — no alert fired at 50% or 80%.
+- There is **no cost-velocity alert** ("you're spending 3× your normal daily rate").
+
+### 2.5 Sidecar health is binary
+
+- The gateway probes `/api/project/current` to decide if a backend is "ready".
+- There is **no readiness metric** for: memory pressure, event-loop lag, graph mutation queue depth, last sync timestamp.
+- A backend can be "running" but wedged (e.g. stuck in a `sync_project_tree` call) and the gateway won't reap it until the idle TTL fires.
+
+### 2.6 Data quality issues are discovered reactively
+
+- `dialogue[].frame_id = null` (42 rows) was found during a manual audit.
+- `prop_frame_states` missing `screen_position` is common but unmeasured.
+- There is **no data-quality dashboard** or periodic health check.
+
+---
+
+## 3. Proposed instrumentation
+
+### Phase A — "What's happening right now?" (1-2 days)
+
+#### A1. Worker slot gauge
+
+Emit a heartbeat event from `supabase_pipeline_worker.py` every 30 seconds:
+
+```json
+{
+  "event": "worker_heartbeat",
+  "slots_total": 4,
+  "slots_active": 2,
+  "slots_backoff": 1,
+  "slots_free": 1,
+  "queue_depth": 7,
+  "jobs_claimed_total": 124,
+  "jobs_failed_total": 18
+}
+```
+
+**Destination:** `screenwire_pipeline_events` + a lightweight in-memory gauge endpoint `GET /health/worker`.
+
+**Value:** Immediate answer to "Why is my job queued?"
+
+#### A2. Frame-level checkpoint table
+
+New table `screenwire_frame_runs`:
+
+| Column | Type | Notes |
+|---|---|---|
+| `frame_id` | text | FK to graph conceptually |
+| `project_id` | text | |
+| `job_key` | text | FK to `screenwire_pipeline_jobs` |
+| `phase` | text | `frame_gen` / `video_gen` / `composite` |
+| `status` | text | `pending` / `running` / `completed` / `failed` / `skipped` |
+| `attempt` | int | Retry count |
+| `provider` | text | `replicate` / `grok` / `xai` |
+| `cost_usd` | numeric | Populated from `screenwire_token_usage` join |
+| `started_at` | timestamptz | |
+| `finished_at` | timestamptz | |
+| `error_type` | text | Normalized error classifier |
+| `payload` | jsonb | `{prompt_hash, seed, output_url}` |
+
+**Writer:** `run_pipeline.py` checkpoint handler + worker marker parser.
+
+**Value:** Click a frame in the UI → see its full retry history, cost, and error.
+
+#### A3. Circuit breaker event
+
+When a job is quarantined, emit:
+
+```json
+{
+  "event": "circuit_breaker_quarantined",
+  "project_id": "...",
+  "job_key": "...",
+  "reason": "10 total failures",
+  "signature": "MISSING_APPEARS_IN...",
+  "distinct_signatures": 5
+}
+```
+
+**Value:** Operators can search `pipeline_events` for `circuit_breaker_quarantined` and immediately know it's a systemic issue, not a user error.
+
+---
+
+### Phase B — "Why did that happen?" (2-3 days)
+
+#### B1. Cost-velocity alert
+
+New RPC `screenwire_cost_velocity(team_id, window_hours)`:
+
+```sql
+SELECT
+  sum(estimated_cost_usd) as cost_usd,
+  count(DISTINCT project_id) as projects,
+  count(*) as jobs
+FROM screenwire_token_usage
+WHERE created_at >= now() - interval '6 hours'
+  AND team_id = $1;
+```
+
+**Alert rule:** If 6h cost > 2× the trailing 7-day average for that 6h window, insert a `screenwire_usage_alerts` row with `alert_kind = 'cost_velocity_spike'`.
+
+**Value:** Catches retry storms before they burn the monthly budget.
+
+#### B2. Job trace correlation
+
+Every pipeline job should carry a `trace_id` (UUIDv4) that propagates through:
+- `screenwire_pipeline_jobs.trace_id`
+- `screenwire_pipeline_events.trace_id`
+- `screenwire_token_usage.trace_id`
+- `screenwire_frame_runs.trace_id`
+
+**Value:** One query joins all surfaces for a single job's complete lifecycle.
+
+#### B3. Worker failure signature rollup
+
+New materialized view `screenwire_failure_signatures_24h`:
+
+```sql
+SELECT
+  error_type,
+  substring(signature from 1 for 32) as signature_prefix,
+  count(*) as hits,
+  count(DISTINCT project_id) as projects_affected,
+  max(created_at) as last_seen
+FROM screenwire_pipeline_events
+WHERE level = 'error'
+  AND created_at >= now() - interval '24 hours'
+GROUP BY error_type, signature_prefix;
+```
+
+**Value:** Daily stand-up can read one table to see "MISSING_APPEARS_IN hit 18 projects yesterday — we need a parser fix."
+
+---
+
+### Phase C — "How healthy is the system?" (3-5 days)
+
+#### C1. Sidecar health probe
+
+Extend `GET /api/project/current` (or add `/healthz`) to return:
+
+```json
+{
+  "status": "healthy",
+  "last_workspace_sync_at": "2026-04-23T18:42:00Z",
+  "graph_mutation_queue_depth": 0,
+  "event_loop_lag_ms": 12,
+  "memory_mb": 234,
+  "uptime_seconds": 1842
+}
+```
+
+**Gateway action:** If `last_workspace_sync_at` is > 60s stale, reap the backend early (don't wait for 15-min idle TTL).
+
+#### C2. Data quality health check
+
+Periodic task (every 6 hours or on-demand via `/bridge/health/data-quality`):
+
+```sql
+-- Dialogue nodes missing primary_visual_frame
+SELECT project_id, count(*) as null_count
+FROM screenwire_project_graph_snapshots
+WHERE snapshot->'dialogue' @? '$.* ? (@.primary_visual_frame == null)'
+GROUP BY project_id;
+
+-- Props missing screen_position
+SELECT project_id, count(*) as null_count
+FROM screenwire_project_graph_snapshots
+WHERE snapshot->'prop_frame_states' @? '$.* ? (@.screen_position == null)'
+GROUP BY project_id;
+```
+
+**Output:** JSON report with `projects_affected`, `total_issues`, `issue_kind`.
+
+**Value:** Find systemic data-quality regressions before they trigger retry storms.
+
+#### C3. Queue position ETA
+
+Enhance the queue-position computation in `server.py` to also return:
+
+```json
+{
+  "position": 3,
+  "estimated_wait_seconds": 180,
+  "reason": "2 jobs running, 1 slot held by backoff cooldown"
+}
+```
+
+**Calculation:** `estimated_wait_seconds = position * avg_job_duration_for_phase(phase)`. Fallback to `position * 300` if no historical data.
+
+---
+
+## 4. Alerting matrix
+
+| Condition | Severity | Channel | Who acts |
+|---|---|---|---|
+| Circuit breaker quarantines a job | Warning | UI toast + `#morpheus-ops` Slack | Engineer investigates root cause |
+| Cost velocity > 2× trailing average | Critical | UI banner + PagerDuty (off-hours) | On-call stops the runaway project |
+| Worker heartbeat > 120s overdue | Critical | PagerDuty | On-call checks Railway worker service |
+| Sidecar `last_workspace_sync_at` > 60s stale | Warning | UI toast | User refreshes; engineer if persistent |
+| Data quality check finds > 10 null `primary_visual_frame` | Warning | `#morpheus-ops` Slack | Engineer runs backfill |
+| Frame run failure rate > 30% in a project | Warning | UI banner on project | User checks prompt; engineer if widespread |
+| Deploy failure (Railway email) | Info | `#morpheus-deploys` Slack | Engineer fixes build |
+
+---
+
+## 5. Dashboard wireframes
+
+### Pipeline Ops Dashboard (new route `/ops` or standalone)
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│  MORPHEUS WIRE — Pipeline Ops          [refresh] [export]   │
+├─────────────────────────────────────────────────────────────┤
+│  WORKER          │  QUEUE           │  COST (24h)           │
+│  ████░░░░ 2/4    │  7 queued        │  $12.40  ↑ 1.2×       │
+│  1 backoff       │  avg wait 4m     │  vs $10.20 avg        │
+├─────────────────────────────────────────────────────────────┤
+│  ACTIVE JOBS                                                      │
+│  Project    Phase        Progress  Runtime  Worker    Status      │
+│  orchids    frame_gen    14/24    8m        worker-1  running     │
+│  gambit     video_gen    3/8     12m       worker-2  running     │
+│  sentinel   preprod      --      2m        worker-3  backoff     │
+├─────────────────────────────────────────────────────────────┤
+│  TOP FAILURE SIGNATURES (24h)                                 │
+│  MISSING_APPEARS_IN  ━━━━━━━━━━━━━━━━  18 hits, 6 projects    │
+│  SAFETY_FILTER       ━━━━━━            7 hits, 2 projects     │
+│  REPLICATE_TIMEOUT   ━━━               5 hits, 3 projects     │
+├─────────────────────────────────────────────────────────────┤
+│  DATA QUALITY                                                 │
+│  dialogue.frame_id=null  42 rows  6 projects  [backfill]      │
+│  prop.screen_position=null  11 rows  2 projects  [backfill]   │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### Project-level Pipeline Trace (enhance existing UI)
+
+Click a job in the WorkerOverlay → expand to show:
+
+```
+Job: preproduction_build (orchids)
+Trace: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+├─ 18:00:00  claimed by worker-1
+├─ 18:00:05  phase_2_started
+├─ 18:02:14  ⚠️  MISSING_APPEARS_IN (frame f_003, cast_nova)
+├─ 18:02:15  ⚠️  MISSING_APPEARS_IN (frame f_004, cast_nova)  ← distinct signature
+├─ 18:04:30  ⚠️  MISSING_APPEARS_IN (frame f_007, cast_lyra)   ← distinct signature
+├─ 18:04:31  🚫  CIRCUIT_BREAKER_QUARANTINED (5 distinct signatures)
+└─ 18:04:32  job status: error
+
+COST: $0.42  (xAI: 3 calls, Replicate: 0 calls)
+```
+
+---
+
+## 6. Implementation order
+
+| Priority | Item | Effort | Depends on |
+|---|---|---|---|
+| P0 | A1 Worker heartbeat + slot gauge | 2 hrs | None |
+| P0 | A3 Circuit breaker event emission | 30 min | None (OBJ-021 follow-up) |
+| P1 | A2 `screenwire_frame_runs` table + writer | 4 hrs | Schema migration |
+| P1 | B1 Cost-velocity alert RPC + trigger | 3 hrs | `screenwire_token_usage` exists |
+| P2 | B2 Trace ID propagation | 2 hrs | None |
+| P2 | B3 Failure signature rollup view | 1 hr | None |
+| P2 | C3 Queue ETA | 2 hrs | A1 (avg duration data) |
+| P3 | C1 Sidecar health probe | 4 hrs | Gateway reaper logic |
+| P3 | C2 Data quality health check | 3 hrs | JSONB path queries |
+| P3 | Ops Dashboard frontend | 1-2 days | All P0-P2 backend items |
+
+---
+
+## 7. Acceptance criteria
+
+1. An operator can open the Ops Dashboard and answer "Why is my job queued?" in < 5 seconds.
+2. A cost-velocity spike triggers a Slack alert within 10 minutes of the threshold crossing.
+3. A circuit breaker quarantine shows `circuit_breaker_quarantined` in the project's event stream with the reason (same-signature vs total-failures vs distinct-signatures).
+4. Clicking a frame in the UI shows its full run history (attempts, costs, errors, output URLs).
+5. The data quality health check runs every 6 hours and reports projects with > 10 null `primary_visual_frame` values.
+
+---
+
+*Update this plan when an item ships. Move shipped items to a "Shipped" section with commit references.*
+```
+
 ## `project_report.py`
 
 ```python
@@ -90137,18 +94257,18 @@ if __name__ == "__main__":
 ## `requirements.txt`
 
 ```text
-fastapi
-uvicorn[standard]
-watchdog
-tenacity
-python-dotenv
-httpx
-aiofiles
-pydantic
-pillow
-python-multipart
+fastapi~=0.115.0
+uvicorn[standard]~=0.30.0
+watchdog~=4.0
+tenacity~=8.2
+python-dotenv~=1.0
+httpx~=0.27.0
+aiofiles~=24.1
+pydantic~=2.0
+pillow~=10.0
+python-multipart~=0.0.17
 openai>=1.35.0
-xai-sdk
+xai-sdk>=0.0.1
 ```
 
 ## `run_pipeline.py`
@@ -90296,6 +94416,7 @@ SERVER_POLL_INTERVAL = 1   # seconds between /health polls
 
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL
 AUDIT_PHASE2 = False  # Set to True via --audit flag to spawn graph auditor agent after Step 2c
+REBUILD_GRAPH = False  # Set to True via --rebuild-graph flag to force Phase 2a parser to overwrite an existing narrative_graph.json (ops escape hatch; see docs/inspections/graph_state_persistence_2026-04-23.md §Fix 2).
 FRAME_GEN_CONCURRENCY = 10
 VIDEO_GEN_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_CONCURRENCY", "2")))
 VIDEO_REFINE_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_REFINE_CONCURRENCY", "5")))
@@ -93698,6 +97819,144 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
     log_ok(f"Phase 1 complete in {timer.elapsed_str()}")
 
 
+def _phase_2a_build_or_resume_graph(
+    project_dir: Path,
+    *,
+    rebuild_forced: bool,
+    run_id: str,
+):
+    """Step 2a entry point — resume from disk or re-run the CC parser.
+
+    Mission B / Fix 2 — see docs/inspections/graph_state_persistence_2026-04-23.md.
+    Before this helper existed, Phase 2a always overwrote `graph/narrative_graph.json`
+    with a fresh parser-only payload, destroying any previously-enriched graph on
+    a resumed worker run (the "always rebuilds from scratch" stall).
+
+    Returns: (graph, store, origin) where origin is one of:
+        "resumed_from_disk" — existing file loaded; parser skipped
+        "parsed_fresh"      — parser ran (no existing file) + parser_seed sidecar
+        "parsed_rebuild"    — parser ran (--rebuild-graph forced overwrite)
+        "parsed_fallback"   — existing file present but load raised; parser ran
+    """
+    from graph.cc_parser import parse_cc_output
+    from graph.schema import ProjectNode
+    from graph.store import GraphStore
+
+    store = GraphStore(project_dir)
+    existing_graph_path = store.graph_path
+    had_existing = existing_graph_path.exists()
+
+    if rebuild_forced and had_existing:
+        log_warn(
+            "phase_2a_rebuild_graph_forced: --rebuild-graph flag is set; "
+            "overwriting existing narrative_graph.json"
+        )
+    elif had_existing:
+        try:
+            graph = store.load()
+        except Exception as exc:
+            load_reason = f"{type(exc).__name__}: {exc}"
+            log_warn(
+                f"phase_2a_resume_load_failed: could not parse existing "
+                f"narrative_graph.json — {load_reason}. Falling back to "
+                "parser rebuild."
+            )
+        else:
+            log_ok(
+                "phase_2a_resumed_from_disk: reusing existing narrative_graph.json "
+                f"({len(graph.frames)} frames, {len(graph.cast)} cast, "
+                f"{len(graph.locations)} locations, {len(graph.props)} props, "
+                f"{len(graph.edges)} edges) — skipping parser"
+            )
+            return graph, store, "resumed_from_disk"
+
+    # Parser path — file missing, forced rebuild, or load raised.
+    config = _read_onboarding_config(project_dir)
+    frame_budget = _project_frame_budget(project_dir)
+    project_node = ProjectNode(
+        project_id=config.get("projectId", ""),
+        title=config.get("projectName", ""),
+        pipeline=config.get("pipeline", "story_upload"),
+        creative_freedom=config.get("creativeFreedom", "balanced"),
+        creative_freedom_permission=config.get("creativeFreedomPermission", ""),
+        creative_freedom_failure_modes=config.get("creativeFreedomFailureModes", ""),
+        dialogue_policy=config.get("dialoguePolicy", ""),
+        frame_budget=frame_budget,
+        output_size=derive_output_size_from_frame_budget(
+            config.get("frameBudget", config.get("outputSize", "auto"))
+        ),
+        output_size_label=derive_output_size_label_from_frame_budget(
+            config.get("frameBudget", config.get("outputSizeLabel", "auto"))
+        ),
+        frame_range=derive_frame_range_from_budget(
+            config.get("frameBudget", config.get("frameRange"))
+        ),
+        media_style=config.get("mediaStyle", "live_clear"),
+        media_style_prefix=config.get("mediaStylePrefix", ""),
+        aspect_ratio=config.get("aspectRatio", "16:9"),
+        style=config.get("style", []),
+        genre=config.get("genre", []),
+        mood=config.get("mood", []),
+        extra_details=config.get("extraDetails", ""),
+        source_files=config.get("sourceFiles", []),
+    )
+
+    graph = parse_cc_output(project_dir, project_node)
+    store.save(graph)
+    # Sibling parser-seed file — see _write_parser_seed_sidecar docstring.
+    _write_parser_seed_sidecar(store, graph)
+    from graph.reference_collector import ReferenceImageCollector
+
+    ReferenceImageCollector(graph, Path(project_dir)).sync_cast_bible(
+        store=store,
+        run_id=run_id,
+        sequence_id=project_node.project_id,
+    )
+
+    if rebuild_forced and had_existing:
+        origin = "parsed_rebuild"
+    elif had_existing:
+        origin = "parsed_fallback"
+    else:
+        origin = "parsed_fresh"
+    return graph, store, origin
+
+
+def _write_parser_seed_sidecar(store, graph) -> None:
+    """Persist the raw parser output next to the master graph.
+
+    Writes `graph/narrative_graph.parser_seed.json` atomically (temp+rename,
+    same semantics as GraphStore.save) so future debug sessions can diff the
+    deterministic parser output against the enriched/validated graph on disk.
+    Failures are logged but never block the pipeline — the seed file is a
+    debug aid, not a correctness contract.
+    """
+    try:
+        from graph.store import _raw_model_data  # re-export from GraphStore module
+        from graph.schema import NarrativeGraph
+
+        # Re-validate to match the master save contract. If the graph is
+        # schema-clean for .save(), it is schema-clean for the sibling.
+        validated = NarrativeGraph.model_validate(_raw_model_data(graph))
+        store.ensure_dirs()
+        seed_path = store.graph_dir / "narrative_graph.parser_seed.json"
+        fd, tmp_path = tempfile.mkstemp(
+            dir=str(store.graph_dir), suffix=".tmp", prefix="graph_parser_seed_"
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(validated.model_dump_json(indent=2))
+            os.replace(tmp_path, str(seed_path))
+        except Exception:
+            try:
+                Path(tmp_path).unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
+    except Exception as exc:  # pragma: no cover - best-effort debug sidecar
+        log_warn(f"phase_2a_parser_seed_write_failed: {type(exc).__name__}: {exc}")
+
+
 def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
     """Phase 2 -- CC-First deterministic graph construction + enrichment.
 
@@ -93740,56 +97999,18 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
     log_header("  STEP 2a — CC Parser (deterministic)")
     t2a = Timer()
     if not dry_run:
-        from graph.cc_parser import parse_cc_output
-        from graph.schema import ProjectNode
-        from graph.store import GraphStore
-
-        config = _read_onboarding_config(PROJECT_DIR)
-        frame_budget = _project_frame_budget(PROJECT_DIR)
-        project_node = ProjectNode(
-            project_id=config.get("projectId", ""),
-            title=config.get("projectName", ""),
-            pipeline=config.get("pipeline", "story_upload"),
-            creative_freedom=config.get("creativeFreedom", "balanced"),
-            creative_freedom_permission=config.get("creativeFreedomPermission", ""),
-            creative_freedom_failure_modes=config.get("creativeFreedomFailureModes", ""),
-            dialogue_policy=config.get("dialoguePolicy", ""),
-            frame_budget=frame_budget,
-            output_size=derive_output_size_from_frame_budget(
-                config.get("frameBudget", config.get("outputSize", "auto"))
-            ),
-            output_size_label=derive_output_size_label_from_frame_budget(
-                config.get("frameBudget", config.get("outputSizeLabel", "auto"))
-            ),
-            frame_range=derive_frame_range_from_budget(
-                config.get("frameBudget", config.get("frameRange"))
-            ),
-            media_style=config.get("mediaStyle", "live_clear"),
-            media_style_prefix=config.get("mediaStylePrefix", ""),
-            aspect_ratio=config.get("aspectRatio", "16:9"),
-            style=config.get("style", []),
-            genre=config.get("genre", []),
-            mood=config.get("mood", []),
-            extra_details=config.get("extraDetails", ""),
-            source_files=config.get("sourceFiles", []),
-        )
-
-        graph = parse_cc_output(PROJECT_DIR, project_node)
-        store = GraphStore(PROJECT_DIR)
-        store.save(graph)
-        from graph.reference_collector import ReferenceImageCollector
-
-        ReferenceImageCollector(graph, Path(PROJECT_DIR)).sync_cast_bible(
-            store=store,
+        graph, store, origin = _phase_2a_build_or_resume_graph(
+            PROJECT_DIR,
+            rebuild_forced=bool(REBUILD_GRAPH),
             run_id=PIPELINE_RUN_ID,
-            sequence_id=project_node.project_id,
         )
-        log_ok(
-            f"Parser complete in {t2a.elapsed_str()}: "
-            f"{len(graph.frames)} frames, {len(graph.cast)} cast, "
-            f"{len(graph.locations)} locations, {len(graph.props)} props, "
-            f"{len(graph.edges)} edges"
-        )
+        if origin != "resumed_from_disk":
+            log_ok(
+                f"Parser complete in {t2a.elapsed_str()} (origin={origin}): "
+                f"{len(graph.frames)} frames, {len(graph.cast)} cast, "
+                f"{len(graph.locations)} locations, {len(graph.props)} props, "
+                f"{len(graph.edges)} edges"
+            )
     else:
         log("[DRY-RUN] Would run cc_parser.parse_cc_output() → NarrativeGraph", YELLOW)
 
@@ -95936,11 +100157,20 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Stream live progress updates for long-running batch phases.",
     )
+    parser.add_argument(
+        "--rebuild-graph",
+        action="store_true",
+        help=(
+            "Ops escape hatch: force Phase 2a to re-run the CC parser and "
+            "overwrite any existing graph/narrative_graph.json. Default is "
+            "to preserve the on-disk graph on resume (Mission B / Fix 2)."
+        ),
+    )
     return parser.parse_args()
 
 
 def main() -> None:
-    global PROJECT_DIR, MANIFEST_PATH, LOGS_DIR, PIPELINE_LOGS_DIR, DEFAULT_MODEL, AUDIT_PHASE2, PIPELINE_RUN_ID, LIVE_MODE
+    global PROJECT_DIR, MANIFEST_PATH, LOGS_DIR, PIPELINE_LOGS_DIR, DEFAULT_MODEL, AUDIT_PHASE2, PIPELINE_RUN_ID, LIVE_MODE, REBUILD_GRAPH
     args = parse_args()
     dry_run   = args.dry_run
     only_phase = args.phase
@@ -95948,6 +100178,7 @@ def main() -> None:
     parallel_p4 = args.parallel_phase4
     AUDIT_PHASE2 = args.audit
     LIVE_MODE = bool(args.live)
+    REBUILD_GRAPH = bool(getattr(args, "rebuild_graph", False))
 
     if only_phase is not None and through_phase is not None:
         fail("Use either --phase or --through-phase, not both.")
@@ -96260,8 +100491,18 @@ def _persist_event_safely(payload: dict[str, Any]) -> None:
         return
     try:
         sink(payload)
-    except Exception:  # pragma: no cover - pure observability path
-        pass
+    except Exception as exc:  # pragma: no cover - pure observability path
+        # Log at DEBUG via the stdlib logger directly. Going through log_event /
+        # log_exception here would re-enter this sink (level >= WARNING) and
+        # can recurse if the sink itself is the failure source. DEBUG bypasses
+        # that path and still surfaces the failure when SCREENWIRE_LOG_LEVEL=DEBUG.
+        logging.getLogger(__name__).debug(
+            "persist_event_sink_failed",
+            extra={
+                "event": "persist_event_sink_failed",
+                "fields": {"error_type": type(exc).__name__, "error": str(exc)[:300]},
+            },
+        )
 
 
 def _utc_now() -> str:
@@ -97267,7 +101508,7 @@ from dotenv import load_dotenv
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
@@ -97285,6 +101526,13 @@ from llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from llm.project_tools import build_project_tools, make_project_tool_executor
 from llm.xai_client import SyncXAIClient
 from runtime_logging import configure_logging, log_event, log_exception
+from graph.api import (
+    bind_correlation_id,
+    current_correlation_id,
+    install_correlation_log_filter,
+    reset_correlation_id,
+    trace_fields as _trace_fields,
+)
 from telemetry import activate_run_context, current_phase, current_run_id, emit_event
 from workspace_api import (
     append_ui_event,
@@ -97346,6 +101594,13 @@ APP_DIR = Path(__file__).resolve().parent
 load_dotenv(APP_DIR / ".env")
 
 LOGGER = configure_logging("screenwire-web")
+
+# Pillar 1.3 — Cross-service tracing. The filter stamps every stdout record
+# with [cid=<uuid>] whenever a request/job has bound a correlation_id via
+# bind_correlation_id() (set by ui_route_audit_middleware below). Operators
+# grep the same ID from a pipeline_events JSONB row straight into Railway
+# stdout. See AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3.
+install_correlation_log_filter(logging.getLogger())
 
 _project_dir_env = str(os.getenv("PROJECT_DIR") or "").strip()
 SINGLE_PROJECT_DIR = Path(_project_dir_env).resolve() if _project_dir_env else None
@@ -97519,10 +101774,47 @@ ALLOWED_ORIGINS = _parse_allowed_origins()
 ALLOW_CREDENTIALS = "*" not in ALLOWED_ORIGINS
 
 
+# Pillar 1.3 — shadow the bare `log_event` / `log_exception` imports so
+# direct-call sites in this module (there are ~26 of them) automatically pick
+# up correlation_id / service_origin / timestamp_utc without a mass migration.
+# The `log()` / `log_exception_with_context()` helpers above keep their own
+# injection because they build request_id/project_id first.
+_raw_log_event = log_event
+_raw_log_exception = log_exception
+
+
+def _inject_trace_fields(fields: dict[str, Any]) -> dict[str, Any]:
+    """Pillar 1.3 — stamp every structured event with the canonical trace
+    bundle (correlation_id, service_origin, timestamp_utc) so pipeline_events
+    rows are usable as index cards into Railway stdout. Caller-supplied
+    values win — the middleware-bound correlation_id only fills gaps. When
+    no request is bound (startup, background tasks), service_origin defaults
+    to "web" since this module is only imported by the web gateway.
+    """
+    bundle = _trace_fields()
+    for key, value in bundle.items():
+        if fields.get(key) in (None, "") and value:
+            fields[key] = value
+    if not fields.get("service_origin"):
+        fields["service_origin"] = "web"
+    if not fields.get("timestamp_utc"):
+        fields["timestamp_utc"] = datetime.now(timezone.utc).isoformat()
+    return fields
+
+
+def log_event(logger, level, event, /, **fields):  # type: ignore[no-redef]
+    _raw_log_event(logger, level, event, **_inject_trace_fields(dict(fields)))
+
+
+def log_exception(logger, event, exc, /, *, level=logging.ERROR, **fields):  # type: ignore[no-redef]
+    _raw_log_exception(logger, event, exc, level=level, **_inject_trace_fields(dict(fields)))
+
+
 def log(module: str, message: str, **fields: Any) -> None:
     logger = logging.getLogger(module)
     request_id = fields.pop("request_id", None) or _request_id_var.get()
     project_id = fields.pop("project_id", None) or (_project_dir_var.get().name if _project_dir_var.get() else None)
+    fields = _inject_trace_fields(fields)
     log_event(
         logger,
         logging.INFO,
@@ -97545,6 +101837,7 @@ def log_exception_with_context(
     logger = logging.getLogger(module)
     request_id = fields.pop("request_id", None) or _request_id_var.get()
     project_id = fields.pop("project_id", None) or (_project_dir_var.get().name if _project_dir_var.get() else None)
+    fields = _inject_trace_fields(fields)
     log_exception(
         logger,
         event,
@@ -98364,6 +102657,19 @@ async def ui_route_audit_middleware(request: Request, call_next):
     started = datetime.now(timezone.utc)
     request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
     request_token = _request_id_var.set(request_id)
+    # Pillar 1.3 — bind a cross-service correlation_id on every inbound
+    # request. Honour an upstream x-correlation-id header (set by the web
+    # gateway when it proxies a request that originated elsewhere) so a
+    # single ID threads from browser -> gateway -> sidecar -> worker. If no
+    # header is present we generate a fresh UUID4. The same ID lands in
+    # pipeline_events JSONB details and in the [cid=...] prefix on every
+    # stdout line, making `grep <id> <railway_log>` a one-step operator drill.
+    inbound_cid = (
+        request.headers.get("x-correlation-id")
+        or request.headers.get("x-screenwire-correlation-id")
+        or request_id
+    )
+    correlation_tokens = bind_correlation_id(inbound_cid, "web")
     project_token: contextvars.Token[Path | None] | None = None
     project_id = _extract_project_id_from_path(path)
     project_dir: Path | None = None
@@ -98376,6 +102682,7 @@ async def ui_route_audit_middleware(request: Request, call_next):
             project_dir = await _ensure_default_project_dir_async()
             project_token = _set_project_context(project_dir)
     except Exception:
+        reset_correlation_id(correlation_tokens)
         _request_id_var.reset(request_token)
         raise
 
@@ -98421,6 +102728,7 @@ async def ui_route_audit_middleware(request: Request, call_next):
         )
         if project_token is not None:
             _project_dir_var.reset(project_token)
+        reset_correlation_id(correlation_tokens)
         _request_id_var.reset(request_token)
         raise
 
@@ -98442,6 +102750,10 @@ async def ui_route_audit_middleware(request: Request, call_next):
 
     duration_ms = (datetime.now(timezone.utc) - started).total_seconds() * 1000.0
     response.headers["x-request-id"] = request_id
+    # Pillar 1.3 — echo the correlation_id so downstream callers (browser,
+    # curl, gateway) can stash it alongside the request and supply it again
+    # on retries to keep the trace chain intact.
+    response.headers["x-correlation-id"] = current_correlation_id()
     log(
         "HTTP",
         "Completed request",
@@ -98454,6 +102766,7 @@ async def ui_route_audit_middleware(request: Request, call_next):
     )
     if project_token is not None:
         _project_dir_var.reset(project_token)
+    reset_correlation_id(correlation_tokens)
     _request_id_var.reset(request_token)
 
     return response
@@ -99155,8 +103468,31 @@ def _supabase_job_to_worker_payload(
     # computation so the number matches what the workspace snapshot
     # reports for the same project. Non-enumerable active phases
     # (phase 0 verify, phase 6 export mid-run) leave this as None.
+    #
+    # graph_state_persistence 2026-04-23 Fix 1 — pass the cached row
+    # through so `pipeline_runtime_progress` can emit `kind="failure"`
+    # when `status="error"` and `kind="stalled"` when the row is still
+    # `running` but hasn't been updated in >60 s. The row is already
+    # in-hand from `_project_workers_payload_async`'s single
+    # `list_pipeline_jobs` call, so this threads through at zero new
+    # Supabase cost.
+    pipeline_job_status = _pipeline_job_status_from_row(row)
     try:
-        sub_progress = _job_sub_progress(target_phase) if status in {"running", "idle"} else None
+        if status in {"running", "idle"}:
+            sub_progress = _job_sub_progress(
+                target_phase,
+                pipeline_job_status=pipeline_job_status,
+            )
+        elif status == "error":
+            # Reuse the same path so the failure sentinel lands on the
+            # worker payload even after the worker has moved the row
+            # out of the running/idle set.
+            sub_progress = _job_sub_progress(
+                target_phase,
+                pipeline_job_status=pipeline_job_status,
+            )
+        else:
+            sub_progress = None
     except Exception:
         sub_progress = None
 
@@ -99334,9 +103670,14 @@ async def _sync_job_state_to_supabase(job: dict[str, Any]) -> None:
             active_phase=int(job.get("activePhase") or 0) or None,
             target_phase=int(job.get("targetPhase") or 0) or None,
             cancel_requested=bool(job.get("cancelRequested")),
+            # Pillar 1.3 — thread the web-side correlation_id into the job
+            # payload so the worker can adopt the same trace ID on claim.
+            # If the job dict already carries one (it will once the local
+            # UI state is the source of truth) we preserve it.
             payload={
                 "phaseNumbers": list(job.get("phaseNumbers") or []),
                 "cancelRequested": bool(job.get("cancelRequested")),
+                "correlation_id": str(job.get("correlationId") or current_correlation_id()),
             },
             worker_name=str(job.get("workerName") or ""),
         )
@@ -99405,6 +103746,15 @@ def _default_job_complete_message(job_name: str, target_phase: int) -> str:
     if target_phase >= 0:
         return f"Phase {target_phase} completed"
     return "Pipeline phases completed"
+
+
+def _pipeline_spawn_kwargs(job_name: str, target_phase: int) -> dict[str, Any]:
+    if job_name == "frame_generation" or target_phase == 4:
+        return {
+            "prelaunch": _finalize_review_and_resume_phase4,
+            "prelaunch_message": "Applying review updates before frame generation...",
+        }
+    return {}
 
 
 def _phase_complete(manifest: dict[str, Any], phase_number: int) -> bool:
@@ -99486,9 +103836,43 @@ def _job_checkpoint_progress(target_phase: int) -> tuple[int, int]:
     return active_phase, progress
 
 
-def _job_progress_details(target_phase: int) -> tuple[int, int, str]:
+def _pipeline_job_status_from_row(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Project a cached `screenwire_pipeline_jobs` row onto the shape
+    expected by `workspace_api._active_phase_detail` /
+    `pipeline_runtime_progress` for Pillar 2.4B (graph_state_persistence
+    2026-04-23 Fix 1).
+
+    The row is the one we already fetched in
+    `_project_workers_payload_async` (a single `list_pipeline_jobs` call
+    per workspace snapshot) or in `_schedule_pipeline_job` — NOT a
+    fresh Supabase lookup. Returning `None` for a missing / malformed
+    row keeps the legacy pre-Fix-1 progress behaviour.
+    """
+    if not isinstance(row, dict):
+        return None
+    status = str(row.get("status") or "").strip().lower()
+    if not status:
+        return None
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    return {
+        "status": status,
+        "updated_at": str(row.get("updated_at") or ""),
+        "message": str(row.get("message") or ""),
+        "payload": payload,
+    }
+
+
+def _job_progress_details(
+    target_phase: int,
+    pipeline_job_status: dict[str, Any] | None = None,
+) -> tuple[int, int, str]:
     manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
-    details = pipeline_runtime_progress(PROJECT_DIR, manifest, target_phase)
+    details = pipeline_runtime_progress(
+        PROJECT_DIR,
+        manifest,
+        target_phase,
+        pipeline_job_status=pipeline_job_status,
+    )
     return (
         int(details.get("activePhase") or target_phase),
         int(details.get("progress") or 0),
@@ -99496,14 +103880,29 @@ def _job_progress_details(target_phase: int) -> tuple[int, int, str]:
     )
 
 
-def _job_sub_progress(target_phase: int) -> dict[str, Any] | None:
+def _job_sub_progress(
+    target_phase: int,
+    pipeline_job_status: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
     """Return the structured {kind, done, expected} sub-progress for
     the current pipeline target_phase, or None when the active phase
     isn't enumerable. CONCURRENCY_ROADMAP F3 — lets worker rows +
     workspace snapshot carry a structured counter alongside the
-    opaque message string."""
+    opaque message string.
+
+    When `pipeline_job_status` is provided (a cached pipeline_jobs row
+    projected via `_pipeline_job_status_from_row`) the returned dict may
+    carry `kind="failure"` or `kind="stalled"` sentinels per
+    graph_state_persistence 2026-04-23 Fix 1, so the UI can render a
+    red failure badge or an amber stalled indicator instead of a frozen
+    progress bar."""
     manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
-    details = pipeline_runtime_progress(PROJECT_DIR, manifest, target_phase)
+    details = pipeline_runtime_progress(
+        PROJECT_DIR,
+        manifest,
+        target_phase,
+        pipeline_job_status=pipeline_job_status,
+    )
     sub = details.get("subProgress")
     if isinstance(sub, dict) and "kind" in sub:
         return sub
@@ -99655,6 +104054,30 @@ async def _active_queue_jobs(project_id: str) -> list[dict[str, Any]]:
             project_id=project_id,
         )
         return []
+
+
+async def _failed_queue_job(project_id: str, job_key: str) -> dict[str, Any] | None:
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        return None
+    get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
+    if get_pipeline_job is None:
+        return None
+    try:
+        row = await get_pipeline_job(project_id, job_key)
+    except Exception as exc:
+        log_exception_with_context(
+            "SupabasePersistence",
+            "failed_queue_job_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_key=job_key,
+        )
+        return None
+    if str((row or {}).get("status") or "").strip().lower() != "error":
+        return None
+    return row
 
 
 def _queue_job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, ...]] | None:
@@ -100123,14 +104546,20 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         return
 
     job_name, target_phase = next_target
+    if _queue_execution_enabled():
+        failed_job = await _failed_queue_job(project_id, job_name)
+        if failed_job is not None:
+            log(
+                "PipelineCatchup",
+                "Skipped automatic catch-up because the latest queue job failed and requires an explicit retry",
+                project_id=project_id,
+                job_name=job_name,
+                target_phase=target_phase,
+                failure_message=str(failed_job.get("message") or ""),
+            )
+            return
     log("PipelineCatchup", "Scheduling pipeline catch-up", project_id=project_id, job_name=job_name, target_phase=target_phase)
-    spawn_kwargs: dict[str, Any] = {}
-    if job_name == "frame_generation":
-        spawn_kwargs = {
-            "prelaunch": _finalize_review_and_resume_phase4,
-            "prelaunch_message": "Applying review updates before frame generation...",
-        }
-    await _spawn_pipeline_phase_job(job_name, target_phase, **spawn_kwargs)
+    await _spawn_pipeline_phase_job(job_name, target_phase, **_pipeline_spawn_kwargs(job_name, target_phase))
 
 
 def _mark_timeline_video_dirty(reason: str, *, source: str, subject_id: str | None = None) -> None:
@@ -100497,8 +104926,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             "frame_generation",
             4,
             display_name="Frame Generation",
-            prelaunch=_finalize_review_and_resume_phase4,
-            prelaunch_message="Applying review updates before frame generation...",
+            **_pipeline_spawn_kwargs("frame_generation", 4),
         )
     elif normalized_gate == "timeline":
         await _spawn_pipeline_phase_job(
@@ -100686,6 +105114,12 @@ async def _spawn_pipeline_phase_job(
             )
 
             queue_message = f"Queued: {running_message or progress_message}"
+            # Pillar 1.3 — stamp the web->worker boundary with the
+            # correlation_id bound on this request. The worker reads it off
+            # the job payload in run_claimed_job() and re-binds the same ID
+            # into its own ContextVar so the [cid=...] prefix carries
+            # through subprocess stdout.
+            dispatch_correlation_id = current_correlation_id()
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_name,
@@ -100698,9 +105132,13 @@ async def _spawn_pipeline_phase_job(
                 payload={
                     "phaseNumbers": phases,
                     "cancelRequested": False,
+                    "correlation_id": dispatch_correlation_id,
                 },
                 worker_name="",
             )
+            # Track the correlation_id on the in-memory job row so subsequent
+            # _sync_job_state_to_supabase writes keep the same trace ID.
+            job["correlationId"] = dispatch_correlation_id
             log("Queue", "Queued pipeline job", project_id=project_id, job_name=job_name, target_phase=target_phase, phases=phases)
             job["message"] = queue_message
             return job
@@ -100856,15 +105294,56 @@ async def _spawn_pipeline_phase_job(
 
 @app.get("/health")
 async def health():
-    return {
-        "status": "ok",
+    """Deep readiness probe (Pillar 2.3A).
+
+    Verifies the web process is alive AND that Supabase is reachable by
+    issuing a lightweight SELECT-1-equivalent query through PostgREST.
+    Returns 503 when the dependency check fails so orchestrators never see
+    a green status while the database is unreachable. This handler MUST
+    never raise — any failure is captured and reported as a degraded state.
+    """
+    persistence = get_supabase_persistence(http_client)
+    supabase_configured = persistence is not None
+    supabase_status: str = "ok"
+
+    if persistence is None:
+        supabase_status = "error: not_configured"
+    else:
+        try:
+            # Readiness probe (not liveness): round-trip a minimal SELECT to
+            # Supabase/PostgREST so a broken DB connection surfaces as 503
+            # instead of a false-green liveness response. `select=id&limit=1`
+            # is the cheapest real query we can issue against a known table.
+            await asyncio.wait_for(
+                persistence.select_rows(
+                    SCREENWIRE_PIPELINE_JOBS_TABLE,
+                    filters={"limit": "1"},
+                    columns="id",
+                ),
+                timeout=2.0,
+            )
+        except asyncio.TimeoutError:
+            supabase_status = "error: timeout"
+        except Exception as exc:  # noqa: BLE001 — probe must never raise
+            raw_reason = (str(exc).splitlines() or [""])[0].strip()
+            reason = raw_reason[:120] if raw_reason else exc.__class__.__name__
+            supabase_status = f"error: {reason}"
+
+    overall_ok = supabase_status == "ok"
+    body = {
+        # Readiness contract (Pillar 2.3A)
+        "status": "ok" if overall_ok else "degraded",
+        "service": "web",
+        "dependencies": {"supabase": supabase_status},
+        # Legacy fields preserved for backward compatibility with existing callers.
         "mode": "hosted" if HOSTED_MODE else "single-project",
         "executionMode": SCREENWIRE_EXECUTION_MODE,
-        "supabaseConfigured": get_supabase_persistence(http_client) is not None,
+        "supabaseConfigured": supabase_configured,
         "replicateConfigured": bool(REPLICATE_API_TOKEN),
         "xaiConfigured": bool(XAI_API_KEY),
         "projectsRoot": str(PROJECTS_ROOT),
     }
+    return JSONResponse(status_code=200 if overall_ok else 503, content=body)
 
 
 @app.get("/api/project/current")
@@ -101769,6 +106248,51 @@ async def cancel_worker(worker_id: str, request: Request):
         raise HTTPException(status_code=409, detail=f"Worker '{worker_id}' cannot be stopped")
     await _cancel_ui_pipeline_job(job)
     return {"cancelled": worker_id}
+
+
+@app.post("/api/projects/{project_id}/workers/{worker_id}/retry")
+async def retry_worker(project_id: str, worker_id: str):
+    _assert_project(project_id)
+
+    if _queue_execution_enabled():
+        failed_job = await _failed_queue_job(project_id, worker_id)
+        if failed_job is None:
+            persistence = get_supabase_persistence(http_client)
+            if persistence is None:
+                raise HTTPException(status_code=503, detail="Queue persistence is unavailable")
+            job = await persistence.get_pipeline_job(project_id, worker_id)
+            if job is None:
+                raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
+            raise HTTPException(
+                status_code=409,
+                detail=f"Worker '{worker_id}' is not in a retryable failed state",
+            )
+
+        target_phase = int(failed_job.get("target_phase") or 0)
+        if target_phase <= 0:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Worker '{worker_id}' does not have a retryable target phase",
+            )
+        return await _spawn_pipeline_phase_job(
+            worker_id,
+            target_phase,
+            **_pipeline_spawn_kwargs(worker_id, target_phase),
+        )
+
+    phase_by_worker = {
+        "preproduction_build": 3,
+        "frame_generation": 4,
+        "video_generation": 5,
+    }
+    target_phase = phase_by_worker.get(worker_id)
+    if target_phase is None:
+        raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
+    return await _spawn_pipeline_phase_job(
+        worker_id,
+        target_phase,
+        **_pipeline_spawn_kwargs(worker_id, target_phase),
+    )
 
 
 @app.get("/api/projects/{project_id}/chat")
@@ -111678,6 +116202,60 @@ export interface AdminSnapshot {
 .env.*.local
 ```
 
+## `supabase/.temp/cli-latest`
+
+```
+v2.90.0
+```
+
+## `supabase/.temp/gotrue-version`
+
+```
+v2.188.1
+```
+
+## `supabase/.temp/linked-project.json`
+
+```json
+{"ref":"ecemhjaqlfzbirxwtudc","name":"morpheus-wire","organization_id":"ysyxdfipqrnzncvvqqhk","organization_slug":"ysyxdfipqrnzncvvqqhk"}
+```
+
+## `supabase/.temp/pooler-url`
+
+```
+postgresql://postgres.ecemhjaqlfzbirxwtudc@aws-1-us-east-1.pooler.supabase.com:5432/postgres
+```
+
+## `supabase/.temp/postgres-version`
+
+```
+17.6.1.104
+```
+
+## `supabase/.temp/project-ref`
+
+```
+ecemhjaqlfzbirxwtudc
+```
+
+## `supabase/.temp/rest-version`
+
+```
+v14.5
+```
+
+## `supabase/.temp/storage-migration`
+
+```
+operation-ergonomics
+```
+
+## `supabase/.temp/storage-version`
+
+```
+v1.54.0
+```
+
 ## `supabase/AUTH_EMAIL_ROLLOUT.md`
 
 ```md
@@ -115267,6 +119845,47 @@ SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_screenwire_pipeline_job"
 _PIPELINE_EVENTS_DISABLED_UNTIL: float = 0.0
 _PIPELINE_EVENTS_COOLDOWN_SECONDS = 300
 _PIPELINE_EVENTS_MAX_DETAILS_LEN = 4000
+
+# Pillar 1.2 C — asset mirror cache integrity.
+# Max retry attempts for mirror_remote_asset_to_cache when checksum
+# validation fails in flight. First failure wipes the entry and retries
+# once; second failure raises AssetCacheCorruption so the caller can
+# decide whether to serve a placeholder (HTTP layer) or escalate
+# (worker layer). Placeholders are NOT emitted at this layer —
+# placeholders are an HTTP concern, never a worker cache concern.
+_ASSET_MIRROR_MAX_ATTEMPTS = 2
+_ASSET_MIRROR_BACKOFF_BASE_SECONDS = 1.0
+_ASSET_MIRROR_BACKOFF_MAX_SECONDS = 10.0
+
+
+class AssetCacheCorruption(Exception):
+    """Raised when an asset mirror fetch repeatedly fails checksum validation.
+
+    Structured escalation: the mirror cache refuses to serve a
+    corrupted byte-string to the pipeline. The caller must decide
+    whether to fall back (HTTP placeholder) or propagate (worker
+    failure classification). Pillar 1.2 C.
+    """
+
+    def __init__(
+        self,
+        rel_path: str,
+        *,
+        expected_sha: str,
+        actual_sha: str,
+        attempts: int,
+        cause: BaseException | None = None,
+    ) -> None:
+        super().__init__(
+            f"asset_cache_corruption rel_path={rel_path!r} "
+            f"expected_sha={expected_sha[:16]!r} actual_sha={actual_sha[:16]!r} "
+            f"attempts={attempts}"
+        )
+        self.rel_path = rel_path
+        self.expected_sha = expected_sha
+        self.actual_sha = actual_sha
+        self.attempts = attempts
+        self.cause = cause
 DEFAULT_GRAPH_SYNC_TTL_SECONDS = max(0, int(os.getenv("SCREENWIRE_GRAPH_SYNC_TTL_SECONDS") or "5"))
 _GRAPH_SYNC_CACHE: dict[str, dict[str, Any]] = {}
 
@@ -115950,19 +120569,235 @@ class SupabasePersistence:
             str(row["storage_object_path"]),
         )
 
+    @staticmethod
+    def _mirror_cache_sidecar(cache_path: Path) -> Path:
+        """Path to the sha256 sidecar for a mirror-cache entry.
+
+        Persisted alongside the cached file so every read can verify
+        integrity locally (catches bit-rot, half-written files, and
+        mid-download interruptions). Pillar 1.2 C.
+        """
+        return cache_path.with_name(cache_path.name + ".sha256")
+
+    @staticmethod
+    def _mirror_cache_partial(cache_path: Path) -> Path:
+        """Temp-file path used by the temp-then-rename write discipline.
+
+        An orphan ``.partial`` file means a download was interrupted
+        between the ``write_bytes`` and the ``os.replace`` — treat it as
+        corruption and wipe the entry on the next read (Pillar 1.2 C).
+        """
+        return cache_path.with_name(cache_path.name + ".partial")
+
+    @staticmethod
+    def _wipe_mirror_cache_entry(
+        cache_path: Path,
+        *,
+        rel_path: str,
+        reason: str,
+    ) -> None:
+        """Atomically remove a corrupted cache entry and its sidecar / partial.
+
+        Best-effort: each unlink is independent so a failure on one
+        doesn't leave a stale companion. Logged at WARNING so operators
+        can correlate a cache miss to the upstream cause.
+        """
+        sidecar = SupabasePersistence._mirror_cache_sidecar(cache_path)
+        partial = SupabasePersistence._mirror_cache_partial(cache_path)
+        for path in (cache_path, sidecar, partial):
+            try:
+                if path.exists():
+                    path.unlink()
+            except OSError:
+                # Leave the stray file; the next read-path pass will
+                # re-classify it as corrupt and retry the wipe.
+                pass
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "asset_cache_entry_wiped",
+            rel_path=rel_path,
+            cache_path=str(cache_path),
+            reason=reason,
+        )
+
     async def mirror_remote_asset_to_cache(self, project_dir: Path, rel_path: str | Path) -> Path:
+        """Mirror a Supabase Storage object into the local on-demand cache.
+
+        Pillar 1.2 C — corrupted partial-download handling:
+
+        * Writes are atomic (temp + ``os.replace``). An orphan
+          ``.partial`` file or a cache entry whose ``.sha256`` sidecar
+          is missing is treated as corruption and wiped before refetch.
+        * Every cached file has a sha256 sidecar persisted alongside it.
+          Every read verifies the sidecar; mismatch wipes the entry and
+          refetches exactly once with exponential backoff.
+        * On a second failure the mirror raises
+          :class:`AssetCacheCorruption`. Placeholders are an HTTP-layer
+          concern; the worker cache never hands poisoned bytes to the
+          pipeline.
+
+        Behavior is unchanged for the happy path: existing callers that
+        only check the return value still get a valid on-disk path.
+        """
         normalized_rel = _normalize_rel_path(rel_path)
         local_path = project_dir / normalized_rel
         if local_path.exists():
             return local_path
+
+        cache_path = project_dir / ".cache" / "supabase_mirror" / normalized_rel
+        sidecar_path = self._mirror_cache_sidecar(cache_path)
+        partial_path = self._mirror_cache_partial(cache_path)
+
+        # ── Read-path integrity guard ──────────────────────────────
+        if cache_path.exists():
+            if partial_path.exists():
+                # A previous write crashed between `write_bytes` and
+                # `os.replace` — treat as corruption.
+                self._wipe_mirror_cache_entry(
+                    cache_path,
+                    rel_path=normalized_rel,
+                    reason="orphan_partial_file",
+                )
+            elif not sidecar_path.exists():
+                # Legacy cache entry or mid-write crash: no integrity
+                # proof. Refuse to serve; re-fetch with the sidecar.
+                self._wipe_mirror_cache_entry(
+                    cache_path,
+                    rel_path=normalized_rel,
+                    reason="missing_sidecar",
+                )
+            else:
+                try:
+                    expected_local = sidecar_path.read_text(encoding="utf-8").strip()
+                    actual_local = hashlib.sha256(cache_path.read_bytes()).hexdigest()
+                except OSError as exc:
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "asset_cache_read_failed",
+                        rel_path=normalized_rel,
+                        cache_path=str(cache_path),
+                        error_type=type(exc).__name__,
+                        error=str(exc)[:200],
+                    )
+                    self._wipe_mirror_cache_entry(
+                        cache_path,
+                        rel_path=normalized_rel,
+                        reason="cache_read_error",
+                    )
+                else:
+                    if expected_local and actual_local == expected_local:
+                        return cache_path
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "asset_cache_corruption_detected",
+                        rel_path=normalized_rel,
+                        cache_path=str(cache_path),
+                        expected_sha=expected_local,
+                        actual_sha=actual_local,
+                        detection="sidecar_mismatch",
+                    )
+                    self._wipe_mirror_cache_entry(
+                        cache_path,
+                        rel_path=normalized_rel,
+                        reason="sidecar_checksum_mismatch",
+                    )
+
+        # ── Fetch-and-write path, with single retry on corruption ──
         row = await self.get_asset_by_rel_path(project_dir.name, normalized_rel)
         if row is None:
             raise FileNotFoundError(normalized_rel)
-        content = await self.download_storage_object(str(row["storage_bucket"]), str(row["storage_object_path"]))
-        cache_path = project_dir / ".cache" / "supabase_mirror" / normalized_rel
-        cache_path.parent.mkdir(parents=True, exist_ok=True)
-        cache_path.write_bytes(content)
-        return cache_path
+        bucket = str(row["storage_bucket"])
+        object_path = str(row["storage_object_path"])
+        expected_remote_sha = str(row.get("checksum_sha256") or "").strip().lower()
+
+        last_exc: BaseException | None = None
+        last_actual_sha = ""
+        for attempt in range(1, _ASSET_MIRROR_MAX_ATTEMPTS + 1):
+            if attempt > 1:
+                delay = min(
+                    _ASSET_MIRROR_BACKOFF_MAX_SECONDS,
+                    _ASSET_MIRROR_BACKOFF_BASE_SECONDS * (2 ** (attempt - 2)),
+                )
+                await asyncio.sleep(delay)
+
+            try:
+                content = await self.download_storage_object(bucket, object_path)
+            except Exception as exc:  # network / transport failure
+                last_exc = exc
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "asset_cache_fetch_failed",
+                    rel_path=normalized_rel,
+                    cache_path=str(cache_path),
+                    attempt=attempt,
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:200],
+                )
+                continue
+
+            actual_sha = hashlib.sha256(content).hexdigest()
+            last_actual_sha = actual_sha
+
+            if expected_remote_sha and actual_sha != expected_remote_sha:
+                # In-flight corruption (packet loss, truncated body, etc.)
+                # Wipe anything we may have half-landed and retry.
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "asset_cache_corruption_detected",
+                    rel_path=normalized_rel,
+                    cache_path=str(cache_path),
+                    expected_sha=expected_remote_sha,
+                    actual_sha=actual_sha,
+                    detection="in_flight_mismatch",
+                    attempt=attempt,
+                )
+                self._wipe_mirror_cache_entry(
+                    cache_path,
+                    rel_path=normalized_rel,
+                    reason="in_flight_checksum_mismatch",
+                )
+                continue
+
+            # ── Atomic write: temp → rename, then sidecar ──────────
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                partial_path.write_bytes(content)
+                os.replace(partial_path, cache_path)
+                sidecar_tmp = sidecar_path.with_name(sidecar_path.name + ".tmp")
+                sidecar_tmp.write_text(actual_sha, encoding="utf-8")
+                os.replace(sidecar_tmp, sidecar_path)
+            except OSError as exc:
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "asset_cache_write_failed",
+                    rel_path=normalized_rel,
+                    cache_path=str(cache_path),
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:200],
+                )
+                self._wipe_mirror_cache_entry(
+                    cache_path,
+                    rel_path=normalized_rel,
+                    reason="cache_write_error",
+                )
+                last_exc = exc
+                continue
+
+            return cache_path
+
+        raise AssetCacheCorruption(
+            normalized_rel,
+            expected_sha=expected_remote_sha,
+            actual_sha=last_actual_sha,
+            attempts=_ASSET_MIRROR_MAX_ATTEMPTS,
+            cause=last_exc,
+        )
 
     # Kinds whose local copy is safe to unlink after a successful Supabase
     # upload. These are the big, immutable, generation-output files — the
@@ -118014,6 +122849,180 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 ```
 
+## `tests/fixtures/bare_except_fixture.py`
+
+```python
+"""Fixture for ``tools/morpheus_lint.py`` — not executed at runtime.
+
+Each handler below is annotated with the expected verdict (``FAIL`` / ``PASS``).
+The companion test ``tests/test_morpheus_lint.py`` parses this file with the
+linter and asserts the violating line numbers match ``EXPECTED_FAIL_LINES``.
+
+# @AI_STATUS:TESTED
+# @AI_REASONING: Cases are grouped to exercise every branch of
+# ``_handler_catches_broad``, ``_handler_body_is_handled`` and
+# ``_handler_is_suppressed``. Keep the ``EXPECTED_FAIL_LINES`` list in sync
+# whenever handlers are added/removed above.
+"""
+
+from __future__ import annotations
+
+import logging
+
+
+logger = logging.getLogger(__name__)
+
+
+def log_exception(exc):  # stand-in for project's runtime_logging.log_exception
+    logger.error("stub: %s", exc)
+
+
+# ---------------------------------------------------------------------------
+# FAIL cases — silent swallow of broad exceptions (no logging, no raise,
+# no suppression). Line numbers captured in EXPECTED_FAIL_LINES below.
+# ---------------------------------------------------------------------------
+
+
+def fail_pass():
+    try:
+        int("x")
+    except Exception:  # FAIL line  (recorded below)
+        pass
+
+
+def fail_return_none():
+    try:
+        int("x")
+    except Exception:  # FAIL line
+        return None
+
+
+def fail_bare_except():
+    try:
+        int("x")
+    except:  # FAIL line — bare `except:` is broad too
+        return 0
+
+
+def fail_tuple_with_exception():
+    try:
+        int("x")
+    except (ValueError, Exception):  # FAIL line — tuple contains Exception
+        return 0
+
+
+def fail_base_exception():
+    try:
+        int("x")
+    except BaseException:  # FAIL line
+        return 0
+
+
+def fail_nested_inside_try():
+    try:
+        try:
+            int("x")
+        except Exception:  # FAIL line — nested handler, still silent
+            pass
+    except ValueError:
+        pass  # narrow handler → not a violation
+
+
+# ---------------------------------------------------------------------------
+# PASS cases — these must NOT trigger the rule.
+# ---------------------------------------------------------------------------
+
+
+def pass_log_exception_helper():
+    try:
+        int("x")
+    except Exception as exc:
+        log_exception(exc)  # project-style helper
+
+
+def pass_logger_exception():
+    try:
+        int("x")
+    except Exception:
+        logger.exception("boom")  # stdlib logger method
+
+
+def pass_logger_error():
+    try:
+        int("x")
+    except Exception as exc:
+        logger.error("boom: %s", exc)
+
+
+def pass_logging_warning():
+    try:
+        int("x")
+    except Exception:
+        logging.warning("boom")
+
+
+def pass_reraise():
+    try:
+        int("x")
+    except Exception:
+        raise  # re-raise is acceptable (escalates, doesn't swallow)
+
+
+def pass_raise_new():
+    try:
+        int("x")
+    except Exception as exc:
+        raise RuntimeError("wrapped") from exc
+
+
+def pass_narrow_handler():
+    try:
+        int("x")
+    except ValueError:
+        pass  # narrow exception — rule does not apply
+
+
+def pass_narrow_tuple():
+    try:
+        int("x")
+    except (ValueError, KeyError):
+        return 0  # no broad member — rule does not apply
+
+
+# ---------------------------------------------------------------------------
+# SUPPRESSION cases — broad handlers that explicitly opt out via
+# `# noqa: bare-except-ok`. Must NOT trigger the rule.
+# ---------------------------------------------------------------------------
+
+
+def suppressed_on_except_line():
+    try:
+        int("x")
+    except Exception:  # noqa: bare-except-ok — defensive shutdown path
+        pass
+
+
+def suppressed_on_body_line():
+    try:
+        int("x")
+    except Exception:
+        pass  # noqa: bare-except-ok — intentional fire-and-forget
+
+
+# ---------------------------------------------------------------------------
+# Expected violation line numbers. Update whenever cases above change.
+# ---------------------------------------------------------------------------
+
+EXPECTED_FAIL_LINES = [
+    35,  # fail_pass               → `except Exception:` before pass
+    42,  # fail_return_none
+    49,  # fail_bare_except
+    56,  # fail_tuple_with_exception
+    63,  # fail_base_exception
+    71,  # fail_nested_inside_try (inner handler)
+]
+```
+
 ## `tests/live_smoke_graph.py`
 
 ```python
@@ -118371,6 +123380,399 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
     )
 
     return graph
+```
+
+## `tests/test_alerts.py`
+
+```python
+"""Unit tests for the application-level webhook alert dispatcher
+(Pillar 2.2B, module ``alerts.py``).
+
+These tests pin the fail-open contract that every caller depends on:
+
+    * Missing webhook URL → silent skip, no exception.
+    * httpx raises (DNS / timeout / generic) → still returns cleanly.
+    * Dedupe suppresses within TTL but lets new keys through.
+    * Slack payload shape is stable per level (emoji + colour).
+    * ``correlation_id`` auto-stamps from the ContextVar when bound.
+
+Tests use ``asyncio.run`` (the repo-wide convention — see
+``tests/test_worker_service.py``) and inject a minimal fake httpx client
+via monkeypatch rather than pulling in pytest-asyncio / httpx-mock.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import httpx
+import pytest
+
+import alerts
+from graph.api import bind_correlation_id, reset_correlation_id
+
+
+class _FakeResponse:
+    def __init__(self, status_code: int = 200, text: str = "ok") -> None:
+        self.status_code = status_code
+        self.text = text
+
+
+class _FakeAsyncClient:
+    """Stand-in for ``httpx.AsyncClient`` that captures posts and optionally
+    raises. Installed by monkeypatching ``alerts.httpx.AsyncClient``."""
+
+    def __init__(
+        self,
+        *,
+        calls: list[dict[str, Any]],
+        raise_exc: Exception | None = None,
+        status_code: int = 200,
+        response_text: str = "ok",
+    ) -> None:
+        self._calls = calls
+        self._raise = raise_exc
+        self._status = status_code
+        self._response_text = response_text
+
+    async def __aenter__(self) -> "_FakeAsyncClient":
+        return self
+
+    async def __aexit__(self, *_exc_info: Any) -> None:
+        return None
+
+    async def post(self, url: str, *, json: dict[str, Any]) -> _FakeResponse:
+        self._calls.append({"url": url, "json": json})
+        if self._raise is not None:
+            raise self._raise
+        return _FakeResponse(self._status, self._response_text)
+
+
+def _install_fake_client(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    raise_exc: Exception | None = None,
+    status_code: int = 200,
+) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+
+    def factory(*_args: Any, **_kwargs: Any) -> _FakeAsyncClient:
+        return _FakeAsyncClient(
+            calls=calls, raise_exc=raise_exc, status_code=status_code
+        )
+
+    monkeypatch.setattr(alerts.httpx, "AsyncClient", factory)
+    return calls
+
+
+@pytest.fixture(autouse=True)
+def _reset_alert_state(monkeypatch: pytest.MonkeyPatch):
+    """Every test starts with a clean dedupe cache and no webhook env."""
+    monkeypatch.delenv(alerts.ENV_WEBHOOK_URL, raising=False)
+    monkeypatch.delenv(alerts.ENV_DEDUPE_TTL_SEC, raising=False)
+    monkeypatch.delenv(alerts.ENV_STALLED_SWEEP_INTERVAL, raising=False)
+    monkeypatch.delenv(alerts.ENV_STALLED_THRESHOLD_MIN, raising=False)
+    asyncio.run(alerts.reset_dedupe_cache())
+    yield
+    asyncio.run(alerts.reset_dedupe_cache())
+
+
+# ---------------------------------------------------------------------------
+# Fail-open contract
+# ---------------------------------------------------------------------------
+
+
+def test_dispatch_silently_skips_when_webhook_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    # No env var set by the autouse fixture. Install a fake client that
+    # would record a call if (wrongly) invoked.
+    calls = _install_fake_client(monkeypatch)
+
+    asyncio.run(
+        alerts.dispatch_alert(
+            "ERROR",
+            "circuit_breaker_open",
+            breaker_name="xai.chat",
+        )
+    )
+
+    assert calls == [], "dispatch_alert must not hit the network when URL unset"
+
+
+def test_dispatch_fails_open_when_httpx_raises_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
+    _install_fake_client(
+        monkeypatch, raise_exc=httpx.TimeoutException("boom", request=None)
+    )
+
+    # Must NOT raise.
+    asyncio.run(alerts.dispatch_alert("ERROR", "tierguard_trip", team_id="t_1"))
+
+
+def test_dispatch_fails_open_on_generic_exception(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
+    _install_fake_client(monkeypatch, raise_exc=RuntimeError("unexpected"))
+
+    # Must NOT raise — a broken alert path must never break the caller.
+    asyncio.run(alerts.dispatch_alert("CRITICAL", "stalled_project", project_id="p_1"))
+
+
+def test_dispatch_tolerates_non_2xx_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
+    calls = _install_fake_client(monkeypatch, status_code=500)
+
+    asyncio.run(alerts.dispatch_alert("ERROR", "worker_job_failed", project_id="p_1"))
+
+    assert len(calls) == 1  # call was made; non-2xx logged, not raised
+
+
+# ---------------------------------------------------------------------------
+# Payload shape
+# ---------------------------------------------------------------------------
+
+
+def test_format_slack_message_contains_level_emoji_and_alert_type() -> None:
+    payload = alerts.format_slack_message(
+        "CRITICAL",
+        "stalled_project",
+        project_id="proj_123",
+        message="pipeline stuck",
+    )
+    assert "text" in payload
+    assert "attachments" in payload
+    # Per the level-emoji mapping.
+    assert ":rotating_light:" in payload["text"]
+    assert "stalled_project" in payload["text"]
+    assert "proj_123" in payload["text"]
+    # Attachment colour is the CRITICAL red, not the INFO blue.
+    assert payload["attachments"][0]["color"] == "#b00020"
+
+
+def test_format_slack_message_per_level_emoji() -> None:
+    assert ":warning:" in alerts.format_slack_message("ERROR", "x")["text"]
+    assert ":large_orange_diamond:" in alerts.format_slack_message("WARNING", "x")["text"]
+    assert ":rotating_light:" in alerts.format_slack_message("CRITICAL", "x")["text"]
+
+
+def test_dispatch_posts_with_expected_payload_shape(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
+    calls = _install_fake_client(monkeypatch)
+
+    asyncio.run(
+        alerts.dispatch_alert(
+            "ERROR",
+            "circuit_breaker_open",
+            service_origin="web",
+            breaker_name="xai.chat",
+            message="downstream 5xx storm",
+        )
+    )
+
+    assert len(calls) == 1
+    body = calls[0]["json"]
+    assert "text" in body
+    assert "circuit_breaker_open" in body["text"]
+    assert "xai.chat" in body["text"]
+    # Auto-stamped fields must be present in the rendered attachment.
+    fields = {f["title"]: f["value"] for f in body["attachments"][0]["fields"]}
+    assert fields["alert_type"] == "circuit_breaker_open"
+    assert fields["level"] == "ERROR"
+    assert fields["service_origin"] == "web"
+    assert "timestamp_utc" in fields
+    assert "host" in fields
+
+
+# ---------------------------------------------------------------------------
+# Dedupe
+# ---------------------------------------------------------------------------
+
+
+def test_dedupe_suppresses_duplicate_within_ttl(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
+    monkeypatch.setenv(alerts.ENV_DEDUPE_TTL_SEC, "900")
+    calls = _install_fake_client(monkeypatch)
+
+    async def run() -> None:
+        await alerts.dispatch_alert(
+            "ERROR",
+            "stalled_project",
+            project_id="p_1",
+            dedupe_key="stalled:p_1:preproduction_build",
+        )
+        await alerts.dispatch_alert(
+            "ERROR",
+            "stalled_project",
+            project_id="p_1",
+            dedupe_key="stalled:p_1:preproduction_build",
+        )
+
+    asyncio.run(run())
+
+    # Second call suppressed.
+    assert len(calls) == 1
+
+
+def test_dedupe_allows_distinct_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
+    monkeypatch.setenv(alerts.ENV_DEDUPE_TTL_SEC, "900")
+    calls = _install_fake_client(monkeypatch)
+
+    async def run() -> None:
+        await alerts.dispatch_alert(
+            "ERROR",
+            "stalled_project",
+            project_id="p_1",
+            dedupe_key="stalled:p_1:job_a",
+        )
+        await alerts.dispatch_alert(
+            "ERROR",
+            "stalled_project",
+            project_id="p_2",
+            dedupe_key="stalled:p_2:job_b",
+        )
+
+    asyncio.run(run())
+
+    # Distinct dedupe_keys → both fire.
+    assert len(calls) == 2
+
+
+def test_dedupe_lets_alert_through_after_ttl_expires(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
+    # TTL of 0 disables dedupe entirely — fastest way to prove the cache
+    # doesn't latch forever without having to mock time.monotonic.
+    monkeypatch.setenv(alerts.ENV_DEDUPE_TTL_SEC, "0")
+    calls = _install_fake_client(monkeypatch)
+
+    async def run() -> None:
+        for _ in range(3):
+            await alerts.dispatch_alert(
+                "ERROR",
+                "tierguard_trip",
+                team_id="t_1",
+                dedupe_key="tg:t_1",
+            )
+
+    asyncio.run(run())
+    assert len(calls) == 3
+
+
+def test_dedupe_with_none_key_never_dedupes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
+    monkeypatch.setenv(alerts.ENV_DEDUPE_TTL_SEC, "900")
+    calls = _install_fake_client(monkeypatch)
+
+    async def run() -> None:
+        for _ in range(3):
+            await alerts.dispatch_alert("ERROR", "worker_job_failed", project_id="p_1")
+
+    asyncio.run(run())
+    assert len(calls) == 3
+
+
+# ---------------------------------------------------------------------------
+# Correlation-id auto-stamp
+# ---------------------------------------------------------------------------
+
+
+def test_auto_stamp_includes_correlation_id_when_bound(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
+    calls = _install_fake_client(monkeypatch)
+
+    async def run() -> None:
+        tokens = bind_correlation_id("deadbeefcafebabe", "web")
+        try:
+            await alerts.dispatch_alert("ERROR", "tierguard_trip", team_id="t_1")
+        finally:
+            reset_correlation_id(tokens)
+
+    asyncio.run(run())
+
+    assert len(calls) == 1
+    body = calls[0]["json"]
+    fields = {f["title"]: f["value"] for f in body["attachments"][0]["fields"]}
+    assert fields["correlation_id"] == "deadbeefcafebabe"
+
+
+def test_auto_stamp_correlation_id_is_blank_when_unbound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
+    calls = _install_fake_client(monkeypatch)
+
+    async def run() -> None:
+        # Fresh event loop → unbound ContextVar → empty string per
+        # current_correlation_id contract.
+        await alerts.dispatch_alert("ERROR", "tierguard_trip", team_id="t_1")
+
+    asyncio.run(run())
+
+    body = calls[0]["json"]
+    fields = {f["title"]: f["value"] for f in body["attachments"][0]["fields"]}
+    # ContextVar default is "" — key is stamped but value is empty.
+    assert fields.get("correlation_id", "") == ""
+
+
+# ---------------------------------------------------------------------------
+# Env-driven knobs
+# ---------------------------------------------------------------------------
+
+
+def test_stalled_sweep_interval_defaults_and_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert alerts.stalled_sweep_interval_seconds() == 300.0
+    monkeypatch.setenv(alerts.ENV_STALLED_SWEEP_INTERVAL, "120")
+    assert alerts.stalled_sweep_interval_seconds() == 120.0
+    # Floor at 30s for runaway protection.
+    monkeypatch.setenv(alerts.ENV_STALLED_SWEEP_INTERVAL, "5")
+    assert alerts.stalled_sweep_interval_seconds() == 30.0
+
+
+def test_stalled_threshold_minutes_defaults_and_overrides(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert alerts.stalled_threshold_minutes() == 10
+    monkeypatch.setenv(alerts.ENV_STALLED_THRESHOLD_MIN, "25")
+    assert alerts.stalled_threshold_minutes() == 25
+    monkeypatch.setenv(alerts.ENV_STALLED_THRESHOLD_MIN, "0")
+    assert alerts.stalled_threshold_minutes() == 1  # floored at 1
+
+
+# ---------------------------------------------------------------------------
+# Circuit-breaker listener wiring
+# ---------------------------------------------------------------------------
+
+
+def test_register_circuit_breaker_alerts_fires_dispatch_on_open(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
+    calls = _install_fake_client(monkeypatch)
+
+    from circuit_breaker import CircuitBreaker
+
+    async def run() -> None:
+        breaker = CircuitBreaker(
+            "test.breaker", failure_threshold=2, window_seconds=60, open_seconds=30
+        )
+        alerts.register_circuit_breaker_alerts(breaker, service_origin="web")
+
+        async def boom() -> None:
+            raise RuntimeError("downstream bad")
+
+        # Trigger two failures → breaker opens → listener fires.
+        for _ in range(2):
+            with pytest.raises(RuntimeError):
+                await breaker.guard(boom)
+
+        # Yield so the listener's create_task gets a chance to run.
+        await asyncio.sleep(0.05)
+
+    asyncio.run(run())
+
+    assert len(calls) == 1
+    body = calls[0]["json"]
+    assert "circuit_breaker_open" in body["text"]
+    assert "test.breaker" in body["text"]
 ```
 
 ## `tests/test_alignment_contracts.py`
@@ -118843,6 +124245,57 @@ def test_frame_enrichment_normalizes_list_ambient_motion(tmp_path: Path) -> None
         graph.frames["f_001"].environment.atmosphere.ambient_motion
         == "floor_undulation, candle_flicker"
     )
+
+
+def test_frame_enrichment_assigns_provenance_to_new_prop_states(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    graph.frames["f_002"].source_text = "Nova palms the signal pager before stepping into the dark."
+    graph.prop_frame_states.pop("prop_signal_pager@f_002", None)
+
+    apply_frame_enrichment(
+        graph,
+        {
+            "frame_id": "f_002",
+            "prop_states": [
+                {
+                    "prop_id": "prop_signal_pager",
+                    "condition": "warm from recent use",
+                }
+            ],
+        },
+    )
+
+    state = graph.prop_frame_states["prop_signal_pager@f_002"]
+
+    assert state.provenance.source_prose_chunk == graph.frames["f_002"].source_text
+    assert state.provenance.generated_by == "frame_enricher"
+
+
+def test_frame_enrichment_assigns_provenance_to_mirrored_prop_relations(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    graph.frames["f_002"].source_text = "Nova grips the signal pager as the rooftop alarm starts."
+    graph.prop_frame_states.pop("prop_signal_pager@f_002", None)
+
+    apply_frame_enrichment(
+        graph,
+        {
+            "frame_id": "f_002",
+            "cast_states": [
+                {
+                    "cast_id": "cast_nova",
+                    "prop_relations": {
+                        "prop_signal_pager": "holding",
+                    },
+                }
+            ],
+        },
+    )
+
+    state = graph.prop_frame_states["prop_signal_pager@f_002"]
+
+    assert state.interacting_cast == {"cast_nova": "holding"}
+    assert state.provenance.source_prose_chunk == graph.frames["f_002"].source_text
+    assert state.provenance.generated_by == "frame_enricher"
 
 
 def test_graph_store_save_coerces_legacy_list_ambient_motion(tmp_path: Path, recwarn) -> None:
@@ -119842,7 +125295,11 @@ def test_run_phase_2_postprocessing_halts_on_validator_failure(tmp_path: Path, m
 
     def fake_stream(cmd, **_kwargs):
         calls.append(cmd[1].split("/")[-1])
-        return SimpleNamespace(returncode=1 if "graph_validate_video_direction" in cmd[1] else 0)
+        return SimpleNamespace(
+            returncode=1 if "graph_validate_video_direction" in cmd[1] else 0,
+            stdout="",
+            stderr="",
+        )
 
     monkeypatch.setattr(run_pipeline, "_stream_subprocess", fake_stream)
     monkeypatch.setattr(run_pipeline, "_reconcile_scene_cast_presence", lambda _project_dir: None)
@@ -120866,6 +126323,345 @@ async def test_overlay_skips_when_graph_file_missing(tmp_path: Path) -> None:
     assert not (tmp_path / project_id / "graph" / "narrative_graph.json").exists()
 ```
 
+## `tests/test_cdn_fallbacks.py`
+
+```python
+"""Pillar 1.2 — CDN asset delivery fallback paths.
+
+Covers:
+
+* B. Universal 404 placeholder standard — ``handlers/_placeholders.py``
+* C. Corrupted partial download handling —
+  ``supabase_persistence.SupabasePersistence.mirror_remote_asset_to_cache``
+
+Each test is narrowly scoped to a single fallback branch so a failure
+points at exactly which contract regressed.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from handlers._placeholders import (
+    ASSET_STATUS_HEADER,
+    ASSET_STATUS_MISSING,
+    ASSET_TYPE_HEADER,
+    ensure_local_placeholder_asset,
+    render_placeholder_png_bytes,
+    serve_missing_asset_placeholder,
+)
+from supabase_persistence import (
+    AssetCacheCorruption,
+    SupabasePersistence,
+    SupabaseSettings,
+)
+
+
+# ─────────────────────────────────────────────────────────────────
+#  Test double — a minimal SupabasePersistence that returns canned
+#  download bytes / asset rows so we can exercise the mirror-cache
+#  logic without touching the network.
+# ─────────────────────────────────────────────────────────────────
+
+
+@dataclass
+class FakePersistence(SupabasePersistence):
+    """SupabasePersistence stand-in with in-memory row + byte fixtures.
+
+    Overrides only the network-facing methods so the corruption /
+    retry flow exercised is the real mirror_remote_asset_to_cache
+    implementation.
+    """
+
+    rows: dict[str, dict[str, Any]] = field(default_factory=dict)
+    downloads: list[bytes] = field(default_factory=list)
+    download_exceptions: list[BaseException | None] = field(default_factory=list)
+    download_calls: int = 0
+
+    def __init__(
+        self,
+        *,
+        rows: dict[str, dict[str, Any]] | None = None,
+        downloads: list[bytes] | None = None,
+        download_exceptions: list[BaseException | None] | None = None,
+    ) -> None:
+        # Skip SupabasePersistence.__init__ — we don't need httpx client etc.
+        self.settings = SupabaseSettings(
+            url="http://fake.local",
+            service_role_key="fake",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+        self._http_client = None
+        self._owns_client = False
+        self.rows = rows or {}
+        self.downloads = list(downloads or [])
+        self.download_exceptions = list(download_exceptions or [])
+        self.download_calls = 0
+
+    async def get_asset_by_rel_path(
+        self, project_slug: str, rel_path: str
+    ) -> dict[str, Any] | None:
+        return self.rows.get(rel_path)
+
+    async def download_storage_object(self, bucket: str, object_path: str) -> bytes:
+        idx = self.download_calls
+        self.download_calls += 1
+        exc = (
+            self.download_exceptions[idx]
+            if idx < len(self.download_exceptions)
+            else None
+        )
+        if exc is not None:
+            raise exc
+        if idx < len(self.downloads):
+            return self.downloads[idx]
+        raise AssertionError(f"unexpected extra download call (idx={idx})")
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _row(bucket: str, object_path: str, *, sha: str | None) -> dict[str, Any]:
+    return {
+        "storage_bucket": bucket,
+        "storage_object_path": object_path,
+        "checksum_sha256": sha,
+    }
+
+
+# ─────────────────────────────────────────────────────────────────
+#  Pillar 1.2 B — Universal 404 placeholder standard
+# ─────────────────────────────────────────────────────────────────
+
+
+def test_placeholder_served_when_asset_missing() -> None:
+    """A missing-asset request returns a 200 Response with the
+    distinct ``x-morpheuswire-asset-status: missing_placeholder``
+    header so the UI can visually tell it from a real asset.
+    """
+    response = serve_missing_asset_placeholder(
+        "frame",
+        extra_meta={"frame_id": "f_001"},
+        reason="supabase_404",
+    )
+
+    assert response.status_code == 200
+    assert response.headers[ASSET_STATUS_HEADER] == ASSET_STATUS_MISSING
+    assert response.headers[ASSET_TYPE_HEADER] == "frame"
+    assert response.media_type == "image/png"
+    # Body is a non-empty PNG.
+    assert response.body.startswith(b"\x89PNG")
+
+
+def test_render_placeholder_bytes_distinct_per_asset_type() -> None:
+    """Different asset types produce distinct placeholder bytes so the
+    UI and downstream tooling can visually (and byte-comparison) tell
+    a frame-placeholder from a cast-placeholder.
+    """
+    frame = render_placeholder_png_bytes("frame")
+    cast = render_placeholder_png_bytes("cast")
+    assert frame != cast
+    assert frame.startswith(b"\x89PNG")
+    assert cast.startswith(b"\x89PNG")
+
+
+def test_ensure_local_placeholder_writes_atomically(tmp_path: Path) -> None:
+    """Writes via temp+rename and leaves no ``.partial`` behind."""
+    target = tmp_path / "frames" / "composed" / "f_001_gen.png"
+    result = ensure_local_placeholder_asset(
+        "frame",
+        target,
+        reason="generation_failed",
+        extra_meta={"frame_id": "f_001"},
+    )
+    assert result == target
+    assert target.exists()
+    # No orphan temp files.
+    orphans = list(tmp_path.rglob("*.placeholder.partial"))
+    assert orphans == []
+
+
+# ─────────────────────────────────────────────────────────────────
+#  Pillar 1.2 C — Corrupted partial download handling
+# ─────────────────────────────────────────────────────────────────
+
+
+def test_happy_path_checksum_matches(tmp_path: Path) -> None:
+    """A clean first fetch writes the file + sidecar; the next call
+    returns the cached file without re-fetching (sidecar matches)."""
+    rel = "frames/composed/f_001_gen.png"
+    content = b"png-bytes-v1"
+    sha = _sha(content)
+
+    fake = FakePersistence(
+        rows={rel: _row("project-assets", "proj/frames/composed/f_001_gen.png", sha=sha)},
+        downloads=[content],
+    )
+    project_dir = tmp_path / "proj"
+
+    result = asyncio.run(fake.mirror_remote_asset_to_cache(project_dir, rel))
+    assert result.read_bytes() == content
+    sidecar = result.with_name(result.name + ".sha256")
+    assert sidecar.read_text(encoding="utf-8").strip() == sha
+
+    # Second call: no additional download because cache is valid.
+    result2 = asyncio.run(fake.mirror_remote_asset_to_cache(project_dir, rel))
+    assert result2 == result
+    assert fake.download_calls == 1
+
+
+def test_checksum_mismatch_wipes_and_retries(tmp_path: Path) -> None:
+    """A cached file whose bytes no longer match the sidecar must be
+    wiped and refetched before being served to the pipeline."""
+    rel = "frames/composed/f_002_gen.png"
+    good = b"the-real-frame-bytes"
+    good_sha = _sha(good)
+
+    fake = FakePersistence(
+        rows={rel: _row("project-assets", "proj/frames/composed/f_002_gen.png", sha=good_sha)},
+        downloads=[good],  # only one re-fetch needed for the refresh
+    )
+    project_dir = tmp_path / "proj"
+    cache_path = project_dir / ".cache" / "supabase_mirror" / rel
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    # Seed a corrupted cache entry: bytes + mismatching sidecar.
+    cache_path.write_bytes(b"corrupted-on-disk")
+    (cache_path.with_name(cache_path.name + ".sha256")).write_text(good_sha, encoding="utf-8")
+
+    result = asyncio.run(fake.mirror_remote_asset_to_cache(project_dir, rel))
+    # Corruption detected, wiped, re-fetched — file now matches.
+    assert result.read_bytes() == good
+    assert fake.download_calls == 1
+
+
+def test_partial_file_without_sidecar_treated_as_corruption(tmp_path: Path) -> None:
+    """An orphan ``.partial`` file (interrupted download) is wiped and
+    the mirror re-fetches a clean copy."""
+    rel = "frames/composed/f_003_gen.png"
+    good = b"recovered-bytes"
+    good_sha = _sha(good)
+
+    fake = FakePersistence(
+        rows={rel: _row("project-assets", "proj/frames/composed/f_003_gen.png", sha=good_sha)},
+        downloads=[good],
+    )
+    project_dir = tmp_path / "proj"
+    cache_path = project_dir / ".cache" / "supabase_mirror" / rel
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    # Simulate a mid-write crash: cached file exists but no sidecar AND
+    # a leftover .partial is present.
+    cache_path.write_bytes(b"half-written")
+    partial = cache_path.with_name(cache_path.name + ".partial")
+    partial.write_bytes(b"interrupted-stream")
+
+    result = asyncio.run(fake.mirror_remote_asset_to_cache(project_dir, rel))
+    assert result.read_bytes() == good
+    # Partial cleaned up.
+    assert not partial.exists()
+    # Sidecar now present.
+    assert result.with_name(result.name + ".sha256").exists()
+
+
+def test_second_fetch_failure_raises_structured_exception(tmp_path: Path) -> None:
+    """When a fetch repeatedly returns corrupted bytes the mirror must
+    raise :class:`AssetCacheCorruption` rather than silently returning
+    poisoned content to the pipeline."""
+    rel = "frames/composed/f_004_gen.png"
+    good_sha = _sha(b"expected-bytes-that-never-arrive")
+
+    fake = FakePersistence(
+        rows={rel: _row("project-assets", "proj/frames/composed/f_004_gen.png", sha=good_sha)},
+        # Both download attempts return bytes whose hash ≠ expected.
+        downloads=[b"truncated-1", b"truncated-2"],
+    )
+    project_dir = tmp_path / "proj"
+
+    # Patch asyncio.sleep so the test doesn't actually wait the backoff
+    # between attempts.
+    import supabase_persistence as sp
+
+    real_sleep = sp.asyncio.sleep
+
+    async def _no_sleep(_seconds: float) -> None:
+        return None
+
+    sp.asyncio.sleep = _no_sleep  # type: ignore[assignment]
+    try:
+        with pytest.raises(AssetCacheCorruption) as excinfo:
+            asyncio.run(fake.mirror_remote_asset_to_cache(project_dir, rel))
+    finally:
+        sp.asyncio.sleep = real_sleep  # type: ignore[assignment]
+
+    assert excinfo.value.rel_path == rel
+    assert excinfo.value.attempts == 2
+    assert fake.download_calls == 2
+    # The corrupt bytes are never handed back to callers.
+    cache_path = project_dir / ".cache" / "supabase_mirror" / rel
+    assert not cache_path.exists()
+
+
+def test_file_not_found_when_no_asset_row(tmp_path: Path) -> None:
+    """No row → FileNotFoundError (existing contract preserved)."""
+    fake = FakePersistence(rows={}, downloads=[])
+    project_dir = tmp_path / "proj"
+    with pytest.raises(FileNotFoundError):
+        asyncio.run(fake.mirror_remote_asset_to_cache(project_dir, "frames/missing.png"))
+
+
+def test_missing_sidecar_on_existing_cache_triggers_refetch(tmp_path: Path) -> None:
+    """Legacy cache entries without an integrity proof must be wiped
+    rather than served blindly."""
+    rel = "cast/composites/cast-001_ref.png"
+    good = b"cast-ref-bytes"
+    good_sha = _sha(good)
+
+    fake = FakePersistence(
+        rows={rel: _row("project-assets", "proj/cast/composites/cast-001_ref.png", sha=good_sha)},
+        downloads=[good],
+    )
+    project_dir = tmp_path / "proj"
+    cache_path = project_dir / ".cache" / "supabase_mirror" / rel
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    # Legacy cache: bytes but no sidecar.
+    cache_path.write_bytes(b"legacy-bytes-without-sidecar")
+
+    result = asyncio.run(fake.mirror_remote_asset_to_cache(project_dir, rel))
+    assert result.read_bytes() == good
+    sidecar = result.with_name(result.name + ".sha256")
+    assert sidecar.read_text(encoding="utf-8").strip() == good_sha
+
+
+# ─────────────────────────────────────────────────────────────────
+#  Integration smoke — 19 MB 4K frame corruption scenario.
+#  Skipped by default: exercising the full network-drop path needs a
+#  real Supabase bucket. The unit tests above cover the decision
+#  logic; this marker documents the scenario the plan explicitly
+#  calls out.
+# ─────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.skip(
+    reason=(
+        "Integration smoke: requires a live Supabase bucket configured via "
+        "MORPHEUSWIRE_SUPABASE_* env vars plus a 19 MB fixture frame. "
+        "Unit tests cover the decision logic; this placeholder documents "
+        "the Pillar 1.2 C scenario (4K frame drops packet mid-download → "
+        "pipeline never sees corrupted bytes)."
+    )
+)
+def test_19mb_png_packet_drop_never_poisons_pipeline() -> None:  # pragma: no cover
+    raise AssertionError("integration smoke — see skip reason")
+```
+
 ## `tests/test_composition_blocking_and_dedup.py`
 
 ```python
@@ -121368,6 +127164,431 @@ class TestSerializeVideoPromptTier1:
         result = _serialize_video_prompt_sections(sections)
         assert "AUDIO:" in result
         assert "MOTION CONTINUITY:" in result
+```
+
+## `tests/test_morpheus_lint.py`
+
+```python
+"""Tests for ``tools/morpheus_lint.py``.
+
+Drives the linter across ``tests/fixtures/bare_except_fixture.py`` and
+asserts every annotated FAIL case fires, every PASS / suppressed case stays
+silent. Also exercises the flake8 plugin class and the CLI ``main()`` entry
+point.
+
+# @AI_STATUS:TESTED
+# @AI_DEPENDS: tools/morpheus_lint.py, tests/fixtures/bare_except_fixture.py
+"""
+
+from __future__ import annotations
+
+import ast
+import importlib.util
+import io
+import sys
+from contextlib import redirect_stdout
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+LINTER_PATH = REPO_ROOT / "tools" / "morpheus_lint.py"
+FIXTURE_PATH = REPO_ROOT / "tests" / "fixtures" / "bare_except_fixture.py"
+
+
+def _load_linter():
+    """Import tools/morpheus_lint.py by path (tools/ has no __init__.py)."""
+
+    spec = importlib.util.spec_from_file_location(
+        "morpheus_lint_under_test", LINTER_PATH
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def _load_fixture_expectations() -> list[int]:
+    spec = importlib.util.spec_from_file_location(
+        "bare_except_fixture", FIXTURE_PATH
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return list(module.EXPECTED_FAIL_LINES)
+
+
+def test_lint_path_reports_every_fail_case() -> None:
+    linter = _load_linter()
+    violations = linter.lint_path(FIXTURE_PATH)
+    got_lines = sorted(v[0] for v in violations)
+    expected = sorted(_load_fixture_expectations())
+    assert got_lines == expected, (
+        f"linter fired on {got_lines}, expected {expected}. "
+        "If you edited the fixture, update EXPECTED_FAIL_LINES in it."
+    )
+
+
+def test_all_violations_have_rule_code() -> None:
+    linter = _load_linter()
+    violations = linter.lint_path(FIXTURE_PATH)
+    for _, _, msg in violations:
+        assert msg.startswith("MW001 "), f"unexpected message: {msg!r}"
+
+
+def test_flake8_plugin_emits_same_findings() -> None:
+    """The flake8 plugin class and the CLI must agree line-for-line."""
+
+    linter = _load_linter()
+    source = FIXTURE_PATH.read_text(encoding="utf-8")
+    tree = ast.parse(source, filename=str(FIXTURE_PATH))
+    checker = linter.BareExceptChecker(tree=tree, filename=str(FIXTURE_PATH))
+    plugin_lines = sorted(row[0] for row in checker.run())
+    cli_lines = sorted(v[0] for v in linter.lint_path(FIXTURE_PATH))
+    assert plugin_lines == cli_lines
+
+
+def test_main_cli_exits_nonzero_on_violation(capsys) -> None:
+    linter = _load_linter()
+    rc = linter.main([str(FIXTURE_PATH)])
+    assert rc == 1
+    out = capsys.readouterr().out
+    assert "MW001" in out
+    # Every FAIL line must appear in the CLI output.
+    for lineno in _load_fixture_expectations():
+        assert f":{lineno}:" in out, f"missing violation on line {lineno}: {out}"
+
+
+def test_main_cli_exits_zero_on_clean_file(tmp_path) -> None:
+    linter = _load_linter()
+    clean = tmp_path / "clean.py"
+    clean.write_text(
+        "def f():\n"
+        "    try:\n"
+        "        int('1')\n"
+        "    except ValueError:\n"
+        "        return None\n",
+        encoding="utf-8",
+    )
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        rc = linter.main([str(clean)])
+    assert rc == 0
+    assert buf.getvalue() == ""
+
+
+def test_main_cli_reports_usage_when_no_args(capsys) -> None:
+    linter = _load_linter()
+    rc = linter.main([])
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "usage" in err.lower()
+
+
+def test_suppression_requires_both_noqa_and_tag(tmp_path) -> None:
+    """A lone `# noqa` without the specific tag must NOT suppress the rule."""
+
+    linter = _load_linter()
+    bad = tmp_path / "bad.py"
+    bad.write_text(
+        "def f():\n"
+        "    try:\n"
+        "        int('x')\n"
+        "    except Exception:  # noqa\n"
+        "        pass\n",
+        encoding="utf-8",
+    )
+    assert linter.lint_path(bad), "generic `# noqa` must not suppress MW001"
+
+    good = tmp_path / "good.py"
+    good.write_text(
+        "def f():\n"
+        "    try:\n"
+        "        int('x')\n"
+        "    except Exception:  # noqa: bare-except-ok\n"
+        "        pass\n",
+        encoding="utf-8",
+    )
+    assert linter.lint_path(good) == []
+
+
+def test_syntax_error_surfaces_as_mw000(tmp_path) -> None:
+    linter = _load_linter()
+    broken = tmp_path / "broken.py"
+    broken.write_text("def f(:\n", encoding="utf-8")
+    results = linter.lint_path(broken)
+    assert results and results[0][2].startswith("MW000")
+
+
+if __name__ == "__main__":  # pragma: no cover - manual debug helper
+    sys.exit(0 if _load_linter().main([str(FIXTURE_PATH)]) == 1 else 1)
+```
+
+## `tests/test_phase_2_resume.py`
+
+```python
+"""Tests for Phase 2a resume guard (Mission B / Fix 2).
+
+These tests exercise `_phase_2a_build_or_resume_graph` — the refactored
+Step 2a entry point in run_pipeline. Before this guard existed, Phase 2a
+unconditionally re-ran the CC parser and called store.save(), clobbering
+any previously-enriched graph on disk. See
+`docs/inspections/graph_state_persistence_2026-04-23.md` §3/M1 for the
+defect report and §5/Fix 2 for the specified remediation.
+
+The tests cover four paths:
+  * existing graph on disk → parser skipped, enriched graph returned
+  * existing graph + --rebuild-graph flag → parser runs, old file overwritten
+  * existing graph but load raises (corrupt JSON) → parser fallback
+  * no graph on disk → parser runs, main + parser_seed sidecar written
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+import run_pipeline
+from graph.schema import NarrativeGraph, ProjectNode
+from graph.store import GraphStore
+
+
+PARSER_SEED_NAME = "narrative_graph.parser_seed.json"
+
+
+def _write_onboarding_config(project_dir: Path, project_id: str) -> None:
+    """Minimum onboarding_config.json so _read_onboarding_config returns data."""
+    cfg_path = project_dir / "source_files" / "onboarding_config.json"
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg_path.write_text(
+        json.dumps(
+            {
+                "projectId": project_id,
+                "projectName": "Test Project",
+                "pipeline": "story_upload",
+                "creativeFreedom": "balanced",
+                "dialoguePolicy": "allow",
+                "frameBudget": 12,
+                "mediaStyle": "live_clear",
+                "aspectRatio": "16:9",
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+
+def _make_enriched_graph(project_id: str, marker: str) -> NarrativeGraph:
+    """Construct a minimal schema-valid NarrativeGraph with a distinguishing
+    marker embedded in build_log. This stands in for "partially enriched"
+    state — enough for the resume-guard test to tell which graph was returned.
+    """
+    project = ProjectNode(project_id=project_id, title="Enriched Fixture")
+    graph = NarrativeGraph(project=project)
+    graph.build_log.append(marker)
+    return graph
+
+
+def _install_parser(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    should_call: bool,
+    graph_to_return: NarrativeGraph | None = None,
+) -> list[tuple]:
+    """Patch `graph.cc_parser.parse_cc_output`. If should_call is False, the
+    patched function raises AssertionError if invoked. Otherwise it records
+    the call and returns graph_to_return.
+    """
+    calls: list[tuple] = []
+
+    def _fake_parser(project_dir, project_node):
+        calls.append((Path(project_dir), project_node.project_id))
+        if not should_call:
+            raise AssertionError(
+                "parse_cc_output must not be called when a valid graph exists on disk"
+            )
+        assert graph_to_return is not None, "test setup error — no graph to return"
+        return graph_to_return
+
+    monkeypatch.setattr("graph.cc_parser.parse_cc_output", _fake_parser)
+    return calls
+
+
+def _install_reference_collector_stub(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The parser path constructs a ReferenceImageCollector and calls
+    sync_cast_bible — it needs cast bible dirs + real cast data. For unit
+    tests we stub the whole class with a no-op.
+    """
+
+    class _Stub:
+        def __init__(self, *args, **kwargs):  # noqa: D401 - stub
+            pass
+
+        def sync_cast_bible(self, *args, **kwargs):  # noqa: D401 - stub
+            return None
+
+    monkeypatch.setattr("graph.reference_collector.ReferenceImageCollector", _Stub)
+
+
+# ─── Tests ──────────────────────────────────────────────────────────────────
+
+
+def test_phase_2a_uses_enriched_graph_when_present(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If graph/narrative_graph.json exists AND loads, parser must NOT run."""
+    project_id = "resume_fixture_001"
+    _write_onboarding_config(tmp_path, project_id)
+
+    # Seed both a parser-only sidecar AND an enriched master graph on disk.
+    enriched = _make_enriched_graph(project_id, "enriched-marker-XYZ")
+    store = GraphStore(tmp_path)
+    store.save(enriched)
+    # Also write a parser-only seed for completeness of the fixture scenario.
+    parser_only = _make_enriched_graph(project_id, "parser-seed-marker-ABC")
+    (store.graph_dir / PARSER_SEED_NAME).write_text(
+        parser_only.model_dump_json(indent=2), encoding="utf-8"
+    )
+
+    # parse_cc_output MUST NOT be invoked — test fails loudly if it is.
+    _install_parser(monkeypatch, should_call=False)
+
+    graph, returned_store, origin = run_pipeline._phase_2a_build_or_resume_graph(
+        tmp_path, rebuild_forced=False, run_id="test_run"
+    )
+
+    assert origin == "resumed_from_disk"
+    assert "enriched-marker-XYZ" in graph.build_log
+    # The sibling parser_seed file must NOT be overwritten on a resume.
+    seed_on_disk = json.loads(
+        (returned_store.graph_dir / PARSER_SEED_NAME).read_text(encoding="utf-8")
+    )
+    assert "parser-seed-marker-ABC" in seed_on_disk.get("build_log", [])
+
+
+def test_phase_2a_rebuilds_when_flag_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """--rebuild-graph (rebuild_forced=True) must overwrite the existing graph."""
+    project_id = "resume_fixture_002"
+    _write_onboarding_config(tmp_path, project_id)
+
+    enriched = _make_enriched_graph(project_id, "enriched-marker-WILL-BE-LOST")
+    store = GraphStore(tmp_path)
+    store.save(enriched)
+
+    fresh = _make_enriched_graph(project_id, "fresh-parser-output-marker")
+    parser_calls = _install_parser(
+        monkeypatch, should_call=True, graph_to_return=fresh
+    )
+    _install_reference_collector_stub(monkeypatch)
+
+    graph, returned_store, origin = run_pipeline._phase_2a_build_or_resume_graph(
+        tmp_path, rebuild_forced=True, run_id="test_run"
+    )
+
+    assert origin == "parsed_rebuild"
+    assert len(parser_calls) == 1
+    assert "fresh-parser-output-marker" in graph.build_log
+    # The on-disk file must reflect the NEW parser output, not the old enriched one.
+    on_disk = json.loads(
+        returned_store.graph_path.read_text(encoding="utf-8")
+    )
+    assert "fresh-parser-output-marker" in on_disk.get("build_log", [])
+    assert "enriched-marker-WILL-BE-LOST" not in on_disk.get("build_log", [])
+    # Parser seed sidecar should have been written alongside the rebuild.
+    assert (returned_store.graph_dir / PARSER_SEED_NAME).exists()
+
+
+def test_phase_2a_rebuilds_when_load_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Corrupt/unparseable graph → parser fallback runs; both files written."""
+    project_id = "resume_fixture_003"
+    _write_onboarding_config(tmp_path, project_id)
+
+    store = GraphStore(tmp_path)
+    store.ensure_dirs()
+    # Corrupt file — not valid JSON. GraphStore.load() will raise.
+    store.graph_path.write_text("{not valid json", encoding="utf-8")
+
+    fresh = _make_enriched_graph(project_id, "fallback-parser-marker")
+    parser_calls = _install_parser(
+        monkeypatch, should_call=True, graph_to_return=fresh
+    )
+    _install_reference_collector_stub(monkeypatch)
+
+    graph, returned_store, origin = run_pipeline._phase_2a_build_or_resume_graph(
+        tmp_path, rebuild_forced=False, run_id="test_run"
+    )
+
+    assert origin == "parsed_fallback"
+    assert len(parser_calls) == 1
+    assert "fallback-parser-marker" in graph.build_log
+    # Main graph file rewritten (atomic temp+rename, never partial).
+    main_on_disk = json.loads(
+        returned_store.graph_path.read_text(encoding="utf-8")
+    )
+    assert "fallback-parser-marker" in main_on_disk.get("build_log", [])
+    # Parser seed sidecar is always written on a parser run.
+    seed_path = returned_store.graph_dir / PARSER_SEED_NAME
+    assert seed_path.exists()
+    seed_on_disk = json.loads(seed_path.read_text(encoding="utf-8"))
+    assert "fallback-parser-marker" in seed_on_disk.get("build_log", [])
+
+
+def test_phase_2a_parses_when_file_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No existing graph file → parser runs (current behavior preserved) and
+    both the main graph and the parser_seed sidecar are written atomically.
+    """
+    project_id = "resume_fixture_004"
+    _write_onboarding_config(tmp_path, project_id)
+
+    # Ensure no graph dir yet.
+    assert not (tmp_path / "graph" / "narrative_graph.json").exists()
+
+    fresh = _make_enriched_graph(project_id, "first-parse-marker")
+    parser_calls = _install_parser(
+        monkeypatch, should_call=True, graph_to_return=fresh
+    )
+    _install_reference_collector_stub(monkeypatch)
+
+    graph, returned_store, origin = run_pipeline._phase_2a_build_or_resume_graph(
+        tmp_path, rebuild_forced=False, run_id="test_run"
+    )
+
+    assert origin == "parsed_fresh"
+    assert len(parser_calls) == 1
+    assert "first-parse-marker" in graph.build_log
+    assert returned_store.graph_path.exists()
+    seed_path = returned_store.graph_dir / PARSER_SEED_NAME
+    assert seed_path.exists()
+    # Sibling must contain the SAME payload as the main file on a fresh parse —
+    # the enriched divergence only shows up after Phase 2b/c/d runs.
+    main_on_disk = json.loads(returned_store.graph_path.read_text(encoding="utf-8"))
+    seed_on_disk = json.loads(seed_path.read_text(encoding="utf-8"))
+    assert main_on_disk["build_log"] == seed_on_disk["build_log"]
+
+
+def test_rebuild_graph_flag_is_in_argparse_help() -> None:
+    """The --rebuild-graph escape hatch must show up in --help output so
+    operators can discover it without reading the source."""
+    parser_args = run_pipeline.parse_args  # function ref
+    # Inspect the registered arguments by invoking the argparse internals.
+    import argparse
+
+    sentinel = argparse.ArgumentParser()
+    # Rebuild the parser by calling the body of parse_args indirectly —
+    # the cheapest reliable check is a source-level assertion.
+    import inspect
+
+    source = inspect.getsource(parser_args)
+    assert "--rebuild-graph" in source, "--rebuild-graph flag must be registered"
+    assert "Ops escape hatch" in source or "escape hatch" in source, (
+        "help text should document the flag as an ops escape hatch"
+    )
 ```
 
 ## `tests/test_pipeline_resume.py`
@@ -122710,6 +128931,10 @@ from PIL import Image
 
 from graph.api import build_shot_packet, build_storyboard_grids
 from graph.prompt_assembler import (
+    _blocking_names,
+    _cast_blocking_names,
+    _cast_id_key,
+    _line_action,
     _serialize_video_prompt_sections,
     assemble_all_prompts,
     assemble_image_prompt,
@@ -123059,6 +129284,81 @@ def test_profile_two_shot_prompt_rewrites_blocking_and_drops_pose_lock(tmp_path:
     assert "- Lyra | at frame_right | facing profile_left" in prompt["prompt"]
 
 
+def test_line_action_skips_at_and_facing_and_looking_segments() -> None:
+    # Legacy/test shape: no facing_direction.
+    assert (
+        _line_action("Lyra | at frame_right | holds the accusation | looking at Nova")
+        == "holds the accusation"
+    )
+    # Production shape (facing_direction is mandatory per the enricher
+    # contract). Before the fix this returned "facing profile_left".
+    assert (
+        _line_action(
+            "Lyra | at frame_right | facing profile_left | holds the accusation | looking at Nova"
+        )
+        == "holds the accusation"
+    )
+    # Cast with only eye_direction, no looking_at, no facing.
+    assert (
+        _line_action("Kael | at frame_center | examines needle | eyes downward")
+        == "examines needle"
+    )
+    # Empty / missing action falls back to sentinel.
+    assert _line_action("") == "holds position"
+    assert _line_action("Lyra | at frame_right") == "holds position"
+    # Actions that start with "looking" but are not the "looking at <name>"
+    # gaze-target shape must still be returned as the action.
+    assert (
+        _line_action(
+            "Mara | at frame_left | facing toward_camera | looking out the window"
+        )
+        == "looking out the window"
+    )
+    assert (
+        _line_action("Kael | at frame_center | looking down at the floor")
+        == "looking down at the floor"
+    )
+
+
+def test_blocking_names_excludes_prop_rows_but_keeps_spatial_position_cast() -> None:
+    lines = [
+        "Nova | at frame_center | facing toward_camera | reading pager | holding signal pager",
+        "Lyra | at center_frame | facing profile_left | holds the accusation | looking at Nova",
+        "signal pager | at in_hand | held by Nova",
+        "workbench | at on_table",
+    ]
+    # Both cast rows kept (Lyra's spatial_position "center_frame" no longer
+    # excluded by a naive "frame_" substring filter). Prop rows dropped.
+    assert _blocking_names(lines) == ["Nova", "Lyra"]
+
+
+def test_cast_id_key_handles_cast_prefix_and_false_positives() -> None:
+    # Strip the "cast_" id prefix, not every "cast_" substring.
+    assert _cast_id_key("cast_lyra") == "lyra"
+    assert _cast_id_key("lyra") == "lyra"
+    assert _cast_id_key("cast_lady_voss") == "lady_voss"
+    # ``removeprefix`` leaves the non-prefix occurrence alone where
+    # ``replace('cast_', '')`` would have corrupted it.
+    assert _cast_id_key("broadcast_host") == "broadcast_host"
+    assert _cast_id_key("") == ""
+
+
+def test_cast_blocking_names_filters_to_visible_cast_ids() -> None:
+    class _Packet:
+        visible_cast_ids = ("cast_nova", "cast_lyra")
+
+    lines = [
+        "Nova | at frame_center | facing toward_camera | reading pager",
+        "Lyra | at frame_right | facing profile_left | holds the accusation",
+        "Extra Guard | at frame_edge_right | watches",
+        "signal pager | at in_hand | held by Nova",
+    ]
+    # Only Nova and Lyra (visible cast) come back; the unrelated "Extra
+    # Guard" row is filtered out, and the prop row was already filtered by
+    # the shared prop-position exclusion in _blocking_names.
+    assert _cast_blocking_names(_Packet(), lines) == ["Nova", "Lyra"]
+
+
 def test_structured_video_prompt_keeps_dialogue_in_audio_section(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
     build_storyboard_grids(graph)
@@ -123370,6 +129670,396 @@ def test_hand_tool_manipulation_uses_hand_mode_and_drops_room_baggage(tmp_path: 
     assert "Exactly 1 visible human subject(s), expressed only as anonymous hands if present." in prompt["prompt"]
     assert "LOCATION INVARIANTS:" not in prompt["prompt"]
     assert "BLOCKING:" not in prompt["prompt"]
+```
+
+## `tests/test_reclaim_hardening.py`
+
+```python
+"""Unit tests for the reclaim-hardening policy (Fix 6 / M5).
+
+Covers Section 5 Fix 6 of
+``docs/inspections/graph_state_persistence_2026-04-23.md`` and the new
+app-side attempt-count + exponential-backoff + dead-letter logic landed in
+``workers/supabase_pipeline_worker.py``.
+
+The policy is tested against a mocked persistence double — we never open a
+network connection, import the Supabase client, or spawn a subprocess. The
+double records every call so the assertions can pin the exact shape of
+writes the worker will emit in production.
+
+Scope:
+  * ``_read_attempt_count`` — fail-open JSONB read
+  * ``_parse_iso_utc`` — timestamp normalisation
+  * ``_compute_reclaim_delay`` — exponential-backoff schedule + max cap
+  * ``_is_backoff_elapsed`` — fresh/missing/stale handling
+  * ``_enforce_reclaim_policy_on_claim`` — the four outcome cases:
+      1. fresh → increments + stamps
+      2. cap exhausted → dead-letter + event emit
+      3. backoff not elapsed → release back to queued
+      4. allowed after delay → increments + proceeds
+"""
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import pytest
+
+from workers import supabase_pipeline_worker as worker
+from workers.supabase_pipeline_worker import (
+    WORKER_MAX_ATTEMPTS,
+    WORKER_RECLAIM_BASE_DELAY_SEC,
+    WORKER_RECLAIM_MAX_DELAY_SEC,
+    _compute_reclaim_delay,
+    _enforce_reclaim_policy_on_claim,
+    _is_backoff_elapsed,
+    _parse_iso_utc,
+    _read_attempt_count,
+)
+
+
+# ---------------------------------------------------------------------------
+# Test doubles
+# ---------------------------------------------------------------------------
+
+
+class RecordingPersistence:
+    """Mock Supabase persistence that records every mutation call.
+
+    Only the two methods the policy touches are implemented —
+    ``update_pipeline_job`` and ``append_pipeline_event``. Return values
+    mirror the real methods' shapes (the former echoes an upserted row; the
+    latter returns None).
+    """
+
+    def __init__(
+        self,
+        *,
+        update_raises: Exception | None = None,
+        event_raises: Exception | None = None,
+        update_returns: dict[str, Any] | None = None,
+    ) -> None:
+        self.updates: list[dict[str, Any]] = []
+        self.events: list[dict[str, Any]] = []
+        self._update_raises = update_raises
+        self._event_raises = event_raises
+        self._update_returns = update_returns
+
+    async def update_pipeline_job(self, **kwargs: Any) -> dict[str, Any]:
+        self.updates.append(kwargs)
+        if self._update_raises is not None:
+            raise self._update_raises
+        if self._update_returns is not None:
+            return self._update_returns
+        # Echo a minimal row so callers can merge on top.
+        return {
+            "project_id": kwargs.get("project_id"),
+            "job_key": kwargs.get("job_key"),
+            "status": kwargs.get("status"),
+            "payload": dict(kwargs.get("payload") or {}),
+        }
+
+    async def append_pipeline_event(self, **kwargs: Any) -> None:
+        self.events.append(kwargs)
+        if self._event_raises is not None:
+            raise self._event_raises
+
+
+def _run(coro):
+    """Tiny asyncio.run wrapper so each test can be a def, not async def."""
+    return asyncio.get_event_loop_policy().new_event_loop().run_until_complete(coro)
+
+
+def _make_job(
+    *,
+    attempt_count: int | None = None,
+    last_claim_at: str | None = None,
+    extras: dict[str, Any] | None = None,
+    project_id: str = "proj_alpha",
+    job_key: str = "preproduction_build",
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {"correlation_id": "cid-test"}
+    if attempt_count is not None:
+        payload["attempt_count"] = attempt_count
+    if last_claim_at is not None:
+        payload["last_claim_at"] = last_claim_at
+    if extras:
+        payload.update(extras)
+    return {
+        "id": "job-uuid-1",
+        "project_id": project_id,
+        "job_key": job_key,
+        "target_phase": 3,
+        "progress": 40,
+        "message": "Building narrative graph...",
+        "payload": payload,
+    }
+
+
+# ---------------------------------------------------------------------------
+# _read_attempt_count
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "payload,expected",
+    [
+        (None, 0),
+        ("not a dict", 0),
+        ({}, 0),
+        ({"attempt_count": None}, 0),
+        ({"attempt_count": "bogus"}, 0),
+        ({"attempt_count": -4}, 0),
+        ({"attempt_count": 3}, 3),
+        ({"attempt_count": "7"}, 7),
+    ],
+)
+def test_read_attempt_count_fail_open(payload, expected):
+    assert _read_attempt_count(payload) == expected
+
+
+# ---------------------------------------------------------------------------
+# _parse_iso_utc
+# ---------------------------------------------------------------------------
+
+
+def test_parse_iso_utc_handles_z_suffix():
+    parsed = _parse_iso_utc("2026-04-23T12:34:56Z")
+    assert parsed is not None
+    assert parsed.tzinfo is not None
+    assert parsed == datetime(2026, 4, 23, 12, 34, 56, tzinfo=timezone.utc)
+
+
+def test_parse_iso_utc_handles_offset_suffix():
+    parsed = _parse_iso_utc("2026-04-23T12:34:56+00:00")
+    assert parsed == datetime(2026, 4, 23, 12, 34, 56, tzinfo=timezone.utc)
+
+
+def test_parse_iso_utc_normalises_to_utc():
+    parsed = _parse_iso_utc("2026-04-23T07:34:56-05:00")
+    assert parsed == datetime(2026, 4, 23, 12, 34, 56, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("bad", ["", "   ", "not a date", None, 42])
+def test_parse_iso_utc_fails_open(bad):
+    assert _parse_iso_utc(bad) is None
+
+
+# ---------------------------------------------------------------------------
+# _compute_reclaim_delay — the exact schedule called out in the spec
+# ---------------------------------------------------------------------------
+
+
+def test_reclaim_delay_fresh_claim_zero():
+    assert _compute_reclaim_delay(0) == 0.0
+
+
+def test_reclaim_delay_schedule_matches_spec():
+    """Spec: att 1→30, att 2→60, att 3→120, att 4→240, att 5→300 (capped)."""
+    assert _compute_reclaim_delay(1, base_delay=30.0, max_delay=300.0) == 30.0
+    assert _compute_reclaim_delay(2, base_delay=30.0, max_delay=300.0) == 60.0
+    assert _compute_reclaim_delay(3, base_delay=30.0, max_delay=300.0) == 120.0
+    assert _compute_reclaim_delay(4, base_delay=30.0, max_delay=300.0) == 240.0
+    assert _compute_reclaim_delay(5, base_delay=30.0, max_delay=300.0) == 300.0
+
+
+def test_backoff_capped_at_max():
+    """Attempt count well past the cap must not exceed max_delay."""
+    # Hypothetical: if the cap were disabled, attempt=10 still yields 300.
+    delay = _compute_reclaim_delay(10, base_delay=30.0, max_delay=300.0)
+    assert delay == 300.0
+    # Overflow guard: enormous attempts still clamp.
+    assert _compute_reclaim_delay(10**6, base_delay=30.0, max_delay=300.0) == 300.0
+
+
+# ---------------------------------------------------------------------------
+# _is_backoff_elapsed
+# ---------------------------------------------------------------------------
+
+
+def test_is_backoff_elapsed_fresh_always_true():
+    assert _is_backoff_elapsed(0, None) is True
+    assert _is_backoff_elapsed(0, "2020-01-01T00:00:00Z") is True
+
+
+def test_is_backoff_elapsed_missing_timestamp_fails_open():
+    assert _is_backoff_elapsed(2, None) is True
+    assert _is_backoff_elapsed(2, "garbage") is True
+
+
+def test_is_backoff_elapsed_blocks_within_window():
+    now = datetime(2026, 4, 23, 12, 0, 30, tzinfo=timezone.utc)
+    fifteen_sec_ago = (now - timedelta(seconds=15)).isoformat()
+    # attempt=2 needs 60s
+    assert _is_backoff_elapsed(
+        2, fifteen_sec_ago, now=now, base_delay=30.0, max_delay=300.0
+    ) is False
+
+
+def test_is_backoff_elapsed_allows_after_window():
+    now = datetime(2026, 4, 23, 12, 2, 0, tzinfo=timezone.utc)
+    seventy_sec_ago = (now - timedelta(seconds=70)).isoformat()
+    assert _is_backoff_elapsed(
+        2, seventy_sec_ago, now=now, base_delay=30.0, max_delay=300.0
+    ) is True
+
+
+# ---------------------------------------------------------------------------
+# _enforce_reclaim_policy_on_claim — the integration surface
+# ---------------------------------------------------------------------------
+
+
+def test_claim_increments_attempt_count():
+    """Fresh claim: attempt_count 0 → 1, last_claim_at + last_worker_host stamped."""
+    persistence = RecordingPersistence()
+    job = _make_job(attempt_count=0)
+    result = _run(_enforce_reclaim_policy_on_claim(persistence, job))
+    assert result is not None, "fresh claim must proceed"
+    # Exactly one write (the increment), no dead-letter event.
+    assert len(persistence.updates) == 1
+    assert len(persistence.events) == 0
+    write = persistence.updates[0]
+    assert write["status"] == "running"
+    assert write["project_id"] == "proj_alpha"
+    assert write["job_key"] == "preproduction_build"
+    new_payload = write["payload"]
+    assert new_payload["attempt_count"] == 1
+    assert new_payload["last_claim_at"]  # ISO string present
+    assert new_payload["last_worker_host"]  # non-empty
+    # Existing payload fields preserved (Wave 2 correlation_id).
+    assert new_payload["correlation_id"] == "cid-test"
+    # Returned job reflects mutated payload.
+    assert result["payload"]["attempt_count"] == 1
+
+
+def test_claim_blocked_when_cap_reached():
+    """attempt_count >= MAX → claim refused, row dead-lettered, event emitted."""
+    persistence = RecordingPersistence()
+    job = _make_job(
+        attempt_count=WORKER_MAX_ATTEMPTS,
+        extras={"failure_cause": "pydantic_validation"},
+    )
+    result = _run(_enforce_reclaim_policy_on_claim(persistence, job))
+    assert result is None, "cap-exhausted claim must NOT proceed"
+    assert len(persistence.updates) == 1
+    write = persistence.updates[0]
+    assert write["status"] == "error"
+    payload = write["payload"]
+    assert payload["dead_lettered"] is True
+    assert payload["failure_cause"] == "attempts_exhausted"
+    assert payload["prior_failure_cause"] == "pydantic_validation"
+    assert payload["attempt_count"] == WORKER_MAX_ATTEMPTS
+    assert payload["dead_lettered_at"]
+    assert payload["dead_lettered_by"]
+    assert "Dead-letter" in write["message"]
+
+    # And a structured pipeline_events row was appended.
+    assert len(persistence.events) == 1
+    event = persistence.events[0]
+    assert event["event"] == "worker_job_dead_lettered"
+    assert event["level"] == "error"
+    assert event["error_type"] == "attempts_exhausted"
+    assert event["details"]["attempt_count"] == WORKER_MAX_ATTEMPTS
+    assert event["details"]["max_attempts"] == WORKER_MAX_ATTEMPTS
+    assert event["details"]["prior_failure_cause"] == "pydantic_validation"
+
+
+def test_dead_letter_emits_structured_event_even_without_prior_cause():
+    """A dead-letter with no prior failure_cause still emits the event."""
+    persistence = RecordingPersistence()
+    job = _make_job(attempt_count=WORKER_MAX_ATTEMPTS + 3)  # overshoot
+    result = _run(_enforce_reclaim_policy_on_claim(persistence, job))
+    assert result is None
+    assert len(persistence.events) == 1
+    event = persistence.events[0]
+    assert event["event"] == "worker_job_dead_lettered"
+    # No prior cause means the field is None, not missing.
+    assert event["details"]["prior_failure_cause"] is None
+
+
+def test_backoff_blocks_early_reclaim():
+    """attempt=2, last_claim_at 15s ago → refused (needs 60s), row released to queued."""
+    now = datetime.now(timezone.utc)
+    fifteen_sec_ago = (now - timedelta(seconds=15)).isoformat()
+    persistence = RecordingPersistence()
+    job = _make_job(attempt_count=2, last_claim_at=fifteen_sec_ago)
+    result = _run(_enforce_reclaim_policy_on_claim(persistence, job))
+    assert result is None, "claim must be refused within the backoff window"
+    # Released back to queued, no event emitted for a simple release.
+    assert len(persistence.updates) == 1
+    write = persistence.updates[0]
+    assert write["status"] == "queued"
+    # attempt_count must NOT be incremented on a refused claim.
+    assert write["payload"]["attempt_count"] == 2
+    assert write["payload"]["last_claim_at"] == fifteen_sec_ago
+    # No dead-letter event on simple backoff release.
+    assert persistence.events == []
+
+
+def test_backoff_allows_after_delay():
+    """attempt=2, last_claim_at 70s ago → claim proceeds, attempt becomes 3."""
+    now = datetime.now(timezone.utc)
+    seventy_sec_ago = (now - timedelta(seconds=70)).isoformat()
+    persistence = RecordingPersistence()
+    job = _make_job(attempt_count=2, last_claim_at=seventy_sec_ago)
+    result = _run(_enforce_reclaim_policy_on_claim(persistence, job))
+    assert result is not None
+    assert len(persistence.updates) == 1
+    write = persistence.updates[0]
+    assert write["status"] == "running"
+    assert write["payload"]["attempt_count"] == 3
+    # last_claim_at must be refreshed to now-ish.
+    stamped = _parse_iso_utc(write["payload"]["last_claim_at"])
+    assert stamped is not None
+    assert (datetime.now(timezone.utc) - stamped).total_seconds() < 5
+
+
+def test_backoff_preserves_payload_fields_on_release():
+    """Release back to queued must preserve Wave 2 / Wave 4 payload fields."""
+    now = datetime.now(timezone.utc)
+    five_sec_ago = (now - timedelta(seconds=5)).isoformat()
+    persistence = RecordingPersistence()
+    job = _make_job(
+        attempt_count=3,
+        last_claim_at=five_sec_ago,
+        extras={
+            "correlation_id": "cid-test",
+            "service_origin": "worker",
+            "failure_cause": "pydantic_validation",
+            "failure_detail": {"schema_class": "NarrativeGraph"},
+            "circuit_breaker": {"signature": "abc123", "same_count": 1},
+        },
+    )
+    result = _run(_enforce_reclaim_policy_on_claim(persistence, job))
+    assert result is None
+    released = persistence.updates[0]["payload"]
+    assert released["correlation_id"] == "cid-test"
+    assert released["failure_cause"] == "pydantic_validation"
+    assert released["failure_detail"]["schema_class"] == "NarrativeGraph"
+    assert released["circuit_breaker"]["signature"] == "abc123"
+    assert released["attempt_count"] == 3
+
+
+def test_persistence_failure_is_fail_open():
+    """If the attempt-count PATCH fails, the job still runs (with mutated in-mem payload)."""
+    persistence = RecordingPersistence(update_raises=RuntimeError("supabase 500"))
+    job = _make_job(attempt_count=0)
+    result = _run(_enforce_reclaim_policy_on_claim(persistence, job))
+    assert result is not None, "PATCH failure must not wedge the worker slot"
+    # The in-memory job still reflects the incremented attempt_count so the
+    # Wave 4 circuit breaker / classifier sees consistent counts.
+    assert result["payload"]["attempt_count"] == 1
+
+
+def test_malformed_job_short_circuits():
+    """Missing project_id or job_key returns the job unchanged (downstream validates)."""
+    persistence = RecordingPersistence()
+    bad = {"payload": {}, "target_phase": 0}
+    result = _run(_enforce_reclaim_policy_on_claim(persistence, bad))
+    assert result is bad
+    assert persistence.updates == []
+    assert persistence.events == []
 ```
 
 ## `tests/test_runtime_logging.py`
@@ -124260,6 +130950,78 @@ def test_ensure_pipeline_catchup_does_not_duplicate_remote_queue_jobs(
     assert spawn_calls == []
 
 
+def test_ensure_pipeline_catchup_does_not_retry_failed_remote_queue_jobs(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("SCREENWIRE_EXECUTION_MODE", "queue")
+    server = _load_server(monkeypatch, tmp_path)
+
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Failed Auto Catchup",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "complete"},
+                    "phase_3": {"status": "complete"},
+                    "phase_4": {"status": "complete"},
+                    "phase_5": {"status": "complete"},
+                },
+                "frames": [
+                    {"frameId": "f_001", "generatedImagePath": "frames/composed/f_001_gen.png"},
+                    {"frameId": "f_002"},
+                ],
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    workspace_state = tmp_path / "logs" / "ui_workspace_state.json"
+    workspace_state.parent.mkdir(parents=True, exist_ok=True)
+    workspace_state.write_text(
+        json.dumps(
+            {
+                "approvals": {
+                    "referencesApprovedAt": "2026-04-13T07:00:00Z",
+                    "timelineApprovedAt": "2026-04-13T07:05:00Z",
+                }
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    frame_path = tmp_path / "frames" / "composed" / "f_001_gen.png"
+    frame_path.parent.mkdir(parents=True, exist_ok=True)
+    frame_path.write_bytes(b"png")
+
+    class _FakePersistence:
+        async def list_pipeline_jobs(self, _project_id: str, *, include_terminal: bool = True):
+            return []
+
+        async def get_pipeline_job(self, _project_id: str, job_key: str):
+            assert job_key == "frame_generation"
+            return {
+                "job_key": "frame_generation",
+                "status": "error",
+                "target_phase": 4,
+                "message": "Build failed while constructing the graph",
+            }
+
+    spawn_calls: list[tuple[str, int]] = []
+
+    async def _fake_spawn(job_name: str, target_phase: int, **_kwargs):
+        spawn_calls.append((job_name, target_phase))
+        return {}
+
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda *_args, **_kwargs: _FakePersistence())
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _fake_spawn)
+
+    asyncio.run(server._ensure_pipeline_catchup(tmp_path.name))
+
+    assert spawn_calls == []
+
+
 def test_timeline_approval_starts_video_preflight_repair_when_direction_is_missing(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -124324,6 +131086,48 @@ def test_ui_route_audit_failures_do_not_break_chat_focus_route(tmp_path: Path, m
 
     assert response.status_code == 200
     assert response.json() == {"ok": True}
+
+
+def test_retry_worker_route_requeues_failed_queue_job(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("SCREENWIRE_EXECUTION_MODE", "queue")
+    server = _load_server(monkeypatch, tmp_path)
+
+    class _FakePersistence:
+        async def get_pipeline_job(self, project_id: str, job_key: str):
+            assert project_id == tmp_path.name
+            assert job_key == "frame_generation"
+            return {
+                "project_id": project_id,
+                "job_key": job_key,
+                "status": "error",
+                "target_phase": 4,
+                "message": "Graph save failed",
+            }
+
+    spawn_calls: list[tuple[str, int, dict[str, object]]] = []
+
+    async def _fake_spawn(job_name: str, target_phase: int, **kwargs):
+        spawn_calls.append((job_name, target_phase, kwargs))
+        return {"id": job_name, "targetPhase": target_phase}
+
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda *_args, **_kwargs: _FakePersistence())
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _fake_spawn)
+    client = TestClient(server.app)
+
+    response = client.post(f"/api/projects/{tmp_path.name}/workers/frame_generation/retry")
+
+    assert response.status_code == 200
+    assert response.json() == {"id": "frame_generation", "targetPhase": 4}
+    assert spawn_calls == [
+        (
+            "frame_generation",
+            4,
+            {
+                "prelaunch": server._finalize_review_and_resume_phase4,
+                "prelaunch_message": "Applying review updates before frame generation...",
+            },
+        )
+    ]
 
 
 def test_set_project_concept_succeeds_when_sync_and_catchup_fail(tmp_path: Path, monkeypatch) -> None:
@@ -124894,6 +131698,314 @@ def test_write_lease_blocks_second_session_until_forced_claim(monkeypatch) -> No
     assert forced.owner_user_id == "user_b"
 ```
 
+## `tests/test_worker_failure_classification.py`
+
+```python
+"""Unit tests for the subprocess failure classifier / pydantic fingerprinter.
+
+Covers Pillar 2.4D of
+``docs/operational_symmetry_and_observability_plan.md`` and Section 5 Fix 3
+of ``docs/inspections/graph_state_persistence_2026-04-23.md``. These tests
+pin the closed failure-bucket vocabulary and the deterministic precedence
+order so future edits can't silently re-route a ``pydantic.ValidationError``
+into ``unknown`` (which was the original stall).
+
+The classifier is pure — no I/O, no event loop — so no pytest fixtures are
+required beyond the standard ``tests/conftest.py`` sys.path shim.
+"""
+from __future__ import annotations
+
+import json
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from workers.supabase_pipeline_worker import (
+    _classify_failure_cause,
+    _extract_pydantic_failure_detail,
+)
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _stderr(*lines: str) -> list[str]:
+    """Return a stderr tail as the worker would capture it (one line per entry)."""
+    return list(lines)
+
+
+# ---------------------------------------------------------------------------
+# Classifier — one test per bucket
+# ---------------------------------------------------------------------------
+
+
+def test_classify_pydantic_validation_v2_header() -> None:
+    tail = _stderr(
+        "Traceback (most recent call last):",
+        '  File "/app/run_pipeline.py", line 3732, in phase_2_morpheus',
+        "    store.save(graph)",
+        "pydantic_core._pydantic_core.ValidationError: 1 validation error for NarrativeGraph",
+        "cast_frame_states.lyron_at_f_002",
+        "  Key 'lyron_at_f_002' does not match f'{cast_id}@{frame_id}' contract [type=value_error, input_value='...', input_type=str]",
+    )
+    assert _classify_failure_cause(tail, return_code=1) == "pydantic_validation"
+
+
+def test_classify_pydantic_validation_user_facing_marker() -> None:
+    tail = _stderr(
+        "Graph contract validation failed: provenance.source_prose_chunk required",
+    )
+    assert _classify_failure_cause(tail, return_code=1) == "pydantic_validation"
+
+
+def test_classify_replicate_api() -> None:
+    tail = _stderr(
+        'replicate.exceptions.ReplicateError: The prediction returned an error: CUDA OOM',
+    )
+    assert _classify_failure_cause(tail, return_code=1) == "replicate_api"
+
+
+def test_classify_replicate_prediction_text_marker() -> None:
+    tail = _stderr("Replicate prediction failed for cast_image lyron")
+    assert _classify_failure_cause(tail, return_code=1) == "replicate_api"
+
+
+def test_classify_xai_api_openai_wrapper() -> None:
+    # xai uses the openai SDK shape under the hood, so openai.APIError is the
+    # typical stderr marker; the classifier tolerates either.
+    tail = _stderr(
+        "openai.APIError: upstream xai-grok-4-fast returned 503",
+    )
+    assert _classify_failure_cause(tail, return_code=1) == "xai_api"
+
+
+def test_classify_xai_api_bare_xai_marker() -> None:
+    tail = _stderr("xai client received 500 from grok-4-fast endpoint")
+    assert _classify_failure_cause(tail, return_code=1) == "xai_api"
+
+
+def test_classify_oom_memoryerror() -> None:
+    tail = _stderr(
+        "Traceback (most recent call last):",
+        "  File ...",
+        "MemoryError",
+    )
+    assert _classify_failure_cause(tail, return_code=1) == "oom"
+
+
+def test_classify_oom_signal_9_killed_only() -> None:
+    # Linux OOM killer: exit -9 and stderr is just "Killed" (or empty).
+    assert _classify_failure_cause(["Killed"], return_code=-9) == "oom"
+    assert _classify_failure_cause([], return_code=-9) == "oom"
+
+
+def test_classify_oom_signal_9_with_other_context_is_not_oom() -> None:
+    # If the subprocess exited -9 but stderr has real content, we don't
+    # assume OOM — the real cause is elsewhere.
+    tail = _stderr(
+        "pydantic.ValidationError: 1 validation error for FrameNode",
+        "frame_id",
+        "  field required",
+        "Killed",
+    )
+    # Pydantic wins by precedence; OOM short-circuit requires "Killed"-only stderr.
+    assert _classify_failure_cause(tail, return_code=-9) == "pydantic_validation"
+
+
+def test_classify_disk_full_errno_28() -> None:
+    tail = _stderr("OSError: [Errno 28] No space left on device: '/data/tmp/frame.png'")
+    assert _classify_failure_cause(tail, return_code=1) == "disk_full"
+
+
+def test_classify_disk_full_no_space_text() -> None:
+    tail = _stderr("ffmpeg: No space left on device while writing out.mp4")
+    assert _classify_failure_cause(tail, return_code=1) == "disk_full"
+
+
+def test_classify_supabase_timeout_requires_both_signals() -> None:
+    # Both httpx.ReadTimeout AND supabase.co must be present.
+    tail = _stderr(
+        "httpx.ReadTimeout: The read operation timed out",
+        "  while requesting POST https://abcd1234.supabase.co/rest/v1/screenwire_pipeline_jobs",
+    )
+    assert _classify_failure_cause(tail, return_code=1) == "supabase_timeout"
+
+
+def test_classify_supabase_timeout_without_host_is_unknown_or_xai() -> None:
+    # httpx.ReadTimeout against a non-supabase host is NOT a supabase timeout;
+    # the classifier should fall through (and in this case, "xai" substring in
+    # the URL would match xai_api before unknown).
+    tail = _stderr(
+        "httpx.ReadTimeout while requesting POST https://api.example.com/",
+    )
+    assert _classify_failure_cause(tail, return_code=1) == "unknown"
+
+
+def test_classify_unknown_fallthrough() -> None:
+    tail = _stderr(
+        "Traceback (most recent call last):",
+        '  File "/app/handlers/frame.py", line 88',
+        "RuntimeError: unexpected state",
+    )
+    assert _classify_failure_cause(tail, return_code=1) == "unknown"
+
+
+def test_classify_empty_stderr() -> None:
+    assert _classify_failure_cause([], return_code=1) == "unknown"
+    # And extract returns None cleanly on empty input.
+    assert _extract_pydantic_failure_detail([]) is None
+
+
+# ---------------------------------------------------------------------------
+# Precedence — the load-bearing ordering contract
+# ---------------------------------------------------------------------------
+
+
+def test_classify_precedence_pydantic_over_replicate() -> None:
+    # When both markers appear in the same stderr tail (Replicate call that
+    # funnelled into a schema validation), pydantic_validation MUST win.
+    # This pins Pillar 2.4D's precedence contract — swapping the order
+    # would re-bucket Interknotted-2 style failures back into replicate_api.
+    tail = _stderr(
+        "replicate.exceptions.ReplicateError: prediction timeout",
+        "",
+        "During handling of the above exception, another exception occurred:",
+        "",
+        "pydantic.ValidationError: 1 validation error for NarrativeGraph",
+        "frames.f_002.provenance.source_prose_chunk",
+        "  String should have at least 1 character [type=string_too_short]",
+    )
+    assert _classify_failure_cause(tail, return_code=1) == "pydantic_validation"
+
+
+def test_classify_precedence_replicate_over_xai() -> None:
+    tail = _stderr(
+        "replicate.exceptions.ReplicateError: bytedance/seedream failed",
+        "openai.APIError: (chained)",
+    )
+    assert _classify_failure_cause(tail, return_code=1) == "replicate_api"
+
+
+def test_classify_case_insensitive() -> None:
+    # The matcher lowercases the joined tail; loud stack traces shouldn't
+    # bypass the rule.
+    tail = _stderr("PYDANTIC.VALIDATIONERROR: 1 validation error for CastNode")
+    assert _classify_failure_cause(tail, return_code=1) == "pydantic_validation"
+
+
+def test_classify_only_last_40_lines_considered() -> None:
+    # Legitimate replicate warning from early in the run must not bucket the
+    # final pydantic crash as replicate_api. We pack >40 lines of noise before
+    # the real cause.
+    noise = ["replicate.exceptions.ReplicateError: old warning"] + [
+        f"noise line {i}" for i in range(40)
+    ]
+    tail_last = _stderr(
+        "pydantic.ValidationError: 1 validation error for FrameNode",
+        "provenance.source_prose_chunk",
+        "  field required",
+    )
+    full = noise + tail_last
+    assert _classify_failure_cause(full, return_code=1) == "pydantic_validation"
+
+
+# ---------------------------------------------------------------------------
+# Pydantic fingerprint extraction
+# ---------------------------------------------------------------------------
+
+
+def test_extract_pydantic_detail_v2_shape() -> None:
+    tail = _stderr(
+        "pydantic_core._pydantic_core.ValidationError: 1 validation error for NarrativeGraph",
+        "cast_frame_states.lyron_at_f_002",
+        "  Key 'lyron_at_f_002' does not match contract [type=value_error, input_value='lyron_at_f_002', input_type=str]",
+    )
+    detail = _extract_pydantic_failure_detail(tail)
+    assert detail is not None
+    assert detail["schema_class"] == "NarrativeGraph"
+    assert detail["field_path"] == "cast_frame_states.lyron_at_f_002"
+    # The trailing [type=...] marker should be stripped.
+    assert detail["error_msg"] is not None
+    assert "[type=" not in detail["error_msg"]
+    assert "Key 'lyron_at_f_002' does not match contract" in detail["error_msg"]
+
+
+def test_extract_pydantic_detail_plural_errors_header() -> None:
+    tail = _stderr(
+        "3 validation errors for FrameNode",
+        "frame_id",
+        "  field required",
+    )
+    detail = _extract_pydantic_failure_detail(tail)
+    assert detail is not None
+    assert detail["schema_class"] == "FrameNode"
+    assert detail["field_path"] == "frame_id"
+    assert detail["error_msg"] == "field required"
+
+
+def test_extract_pydantic_detail_handles_missing_error_line() -> None:
+    # Truncated stderr: header + field path only.
+    tail = _stderr(
+        "1 validation error for CastNode",
+        "name",
+    )
+    detail = _extract_pydantic_failure_detail(tail)
+    assert detail is not None
+    assert detail["schema_class"] == "CastNode"
+    assert detail["field_path"] == "name"
+    assert detail["error_msg"] is None
+
+
+def test_extract_pydantic_detail_returns_none_on_no_header() -> None:
+    tail = _stderr("RuntimeError: generic failure", "some other line")
+    assert _extract_pydantic_failure_detail(tail) is None
+
+
+def test_extract_pydantic_detail_returns_none_on_corrupt_output() -> None:
+    # Pydantic v1 style "validation error" message without the "for <Class>"
+    # suffix should NOT match — extractor returns None instead of raising.
+    tail = _stderr("ValidationError: something broke but no class name")
+    assert _extract_pydantic_failure_detail(tail) is None
+
+
+# ---------------------------------------------------------------------------
+# Graph schema drift — GraphStore.load raises structured exception
+# ---------------------------------------------------------------------------
+
+
+def test_graph_store_load_raises_drift_error_on_schema_mismatch() -> None:
+    """A corrupt on-disk graph must surface as GraphSchemaDriftError, not a
+    bare pydantic.ValidationError. The downstream worker classifier relies on
+    this — Fix 3C in Section 5 of the inspection report.
+    """
+    from graph.store import GraphStore
+    from graph.errors import GraphSchemaDriftError
+
+    with tempfile.TemporaryDirectory() as tmp:
+        project_dir = Path(tmp)
+        graph_dir = project_dir / "graph"
+        graph_dir.mkdir(parents=True)
+        # Deliberately corrupt: a NarrativeGraph requires a project field;
+        # an empty object fails validation with a structured error.
+        (graph_dir / "narrative_graph.json").write_text(json.dumps({}))
+
+        store = GraphStore(project_dir)
+        with pytest.raises(GraphSchemaDriftError) as exc_info:
+            store.load()
+
+        err = exc_info.value
+        assert err.schema_class == "NarrativeGraph"
+        # Missing-required-field violation lives somewhere under the root;
+        # the path should be a non-empty string so operators can jump to it.
+        assert err.field_path is not None and err.field_path != ""
+        # Chained from the original ValidationError so operators can still
+        # introspect the full pydantic error tree if they need to.
+        assert err.__cause__ is not None
+```
+
 ## `tests/test_worker_service.py`
 
 ```python
@@ -124984,6 +132096,7 @@ import json
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import workspace_api
 from graph.store import GraphStore
@@ -125122,6 +132235,171 @@ def test_workspace_snapshot_reports_skeleton_review_after_initial_cc_completion(
     snapshot = build_workspace_snapshot(project_id, project_dir)
 
     assert snapshot["project"]["status"] == "skeleton_review"
+
+
+def _pipeline_runtime_progress_phase_2_fixture(tmp_path: Path) -> dict[str, Any]:
+    """Shared fixture for the graph_state_persistence 2026-04-23 Fix 1 tests:
+    a project whose manifest has phases 0 + 1 complete and phase 2 pending,
+    with a 3-frame graph where no frame carries enrichment. That produces
+    a stable "Building narrative graph..." / ~48% baseline on the main
+    runtime-progress path — exactly the state the stalled-pipeline_jobs
+    row has historically been frozen at, so it makes the best ground
+    truth for the failure / stalled overrides.
+    """
+    _write(
+        tmp_path / "project_manifest.json",
+        json.dumps(
+            {
+                "projectName": "Fix1 Project",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "ready"},
+                    "phase_3": {"status": "ready"},
+                },
+            },
+            indent=2,
+        ),
+    )
+    _write(
+        tmp_path / "graph" / "narrative_graph.json",
+        json.dumps(
+            {
+                "scenes": {"scene_01": {"scene_id": "scene_01"}},
+                "frames": {
+                    "f_001": {"frame_id": "f_001", "scene_id": "scene_01"},
+                    "f_002": {"frame_id": "f_002", "scene_id": "scene_01"},
+                    "f_003": {"frame_id": "f_003", "scene_id": "scene_01"},
+                },
+                "locations": {},
+                "dialogue": {},
+            },
+            indent=2,
+        ),
+    )
+    return json.loads((tmp_path / "project_manifest.json").read_text(encoding="utf-8"))
+
+
+def test_pipeline_runtime_progress_running_job_preserves_existing_progress(tmp_path: Path) -> None:
+    """Fix 1 — baseline: a running job with a fresh `updated_at` must
+    pass through the existing on-disk progress verbatim. This guards
+    against regressions when the new `pipeline_job_status` parameter is
+    wired in everywhere."""
+    manifest = _pipeline_runtime_progress_phase_2_fixture(tmp_path)
+
+    baseline = pipeline_runtime_progress(tmp_path, manifest, 3)
+
+    running_status = {
+        "status": "running",
+        "updated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "message": "Building narrative graph...",
+        "payload": {"failure_cause": None},
+    }
+    decorated = pipeline_runtime_progress(
+        tmp_path, manifest, 3, pipeline_job_status=running_status
+    )
+
+    assert decorated["activePhase"] == baseline["activePhase"] == 2
+    assert decorated["progress"] == baseline["progress"]
+    assert decorated["message"] == baseline["message"]
+    # The enrichment sub-progress shape (or None) must pass through
+    # untouched when the job is healthy.
+    assert decorated["subProgress"] == baseline["subProgress"]
+
+
+def test_pipeline_runtime_progress_error_job_emits_failure_tuple(tmp_path: Path) -> None:
+    """Fix 1 — `status='error'` flips the workspace out of the frozen
+    "Building narrative graph..." string into a structured failure
+    sentinel. Progress pins to the top of the active phase band (not
+    100%!) so the segmented bar lands at a stable, recognizable
+    position. `retryable` defaults to True so the UI shows the Retry CTA.
+    """
+    manifest = _pipeline_runtime_progress_phase_2_fixture(tmp_path)
+
+    error_status = {
+        "status": "error",
+        "updated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "message": "Pipeline job failed with exit 1",
+        "payload": {
+            "failure_cause": "pydantic_validation",
+            "circuit_breaker": {"signature": "a1238c29", "same_count": 3},
+        },
+    }
+    result = pipeline_runtime_progress(
+        tmp_path, manifest, 3, pipeline_job_status=error_status
+    )
+
+    assert result["activePhase"] == 2
+    # End of phase 2 band (45 + 13 = 58). Must NOT be 100 because that
+    # would let the workspace read as "done" for a failed build.
+    assert result["progress"] == 58
+    assert result["message"] == "pydantic_validation"
+
+    sub = result["subProgress"]
+    assert isinstance(sub, dict)
+    assert sub["kind"] == "failure"
+    assert sub["retryable"] is True
+    assert sub["lastFailureMessage"] == "Pipeline job failed with exit 1"
+
+
+def test_pipeline_runtime_progress_error_job_without_failure_cause_falls_back(
+    tmp_path: Path,
+) -> None:
+    """Fix 1 — when `failure_cause` is missing (e.g. the row was written
+    by the generic-exit handler before Fix 3 lands), the surfaced message
+    falls back to the literal "Build failed" copy so the UI still
+    surfaces *something* actionable."""
+    manifest = _pipeline_runtime_progress_phase_2_fixture(tmp_path)
+
+    error_status = {
+        "status": "error",
+        "updated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "message": "",
+        "payload": {},
+    }
+    result = pipeline_runtime_progress(
+        tmp_path, manifest, 3, pipeline_job_status=error_status
+    )
+
+    assert result["message"] == "Build failed"
+    assert result["subProgress"]["kind"] == "failure"
+    assert result["subProgress"]["retryable"] is True
+
+
+def test_pipeline_runtime_progress_stale_running_job_emits_stalled_tuple(
+    tmp_path: Path,
+) -> None:
+    """Fix 1 — a job still in `status='running'` whose `updated_at` is
+    >60 s old is a dead worker. The workspace overlays the stalled
+    sentinel so the UI renders an amber "Investigating" banner instead
+    of freezing on a "Building..." string that will never advance. The
+    underlying progress number is preserved so the segmented bar does
+    not visually reset when the stall detector fires."""
+    manifest = _pipeline_runtime_progress_phase_2_fixture(tmp_path)
+    baseline = pipeline_runtime_progress(tmp_path, manifest, 3)
+
+    stale_ts = (datetime.now(timezone.utc)).timestamp() - 120  # 2 min old
+    stale_iso = datetime.fromtimestamp(stale_ts, tz=timezone.utc).isoformat().replace(
+        "+00:00", "Z"
+    )
+    running_stale_status = {
+        "status": "running",
+        "updated_at": stale_iso,
+        "message": "Building narrative graph...",
+        "payload": {},
+    }
+
+    result = pipeline_runtime_progress(
+        tmp_path, manifest, 3, pipeline_job_status=running_stale_status
+    )
+
+    assert result["activePhase"] == 2
+    assert result["progress"] == baseline["progress"]
+    assert result["message"] == "Build appears stalled — investigating..."
+    sub = result["subProgress"]
+    assert isinstance(sub, dict)
+    assert sub["kind"] == "stalled"
+    assert sub["stalledForSeconds"] >= 60
 
 
 def test_pipeline_runtime_progress_reports_phase_1_scene_checkpoint(tmp_path: Path) -> None:
@@ -126111,6 +133389,12 @@ from typing import Any
 from supabase_persistence import get_supabase_persistence
 from usage_tracking import get_usage_tracker
 
+# Pillar 2.2B — webhook alert dispatcher. Fail-open: if the webhook URL
+# is unset or the HTTP call fails, dispatch_alert silently returns and
+# the quota decision proceeds unaffected. We NEVER change threshold
+# logic here; only add a hook at the existing trip sites.
+from alerts import dispatch_alert
+
 logger = logging.getLogger("team_console.tier_guard")
 
 
@@ -126313,6 +133597,42 @@ async def check_team_quota(
     # enforced on the caller side by the "first crossing wins" logic).
     await _maybe_emit_threshold_alert(team_id, decision)
 
+    # Pillar 2.2B — tierguard trip alert. Fires the application-level
+    # webhook whenever the quota decision blocks a request. Dedupe_key
+    # is (team_id, reason) so a single team hitting its ceiling doesn't
+    # spam the channel; dispatch_alert itself is fully fail-open so the
+    # caller's decision path is unaffected by alert failures.
+    if not decision.allowed:
+        try:
+            await dispatch_alert(
+                "ERROR",
+                "tierguard_trip",
+                service_origin="web",
+                team_id=team_id,
+                tier=decision.tier,
+                reason=decision.reason,
+                jobs_used=decision.jobs_used,
+                jobs_limit=decision.jobs_limit,
+                tokens_used=decision.tokens_used,
+                tokens_limit=decision.tokens_limit,
+                cost_used_usd=round(decision.cost_used_usd, 4),
+                cost_limit_usd=decision.cost_limit_usd,
+                utilization_percent_jobs=decision.utilization_percent_jobs,
+                utilization_percent_tokens=decision.utilization_percent_tokens,
+                utilization_percent_cost=decision.utilization_percent_cost,
+                message=(
+                    f"Team {team_id} tier={decision.tier} blocked: {decision.reason}"
+                ),
+                dedupe_key=f"tierguard:{team_id}:{decision.reason}",
+            )
+        except Exception as exc:  # pragma: no cover - fail-open
+            logger.warning(
+                "tierguard_alert_dispatch_failed team=%s reason=%s err=%s",
+                team_id,
+                decision.reason,
+                exc,
+            )
+
     return decision
 
 
@@ -126346,7 +133666,34 @@ async def _maybe_emit_threshold_alert(team_id: str, decision: QuotaDecision) -> 
                 details={"dimension": label, "tier": decision.tier},
             )
         except Exception:
-            continue
+            # DB-layer alert failed; we still try the webhook below so
+            # ops gets a signal even if the DB alert table is degraded.
+            pass
+
+        # Pillar 2.2B — also fire the webhook alert at the threshold
+        # crossing so ops gets a Slack/Discord ping without waiting for
+        # the UI poll. Dedupe per (team, dimension, severity) with the
+        # default 15-min TTL.
+        try:
+            await dispatch_alert(
+                "WARNING" if severity == "warning" else "ERROR",
+                "tierguard_threshold_crossed",
+                service_origin="web",
+                team_id=team_id,
+                tier=decision.tier,
+                dimension=label,
+                percent_used=pct,
+                threshold_percent=threshold,
+                message=message,
+                dedupe_key=f"tierguard_threshold:{team_id}:{label}:{severity}",
+            )
+        except Exception as exc:  # pragma: no cover - fail-open
+            logger.warning(
+                "tierguard_threshold_alert_failed team=%s dimension=%s err=%s",
+                team_id,
+                label,
+                exc,
+            )
 
 
 def check_team_quota_sync(
@@ -126368,6 +133715,339 @@ def check_team_quota_sync(
     except RuntimeError:
         # Already inside a loop — let the caller handle this via await.
         raise
+```
+
+## `tools/morpheus_lint.py`
+
+```python
+"""morpheus_lint — AST-based exception-handling auditor for Morpheus Wire IO.
+
+Enforces Pillar 2.1 of
+``docs/operational_symmetry_and_observability_plan.md``:
+
+    Block any bare ``except Exception`` / ``except BaseException`` block that
+    lacks a logging call (or re-raise). Intentional swallowing requires an
+    explicit ``# noqa: bare-except-ok`` suppression comment so the decision is
+    made consciously, not accidentally.
+
+This module exposes two entry points:
+
+* ``BareExceptChecker`` — flake8 plugin (``tree``, ``filename`` constructor;
+  ``run()`` generator yielding ``(line, col, msg, type)`` tuples). Register via
+  flake8 plugin config — see ``.flake8`` at the repo root.
+* ``main()`` — a standalone CLI so the same rule runs in pre-commit hooks
+  without requiring flake8 to be installed. Usage::
+
+      python tools/morpheus_lint.py path/to/file.py [more.py ...]
+
+  Exit code ``0`` = clean. Exit code ``1`` = one or more violations printed to
+  stdout in ``path:line:col: MW001 <message>`` form.
+
+# @AI_STATUS:TESTED
+# @AI_REASONING: AST-based detection is robust against whitespace / line-break
+# variants that defeat the original `git grep "except Exception"` workflow.
+# We intentionally treat re-raises (``raise`` / ``raise exc``) as "handled" —
+# re-raising surfaces the failure upstream, which is the opposite of the
+# silent-swallow pattern this rule targets.
+"""
+
+from __future__ import annotations
+
+import ast
+import sys
+from pathlib import Path
+from typing import Generator, Iterable, List, Tuple
+
+__version__ = "1.0.0"
+
+#: Comment token that opts a handler out of this rule. Paired with ``noqa`` so
+#: it is recognised by human code reviewers scanning for suppression markers.
+SUPPRESSION_TAG = "bare-except-ok"
+
+#: Exception names considered "too broad" — catching these without logging is
+#: the silent-swallow antipattern. Narrow exceptions (ValueError, KeyError,
+#: httpx.HTTPError, pydantic.ValidationError, …) are intentionally ignored.
+BROAD_EXCEPTION_NAMES = frozenset({"Exception", "BaseException"})
+
+#: Callable names (or attribute-access tails) accepted as "this handler logged
+#: the failure". Matched case-insensitively against either ``func.id`` (bare
+#: call) or ``func.attr`` (method / module call).
+LOGGING_CALLABLE_NAMES = frozenset(
+    {
+        "exception",
+        "error",
+        "warning",
+        "warn",
+        "critical",
+        "fatal",
+        "info",
+        "debug",
+        "log",
+        "log_event",
+        "log_exception",
+        "capture_exception",
+        "capture_message",
+        "report_error",
+    }
+)
+
+#: Substring hints that identify logging callables even when the leaf name
+#: doesn't exactly match above (e.g. ``log_exception_safely``,
+#: ``structured_logger_error``). Matched case-insensitively.
+LOGGING_NAME_HINTS: Tuple[str, ...] = (
+    "log_",
+    "_log",
+    "logger",
+    "logging",
+    "sentry",
+    "telemetry",
+)
+
+#: Rule identifier surfaced to flake8 and pre-commit. The ``MW`` prefix keeps
+#: it out of the reserved flake8 / pycodestyle / pyflakes namespaces.
+RULE_CODE = "MW001"
+RULE_MESSAGE = (
+    f"{RULE_CODE} bare `except Exception` / `except BaseException` without a "
+    f"logging call or re-raise — add a log_* / logger.* call, `raise`, or "
+    f"suppress with `# noqa: {SUPPRESSION_TAG}`"
+)
+
+
+# ---------------------------------------------------------------------------
+# AST inspection helpers
+# ---------------------------------------------------------------------------
+
+
+def _is_broad_exception_node(node: ast.expr) -> bool:
+    """Return True if ``node`` references ``Exception`` or ``BaseException``.
+
+    Handles both bare names (``Exception``) and attribute access
+    (``builtins.Exception``).
+    """
+
+    if isinstance(node, ast.Name):
+        return node.id in BROAD_EXCEPTION_NAMES
+    if isinstance(node, ast.Attribute):
+        return node.attr in BROAD_EXCEPTION_NAMES
+    return False
+
+
+def _handler_catches_broad(handler: ast.ExceptHandler) -> bool:
+    """Return True if the ``except`` clause catches Exception / BaseException.
+
+    Cases covered:
+        * ``except:`` (bare) — treated as broad.
+        * ``except Exception:`` / ``except BaseException:`` — broad.
+        * ``except (ValueError, Exception):`` — broad (tuple containing a
+          broad member).
+        * ``except builtins.Exception:`` — broad (attribute form).
+
+    Narrow handlers (e.g. ``except ValueError:``) return False and are ignored
+    by the rule.
+    """
+
+    exc = handler.type
+    if exc is None:
+        # Bare `except:` is strictly worse than `except Exception:` — it also
+        # swallows KeyboardInterrupt / SystemExit. Treat as broad.
+        return True
+    if _is_broad_exception_node(exc):
+        return True
+    if isinstance(exc, ast.Tuple):
+        return any(_is_broad_exception_node(elt) for elt in exc.elts)
+    return False
+
+
+def _call_looks_like_logging(call: ast.Call) -> bool:
+    """Return True if the call expression looks like a logging/alert call.
+
+    Matches by leaf callable name only — we deliberately do not try to
+    resolve aliases. False positives (calling an unrelated ``.info(...)``
+    method) are preferable to false negatives that would let silent
+    swallows through.
+    """
+
+    func = call.func
+    if isinstance(func, ast.Name):
+        name = func.id
+    elif isinstance(func, ast.Attribute):
+        name = func.attr
+    else:
+        return False
+
+    lowered = name.lower()
+    if lowered in LOGGING_CALLABLE_NAMES:
+        return True
+    return any(hint in lowered for hint in LOGGING_NAME_HINTS)
+
+
+def _handler_body_is_handled(handler: ast.ExceptHandler) -> bool:
+    """Return True if the handler body logs, re-raises, or otherwise escalates.
+
+    Walks every statement in ``handler.body`` (recursively — nested calls,
+    nested try/except inside the handler, etc.). A handler is considered
+    "handled" if ANY of the following is true anywhere in its body:
+
+        * A ``Call`` whose leaf name looks like a logging callable.
+        * A ``Raise`` node (re-raise or explicit raise of a new exception).
+
+    This is intentionally permissive: the goal of the rule is to catch
+    complete silence (``pass`` / ``return None`` / ``continue``), not to
+    mandate a specific logging API.
+    """
+
+    for stmt in handler.body:
+        for node in ast.walk(stmt):
+            if isinstance(node, ast.Raise):
+                return True
+            if isinstance(node, ast.Call) and _call_looks_like_logging(node):
+                return True
+    return False
+
+
+def _handler_is_suppressed(
+    handler: ast.ExceptHandler, source_lines: List[str]
+) -> bool:
+    """Return True if any line inside the handler carries the suppression tag.
+
+    We accept the suppression on the ``except`` line itself or on any line
+    of the body — both forms are idiomatic::
+
+        except Exception:  # noqa: bare-except-ok
+            pass
+
+        except Exception:
+            pass  # noqa: bare-except-ok
+    """
+
+    start = handler.lineno
+    end = getattr(handler, "end_lineno", None) or start
+    # Guard against corrupt AST metadata where end < start.
+    if end < start:
+        end = start
+    for lineno in range(start, end + 1):
+        idx = lineno - 1
+        if 0 <= idx < len(source_lines):
+            line = source_lines[idx]
+            if "noqa" in line and SUPPRESSION_TAG in line:
+                return True
+    return False
+
+
+# ---------------------------------------------------------------------------
+# Shared violation collection
+# ---------------------------------------------------------------------------
+
+
+def _iter_violations(
+    tree: ast.AST, source_lines: List[str]
+) -> Generator[Tuple[int, int, str], None, None]:
+    """Yield ``(lineno, col, message)`` for every violating handler in ``tree``."""
+
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ExceptHandler):
+            continue
+        if not _handler_catches_broad(node):
+            continue
+        if _handler_body_is_handled(node):
+            continue
+        if _handler_is_suppressed(node, source_lines):
+            continue
+        yield (node.lineno, node.col_offset, RULE_MESSAGE)
+
+
+# ---------------------------------------------------------------------------
+# flake8 plugin entry point
+# ---------------------------------------------------------------------------
+
+
+class BareExceptChecker:
+    """flake8 plugin exposing the ``MW001`` rule.
+
+    Register in ``.flake8`` / ``pyproject.toml``:
+
+        [flake8]
+        extend-select = MW001
+
+        [flake8.plugins]  # via entry_points when packaged
+        morpheus-except-check = tools.morpheus_lint:BareExceptChecker
+    """
+
+    name = "morpheus-except-check"
+    version = __version__
+
+    def __init__(self, tree: ast.AST, filename: str = "(none)") -> None:
+        self.tree = tree
+        self.filename = filename
+        # flake8 hands us the parsed tree but not the raw source; we need the
+        # source to detect `# noqa: bare-except-ok` suppressions. Read it
+        # ourselves and fall back to an empty list for synthetic/stdin input.
+        self._source_lines: List[str]
+        try:
+            self._source_lines = Path(filename).read_text(
+                encoding="utf-8"
+            ).splitlines()
+        except (OSError, UnicodeDecodeError, ValueError):
+            self._source_lines = []
+
+    def run(self) -> Generator[Tuple[int, int, str, type], None, None]:
+        for lineno, col, msg in _iter_violations(self.tree, self._source_lines):
+            yield (lineno, col, msg, type(self))
+
+
+# ---------------------------------------------------------------------------
+# Standalone CLI (used by pre-commit so flake8 is not a hard dependency)
+# ---------------------------------------------------------------------------
+
+
+def lint_path(path: Path) -> List[Tuple[int, int, str]]:
+    """Lint a single file. Returns an empty list if the file is clean."""
+
+    try:
+        source = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        # Surface the read error as a pseudo-violation so CI doesn't silently
+        # skip unreadable files.
+        return [(0, 0, f"MW000 cannot read {path}: {exc}")]
+
+    try:
+        tree = ast.parse(source, filename=str(path))
+    except SyntaxError as exc:
+        return [
+            (
+                exc.lineno or 0,
+                exc.offset or 0,
+                f"MW000 syntax error in {path}: {exc.msg}",
+            )
+        ]
+
+    return list(_iter_violations(tree, source.splitlines()))
+
+
+def main(argv: Iterable[str] | None = None) -> int:
+    """CLI entry point. Returns 0 if clean, 1 if any violation was printed."""
+
+    args = list(argv) if argv is not None else sys.argv[1:]
+    if not args:
+        print(
+            "usage: python tools/morpheus_lint.py <file.py> [file.py ...]",
+            file=sys.stderr,
+        )
+        return 2
+
+    exit_code = 0
+    for raw in args:
+        path = Path(raw)
+        if not path.is_file() or path.suffix != ".py":
+            continue
+        for lineno, col, msg in lint_path(path):
+            print(f"{path}:{lineno}:{col}: {msg}")
+            exit_code = 1
+    return exit_code
+
+
+if __name__ == "__main__":  # pragma: no cover - CLI shim
+    raise SystemExit(main())
 ```
 
 ## `train_agent.py`
@@ -127753,7 +135433,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -127767,17 +135447,44 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from graph.api import (
+    bind_correlation_id,
+    current_correlation_id,
+    install_correlation_log_filter,
+    new_correlation_id,
+    reset_correlation_id,
+)
 from runtime_logging import configure_logging, log_event
 from supabase_persistence import (
+    SCREENWIRE_PIPELINE_EVENTS_TABLE,
+    SCREENWIRE_PIPELINE_JOBS_TABLE,
     get_supabase_persistence,
     install_pipeline_event_sink,
 )
 from workspace_api import phase_completion_state, pipeline_runtime_progress
 
+# Pillar 2.2B — application-level webhook alert dispatcher. All imports
+# from alerts.py are safe even when MORPHEUSWIRE_ALERTS_WEBHOOK_URL is
+# unset; dispatch_alert() no-ops silently in that case.
+from alerts import (
+    dispatch_alert,
+    register_circuit_breaker_alerts,
+    stalled_sweep_interval_seconds,
+    stalled_threshold_minutes,
+)
+
 
 APP_DIR = Path(__file__).resolve().parent
 load_dotenv(APP_DIR / ".env")
 LOGGER = configure_logging("screenwire-gateway")
+
+# Pillar 1.3 — Cross-service correlation tracing. Stamp every stdout record
+# with [cid=<uuid>] whenever a request has bound a correlation_id via the
+# correlation_middleware below. Same ID threads browser -> gateway -> sidecar
+# -> worker so `grep <id> <railway_log>` is a one-step operator drill. See
+# AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3.
+install_correlation_log_filter(logging.getLogger())
 DEFAULT_PROJECTS_ROOT = Path("/data/projects") if Path("/data").exists() else APP_DIR / "projects"
 PROJECTS_ROOT = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", str(DEFAULT_PROJECTS_ROOT))).resolve()
 TEMPLATE_ROOT = Path(os.getenv("SCREENWIRE_TEMPLATE_ROOT", APP_DIR / "projects" / "_template")).resolve()
@@ -127942,7 +135649,9 @@ def parse_datetime(value: str | None) -> datetime | None:
 def session_id_from_request(request: Request | WebSocket) -> str:
     try:
         headers = request.headers
-    except Exception:
+    except AttributeError:
+        # Synthetic/mock request objects in tests may not expose .headers;
+        # real Request / WebSocket instances always do.
         return ""
     raw = str(
         headers.get(_SCREENWIRE_SESSION_ID_HEADER)
@@ -128178,13 +135887,32 @@ async def supabase_rest_write(
         timeout=10.0,
     )
     if response.status_code >= 400:
+        # HIGH-1 (inspection §4) — do NOT embed response.text in the
+        # HTTPException.detail. PostgREST payloads routinely echo column names,
+        # constraint names, and row values into error responses; surfacing that
+        # to the browser leaks DB-internal schema (and occasionally another
+        # session's user data on concurrent-conflict 502s). Keep the full body
+        # server-side, return an opaque message + correlation_id to the client.
+        cid = current_correlation_id()
+        gateway_log(
+            logging.ERROR,
+            "supabase_rest_write_failed",
+            method=method.upper(),
+            table=table,
+            status_code=response.status_code,
+            body=response.text[:2000],
+            correlation_id=cid,
+        )
         raise HTTPException(
             status_code=502,
-            detail=f"Supabase {method} {table} failed: {response.text[:200]}",
+            detail="Upstream persistence error.",
+            headers={"x-correlation-id": cid},
         )
     try:
         payload = response.json()
-    except Exception:
+    except ValueError:
+        # httpx raises ValueError (JSONDecodeError) on non-JSON bodies; on a
+        # 2xx with an empty body we treat it as "no rows affected".
         return []
     return payload if isinstance(payload, list) else [payload]
 
@@ -128203,18 +135931,23 @@ async def supabase_rest_select(table: str, params: dict[str, str]) -> list[dict[
     response = await client.get(url, headers=headers, params=params, timeout=10.0)
 
     if response.status_code >= 400:
-        snippet = response.text[:200]
+        # HIGH-1 (inspection §4) — do NOT leak the upstream body into the
+        # client-visible detail. Keep the full body in the structured
+        # server-side log; return opaque message + correlation_id.
+        cid = current_correlation_id()
         gateway_log(
             logging.ERROR,
             "supabase_rest_select_failed",
             table=table,
             status_code=response.status_code,
             params=params,
-            body=snippet,
+            body=response.text[:2000],
+            correlation_id=cid,
         )
         raise HTTPException(
             status_code=502,
-            detail=f"Supabase query failed for {table} (status {response.status_code}): {snippet}",
+            detail="Upstream persistence error.",
+            headers={"x-correlation-id": cid},
         )
 
     payload = response.json()
@@ -128379,7 +136112,10 @@ async def supabase_admin_has_user(email: str) -> bool:
                 return False
             try:
                 payload = response.json()
-            except Exception:
+            except ValueError:
+                # Malformed / non-JSON admin response — treat as "user not found"
+                # rather than crashing auth. The isinstance guard below handles
+                # shape mismatches.
                 return False
             users = payload.get("users") if isinstance(payload, dict) else None
             if not isinstance(users, list):
@@ -128446,7 +136182,9 @@ def read_json_if_exists(path: Path, fallback: Any) -> Any:
         return fallback
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except (OSError, ValueError):
+        # OSError: race between exists() and read_text (file vanished / perm).
+        # ValueError: json.JSONDecodeError on corrupt manifest.
         return fallback
 
 
@@ -128563,11 +136301,17 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
     try:
         runtime = pipeline_runtime_progress(project_dir, manifest, target_phase=6)
         progress = int(runtime.get("progress") or 0)
-    except Exception:
+    except Exception as exc:
         # Defensive fallback: if anything blows up inside the runtime
         # computation (e.g. a malformed manifest on a brand-new
         # project), fall back to a conservative uniform estimate. The
         # status string below still resolves correctly.
+        gateway_log(
+            logging.WARNING,
+            "pipeline_runtime_progress_fallback",
+            project_dir=str(project_dir),
+            error=str(exc)[:300],
+        )
         completion = phase_completion_state(project_dir, manifest)
         completed = sum(1 for idx in range(7) if completion.get(idx))
         progress = round((completed / 7) * 100)
@@ -128747,7 +136491,9 @@ def _local_owner_project_dir(owner_user_id: str, project_id: str) -> Path | None
 def _local_owner_project_summaries(owner_user_id: str) -> list[dict[str, Any]]:
     try:
         owner_root = (PROJECTS_ROOT / owner_user_id).resolve()
-    except Exception:
+    except (OSError, RuntimeError):
+        # resolve() raises OSError on broken symlinks / perm issues and
+        # RuntimeError on symlink loops; treat as "no local projects".
         return []
     if not str(owner_root).startswith(str(PROJECTS_ROOT.resolve())) or not owner_root.exists():
         return []
@@ -129014,7 +136760,9 @@ async def require_authenticated_user(request: Request | WebSocket) -> dict[str, 
     if state is not None:
         try:
             state.auth_user = resolved
-        except Exception:  # pragma: no cover - defensive; WebSocket state etc.
+        except AttributeError:  # pragma: no cover - defensive; WebSocket state etc.
+            # Some state containers (WebSocket.state on older Starlette versions)
+            # are read-only; silently skip the stash — callers re-resolve.
             pass
     return resolved
 
@@ -129076,7 +136824,9 @@ class RuntimeManager:
             candidate = project_dir.resolve().parent
             if str(candidate).startswith(str(PROJECTS_ROOT.resolve())) and candidate != PROJECTS_ROOT.resolve():
                 owner_user_id = candidate.name
-        except Exception:
+        except (OSError, RuntimeError):
+            # Broken symlinks / loops / perm errors — fall back to the legacy
+            # flat layout (empty owner means media-mirror is a no-op).
             owner_user_id = ""
         env.update(
             {
@@ -129118,6 +136868,12 @@ class RuntimeManager:
                     payload = response.json()
                     manifest_project_id = str(payload.get("projectId") or "")
                     slug = str(payload.get("slug") or "")
+                    # @AI_WARN: bare-except-ok suppression (inspection report
+                    # §3 item B-1). This inner try wraps pure string
+                    # comparisons and a gateway_log call; none of those raise
+                    # under normal conditions. The except pre-dates the
+                    # response-shape validation above and is effectively dead
+                    # defensive code. Kept as-is to avoid behavior change.
                     try:
                         if (
                             manifest_project_id.endswith(f"_{project_id}")
@@ -129127,11 +136883,18 @@ class RuntimeManager:
                         ):
                             gateway_log(logging.INFO, "backend_ready", project_id=project_id, port=port)
                             return
-                    except Exception:
+                    except Exception:  # noqa: bare-except-ok
                         pass
                 last_probe_error = f"status {response.status_code}: {response.text[:200]}"
             except Exception as exc:
                 last_probe_error = f"{type(exc).__name__}: {exc}"
+                gateway_log(
+                    logging.DEBUG,
+                    "backend_wait_probe_error",
+                    project_id=project_id,
+                    port=port,
+                    error=last_probe_error[:300],
+                )
             await asyncio.sleep(0.4)
         gateway_log(
             logging.ERROR,
@@ -129379,6 +137142,11 @@ async def ensure_runtime_backend(
     except HTTPException:
         raise
     except Exception as exc:
+        # Do NOT leak str(exc) into the client-facing detail. Exception text
+        # here routinely embeds 127.0.0.1:<port> sidecar URLs, subprocess
+        # stderr, and other topology details. Keep the trace server-side,
+        # return opaque detail + correlation_id.
+        cid = current_correlation_id()
         gateway_log(
             logging.ERROR,
             "backend_unavailable",
@@ -129386,8 +137154,13 @@ async def ensure_runtime_backend(
             project_dir=str(project_dir),
             error_type=type(exc).__name__,
             error=str(exc),
+            correlation_id=cid,
         )
-        raise HTTPException(status_code=502, detail=f"Runtime backend unavailable: {exc}") from exc
+        raise HTTPException(
+            status_code=502,
+            detail="Runtime backend unavailable.",
+            headers={"x-correlation-id": cid},
+        ) from exc
 
 
 @dataclass(slots=True)
@@ -129401,6 +137174,222 @@ class RuntimeHandle:
 
 
 runtime_manager = RuntimeManager()
+
+
+# ----------------------------------------------------------------------
+# Pillar 2.4C / graph-stall Fix 5 — stalled-project sweep.
+#
+# Every N seconds (default 300) we query screenwire_pipeline_jobs for
+# rows where status='running' and updated_at is older than
+# MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN (default 10 minutes). For
+# each stalled row we also look at the most recent pipeline_events row
+# for that project; if it's level='error', the pipeline is stuck after
+# having failed and will not self-recover — fire an alert.
+#
+# Fail-open at every layer: Supabase unreachable → log WARNING and
+# schedule next pass. Alert dispatch → already fail-open internally.
+# ----------------------------------------------------------------------
+
+
+async def _fetch_stalled_running_jobs(threshold_minutes: int) -> list[dict[str, Any]]:
+    """Return ``screenwire_pipeline_jobs`` rows that have been in
+    ``status='running'`` for longer than ``threshold_minutes``. Silently
+    returns ``[]`` on any Supabase failure."""
+    persistence = get_supabase_persistence(None)
+    if persistence is None:
+        return []
+    cutoff = (
+        datetime.now(timezone.utc) - timedelta(minutes=max(1, int(threshold_minutes)))
+    ).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        return await persistence.select_rows(
+            SCREENWIRE_PIPELINE_JOBS_TABLE,
+            filters={
+                "status": "eq.running",
+                "updated_at": f"lt.{cutoff}",
+                "order": "updated_at.asc",
+                "limit": "100",
+            },
+            columns=(
+                "id,project_id,job_key,status,updated_at,created_at,"
+                "correlation_id,failure_cause,worker_id"
+            ),
+        )
+    except Exception as exc:  # pragma: no cover - best-effort
+        gateway_log(
+            logging.WARNING,
+            "stalled_sweep_fetch_failed",
+            error=str(exc)[:300],
+        )
+        return []
+
+
+async def _latest_error_event_for_project(project_id: str) -> dict[str, Any] | None:
+    """Return the newest ``screenwire_pipeline_events`` row for the
+    project. Caller inspects ``level`` to decide whether the project is
+    stuck-after-error (the sweep's target condition)."""
+    persistence = get_supabase_persistence(None)
+    if persistence is None or not project_id:
+        return None
+    try:
+        rows = await persistence.select_rows(
+            SCREENWIRE_PIPELINE_EVENTS_TABLE,
+            filters={
+                "project_id": f"eq.{project_id}",
+                "order": "created_at.desc",
+                "limit": "1",
+            },
+            columns="level,event,message,created_at,details",
+        )
+    except Exception as exc:  # pragma: no cover - best-effort
+        gateway_log(
+            logging.WARNING,
+            "stalled_sweep_event_lookup_failed",
+            project_id=project_id,
+            error=str(exc)[:300],
+        )
+        return None
+    return rows[0] if rows else None
+
+
+def _age_minutes(iso_timestamp: str | None) -> float | None:
+    if not iso_timestamp:
+        return None
+    try:
+        # PostgREST returns ISO 8601 with ``+00:00`` or a trailing ``Z``.
+        normalised = iso_timestamp.replace("Z", "+00:00")
+        then = datetime.fromisoformat(normalised)
+        if then.tzinfo is None:
+            then = then.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return None
+    delta = datetime.now(timezone.utc) - then
+    return round(delta.total_seconds() / 60.0, 1)
+
+
+async def _run_stalled_project_sweep_once() -> int:
+    """Execute a single pass. Returns the number of alerts fired (mostly
+    useful for tests / metrics)."""
+    threshold_min = stalled_threshold_minutes()
+    jobs = await _fetch_stalled_running_jobs(threshold_min)
+    if not jobs:
+        return 0
+    alerts_fired = 0
+    for job in jobs:
+        project_id = str(job.get("project_id") or "").strip()
+        if not project_id:
+            continue
+        job_key = str(job.get("job_key") or "unknown")
+        latest_event = await _latest_error_event_for_project(project_id)
+        if not latest_event:
+            continue
+        level = str(latest_event.get("level") or "").lower()
+        if level != "error":
+            # Project is running and the last event is info/debug — it's
+            # still making progress, skip it.
+            continue
+        last_age = _age_minutes(str(job.get("updated_at") or ""))
+        row_cid = str(job.get("correlation_id") or "") or None
+        failure_cause = str(job.get("failure_cause") or latest_event.get("event") or "unknown")
+
+        # Rebind the correlation_id of the stalled row so the alert's
+        # auto-stamp carries it — operators grep Railway with that one ID
+        # to jump straight to the stuck job's history (OBSERVABILITY §1.3).
+        tokens = bind_correlation_id(row_cid, "web")
+        try:
+            await dispatch_alert(
+                "ERROR",
+                "stalled_project",
+                service_origin="web",
+                project_id=project_id,
+                job_key=job_key,
+                failure_cause=failure_cause,
+                last_event_age_minutes=last_age,
+                worker_id=job.get("worker_id"),
+                last_event=str(latest_event.get("event") or ""),
+                message=(
+                    f"Project {project_id} job={job_key} running >"
+                    f" {threshold_min}m after last event level=error"
+                ),
+                dedupe_key=f"stalled:{project_id}:{job_key}",
+            )
+        finally:
+            reset_correlation_id(tokens)
+        alerts_fired += 1
+    if alerts_fired:
+        gateway_log(
+            logging.WARNING,
+            "stalled_sweep_alerts_fired",
+            count=alerts_fired,
+            threshold_minutes=threshold_min,
+        )
+    return alerts_fired
+
+
+async def _stalled_project_sweep_loop() -> None:
+    """Background task — sleep, sweep, repeat. Never dies; every
+    exception is swallowed and the next pass proceeds on cadence."""
+    interval = stalled_sweep_interval_seconds()
+    gateway_log(
+        logging.INFO,
+        "stalled_sweep_started",
+        interval_seconds=interval,
+        threshold_minutes=stalled_threshold_minutes(),
+    )
+    while True:
+        try:
+            await asyncio.sleep(interval)
+        except asyncio.CancelledError:
+            gateway_log(logging.INFO, "stalled_sweep_cancelled")
+            raise
+        try:
+            await _run_stalled_project_sweep_once()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # pragma: no cover - loop must never die
+            gateway_log(
+                logging.WARNING,
+                "stalled_sweep_pass_failed",
+                error=str(exc)[:300],
+            )
+
+
+def _attach_alerts_to_registered_breakers() -> int:
+    """Attach alert listeners to every breaker currently in the
+    process-wide registry. Safe to call once at startup; no-op if the
+    registry is empty (gateway-level code paths don't yet create
+    breakers at import time — the hook is in place so any future
+    gateway breaker trip flows through the alert channel).
+
+    Returns the count of breakers wired (useful for the startup log).
+    """
+    try:
+        import circuit_breaker as _cb_module
+    except Exception as exc:  # pragma: no cover - defensive
+        gateway_log(
+            logging.WARNING,
+            "alerts_breaker_registry_import_failed",
+            error=str(exc)[:200],
+        )
+        return 0
+    registry = getattr(_cb_module, "_registry", None)
+    if not isinstance(registry, dict) or not registry:
+        return 0
+    wired = 0
+    for breaker in list(registry.values()):
+        try:
+            register_circuit_breaker_alerts(breaker, service_origin="web")
+            wired += 1
+        except Exception as exc:  # pragma: no cover - fail-open
+            gateway_log(
+                logging.WARNING,
+                "alerts_breaker_listener_attach_failed",
+                breaker=getattr(breaker, "name", "<unknown>"),
+                error=str(exc)[:200],
+            )
+    return wired
+
+
 app = FastAPI(title="ScreenWire Web Gateway", version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
@@ -129439,6 +137428,78 @@ except Exception as _tc_exc:  # pragma: no cover - defensive import guard
     )
 
 
+# Pillar 1.3 — Cross-service correlation tracing middleware.
+# Mirrors server.py::ui_route_audit_middleware: honour an inbound
+# x-correlation-id header (so a gateway invoked from another gateway or
+# a retried request keeps the same trace ID) or mint a fresh UUID4. Bind
+# it via contextvars for the duration of the request so `gateway_log`
+# lines and the sidecar-forwarding headers all carry the same ID. Echo
+# the ID on the response so the browser / curl / support can quote it.
+@app.middleware("http")
+async def correlation_middleware(request: Request, call_next):
+    inbound_cid = (
+        request.headers.get("x-correlation-id")
+        or request.headers.get("x-screenwire-correlation-id")
+        or new_correlation_id()
+    )
+    correlation_tokens = bind_correlation_id(inbound_cid, "gateway")
+    cid = current_correlation_id()
+    try:
+        response = await call_next(request)
+    finally:
+        reset_correlation_id(correlation_tokens)
+    response.headers["x-correlation-id"] = cid
+    return response
+
+
+# Pillar 1.3 — Exception handlers that guarantee every 5xx response body
+# carries a dedicated `correlation_id` field (NOT embedded inside the
+# user-facing `detail`, where users mistake it for the error cause). The
+# middleware above already echoes the ID on the response header; these
+# handlers extend that contract to the JSON body so the UI can display
+# it alongside the generic error copy ("support code: <cid>").
+@app.exception_handler(StarletteHTTPException)
+async def correlation_http_exception_handler(
+    request: Request, exc: StarletteHTTPException
+) -> Response:
+    cid = current_correlation_id()
+    headers = dict(exc.headers or {})
+    headers.setdefault("x-correlation-id", cid)
+    body: dict[str, Any] = {"detail": exc.detail}
+    if exc.status_code >= 500:
+        body["correlation_id"] = cid
+        gateway_log(
+            logging.ERROR,
+            "gateway_http_exception_5xx",
+            status_code=exc.status_code,
+            path=str(request.url.path),
+            method=request.method,
+            correlation_id=cid,
+        )
+    return JSONResponse(status_code=exc.status_code, content=body, headers=headers)
+
+
+@app.exception_handler(Exception)
+async def correlation_unhandled_exception_handler(
+    request: Request, exc: Exception
+) -> Response:
+    cid = current_correlation_id()
+    gateway_log(
+        logging.ERROR,
+        "gateway_unhandled_exception",
+        path=str(request.url.path),
+        method=request.method,
+        error_type=type(exc).__name__,
+        error=str(exc)[:500],
+        correlation_id=cid,
+    )
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error.", "correlation_id": cid},
+        headers={"x-correlation-id": cid},
+    )
+
+
 @app.on_event("startup")
 async def startup_event() -> None:
     get_http_client()
@@ -129473,8 +137534,12 @@ async def startup_event() -> None:
     try:
         from usage_tracking import install_usage_tracker
         install_usage_tracker()
-    except Exception:
-        pass
+    except Exception as exc:
+        gateway_log(
+            logging.WARNING,
+            "usage_tracker_install_failed",
+            error=str(exc)[:300],
+        )
 
     # OBJ-018: Drop any idempotency cache rows past their 24h TTL on
     # startup. Cheap insurance against an unbounded table if the drain
@@ -129495,11 +137560,63 @@ async def startup_event() -> None:
                 error=str(exc),
             )
 
+    # Pillar 2.2B — attach alert listeners to every circuit breaker in
+    # the process-wide registry. No-op if none exist (gateway imports
+    # don't yet create breakers at boot); leaves the hook in place so
+    # any future gateway-level breaker open transition flows through
+    # the alert channel without touching circuit_breaker.py.
+    try:
+        wired = _attach_alerts_to_registered_breakers()
+        gateway_log(
+            logging.INFO,
+            "alerts_breaker_listeners_wired",
+            count=wired,
+        )
+    except Exception as exc:  # pragma: no cover - fail-open
+        gateway_log(
+            logging.WARNING,
+            "alerts_breaker_listener_wiring_failed",
+            error=str(exc)[:300],
+        )
+
+    # Pillar 2.4C / Fix 5 — launch the stalled-project sweep as a
+    # background task. Stored on app.state so it isn't GC'd; cancelled
+    # in the shutdown hook below. Does NOT block startup: the first
+    # pass happens after one sleep interval.
+    try:
+        task = asyncio.create_task(
+            _stalled_project_sweep_loop(),
+            name="morpheuswire_stalled_project_sweep",
+        )
+        app.state.stalled_sweep_task = task
+    except Exception as exc:  # pragma: no cover - fail-open
+        gateway_log(
+            logging.WARNING,
+            "stalled_sweep_scheduler_failed",
+            error=str(exc)[:300],
+        )
+
 
 @app.on_event("shutdown")
 async def shutdown_event() -> None:
     global http_client
     gateway_log(logging.INFO, "gateway_shutdown")
+    # Cancel the stalled-project sweep before tearing down the HTTP
+    # client so any in-flight Supabase request is aborted cleanly.
+    sweep_task = getattr(app.state, "stalled_sweep_task", None)
+    if sweep_task is not None:
+        sweep_task.cancel()
+        try:
+            await sweep_task
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:  # noqa: bare-except-ok — shutdown best-effort; a failing sweep task must not prevent gateway shutdown.
+            gateway_log(
+                logging.WARNING,
+                "stalled_sweep_shutdown_exception",
+                error=str(exc)[:300],
+            )
+        app.state.stalled_sweep_task = None
     await runtime_manager.stop()
     if http_client is not None:
         await http_client.aclose()
@@ -129687,6 +137804,12 @@ async def _probe_supabase_readiness() -> str:
             return f"error:{probe.status_code}"
         return "ok"
     except Exception as exc:
+        gateway_log(
+            logging.DEBUG,
+            "supabase_readiness_probe_unreachable",
+            error_type=type(exc).__name__,
+            error=str(exc)[:300],
+        )
         return f"unreachable:{type(exc).__name__}"
 
 
@@ -130129,9 +138252,35 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
                     scaffold_only=True,
                 )
             except media_mirror.MediaMirrorUnavailable as exc:
-                raise HTTPException(status_code=503, detail=f"Storage rehydration unavailable: {exc}")
+                cid = current_correlation_id()
+                gateway_log(
+                    logging.ERROR,
+                    "mirror_rehydrate_unavailable",
+                    project_id=project_id,
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:500],
+                    correlation_id=cid,
+                )
+                raise HTTPException(
+                    status_code=503,
+                    detail="Storage rehydration unavailable.",
+                    headers={"x-correlation-id": cid},
+                )
             except Exception as exc:
-                raise HTTPException(status_code=502, detail=f"Storage rehydration failed: {exc}")
+                cid = current_correlation_id()
+                gateway_log(
+                    logging.ERROR,
+                    "mirror_rehydrate_failed",
+                    project_id=project_id,
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:500],
+                    correlation_id=cid,
+                )
+                raise HTTPException(
+                    status_code=502,
+                    detail="Storage rehydration failed.",
+                    headers={"x-correlation-id": cid},
+                )
         if not manifest_path.exists():
             # Rehydration came back empty — Storage has no mirror for this
             # project. Could be a brand new project that hasn't yet finished
@@ -130240,7 +138389,15 @@ async def bridge_media_signed_url(
                     continue
                 try:
                     row = await persistence.get_asset_by_rel_path(project_id, candidate)
-                except Exception:
+                except Exception as exc:
+                    gateway_log(
+                        logging.WARNING,
+                        "media_signed_url_db_lookup_failed",
+                        project_id=project_id,
+                        kind=kind_norm,
+                        candidate=candidate,
+                        error=str(exc)[:300],
+                    )
                     row = None
                 if row:
                     break
@@ -130298,6 +138455,7 @@ async def bridge_media_signed_url(
                     storage_status=status_code,
                 )
                 raise HTTPException(status_code=404, detail="Media asset not found.")
+            cid = current_correlation_id()
             gateway_log(
                 logging.ERROR,
                 "media_signed_url_failed",
@@ -130307,8 +138465,13 @@ async def bridge_media_signed_url(
                 filename=safe_filename,
                 storage_status=status_code,
                 error=str(exc)[:500],
+                correlation_id=cid,
             )
-            raise HTTPException(status_code=502, detail=f"Storage sign failed: {exc}")
+            raise HTTPException(
+                status_code=502,
+                detail="Storage sign failed.",
+                headers={"x-correlation-id": cid},
+            )
         try:
             await media_mirror.upload_media_file(
                 owner_user_id,
@@ -130333,6 +138496,7 @@ async def bridge_media_signed_url(
         except media_mirror.MediaMirrorUnavailable:
             raise HTTPException(status_code=503, detail="Media storage is not configured.")
         except httpx.HTTPStatusError as retry_exc:
+            cid = current_correlation_id()
             gateway_log(
                 logging.ERROR,
                 "media_signed_url_backfill_failed",
@@ -130342,9 +138506,15 @@ async def bridge_media_signed_url(
                 filename=safe_filename,
                 storage_status=retry_exc.response.status_code if retry_exc.response is not None else None,
                 error=str(retry_exc)[:500],
+                correlation_id=cid,
             )
-            raise HTTPException(status_code=502, detail=f"Storage sign failed: {retry_exc}")
+            raise HTTPException(
+                status_code=502,
+                detail="Storage sign failed.",
+                headers={"x-correlation-id": cid},
+            )
         except Exception as backfill_exc:
+            cid = current_correlation_id()
             gateway_log(
                 logging.ERROR,
                 "media_signed_url_backfill_failed",
@@ -130354,9 +138524,132 @@ async def bridge_media_signed_url(
                 filename=safe_filename,
                 error_type=type(backfill_exc).__name__,
                 error=str(backfill_exc)[:500],
+                correlation_id=cid,
             )
-            raise HTTPException(status_code=502, detail=f"Storage backfill failed: {backfill_exc}")
+            raise HTTPException(
+                status_code=502,
+                detail="Storage backfill failed.",
+                headers={"x-correlation-id": cid},
+            )
     return result
+
+
+async def _cancel_and_drain_project_jobs(
+    project_id: str,
+    timeout_seconds: float = 15.0,
+) -> dict[str, Any]:
+    """Set cancel_requested on all queued/running jobs and wait for them to exit.
+
+    The worker's poll loop checks cancel_requested every ~2 seconds and
+    SIGTERM's the subprocess when it sees the flag. We PATCH the rows,
+    then poll until no 'running' rows remain (or the timeout fires).
+
+    Returns a report with the number of jobs flagged, whether drain
+    succeeded, and how long it took.
+    """
+    if not auth_enabled():
+        return {"flagged": 0, "drained": True, "elapsed_ms": 0}
+
+    # Queued rows have no worker subprocess attached, so they transition
+    # straight to the terminal "cancel_requested" status. Running rows
+    # must keep status="running" — the worker's poll loop observes the
+    # cancel_requested flag, SIGTERMs the subprocess, and flips the row
+    # to "error". If we also flip status on running rows, the drain loop
+    # below has nothing to wait on and would return drained=True even
+    # while the subprocess is still holding file handles to the project
+    # directory we're about to rmtree.
+    #
+    # Best-effort: the PATCHes and the drain poll must not abort the
+    # deletion flow on transient Supabase errors, so any exception
+    # (HTTPException from supabase_rest_*, transport-level httpx errors,
+    # etc.) is swallowed.
+    try:
+        queued_rows = await supabase_rest_write(
+            "PATCH",
+            "screenwire_pipeline_jobs",
+            params={
+                "project_id": f"eq.{project_id}",
+                "status": "eq.queued",
+            },
+            body={
+                "status": "cancel_requested",
+                "cancel_requested": True,
+                "message": "Cancellation requested before project deletion",
+            },
+        )
+    except Exception as exc:
+        gateway_log(
+            logging.WARNING,
+            "cancel_and_drain_patch_queued_failed",
+            project_id=project_id,
+            error=str(exc)[:200],
+        )
+        queued_rows = []
+
+    try:
+        running_rows = await supabase_rest_write(
+            "PATCH",
+            "screenwire_pipeline_jobs",
+            params={
+                "project_id": f"eq.{project_id}",
+                "status": "eq.running",
+            },
+            body={
+                "cancel_requested": True,
+                "message": "Cancellation requested before project deletion",
+            },
+        )
+    except Exception as exc:
+        gateway_log(
+            logging.WARNING,
+            "cancel_and_drain_patch_running_failed",
+            project_id=project_id,
+            error=str(exc)[:200],
+        )
+        running_rows = []
+
+    queued_flagged = len(queued_rows) if isinstance(queued_rows, list) else 0
+    running_flagged = len(running_rows) if isinstance(running_rows, list) else 0
+    flagged = queued_flagged + running_flagged
+    if running_flagged == 0:
+        # No running workers to wait for — queued rows are already terminal.
+        return {"flagged": flagged, "drained": True, "elapsed_ms": 0}
+
+    start = time.monotonic()
+    drained = False
+    while time.monotonic() - start < timeout_seconds:
+        try:
+            running = await supabase_rest_select(
+                "screenwire_pipeline_jobs",
+                params={
+                    "project_id": f"eq.{project_id}",
+                    "status": "eq.running",
+                    "select": "job_key",
+                },
+            )
+        except Exception as exc:  # noqa: bare-except-ok
+            # Transient select failure — retry, don't falsely claim drained.
+            # Log at DEBUG so operators can trace retry cadence without
+            # changing the retry-then-fail behaviour the outer loop relies on.
+            gateway_log(
+                logging.DEBUG,
+                "cancel_and_drain_select_transient",
+                project_id=project_id,
+                error_type=type(exc).__name__,
+                error=str(exc)[:200],
+            )
+            running = None
+        if running == []:
+            drained = True
+            break
+        await asyncio.sleep(1.0)
+
+    elapsed_ms = int((time.monotonic() - start) * 1000)
+    return {
+        "flagged": flagged,
+        "drained": drained,
+        "elapsed_ms": elapsed_ms,
+    }
 
 
 async def _cascade_delete_project_state(
@@ -130383,7 +138676,28 @@ async def _cascade_delete_project_state(
         "rows_cleared": {},
         "storage_objects_cleared": {},
         "local_dir_removed": False,
+        "jobs_cancelled": {},
+        "backend_stopped": False,
     }
+
+    # 0. Cancel any queued/running pipeline jobs so the worker doesn't
+    #    keep burning compute against a project we're about to erase.
+    result["jobs_cancelled"] = await _cancel_and_drain_project_jobs(project_id)
+
+    # 0b. Stop the runtime backend if it's active locally.  The sidecar
+    #     holds open file handles and in-memory workspace state; killing
+    #     it before we rm -rf the directory prevents file-busy errors
+    #     and gives the backend a chance to flush any pending writes.
+    try:
+        await runtime_manager.stop_project(project_id)
+        result["backend_stopped"] = True
+    except Exception as exc:
+        gateway_log(
+            logging.WARNING,
+            "delete_project_backend_stop_failed",
+            project_id=project_id,
+            error=str(exc)[:200],
+        )
 
     # 1. Kill the Railway /data volume copy first so the worker stops
     #    hitting it mid-cascade.
@@ -130803,6 +139117,14 @@ async def proxy_runtime_http(project_id: str, full_path: str, request: Request) 
     if session_id:
         headers["X-Screenwire-Session-Id"] = session_id
 
+    # Pillar 1.3 — thread the current correlation_id (bound by
+    # correlation_middleware above) into the sidecar request so the
+    # sidecar's ui_route_audit_middleware can adopt the same trace and
+    # downstream logs/pipeline_events rows all stamp the same ID.
+    _cid = current_correlation_id()
+    if _cid:
+        headers["x-correlation-id"] = _cid
+
     if _runtime_workspace_request(project_id, target_path, request.method):
         _upsert_write_lease(
             project_id,
@@ -130843,7 +139165,23 @@ async def proxy_runtime_http(project_id: str, full_path: str, request: Request) 
             timeout=None,
         )
     except httpx.HTTPError as exc:
-        raise HTTPException(status_code=502, detail=f"Runtime request failed: {exc}") from exc
+        # Do NOT leak str(exc) — it embeds the 127.0.0.1:<port> sidecar URL.
+        # Log full exception server-side, return opaque detail + cid.
+        cid = current_correlation_id()
+        gateway_log(
+            logging.ERROR,
+            "proxy_runtime_http_upstream_failed",
+            project_id=project_id,
+            target_path=target_path,
+            error_type=type(exc).__name__,
+            error=str(exc)[:500],
+            correlation_id=cid,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="Runtime request failed.",
+            headers={"x-correlation-id": cid},
+        ) from exc
 
     response_headers = {
         key: value
@@ -130862,53 +139200,94 @@ async def proxy_runtime_http(project_id: str, full_path: str, request: Request) 
 @app.websocket("/runtime/{project_id}/ws")
 @app.websocket("/runtime/{project_id}/ws/projects/{socket_project_id}")
 async def proxy_runtime_ws(project_id: str, websocket: WebSocket, socket_project_id: str | None = None) -> None:
+    # Pillar 1.3 — FastAPI's HTTP middleware chain does NOT run for
+    # websocket connections, so we bind the correlation_id manually
+    # here and reset in finally. Honour an inbound x-correlation-id
+    # header (browser forwarded from an earlier HTTP request) or mint
+    # a fresh ID. Forward the ID to the sidecar via additional_headers
+    # on the upstream websockets.connect so the sidecar ws handler
+    # adopts the same trace.
+    inbound_cid = (
+        websocket.headers.get("x-correlation-id")
+        or websocket.headers.get("x-screenwire-correlation-id")
+        or new_correlation_id()
+    )
+    correlation_tokens = bind_correlation_id(inbound_cid, "gateway")
     try:
-        user = await require_authenticated_user(websocket)
-        owner_user_id = str(user.get("id") or "")
-        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-        port = await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
-        upstream_project_id = socket_project_id or project_id
-        upstream_url = f"ws://127.0.0.1:{port}/ws/projects/{upstream_project_id}"
-
-        async with websockets.connect(
-            upstream_url,
-            ping_interval=20,
-            ping_timeout=20,
-            close_timeout=5,
-            open_timeout=10,
-        ) as upstream:
-            await websocket.accept()
-
-            async def client_to_upstream() -> None:
-                while True:
-                    message = await websocket.receive()
-                    if message["type"] == "websocket.disconnect":
-                        break
-                    if message.get("text") is not None:
-                        await upstream.send(message["text"])
-                    elif message.get("bytes") is not None:
-                        await upstream.send(message["bytes"])
-
-            async def upstream_to_client() -> None:
-                async for message in upstream:
-                    if isinstance(message, bytes):
-                        await websocket.send_bytes(message)
-                    else:
-                        await websocket.send_text(message)
-
-            await asyncio.gather(client_to_upstream(), upstream_to_client())
-    except HTTPException as exc:
-        reason = str(exc.detail) if exc.detail else "Authentication required."
-        code = 1008 if exc.status_code in {401, 403, 404} else 1011
-        await websocket.close(code=code, reason=reason[:120])
-        return
-    except WebSocketDisconnect:
-        return
-    except Exception as exc:
         try:
-            await websocket.close(code=1011, reason=str(exc)[:120])
-        except RuntimeError:
+            user = await require_authenticated_user(websocket)
+            owner_user_id = str(user.get("id") or "")
+            project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+            port = await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
+            upstream_project_id = socket_project_id or project_id
+            upstream_url = f"ws://127.0.0.1:{port}/ws/projects/{upstream_project_id}"
+
+            async with websockets.connect(
+                upstream_url,
+                ping_interval=20,
+                ping_timeout=20,
+                close_timeout=5,
+                open_timeout=10,
+                additional_headers={"x-correlation-id": current_correlation_id()},
+            ) as upstream:
+                await websocket.accept()
+
+                async def client_to_upstream() -> None:
+                    while True:
+                        message = await websocket.receive()
+                        if message["type"] == "websocket.disconnect":
+                            break
+                        if message.get("text") is not None:
+                            await upstream.send(message["text"])
+                        elif message.get("bytes") is not None:
+                            await upstream.send(message["bytes"])
+
+                async def upstream_to_client() -> None:
+                    async for message in upstream:
+                        if isinstance(message, bytes):
+                            await websocket.send_bytes(message)
+                        else:
+                            await websocket.send_text(message)
+
+                await asyncio.gather(client_to_upstream(), upstream_to_client())
+        except HTTPException as exc:
+            # HTTPException.detail on auth/runtime failures is now a stable
+            # opaque string (see HIGH-1/HIGH-2 hardening) so forwarding it as
+            # the close-frame reason no longer leaks upstream text. We still
+            # cap at 120 chars to respect the RFC-6455 reason length limit and
+            # append the correlation_id so support can cross-reference the
+            # server-side log.
+            cid = current_correlation_id()
+            base_reason = str(exc.detail) if exc.detail else "Authentication required."
+            reason = f"{base_reason} cid={cid}" if cid else base_reason
+            code = 1008 if exc.status_code in {401, 403, 404} else 1011
+            await websocket.close(code=code, reason=reason[:120])
             return
+        except WebSocketDisconnect:
+            return
+        except Exception as exc:
+            # HIGH-2 (inspection §4) — NEVER put str(exc) in the WS close-frame
+            # reason. Browsers expose CloseEvent.reason to JS and intermediate
+            # proxies log it; upstream httpx/websockets exceptions routinely
+            # include the 127.0.0.1:<port> sidecar URL which leaks process
+            # topology. Replace with a stable code + correlation_id; keep the
+            # full structured log server-side for operator correlation.
+            cid = current_correlation_id()
+            gateway_log(
+                logging.WARNING,
+                "proxy_runtime_ws_unhandled",
+                project_id=project_id,
+                error_type=type(exc).__name__,
+                error=str(exc)[:500],
+                correlation_id=cid,
+            )
+            reason = f"internal error cid={cid}" if cid else "internal error"
+            try:
+                await websocket.close(code=1011, reason=reason[:120])
+            except RuntimeError:
+                return
+    finally:
+        reset_correlation_id(correlation_tokens)
 
 
 @app.get("/{full_path:path}")
@@ -130973,7 +139352,51 @@ APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
-from runtime_logging import configure_logging, log_event, log_exception  # noqa: E402
+from runtime_logging import (  # noqa: E402
+    configure_logging,
+    log_event as _raw_log_event,
+    log_exception as _raw_log_exception,
+)
+from graph.api import (  # noqa: E402
+    bind_correlation_id,
+    current_correlation_id,
+    install_correlation_log_filter,
+    reset_correlation_id,
+    trace_fields as _trace_fields,
+)
+
+
+# Pillar 1.3 — Cross-service tracing. Wrap the imported log_event /
+# log_exception so every structured event emitted from this worker
+# automatically carries (correlation_id, service_origin="worker",
+# timestamp_utc) in its fields (and therefore in the pipeline_events JSONB
+# details). This is the single choke point — no call site has to opt in.
+# Callers that explicitly pass one of the three keys override the default.
+def _inject_worker_trace_fields(fields: dict[str, Any]) -> dict[str, Any]:
+    from datetime import datetime as _dt, timezone as _tz  # local import keeps top-of-file ordering intact
+    bundle = _trace_fields()
+    for key, value in bundle.items():
+        if fields.get(key) in (None, "") and value:
+            fields[key] = value
+    if not fields.get("service_origin"):
+        fields["service_origin"] = "worker"
+    if not fields.get("timestamp_utc"):
+        fields["timestamp_utc"] = _dt.now(_tz.utc).isoformat()
+    return fields
+
+
+def log_event(logger, level, event, /, **fields):  # type: ignore[no-redef]
+    _raw_log_event(logger, level, event, **_inject_worker_trace_fields(dict(fields)))
+
+
+def log_exception(logger, event, exc, /, *, level=logging.ERROR, **fields):  # type: ignore[no-redef]
+    _raw_log_exception(
+        logger,
+        event,
+        exc,
+        level=level,
+        **_inject_worker_trace_fields(dict(fields)),
+    )
 
 PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", APP_DIR / "projects")).resolve()
 POLL_INTERVAL_SECONDS = float(os.getenv("SCREENWIRE_WORKER_POLL_SECONDS", "2"))
@@ -131024,6 +139447,13 @@ MAX_CONCURRENT_JOBS = max(1, int(os.getenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOB
 WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{os.getpid()}"
 LOGGER = configure_logging("screenwire-worker")
 
+# Pillar 1.3 — Cross-service tracing. Prefix every stdout line emitted from
+# this worker with [cid=<uuid>] while a job is active, so an operator who
+# found a truncated pipeline_events row in the UI can `grep <id>` the Railway
+# worker stdout log and reconstruct the full trace. No-op while idle (empty
+# ContextVar passes through unchanged). See AGENT_READ_HERE_FIRST/OBSERVABILITY.md §1.3.
+install_correlation_log_filter(logging.getLogger())
+
 from supabase_persistence import get_supabase_persistence, install_pipeline_event_sink
 
 
@@ -131040,6 +139470,103 @@ from usage_tracking import (
     install_usage_tracker,
 )
 from workspace_api import pipeline_runtime_progress
+
+
+async def sync_graph_snapshot_to_local(
+    persistence,
+    project_id: str,
+    project_dir: Path,
+    *,
+    force: bool = True,
+) -> bool:
+    """Pull the latest `screenwire_project_graph_snapshots` row for project_id
+    and write its payload atomically to `<project_dir>/graph/narrative_graph.json`.
+
+    Mission B / Fix 7 polish (see docs/inspections/
+    graph_state_persistence_2026-04-23.md §5 / Fix 7). After the worker
+    `hydrate_project_tree` call, the asset-row download may give us a stale
+    copy of the graph if the most recent `tree_sync` had not yet finished
+    uploading individual files. The snapshot table is always written in the
+    same transaction as the graph file's atomic save, so it is the canonical
+    source of truth across a crash/redeploy.
+
+    Fails open: any Supabase error (missing row, HTTP error, IO error) is
+    logged and the worker proceeds with whatever the hydrate step produced.
+    Returns True iff a snapshot was fetched and written, False otherwise.
+    """
+    if persistence is None:
+        return False
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    try:
+        snapshot = await persistence.fetch_graph_snapshot(project_id)
+    except Exception as exc:  # pragma: no cover - network/transient
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_graph_snapshot_fetch_failed",
+            project_id=project_id,
+            error_type=type(exc).__name__,
+            error=str(exc)[:200],
+        )
+        return False
+    if not snapshot:
+        log_event(
+            LOGGER,
+            logging.INFO,
+            "worker_graph_snapshot_missing",
+            project_id=project_id,
+            graph_path=str(graph_path),
+        )
+        return False
+    graph_payload = snapshot.get("graph") if isinstance(snapshot, dict) else None
+    if not isinstance(graph_payload, dict):
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_graph_snapshot_malformed",
+            project_id=project_id,
+            snapshot_type=type(graph_payload).__name__,
+        )
+        return False
+
+    # Atomic write — temp+rename; never leave a partial file behind on error.
+    try:
+        graph_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = graph_path.with_suffix(graph_path.suffix + ".tmp")
+        try:
+            tmp_path.write_text(
+                json.dumps(graph_payload, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            os.replace(tmp_path, graph_path)
+        finally:
+            # Clean up the temp if the rename never happened (e.g. disk full
+            # mid-write). os.replace is atomic on POSIX so this is rare.
+            if tmp_path.exists():
+                with suppress(OSError):
+                    tmp_path.unlink()
+    except Exception as exc:
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_graph_snapshot_write_failed",
+            project_id=project_id,
+            graph_path=str(graph_path),
+            error_type=type(exc).__name__,
+            error=str(exc)[:200],
+        )
+        return False
+
+    log_event(
+        LOGGER,
+        logging.INFO,
+        "worker_graph_snapshot_hydrated",
+        project_id=project_id,
+        graph_path=str(graph_path),
+        checksum=str(snapshot.get("graph_checksum") or "")[:16],
+        forced=bool(force),
+    )
+    return True
 
 
 def _worker_health_enabled() -> bool:
@@ -131212,6 +139739,12 @@ async def _current_job_row(persistence, project_id: str, job_key: str) -> dict |
 #   [CHECKPOINT] kind=cast id=cast_morgan status=failed error_type=SAFETY_FILTER attempts=3
 _MARKER_PATTERN = re.compile(r"^\[(SUBSTAGE|ACTIVITY|CHECKPOINT)\]\s+(.*)$")
 _KV_PATTERN = re.compile(r'(\w+)=("([^"]*)"|(\S+))')
+# run_pipeline.py wraps subprocess output with ANSI dim codes and a
+# [label] prefix (e.g. "\x1b[2m[sw_generate_frame]\x1b[0m [CHECKPOINT] ...").
+# Strip both before marker parsing so [ACTIVITY]/[CHECKPOINT] lines are
+# recognised even after wrapping.
+_ANSI_RE = re.compile(r'\x1b\[[0-9;]*m')
+_LABEL_PREFIX_RE = re.compile(r'^\[[a-z_][a-z0-9_]*\]\s+')
 
 
 def _parse_marker(text: str) -> tuple[str, dict[str, str]] | None:
@@ -131363,7 +139896,8 @@ async def _stream_subprocess_output(
         if not text:
             continue
         if progress_state is not None:
-            marker = _parse_marker(text)
+            cleaned = _LABEL_PREFIX_RE.sub("", _ANSI_RE.sub("", text))
+            marker = _parse_marker(cleaned)
             if marker is not None:
                 marker_kind, fields = marker
                 progress_state.absorb(marker_kind, fields)
@@ -131408,6 +139942,16 @@ _SIDECAR_UNREACHABLE_EVENT = "worker_sidecar_unreachable"
 # a success shows up, so transient hiccups don't quarantine healthy jobs.
 CIRCUIT_BREAKER_MAX_SAME_FAILURES = int(
     os.getenv("SCREENWIRE_WORKER_MAX_SAME_FAILURES") or "3"
+)
+# Extended breaker: some bugs (e.g. MISSING_APPEARS_IN) produce a *different*
+# stderr signature on every retry, so the same-signature breaker never trips.
+# Quarantine also when total failures or distinct signatures cross a threshold
+# within a single job session.
+CIRCUIT_BREAKER_MAX_TOTAL_FAILURES = int(
+    os.getenv("SCREENWIRE_WORKER_MAX_TOTAL_FAILURES") or "10"
+)
+CIRCUIT_BREAKER_MAX_DISTINCT_SIGNATURES = int(
+    os.getenv("SCREENWIRE_WORKER_MAX_DISTINCT_SIGNATURES") or "5"
 )
 
 
@@ -131455,6 +139999,140 @@ def _compute_stderr_signature(lines: list[str], *, width: int = 20) -> str:
     return digest[:16]
 
 
+# ---------------------------------------------------------------------------
+# Failure classification (Fix 3A / Pillar 2.4D)
+# ---------------------------------------------------------------------------
+#
+# Turn a raw subprocess stderr tail + return_code into one of a closed set of
+# semantic failure buckets. Pure function — no I/O, no side effects — so it
+# can be unit-tested in isolation (see
+# tests/test_worker_failure_classification.py). The downstream consumers
+# (pipeline_jobs.payload.failure_cause + the screenwire_pipeline_events row
+# emitted at the failure site) use the bucket name verbatim. See
+# docs/inspections/graph_state_persistence_2026-04-23.md §5 Fix 3 + Fix 4.
+#
+# Precedence is EXPLICIT and ORDERED: callers rely on pydantic_validation
+# winning over replicate_api when both signatures appear in the same stderr
+# (a Replicate call feeding into a ValidationError). Dict insertion order
+# would technically preserve this under Python 3.7+ but the contract is
+# stronger when the order lives in code review.
+
+_FAILURE_PYDANTIC_MARKERS: tuple[str, ...] = (
+    "pydantic.validationerror",
+    "pydantic_core._pydantic_core.validationerror",
+    "graph contract validation failed",
+)
+_FAILURE_REPLICATE_MARKERS: tuple[str, ...] = (
+    "replicate.exceptions.replicateerror",
+    "replicate prediction failed",
+    "prediction.error",
+)
+_FAILURE_XAI_MARKERS: tuple[str, ...] = (
+    "xai",
+    "openai.apierror",
+)
+_FAILURE_OOM_MARKERS: tuple[str, ...] = (
+    "memoryerror",
+)
+_FAILURE_DISK_FULL_MARKERS: tuple[str, ...] = (
+    "oserror: [errno 28]",
+    "no space left on device",
+)
+# Pydantic v2 error-header line: "<N> validation error[s] for <ClassName>".
+_PYDANTIC_HEADER_RE = re.compile(
+    r"(\d+)\s+validation\s+error[s]?\s+for\s+([A-Za-z_][A-Za-z0-9_]*)",
+    re.IGNORECASE,
+)
+_PYDANTIC_TYPE_SUFFIX_RE = re.compile(r"\s*\[type=[^\]]*\]\s*$")
+
+
+def _classify_failure_cause(stderr_tail: list[str], return_code: int) -> str:
+    """Classify a subprocess failure into a closed failure-bucket vocabulary.
+
+    Returns one of ``pydantic_validation`` | ``replicate_api`` | ``xai_api`` |
+    ``oom`` | ``disk_full`` | ``supabase_timeout`` | ``unknown``.
+
+    ``stderr_tail`` is the last N stderr lines captured by
+    ``_stream_subprocess_output``; only the final 40 are considered so a
+    legitimate warning from an earlier stage can't false-positive the final
+    cause of death. The match is case-insensitive substring on the joined
+    tail. Precedence is the declaration order above.
+    """
+    tail = list(stderr_tail[-40:]) if stderr_tail else []
+    non_empty = [line for line in tail if line.strip()]
+    joined = "\n".join(tail).lower()
+
+    if any(marker in joined for marker in _FAILURE_PYDANTIC_MARKERS):
+        return "pydantic_validation"
+    if any(marker in joined for marker in _FAILURE_REPLICATE_MARKERS):
+        return "replicate_api"
+    if any(marker in joined for marker in _FAILURE_XAI_MARKERS):
+        return "xai_api"
+    if any(marker in joined for marker in _FAILURE_OOM_MARKERS):
+        return "oom"
+    # OOM via signal 9 / "Killed" with no other explanatory context. This
+    # mirrors the Linux OOM-killer pattern: subprocess exits -9 and the only
+    # thing on stderr is the shell's "Killed" notice (or nothing at all).
+    if return_code == -9 and (
+        not non_empty
+        or all(line.strip().lower() == "killed" for line in non_empty)
+    ):
+        return "oom"
+    if any(marker in joined for marker in _FAILURE_DISK_FULL_MARKERS):
+        return "disk_full"
+    # Supabase timeout requires BOTH the httpx.ReadTimeout marker AND a
+    # supabase.co URL — a ReadTimeout against an unrelated host (xAI,
+    # Replicate) is not a supabase timeout.
+    if "httpx.readtimeout" in joined and "supabase.co" in joined:
+        return "supabase_timeout"
+    return "unknown"
+
+
+def _extract_pydantic_failure_detail(
+    stderr_tail: list[str],
+) -> dict[str, str | None] | None:
+    """Extract ``schema_class``, ``field_path``, ``error_msg`` from pydantic v2 stderr.
+
+    Pydantic v2 formats validation errors as::
+
+        <N> validation error[s] for <ClassName>
+        <field.path>
+          <error message> [type=<...>, input_value=<...>, input_type=<...>]
+
+    Returns ``None`` if no header line matches (e.g. pydantic v1 output or a
+    ValidationError wrapped inside another exception that ate the header).
+    Pure function — no I/O.
+    """
+    lines = list(stderr_tail or [])
+    for idx, line in enumerate(lines):
+        match = _PYDANTIC_HEADER_RE.search(line)
+        if not match:
+            continue
+        schema_class = match.group(2)
+        field_path: str | None = None
+        error_msg: str | None = None
+        # Walk forward to the next non-empty line for the field path, then
+        # the following non-empty line for the error message.
+        walker = idx + 1
+        while walker < len(lines) and not lines[walker].strip():
+            walker += 1
+        if walker < len(lines):
+            field_path = lines[walker].strip() or None
+            walker += 1
+        while walker < len(lines) and not lines[walker].strip():
+            walker += 1
+        if walker < len(lines):
+            raw = lines[walker].strip()
+            cleaned = _PYDANTIC_TYPE_SUFFIX_RE.sub("", raw).strip()
+            error_msg = cleaned or raw or None
+        return {
+            "schema_class": schema_class,
+            "field_path": field_path,
+            "error_msg": error_msg,
+        }
+    return None
+
+
 async def _wait_for_internal_sidecar(
     server_url: str,
     *,
@@ -131497,6 +140175,382 @@ async def _wait_for_internal_sidecar(
     return False
 
 
+# ---------------------------------------------------------------------------
+# Reclaim hardening (Fix 6 / M5) — per-row attempt_count cap + exponential
+# backoff + dead-letter terminal transition.
+# ---------------------------------------------------------------------------
+#
+# The 5-minute reclaim window in `claim_screenwire_pipeline_job`
+# (supabase/migrations/20260415180000_screenwire_persistence.sql) has no cap
+# on how many times a single row can be re-issued. A pipeline subprocess that
+# consistently SIGKILLs or OOM-kills mid-execution never reaches the app-side
+# `_classify_failure_cause` / circuit-breaker path, so the breaker's
+# `same_count` never advances. The row sits in `status='running'`, ages out of
+# the 5-min window, gets re-claimed, and dies the same way — forever.
+#
+# This module adds app-side attempt accounting to the claim wrapper:
+#   1. Read `payload.attempt_count` (default 0) on every claim.
+#   2. Cap at MORPHEUSWIRE_WORKER_MAX_ATTEMPTS (default 5). On overflow, flip
+#      the row to terminal status with `payload.dead_lettered=true` and emit
+#      `worker_job_dead_lettered`.
+#   3. Enforce exponential backoff via
+#      `MORPHEUSWIRE_WORKER_RECLAIM_BASE_DELAY_SEC * 2^(attempt_count-1)`,
+#      capped at 300s. Fresh claims (attempt_count==0) are exempt.
+#   4. On an allowed claim, increment and stamp `last_claim_at` /
+#      `last_worker_host` for forensics.
+#
+# Race window: the RPC flips queued→running atomically via FOR UPDATE SKIP
+# LOCKED, then we increment attempt_count in a separate PATCH. Because only
+# one worker can hold the post-claim handle, the count cannot be double-
+# incremented. A DB-side solution (dedicated `attempt_count` int column +
+# `reclaim_after timestamptz`) would collapse this into one transaction — see
+# docs/inspections/reclaim_hardening_notes_2026-04-23.md for the ops
+# follow-up.
+#
+# Fail-open: any JSONB read / Supabase PATCH failure during the policy check
+# treats the row as a fresh claim and lets it proceed. The point of the cap
+# is to stop obvious loops, not to gate correct behaviour on Supabase uptime.
+
+WORKER_MAX_ATTEMPTS = max(
+    1, int(os.getenv("MORPHEUSWIRE_WORKER_MAX_ATTEMPTS") or "5")
+)
+WORKER_RECLAIM_BASE_DELAY_SEC = max(
+    0.0, float(os.getenv("MORPHEUSWIRE_WORKER_RECLAIM_BASE_DELAY_SEC") or "30")
+)
+# Hard cap on the exponential backoff so we never exceed the 5-minute reclaim
+# window that the RPC already enforces. Intentionally not env-tunable — the
+# value is coupled to the RPC's `updated_at < now() - interval '5 minutes'`
+# predicate and changing it without updating the migration would silently
+# erode the attempt-count guarantee.
+WORKER_RECLAIM_MAX_DELAY_SEC = 300.0
+
+
+def _read_attempt_count(payload: Any) -> int:
+    """Return ``payload.attempt_count`` as a non-negative int.
+
+    Fail-open: any missing field, non-int, or non-dict payload yields 0 so the
+    row is treated as a fresh claim. JSONB reads must never block the claim
+    path; the goal of this helper is to surface obvious retry loops, not to
+    be a hard gate on Supabase shape.
+    """
+    if not isinstance(payload, dict):
+        return 0
+    raw = payload.get("attempt_count")
+    if raw is None:
+        return 0
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, value)
+
+
+def _parse_iso_utc(value: Any) -> datetime | None:
+    """Parse an ISO 8601 UTC timestamp to an aware ``datetime``.
+
+    Accepts both ``...Z`` and ``...+00:00`` suffixes. Returns ``None`` on any
+    failure so callers can treat missing / malformed stamps as "no prior
+    claim" (fail-open).
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    # datetime.fromisoformat does not accept the trailing 'Z' in the <3.11
+    # stdlib. The runtime pins 3.11+, but the normalisation is cheap and
+    # future-proofs against downgrade.
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _compute_reclaim_delay(
+    attempt_count: int,
+    *,
+    base_delay: float = WORKER_RECLAIM_BASE_DELAY_SEC,
+    max_delay: float = WORKER_RECLAIM_MAX_DELAY_SEC,
+) -> float:
+    """Exponential backoff schedule for reclaims of a given attempt count.
+
+    Attempt 0 → 0s (fresh claims are never gated).
+    Attempt 1 → base_delay (30s default).
+    Attempt N → min(base_delay * 2^(N-1), max_delay).
+
+    At max_delay the curve flat-lines so we never exceed the 5-min reclaim
+    window. Pure function; unit-testable without Supabase.
+    """
+    if attempt_count <= 0:
+        return 0.0
+    # 2**(N-1) grows fast; clamp pre-multiplication too to avoid overflow on
+    # pathological inputs (e.g. attempt_count == 10**6 if the cap check was
+    # ever bypassed). Python ints don't overflow but float * big_int can.
+    exponent = min(attempt_count - 1, 30)
+    delay = base_delay * (2 ** exponent)
+    return min(delay, max_delay)
+
+
+def _is_backoff_elapsed(
+    attempt_count: int,
+    last_claim_at_iso: Any,
+    *,
+    now: datetime | None = None,
+    base_delay: float = WORKER_RECLAIM_BASE_DELAY_SEC,
+    max_delay: float = WORKER_RECLAIM_MAX_DELAY_SEC,
+) -> bool:
+    """True iff enough time has passed since the prior claim.
+
+    Fresh claims (attempt_count == 0) and rows missing ``last_claim_at``
+    return True — fail-open. A malformed timestamp is treated as missing.
+    """
+    if attempt_count <= 0:
+        return True
+    prior = _parse_iso_utc(last_claim_at_iso)
+    if prior is None:
+        return True
+    current = now or datetime.now(timezone.utc)
+    required = _compute_reclaim_delay(
+        attempt_count, base_delay=base_delay, max_delay=max_delay
+    )
+    return (current - prior).total_seconds() >= required
+
+
+async def _enforce_reclaim_policy_on_claim(
+    persistence,
+    job: dict,
+) -> dict | None:
+    """Gate a just-claimed job on the attempt-count cap + backoff schedule.
+
+    Runs immediately after ``persistence.claim_pipeline_job`` returns a row.
+    Exactly one of four outcomes:
+
+      1. Fresh claim (attempt_count == 0) or backoff elapsed → increment
+         the counter, stamp ``payload.last_claim_at`` + ``last_worker_host``,
+         write the row back via ``update_pipeline_job`` (preserving
+         status='running'), and return the mutated ``job`` dict.
+      2. Count exceeds ``WORKER_MAX_ATTEMPTS`` → flip the row to terminal
+         ``status='error'`` with ``payload.dead_lettered=true`` and
+         ``payload.failure_cause='attempts_exhausted'``, emit
+         ``worker_job_dead_lettered`` via the structured event sink, return
+         ``None`` so the supervisor picks the next job.
+      3. Backoff not yet elapsed → release the row back to
+         ``status='queued'`` preserving payload, return ``None``.
+      4. Persistence error during the policy check → log and fail-open by
+         returning the original job (we'd rather run once-too-often than
+         block forever on a PATCH hiccup).
+
+    The status flip to 'running' happened inside the claim RPC and is NOT
+    reverted by this function. When we release in case (3), the next claim
+    will pick it up again — the backoff window is enforced per-check, so a
+    persistently-stuck row will churn through a few release cycles before
+    its backoff clears. The hot-loop risk is mitigated by the worker's
+    ``POLL_INTERVAL_SECONDS`` sleep and by case (2)'s hard cap.
+    """
+    if persistence is None or not isinstance(job, dict):
+        return job
+
+    project_id = str(job.get("project_id") or "").strip()
+    job_key = str(job.get("job_key") or job.get("id") or "").strip()
+    if not project_id or not job_key:
+        # Malformed row — the downstream body would reject it anyway.
+        return job
+
+    raw_payload = job.get("payload") or {}
+    payload = dict(raw_payload) if isinstance(raw_payload, dict) else {}
+    attempt_count = _read_attempt_count(payload)
+    last_claim_at = payload.get("last_claim_at")
+    target_phase = int(job.get("target_phase") or 0)
+
+    # --- case 2: cap exhausted → dead-letter and move on ------------------
+    if attempt_count >= WORKER_MAX_ATTEMPTS:
+        failure_cause_last = str(
+            payload.get("failure_cause") or ""
+        ).strip() or None
+        dead_payload = dict(payload)
+        dead_payload["attempt_count"] = attempt_count
+        dead_payload["dead_lettered"] = True
+        dead_payload["dead_lettered_at"] = _utc_iso()
+        dead_payload["dead_lettered_by"] = WORKER_NAME
+        # Stamp a classified failure_cause so the Wave 4 UI surface renders
+        # the row as terminal rather than "still building". Preserve any
+        # prior subprocess-level failure_cause under `prior_failure_cause`
+        # so ops can see the original symptom that led to the cap.
+        if failure_cause_last and failure_cause_last != "attempts_exhausted":
+            dead_payload["prior_failure_cause"] = failure_cause_last
+        dead_payload["failure_cause"] = "attempts_exhausted"
+        try:
+            await persistence.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_key,
+                status="error",
+                progress=100,
+                message=(
+                    f"Dead-letter: {attempt_count} attempts exceeded cap "
+                    f"{WORKER_MAX_ATTEMPTS}. "
+                    "Fix the underlying error and re-queue."
+                ),
+                active_phase=target_phase,
+                target_phase=target_phase,
+                payload=dead_payload,
+                worker_name=WORKER_NAME,
+            )
+        except Exception as exc:
+            log_exception(
+                LOGGER,
+                "worker_job_dead_letter_write_failed",
+                exc,
+                project_id=project_id,
+                job_key=job_key,
+                attempt_count=attempt_count,
+                max_attempts=WORKER_MAX_ATTEMPTS,
+            )
+            # Even if the PATCH fails we refuse to run the subprocess —
+            # returning None here is the fail-safe: the next claim will
+            # re-encounter the same cap check.
+        log_event(
+            LOGGER,
+            logging.ERROR,
+            "worker_job_dead_lettered",
+            project_id=project_id,
+            job_key=job_key,
+            attempt_count=attempt_count,
+            max_attempts=WORKER_MAX_ATTEMPTS,
+            prior_failure_cause=failure_cause_last,
+            last_claim_at=str(last_claim_at or ""),
+        )
+        # Emit a pipeline_events row (best-effort) so the UI + ops SQL see
+        # the dead-letter event alongside the existing `worker_job_failed`
+        # stream. Mirrors the shape used at the supervisor's exception path
+        # so dashboards can union-query them.
+        try:
+            await persistence.append_pipeline_event(
+                project_id=project_id,
+                event="worker_job_dead_lettered",
+                level="error",
+                job_key=job_key,
+                error_type="attempts_exhausted",
+                message=(
+                    f"Dead-letter after {attempt_count} attempts "
+                    f"(cap {WORKER_MAX_ATTEMPTS})."
+                ),
+                details={
+                    "attempt_count": attempt_count,
+                    "max_attempts": WORKER_MAX_ATTEMPTS,
+                    "prior_failure_cause": failure_cause_last,
+                    "last_claim_at": str(last_claim_at or ""),
+                    "last_worker_host": str(
+                        payload.get("last_worker_host") or ""
+                    ),
+                    "target_phase": target_phase,
+                    "worker_name": WORKER_NAME,
+                },
+            )
+        except Exception as exc:  # pragma: no cover - best-effort
+            log_exception(
+                LOGGER,
+                "worker_job_dead_lettered_event_emit_failed",
+                exc,
+                project_id=project_id,
+                job_key=job_key,
+            )
+        return None
+
+    # --- case 3: backoff not yet elapsed → release, try again later -------
+    if not _is_backoff_elapsed(attempt_count, last_claim_at):
+        required_delay = _compute_reclaim_delay(attempt_count)
+        try:
+            await persistence.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_key,
+                status="queued",
+                progress=int(job.get("progress") or 0),
+                message=str(job.get("message") or ""),
+                active_phase=target_phase,
+                target_phase=target_phase,
+                payload=payload,
+                worker_name=WORKER_NAME,
+            )
+        except Exception as exc:
+            log_exception(
+                LOGGER,
+                "worker_job_backoff_release_failed",
+                exc,
+                project_id=project_id,
+                job_key=job_key,
+                attempt_count=attempt_count,
+            )
+            # Fail-open: if we can't release, let the job run. Better to
+            # over-attempt once than wedge the slot.
+            return job
+        log_event(
+            LOGGER,
+            logging.INFO,
+            "worker_job_backoff_deferred",
+            project_id=project_id,
+            job_key=job_key,
+            attempt_count=attempt_count,
+            required_delay_seconds=required_delay,
+            last_claim_at=str(last_claim_at or ""),
+        )
+        return None
+
+    # --- case 1: allowed → increment + stamp and proceed ------------------
+    next_attempt = attempt_count + 1
+    new_payload = dict(payload)
+    new_payload["attempt_count"] = next_attempt
+    new_payload["last_claim_at"] = _utc_iso()
+    try:
+        host = socket.gethostname()
+    except Exception:  # noqa: bare-except-ok
+        # gethostname() has failed on IPv6-only containers with malformed
+        # /etc/hostname. A forensics breadcrumb is not worth wedging the
+        # claim over — fall back to WORKER_NAME which already includes it.
+        host = ""
+    new_payload["last_worker_host"] = host or WORKER_NAME
+    try:
+        updated = await persistence.update_pipeline_job(
+            project_id=project_id,
+            job_key=job_key,
+            status="running",
+            progress=int(job.get("progress") or 0),
+            message=str(job.get("message") or ""),
+            active_phase=target_phase,
+            target_phase=target_phase,
+            payload=new_payload,
+            worker_name=WORKER_NAME,
+        )
+    except Exception as exc:
+        log_exception(
+            LOGGER,
+            "worker_job_attempt_count_write_failed",
+            exc,
+            project_id=project_id,
+            job_key=job_key,
+            attempt_count=next_attempt,
+        )
+        # Fail-open — the RPC already flipped status to running, so refusing
+        # the job here would leak it until the 5-min reclaim. Proceed with
+        # the in-memory mutation so downstream classifier/breaker logic
+        # still sees the incremented count.
+        mutated = dict(job)
+        mutated["payload"] = new_payload
+        return mutated
+    # `update_pipeline_job` returns the upserted row; prefer it so downstream
+    # consumers (circuit breaker, event emits) see the canonical shape.
+    if isinstance(updated, dict) and updated:
+        merged = dict(job)
+        merged.update(updated)
+        merged["payload"] = new_payload
+        return merged
+    mutated = dict(job)
+    mutated["payload"] = new_payload
+    return mutated
+
+
 async def run_claimed_job(job: dict) -> None:
     persistence = get_supabase_persistence()
     if persistence is None:
@@ -131508,6 +140562,41 @@ async def run_claimed_job(job: dict) -> None:
     if not project_id or not job_key:
         return
 
+    # Pillar 1.3 — adopt the web-issued correlation_id (injected into
+    # payload.correlation_id by server.py at dispatch time) so every log
+    # line, every pipeline_events row, and the downstream run_pipeline.py
+    # subprocess observe the same trace ID. If the payload is missing one
+    # (old queued jobs, direct claim for testing) we mint a fresh UUID4 so
+    # the trace is always non-empty. The token is released at the end of
+    # _run_claimed_job_body via try/finally so ContextVar state never leaks
+    # into the next claimed job on this worker slot.
+    payload = job.get("payload") or {}
+    inbound_cid = ""
+    if isinstance(payload, dict):
+        inbound_cid = str(payload.get("correlation_id") or "").strip()
+    correlation_tokens = bind_correlation_id(inbound_cid, "worker")
+    try:
+        log_event(
+            LOGGER,
+            logging.INFO,
+            "worker_correlation_bound",
+            project_id=project_id,
+            job_key=job_key,
+            correlation_id=current_correlation_id(),
+            inbound=bool(inbound_cid),
+        )
+        await _run_claimed_job_with_usage(job, persistence, project_id, job_key, target_phase)
+    finally:
+        reset_correlation_id(correlation_tokens)
+
+
+async def _run_claimed_job_with_usage(
+    job: dict,
+    persistence,
+    project_id: str,
+    job_key: str,
+    target_phase: int,
+) -> None:
     # Activate the usage context for this async task before any tracker
     # calls fire. _track_xai_usage in llm/xai_client.py reads project /
     # user / team from this ContextVar; without it, screenwire_token_usage
@@ -131548,13 +140637,25 @@ async def _run_claimed_job_body(
     # quarantining forces the retry to stop and surfaces the issue to the UI
     # instead of silently chewing through the queue.
     existing_breaker = _read_circuit_breaker(job)
-    if existing_breaker.get("same_count", 0) >= CIRCUIT_BREAKER_MAX_SAME_FAILURES:
+    same_count = int(existing_breaker.get("same_count") or 0)
+    total_count = int(existing_breaker.get("total_count") or same_count)
+    distinct_sigs = int(existing_breaker.get("distinct_signatures") or 0)
+    if same_count >= CIRCUIT_BREAKER_MAX_SAME_FAILURES:
+        quarantine_reason = f"{same_count} consecutive same-signature failures"
+    elif total_count >= CIRCUIT_BREAKER_MAX_TOTAL_FAILURES:
+        quarantine_reason = f"{total_count} total failures"
+    elif distinct_sigs >= CIRCUIT_BREAKER_MAX_DISTINCT_SIGNATURES:
+        quarantine_reason = f"{distinct_sigs} distinct failure signatures"
+    else:
+        quarantine_reason = ""
+    if quarantine_reason:
         signature = str(existing_breaker.get("signature") or "")[:16]
         quarantine_payload = dict(job.get("payload") or {})
         quarantine_payload["circuit_breaker"] = {
             **existing_breaker,
             "quarantined_at": _utc_iso(),
             "quarantined_by": WORKER_NAME,
+            "quarantine_reason": quarantine_reason,
         }
         await persistence.update_pipeline_job(
             project_id=project_id,
@@ -131562,8 +140663,8 @@ async def _run_claimed_job_body(
             status="error",
             progress=100,
             message=(
-                f"Circuit breaker tripped — {existing_breaker.get('same_count', 0)} "
-                f"consecutive failures with signature {signature}. "
+                f"Circuit breaker tripped — {quarantine_reason} "
+                f"(last signature {signature}). "
                 "Fix the underlying error and re-queue."
             ),
             active_phase=target_phase,
@@ -131577,7 +140678,9 @@ async def _run_claimed_job_body(
             "worker_job_quarantined",
             project_id=project_id,
             job_key=job_key,
-            consecutive_failures=int(existing_breaker.get("same_count") or 0),
+            consecutive_failures=same_count,
+            total_failures=total_count,
+            distinct_signatures=distinct_sigs,
             signature=signature,
         )
         return
@@ -131617,6 +140720,18 @@ async def _run_claimed_job_body(
 
     log_event(LOGGER, logging.INFO, "worker_job_start", project_id=project_id, job_key=job_key, target_phase=target_phase)
     project_dir = await persistence.hydrate_project_tree(project_id, PROJECTS_DIR)
+    # Mission B / Fix 7 — ensure the local graph file reflects the freshest
+    # `screenwire_project_graph_snapshots` row before the subprocess starts.
+    # Fails open: if Supabase is unreachable or no snapshot exists yet, the
+    # pipeline falls back to whatever the asset-row hydrate produced (or
+    # rebuilds from parser in Phase 2a).
+    with suppress(Exception):
+        await sync_graph_snapshot_to_local(
+            persistence,
+            project_id,
+            project_dir,
+            force=True,
+        )
     required_paths = (
         project_dir / "project_manifest.json",
         project_dir / "source_files" / "onboarding_config.json",
@@ -131642,6 +140757,14 @@ async def _run_claimed_job_body(
     env["SCREENWIRE_CURRENT_PROJECT_ID"] = project_id
     env["SCREENWIRE_CURRENT_RUN_ID"] = job_key
     env["SCREENWIRE_CURRENT_PHASE"] = f"phase_{target_phase}"
+    # Pillar 1.3 — propagate the correlation_id into the pipeline subprocess
+    # environment so run_pipeline.py's stdout carries the same [cid=...]
+    # prefix (via `install_correlation_log_filter` reading this env var on
+    # startup). ContextVars do not cross process boundaries; this env var
+    # is how the trace survives the fork.
+    worker_cid = current_correlation_id()
+    if worker_cid:
+        env["SCREENWIRE_CORRELATION_ID"] = worker_cid
     if owner_user_id:
         env["SCREENWIRE_CURRENT_USER_ID"] = owner_user_id
         env.setdefault("SCREENWIRE_OWNER_USER_ID", owner_user_id)
@@ -131746,6 +140869,8 @@ async def _run_claimed_job_body(
     )
     wait_task = asyncio.create_task(proc.wait())
     last_sync_at = time.monotonic()
+    next_sync_not_before = 0.0
+    sync_failures = 0
     job_start_monotonic = time.monotonic()
     try:
         while not wait_task.done():
@@ -131860,6 +140985,25 @@ async def _run_claimed_job_body(
                         pass
                 log_event(LOGGER, logging.WARNING, "worker_job_cancelled", project_id=project_id, job_key=job_key)
                 return
+            elif current is None:
+                # The DB row was deleted (project deleted or hard-purged).
+                # Terminate the subprocess immediately so we don't burn
+                # compute against a vanished project.
+                proc.terminate()
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=5)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                    await proc.wait()
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "worker_job_row_vanished",
+                    project_id=project_id,
+                    job_key=job_key,
+                    target_phase=target_phase,
+                )
+                return
 
             active_phase, progress, message = _project_manifest_progress(project_dir, target_phase)
             payload = progress_state.snapshot_payload(target_phase=target_phase)
@@ -131888,7 +141032,7 @@ async def _run_claimed_job_body(
             )
 
             now = time.monotonic()
-            if now - last_sync_at >= MID_PHASE_SYNC_INTERVAL_SECONDS:
+            if now >= next_sync_not_before and now - last_sync_at >= MID_PHASE_SYNC_INTERVAL_SECONDS:
                 try:
                     sync_result = await persistence.sync_project_tree(project_dir)
                     log_event(
@@ -131901,7 +141045,12 @@ async def _run_claimed_job_body(
                         synced=int(sync_result.get("synced") or 0),
                     )
                     last_sync_at = now
+                    sync_failures = 0
+                    next_sync_not_before = 0.0
                 except Exception as sync_exc:
+                    sync_failures += 1
+                    backoff = min(30 * (2 ** (sync_failures - 1)), 300)
+                    next_sync_not_before = now + backoff
                     log_exception(
                         LOGGER,
                         "worker_mid_phase_sync_failed",
@@ -131909,8 +141058,12 @@ async def _run_claimed_job_body(
                         project_id=project_id,
                         job_key=job_key,
                         active_phase=active_phase,
+                        sync_failures=sync_failures,
+                        next_sync_seconds=backoff,
                     )
-                    # Don't update last_sync_at on failure so we retry next tick.
+                    # last_sync_at is updated on failure too so the interval
+                    # logic doesn't immediately re-trigger on the next tick.
+                    last_sync_at = now
             await asyncio.sleep(2)
 
         await wait_task
@@ -131977,22 +141130,48 @@ async def _run_claimed_job_body(
             # Circuit breaker bookkeeping. Compute a signature over the last
             # few stderr lines; if it matches the previous failure we keep
             # incrementing the same_count so the next claim hits the
-            # quarantine gate above. A new signature resets to 1 because a
-            # different error shape means the job is actually making progress.
+            # quarantine gate above. A new signature resets same_count to 1
+            # but still increments total_count and distinct_signatures so
+            # churning failures (e.g. MISSING_APPEARS_IN with different
+            # cast×frame combos every time) also trigger quarantine.
             new_signature = _compute_stderr_signature(stderr_tail)
             prior = existing_breaker
+            prior_sigs = set(prior.get("signature_history") or [])
             if new_signature and new_signature == prior.get("signature"):
                 same_count = int(prior.get("same_count") or 0) + 1
             else:
                 same_count = 1
+            total_count = int(prior.get("total_count") or 0) + 1
+            if new_signature:
+                prior_sigs.add(new_signature)
+            distinct_signatures = len(prior_sigs)
             breaker_state = {
                 "signature": new_signature,
                 "same_count": same_count,
+                "total_count": total_count,
+                "distinct_signatures": distinct_signatures,
+                "signature_history": sorted(prior_sigs)[-20:],  # cap size
                 "last_failure_at": _utc_iso(),
                 "last_worker": WORKER_NAME,
                 "last_exit_code": int(proc.returncode or 0),
             }
             failure_payload["circuit_breaker"] = breaker_state
+            # Pillar 2.4D — classify the failure and fingerprint any
+            # pydantic.ValidationError so the UI (Mission A) and operators
+            # can distinguish "schema drift" from "Replicate flake" without
+            # shelling into Railway stdout. `failure_cause` is the closed
+            # vocabulary defined on `_classify_failure_cause`; `failure_detail`
+            # is populated only for pydantic_validation and may be None when
+            # the stderr format doesn't match the v2 header regex.
+            failure_cause = _classify_failure_cause(
+                stderr_tail, int(proc.returncode or 0)
+            )
+            failure_detail: dict[str, str | None] | None = None
+            if failure_cause == "pydantic_validation":
+                failure_detail = _extract_pydantic_failure_detail(stderr_tail)
+            failure_payload["failure_cause"] = failure_cause
+            if failure_detail is not None:
+                failure_payload["failure_detail"] = failure_detail
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_key,
@@ -132013,6 +141192,7 @@ async def _run_claimed_job_body(
                             "exit_code": proc.returncode,
                             "stderr_signature": new_signature,
                             "same_failure_count": same_count,
+                            "failure_cause": failure_cause,
                         },
                     )
                 except Exception:
@@ -132026,7 +141206,43 @@ async def _run_claimed_job_body(
                 return_code=proc.returncode,
                 stderr_signature=new_signature,
                 same_failure_count=same_count,
+                failure_cause=failure_cause,
             )
+            # Pillar 2.4A — mirror the failure into the structured
+            # screenwire_pipeline_events table so the UI's Recent Failures
+            # strip and operator SQL can see the row without grepping
+            # Railway stdout. The Wave-2 log_event shadow stamps
+            # (correlation_id, service_origin, timestamp_utc) into `details`
+            # automatically; do NOT re-stamp them here. Failures to append
+            # the event must NOT block job completion — the job is already
+            # in status=error, logging is observability.
+            try:
+                await persistence.append_pipeline_event(
+                    project_id=project_id,
+                    event="worker_job_failed",
+                    level="error",
+                    job_key=job_key,
+                    error_type=failure_cause,
+                    message=(
+                        f"Pipeline job failed with exit {proc.returncode} "
+                        f"(failure_cause={failure_cause})"
+                    ),
+                    details={
+                        "return_code": int(proc.returncode or 0),
+                        "stderr_signature": new_signature,
+                        "failure_cause": failure_cause,
+                        "failure_detail": failure_detail,
+                        "circuit_breaker": breaker_state,
+                    },
+                )
+            except Exception as event_exc:  # pragma: no cover - observability best-effort
+                log_exception(
+                    LOGGER,
+                    "worker_job_failed_event_emit_failed",
+                    event_exc,
+                    project_id=project_id,
+                    job_key=job_key,
+                )
     finally:
         if proc.returncode is None:
             proc.kill()
@@ -132151,6 +141367,37 @@ async def main() -> None:
                     },
                 },
             )
+            # Pillar 2.4A — write a structured error row to
+            # screenwire_pipeline_events so the UI and operator SQL see
+            # supervisor-level crashes (run_claimed_job raised before the
+            # subprocess lifecycle even completed) with the same shape as
+            # subprocess-level failures. error_type="worker_exception"
+            # distinguishes these from classified subprocess exits. Event
+            # emission is best-effort; never block shutdown of the slot.
+            if project_id and job_key:
+                try:
+                    await persistence.append_pipeline_event(
+                        project_id=project_id,
+                        event="worker_job_failed",
+                        level="error",
+                        job_key=job_key,
+                        error_type="worker_exception",
+                        message=f"Worker supervisor error: {exc}",
+                        details={
+                            "failure_cause": "worker_exception",
+                            "exception_type": type(exc).__name__,
+                            "target_phase": int(job.get("target_phase") or 0),
+                            "worker_name": WORKER_NAME,
+                        },
+                    )
+                except Exception as event_exc:  # pragma: no cover
+                    log_exception(
+                        LOGGER,
+                        "worker_job_failed_event_emit_failed",
+                        event_exc,
+                        project_id=project_id,
+                        job_key=job_key,
+                    )
             # Per-slot cooldown. Holds THIS task (and thus THIS slot)
             # open so the claim loop doesn't immediately hand the same
             # broken project back to the freed slot. With MAX_CONCURRENT_JOBS
@@ -132175,6 +141422,19 @@ async def main() -> None:
                 slot_sem.release()
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)
                 continue
+            # Fix 6 / M5 — per-row attempt cap + exponential backoff +
+            # dead-letter. The RPC has already flipped the row to
+            # status='running', so we must decide here whether this claim
+            # actually gets to spawn a subprocess. Returns None when the row
+            # was dead-lettered or released back to queued; returns the
+            # (possibly-updated) job otherwise. See
+            # `_enforce_reclaim_policy_on_claim` for the full state table.
+            policied_job = await _enforce_reclaim_policy_on_claim(persistence, job)
+            if policied_job is None:
+                slot_sem.release()
+                await asyncio.sleep(POLL_INTERVAL_SECONDS)
+                continue
+            job = policied_job
             in_flight = len(active_tasks) + 1
             log_event(
                 LOGGER,
@@ -133489,11 +142749,39 @@ def _sub_progress(phase_number: int, done: int, expected: int) -> dict[str, Any]
     }
 
 
+def _pipeline_job_stalled_seconds(status_hint: dict[str, Any]) -> int | None:
+    """Return the age in seconds of the `updated_at` field on a
+    `screenwire_pipeline_jobs` row, or None when it can't be parsed.
+
+    Used by `_active_phase_detail` to decide whether a running job has
+    gone silent for so long that the workspace should render a
+    "stalled — investigating" indicator instead of the frozen progress
+    bar. Graph-state-persistence 2026-04-23 / Fix 1.
+    """
+    raw = status_hint.get("updated_at")
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        updated_dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if updated_dt.tzinfo is None:
+        updated_dt = updated_dt.replace(tzinfo=timezone.utc)
+    age = (datetime.now(timezone.utc) - updated_dt).total_seconds()
+    if age < 0:
+        return 0
+    return int(age)
+
+
 def _active_phase_detail(
     project_dir: Path,
     manifest: dict[str, Any],
     active_phase: int,
     graph: dict[str, Any] | None = None,
+    pipeline_job_status: dict[str, Any] | None = None,
 ) -> tuple[int, str, dict[str, Any] | None]:
     """Return (progress, message, sub_progress) for the active phase.
 
@@ -133501,6 +142789,82 @@ def _active_phase_detail(
     enumerable phases (1/2/3/4/5 — scenes, frames, references, composed
     frames, clips) or None otherwise. Frontend reads this instead of
     regexing the message string.
+
+    When `pipeline_job_status` is provided (expected shape:
+    ``{"status": str, "updated_at": str, "message": str,
+    "payload": {"failure_cause": str | None, "circuit_breaker": {...}}}``)
+    the function honours `screenwire_pipeline_jobs.status` per Pillar 2.4B
+    of `docs/operational_symmetry_and_observability_plan.md` and Fix 1 of
+    `docs/inspections/graph_state_persistence_2026-04-23.md`:
+
+    * ``status == "error"`` → progress pinned at end-of-active-phase,
+      message set to ``payload.failure_cause`` (or ``"Build failed"``),
+      and a structured ``{"kind": "failure", "retryable": True,
+      "lastFailureMessage": <message>}`` sentinel so the workspace can
+      swap the frozen progress bar for a red failure badge + Retry CTA.
+    * ``status == "running"`` with ``updated_at`` older than 60 s → keep
+      the computed progress but override the message with
+      ``"Build appears stalled — investigating..."`` and a
+      ``{"kind": "stalled", "stalledForSeconds": ...}`` sentinel so the
+      UI can render an amber pulsing indicator.
+
+    When `pipeline_job_status` is None (default) the behaviour is
+    identical to the pre-Fix-1 implementation — every existing caller
+    that passes no job-status dict sees zero change.
+    """
+    status_hint = pipeline_job_status if isinstance(pipeline_job_status, dict) else None
+    if status_hint is not None:
+        status_value = str(status_hint.get("status") or "").strip().lower()
+        if status_value == "error":
+            payload = status_hint.get("payload")
+            payload = payload if isinstance(payload, dict) else {}
+            failure_cause = str(payload.get("failure_cause") or "").strip() or "Build failed"
+            message = str(status_hint.get("message") or "").strip()
+            return (
+                _phase_progress_value(active_phase, 1.0),
+                failure_cause,
+                {
+                    "kind": "failure",
+                    "retryable": True,
+                    "lastFailureMessage": message,
+                },
+            )
+
+    progress, message, sub = _compute_active_phase_detail(
+        project_dir, manifest, active_phase, graph
+    )
+
+    if status_hint is not None:
+        status_value = str(status_hint.get("status") or "").strip().lower()
+        if status_value == "running":
+            stalled_seconds = _pipeline_job_stalled_seconds(status_hint)
+            if stalled_seconds is not None and stalled_seconds > 60:
+                return (
+                    progress,
+                    "Build appears stalled — investigating...",
+                    {
+                        "kind": "stalled",
+                        "stalledForSeconds": int(stalled_seconds),
+                    },
+                )
+
+    return progress, message, sub
+
+
+def _compute_active_phase_detail(
+    project_dir: Path,
+    manifest: dict[str, Any],
+    active_phase: int,
+    graph: dict[str, Any] | None = None,
+) -> tuple[int, str, dict[str, Any] | None]:
+    """Deterministic-from-disk progress computation.
+
+    Factored out of `_active_phase_detail` so the new
+    `pipeline_job_status` gate (Fix 1 — graph_state_persistence
+    2026-04-23) can wrap this pure on-disk pass without churning the
+    existing per-phase early-return ladder. Behaviour must match the
+    pre-Fix-1 implementation byte-for-byte when the workspace is not
+    consulting `screenwire_pipeline_jobs`.
     """
     graph_data = graph if graph is not None else _graph_data(project_dir)
 
@@ -133640,7 +143004,12 @@ def _active_phase_detail(
     return _phase_progress_value(6, 0.55), "Exporting final sequence...", None
 
 
-def pipeline_runtime_progress(project_dir: Path, manifest: dict[str, Any], target_phase: int) -> dict[str, Any]:
+def pipeline_runtime_progress(
+    project_dir: Path,
+    manifest: dict[str, Any],
+    target_phase: int,
+    pipeline_job_status: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Canonical 0-100 project progress + active phase + sub-progress.
 
     CONCURRENCY_ROADMAP F1/F2/F3:
@@ -133654,6 +143023,15 @@ def pipeline_runtime_progress(project_dir: Path, manifest: dict[str, Any], targe
       - Returns a structured `subProgress: {kind, done, expected}` so
         the UI can render "17/26 frames" without string-parsing the
         `message`.
+
+    `pipeline_job_status` is the optional
+    `screenwire_pipeline_jobs` row (or an equivalent dict shape) that
+    matches the active phase. When supplied, `_active_phase_detail`
+    will surface failure / stalled sentinels via `subProgress.kind`
+    per graph_state_persistence 2026-04-23 Fix 1 (Pillar 2.4B). The
+    caller is responsible for looking the row up at most once per
+    workspace snapshot and forwarding it here — the function itself
+    performs no Supabase I/O.
     """
     completion_state = phase_completion_state(project_dir, manifest)
     dirty_phases = set(phase for phase in dirty_pipeline_phases(project_dir) if phase <= int(target_phase))
@@ -133666,7 +143044,12 @@ def pipeline_runtime_progress(project_dir: Path, manifest: dict[str, Any], targe
         break
     else:
         # All phases through target are complete.
-        progress, message, sub_progress = _active_phase_detail(project_dir, manifest, active_phase)
+        progress, message, sub_progress = _active_phase_detail(
+            project_dir,
+            manifest,
+            active_phase,
+            pipeline_job_status=pipeline_job_status,
+        )
         if int(target_phase) >= 6:
             # Pipeline's done end-to-end; expose a clean 100%.
             progress = 100
@@ -133678,7 +143061,12 @@ def pipeline_runtime_progress(project_dir: Path, manifest: dict[str, Any], targe
             "subProgress": sub_progress,
         }
 
-    progress, message, sub_progress = _active_phase_detail(project_dir, manifest, active_phase)
+    progress, message, sub_progress = _active_phase_detail(
+        project_dir,
+        manifest,
+        active_phase,
+        pipeline_job_status=pipeline_job_status,
+    )
     return {
         "activePhase": active_phase,
         "progress": int(max(0, min(100, progress))),

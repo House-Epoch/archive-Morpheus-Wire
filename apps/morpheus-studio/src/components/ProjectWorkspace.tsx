@@ -46,9 +46,22 @@ export function ProjectWorkspace() {
   const { isMobile } = useWindowSize();
   const projectId = currentProject?.id ?? null;
   const projectStatus = currentProject?.status ?? null;
+  const hasInFlightWorker = workers.some(
+    (worker) => worker.status === 'queued' || worker.status === 'running' || worker.status === 'idle',
+  );
+  const hasErrorWorker = workers.some((worker) => worker.status === 'error');
+  const hasVisibleWorker = workers.some(
+    (worker) =>
+      worker.status === 'queued' ||
+      worker.status === 'running' ||
+      worker.status === 'idle' ||
+      worker.status === 'error',
+  );
+  const isGeneratingStatus = ['generating_assets', 'generating_frames', 'generating_video'].includes(
+    projectStatus ?? '',
+  );
   const isActiveGeneration =
-    workers.some((worker) => worker.status === 'running' || worker.status === 'idle') ||
-    ['generating_assets', 'generating_frames', 'generating_video'].includes(projectStatus ?? '');
+    hasInFlightWorker || (isGeneratingStatus && !hasErrorWorker);
   const refreshIntervalMs = isActiveGeneration ? ACTIVE_REFRESH_INTERVAL_MS : IDLE_REFRESH_INTERVAL_MS;
 
   // Track first-load state per project so we can render a standard
@@ -413,8 +426,7 @@ export function ProjectWorkspace() {
   }
 
   const showWorkers =
-    workers.some((worker) => worker.status === 'running' || worker.status === 'idle') ||
-    ['generating_assets', 'generating_frames', 'generating_video'].includes(currentProject.status);
+    hasVisibleWorker || isGeneratingStatus;
 
   // Mobile Layout
   if (isMobile) {

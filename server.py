@@ -2269,6 +2269,15 @@ def _default_job_complete_message(job_name: str, target_phase: int) -> str:
     return "Pipeline phases completed"
 
 
+def _pipeline_spawn_kwargs(job_name: str, target_phase: int) -> dict[str, Any]:
+    if job_name == "frame_generation" or target_phase == 4:
+        return {
+            "prelaunch": _finalize_review_and_resume_phase4,
+            "prelaunch_message": "Applying review updates before frame generation...",
+        }
+    return {}
+
+
 def _phase_complete(manifest: dict[str, Any], phase_number: int) -> bool:
     return is_phase_artifact_complete(PROJECT_DIR, manifest, phase_number)
 
@@ -2566,6 +2575,30 @@ async def _active_queue_jobs(project_id: str) -> list[dict[str, Any]]:
             project_id=project_id,
         )
         return []
+
+
+async def _failed_queue_job(project_id: str, job_key: str) -> dict[str, Any] | None:
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        return None
+    get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
+    if get_pipeline_job is None:
+        return None
+    try:
+        row = await get_pipeline_job(project_id, job_key)
+    except Exception as exc:
+        log_exception_with_context(
+            "SupabasePersistence",
+            "failed_queue_job_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_key=job_key,
+        )
+        return None
+    if str((row or {}).get("status") or "").strip().lower() != "error":
+        return None
+    return row
 
 
 def _queue_job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, ...]] | None:
@@ -3034,14 +3067,20 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         return
 
     job_name, target_phase = next_target
+    if _queue_execution_enabled():
+        failed_job = await _failed_queue_job(project_id, job_name)
+        if failed_job is not None:
+            log(
+                "PipelineCatchup",
+                "Skipped automatic catch-up because the latest queue job failed and requires an explicit retry",
+                project_id=project_id,
+                job_name=job_name,
+                target_phase=target_phase,
+                failure_message=str(failed_job.get("message") or ""),
+            )
+            return
     log("PipelineCatchup", "Scheduling pipeline catch-up", project_id=project_id, job_name=job_name, target_phase=target_phase)
-    spawn_kwargs: dict[str, Any] = {}
-    if job_name == "frame_generation":
-        spawn_kwargs = {
-            "prelaunch": _finalize_review_and_resume_phase4,
-            "prelaunch_message": "Applying review updates before frame generation...",
-        }
-    await _spawn_pipeline_phase_job(job_name, target_phase, **spawn_kwargs)
+    await _spawn_pipeline_phase_job(job_name, target_phase, **_pipeline_spawn_kwargs(job_name, target_phase))
 
 
 def _mark_timeline_video_dirty(reason: str, *, source: str, subject_id: str | None = None) -> None:
@@ -3408,8 +3447,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             "frame_generation",
             4,
             display_name="Frame Generation",
-            prelaunch=_finalize_review_and_resume_phase4,
-            prelaunch_message="Applying review updates before frame generation...",
+            **_pipeline_spawn_kwargs("frame_generation", 4),
         )
     elif normalized_gate == "timeline":
         await _spawn_pipeline_phase_job(
@@ -4731,6 +4769,51 @@ async def cancel_worker(worker_id: str, request: Request):
         raise HTTPException(status_code=409, detail=f"Worker '{worker_id}' cannot be stopped")
     await _cancel_ui_pipeline_job(job)
     return {"cancelled": worker_id}
+
+
+@app.post("/api/projects/{project_id}/workers/{worker_id}/retry")
+async def retry_worker(project_id: str, worker_id: str):
+    _assert_project(project_id)
+
+    if _queue_execution_enabled():
+        failed_job = await _failed_queue_job(project_id, worker_id)
+        if failed_job is None:
+            persistence = get_supabase_persistence(http_client)
+            if persistence is None:
+                raise HTTPException(status_code=503, detail="Queue persistence is unavailable")
+            job = await persistence.get_pipeline_job(project_id, worker_id)
+            if job is None:
+                raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
+            raise HTTPException(
+                status_code=409,
+                detail=f"Worker '{worker_id}' is not in a retryable failed state",
+            )
+
+        target_phase = int(failed_job.get("target_phase") or 0)
+        if target_phase <= 0:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Worker '{worker_id}' does not have a retryable target phase",
+            )
+        return await _spawn_pipeline_phase_job(
+            worker_id,
+            target_phase,
+            **_pipeline_spawn_kwargs(worker_id, target_phase),
+        )
+
+    phase_by_worker = {
+        "preproduction_build": 3,
+        "frame_generation": 4,
+        "video_generation": 5,
+    }
+    target_phase = phase_by_worker.get(worker_id)
+    if target_phase is None:
+        raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
+    return await _spawn_pipeline_phase_job(
+        worker_id,
+        target_phase,
+        **_pipeline_spawn_kwargs(worker_id, target_phase),
+    )
 
 
 @app.get("/api/projects/{project_id}/chat")

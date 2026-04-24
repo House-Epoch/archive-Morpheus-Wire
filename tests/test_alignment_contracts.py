@@ -467,6 +467,57 @@ def test_frame_enrichment_normalizes_list_ambient_motion(tmp_path: Path) -> None
     )
 
 
+def test_frame_enrichment_assigns_provenance_to_new_prop_states(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    graph.frames["f_002"].source_text = "Nova palms the signal pager before stepping into the dark."
+    graph.prop_frame_states.pop("prop_signal_pager@f_002", None)
+
+    apply_frame_enrichment(
+        graph,
+        {
+            "frame_id": "f_002",
+            "prop_states": [
+                {
+                    "prop_id": "prop_signal_pager",
+                    "condition": "warm from recent use",
+                }
+            ],
+        },
+    )
+
+    state = graph.prop_frame_states["prop_signal_pager@f_002"]
+
+    assert state.provenance.source_prose_chunk == graph.frames["f_002"].source_text
+    assert state.provenance.generated_by == "frame_enricher"
+
+
+def test_frame_enrichment_assigns_provenance_to_mirrored_prop_relations(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    graph.frames["f_002"].source_text = "Nova grips the signal pager as the rooftop alarm starts."
+    graph.prop_frame_states.pop("prop_signal_pager@f_002", None)
+
+    apply_frame_enrichment(
+        graph,
+        {
+            "frame_id": "f_002",
+            "cast_states": [
+                {
+                    "cast_id": "cast_nova",
+                    "prop_relations": {
+                        "prop_signal_pager": "holding",
+                    },
+                }
+            ],
+        },
+    )
+
+    state = graph.prop_frame_states["prop_signal_pager@f_002"]
+
+    assert state.interacting_cast == {"cast_nova": "holding"}
+    assert state.provenance.source_prose_chunk == graph.frames["f_002"].source_text
+    assert state.provenance.generated_by == "frame_enricher"
+
+
 def test_graph_store_save_coerces_legacy_list_ambient_motion(tmp_path: Path, recwarn) -> None:
     graph = build_live_smoke_graph(tmp_path)
     graph.frames["f_001"].environment.atmosphere.ambient_motion = [
