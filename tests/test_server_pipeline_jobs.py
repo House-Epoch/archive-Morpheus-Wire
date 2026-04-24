@@ -996,6 +996,85 @@ def test_retry_worker_route_requeues_failed_queue_job(tmp_path: Path, monkeypatc
     ]
 
 
+def test_retry_worker_route_tolerates_persistence_without_get_pipeline_job(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("SCREENWIRE_EXECUTION_MODE", "queue")
+    server = _load_server(monkeypatch, tmp_path)
+
+    class _FakePersistence:
+        """Persistence object intentionally missing ``get_pipeline_job``."""
+
+    monkeypatch.setattr(
+        server, "get_supabase_persistence", lambda *_args, **_kwargs: _FakePersistence()
+    )
+
+    client = TestClient(server.app)
+    response = client.post(
+        f"/api/projects/{tmp_path.name}/workers/frame_generation/retry"
+    )
+
+    assert response.status_code == 404
+    assert "not found" in response.json()["detail"]
+
+
+def test_retry_worker_route_rejects_non_errored_local_worker(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.delenv("SCREENWIRE_EXECUTION_MODE", raising=False)
+    server = _load_server(monkeypatch, tmp_path)
+
+    server.ui_pipeline_jobs["frame_generation"] = {
+        "id": "frame_generation",
+        "status": "complete",
+        "targetPhase": 4,
+    }
+
+    async def _fake_spawn(*_args, **_kwargs):  # pragma: no cover - should not fire
+        raise AssertionError("_spawn_pipeline_phase_job must not be invoked")
+
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _fake_spawn)
+
+    client = TestClient(server.app)
+    response = client.post(
+        f"/api/projects/{tmp_path.name}/workers/frame_generation/retry"
+    )
+
+    assert response.status_code == 409
+    assert "retryable failed state" in response.json()["detail"]
+
+
+def test_retry_worker_route_requeues_errored_local_worker(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.delenv("SCREENWIRE_EXECUTION_MODE", raising=False)
+    server = _load_server(monkeypatch, tmp_path)
+
+    server.ui_pipeline_jobs["frame_generation"] = {
+        "id": "frame_generation",
+        "status": "error",
+        "targetPhase": 4,
+    }
+
+    spawn_calls: list[tuple[str, int, dict[str, object]]] = []
+
+    async def _fake_spawn(job_name: str, target_phase: int, **kwargs):
+        spawn_calls.append((job_name, target_phase, kwargs))
+        return {"id": job_name, "targetPhase": target_phase}
+
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _fake_spawn)
+
+    client = TestClient(server.app)
+    response = client.post(
+        f"/api/projects/{tmp_path.name}/workers/frame_generation/retry"
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"id": "frame_generation", "targetPhase": 4}
+    assert spawn_calls and spawn_calls[0][0] == "frame_generation"
+    assert spawn_calls[0][1] == 4
+
+
 def test_set_project_concept_succeeds_when_sync_and_catchup_fail(tmp_path: Path, monkeypatch) -> None:
     server = _load_server(monkeypatch, tmp_path)
     client = TestClient(server.app)

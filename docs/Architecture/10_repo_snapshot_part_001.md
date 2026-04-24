@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-24T01:15:36.762718+00:00`
-- Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
+- Generated at: `2026-04-24T01:43:44.732915+00:00`
+- Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `420`
-- Text files embedded: `390`
+- Included files: `400`
+- Text files embedded: `370`
 - Binary files summarized: `30`
-- Total bytes scanned: `8720995`
+- Total bytes scanned: `8419198`
 
 ## `.claude/launch.json`
 
@@ -22,18 +22,6 @@
       "port": 5173
     }
   ]
-}
-```
-
-## `.devin/config.local.json`
-
-```json
-{
-  "permissions": {
-    "allow": [
-      "Exec(/home/nikoles16/.local/bin/railway version)"
-    ]
-  }
 }
 ```
 
@@ -162,1477 +150,6 @@ docs/Architecture/0_archived/
 # Test artifacts
 tests/projects/
 .claude/scheduled_tasks.lock
-```
-
-## `.playwright-cli/console-2026-04-23T03-07-14-337Z.log`
-
-```
-[   26508ms] [ERROR] Failed to load resource: the server responded with a status of 500 (Internal Server Error) @ http://127.0.0.1:8000/auth/lookup?email=test%40example.com:0
-[  240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776913874434:0
-[  300098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776913934434:0
-[  360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776913994434:0
-[  420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914054434:0
-[  480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914114434:0
-[  540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914174434:0
-[  600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914234434:0
-[  660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914294434:0
-[  720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914354434:0
-[  780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914414434:0
-[  840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914474434:0
-[  900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914534434:0
-[  960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914594434:0
-[ 1020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914654434:0
-[ 1080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914714434:0
-[ 1140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914774434:0
-[ 1200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914834434:0
-[ 1260098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914894434:0
-[ 1320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776914954434:0
-[ 1380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915014434:0
-[ 1440098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915074434:0
-[ 1500098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915134434:0
-[ 1560098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915194434:0
-[ 1620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915254434:0
-[ 1680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915314434:0
-[ 1740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915374434:0
-[ 1800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915434434:0
-[ 1860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915494434:0
-[ 1920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915554434:0
-[ 1980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915614434:0
-[ 2040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915674434:0
-[ 2100098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915734434:0
-[ 2160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915794434:0
-[ 2220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915854434:0
-[ 2280098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915914434:0
-[ 2340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776915974434:0
-[ 2400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916034434:0
-[ 2460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916094434:0
-[ 2520098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916154434:0
-[ 2580098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916214434:0
-[ 2640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916274434:0
-[ 2700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916334434:0
-[ 2760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916394434:0
-[ 2820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916454434:0
-[ 2880098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916514434:0
-[ 2940098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916574434:0
-[ 3000098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916634434:0
-[ 3060098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916694434:0
-[ 3120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916754434:0
-[ 3180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916814434:0
-[ 3240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916874434:0
-[ 3300098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916934434:0
-[ 3360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776916994434:0
-[ 3420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917054434:0
-[ 3480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917114434:0
-[ 3540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917174434:0
-[ 3600098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917234434:0
-[ 3660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917294434:0
-[ 3720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917354434:0
-[ 3780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917414434:0
-[ 3840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917474434:0
-[ 3900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917534434:0
-[ 3960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917594434:0
-[ 4020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917654434:0
-[ 4080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917714434:0
-[ 4140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917774434:0
-[ 4200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917834434:0
-[ 4260098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917894434:0
-[ 4320098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776917954434:0
-[ 4380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918014434:0
-[ 4440098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918074434:0
-[ 4500098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918134434:0
-[ 4560098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918194434:0
-[ 4620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918254434:0
-[ 4680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918314434:0
-[ 4740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918374434:0
-[ 4800098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918434434:0
-[ 4860098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918494434:0
-[ 4920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918554434:0
-[ 4980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918614434:0
-[ 5040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918674434:0
-[ 5100098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918734434:0
-[ 5160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918794434:0
-[ 5220098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918854434:0
-[ 5280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918914434:0
-[ 5340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776918974434:0
-[ 5400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919034434:0
-[ 5460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919094434:0
-[ 5520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919154434:0
-[ 5580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919214434:0
-[ 5640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919274434:0
-[ 5700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919334434:0
-[ 5760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919394434:0
-[ 5820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919454434:0
-[ 5880098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919514434:0
-[ 5940098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919574434:0
-[ 6000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919634434:0
-[ 6060098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919694434:0
-[ 6120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919754434:0
-[ 6180098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919814434:0
-[ 6240101ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919874434:0
-[ 6300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919934434:0
-[ 6360098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776919994434:0
-[ 6420098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920054434:0
-[ 6480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920114434:0
-[ 6540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920174434:0
-[ 6600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920234434:0
-[ 6660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920294434:0
-[ 6720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920354434:0
-[ 6780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920414434:0
-[ 6840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920474434:0
-[ 6900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920534434:0
-[ 6960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920594434:0
-[ 7020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920654434:0
-[ 7080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920714434:0
-[ 7140098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920774434:0
-[ 7200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920834434:0
-[ 7260098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920894434:0
-[ 7320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776920954434:0
-[ 7380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921014434:0
-[ 7440098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921074434:0
-[ 7500098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921134434:0
-[ 7560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921194434:0
-[ 7620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921254434:0
-[ 7680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921314434:0
-[ 7740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921374434:0
-[ 7800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921434434:0
-[ 7860098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921494434:0
-[ 7920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921554434:0
-[ 7980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921614434:0
-[ 8040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921674434:0
-[ 8100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921734434:0
-[ 8160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921794434:0
-[ 8220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921854434:0
-[ 8280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921914434:0
-[ 8340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776921974434:0
-[ 8400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922034434:0
-[ 8460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922094434:0
-[ 8520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922154434:0
-[ 8580098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922214434:0
-[ 8640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922274434:0
-[ 8700098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922334434:0
-[ 8760098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922394434:0
-[ 8820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922454434:0
-[ 8880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922514434:0
-[ 8940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922574434:0
-[ 9000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922634434:0
-[ 9060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922694434:0
-[ 9120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922754434:0
-[ 9180098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922814434:0
-[ 9240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922874434:0
-[ 9300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922934434:0
-[ 9360098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776922994434:0
-[ 9420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923054434:0
-[ 9480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923114434:0
-[ 9540098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923174434:0
-[ 9600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923234434:0
-[ 9660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923294434:0
-[ 9720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923354434:0
-[ 9780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923414434:0
-[ 9840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923474434:0
-[ 9900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923534434:0
-[ 9960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923594434:0
-[10020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923654434:0
-[10080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923714434:0
-[10140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923774434:0
-[10200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923834434:0
-[10260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923894434:0
-[10320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776923954434:0
-[10380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924014434:0
-[10440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924074434:0
-[10500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924134434:0
-[10560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924194434:0
-[10620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924254434:0
-[10680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924314434:0
-[10740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924374434:0
-[10800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924434434:0
-[10860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924494434:0
-[10920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924554434:0
-[10980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924614434:0
-[11040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924674434:0
-[11100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924734434:0
-[11160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924794434:0
-[11220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924854434:0
-[11280098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924914434:0
-[11340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776924974434:0
-[11400098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925034434:0
-[11460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925094434:0
-[11520098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925154434:0
-[11580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925214434:0
-[11640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925274434:0
-[11700098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925334434:0
-[11760098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925394434:0
-[11820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925454434:0
-[11880098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925514434:0
-[11940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925574434:0
-[12000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925634434:0
-[12060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925694434:0
-[12120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925754434:0
-[12180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925814434:0
-[12240098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925874434:0
-[12300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925934434:0
-[12360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776925994434:0
-[12420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926054434:0
-[12480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926114434:0
-[12540098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926174434:0
-[12600098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926234434:0
-[12660098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926294434:0
-[12720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926354434:0
-[12780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926414434:0
-[12840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926474434:0
-[12900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926534434:0
-[12960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926594434:0
-[13020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926654434:0
-[13080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926714434:0
-[13140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926774434:0
-[13200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926834434:0
-[13260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926894434:0
-[13320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776926954434:0
-[13380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927014434:0
-[13440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927074434:0
-[13500098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927134434:0
-[13560098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927194434:0
-[13620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927254434:0
-[13680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927314434:0
-[13740098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927374434:0
-[13800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927434434:0
-[13860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927494434:0
-[13920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927554434:0
-[13980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927614434:0
-[14040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927674434:0
-[14100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927734434:0
-[14160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927794434:0
-[14220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927854434:0
-[14280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927914434:0
-[14340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776927974434:0
-[14400098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928034434:0
-[14460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928094434:0
-[14520098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928154434:0
-[14580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928214434:0
-[14640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928274434:0
-[14700098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928334434:0
-[14760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928394434:0
-[14820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928454434:0
-[14880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928514434:0
-[14940098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928574434:0
-[15000098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928634434:0
-[15060098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928694434:0
-[15120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928754434:0
-[15180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928814434:0
-[15240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928874434:0
-[15300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928934434:0
-[15360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776928994434:0
-[15420098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929054434:0
-[15480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929114434:0
-[15540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929174434:0
-[15600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929234434:0
-[15660098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929294434:0
-[15720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929354434:0
-[15780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929414434:0
-[15840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929474434:0
-[15900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929534434:0
-[15960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929594434:0
-[16020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929654434:0
-[16080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929714434:0
-[16140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929774434:0
-[16200098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929834434:0
-[16260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929894434:0
-[16320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776929954434:0
-[16380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930014434:0
-[16440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930074434:0
-[16500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930134434:0
-[16560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930194434:0
-[16620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930254434:0
-[16680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930314434:0
-[16740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930374434:0
-[16800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930434434:0
-[16860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930494434:0
-[16920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930554434:0
-[16980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930614434:0
-[17040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930674434:0
-[17100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930734434:0
-[17160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930794434:0
-[17220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930854434:0
-[17280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930914434:0
-[17340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776930974434:0
-[17400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931034434:0
-[17460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931094434:0
-[17520098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931154434:0
-[17580098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931214434:0
-[17640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931274434:0
-[17700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931334434:0
-[17760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931394434:0
-[17820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931454434:0
-[17880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931514434:0
-[17940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931574434:0
-[18000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931634434:0
-[18060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931694434:0
-[18120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931754434:0
-[18180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931814434:0
-[18240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931874434:0
-[18300098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931934434:0
-[18360098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776931994434:0
-[18420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932054434:0
-[18480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932114434:0
-[18540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932174434:0
-[18600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932234434:0
-[18660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932294434:0
-[18720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932354434:0
-[18780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932414434:0
-[18840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932474434:0
-[18900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932534434:0
-[18960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932594434:0
-[19020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932654434:0
-[19080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932714434:0
-[19140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932774434:0
-[19200098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932834434:0
-[19260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932894434:0
-[19320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776932954434:0
-[19380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933014434:0
-[19440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933074434:0
-[19500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933134434:0
-[19560098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933194434:0
-[19620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933254434:0
-[19680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933314434:0
-[19740098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933374434:0
-[19800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933434434:0
-[19860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933494434:0
-[19920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933554434:0
-[19980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933614434:0
-[20040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933674434:0
-[20100098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933734434:0
-[20160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933794434:0
-[20220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933854434:0
-[20280098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933914434:0
-[20340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776933974434:0
-[20400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934034434:0
-[20460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934094434:0
-[20520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934154434:0
-[20580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934214434:0
-[20640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934274434:0
-[20700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934334434:0
-[20760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934394434:0
-[20820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934454434:0
-[20880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934514434:0
-[20940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934574434:0
-[21000098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934634434:0
-[21060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934694434:0
-[21120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934754434:0
-[21180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934814434:0
-[21240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934874434:0
-[21300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934934434:0
-[21360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776934994434:0
-[21420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935054434:0
-[21480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935114434:0
-[21540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935174434:0
-[21600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935234434:0
-[21660102ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935294434:0
-[21720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935354434:0
-[21780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935414434:0
-[21840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935474434:0
-[21900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935534434:0
-[21960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935594434:0
-[22020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935654434:0
-[22080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935714434:0
-[22140098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935774434:0
-[22200098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935834434:0
-[22260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935894434:0
-[22320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776935954434:0
-[22380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936014434:0
-[22440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936074434:0
-[22500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936134434:0
-[22560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936194434:0
-[22620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936254434:0
-[22680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936314434:0
-[22740098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936374434:0
-[22800098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936434434:0
-[22860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936494434:0
-[22920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936554434:0
-[22980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936614434:0
-[23040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936674434:0
-[23100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936734434:0
-[23160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936794434:0
-[23220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936854434:0
-[23280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936914434:0
-[23340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776936974434:0
-[23400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937034434:0
-[23460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937094434:0
-[23520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937154434:0
-[23580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937214434:0
-[23640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937274434:0
-[23700098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937334434:0
-[23760098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937394434:0
-[23820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937454434:0
-[23880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937514434:0
-[23940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937574434:0
-[24000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937634434:0
-[24060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937694434:0
-[24120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937754434:0
-[24180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937814434:0
-[24240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937874434:0
-[24300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937934434:0
-[24360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776937994434:0
-[24420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938054434:0
-[24480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938114434:0
-[24540098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938174434:0
-[24600098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938234434:0
-[24660098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938294434:0
-[24720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938354434:0
-[24780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938414434:0
-[24840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938474434:0
-[24900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938534434:0
-[24960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938594434:0
-[25020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938654434:0
-[25080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938714434:0
-[25140098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938774434:0
-[25200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938834434:0
-[25260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938894434:0
-[25320098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776938954434:0
-[25380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939014434:0
-[25440098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939074434:0
-[25500098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939134434:0
-[25560098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939194434:0
-[25620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939254434:0
-[25680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939314434:0
-[25740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939374434:0
-[25800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939434434:0
-[25860098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939494434:0
-[25920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939554434:0
-[25980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939614434:0
-[26040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939674434:0
-[26100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939734434:0
-[26160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939794434:0
-[26220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939854434:0
-[26280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939914434:0
-[26340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776939974434:0
-[26400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940034434:0
-[26460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940094434:0
-[26520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940154434:0
-[26580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940214434:0
-[26640098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940274434:0
-[26700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940334434:0
-[26760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940394434:0
-[26820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940454434:0
-[26880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940514434:0
-[26940098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940574434:0
-[27000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940634434:0
-[27060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940694434:0
-[27120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940754434:0
-[27180098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940814434:0
-[27240098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940874434:0
-[27300098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940934434:0
-[27360098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776940994434:0
-[27420098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941054434:0
-[27480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941114434:0
-[27540098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941174434:0
-[27600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941234434:0
-[27660098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941294434:0
-[27720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941354434:0
-[27780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941414434:0
-[27840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941474434:0
-[27900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941534434:0
-[27960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941594434:0
-[28020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941654434:0
-[28080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941714434:0
-[28140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941774434:0
-[28200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941834434:0
-[28260098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941894434:0
-[28320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776941954434:0
-[28380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942014434:0
-[28440098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942074434:0
-[28500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942134434:0
-[28560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942194434:0
-[28620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942254434:0
-[28680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942314434:0
-[28740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942374434:0
-[28800098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942434434:0
-[28860098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942494434:0
-[28920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942554434:0
-[28980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942614434:0
-[29040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942674434:0
-[29100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942734434:0
-[29160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942794434:0
-[29220098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942854434:0
-[29280098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942914434:0
-[29340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776942974434:0
-[29400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943034434:0
-[29460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943094434:0
-[29520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943154434:0
-[29580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943214434:0
-[29640098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943274434:0
-[29700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943334434:0
-[29760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943394434:0
-[29820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943454434:0
-[29880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943514434:0
-[29940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943574434:0
-[30000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943634434:0
-[30060098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943694434:0
-[30120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943754434:0
-[30180098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943814434:0
-[30240098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943874434:0
-[30300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943934434:0
-[30360098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776943994434:0
-[30420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944054434:0
-[30480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944114434:0
-[30540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944174434:0
-[30600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944234434:0
-[30660098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944294434:0
-[30720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944354434:0
-[30780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944414434:0
-[30840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944474434:0
-[30900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944534434:0
-[30960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944594434:0
-[31020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944654434:0
-[31080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944714434:0
-[31140098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944774434:0
-[31200098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944834434:0
-[31260098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944894434:0
-[31320098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776944954434:0
-[31380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945014434:0
-[31440098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945074434:0
-[31500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945134434:0
-[31560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945194434:0
-[31620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945254434:0
-[31680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945314434:0
-[31740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945374434:0
-[31800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945434434:0
-[31860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945494434:0
-[31920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945554434:0
-[31980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945614434:0
-[32040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945674434:0
-[32100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945734434:0
-[32160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945794434:0
-[32220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945854434:0
-[32280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945914434:0
-[32340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776945974434:0
-[32400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946034434:0
-[32460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946094434:0
-[32520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946154434:0
-[32580098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946214434:0
-[32640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946274434:0
-[32700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946334434:0
-[32760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946394434:0
-[32820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946454434:0
-[32880098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946514434:0
-[32940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946574434:0
-[33000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946634434:0
-[33060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946694434:0
-[33120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946754434:0
-[33180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946814434:0
-[33240098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946874434:0
-[33300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946934434:0
-[33360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776946994434:0
-[33420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947054434:0
-[33480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947114434:0
-[33540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947174434:0
-[33600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947234434:0
-[33660098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947294434:0
-[33720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947354434:0
-[33780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947414434:0
-[33840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947474434:0
-[33900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947534434:0
-[33960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947594434:0
-[34020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947654434:0
-[34080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947714434:0
-[34140098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947774434:0
-[34200098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947834434:0
-[34260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947894434:0
-[34320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776947954434:0
-[34380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948014434:0
-[34440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948074434:0
-[34500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948134434:0
-[34560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948194434:0
-[34620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948254434:0
-[34680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948314434:0
-[34740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948374434:0
-[34800098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948434434:0
-[34860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948494434:0
-[34920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948554434:0
-[34980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948614434:0
-[35040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948674434:0
-[35100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948734434:0
-[35160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948794434:0
-[35220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948854434:0
-[35280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948914434:0
-[35340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776948974434:0
-[35400098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949034434:0
-[35460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949094434:0
-[35520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949154434:0
-[35580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949214434:0
-[35640098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949274434:0
-[35700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949334434:0
-[35760098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949394434:0
-[35820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949454434:0
-[35880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949514434:0
-[35940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949574434:0
-[36000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949634434:0
-[36060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949694434:0
-[36120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949754434:0
-[36180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949814434:0
-[36240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949874434:0
-[36300098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949934434:0
-[36360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776949994434:0
-[36420098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950054434:0
-[36480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950114434:0
-[36540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950174434:0
-[36600098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950234434:0
-[36660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950294434:0
-[36720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950354434:0
-[36780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950414434:0
-[36840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950474434:0
-[36900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950534434:0
-[36960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950594434:0
-[37020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950654434:0
-[37080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950714434:0
-[37140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950774434:0
-[37200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950834434:0
-[37260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950894434:0
-[37320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776950954434:0
-[37380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951014434:0
-[37440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951074434:0
-[37500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951134434:0
-[37560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951194434:0
-[37620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951254434:0
-[37680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951314434:0
-[37740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951374434:0
-[37800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951434434:0
-[37860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951494434:0
-[37920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951554434:0
-[37980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951614434:0
-[38040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951674434:0
-[38100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951734434:0
-[38160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951794434:0
-[38220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951854434:0
-[38280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951914434:0
-[38340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776951974434:0
-[38400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952034434:0
-[38460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952094434:0
-[38520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952154434:0
-[38580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952214434:0
-[38640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952274434:0
-[38700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952334434:0
-[38760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952394434:0
-[38820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952454434:0
-[38880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952514434:0
-[38940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952574434:0
-[39000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952634434:0
-[39060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952694434:0
-[39120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952754434:0
-[39180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952814434:0
-[39240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952874434:0
-[39300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952934434:0
-[39360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776952994434:0
-[39420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953054434:0
-[39480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953114434:0
-[39540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953174434:0
-[39600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953234434:0
-[39660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953294434:0
-[39720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953354434:0
-[39780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953414434:0
-[39840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953474434:0
-[39900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953534434:0
-[39960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953594434:0
-[40020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953654434:0
-[40080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953714434:0
-[40140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953774434:0
-[40200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953834434:0
-[40260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953894434:0
-[40320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776953954434:0
-[40380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954014434:0
-[40440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954074434:0
-[40500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954134434:0
-[40560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954194434:0
-[40620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954254434:0
-[40680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954314434:0
-[40740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954374434:0
-[40800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954434434:0
-[40860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954494434:0
-[40920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954554434:0
-[40980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954614434:0
-[41040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954674434:0
-[41100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954734434:0
-[41160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954794434:0
-[41220098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954854434:0
-[41280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954914434:0
-[41340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776954974434:0
-[41400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955034434:0
-[41460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955094434:0
-[41520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955154434:0
-[41580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955214434:0
-[41640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955274434:0
-[41700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955334434:0
-[41760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955394434:0
-[41820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955454434:0
-[41880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955514434:0
-[41940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955574434:0
-[42000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955634434:0
-[42060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955694434:0
-[42120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955754434:0
-[42180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955814434:0
-[42240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955874434:0
-[42300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955934434:0
-[42360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776955994434:0
-[42420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956054434:0
-[42480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956114434:0
-[42540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956174434:0
-[42600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956234434:0
-[42660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956294434:0
-[42720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956354434:0
-[42780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956414434:0
-[42840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956474434:0
-[42900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956534434:0
-[42960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956594434:0
-[43020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956654434:0
-[43080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956714434:0
-[43140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956774434:0
-[43200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956834434:0
-[43260098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956894434:0
-[43320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776956954434:0
-[43380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957014434:0
-[43440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957074434:0
-[43500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957134434:0
-[43560098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957194434:0
-[43620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957254434:0
-[43680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957314434:0
-[43740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957374434:0
-[43800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957434434:0
-[43860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957494434:0
-[43920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957554434:0
-[43980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957614434:0
-[44040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957674434:0
-[44100098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957734434:0
-[44160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957794434:0
-[44220098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957854434:0
-[44280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957914434:0
-[44340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776957974434:0
-[44400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958034434:0
-[44460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958094434:0
-[44520098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958154434:0
-[44580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958214434:0
-[44640098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958274434:0
-[44700098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958334434:0
-[44760098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958394434:0
-[44820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958454434:0
-[44880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958514434:0
-[44940098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958574434:0
-[45000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958634434:0
-[45060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958694434:0
-[45120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958754434:0
-[45180098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958814434:0
-[45240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958874434:0
-[45300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958934434:0
-[45360098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776958994434:0
-[45420098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959054434:0
-[45480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959114434:0
-[45540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959174434:0
-[45600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959234434:0
-[45660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959294434:0
-[45720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959354434:0
-[45780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959414434:0
-[45840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959474434:0
-[45900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959534434:0
-[45960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959594434:0
-[46020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959654434:0
-[46080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959714434:0
-[46140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959774434:0
-[46200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959834434:0
-[46260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959894434:0
-[46320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776959954434:0
-[46380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960014434:0
-[46440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960074434:0
-[46500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960134434:0
-[46560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960194434:0
-[46620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960254434:0
-[46680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960314434:0
-[46740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960374434:0
-[46800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960434434:0
-[46860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960494434:0
-[46920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960554434:0
-[46980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960614434:0
-[47040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960674434:0
-[47100098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960734434:0
-[47160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960794434:0
-[47220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960854434:0
-[47280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960914434:0
-[47340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776960974434:0
-[47400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961034434:0
-[47460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961094434:0
-[47520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961154434:0
-[47580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961214434:0
-[47640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961274434:0
-[47700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961334434:0
-[47760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961394434:0
-[47820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961454434:0
-[47880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961514434:0
-[47940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961574434:0
-[48000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961634434:0
-[48060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961694434:0
-[48120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961754434:0
-[48180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961814434:0
-[48240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961874434:0
-[48300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961934434:0
-[48360098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776961994434:0
-[48420098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962054434:0
-[48480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962114434:0
-[48540098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962174434:0
-[48600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962234434:0
-[48660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962294434:0
-[48720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962354434:0
-[48780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962414434:0
-[48840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962474434:0
-[48900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962534434:0
-[48960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962594434:0
-[49020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962654434:0
-[49080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962714434:0
-[49140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962774434:0
-[49200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962834434:0
-[49260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962894434:0
-[49320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776962954434:0
-[49380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963014434:0
-[49440098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963074434:0
-[49500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963134434:0
-[49560098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963194434:0
-[49620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963254434:0
-[49680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963314434:0
-[49740098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963374434:0
-[49800098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963434434:0
-[49860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963494434:0
-[49920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963554434:0
-[49980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963614434:0
-[50040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963674434:0
-[50100098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963734434:0
-[50160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963794434:0
-[50220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963854434:0
-[50280098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963914434:0
-[50340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776963974434:0
-[50400098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964034434:0
-[50460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964094434:0
-[50520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964154434:0
-[50580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964214434:0
-[50640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964274434:0
-[50700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964334434:0
-[50760098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964394434:0
-[50820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964454434:0
-[50880098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964514434:0
-[50940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964574434:0
-[51000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964634434:0
-[51060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964694434:0
-[51120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964754434:0
-[51180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964814434:0
-[51240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964874434:0
-[51300098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964934434:0
-[51360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776964994434:0
-[51420098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965054434:0
-[51480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965114434:0
-[51540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965174434:0
-[51600098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965234434:0
-[51660098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965294434:0
-[51720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965354434:0
-[51780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965414434:0
-[51840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965474434:0
-[51900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965534434:0
-[51960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965594434:0
-[52020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965654434:0
-[52080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965714434:0
-[52140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965774434:0
-[52200098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965834434:0
-[52260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965894434:0
-[52320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776965954434:0
-[52380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966014434:0
-[52440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966074434:0
-[52500098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966134434:0
-[52560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966194434:0
-[52620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966254434:0
-[52680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966314434:0
-[52740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966374434:0
-[52800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966434434:0
-[52860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966494434:0
-[52920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966554434:0
-[52980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966614434:0
-[53040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966674434:0
-[53100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966734434:0
-[53160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966794434:0
-[53220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966854434:0
-[53280098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966914434:0
-[53340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776966974434:0
-[53400098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967034434:0
-[53460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967094434:0
-[53520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967154434:0
-[53580098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967214434:0
-[53640098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967274434:0
-[53700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967334434:0
-[53760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967394434:0
-[53820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967454434:0
-[53880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967514434:0
-[53940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967574434:0
-[54000098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967634434:0
-[54060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967694434:0
-[54120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967754434:0
-[54180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967814434:0
-[54240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967874434:0
-[54300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967934434:0
-[54360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776967994434:0
-[54420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968054434:0
-[54480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968114434:0
-[54540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968174434:0
-[54600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968234434:0
-[54660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968294434:0
-[54720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968354434:0
-[54780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968414434:0
-[54840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968474434:0
-[54900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968534434:0
-[54960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968594434:0
-[55020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968654434:0
-[55080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968714434:0
-[55140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968774434:0
-[55200098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968834434:0
-[55260098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968894434:0
-[55320098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776968954434:0
-[55380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969014434:0
-[55440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969074434:0
-[55500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969134434:0
-[55560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969194434:0
-[55620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969254434:0
-[55680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969314434:0
-[55740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969374434:0
-[55800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969434434:0
-[55860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969494434:0
-[55920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969554434:0
-[55980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969614434:0
-[56040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969674434:0
-[56100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969734434:0
-[56160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969794434:0
-[56220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969854434:0
-[56280098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969914434:0
-[56340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776969974434:0
-[56400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970034434:0
-[56460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970094434:0
-[56520098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970154434:0
-[56580098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970214434:0
-[56640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970274434:0
-[56700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970334434:0
-[56760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970394434:0
-[56820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970454434:0
-[56880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970514434:0
-[56940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970574434:0
-[57000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970634434:0
-[57060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970694434:0
-[57120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970754434:0
-[57180098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970814434:0
-[57240098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970874434:0
-[57300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970934434:0
-[57360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776970994434:0
-[57420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971054434:0
-[57480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971114434:0
-[57540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971174434:0
-[57600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971234434:0
-[57660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971294434:0
-[57720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971354434:0
-[57780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971414434:0
-[57840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971474434:0
-[57900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971534434:0
-[57960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971594434:0
-[58020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971654434:0
-[58080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971714434:0
-[58140098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971774434:0
-[58200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971834434:0
-[58260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971894434:0
-[58320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776971954434:0
-[58380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972014434:0
-[58440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972074434:0
-[58500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972134434:0
-[58560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972194434:0
-[58620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972254434:0
-[58680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972314434:0
-[58740098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972374434:0
-[58800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972434434:0
-[58860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972494434:0
-[58920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972554434:0
-[58980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972614434:0
-[59040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972674434:0
-[59100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972734434:0
-[59160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972794434:0
-[59220098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972854434:0
-[59280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972914434:0
-[59340099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776972974434:0
-[59400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973034434:0
-[59460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973094434:0
-[59520098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973154434:0
-[59580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973214434:0
-[59640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973274434:0
-[59700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973334434:0
-[59760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973394434:0
-[59820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973454434:0
-[59880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973514434:0
-[59940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973574434:0
-[60000098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973634434:0
-[60060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973694434:0
-[60120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973754434:0
-[60180098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973814434:0
-[60240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973874434:0
-[60300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973934434:0
-[60360098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776973994434:0
-[60420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974054434:0
-[60480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974114434:0
-[60540098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974174434:0
-[60600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974234434:0
-[60660098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974294434:0
-[60720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974354434:0
-[60780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974414434:0
-[60840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974474434:0
-[60900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974534434:0
-[60960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974594434:0
-[61020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974654434:0
-[61080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974714434:0
-[61140098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974774434:0
-[61200098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974834434:0
-[61260098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974894434:0
-[61320098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776974954434:0
-[61380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975014434:0
-[61440098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975074434:0
-[61500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975134434:0
-[61560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975194434:0
-[61620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975254434:0
-[61680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975314434:0
-[61740098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975374434:0
-[61800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975434434:0
-[61860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975494434:0
-[61920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975554434:0
-[61980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975614434:0
-[62040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975674434:0
-[62100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975734434:0
-[62160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975794434:0
-[62220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975854434:0
-[62280098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975914434:0
-[62340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776975974434:0
-[62400098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976034434:0
-[62460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976094434:0
-[62520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976154434:0
-[62580098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976214434:0
-[62640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976274434:0
-[62700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976334434:0
-[62760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976394434:0
-[62820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976454434:0
-[62880098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976514434:0
-[62940098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976574434:0
-[63000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976634434:0
-[63060098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976694434:0
-[63120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976754434:0
-[63180098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976814434:0
-[63240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976874434:0
-[63300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976934434:0
-[63360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776976994434:0
-[63420098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977054434:0
-[63480099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977114434:0
-[63540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977174434:0
-[63600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977234434:0
-[63660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977294434:0
-[63720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977354434:0
-[63780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977414434:0
-[63840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977474434:0
-[63900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977534434:0
-[63960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977594434:0
-[64020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977654434:0
-[64080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977714434:0
-[64140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977774434:0
-[64200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977834434:0
-[64260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977894434:0
-[64320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776977954434:0
-[64380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978014434:0
-[64440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978074434:0
-[64500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978134434:0
-[64560098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978194434:0
-[64620098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978254434:0
-[64680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978314434:0
-[64740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978374434:0
-[64800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978434434:0
-[64860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978494434:0
-[64920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978554434:0
-[64980098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978614434:0
-[65040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978674434:0
-[65100098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978734434:0
-[65160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978794434:0
-[65220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978854434:0
-[65280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978914434:0
-[65340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776978974434:0
-[65400098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979034434:0
-[65460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979094434:0
-[65520098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979154434:0
-[65580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979214434:0
-[65640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979274434:0
-[65700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979334434:0
-[65760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979394434:0
-[65820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979454434:0
-[65880098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979514434:0
-[65940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979574434:0
-[66000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979634434:0
-[66060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979694434:0
-[66120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979754434:0
-[66180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979814434:0
-[66240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979874434:0
-[66300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979934434:0
-[66360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776979994434:0
-[66420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980054434:0
-[66480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980114434:0
-[66540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980174434:0
-[66600098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980234434:0
-[66660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980294434:0
-[66720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980354434:0
-[66780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980414434:0
-[66840098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980474434:0
-[66900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980534434:0
-[66960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980594434:0
-[67020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980654434:0
-[67080098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980714434:0
-[67140098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980774434:0
-[67200098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980834434:0
-[67260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980894434:0
-[67320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776980954434:0
-[67380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981014434:0
-[67440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981074434:0
-[67500098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981134434:0
-[67560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981194434:0
-[67620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981254434:0
-[67680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981314434:0
-[67740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981374434:0
-[67800098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981434434:0
-[67860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981494434:0
-[67920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981554434:0
-[67980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981614434:0
-[68040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981674434:0
-[68100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981734434:0
-[68160099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981794434:0
-[68220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981854434:0
-[68280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981914434:0
-[68340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776981974434:0
-[68400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982034434:0
-[68460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982094434:0
-[68520098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982154434:0
-[68580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982214434:0
-[68640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982274434:0
-[68700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982334434:0
-[68760098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982394434:0
-[68820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982454434:0
-[68880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982514434:0
-[68940098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982574434:0
-[69000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982634434:0
-[69060098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982694434:0
-[69120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982754434:0
-[69180098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982814434:0
-[69240098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982874434:0
-[69300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982934434:0
-[69360098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776982994434:0
-[69420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983054434:0
-[69480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983114434:0
-[69540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983174434:0
-[69600098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983234434:0
-[69660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983294434:0
-[69720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983354434:0
-[69780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983414434:0
-[69840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983474434:0
-[69900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983534434:0
-[69960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983594434:0
-[70020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983654434:0
-[70080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983714434:0
-[70140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983774434:0
-[70200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983834434:0
-[70260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983894434:0
-[70320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776983954434:0
-[70380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984014434:0
-[70440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984074434:0
-[70500098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984134434:0
-[70560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984194434:0
-[70620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984254434:0
-[70680098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984314434:0
-[70740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984374434:0
-[70800098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984434434:0
-[70860098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984494434:0
-[70920098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984554434:0
-[70980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984614434:0
-[71040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984674434:0
-[71100098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984734434:0
-[71160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984794434:0
-[71220098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984854434:0
-[71280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984914434:0
-[71340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776984974434:0
-[71400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985034434:0
-[71460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985094434:0
-[71520098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985154434:0
-[71580098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985214434:0
-[71640098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985274434:0
-[71700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985334434:0
-[71760098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985394434:0
-[71820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985454434:0
-[71880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985514434:0
-[71940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985574434:0
-[72000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985634434:0
-[72060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985694434:0
-[72120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985754434:0
-[72180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985814434:0
-[72240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985874434:0
-[72300098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985934434:0
-[72360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776985994434:0
-[72420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986054434:0
-[72480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986114434:0
-[72540098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986174434:0
-[72600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986234434:0
-[72660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986294434:0
-[72720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986354434:0
-[72780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986414434:0
-[72840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986474434:0
-[72900098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986534434:0
-[72960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986594434:0
-[73020099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986654434:0
-[73080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986714434:0
-[73140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986774434:0
-[73200102ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986834434:0
-[73260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986894434:0
-[73320099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776986954434:0
-[73380099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987014434:0
-[73440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987074434:0
-[73500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987134434:0
-[73560098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987194434:0
-[73620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987254434:0
-[73680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987314434:0
-[73740098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987374434:0
-[73800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987434434:0
-[73860099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987494434:0
-[73920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987554434:0
-[73980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987614434:0
-[74040099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987674434:0
-[74100099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987734434:0
-[74160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987794434:0
-[74220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987854434:0
-[74280099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987914434:0
-[74340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776987974434:0
-[74400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988034434:0
-[74460098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988094434:0
-[74520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988154434:0
-[74580099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988214434:0
-[74640099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988274434:0
-[74700099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988334434:0
-[74760098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988394434:0
-[74820099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988454434:0
-[74880098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988514434:0
-[74940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988574434:0
-[75000098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988634434:0
-[75060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988694434:0
-[75120099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988754434:0
-[75180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988814434:0
-[75240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988874434:0
-[75300099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988934434:0
-[75360098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776988994434:0
-[75420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989054434:0
-[75480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989114434:0
-[75540098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989174434:0
-[75600099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989234434:0
-[75660098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989294434:0
-[75720099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989354434:0
-[75780098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989414434:0
-[75840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989474434:0
-[75900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989534434:0
-[75960099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989594434:0
-[76020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989654434:0
-[76080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989714434:0
-[76140099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989774434:0
-[76200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989834434:0
-[76260099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989894434:0
-[76320098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776989954434:0
-[76380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990014434:0
-[76440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990074434:0
-[76500099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990134434:0
-[76560098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990194434:0
-[76620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990254434:0
-[76680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990314434:0
-[76740099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990374434:0
-[76800099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990434434:0
-[76860098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990494434:0
-[76920099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990554434:0
-[76980099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990614434:0
-[77040098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990674434:0
-[77100098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990734434:0
-[77160098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990794434:0
-[77220099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990854434:0
-[77280098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990914434:0
-[77340098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776990974434:0
-[77400099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991034434:0
-[77460099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991094434:0
-[77520099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991154434:0
-[77580098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991214434:0
-[77640098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991274434:0
-[77700098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991334434:0
-[77760099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991394434:0
-[77820098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991454434:0
-[77880099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991514434:0
-[77940099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991574434:0
-[78000099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991634434:0
-[78060099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991694434:0
-[78120098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991754434:0
-[78180099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991814434:0
-[78240099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991874434:0
-[78300098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991934434:0
-[78360099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776991994434:0
-[78420099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992054434:0
-[78480098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992114434:0
-[78540099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992174434:0
-[78600098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992234434:0
-[78660099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992294434:0
-[78720098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992354434:0
-[78780099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992414434:0
-[78840099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992474434:0
-[78900099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992534434:0
-[78960098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992594434:0
-[79020098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992654434:0
-[79080099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992714434:0
-[79140098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992774434:0
-[79200099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992834434:0
-[79260098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992894434:0
-[79320098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776992954434:0
-[79380098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776993014434:0
-[79440099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776993074434:0
-[79500098ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776993134434:0
-[79560099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776993194434:0
-[79620099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776993254434:0
-[79680099ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8000/?_bundle_check=1776993314434:0
-```
-
-## `.playwright-cli/console-2026-04-23T03-07-53-620Z.log`
-
-```
-[     135ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=1143fad2:20102
-[  145293ms] [LOG] [vite] server connection lost. Polling for restart... @ http://127.0.0.1:5173/@vite/client:864
-```
-
-## `.playwright-cli/page-2026-04-23T03-07-14-532Z.yml`
-
-```yaml
-- generic [ref=e3]:
-  - img "Morpheus Wire access background" [ref=e5]
-  - generic [ref=e6]:
-    - generic [ref=e7]:
-      - paragraph [ref=e8]: "Invite Only:"
-      - heading "Natural Language Production Suite." [level=1] [ref=e9]
-      - paragraph [ref=e10]: Longform Video Generation with natural language.
-      - paragraph [ref=e11]: To stay up to date with roadmap and developer note releases subscribe to our newsletter and be the first to know.
-      - paragraph [ref=e12]: Apply to be a Beta Tester.
-    - generic [ref=e13]:
-      - generic [ref=e14]:
-        - paragraph [ref=e15]: Access control
-        - heading "Enter Email to login in or register." [level=2] [ref=e16]
-        - paragraph [ref=e17]: We verify the whitelist registry before exposing credential entry or the studio workspace.
-      - generic [ref=e18]:
-        - generic [ref=e19]:
-          - generic [ref=e20]: Email address
-          - textbox "Email address" [ref=e21]:
-            - /placeholder: you@company.com
-        - button "Continue" [ref=e22] [cursor=pointer]
-      - generic [ref=e23]:
-        - strong [ref=e24]: Want to learn more? Contact us.
-        - link "info@houseepoch.com" [ref=e26] [cursor=pointer]:
-          - /url: mailto:info@houseepoch.com
-      - paragraph [ref=e27]: Approved members continue into sign in or account creation after the whitelist check clears.
-```
-
-## `.playwright-cli/page-2026-04-23T03-07-42-839Z.yml`
-
-```yaml
-- generic [ref=e3]:
-  - img "Morpheus Wire access background" [ref=e5]
-  - generic [ref=e6]:
-    - generic [ref=e7]:
-      - paragraph [ref=e8]: "Invite Only:"
-      - heading "Natural Language Production Suite." [level=1] [ref=e9]
-      - paragraph [ref=e10]: Longform Video Generation with natural language.
-      - paragraph [ref=e11]: To stay up to date with roadmap and developer note releases subscribe to our newsletter and be the first to know.
-      - paragraph [ref=e12]: Apply to be a Beta Tester.
-    - generic [ref=e13]:
-      - generic [ref=e14]:
-        - paragraph [ref=e15]: Access control
-        - heading "Enter Email to login in or register." [level=2] [ref=e16]
-        - paragraph [ref=e17]: We verify the whitelist registry before exposing credential entry or the studio workspace.
-      - generic [ref=e18]:
-        - generic [ref=e19]:
-          - generic [ref=e20]: Email address
-          - textbox "Email address" [ref=e21]:
-            - /placeholder: you@company.com
-            - text: test@example.com
-        - button "Continue" [ref=e22] [cursor=pointer]
-      - generic [ref=e23]:
-        - strong [ref=e24]: Want to learn more? Contact us.
-        - link "info@houseepoch.com" [ref=e26] [cursor=pointer]:
-          - /url: mailto:info@houseepoch.com
-      - paragraph [ref=e27]: Approved members continue into sign in or account creation after the whitelist check clears.
-      - paragraph [ref=e28]: Request failed with status 500
-```
-
-## `.playwright-cli/page-2026-04-23T03-07-53-855Z.yml`
-
-```yaml
-- generic [ref=e3]:
-  - img "Invite only backdrop" [ref=e5]
-  - generic [ref=e6]:
-    - generic [ref=e7]:
-      - paragraph [ref=e8]: Invitation page
-      - heading "The studio is private, but the workflow can still be previewed." [level=1] [ref=e9]
-      - paragraph [ref=e10]: This host is invite only, so unregistered visitors are routed through a static product walkthrough instead of the live workspace.
-      - generic [ref=e11]:
-        - button "Open step 1" [ref=e12] [cursor=pointer]
-        - button "Open step 2" [ref=e13] [cursor=pointer]
-        - button "Open step 3" [ref=e14] [cursor=pointer]
-        - button "Open step 4" [ref=e15] [cursor=pointer]
-        - button "Open step 5" [ref=e16] [cursor=pointer]
-      - generic [ref=e17]:
-        - generic [ref=e18]: Step 1 of 5
-        - heading "Drop in the story brief" [level=2] [ref=e19]
-        - paragraph [ref=e20]: Scripts, decks, and loose notes get normalized into one production starting point.
-        - generic [ref=e21]: The entry step collapses messy source material into a clean brief so the team sees one aligned kickoff instead of chasing files.
-      - generic [ref=e22]:
-        - button "Back" [disabled] [ref=e23]:
-          - img [ref=e24]
-          - text: Back
-        - button "Next step" [ref=e26] [cursor=pointer]:
-          - text: Next step
-          - img [ref=e27]
-      - paragraph [ref=e29]:
-        - text: Need direct access now? Contact
-        - link "info@morpheuswire.io" [ref=e30] [cursor=pointer]:
-          - /url: mailto:info@morpheuswire.io
-        - text: .
-    - generic [ref=e31]:
-      - generic [ref=e32]:
-        - generic [ref=e33]:
-          - paragraph [ref=e34]: Demo snapshot
-          - heading "Five steps, one pipeline view" [level=2] [ref=e35]
-        - generic [ref=e36]:
-          - img [ref=e37]
-          - text: Guided cursor preview
-      - generic [ref=e39]:
-        - article [ref=e40]:
-          - img [ref=e42]
-          - generic [ref=e44]:
-            - heading "Source ingest" [level=3] [ref=e45]
-            - paragraph [ref=e46]: Story brief, deck, or script pages become one starting packet.
-        - article [ref=e47]:
-          - img [ref=e49]
-          - generic [ref=e52]:
-            - heading "Concept pass" [level=3] [ref=e53]
-            - paragraph [ref=e54]: Scene logic, world tone, and approvals resolve before image generation.
-        - article [ref=e55]:
-          - img [ref=e57]
-          - generic [ref=e61]:
-            - heading "Entity review" [level=3] [ref=e62]
-            - paragraph [ref=e63]: Cast, locations, and props resolve in a single reference lane.
-        - article [ref=e64]:
-          - img [ref=e66]
-          - generic [ref=e68]:
-            - heading "Timeline pass" [level=3] [ref=e69]
-            - paragraph [ref=e70]: Frames, prompts, and dialogue condense into one review rail.
-        - article [ref=e71]:
-          - img [ref=e73]
-          - generic [ref=e76]:
-            - heading "Delivery gate" [level=3] [ref=e77]
-            - paragraph [ref=e78]: Exports and demo access stay behind the invite list during rollout.
-        - generic:
-          - img
 ```
 
 ## `.pre-commit-config.yaml`
@@ -2940,225 +1457,7 @@ Before Step 4, run these three checks. If all green, detach the volume.
 
 ---
 
-## 8. CDN Asset Delivery — Fallback Paths & Edge Cases
-
-Implements Pillar 1.2 of `docs/operational_symmetry_and_observability_plan.md`.
-The earlier sections describe the happy path (CF cache HIT, signed URL
-resolves, image transform served). This section codifies what the
-system does when that happy path *doesn't* hold.
-
-### Asset lifecycle with failure branches (at a glance)
-
-```
-┌────────────────────────────────────────────────────────────┐
-│ Client asks for an asset by logical path (frame / cast …)  │
-└────────────────────────────────────────────────────────────┘
-                │
-                ▼
-     ┌─────────────────────────┐
-     │ Signed URL available?   │── no ──▶ 8.1 Cache-Control
-     └─────────────────────────┘          failure fallback
-                │ yes                     (origin fetch, never halt)
-                ▼
-     ┌─────────────────────────┐
-     │ CDN / origin responds?  │── 404 ─▶ 8.2 Universal 404
-     └─────────────────────────┘          placeholder standard
-                │ 200                     (serve_missing_asset_placeholder)
-                ▼
-     ┌──────────────────────────┐
-     │ Bytes arrive intact?     │── no ─▶ 8.3 Corrupted-partial
-     └──────────────────────────┘         handling (wipe + retry +
-                │ yes                     AssetCacheCorruption)
-                ▼
-       serve to pipeline / UI
-```
-
-Every branch logs a structured event. The Wave 2 logging shadow
-auto-stamps `correlation_id` onto each record so operators can jump
-from a UI breadcrumb straight to the Railway stdout trace —
-`grep <correlation_id> <railway_stdout_log>`. See
-[`OBSERVABILITY.md §1.3`](OBSERVABILITY.md) for the correlation-id
-operator drill.
-
-### 8.1 Cache-Control failure behavior
-
-Uploads (`media_mirror.mirror_project_tree`) pass
-`cacheControl="31536000, immutable"` for artifacts that never change
-once written (frames, video clips, cast composites, location grids —
-see §6 Step 5). If Supabase Storage **fails to apply the header** —
-for example, because a new `cacheControl` keyword hasn't shipped yet,
-or the SDK silently drops the parameter on an upgrade — the CDN falls
-back to its default 1-hour browser TTL.
-
-**The system does not halt.** We fall back to origin fetching: every
-browser hit past the 1-hour mark round-trips to Supabase Storage
-instead of being served from the edge. The artifact is still
-correct; the delivery is just more expensive.
-
-**Expected metric signal.** The early-warning indicator is an
-unexpected spike in Supabase egress for a specific asset pattern.
-Dashboard → Reports → Storage egress, broken down by object prefix:
-
-| Prefix | Expected egress pattern | Alarm if |
-|---|---|---|
-| `frames/composed/` | Near-zero after first load (immutable) | Repeat egress for the same path within 24 h — header didn't stick |
-| `video/clips/` | Near-zero after first load (immutable) | Same |
-| `cast/composites/` | Near-zero after first load (immutable) | Same |
-| `locations/grids/` | Near-zero after first load (immutable) | Same |
-
-**Fallback decision block:**
-
-```
-1. cacheControl upload failure detected (or suspected via egress)
-2. Immutable artifacts continue to serve correctly (content-stable)
-3. Browser TTL defaults to 1h instead of 1y — more origin hits
-4. Operator action: re-upload affected prefix with correct header,
-   OR extend the origin cache at Supabase default; DO NOT halt the
-   pipeline.
-```
-
-No application-level guard fires for a cache-control miss — it is a
-performance regression, not a correctness failure. Correctness is
-guarded by §8.3's checksum layer.
-
-### 8.2 Universal 404 placeholder standard
-
-The original 404 handler (`GET /bridge/projects/{id}/cover` in
-[`web_gateway.py:3335`](../web_gateway.py)) falls back to a signed-URL
-redirect on the home-screen project-cover path, and only raises a
-genuine 404 after that fails. This behavior is now the **universal
-standard** for every asset type loaded on demand via
-`mirror_remote_asset_to_cache`.
-
-**Helper:** `handlers/_placeholders.py`.
-
-```python
-from handlers._placeholders import serve_missing_asset_placeholder
-
-@app.get("/api/.../thumbnail/{path:path}")
-async def thumbnail(...):
-    try:
-        ...  # normal fetch
-    except FileNotFoundError:
-        return serve_missing_asset_placeholder(
-            "thumbnail",
-            extra_meta={"project_id": project_id, "path": path},
-            reason="supabase_404",
-        )
-```
-
-**Helper surfaces:**
-
-| Function | Use when | Returns |
-|---|---|---|
-| `serve_missing_asset_placeholder(asset_type, ...)` | HTTP endpoint hits 404 on asset fetch | FastAPI `Response` (always 200) |
-| `ensure_local_placeholder_asset(asset_type, path, ...)` | Worker-side handler needs an on-disk stand-in (generator expects a file path) | `Path` — placeholder file written via temp+rename |
-| `log_missing_reference(asset_type, path, ...)` | Handler is safely **dropping** a ref rather than substituting (placeholders would confuse the generator) | None — structured log only |
-| `render_placeholder_png_bytes(asset_type, ...)` | Raw bytes (tests, alternate surfaces) | `bytes` — deterministic PNG |
-
-**Which handlers participate today:**
-
-| Handler / endpoint | Integration |
-|---|---|
-| `GET /bridge/projects/{id}/cover` | Existing signed-URL-redirect fallback; upgrade path is to route the final 404 through `serve_missing_asset_placeholder("project_cover")` |
-| `handlers/frame.py` | Missing storyboard / reference images routed through `log_missing_reference`; final generation failure optionally writes `ensure_local_placeholder_asset("frame", output_path)` when caller opts in via `emit_placeholder_on_failure` |
-| `handlers/reference_pack.py` | Missing storyboard / references structurally logged; deliberately **not** substituted (a placeholder image inside a reference pack would pollute the generator's visual priors) |
-| Thumbnail / preview endpoints in `server.py` | Opt-in: wrap existing 404 branches in `serve_missing_asset_placeholder("thumbnail")` as part of the Pillar 2 rollout |
-
-**Response-header contract (enforced by the helper):**
-
-| Header | Value | Purpose |
-|---|---|---|
-| `Content-Type` | `image/png` | Browsers render the placeholder even if the tag expected WebP / JPEG |
-| `x-morpheuswire-asset-status` | `missing_placeholder` | UI hook — cards can render a "placeholder" badge / re-fetch timer |
-| `x-morpheuswire-asset-type` | `frame` / `cast` / `thumbnail` / … | UI telemetry — which asset family hit a 404 |
-| `Cache-Control` | `private, max-age=60` | Short TTL — next real asset shows up within ~1 minute |
-
-The placeholder helper **never bubbles a 5xx** for a missing asset.
-Fail-safe for the HTTP layer is the rule: every missing-asset code
-path returns a 200 with a distinct visual + header, so the UI is
-never broken by an operational gap.
-
-Each placeholder served logs a structured `missing_asset_placeholder_served`
-event at INFO. The correlation_id is auto-stamped by the Wave 2
-`runtime_logging.log_event` shadow — grep the event in the pipeline
-event stream to count placeholder serves per project.
-
-### 8.3 Corrupted partial download handling
-
-**Scenario (from the plan):** the worker composes a 19 MB 4K frame.
-The Supabase mirror cache fetches it on demand. A packet drops at
-18 MB. Without guards, the truncated PNG lands in
-`.cache/supabase_mirror/frames/composed/f_023_gen.png` and gets piped
-into the video compositor, which produces garbled output the UI never
-flags.
-
-**Guard — implemented in `SupabasePersistence.mirror_remote_asset_to_cache`
-([`supabase_persistence.py`](../supabase_persistence.py)):**
-
-1. **Atomic writes.** Downloads land at `<path>.partial`, then
-   `os.replace()` promotes them to the final cache path. A crash
-   before the rename leaves a `.partial` file behind — the next read
-   detects it and treats the entry as corrupted.
-2. **sha256 sidecar.** Every cached file has a sibling `.sha256` file
-   with the hex-encoded digest of the bytes as written. Sidecar
-   writes are also temp-then-rename.
-3. **Read-path validation.** Before serving a cached file the mirror
-   recomputes sha256 and compares against the sidecar. Mismatch →
-   wipe + refetch.
-4. **In-flight validation.** When the remote asset row carries a
-   `checksum_sha256`, the downloaded bytes are validated before they
-   ever touch disk. Mismatch → wipe + retry.
-5. **Single retry with exponential backoff.** Base 1 s, max 10 s
-   (the current config uses 1 s with a bounded ceiling for forward
-   compatibility). Total attempts = 2.
-6. **Structured escalation.** A second failure raises
-   `supabase_persistence.AssetCacheCorruption`, carrying
-   `rel_path`, `expected_sha`, `actual_sha`, `attempts`, and the
-   underlying network exception if any. The worker's caller classifies
-   the failure (Pillar 2.4) and surfaces it to the pipeline event
-   stream — it **never** hands the poisoned bytes to the compositor.
-
-**Events emitted:**
-
-| Event | Level | Fields |
-|---|---|---|
-| `asset_cache_corruption_detected` | WARNING | `rel_path`, `cache_path`, `expected_sha`, `actual_sha`, `detection` (`sidecar_mismatch` / `in_flight_mismatch`), `attempt` |
-| `asset_cache_entry_wiped` | WARNING | `rel_path`, `cache_path`, `reason` (`orphan_partial_file` / `missing_sidecar` / `sidecar_checksum_mismatch` / `in_flight_checksum_mismatch` / `cache_read_error` / `cache_write_error`) |
-| `asset_cache_fetch_failed` | WARNING | `rel_path`, `cache_path`, `attempt`, `error_type`, `error` |
-| `asset_cache_read_failed` | WARNING | `rel_path`, `cache_path`, `error_type`, `error` |
-| `asset_cache_write_failed` | WARNING | `rel_path`, `cache_path`, `error_type`, `error` |
-
-All events carry the auto-stamped `correlation_id`. The operator
-playbook is the same as every other Pillar 2 event:
-
-```
-grep <correlation_id> <railway_stdout_log>
-```
-
-See [`OBSERVABILITY.md §1.3`](OBSERVABILITY.md) for the full
-correlation-id ops drill.
-
-**Invariant:** the worker cache never serves bytes whose checksum
-doesn't match the sidecar. Placeholders are an HTTP-layer concern
-only — the worker layer escalates via `AssetCacheCorruption` so the
-caller explicitly chooses whether to fail the job or degrade.
-
-### 8.4 Summary — one-page operator matrix
-
-| Edge case | Who guards | Fail-open? | Signal |
-|---|---|---|---|
-| Signed URL expires mid-session | Browser refetches from `/bridge/.../signed-url`; server re-signs | Yes | Normal; 401 on stale URL → client retries |
-| cacheControl header doesn't stick on upload | None application-side | Yes (correctness intact, cost ↑) | Supabase egress spike for immutable prefix |
-| Asset missing on Supabase (404) | `serve_missing_asset_placeholder` | Yes — always 200 with placeholder | `missing_asset_placeholder_served` event |
-| Cached file corrupted on disk | Sidecar check in `mirror_remote_asset_to_cache` | Partial — wipes + retries once, then raises | `asset_cache_corruption_detected` event |
-| Download truncated in flight | Remote-checksum validation pre-write | Partial — wipes + retries once, then raises | `asset_cache_corruption_detected` event |
-| Worker crashes mid-write | `.partial` orphan + missing sidecar detection on next read | Yes — refetches | `asset_cache_entry_wiped` event |
-| Generation fully fails | Opt-in `ensure_local_placeholder_asset("frame", …)` | Yes when opted-in | `missing_asset_placeholder_written` event |
-
----
-
-## 9. Related references
+## 8. Related references
 
 - [OBSERVABILITY.md](OBSERVABILITY.md) — where to read the logs when one
   of these endpoints misbehaves.
@@ -3467,141 +1766,6 @@ should cache it per user action and forward it on retry.
 - [ ] Worker stdout lines during an active job are prefixed with
       `[cid=<id>] …`; lines during idle poll are NOT (ContextVar is
       empty between jobs — that's deliberate, not a bug).
-
----
-
-## 1.4 Application-level webhook alerts (Pillar 2.2B)
-
-Critical events reach the team within seconds by posting directly from
-the Python runtime to a Slack/Discord/PagerDuty webhook — no email
-digest, no Railway dashboard poll, no Gmail filter delay. The alert
-pipeline is a **parallel** signal to the structured `pipeline_events`
-sink: every alert-firing site still writes its normal event row (for
-SQL post-mortems), and **additionally** posts a one-line Slack-style
-message so on-call sees the incident in real time.
-
-### The dispatcher — `alerts.dispatch_alert`
-
-```python
-from alerts import dispatch_alert
-
-await dispatch_alert(
-    "ERROR",                       # level: CRITICAL / ERROR / WARNING / INFO
-    "circuit_breaker_open",        # alert_type — stable machine identifier
-    service_origin="web",          # or "worker"
-    breaker_name="xai.chat",
-    message="xAI returning 5xx at 12 req/min",
-    dedupe_key="circuit_breaker_open:xai.chat",
-)
-```
-
-**Fail-open at every layer** (mirrors `bin/start-service.sh`):
-
-| Failure mode | Behaviour |
-|---|---|
-| `MORPHEUSWIRE_ALERTS_WEBHOOK_URL` unset | silent skip, DEBUG log |
-| DNS failure / TCP reset | WARNING log, swallowed |
-| 5s timeout | WARNING log, swallowed |
-| Non-2xx response | WARNING log with status + body prefix |
-| Generic exception in format / dedupe | WARNING log, swallowed |
-
-A broken alert path **MUST NEVER** break the code path that fired it.
-Every caller (circuit breaker listener, tierguard, stalled-project
-sweep, worker failure hook) can `await dispatch_alert(...)` without a
-`try/except` and trust the contract.
-
-### Auto-stamped fields on every alert
-
-| Field | Source |
-|---|---|
-| `correlation_id` | `graph.api.current_correlation_id()` — the active ContextVar |
-| `service_origin` | kwarg, default `"web"` |
-| `timestamp_utc` | ISO 8601 UTC at dispatch time |
-| `host` | `socket.gethostname()` — which Railway replica fired |
-| `level` / `alert_type` | caller args |
-
-Operators jumping from a Slack ping back to the full trace follow the
-§1.3 drill: grep Railway stdout for the `correlation_id` value shown
-in the alert.
-
-### Dedupe contract
-
-`(alert_type, dedupe_key)` is cached in-process with a TTL of
-`MORPHEUSWIRE_ALERTS_DEDUPE_TTL_SEC` (default **900s / 15 minutes**).
-Within that window, a second call with the same key is suppressed; a
-new key (different team, different project, different breaker) always
-fires. Pass `dedupe_key=None` to skip dedupe entirely (used by
-`worker_job_failed` where every distinct failure should be visible).
-
-Cross-replica: dedupe is **per-process**. Two Railway workers firing
-the same alert within the same window will both post. That's
-intentional — a split-brain dedupe needs shared storage and the cost
-isn't worth the noise reduction for this signal.
-
-### Env knobs
-
-```bash
-MORPHEUSWIRE_ALERTS_WEBHOOK_URL=https://hooks.slack.com/services/T.../B.../...
-MORPHEUSWIRE_ALERTS_DEDUPE_TTL_SEC=900
-MORPHEUSWIRE_ALERTS_STALLED_SWEEP_INTERVAL_SEC=300
-MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN=10
-```
-
-Hot-swap: the URL is re-read on every `dispatch_alert` call, so a
-deploy-time env change takes effect without a restart.
-
-### Integration sites
-
-| Site | File | Alert type | Level |
-|---|---|---|---|
-| Gateway circuit-breaker `on_open` | `web_gateway.py` startup hook attaches `register_circuit_breaker_alerts` to every breaker in the process-wide registry | `circuit_breaker_open` | ERROR |
-| Tierguard quota block | `tier_guard.py:check_team_quota` — when `allowed=False` | `tierguard_trip` | ERROR |
-| Tierguard threshold crossing | `tier_guard.py:_maybe_emit_threshold_alert` — when usage ≥ `alert_threshold_percent` | `tierguard_threshold_crossed` | WARNING / ERROR |
-| Stalled-project sweep | `web_gateway.py:_run_stalled_project_sweep_once` — running jobs > threshold_min with latest event level=error | `stalled_project` | ERROR |
-| Worker job failed (wave 4) | `workers/supabase_pipeline_worker.py` — same event shape as the pipeline_events emit | `worker_job_failed` | ERROR |
-
-### Pillar 2.4C — stalled-project sweep (Fix 5)
-
-Background task launched from `web_gateway.py` startup. Every
-`MORPHEUSWIRE_ALERTS_STALLED_SWEEP_INTERVAL_SEC` seconds (default 300):
-
-1. Query `screenwire_pipeline_jobs` for rows with
-   `status='running'` and `updated_at` older than
-   `MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN` (default 10 min).
-2. For each, read the latest `screenwire_pipeline_events` row for the
-   project. If `level='error'`, the pipeline is stuck after failing
-   and will not self-recover → fire `stalled_project` alert.
-3. Dedupe by `stalled:{project_id}:{job_key}` with the default 15-min
-   TTL so the same stuck project does not alert every sweep.
-
-Failure modes are all fail-open: Supabase unreachable → WARNING log,
-next pass proceeds on cadence. The loop lives until the FastAPI
-shutdown hook cancels `app.state.stalled_sweep_task`.
-
-### Verification checklist
-
-- [ ] With `MORPHEUSWIRE_ALERTS_WEBHOOK_URL` unset, a forced circuit
-      breaker open produces no webhook call and no exception.
-- [ ] With the URL pointed at Slack, a forced breaker open posts a
-      `circuit_breaker_open` message within 5 seconds.
-- [ ] Two tierguard trips for the same `(team_id, reason)` within 15
-      minutes produce one Slack post, not two.
-- [ ] A stalled job (status=running, updated_at > 10 min ago, last
-      event level=error) produces exactly one `stalled_project` alert
-      per 15 minutes until it resolves.
-- [ ] The alert's `correlation_id` field matches a value present in
-      Railway stdout for the same time window.
-
-### Adding a new alert site
-
-1. `from alerts import dispatch_alert` at module top.
-2. At the trip site, `await dispatch_alert(level, alert_type, ...)` —
-   **do not** wrap in `try/except`; the dispatcher is fail-open by
-   contract.
-3. Pick a stable `alert_type` string (machine-readable, snake_case).
-4. Pick a `dedupe_key` that identifies the specific incident (team id,
-   project id, breaker name — not the timestamp).
-5. Add the site to the **Integration sites** table above.
 
 ---
 
@@ -9029,462 +7193,6 @@ Before finalizing any scene draft, verify against Narrative Atomization's expect
 - [ ] Backgrounds contain at least one element of motion or life
 - [ ] Frame density sanity check: dialogue lines × ~1.5-2 ≈ minimum frame count for the scene
 - [ ] Every sentence earns its place (frameable moment, plot advancement, or dialogue delivery)
-```
-
-## `alerts.py`
-
-```python
-"""Application-level webhook alert dispatcher — Pillar 2.2B.
-
-Purpose: when a gateway circuit breaker opens, a tierguard quota trips, a
-worker job fails, or the stalled-project sweep spots a pipeline that
-hasn't moved, the application itself pings a Slack / Discord / PagerDuty
-webhook so the team sees the incident within seconds — bypassing Gmail
-filters, cron-driven digests, and the human-in-the-loop latency that
-email-based alerting adds.
-
-Contract (all callers depend on this):
-
-    * Fail-open at every layer. Missing webhook URL, DNS failure,
-      timeout, non-2xx response, malformed payload — NONE of these
-      propagate. A broken alert path MUST NEVER break the code path
-      that fired it. This mirrors the fail-open discipline used by the
-      boot watchdog in ``bin/start-service.sh``.
-    * Every alert auto-stamps ``correlation_id`` (from
-      ``graph.api.current_correlation_id``), ``service_origin``,
-      ``timestamp_utc`` (ISO 8601 UTC), and ``host``
-      (``socket.gethostname``).
-    * Every alert is rate-limited by ``(alert_type, dedupe_key)`` with a
-      configurable TTL (``MORPHEUSWIRE_ALERTS_DEDUPE_TTL_SEC``, default
-      900s) so a stuck incident can't spam the channel.
-    * The webhook URL is read from the environment on **every** call so
-      ops can hot-swap via a Railway env var update without restarting
-      the service.
-
-See ``AGENT_READ_HERE_FIRST/OBSERVABILITY.md`` §1.4 for the operator
-contract and receiver-setup notes.
-"""
-
-from __future__ import annotations
-
-import asyncio
-import logging
-import os
-import socket
-import time
-from datetime import datetime, timezone
-from typing import Any
-
-import httpx
-
-try:
-    from graph.api import current_correlation_id
-except Exception:  # noqa: bare-except-ok — defensive import during boot; graph.api is pure-stdlib but we never want a missing ContextVar helper to block the alerts module from loading.
-
-    def current_correlation_id() -> str:  # type: ignore[misc]
-        return ""
-
-
-LOGGER = logging.getLogger("morpheuswire.alerts")
-
-
-# --- Environment -----------------------------------------------------------
-
-ENV_WEBHOOK_URL = "MORPHEUSWIRE_ALERTS_WEBHOOK_URL"
-ENV_DEDUPE_TTL_SEC = "MORPHEUSWIRE_ALERTS_DEDUPE_TTL_SEC"
-ENV_STALLED_SWEEP_INTERVAL = "MORPHEUSWIRE_ALERTS_STALLED_SWEEP_INTERVAL_SEC"
-ENV_STALLED_THRESHOLD_MIN = "MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN"
-
-_DEFAULT_DEDUPE_TTL_SEC = 900.0
-_DEFAULT_STALLED_SWEEP_INTERVAL_SEC = 300.0
-_DEFAULT_STALLED_THRESHOLD_MIN = 10
-_HTTP_TIMEOUT_SEC = 5.0
-
-
-def _webhook_url() -> str:
-    """Read the webhook URL on every call — ops can hot-swap via env."""
-    return (os.getenv(ENV_WEBHOOK_URL) or "").strip()
-
-
-def _dedupe_ttl_seconds() -> float:
-    raw = (os.getenv(ENV_DEDUPE_TTL_SEC) or "").strip()
-    if not raw:
-        return _DEFAULT_DEDUPE_TTL_SEC
-    try:
-        value = float(raw)
-    except (TypeError, ValueError):
-        return _DEFAULT_DEDUPE_TTL_SEC
-    return max(0.0, value)
-
-
-def stalled_sweep_interval_seconds() -> float:
-    """Interval for the background stalled-project sweep. Exported so
-    ``web_gateway.py`` can schedule the task with the same knob."""
-    raw = (os.getenv(ENV_STALLED_SWEEP_INTERVAL) or "").strip()
-    if not raw:
-        return _DEFAULT_STALLED_SWEEP_INTERVAL_SEC
-    try:
-        value = float(raw)
-    except (TypeError, ValueError):
-        return _DEFAULT_STALLED_SWEEP_INTERVAL_SEC
-    return max(30.0, value)  # floor at 30s to prevent runaway sweeps
-
-
-def stalled_threshold_minutes() -> int:
-    """Age (in minutes) a ``running`` pipeline job must exceed before
-    the sweep flags it as stalled."""
-    raw = (os.getenv(ENV_STALLED_THRESHOLD_MIN) or "").strip()
-    if not raw:
-        return _DEFAULT_STALLED_THRESHOLD_MIN
-    try:
-        value = int(float(raw))
-    except (TypeError, ValueError):
-        return _DEFAULT_STALLED_THRESHOLD_MIN
-    return max(1, value)
-
-
-# --- Level metadata --------------------------------------------------------
-
-# Slack / Discord render ``:word:`` shortcodes as inline emoji; keeping the
-# emoji as text keeps this Python source free of emoji per project style.
-_LEVEL_EMOJI: dict[str, str] = {
-    "CRITICAL": ":rotating_light:",
-    "ERROR": ":warning:",
-    "WARNING": ":large_orange_diamond:",
-    "INFO": ":information_source:",
-    "DEBUG": ":mag:",
-}
-
-
-def _normalise_level(level: str) -> str:
-    return (level or "INFO").strip().upper() or "INFO"
-
-
-def _level_emoji(level: str) -> str:
-    return _LEVEL_EMOJI.get(_normalise_level(level), _LEVEL_EMOJI["INFO"])
-
-
-# --- Dedupe cache ----------------------------------------------------------
-
-# Keyed by ``(alert_type, dedupe_key)``. Value is the monotonic timestamp
-# of the last dispatch. A plain ``asyncio.Lock`` is sufficient: the critical
-# section is trivial (dict lookup + insert), the lock is never held across
-# network I/O, and the cache is per-process so cross-replica duplication
-# is both expected and acceptable.
-_dedupe_cache: dict[tuple[str, str], float] = {}
-_dedupe_lock = asyncio.Lock()
-
-
-async def _should_dispatch(alert_type: str, dedupe_key: str | None) -> bool:
-    """Return True if the alert should be sent; False if suppressed by
-    the dedupe window. ``dedupe_key=None`` means "never dedupe"."""
-    if not dedupe_key:
-        return True
-    ttl = _dedupe_ttl_seconds()
-    if ttl <= 0:
-        return True
-    key = (alert_type, dedupe_key)
-    now = time.monotonic()
-    async with _dedupe_lock:
-        last = _dedupe_cache.get(key)
-        if last is not None and (now - last) < ttl:
-            return False
-        _dedupe_cache[key] = now
-        # Opportunistic GC: prune entries older than 2x TTL so the cache
-        # cannot grow unbounded on a long-lived process.
-        cutoff = now - (2.0 * ttl)
-        if len(_dedupe_cache) > 256:
-            for stale_key in [k for k, ts in _dedupe_cache.items() if ts < cutoff]:
-                _dedupe_cache.pop(stale_key, None)
-    return True
-
-
-async def reset_dedupe_cache() -> None:
-    """Test helper: clear the dedupe cache between cases."""
-    async with _dedupe_lock:
-        _dedupe_cache.clear()
-
-
-# --- Payload formatting ----------------------------------------------------
-
-
-def _iso_utc_now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _stamp_fields(
-    level: str,
-    alert_type: str,
-    service_origin: str,
-    fields: dict[str, Any],
-) -> dict[str, Any]:
-    """Attach the mandatory trace bundle to every alert. Caller-supplied
-    values win over auto-stamps so tests / explicit injections aren't
-    overridden."""
-    stamped: dict[str, Any] = {
-        "level": _normalise_level(level),
-        "alert_type": alert_type,
-        "service_origin": service_origin,
-        "correlation_id": current_correlation_id(),
-        "timestamp_utc": _iso_utc_now(),
-        "host": socket.gethostname(),
-    }
-    for key, value in fields.items():
-        if key in {"level", "alert_type"}:
-            # Caller can't override the identity of the alert.
-            continue
-        if value is None:
-            continue
-        stamped[key] = value
-    return stamped
-
-
-def format_slack_message(level: str, alert_type: str, **fields: Any) -> dict[str, Any]:
-    """Build a Slack-compatible payload.
-
-    The output is accepted verbatim by Slack Incoming Webhooks, Discord
-    webhooks (which accept the Slack shape at
-    ``/webhooks/<id>/<token>/slack``), and most generic webhook receivers
-    that read a top-level ``text`` field.
-
-    The ``text`` field is the primary carrier so receivers that don't
-    render ``attachments`` / ``blocks`` still show the full incident on
-    one line.
-    """
-    normalised_level = _normalise_level(level)
-    emoji = _level_emoji(normalised_level)
-    stamped = _stamp_fields(normalised_level, alert_type, fields.pop("service_origin", "web"), fields)
-
-    # Stable field ordering: identity first, then trace bundle, then
-    # caller fields alphabetically so the Slack render is predictable
-    # and dedupe-diffable.
-    identity_keys = ("alert_type", "level", "service_origin", "host")
-    trace_keys = ("correlation_id", "timestamp_utc")
-    other_keys = sorted(k for k in stamped.keys() if k not in identity_keys + trace_keys)
-    ordered_keys = [k for k in identity_keys if k in stamped]
-    ordered_keys += [k for k in trace_keys if k in stamped]
-    ordered_keys += other_keys
-
-    lines = [f"{emoji} *[{normalised_level}]* `{alert_type}` — morpheuswire alert"]
-    for key in ordered_keys:
-        value = stamped.get(key)
-        if value is None:
-            continue
-        rendered = str(value)
-        if len(rendered) > 500:
-            rendered = rendered[:497] + "..."
-        lines.append(f"• `{key}` = {rendered}")
-
-    text = "\n".join(lines)
-    return {
-        "text": text,
-        "attachments": [
-            {
-                "color": _attachment_color(normalised_level),
-                "fallback": text,
-                "fields": [
-                    {"title": key, "value": str(stamped[key])[:500], "short": key not in ("message",)}
-                    for key in ordered_keys
-                    if stamped.get(key) is not None
-                ],
-            }
-        ],
-    }
-
-
-def _attachment_color(level: str) -> str:
-    return {
-        "CRITICAL": "#b00020",
-        "ERROR": "#d93025",
-        "WARNING": "#f4b400",
-        "INFO": "#1a73e8",
-        "DEBUG": "#5f6368",
-    }.get(level, "#1a73e8")
-
-
-# --- Dispatch --------------------------------------------------------------
-
-
-async def dispatch_alert(
-    level: str,
-    alert_type: str,
-    *,
-    service_origin: str = "web",
-    dedupe_key: str | None = None,
-    **fields: Any,
-) -> None:
-    """Fire a webhook alert. Non-blocking, fail-open.
-
-    Parameters
-    ----------
-    level:
-        Severity string. ``CRITICAL``, ``ERROR``, ``WARNING``, ``INFO`` or
-        ``DEBUG`` — case-insensitive. Unknown levels are treated as INFO
-        for colour / emoji selection.
-    alert_type:
-        Stable machine-readable identifier — e.g. ``circuit_breaker_open``,
-        ``tierguard_trip``, ``stalled_project``, ``worker_job_failed``.
-    service_origin:
-        Which service is emitting. Defaults to ``"web"``. Workers pass
-        ``"worker"``.
-    dedupe_key:
-        If provided, suppresses duplicate alerts for
-        ``(alert_type, dedupe_key)`` within the TTL window
-        (``MORPHEUSWIRE_ALERTS_DEDUPE_TTL_SEC``, default 900s). Pass
-        ``None`` to skip dedupe entirely.
-    **fields:
-        Structured context merged into the payload. ``correlation_id``,
-        ``timestamp_utc``, ``host`` are auto-stamped if absent.
-
-    Returns
-    -------
-    None. Never raises — every failure mode (unset URL, DNS failure,
-    timeout, non-2xx, client exception) is logged at DEBUG/WARNING and
-    swallowed.
-    """
-    url = _webhook_url()
-    if not url:
-        LOGGER.debug(
-            "alerts_webhook_unset alert_type=%s level=%s (skip)",
-            alert_type,
-            level,
-        )
-        return
-
-    try:
-        should_send = await _should_dispatch(alert_type, dedupe_key)
-    except Exception as exc:  # pragma: no cover - dedupe must never raise
-        LOGGER.warning(
-            "alerts_dedupe_error alert_type=%s err=%s (allowing through)",
-            alert_type,
-            exc,
-        )
-        should_send = True
-
-    if not should_send:
-        LOGGER.debug(
-            "alerts_deduped alert_type=%s dedupe_key=%s",
-            alert_type,
-            dedupe_key,
-        )
-        return
-
-    # Merge service_origin into the payload before formatting so the
-    # Slack message carries the origin tag.
-    payload_fields = dict(fields)
-    payload_fields["service_origin"] = service_origin
-    try:
-        payload = format_slack_message(level, alert_type, **payload_fields)
-    except Exception as exc:  # pragma: no cover - formatting must never raise
-        LOGGER.warning(
-            "alerts_format_failed alert_type=%s err=%s (falling back to text)",
-            alert_type,
-            exc,
-        )
-        payload = {"text": f"[{_normalise_level(level)}] {alert_type} (format_failed: {exc})"}
-
-    try:
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SEC) as client:
-            response = await client.post(url, json=payload)
-            # Slack returns 200 with body "ok"; Discord returns 204.
-            # PagerDuty returns 202. Any 2xx is fine.
-            if response.status_code >= 300:
-                LOGGER.warning(
-                    "alerts_webhook_non_2xx alert_type=%s status=%s body=%s",
-                    alert_type,
-                    response.status_code,
-                    (response.text or "")[:200],
-                )
-    except httpx.TimeoutException as exc:
-        LOGGER.warning(
-            "alerts_webhook_timeout alert_type=%s timeout=%ss err=%s",
-            alert_type,
-            _HTTP_TIMEOUT_SEC,
-            exc,
-        )
-    except httpx.HTTPError as exc:
-        LOGGER.warning(
-            "alerts_webhook_http_error alert_type=%s err=%s",
-            alert_type,
-            exc,
-        )
-    except Exception as exc:  # noqa: BLE001 — fail-open contract
-        # Broad catch is deliberate: a failing alert path must NEVER
-        # break the caller (circuit-breaker handler, tierguard, stalled
-        # sweep). Logged so the failure is diagnosable via Railway
-        # stdout + Supabase sink.
-        LOGGER.warning(
-            "alerts_webhook_unexpected_error alert_type=%s err_type=%s err=%s",
-            alert_type,
-            type(exc).__name__,
-            exc,
-        )
-
-
-# --- Circuit breaker wiring ------------------------------------------------
-
-
-def register_circuit_breaker_alerts(breaker: Any, *, service_origin: str = "web") -> None:
-    """Attach a fail-open ``on_open`` listener to a CircuitBreaker.
-
-    Importable from ``web_gateway.py`` at startup so any gateway-level
-    breaker trips go through the alert pipeline without leaking a
-    blocking dispatch into the breaker's critical section — the listener
-    schedules ``dispatch_alert`` as a background task and returns
-    immediately.
-
-    Safe to call repeatedly for the same breaker; duplicate listeners
-    still only enqueue one task per open event (registering twice would
-    double-fire, so callers should use an idempotency guard — see
-    ``web_gateway.py`` startup hook).
-    """
-
-    def _listener(name: str) -> None:
-        try:
-            loop = asyncio.get_event_loop()
-        except RuntimeError:
-            LOGGER.debug("alerts_breaker_listener_no_loop breaker=%s", name)
-            return
-        try:
-            loop.create_task(
-                dispatch_alert(
-                    "ERROR",
-                    "circuit_breaker_open",
-                    service_origin=service_origin,
-                    breaker_name=name,
-                    dedupe_key=f"circuit_breaker_open:{name}",
-                    message=f"Circuit breaker '{name}' opened — downstream failing",
-                )
-            )
-        except Exception as exc:  # pragma: no cover - fail-open
-            LOGGER.warning(
-                "alerts_breaker_listener_schedule_failed breaker=%s err=%s",
-                name,
-                exc,
-            )
-
-    try:
-        breaker.on_open(_listener)
-    except Exception as exc:  # pragma: no cover - defensive
-        LOGGER.warning(
-            "alerts_breaker_listener_attach_failed breaker=%s err=%s",
-            getattr(breaker, "name", "<unknown>"),
-            exc,
-        )
-
-
-__all__ = [
-    "ENV_WEBHOOK_URL",
-    "ENV_DEDUPE_TTL_SEC",
-    "ENV_STALLED_SWEEP_INTERVAL",
-    "ENV_STALLED_THRESHOLD_MIN",
-    "dispatch_alert",
-    "format_slack_message",
-    "register_circuit_breaker_alerts",
-    "reset_dedupe_cache",
-    "stalled_sweep_interval_seconds",
-    "stalled_threshold_minutes",
-]
 ```
 
 ## `apps/morpheus-studio/INSTALLERS.md`
@@ -44951,13 +42659,18 @@ function WorkerRetryButton({
     } catch (error) {
       console.error('Worker retry failed:', error);
     } finally {
-      const [snapshot, workerState] = await Promise.all([
-        API.workspace.get(projectId),
-        API.workers.getStatus(projectId).catch(() => []),
-      ]);
-      hydrateWorkspace({ ...snapshot, workers: workerState });
-      setWorkers(workerState);
-      setIsRetrying(false);
+      try {
+        const [snapshot, workerState] = await Promise.all([
+          API.workspace.get(projectId),
+          API.workers.getStatus(projectId).catch(() => []),
+        ]);
+        hydrateWorkspace({ ...snapshot, workers: workerState });
+        setWorkers(workerState);
+      } catch (refreshError) {
+        console.error('Post-retry workspace refresh failed:', refreshError);
+      } finally {
+        setIsRetrying(false);
+      }
     }
   };
 
@@ -61865,6 +59578,7 @@ EXCLUDED_DIR_NAMES = {
     ".codex-runtime",
     ".git",
     ".idea",
+    ".playwright-cli",
     ".pytest_cache",
     ".qodo",
     ".venv",
@@ -61874,6 +59588,10 @@ EXCLUDED_DIR_NAMES = {
     "projects",
     "venv",
 }
+MANUAL_SECTION_BEGIN_MARKER = (
+    "<!-- BEGIN MANUALLY MAINTAINED SECTION — preserve across regenerations -->"
+)
+MANUAL_SECTION_END_MARKER = "<!-- END MANUALLY MAINTAINED SECTION -->"
 EXCLUDED_FILE_NAMES = {
     ".env",
 }
@@ -62555,6 +60273,30 @@ def render_dependency_report(root: Path, analysis: DependencyAnalysis) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def extract_manual_section(summary_path: Path) -> str | None:
+    """Return the manually maintained section of an existing summary, if present.
+
+    The section is delimited by ``MANUAL_SECTION_BEGIN_MARKER`` and
+    ``MANUAL_SECTION_END_MARKER``. Returns ``None`` when the file is missing or
+    the markers cannot be found, so callers can fall back to an auto-only
+    summary without crashing first-time regenerations.
+    """
+    if not summary_path.exists():
+        return None
+    try:
+        existing = summary_path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    begin_index = existing.find(MANUAL_SECTION_BEGIN_MARKER)
+    if begin_index == -1:
+        return None
+    end_index = existing.find(MANUAL_SECTION_END_MARKER, begin_index)
+    if end_index == -1:
+        return None
+    end_index += len(MANUAL_SECTION_END_MARKER)
+    return existing[begin_index:end_index].strip()
+
+
 def render_architecture_summary(
     root: Path,
     files: list[FileEntry],
@@ -62564,6 +60306,7 @@ def render_architecture_summary(
     generated_file_names: Iterable[str],
     snapshot_part_count: int,
     snapshot_max_bytes: int,
+    manual_section: str | None = None,
 ) -> str:
     top_level_counts = Counter(_top_level_directory(entry.relative_path) for entry in files)
     top_level_bytes = Counter()
@@ -62573,22 +60316,30 @@ def render_architecture_summary(
     largest_files = sorted(files, key=lambda entry: entry.size_bytes, reverse=True)[:20]
     archived_rel = [path.relative_to(root).as_posix() for path in archived_paths]
 
-    lines = [
-        "# Architecture Summary",
-        "",
-        f"- Generated at: `{iso_now()}`",
-        f"- Repo root: `{root}`",
-        f"- Output directory: `{output_dir.relative_to(root).as_posix()}`",
-        f"- Generated artifacts: `{', '.join(generated_file_names)}`",
-        f"- Files scanned: `{len(files)}`",
-        f"- Python modules indexed: `{len(analysis.modules)}`",
-        f"- Internal dependency edges: `{len(analysis.internal_edges)}`",
-        f"- Repo snapshot parts: `{snapshot_part_count}`",
-        f"- Repo snapshot max part size: `{snapshot_max_bytes}` bytes",
-        "",
-        "## Top-Level Directory Coverage",
-        "",
-    ]
+    lines: list[str] = ["# Architecture Summary", ""]
+    if manual_section:
+        lines.extend([manual_section, "", "---", ""])
+    inventory_heading = (
+        "## Auto-Generated Repo Inventory" if manual_section else None
+    )
+    if inventory_heading:
+        lines.extend([inventory_heading, ""])
+    lines.extend(
+        [
+            f"- Generated at: `{iso_now()}`",
+            f"- Repo root: `{root}`",
+            f"- Output directory: `{output_dir.relative_to(root).as_posix()}`",
+            f"- Generated artifacts: `{', '.join(generated_file_names)}`",
+            f"- Files scanned: `{len(files)}`",
+            f"- Python modules indexed: `{len(analysis.modules)}`",
+            f"- Internal dependency edges: `{len(analysis.internal_edges)}`",
+            f"- Repo snapshot parts: `{snapshot_part_count}`",
+            f"- Repo snapshot max part size: `{snapshot_max_bytes}` bytes",
+            "",
+            "## Top-Level Directory Coverage",
+            "",
+        ]
+    )
 
     for name, count in top_level_counts.most_common():
         lines.append(f"- `{name}`: `{count}` files, `{top_level_bytes[name]}` bytes")
@@ -62684,6 +60435,7 @@ def build_reports(
     compat_report_path: Path | None = None,
 ) -> dict[str, object]:
     output_dir.mkdir(parents=True, exist_ok=True)
+    manual_section = extract_manual_section(output_dir / "00_architecture_summary.md")
     archived_paths = archive_existing_outputs(output_dir, archive_dir)
     files = collect_repo_files(root, output_dir=output_dir)
     analysis = analyze_python_dependencies(root, output_dir=output_dir)
@@ -62720,6 +60472,7 @@ def build_reports(
         generated_file_names,
         len(snapshot_parts),
         snapshot_max_bytes,
+        manual_section=manual_section,
     )
     write_outputs(output_dir, rendered)
     compat_target = compat_report_path or (root / DEFAULT_COMPAT_REPORT_PATH)
@@ -83208,320 +80961,6 @@ __all__ = [
 ]
 ```
 
-## `handlers/_placeholders.py`
-
-```python
-"""Universal missing-asset placeholder helper.
-
-Pillar 1.2 B of ``docs/operational_symmetry_and_observability_plan.md``:
-the bridge-project-cover 404 handler is generalized into a single
-reusable path for every asset type that can be loaded on demand —
-thumbnails, frames, storyboards, video posters, cast / location /
-prop references, and project covers.
-
-Two surfaces:
-
-* ``serve_missing_asset_placeholder(asset_type, ...) -> fastapi.Response``
-  — HTTP-layer fallback. Always returns a 200 Response with a
-  deterministic placeholder PNG and the
-  ``x-morpheuswire-asset-status: missing_placeholder`` header so the
-  UI can visually distinguish a placeholder from a real asset. Never
-  bubbles a 5xx for a missing asset.
-* ``ensure_local_placeholder_asset(asset_type, target_path, ...) -> Path``
-  — worker-side fallback. Writes a placeholder file atomically
-  (temp-then-rename) when a generation handler expects an input on
-  disk that does not exist. Lets the pipeline proceed with a visibly
-  distinct stand-in rather than silently dropping the reference.
-
-Both surfaces route every call through the shared structured-log
-shadow so Wave 2 correlation_id auto-stamping takes effect for free.
-
-# @AI_STATUS:COMPLETE
-# @AI_REASONING: single choke point for missing-asset handling — any
-# downstream 404 path is required to call through this helper so the
-# UI contract (placeholder content + distinct response header) is
-# enforced in one place.
-"""
-
-from __future__ import annotations
-
-import io
-import logging
-from pathlib import Path
-from typing import Any, Mapping
-
-try:  # Optional Pillow — imported lazily in case Pillow is absent in a test env.
-    from PIL import Image, ImageDraw, ImageFont  # type: ignore
-
-    _PIL_AVAILABLE = True
-except Exception:  # noqa: bare-except-ok  # pragma: no cover - PIL-missing fallback, degrades to tiny PNG
-    Image = None  # type: ignore
-    ImageDraw = None  # type: ignore
-    ImageFont = None  # type: ignore
-    _PIL_AVAILABLE = False
-
-try:
-    from runtime_logging import configure_logging, log_event
-except Exception:  # noqa: bare-except-ok  # pragma: no cover - isolated test harness shim
-    configure_logging = None  # type: ignore
-
-    def log_event(*args: Any, **kwargs: Any) -> None:  # type: ignore[override]
-        logging.getLogger("handlers.placeholders").info(
-            "missing_asset_placeholder_served fallback=%s", kwargs
-        )
-
-
-LOGGER = (
-    configure_logging("handlers.placeholders")  # type: ignore[misc]
-    if configure_logging is not None
-    else logging.getLogger("handlers.placeholders")
-)
-
-# Response header contract — the UI reads this to tell a placeholder from a
-# real asset. Exposed as constants so tests and UI-contract docs stay in sync.
-ASSET_STATUS_HEADER = "x-morpheuswire-asset-status"
-ASSET_TYPE_HEADER = "x-morpheuswire-asset-type"
-ASSET_STATUS_MISSING = "missing_placeholder"
-
-# Short cache window on placeholders: the real asset may appear in
-# Supabase moments later and we want the next fetch to pick it up.
-_PLACEHOLDER_CACHE_CONTROL = "private, max-age=60"
-
-# Minimal valid 1×1 black PNG, used when Pillow is not importable (test
-# harness, slim container). Still carries the ``missing_placeholder``
-# response header so the UI contract stays intact.
-_FALLBACK_PNG_BYTES = (
-    b"\x89PNG\r\n\x1a\n"
-    b"\x00\x00\x00\rIHDR"
-    b"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
-    b"\x00\x00\x00\x0cIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\r\n-\xb4"
-    b"\x00\x00\x00\x00IEND\xaeB`\x82"
-)
-
-# Canonical placeholder dimensions / label per asset type. Distinct sizes
-# let downstream code (and the UI) tell asset families apart even in
-# thumbnail form. Labels are short, monospace-friendly, all caps.
-_PLACEHOLDER_SPEC: dict[str, dict[str, Any]] = {
-    "frame": {"size": (640, 360), "bg": (17, 17, 17), "label": "FRAME\nMISSING"},
-    "storyboard": {"size": (512, 288), "bg": (10, 10, 10), "label": "STORYBOARD\nMISSING"},
-    "video_clip_poster": {"size": (512, 288), "bg": (5, 5, 5), "label": "CLIP\nMISSING"},
-    "cast": {"size": (512, 512), "bg": (26, 26, 26), "label": "CAST\nMISSING"},
-    "location": {"size": (768, 432), "bg": (26, 26, 26), "label": "LOCATION\nMISSING"},
-    "prop": {"size": (384, 384), "bg": (26, 26, 26), "label": "PROP\nMISSING"},
-    "reference": {"size": (384, 384), "bg": (26, 26, 26), "label": "REF\nMISSING"},
-    "thumbnail": {"size": (320, 320), "bg": (17, 17, 17), "label": "MISSING"},
-    "project_cover": {"size": (640, 960), "bg": (17, 17, 17), "label": "NO\nCOVER"},
-    "generic": {"size": (512, 512), "bg": (26, 26, 26), "label": "MISSING"},
-}
-
-#: Exported so callers / tests can enumerate the known asset taxonomy.
-KNOWN_ASSET_TYPES: frozenset[str] = frozenset(_PLACEHOLDER_SPEC.keys())
-
-
-def _spec_for(asset_type: str) -> dict[str, Any]:
-    return _PLACEHOLDER_SPEC.get(asset_type, _PLACEHOLDER_SPEC["generic"])
-
-
-def _load_font(size: int):  # type: ignore[no-untyped-def]
-    if not _PIL_AVAILABLE:  # pragma: no cover - guarded at callsite
-        return None
-    try:
-        return ImageFont.truetype("DejaVuSans-Bold.ttf", size=size)
-    except Exception:  # noqa: bare-except-ok — fallback to default font when DejaVu isn't installed
-        return ImageFont.load_default()
-
-
-def render_placeholder_png_bytes(
-    asset_type: str,
-    *,
-    extra_label: str | None = None,
-) -> bytes:
-    """Render a deterministic placeholder PNG for ``asset_type``.
-
-    The bytes are safe to stream back to the UI or write to local disk.
-    Falls back to a 1×1 black PNG if Pillow isn't importable so the
-    contract (bytes you can hand to a FastAPI Response or ``write_bytes``)
-    still holds.
-    """
-    spec = _spec_for(asset_type)
-    if not _PIL_AVAILABLE:
-        return _FALLBACK_PNG_BYTES
-
-    size = spec["size"]
-    img = Image.new("RGB", size, spec["bg"])
-    draw = ImageDraw.Draw(img)
-    label = spec["label"]
-    if extra_label:
-        label = f"{label}\n{extra_label}"
-    font = _load_font(max(18, size[0] // 16))
-    try:
-        bbox = draw.multiline_textbbox((0, 0), label, font=font, spacing=6, align="center")
-        tw = bbox[2] - bbox[0]
-        th = bbox[3] - bbox[1]
-    except Exception:  # noqa: bare-except-ok — Pillow default-font path lacks textbbox; approximate center
-        tw, th = size[0] // 2, size[1] // 2
-    draw.multiline_text(
-        ((size[0] - tw) / 2, (size[1] - th) / 2),
-        label,
-        font=font,
-        fill=(245, 245, 245),
-        align="center",
-        spacing=6,
-    )
-    buf = io.BytesIO()
-    img.save(buf, format="PNG", optimize=True)
-    return buf.getvalue()
-
-
-def _log_placeholder_event(
-    event: str,
-    *,
-    asset_type: str,
-    reason: str | None,
-    extra_meta: Mapping[str, Any] | None,
-    level: int = logging.INFO,
-) -> None:
-    fields: dict[str, Any] = {"asset_type": asset_type}
-    if reason:
-        fields["reason"] = reason
-    if extra_meta:
-        for key, value in extra_meta.items():
-            if key not in fields:
-                fields[key] = value
-    try:
-        # Wave 2 shadow auto-stamps correlation_id into the log record.
-        log_event(LOGGER, level, event, **fields)  # type: ignore[arg-type]
-    except TypeError:
-        # Older / mocked log_event signatures — best-effort fallback.
-        LOGGER.log(level, "%s %s", event, fields)
-    except Exception:  # pragma: no cover - purely defensive
-        LOGGER.log(level, "%s %s", event, fields)
-
-
-def ensure_local_placeholder_asset(
-    asset_type: str,
-    target_path: Path,
-    *,
-    reason: str | None = None,
-    correlation_id: str | None = None,
-    extra_meta: Mapping[str, Any] | None = None,
-) -> Path:
-    """Atomically write a placeholder file to ``target_path``.
-
-    Atomic discipline: writes to ``<target>.placeholder.partial`` first,
-    then renames. If the process dies mid-write the partial file is left
-    behind (never a half-written final path).
-
-    Intended for worker-side handlers that need a local file stand-in
-    when an upstream asset is missing and re-fetching would block the
-    pipeline. Always returns ``target_path`` so callers can treat it
-    like any other generated file.
-    """
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    data = render_placeholder_png_bytes(asset_type, extra_label=reason)
-    tmp = target_path.with_name(target_path.name + ".placeholder.partial")
-    tmp.write_bytes(data)
-    tmp.replace(target_path)
-
-    combined_meta: dict[str, Any] = {"target_path": str(target_path)}
-    if correlation_id:
-        combined_meta["correlation_id"] = correlation_id
-    if extra_meta:
-        for key, value in extra_meta.items():
-            combined_meta.setdefault(key, value)
-    _log_placeholder_event(
-        "missing_asset_placeholder_written",
-        asset_type=asset_type,
-        reason=reason,
-        extra_meta=combined_meta,
-    )
-    return target_path
-
-
-def log_missing_reference(
-    asset_type: str,
-    missing_path: Path | str,
-    *,
-    reason: str | None = None,
-    extra_meta: Mapping[str, Any] | None = None,
-) -> None:
-    """Structured log for a missing reference that the handler is safely
-    dropping (not substituting with a placeholder).
-
-    Used by generation handlers when continuing without the reference is
-    preferable to injecting a placeholder image into the generator's
-    reference pack (placeholders would confuse the model).
-    """
-    combined_meta: dict[str, Any] = {"missing_path": str(missing_path)}
-    if extra_meta:
-        for key, value in extra_meta.items():
-            combined_meta.setdefault(key, value)
-    _log_placeholder_event(
-        "missing_asset_reference_dropped",
-        asset_type=asset_type,
-        reason=reason,
-        extra_meta=combined_meta,
-    )
-
-
-def serve_missing_asset_placeholder(
-    asset_type: str,
-    *,
-    extra_meta: Mapping[str, Any] | None = None,
-    reason: str | None = None,
-):
-    """Return a FastAPI ``Response`` carrying a placeholder PNG.
-
-    Fail-safe contract: this helper **always** returns a 200 Response.
-    It never raises a 404 / 5xx for a missing asset — serving a
-    placeholder is the universal UI-side fallback.
-
-    Response headers:
-        * ``Content-Type: image/png``
-        * ``x-morpheuswire-asset-status: missing_placeholder``
-        * ``x-morpheuswire-asset-type: <asset_type>``
-        * ``Cache-Control: private, max-age=60``
-    """
-    try:
-        from fastapi import Response  # lazy: handlers/ is imported headlessly too
-    except Exception as exc:  # pragma: no cover - fastapi always present in app
-        raise RuntimeError(
-            "serve_missing_asset_placeholder requires FastAPI; "
-            "use ensure_local_placeholder_asset for on-disk writes"
-        ) from exc
-
-    png = render_placeholder_png_bytes(asset_type, extra_label=reason)
-    headers = {
-        ASSET_STATUS_HEADER: ASSET_STATUS_MISSING,
-        ASSET_TYPE_HEADER: asset_type,
-        "Cache-Control": _PLACEHOLDER_CACHE_CONTROL,
-    }
-    _log_placeholder_event(
-        "missing_asset_placeholder_served",
-        asset_type=asset_type,
-        reason=reason,
-        extra_meta=extra_meta,
-    )
-    return Response(
-        content=png,
-        media_type="image/png",
-        headers=headers,
-        status_code=200,
-    )
-
-
-__all__ = [
-    "ASSET_STATUS_HEADER",
-    "ASSET_STATUS_MISSING",
-    "ASSET_TYPE_HEADER",
-    "KNOWN_ASSET_TYPES",
-    "ensure_local_placeholder_asset",
-    "log_missing_reference",
-    "render_placeholder_png_bytes",
-    "serve_missing_asset_placeholder",
-]
-```
-
 ## `handlers/base.py`
 
 ```python
@@ -84750,10 +82189,6 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from ._placeholders import (
-    ensure_local_placeholder_asset,
-    log_missing_reference,
-)
 from .base import BaseHandler, classify_replicate_error
 from .models import (
     RESOLUTION_SPECS,
@@ -84891,32 +82326,10 @@ class FrameHandler(BaseHandler):
 
         # Collect reference images: storyboard cell FIRST (primary composition
         # reference), then generic refs (cast, location, props, previous frame).
-        # Pillar 1.2 B — missing references are routed through the universal
-        # placeholder helper: we log the drop structurally (with the frame_id
-        # and expected path) instead of silently swallowing the absence. We
-        # still drop them from the pack because injecting a placeholder image
-        # into a reference bundle would confuse the generator.
         ref_paths: list[Path] = []
-        if inp.storyboard_image:
-            if inp.storyboard_image.exists():
-                ref_paths.append(inp.storyboard_image)
-            else:
-                log_missing_reference(
-                    "storyboard",
-                    inp.storyboard_image,
-                    reason="storyboard_image_absent",
-                    extra_meta={"frame_id": inp.frame_id, "run_id": inp.run_id or ""},
-                )
-        for p in inp.reference_images:
-            if p.exists():
-                ref_paths.append(p)
-            else:
-                log_missing_reference(
-                    "reference",
-                    p,
-                    reason="reference_image_absent",
-                    extra_meta={"frame_id": inp.frame_id, "run_id": inp.run_id or ""},
-                )
+        if inp.storyboard_image and inp.storyboard_image.exists():
+            ref_paths.append(inp.storyboard_image)
+        ref_paths.extend(p for p in inp.reference_images if p.exists())
 
         packed_refs = build_reference_pack(
             pack_dir=inp.output_dir / "frames" / "ref_packs" / inp.frame_id,
@@ -85056,22 +82469,6 @@ class FrameHandler(BaseHandler):
         if prediction.get("status") != "succeeded":
             error_msg = prediction.get("error", "Generation failed")
             logs = prediction.get("logs", "")
-            # Pillar 1.2 B — if every upstream branch failed, the caller may
-            # still need a local file to proceed (e.g. the composer expects a
-            # frame on disk). We emit a distinct placeholder here so the
-            # downstream pipeline gets a visibly-wrong-but-structurally-valid
-            # PNG instead of dereferencing a non-existent path.
-            if getattr(inp, "emit_placeholder_on_failure", False):
-                ensure_local_placeholder_asset(
-                    "frame",
-                    output_path,
-                    reason=str(error_msg)[:120] or "generation_failed",
-                    extra_meta={
-                        "frame_id": inp.frame_id,
-                        "run_id": inp.run_id or "",
-                        "model_used": model_used,
-                    },
-                )
             return FrameOutput(
                 success=False,
                 frame_id=inp.frame_id,
@@ -85806,8 +83203,6 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from ._placeholders import log_missing_reference
-
 CAST_CELL = 748
 LOCATION_MAX = 1024
 PREVIOUS_MAX = 1024
@@ -85956,25 +83351,13 @@ def build_reference_pack(
         truncated_prompt, overflow_prompt = _split_prompt_for_image(prompt_text)
 
     packed_storyboard: Path | None = None
-    if storyboard_image:
-        if storyboard_image.exists():
-            packed_storyboard = _resize_to_box(
-                storyboard_image,
-                pack_dir / "storyboard.jpg",
-                PREVIOUS_MAX,
-                PREVIOUS_MAX,
-            )
-        else:
-            # Pillar 1.2 B — structurally log missing storyboard refs
-            # through the universal placeholder helper so every 404-on-
-            # cache-miss surfaces in the same log event, with the
-            # correlation_id auto-stamped by the runtime_logging shadow.
-            log_missing_reference(
-                "storyboard",
-                storyboard_image,
-                reason="storyboard_image_absent_in_pack",
-                extra_meta={"pack_dir": str(pack_dir)},
-            )
+    if storyboard_image and storyboard_image.exists():
+        packed_storyboard = _resize_to_box(
+            storyboard_image,
+            pack_dir / "storyboard.jpg",
+            PREVIOUS_MAX,
+            PREVIOUS_MAX,
+        )
 
     buckets: dict[str, list[Path]] = {
         "previous": [],
@@ -85986,16 +83369,6 @@ def build_reference_pack(
     for path in reference_images:
         if path.exists():
             buckets[_classify_ref(path)].append(path)
-        else:
-            # Route every dropped reference through the universal helper.
-            # Dropped (not substituted) — injecting a placeholder into a
-            # reference pack would pollute the generator's visual priors.
-            log_missing_reference(
-                _classify_ref(path),
-                path,
-                reason="reference_image_absent_in_pack",
-                extra_meta={"pack_dir": str(pack_dir)},
-            )
 
     packed_refs: list[Path] = []
 
@@ -106260,7 +103633,12 @@ async def retry_worker(project_id: str, worker_id: str):
             persistence = get_supabase_persistence(http_client)
             if persistence is None:
                 raise HTTPException(status_code=503, detail="Queue persistence is unavailable")
-            job = await persistence.get_pipeline_job(project_id, worker_id)
+            get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
+            job = (
+                await get_pipeline_job(project_id, worker_id)
+                if get_pipeline_job is not None
+                else None
+            )
             if job is None:
                 raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
             raise HTTPException(
@@ -106280,14 +103658,20 @@ async def retry_worker(project_id: str, worker_id: str):
             **_pipeline_spawn_kwargs(worker_id, target_phase),
         )
 
-    phase_by_worker = {
-        "preproduction_build": 3,
-        "frame_generation": 4,
-        "video_generation": 5,
-    }
-    target_phase = phase_by_worker.get(worker_id)
-    if target_phase is None:
+    job = ui_pipeline_jobs.get(worker_id)
+    if job is None:
         raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
+    if str(job.get("status") or "").strip().lower() != "error":
+        raise HTTPException(
+            status_code=409,
+            detail=f"Worker '{worker_id}' is not in a retryable failed state",
+        )
+    target_phase = int(job.get("targetPhase") or 0)
+    if target_phase <= 0:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Worker '{worker_id}' does not have a retryable target phase",
+        )
     return await _spawn_pipeline_phase_job(
         worker_id,
         target_phase,
@@ -116202,60 +113586,6 @@ export interface AdminSnapshot {
 .env.*.local
 ```
 
-## `supabase/.temp/cli-latest`
-
-```
-v2.90.0
-```
-
-## `supabase/.temp/gotrue-version`
-
-```
-v2.188.1
-```
-
-## `supabase/.temp/linked-project.json`
-
-```json
-{"ref":"ecemhjaqlfzbirxwtudc","name":"morpheus-wire","organization_id":"ysyxdfipqrnzncvvqqhk","organization_slug":"ysyxdfipqrnzncvvqqhk"}
-```
-
-## `supabase/.temp/pooler-url`
-
-```
-postgresql://postgres.ecemhjaqlfzbirxwtudc@aws-1-us-east-1.pooler.supabase.com:5432/postgres
-```
-
-## `supabase/.temp/postgres-version`
-
-```
-17.6.1.104
-```
-
-## `supabase/.temp/project-ref`
-
-```
-ecemhjaqlfzbirxwtudc
-```
-
-## `supabase/.temp/rest-version`
-
-```
-v14.5
-```
-
-## `supabase/.temp/storage-migration`
-
-```
-operation-ergonomics
-```
-
-## `supabase/.temp/storage-version`
-
-```
-v1.54.0
-```
-
 ## `supabase/AUTH_EMAIL_ROLLOUT.md`
 
 ```md
@@ -119845,47 +117175,6 @@ SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_screenwire_pipeline_job"
 _PIPELINE_EVENTS_DISABLED_UNTIL: float = 0.0
 _PIPELINE_EVENTS_COOLDOWN_SECONDS = 300
 _PIPELINE_EVENTS_MAX_DETAILS_LEN = 4000
-
-# Pillar 1.2 C — asset mirror cache integrity.
-# Max retry attempts for mirror_remote_asset_to_cache when checksum
-# validation fails in flight. First failure wipes the entry and retries
-# once; second failure raises AssetCacheCorruption so the caller can
-# decide whether to serve a placeholder (HTTP layer) or escalate
-# (worker layer). Placeholders are NOT emitted at this layer —
-# placeholders are an HTTP concern, never a worker cache concern.
-_ASSET_MIRROR_MAX_ATTEMPTS = 2
-_ASSET_MIRROR_BACKOFF_BASE_SECONDS = 1.0
-_ASSET_MIRROR_BACKOFF_MAX_SECONDS = 10.0
-
-
-class AssetCacheCorruption(Exception):
-    """Raised when an asset mirror fetch repeatedly fails checksum validation.
-
-    Structured escalation: the mirror cache refuses to serve a
-    corrupted byte-string to the pipeline. The caller must decide
-    whether to fall back (HTTP placeholder) or propagate (worker
-    failure classification). Pillar 1.2 C.
-    """
-
-    def __init__(
-        self,
-        rel_path: str,
-        *,
-        expected_sha: str,
-        actual_sha: str,
-        attempts: int,
-        cause: BaseException | None = None,
-    ) -> None:
-        super().__init__(
-            f"asset_cache_corruption rel_path={rel_path!r} "
-            f"expected_sha={expected_sha[:16]!r} actual_sha={actual_sha[:16]!r} "
-            f"attempts={attempts}"
-        )
-        self.rel_path = rel_path
-        self.expected_sha = expected_sha
-        self.actual_sha = actual_sha
-        self.attempts = attempts
-        self.cause = cause
 DEFAULT_GRAPH_SYNC_TTL_SECONDS = max(0, int(os.getenv("SCREENWIRE_GRAPH_SYNC_TTL_SECONDS") or "5"))
 _GRAPH_SYNC_CACHE: dict[str, dict[str, Any]] = {}
 
@@ -120569,235 +117858,19 @@ class SupabasePersistence:
             str(row["storage_object_path"]),
         )
 
-    @staticmethod
-    def _mirror_cache_sidecar(cache_path: Path) -> Path:
-        """Path to the sha256 sidecar for a mirror-cache entry.
-
-        Persisted alongside the cached file so every read can verify
-        integrity locally (catches bit-rot, half-written files, and
-        mid-download interruptions). Pillar 1.2 C.
-        """
-        return cache_path.with_name(cache_path.name + ".sha256")
-
-    @staticmethod
-    def _mirror_cache_partial(cache_path: Path) -> Path:
-        """Temp-file path used by the temp-then-rename write discipline.
-
-        An orphan ``.partial`` file means a download was interrupted
-        between the ``write_bytes`` and the ``os.replace`` — treat it as
-        corruption and wipe the entry on the next read (Pillar 1.2 C).
-        """
-        return cache_path.with_name(cache_path.name + ".partial")
-
-    @staticmethod
-    def _wipe_mirror_cache_entry(
-        cache_path: Path,
-        *,
-        rel_path: str,
-        reason: str,
-    ) -> None:
-        """Atomically remove a corrupted cache entry and its sidecar / partial.
-
-        Best-effort: each unlink is independent so a failure on one
-        doesn't leave a stale companion. Logged at WARNING so operators
-        can correlate a cache miss to the upstream cause.
-        """
-        sidecar = SupabasePersistence._mirror_cache_sidecar(cache_path)
-        partial = SupabasePersistence._mirror_cache_partial(cache_path)
-        for path in (cache_path, sidecar, partial):
-            try:
-                if path.exists():
-                    path.unlink()
-            except OSError:
-                # Leave the stray file; the next read-path pass will
-                # re-classify it as corrupt and retry the wipe.
-                pass
-        log_event(
-            LOGGER,
-            logging.WARNING,
-            "asset_cache_entry_wiped",
-            rel_path=rel_path,
-            cache_path=str(cache_path),
-            reason=reason,
-        )
-
     async def mirror_remote_asset_to_cache(self, project_dir: Path, rel_path: str | Path) -> Path:
-        """Mirror a Supabase Storage object into the local on-demand cache.
-
-        Pillar 1.2 C — corrupted partial-download handling:
-
-        * Writes are atomic (temp + ``os.replace``). An orphan
-          ``.partial`` file or a cache entry whose ``.sha256`` sidecar
-          is missing is treated as corruption and wiped before refetch.
-        * Every cached file has a sha256 sidecar persisted alongside it.
-          Every read verifies the sidecar; mismatch wipes the entry and
-          refetches exactly once with exponential backoff.
-        * On a second failure the mirror raises
-          :class:`AssetCacheCorruption`. Placeholders are an HTTP-layer
-          concern; the worker cache never hands poisoned bytes to the
-          pipeline.
-
-        Behavior is unchanged for the happy path: existing callers that
-        only check the return value still get a valid on-disk path.
-        """
         normalized_rel = _normalize_rel_path(rel_path)
         local_path = project_dir / normalized_rel
         if local_path.exists():
             return local_path
-
-        cache_path = project_dir / ".cache" / "supabase_mirror" / normalized_rel
-        sidecar_path = self._mirror_cache_sidecar(cache_path)
-        partial_path = self._mirror_cache_partial(cache_path)
-
-        # ── Read-path integrity guard ──────────────────────────────
-        if cache_path.exists():
-            if partial_path.exists():
-                # A previous write crashed between `write_bytes` and
-                # `os.replace` — treat as corruption.
-                self._wipe_mirror_cache_entry(
-                    cache_path,
-                    rel_path=normalized_rel,
-                    reason="orphan_partial_file",
-                )
-            elif not sidecar_path.exists():
-                # Legacy cache entry or mid-write crash: no integrity
-                # proof. Refuse to serve; re-fetch with the sidecar.
-                self._wipe_mirror_cache_entry(
-                    cache_path,
-                    rel_path=normalized_rel,
-                    reason="missing_sidecar",
-                )
-            else:
-                try:
-                    expected_local = sidecar_path.read_text(encoding="utf-8").strip()
-                    actual_local = hashlib.sha256(cache_path.read_bytes()).hexdigest()
-                except OSError as exc:
-                    log_event(
-                        LOGGER,
-                        logging.WARNING,
-                        "asset_cache_read_failed",
-                        rel_path=normalized_rel,
-                        cache_path=str(cache_path),
-                        error_type=type(exc).__name__,
-                        error=str(exc)[:200],
-                    )
-                    self._wipe_mirror_cache_entry(
-                        cache_path,
-                        rel_path=normalized_rel,
-                        reason="cache_read_error",
-                    )
-                else:
-                    if expected_local and actual_local == expected_local:
-                        return cache_path
-                    log_event(
-                        LOGGER,
-                        logging.WARNING,
-                        "asset_cache_corruption_detected",
-                        rel_path=normalized_rel,
-                        cache_path=str(cache_path),
-                        expected_sha=expected_local,
-                        actual_sha=actual_local,
-                        detection="sidecar_mismatch",
-                    )
-                    self._wipe_mirror_cache_entry(
-                        cache_path,
-                        rel_path=normalized_rel,
-                        reason="sidecar_checksum_mismatch",
-                    )
-
-        # ── Fetch-and-write path, with single retry on corruption ──
         row = await self.get_asset_by_rel_path(project_dir.name, normalized_rel)
         if row is None:
             raise FileNotFoundError(normalized_rel)
-        bucket = str(row["storage_bucket"])
-        object_path = str(row["storage_object_path"])
-        expected_remote_sha = str(row.get("checksum_sha256") or "").strip().lower()
-
-        last_exc: BaseException | None = None
-        last_actual_sha = ""
-        for attempt in range(1, _ASSET_MIRROR_MAX_ATTEMPTS + 1):
-            if attempt > 1:
-                delay = min(
-                    _ASSET_MIRROR_BACKOFF_MAX_SECONDS,
-                    _ASSET_MIRROR_BACKOFF_BASE_SECONDS * (2 ** (attempt - 2)),
-                )
-                await asyncio.sleep(delay)
-
-            try:
-                content = await self.download_storage_object(bucket, object_path)
-            except Exception as exc:  # network / transport failure
-                last_exc = exc
-                log_event(
-                    LOGGER,
-                    logging.WARNING,
-                    "asset_cache_fetch_failed",
-                    rel_path=normalized_rel,
-                    cache_path=str(cache_path),
-                    attempt=attempt,
-                    error_type=type(exc).__name__,
-                    error=str(exc)[:200],
-                )
-                continue
-
-            actual_sha = hashlib.sha256(content).hexdigest()
-            last_actual_sha = actual_sha
-
-            if expected_remote_sha and actual_sha != expected_remote_sha:
-                # In-flight corruption (packet loss, truncated body, etc.)
-                # Wipe anything we may have half-landed and retry.
-                log_event(
-                    LOGGER,
-                    logging.WARNING,
-                    "asset_cache_corruption_detected",
-                    rel_path=normalized_rel,
-                    cache_path=str(cache_path),
-                    expected_sha=expected_remote_sha,
-                    actual_sha=actual_sha,
-                    detection="in_flight_mismatch",
-                    attempt=attempt,
-                )
-                self._wipe_mirror_cache_entry(
-                    cache_path,
-                    rel_path=normalized_rel,
-                    reason="in_flight_checksum_mismatch",
-                )
-                continue
-
-            # ── Atomic write: temp → rename, then sidecar ──────────
-            cache_path.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                partial_path.write_bytes(content)
-                os.replace(partial_path, cache_path)
-                sidecar_tmp = sidecar_path.with_name(sidecar_path.name + ".tmp")
-                sidecar_tmp.write_text(actual_sha, encoding="utf-8")
-                os.replace(sidecar_tmp, sidecar_path)
-            except OSError as exc:
-                log_event(
-                    LOGGER,
-                    logging.WARNING,
-                    "asset_cache_write_failed",
-                    rel_path=normalized_rel,
-                    cache_path=str(cache_path),
-                    error_type=type(exc).__name__,
-                    error=str(exc)[:200],
-                )
-                self._wipe_mirror_cache_entry(
-                    cache_path,
-                    rel_path=normalized_rel,
-                    reason="cache_write_error",
-                )
-                last_exc = exc
-                continue
-
-            return cache_path
-
-        raise AssetCacheCorruption(
-            normalized_rel,
-            expected_sha=expected_remote_sha,
-            actual_sha=last_actual_sha,
-            attempts=_ASSET_MIRROR_MAX_ATTEMPTS,
-            cause=last_exc,
-        )
+        content = await self.download_storage_object(str(row["storage_bucket"]), str(row["storage_object_path"]))
+        cache_path = project_dir / ".cache" / "supabase_mirror" / normalized_rel
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        cache_path.write_bytes(content)
+        return cache_path
 
     # Kinds whose local copy is safe to unlink after a successful Supabase
     # upload. These are the big, immutable, generation-output files — the
@@ -123382,399 +120455,6 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
     return graph
 ```
 
-## `tests/test_alerts.py`
-
-```python
-"""Unit tests for the application-level webhook alert dispatcher
-(Pillar 2.2B, module ``alerts.py``).
-
-These tests pin the fail-open contract that every caller depends on:
-
-    * Missing webhook URL → silent skip, no exception.
-    * httpx raises (DNS / timeout / generic) → still returns cleanly.
-    * Dedupe suppresses within TTL but lets new keys through.
-    * Slack payload shape is stable per level (emoji + colour).
-    * ``correlation_id`` auto-stamps from the ContextVar when bound.
-
-Tests use ``asyncio.run`` (the repo-wide convention — see
-``tests/test_worker_service.py``) and inject a minimal fake httpx client
-via monkeypatch rather than pulling in pytest-asyncio / httpx-mock.
-"""
-
-from __future__ import annotations
-
-import asyncio
-from typing import Any
-
-import httpx
-import pytest
-
-import alerts
-from graph.api import bind_correlation_id, reset_correlation_id
-
-
-class _FakeResponse:
-    def __init__(self, status_code: int = 200, text: str = "ok") -> None:
-        self.status_code = status_code
-        self.text = text
-
-
-class _FakeAsyncClient:
-    """Stand-in for ``httpx.AsyncClient`` that captures posts and optionally
-    raises. Installed by monkeypatching ``alerts.httpx.AsyncClient``."""
-
-    def __init__(
-        self,
-        *,
-        calls: list[dict[str, Any]],
-        raise_exc: Exception | None = None,
-        status_code: int = 200,
-        response_text: str = "ok",
-    ) -> None:
-        self._calls = calls
-        self._raise = raise_exc
-        self._status = status_code
-        self._response_text = response_text
-
-    async def __aenter__(self) -> "_FakeAsyncClient":
-        return self
-
-    async def __aexit__(self, *_exc_info: Any) -> None:
-        return None
-
-    async def post(self, url: str, *, json: dict[str, Any]) -> _FakeResponse:
-        self._calls.append({"url": url, "json": json})
-        if self._raise is not None:
-            raise self._raise
-        return _FakeResponse(self._status, self._response_text)
-
-
-def _install_fake_client(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    raise_exc: Exception | None = None,
-    status_code: int = 200,
-) -> list[dict[str, Any]]:
-    calls: list[dict[str, Any]] = []
-
-    def factory(*_args: Any, **_kwargs: Any) -> _FakeAsyncClient:
-        return _FakeAsyncClient(
-            calls=calls, raise_exc=raise_exc, status_code=status_code
-        )
-
-    monkeypatch.setattr(alerts.httpx, "AsyncClient", factory)
-    return calls
-
-
-@pytest.fixture(autouse=True)
-def _reset_alert_state(monkeypatch: pytest.MonkeyPatch):
-    """Every test starts with a clean dedupe cache and no webhook env."""
-    monkeypatch.delenv(alerts.ENV_WEBHOOK_URL, raising=False)
-    monkeypatch.delenv(alerts.ENV_DEDUPE_TTL_SEC, raising=False)
-    monkeypatch.delenv(alerts.ENV_STALLED_SWEEP_INTERVAL, raising=False)
-    monkeypatch.delenv(alerts.ENV_STALLED_THRESHOLD_MIN, raising=False)
-    asyncio.run(alerts.reset_dedupe_cache())
-    yield
-    asyncio.run(alerts.reset_dedupe_cache())
-
-
-# ---------------------------------------------------------------------------
-# Fail-open contract
-# ---------------------------------------------------------------------------
-
-
-def test_dispatch_silently_skips_when_webhook_unset(monkeypatch: pytest.MonkeyPatch) -> None:
-    # No env var set by the autouse fixture. Install a fake client that
-    # would record a call if (wrongly) invoked.
-    calls = _install_fake_client(monkeypatch)
-
-    asyncio.run(
-        alerts.dispatch_alert(
-            "ERROR",
-            "circuit_breaker_open",
-            breaker_name="xai.chat",
-        )
-    )
-
-    assert calls == [], "dispatch_alert must not hit the network when URL unset"
-
-
-def test_dispatch_fails_open_when_httpx_raises_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
-    _install_fake_client(
-        monkeypatch, raise_exc=httpx.TimeoutException("boom", request=None)
-    )
-
-    # Must NOT raise.
-    asyncio.run(alerts.dispatch_alert("ERROR", "tierguard_trip", team_id="t_1"))
-
-
-def test_dispatch_fails_open_on_generic_exception(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
-    _install_fake_client(monkeypatch, raise_exc=RuntimeError("unexpected"))
-
-    # Must NOT raise — a broken alert path must never break the caller.
-    asyncio.run(alerts.dispatch_alert("CRITICAL", "stalled_project", project_id="p_1"))
-
-
-def test_dispatch_tolerates_non_2xx_response(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
-    calls = _install_fake_client(monkeypatch, status_code=500)
-
-    asyncio.run(alerts.dispatch_alert("ERROR", "worker_job_failed", project_id="p_1"))
-
-    assert len(calls) == 1  # call was made; non-2xx logged, not raised
-
-
-# ---------------------------------------------------------------------------
-# Payload shape
-# ---------------------------------------------------------------------------
-
-
-def test_format_slack_message_contains_level_emoji_and_alert_type() -> None:
-    payload = alerts.format_slack_message(
-        "CRITICAL",
-        "stalled_project",
-        project_id="proj_123",
-        message="pipeline stuck",
-    )
-    assert "text" in payload
-    assert "attachments" in payload
-    # Per the level-emoji mapping.
-    assert ":rotating_light:" in payload["text"]
-    assert "stalled_project" in payload["text"]
-    assert "proj_123" in payload["text"]
-    # Attachment colour is the CRITICAL red, not the INFO blue.
-    assert payload["attachments"][0]["color"] == "#b00020"
-
-
-def test_format_slack_message_per_level_emoji() -> None:
-    assert ":warning:" in alerts.format_slack_message("ERROR", "x")["text"]
-    assert ":large_orange_diamond:" in alerts.format_slack_message("WARNING", "x")["text"]
-    assert ":rotating_light:" in alerts.format_slack_message("CRITICAL", "x")["text"]
-
-
-def test_dispatch_posts_with_expected_payload_shape(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
-    calls = _install_fake_client(monkeypatch)
-
-    asyncio.run(
-        alerts.dispatch_alert(
-            "ERROR",
-            "circuit_breaker_open",
-            service_origin="web",
-            breaker_name="xai.chat",
-            message="downstream 5xx storm",
-        )
-    )
-
-    assert len(calls) == 1
-    body = calls[0]["json"]
-    assert "text" in body
-    assert "circuit_breaker_open" in body["text"]
-    assert "xai.chat" in body["text"]
-    # Auto-stamped fields must be present in the rendered attachment.
-    fields = {f["title"]: f["value"] for f in body["attachments"][0]["fields"]}
-    assert fields["alert_type"] == "circuit_breaker_open"
-    assert fields["level"] == "ERROR"
-    assert fields["service_origin"] == "web"
-    assert "timestamp_utc" in fields
-    assert "host" in fields
-
-
-# ---------------------------------------------------------------------------
-# Dedupe
-# ---------------------------------------------------------------------------
-
-
-def test_dedupe_suppresses_duplicate_within_ttl(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
-    monkeypatch.setenv(alerts.ENV_DEDUPE_TTL_SEC, "900")
-    calls = _install_fake_client(monkeypatch)
-
-    async def run() -> None:
-        await alerts.dispatch_alert(
-            "ERROR",
-            "stalled_project",
-            project_id="p_1",
-            dedupe_key="stalled:p_1:preproduction_build",
-        )
-        await alerts.dispatch_alert(
-            "ERROR",
-            "stalled_project",
-            project_id="p_1",
-            dedupe_key="stalled:p_1:preproduction_build",
-        )
-
-    asyncio.run(run())
-
-    # Second call suppressed.
-    assert len(calls) == 1
-
-
-def test_dedupe_allows_distinct_keys(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
-    monkeypatch.setenv(alerts.ENV_DEDUPE_TTL_SEC, "900")
-    calls = _install_fake_client(monkeypatch)
-
-    async def run() -> None:
-        await alerts.dispatch_alert(
-            "ERROR",
-            "stalled_project",
-            project_id="p_1",
-            dedupe_key="stalled:p_1:job_a",
-        )
-        await alerts.dispatch_alert(
-            "ERROR",
-            "stalled_project",
-            project_id="p_2",
-            dedupe_key="stalled:p_2:job_b",
-        )
-
-    asyncio.run(run())
-
-    # Distinct dedupe_keys → both fire.
-    assert len(calls) == 2
-
-
-def test_dedupe_lets_alert_through_after_ttl_expires(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
-    # TTL of 0 disables dedupe entirely — fastest way to prove the cache
-    # doesn't latch forever without having to mock time.monotonic.
-    monkeypatch.setenv(alerts.ENV_DEDUPE_TTL_SEC, "0")
-    calls = _install_fake_client(monkeypatch)
-
-    async def run() -> None:
-        for _ in range(3):
-            await alerts.dispatch_alert(
-                "ERROR",
-                "tierguard_trip",
-                team_id="t_1",
-                dedupe_key="tg:t_1",
-            )
-
-    asyncio.run(run())
-    assert len(calls) == 3
-
-
-def test_dedupe_with_none_key_never_dedupes(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
-    monkeypatch.setenv(alerts.ENV_DEDUPE_TTL_SEC, "900")
-    calls = _install_fake_client(monkeypatch)
-
-    async def run() -> None:
-        for _ in range(3):
-            await alerts.dispatch_alert("ERROR", "worker_job_failed", project_id="p_1")
-
-    asyncio.run(run())
-    assert len(calls) == 3
-
-
-# ---------------------------------------------------------------------------
-# Correlation-id auto-stamp
-# ---------------------------------------------------------------------------
-
-
-def test_auto_stamp_includes_correlation_id_when_bound(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
-    calls = _install_fake_client(monkeypatch)
-
-    async def run() -> None:
-        tokens = bind_correlation_id("deadbeefcafebabe", "web")
-        try:
-            await alerts.dispatch_alert("ERROR", "tierguard_trip", team_id="t_1")
-        finally:
-            reset_correlation_id(tokens)
-
-    asyncio.run(run())
-
-    assert len(calls) == 1
-    body = calls[0]["json"]
-    fields = {f["title"]: f["value"] for f in body["attachments"][0]["fields"]}
-    assert fields["correlation_id"] == "deadbeefcafebabe"
-
-
-def test_auto_stamp_correlation_id_is_blank_when_unbound(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
-    calls = _install_fake_client(monkeypatch)
-
-    async def run() -> None:
-        # Fresh event loop → unbound ContextVar → empty string per
-        # current_correlation_id contract.
-        await alerts.dispatch_alert("ERROR", "tierguard_trip", team_id="t_1")
-
-    asyncio.run(run())
-
-    body = calls[0]["json"]
-    fields = {f["title"]: f["value"] for f in body["attachments"][0]["fields"]}
-    # ContextVar default is "" — key is stamped but value is empty.
-    assert fields.get("correlation_id", "") == ""
-
-
-# ---------------------------------------------------------------------------
-# Env-driven knobs
-# ---------------------------------------------------------------------------
-
-
-def test_stalled_sweep_interval_defaults_and_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert alerts.stalled_sweep_interval_seconds() == 300.0
-    monkeypatch.setenv(alerts.ENV_STALLED_SWEEP_INTERVAL, "120")
-    assert alerts.stalled_sweep_interval_seconds() == 120.0
-    # Floor at 30s for runaway protection.
-    monkeypatch.setenv(alerts.ENV_STALLED_SWEEP_INTERVAL, "5")
-    assert alerts.stalled_sweep_interval_seconds() == 30.0
-
-
-def test_stalled_threshold_minutes_defaults_and_overrides(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    assert alerts.stalled_threshold_minutes() == 10
-    monkeypatch.setenv(alerts.ENV_STALLED_THRESHOLD_MIN, "25")
-    assert alerts.stalled_threshold_minutes() == 25
-    monkeypatch.setenv(alerts.ENV_STALLED_THRESHOLD_MIN, "0")
-    assert alerts.stalled_threshold_minutes() == 1  # floored at 1
-
-
-# ---------------------------------------------------------------------------
-# Circuit-breaker listener wiring
-# ---------------------------------------------------------------------------
-
-
-def test_register_circuit_breaker_alerts_fires_dispatch_on_open(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv(alerts.ENV_WEBHOOK_URL, "https://hooks.example.com/T00/B00/XXX")
-    calls = _install_fake_client(monkeypatch)
-
-    from circuit_breaker import CircuitBreaker
-
-    async def run() -> None:
-        breaker = CircuitBreaker(
-            "test.breaker", failure_threshold=2, window_seconds=60, open_seconds=30
-        )
-        alerts.register_circuit_breaker_alerts(breaker, service_origin="web")
-
-        async def boom() -> None:
-            raise RuntimeError("downstream bad")
-
-        # Trigger two failures → breaker opens → listener fires.
-        for _ in range(2):
-            with pytest.raises(RuntimeError):
-                await breaker.guard(boom)
-
-        # Yield so the listener's create_task gets a chance to run.
-        await asyncio.sleep(0.05)
-
-    asyncio.run(run())
-
-    assert len(calls) == 1
-    body = calls[0]["json"]
-    assert "circuit_breaker_open" in body["text"]
-    assert "test.breaker" in body["text"]
-```
-
 ## `tests/test_alignment_contracts.py`
 
 ```python
@@ -125974,11 +122654,14 @@ from __future__ import annotations
 from pathlib import Path
 
 from build_architecture_reports import (
+    MANUAL_SECTION_BEGIN_MARKER,
+    MANUAL_SECTION_END_MARKER,
     DependencyEdge,
     analyze_python_dependencies,
     archive_existing_outputs,
     build_reports,
     collect_repo_files,
+    extract_manual_section,
     render_repo_snapshot_index,
     render_repo_snapshot_parts,
 )
@@ -125997,6 +122680,7 @@ def test_collect_repo_files_excludes_docs_architecture_output_and_git(tmp_path: 
     _write(tmp_path / ".codex-runtime" / "log.txt", "ignored")
     _write(tmp_path / ".env", "SECRET=value")
     _write(tmp_path / ".env.local", "OTHER_SECRET=value")
+    _write(tmp_path / ".playwright-cli" / "console-2026.log", "runtime artifact")
     _write(tmp_path / "dist" / "bundle.js", "ignored")
     _write(tmp_path / "docs" / "guide.md", "ignored")
     _write(tmp_path / "docs" / "Architecture" / "0_archived" / "stamp" / "old.md", "ignored")
@@ -126131,6 +122815,72 @@ def test_build_reports_writes_stable_architectural_report_entrypoint(tmp_path: P
     assert "10_repo_snapshot_part_001.md" in content
     assert "Re-run the architecture report script after major code changes" in content
     assert result["compat_report_path"] == compat_report
+
+
+def test_extract_manual_section_returns_none_when_file_or_markers_missing(tmp_path: Path) -> None:
+    missing = tmp_path / "absent.md"
+    assert extract_manual_section(missing) is None
+
+    no_markers = tmp_path / "no_markers.md"
+    _write(no_markers, "# Architecture Summary\n\nno manual block here\n")
+    assert extract_manual_section(no_markers) is None
+
+    only_begin = tmp_path / "only_begin.md"
+    _write(only_begin, f"# Architecture Summary\n\n{MANUAL_SECTION_BEGIN_MARKER}\nbody\n")
+    assert extract_manual_section(only_begin) is None
+
+
+def test_extract_manual_section_roundtrips_marker_block(tmp_path: Path) -> None:
+    summary = tmp_path / "00_architecture_summary.md"
+    manual_body = (
+        f"{MANUAL_SECTION_BEGIN_MARKER}\n"
+        "## Unified Operational Architecture\n\n"
+        "Critical framing that should survive regeneration.\n"
+        f"{MANUAL_SECTION_END_MARKER}"
+    )
+    _write(summary, f"# Architecture Summary\n\n{manual_body}\n\n## Auto-Generated Repo Inventory\n")
+
+    assert extract_manual_section(summary) == manual_body
+
+
+def test_build_reports_preserves_manual_section_across_regeneration(tmp_path: Path) -> None:
+    _write(tmp_path / "AGENT_READ_HERE_FIRST" / "README.md", "read me first\n")
+    _write(tmp_path / "src" / "module.py", "value = 1\n")
+    output_dir = tmp_path / "docs" / "Architecture"
+    archive_dir = output_dir / "0_archived"
+    manual_body = (
+        f"{MANUAL_SECTION_BEGIN_MARKER}\n"
+        "## Preserved Framing\n\n"
+        "This paragraph must survive regeneration.\n"
+        f"{MANUAL_SECTION_END_MARKER}"
+    )
+    _write(
+        output_dir / "00_architecture_summary.md",
+        f"# Architecture Summary\n\n{manual_body}\n\n## Stale Auto Content\n",
+    )
+
+    build_reports(tmp_path, output_dir, archive_dir, snapshot_max_bytes=1024)
+
+    regenerated = (output_dir / "00_architecture_summary.md").read_text(encoding="utf-8")
+    assert MANUAL_SECTION_BEGIN_MARKER in regenerated
+    assert MANUAL_SECTION_END_MARKER in regenerated
+    assert "Preserved Framing" in regenerated
+    assert "This paragraph must survive regeneration." in regenerated
+    assert "## Auto-Generated Repo Inventory" in regenerated
+    assert "## Stale Auto Content" not in regenerated
+
+
+def test_build_reports_omits_manual_section_when_summary_absent(tmp_path: Path) -> None:
+    _write(tmp_path / "AGENT_READ_HERE_FIRST" / "README.md", "read me first\n")
+    _write(tmp_path / "src" / "module.py", "value = 1\n")
+    output_dir = tmp_path / "docs" / "Architecture"
+    archive_dir = output_dir / "0_archived"
+
+    build_reports(tmp_path, output_dir, archive_dir, snapshot_max_bytes=1024)
+
+    regenerated = (output_dir / "00_architecture_summary.md").read_text(encoding="utf-8")
+    assert MANUAL_SECTION_BEGIN_MARKER not in regenerated
+    assert "## Auto-Generated Repo Inventory" not in regenerated
 ```
 
 ## `tests/test_asset_index_overlay.py`
@@ -126321,345 +123071,6 @@ async def test_overlay_skips_when_graph_file_missing(tmp_path: Path) -> None:
     )
     await _overlay_asset_index_onto_local_graph(project_id, fake, tmp_path)
     assert not (tmp_path / project_id / "graph" / "narrative_graph.json").exists()
-```
-
-## `tests/test_cdn_fallbacks.py`
-
-```python
-"""Pillar 1.2 — CDN asset delivery fallback paths.
-
-Covers:
-
-* B. Universal 404 placeholder standard — ``handlers/_placeholders.py``
-* C. Corrupted partial download handling —
-  ``supabase_persistence.SupabasePersistence.mirror_remote_asset_to_cache``
-
-Each test is narrowly scoped to a single fallback branch so a failure
-points at exactly which contract regressed.
-"""
-
-from __future__ import annotations
-
-import asyncio
-import hashlib
-from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Any
-
-import pytest
-
-from handlers._placeholders import (
-    ASSET_STATUS_HEADER,
-    ASSET_STATUS_MISSING,
-    ASSET_TYPE_HEADER,
-    ensure_local_placeholder_asset,
-    render_placeholder_png_bytes,
-    serve_missing_asset_placeholder,
-)
-from supabase_persistence import (
-    AssetCacheCorruption,
-    SupabasePersistence,
-    SupabaseSettings,
-)
-
-
-# ─────────────────────────────────────────────────────────────────
-#  Test double — a minimal SupabasePersistence that returns canned
-#  download bytes / asset rows so we can exercise the mirror-cache
-#  logic without touching the network.
-# ─────────────────────────────────────────────────────────────────
-
-
-@dataclass
-class FakePersistence(SupabasePersistence):
-    """SupabasePersistence stand-in with in-memory row + byte fixtures.
-
-    Overrides only the network-facing methods so the corruption /
-    retry flow exercised is the real mirror_remote_asset_to_cache
-    implementation.
-    """
-
-    rows: dict[str, dict[str, Any]] = field(default_factory=dict)
-    downloads: list[bytes] = field(default_factory=list)
-    download_exceptions: list[BaseException | None] = field(default_factory=list)
-    download_calls: int = 0
-
-    def __init__(
-        self,
-        *,
-        rows: dict[str, dict[str, Any]] | None = None,
-        downloads: list[bytes] | None = None,
-        download_exceptions: list[BaseException | None] | None = None,
-    ) -> None:
-        # Skip SupabasePersistence.__init__ — we don't need httpx client etc.
-        self.settings = SupabaseSettings(
-            url="http://fake.local",
-            service_role_key="fake",
-            asset_bucket="project-assets",
-            export_bucket="project-exports",
-            signed_url_ttl_seconds=3600,
-        )
-        self._http_client = None
-        self._owns_client = False
-        self.rows = rows or {}
-        self.downloads = list(downloads or [])
-        self.download_exceptions = list(download_exceptions or [])
-        self.download_calls = 0
-
-    async def get_asset_by_rel_path(
-        self, project_slug: str, rel_path: str
-    ) -> dict[str, Any] | None:
-        return self.rows.get(rel_path)
-
-    async def download_storage_object(self, bucket: str, object_path: str) -> bytes:
-        idx = self.download_calls
-        self.download_calls += 1
-        exc = (
-            self.download_exceptions[idx]
-            if idx < len(self.download_exceptions)
-            else None
-        )
-        if exc is not None:
-            raise exc
-        if idx < len(self.downloads):
-            return self.downloads[idx]
-        raise AssertionError(f"unexpected extra download call (idx={idx})")
-
-
-def _sha(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def _row(bucket: str, object_path: str, *, sha: str | None) -> dict[str, Any]:
-    return {
-        "storage_bucket": bucket,
-        "storage_object_path": object_path,
-        "checksum_sha256": sha,
-    }
-
-
-# ─────────────────────────────────────────────────────────────────
-#  Pillar 1.2 B — Universal 404 placeholder standard
-# ─────────────────────────────────────────────────────────────────
-
-
-def test_placeholder_served_when_asset_missing() -> None:
-    """A missing-asset request returns a 200 Response with the
-    distinct ``x-morpheuswire-asset-status: missing_placeholder``
-    header so the UI can visually tell it from a real asset.
-    """
-    response = serve_missing_asset_placeholder(
-        "frame",
-        extra_meta={"frame_id": "f_001"},
-        reason="supabase_404",
-    )
-
-    assert response.status_code == 200
-    assert response.headers[ASSET_STATUS_HEADER] == ASSET_STATUS_MISSING
-    assert response.headers[ASSET_TYPE_HEADER] == "frame"
-    assert response.media_type == "image/png"
-    # Body is a non-empty PNG.
-    assert response.body.startswith(b"\x89PNG")
-
-
-def test_render_placeholder_bytes_distinct_per_asset_type() -> None:
-    """Different asset types produce distinct placeholder bytes so the
-    UI and downstream tooling can visually (and byte-comparison) tell
-    a frame-placeholder from a cast-placeholder.
-    """
-    frame = render_placeholder_png_bytes("frame")
-    cast = render_placeholder_png_bytes("cast")
-    assert frame != cast
-    assert frame.startswith(b"\x89PNG")
-    assert cast.startswith(b"\x89PNG")
-
-
-def test_ensure_local_placeholder_writes_atomically(tmp_path: Path) -> None:
-    """Writes via temp+rename and leaves no ``.partial`` behind."""
-    target = tmp_path / "frames" / "composed" / "f_001_gen.png"
-    result = ensure_local_placeholder_asset(
-        "frame",
-        target,
-        reason="generation_failed",
-        extra_meta={"frame_id": "f_001"},
-    )
-    assert result == target
-    assert target.exists()
-    # No orphan temp files.
-    orphans = list(tmp_path.rglob("*.placeholder.partial"))
-    assert orphans == []
-
-
-# ─────────────────────────────────────────────────────────────────
-#  Pillar 1.2 C — Corrupted partial download handling
-# ─────────────────────────────────────────────────────────────────
-
-
-def test_happy_path_checksum_matches(tmp_path: Path) -> None:
-    """A clean first fetch writes the file + sidecar; the next call
-    returns the cached file without re-fetching (sidecar matches)."""
-    rel = "frames/composed/f_001_gen.png"
-    content = b"png-bytes-v1"
-    sha = _sha(content)
-
-    fake = FakePersistence(
-        rows={rel: _row("project-assets", "proj/frames/composed/f_001_gen.png", sha=sha)},
-        downloads=[content],
-    )
-    project_dir = tmp_path / "proj"
-
-    result = asyncio.run(fake.mirror_remote_asset_to_cache(project_dir, rel))
-    assert result.read_bytes() == content
-    sidecar = result.with_name(result.name + ".sha256")
-    assert sidecar.read_text(encoding="utf-8").strip() == sha
-
-    # Second call: no additional download because cache is valid.
-    result2 = asyncio.run(fake.mirror_remote_asset_to_cache(project_dir, rel))
-    assert result2 == result
-    assert fake.download_calls == 1
-
-
-def test_checksum_mismatch_wipes_and_retries(tmp_path: Path) -> None:
-    """A cached file whose bytes no longer match the sidecar must be
-    wiped and refetched before being served to the pipeline."""
-    rel = "frames/composed/f_002_gen.png"
-    good = b"the-real-frame-bytes"
-    good_sha = _sha(good)
-
-    fake = FakePersistence(
-        rows={rel: _row("project-assets", "proj/frames/composed/f_002_gen.png", sha=good_sha)},
-        downloads=[good],  # only one re-fetch needed for the refresh
-    )
-    project_dir = tmp_path / "proj"
-    cache_path = project_dir / ".cache" / "supabase_mirror" / rel
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-    # Seed a corrupted cache entry: bytes + mismatching sidecar.
-    cache_path.write_bytes(b"corrupted-on-disk")
-    (cache_path.with_name(cache_path.name + ".sha256")).write_text(good_sha, encoding="utf-8")
-
-    result = asyncio.run(fake.mirror_remote_asset_to_cache(project_dir, rel))
-    # Corruption detected, wiped, re-fetched — file now matches.
-    assert result.read_bytes() == good
-    assert fake.download_calls == 1
-
-
-def test_partial_file_without_sidecar_treated_as_corruption(tmp_path: Path) -> None:
-    """An orphan ``.partial`` file (interrupted download) is wiped and
-    the mirror re-fetches a clean copy."""
-    rel = "frames/composed/f_003_gen.png"
-    good = b"recovered-bytes"
-    good_sha = _sha(good)
-
-    fake = FakePersistence(
-        rows={rel: _row("project-assets", "proj/frames/composed/f_003_gen.png", sha=good_sha)},
-        downloads=[good],
-    )
-    project_dir = tmp_path / "proj"
-    cache_path = project_dir / ".cache" / "supabase_mirror" / rel
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-    # Simulate a mid-write crash: cached file exists but no sidecar AND
-    # a leftover .partial is present.
-    cache_path.write_bytes(b"half-written")
-    partial = cache_path.with_name(cache_path.name + ".partial")
-    partial.write_bytes(b"interrupted-stream")
-
-    result = asyncio.run(fake.mirror_remote_asset_to_cache(project_dir, rel))
-    assert result.read_bytes() == good
-    # Partial cleaned up.
-    assert not partial.exists()
-    # Sidecar now present.
-    assert result.with_name(result.name + ".sha256").exists()
-
-
-def test_second_fetch_failure_raises_structured_exception(tmp_path: Path) -> None:
-    """When a fetch repeatedly returns corrupted bytes the mirror must
-    raise :class:`AssetCacheCorruption` rather than silently returning
-    poisoned content to the pipeline."""
-    rel = "frames/composed/f_004_gen.png"
-    good_sha = _sha(b"expected-bytes-that-never-arrive")
-
-    fake = FakePersistence(
-        rows={rel: _row("project-assets", "proj/frames/composed/f_004_gen.png", sha=good_sha)},
-        # Both download attempts return bytes whose hash ≠ expected.
-        downloads=[b"truncated-1", b"truncated-2"],
-    )
-    project_dir = tmp_path / "proj"
-
-    # Patch asyncio.sleep so the test doesn't actually wait the backoff
-    # between attempts.
-    import supabase_persistence as sp
-
-    real_sleep = sp.asyncio.sleep
-
-    async def _no_sleep(_seconds: float) -> None:
-        return None
-
-    sp.asyncio.sleep = _no_sleep  # type: ignore[assignment]
-    try:
-        with pytest.raises(AssetCacheCorruption) as excinfo:
-            asyncio.run(fake.mirror_remote_asset_to_cache(project_dir, rel))
-    finally:
-        sp.asyncio.sleep = real_sleep  # type: ignore[assignment]
-
-    assert excinfo.value.rel_path == rel
-    assert excinfo.value.attempts == 2
-    assert fake.download_calls == 2
-    # The corrupt bytes are never handed back to callers.
-    cache_path = project_dir / ".cache" / "supabase_mirror" / rel
-    assert not cache_path.exists()
-
-
-def test_file_not_found_when_no_asset_row(tmp_path: Path) -> None:
-    """No row → FileNotFoundError (existing contract preserved)."""
-    fake = FakePersistence(rows={}, downloads=[])
-    project_dir = tmp_path / "proj"
-    with pytest.raises(FileNotFoundError):
-        asyncio.run(fake.mirror_remote_asset_to_cache(project_dir, "frames/missing.png"))
-
-
-def test_missing_sidecar_on_existing_cache_triggers_refetch(tmp_path: Path) -> None:
-    """Legacy cache entries without an integrity proof must be wiped
-    rather than served blindly."""
-    rel = "cast/composites/cast-001_ref.png"
-    good = b"cast-ref-bytes"
-    good_sha = _sha(good)
-
-    fake = FakePersistence(
-        rows={rel: _row("project-assets", "proj/cast/composites/cast-001_ref.png", sha=good_sha)},
-        downloads=[good],
-    )
-    project_dir = tmp_path / "proj"
-    cache_path = project_dir / ".cache" / "supabase_mirror" / rel
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-    # Legacy cache: bytes but no sidecar.
-    cache_path.write_bytes(b"legacy-bytes-without-sidecar")
-
-    result = asyncio.run(fake.mirror_remote_asset_to_cache(project_dir, rel))
-    assert result.read_bytes() == good
-    sidecar = result.with_name(result.name + ".sha256")
-    assert sidecar.read_text(encoding="utf-8").strip() == good_sha
-
-
-# ─────────────────────────────────────────────────────────────────
-#  Integration smoke — 19 MB 4K frame corruption scenario.
-#  Skipped by default: exercising the full network-drop path needs a
-#  real Supabase bucket. The unit tests above cover the decision
-#  logic; this marker documents the scenario the plan explicitly
-#  calls out.
-# ─────────────────────────────────────────────────────────────────
-
-
-@pytest.mark.skip(
-    reason=(
-        "Integration smoke: requires a live Supabase bucket configured via "
-        "MORPHEUSWIRE_SUPABASE_* env vars plus a 19 MB fixture frame. "
-        "Unit tests cover the decision logic; this placeholder documents "
-        "the Pillar 1.2 C scenario (4K frame drops packet mid-download → "
-        "pipeline never sees corrupted bytes)."
-    )
-)
-def test_19mb_png_packet_drop_never_poisons_pipeline() -> None:  # pragma: no cover
-    raise AssertionError("integration smoke — see skip reason")
 ```
 
 ## `tests/test_composition_blocking_and_dedup.py`
@@ -129672,396 +126083,6 @@ def test_hand_tool_manipulation_uses_hand_mode_and_drops_room_baggage(tmp_path: 
     assert "BLOCKING:" not in prompt["prompt"]
 ```
 
-## `tests/test_reclaim_hardening.py`
-
-```python
-"""Unit tests for the reclaim-hardening policy (Fix 6 / M5).
-
-Covers Section 5 Fix 6 of
-``docs/inspections/graph_state_persistence_2026-04-23.md`` and the new
-app-side attempt-count + exponential-backoff + dead-letter logic landed in
-``workers/supabase_pipeline_worker.py``.
-
-The policy is tested against a mocked persistence double — we never open a
-network connection, import the Supabase client, or spawn a subprocess. The
-double records every call so the assertions can pin the exact shape of
-writes the worker will emit in production.
-
-Scope:
-  * ``_read_attempt_count`` — fail-open JSONB read
-  * ``_parse_iso_utc`` — timestamp normalisation
-  * ``_compute_reclaim_delay`` — exponential-backoff schedule + max cap
-  * ``_is_backoff_elapsed`` — fresh/missing/stale handling
-  * ``_enforce_reclaim_policy_on_claim`` — the four outcome cases:
-      1. fresh → increments + stamps
-      2. cap exhausted → dead-letter + event emit
-      3. backoff not elapsed → release back to queued
-      4. allowed after delay → increments + proceeds
-"""
-from __future__ import annotations
-
-import asyncio
-from datetime import datetime, timedelta, timezone
-from typing import Any
-
-import pytest
-
-from workers import supabase_pipeline_worker as worker
-from workers.supabase_pipeline_worker import (
-    WORKER_MAX_ATTEMPTS,
-    WORKER_RECLAIM_BASE_DELAY_SEC,
-    WORKER_RECLAIM_MAX_DELAY_SEC,
-    _compute_reclaim_delay,
-    _enforce_reclaim_policy_on_claim,
-    _is_backoff_elapsed,
-    _parse_iso_utc,
-    _read_attempt_count,
-)
-
-
-# ---------------------------------------------------------------------------
-# Test doubles
-# ---------------------------------------------------------------------------
-
-
-class RecordingPersistence:
-    """Mock Supabase persistence that records every mutation call.
-
-    Only the two methods the policy touches are implemented —
-    ``update_pipeline_job`` and ``append_pipeline_event``. Return values
-    mirror the real methods' shapes (the former echoes an upserted row; the
-    latter returns None).
-    """
-
-    def __init__(
-        self,
-        *,
-        update_raises: Exception | None = None,
-        event_raises: Exception | None = None,
-        update_returns: dict[str, Any] | None = None,
-    ) -> None:
-        self.updates: list[dict[str, Any]] = []
-        self.events: list[dict[str, Any]] = []
-        self._update_raises = update_raises
-        self._event_raises = event_raises
-        self._update_returns = update_returns
-
-    async def update_pipeline_job(self, **kwargs: Any) -> dict[str, Any]:
-        self.updates.append(kwargs)
-        if self._update_raises is not None:
-            raise self._update_raises
-        if self._update_returns is not None:
-            return self._update_returns
-        # Echo a minimal row so callers can merge on top.
-        return {
-            "project_id": kwargs.get("project_id"),
-            "job_key": kwargs.get("job_key"),
-            "status": kwargs.get("status"),
-            "payload": dict(kwargs.get("payload") or {}),
-        }
-
-    async def append_pipeline_event(self, **kwargs: Any) -> None:
-        self.events.append(kwargs)
-        if self._event_raises is not None:
-            raise self._event_raises
-
-
-def _run(coro):
-    """Tiny asyncio.run wrapper so each test can be a def, not async def."""
-    return asyncio.get_event_loop_policy().new_event_loop().run_until_complete(coro)
-
-
-def _make_job(
-    *,
-    attempt_count: int | None = None,
-    last_claim_at: str | None = None,
-    extras: dict[str, Any] | None = None,
-    project_id: str = "proj_alpha",
-    job_key: str = "preproduction_build",
-) -> dict[str, Any]:
-    payload: dict[str, Any] = {"correlation_id": "cid-test"}
-    if attempt_count is not None:
-        payload["attempt_count"] = attempt_count
-    if last_claim_at is not None:
-        payload["last_claim_at"] = last_claim_at
-    if extras:
-        payload.update(extras)
-    return {
-        "id": "job-uuid-1",
-        "project_id": project_id,
-        "job_key": job_key,
-        "target_phase": 3,
-        "progress": 40,
-        "message": "Building narrative graph...",
-        "payload": payload,
-    }
-
-
-# ---------------------------------------------------------------------------
-# _read_attempt_count
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "payload,expected",
-    [
-        (None, 0),
-        ("not a dict", 0),
-        ({}, 0),
-        ({"attempt_count": None}, 0),
-        ({"attempt_count": "bogus"}, 0),
-        ({"attempt_count": -4}, 0),
-        ({"attempt_count": 3}, 3),
-        ({"attempt_count": "7"}, 7),
-    ],
-)
-def test_read_attempt_count_fail_open(payload, expected):
-    assert _read_attempt_count(payload) == expected
-
-
-# ---------------------------------------------------------------------------
-# _parse_iso_utc
-# ---------------------------------------------------------------------------
-
-
-def test_parse_iso_utc_handles_z_suffix():
-    parsed = _parse_iso_utc("2026-04-23T12:34:56Z")
-    assert parsed is not None
-    assert parsed.tzinfo is not None
-    assert parsed == datetime(2026, 4, 23, 12, 34, 56, tzinfo=timezone.utc)
-
-
-def test_parse_iso_utc_handles_offset_suffix():
-    parsed = _parse_iso_utc("2026-04-23T12:34:56+00:00")
-    assert parsed == datetime(2026, 4, 23, 12, 34, 56, tzinfo=timezone.utc)
-
-
-def test_parse_iso_utc_normalises_to_utc():
-    parsed = _parse_iso_utc("2026-04-23T07:34:56-05:00")
-    assert parsed == datetime(2026, 4, 23, 12, 34, 56, tzinfo=timezone.utc)
-
-
-@pytest.mark.parametrize("bad", ["", "   ", "not a date", None, 42])
-def test_parse_iso_utc_fails_open(bad):
-    assert _parse_iso_utc(bad) is None
-
-
-# ---------------------------------------------------------------------------
-# _compute_reclaim_delay — the exact schedule called out in the spec
-# ---------------------------------------------------------------------------
-
-
-def test_reclaim_delay_fresh_claim_zero():
-    assert _compute_reclaim_delay(0) == 0.0
-
-
-def test_reclaim_delay_schedule_matches_spec():
-    """Spec: att 1→30, att 2→60, att 3→120, att 4→240, att 5→300 (capped)."""
-    assert _compute_reclaim_delay(1, base_delay=30.0, max_delay=300.0) == 30.0
-    assert _compute_reclaim_delay(2, base_delay=30.0, max_delay=300.0) == 60.0
-    assert _compute_reclaim_delay(3, base_delay=30.0, max_delay=300.0) == 120.0
-    assert _compute_reclaim_delay(4, base_delay=30.0, max_delay=300.0) == 240.0
-    assert _compute_reclaim_delay(5, base_delay=30.0, max_delay=300.0) == 300.0
-
-
-def test_backoff_capped_at_max():
-    """Attempt count well past the cap must not exceed max_delay."""
-    # Hypothetical: if the cap were disabled, attempt=10 still yields 300.
-    delay = _compute_reclaim_delay(10, base_delay=30.0, max_delay=300.0)
-    assert delay == 300.0
-    # Overflow guard: enormous attempts still clamp.
-    assert _compute_reclaim_delay(10**6, base_delay=30.0, max_delay=300.0) == 300.0
-
-
-# ---------------------------------------------------------------------------
-# _is_backoff_elapsed
-# ---------------------------------------------------------------------------
-
-
-def test_is_backoff_elapsed_fresh_always_true():
-    assert _is_backoff_elapsed(0, None) is True
-    assert _is_backoff_elapsed(0, "2020-01-01T00:00:00Z") is True
-
-
-def test_is_backoff_elapsed_missing_timestamp_fails_open():
-    assert _is_backoff_elapsed(2, None) is True
-    assert _is_backoff_elapsed(2, "garbage") is True
-
-
-def test_is_backoff_elapsed_blocks_within_window():
-    now = datetime(2026, 4, 23, 12, 0, 30, tzinfo=timezone.utc)
-    fifteen_sec_ago = (now - timedelta(seconds=15)).isoformat()
-    # attempt=2 needs 60s
-    assert _is_backoff_elapsed(
-        2, fifteen_sec_ago, now=now, base_delay=30.0, max_delay=300.0
-    ) is False
-
-
-def test_is_backoff_elapsed_allows_after_window():
-    now = datetime(2026, 4, 23, 12, 2, 0, tzinfo=timezone.utc)
-    seventy_sec_ago = (now - timedelta(seconds=70)).isoformat()
-    assert _is_backoff_elapsed(
-        2, seventy_sec_ago, now=now, base_delay=30.0, max_delay=300.0
-    ) is True
-
-
-# ---------------------------------------------------------------------------
-# _enforce_reclaim_policy_on_claim — the integration surface
-# ---------------------------------------------------------------------------
-
-
-def test_claim_increments_attempt_count():
-    """Fresh claim: attempt_count 0 → 1, last_claim_at + last_worker_host stamped."""
-    persistence = RecordingPersistence()
-    job = _make_job(attempt_count=0)
-    result = _run(_enforce_reclaim_policy_on_claim(persistence, job))
-    assert result is not None, "fresh claim must proceed"
-    # Exactly one write (the increment), no dead-letter event.
-    assert len(persistence.updates) == 1
-    assert len(persistence.events) == 0
-    write = persistence.updates[0]
-    assert write["status"] == "running"
-    assert write["project_id"] == "proj_alpha"
-    assert write["job_key"] == "preproduction_build"
-    new_payload = write["payload"]
-    assert new_payload["attempt_count"] == 1
-    assert new_payload["last_claim_at"]  # ISO string present
-    assert new_payload["last_worker_host"]  # non-empty
-    # Existing payload fields preserved (Wave 2 correlation_id).
-    assert new_payload["correlation_id"] == "cid-test"
-    # Returned job reflects mutated payload.
-    assert result["payload"]["attempt_count"] == 1
-
-
-def test_claim_blocked_when_cap_reached():
-    """attempt_count >= MAX → claim refused, row dead-lettered, event emitted."""
-    persistence = RecordingPersistence()
-    job = _make_job(
-        attempt_count=WORKER_MAX_ATTEMPTS,
-        extras={"failure_cause": "pydantic_validation"},
-    )
-    result = _run(_enforce_reclaim_policy_on_claim(persistence, job))
-    assert result is None, "cap-exhausted claim must NOT proceed"
-    assert len(persistence.updates) == 1
-    write = persistence.updates[0]
-    assert write["status"] == "error"
-    payload = write["payload"]
-    assert payload["dead_lettered"] is True
-    assert payload["failure_cause"] == "attempts_exhausted"
-    assert payload["prior_failure_cause"] == "pydantic_validation"
-    assert payload["attempt_count"] == WORKER_MAX_ATTEMPTS
-    assert payload["dead_lettered_at"]
-    assert payload["dead_lettered_by"]
-    assert "Dead-letter" in write["message"]
-
-    # And a structured pipeline_events row was appended.
-    assert len(persistence.events) == 1
-    event = persistence.events[0]
-    assert event["event"] == "worker_job_dead_lettered"
-    assert event["level"] == "error"
-    assert event["error_type"] == "attempts_exhausted"
-    assert event["details"]["attempt_count"] == WORKER_MAX_ATTEMPTS
-    assert event["details"]["max_attempts"] == WORKER_MAX_ATTEMPTS
-    assert event["details"]["prior_failure_cause"] == "pydantic_validation"
-
-
-def test_dead_letter_emits_structured_event_even_without_prior_cause():
-    """A dead-letter with no prior failure_cause still emits the event."""
-    persistence = RecordingPersistence()
-    job = _make_job(attempt_count=WORKER_MAX_ATTEMPTS + 3)  # overshoot
-    result = _run(_enforce_reclaim_policy_on_claim(persistence, job))
-    assert result is None
-    assert len(persistence.events) == 1
-    event = persistence.events[0]
-    assert event["event"] == "worker_job_dead_lettered"
-    # No prior cause means the field is None, not missing.
-    assert event["details"]["prior_failure_cause"] is None
-
-
-def test_backoff_blocks_early_reclaim():
-    """attempt=2, last_claim_at 15s ago → refused (needs 60s), row released to queued."""
-    now = datetime.now(timezone.utc)
-    fifteen_sec_ago = (now - timedelta(seconds=15)).isoformat()
-    persistence = RecordingPersistence()
-    job = _make_job(attempt_count=2, last_claim_at=fifteen_sec_ago)
-    result = _run(_enforce_reclaim_policy_on_claim(persistence, job))
-    assert result is None, "claim must be refused within the backoff window"
-    # Released back to queued, no event emitted for a simple release.
-    assert len(persistence.updates) == 1
-    write = persistence.updates[0]
-    assert write["status"] == "queued"
-    # attempt_count must NOT be incremented on a refused claim.
-    assert write["payload"]["attempt_count"] == 2
-    assert write["payload"]["last_claim_at"] == fifteen_sec_ago
-    # No dead-letter event on simple backoff release.
-    assert persistence.events == []
-
-
-def test_backoff_allows_after_delay():
-    """attempt=2, last_claim_at 70s ago → claim proceeds, attempt becomes 3."""
-    now = datetime.now(timezone.utc)
-    seventy_sec_ago = (now - timedelta(seconds=70)).isoformat()
-    persistence = RecordingPersistence()
-    job = _make_job(attempt_count=2, last_claim_at=seventy_sec_ago)
-    result = _run(_enforce_reclaim_policy_on_claim(persistence, job))
-    assert result is not None
-    assert len(persistence.updates) == 1
-    write = persistence.updates[0]
-    assert write["status"] == "running"
-    assert write["payload"]["attempt_count"] == 3
-    # last_claim_at must be refreshed to now-ish.
-    stamped = _parse_iso_utc(write["payload"]["last_claim_at"])
-    assert stamped is not None
-    assert (datetime.now(timezone.utc) - stamped).total_seconds() < 5
-
-
-def test_backoff_preserves_payload_fields_on_release():
-    """Release back to queued must preserve Wave 2 / Wave 4 payload fields."""
-    now = datetime.now(timezone.utc)
-    five_sec_ago = (now - timedelta(seconds=5)).isoformat()
-    persistence = RecordingPersistence()
-    job = _make_job(
-        attempt_count=3,
-        last_claim_at=five_sec_ago,
-        extras={
-            "correlation_id": "cid-test",
-            "service_origin": "worker",
-            "failure_cause": "pydantic_validation",
-            "failure_detail": {"schema_class": "NarrativeGraph"},
-            "circuit_breaker": {"signature": "abc123", "same_count": 1},
-        },
-    )
-    result = _run(_enforce_reclaim_policy_on_claim(persistence, job))
-    assert result is None
-    released = persistence.updates[0]["payload"]
-    assert released["correlation_id"] == "cid-test"
-    assert released["failure_cause"] == "pydantic_validation"
-    assert released["failure_detail"]["schema_class"] == "NarrativeGraph"
-    assert released["circuit_breaker"]["signature"] == "abc123"
-    assert released["attempt_count"] == 3
-
-
-def test_persistence_failure_is_fail_open():
-    """If the attempt-count PATCH fails, the job still runs (with mutated in-mem payload)."""
-    persistence = RecordingPersistence(update_raises=RuntimeError("supabase 500"))
-    job = _make_job(attempt_count=0)
-    result = _run(_enforce_reclaim_policy_on_claim(persistence, job))
-    assert result is not None, "PATCH failure must not wedge the worker slot"
-    # The in-memory job still reflects the incremented attempt_count so the
-    # Wave 4 circuit breaker / classifier sees consistent counts.
-    assert result["payload"]["attempt_count"] == 1
-
-
-def test_malformed_job_short_circuits():
-    """Missing project_id or job_key returns the job unchanged (downstream validates)."""
-    persistence = RecordingPersistence()
-    bad = {"payload": {}, "target_phase": 0}
-    result = _run(_enforce_reclaim_policy_on_claim(persistence, bad))
-    assert result is bad
-    assert persistence.updates == []
-    assert persistence.events == []
-```
-
 ## `tests/test_runtime_logging.py`
 
 ```python
@@ -131128,6 +127149,85 @@ def test_retry_worker_route_requeues_failed_queue_job(tmp_path: Path, monkeypatc
             },
         )
     ]
+
+
+def test_retry_worker_route_tolerates_persistence_without_get_pipeline_job(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("SCREENWIRE_EXECUTION_MODE", "queue")
+    server = _load_server(monkeypatch, tmp_path)
+
+    class _FakePersistence:
+        """Persistence object intentionally missing ``get_pipeline_job``."""
+
+    monkeypatch.setattr(
+        server, "get_supabase_persistence", lambda *_args, **_kwargs: _FakePersistence()
+    )
+
+    client = TestClient(server.app)
+    response = client.post(
+        f"/api/projects/{tmp_path.name}/workers/frame_generation/retry"
+    )
+
+    assert response.status_code == 404
+    assert "not found" in response.json()["detail"]
+
+
+def test_retry_worker_route_rejects_non_errored_local_worker(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.delenv("SCREENWIRE_EXECUTION_MODE", raising=False)
+    server = _load_server(monkeypatch, tmp_path)
+
+    server.ui_pipeline_jobs["frame_generation"] = {
+        "id": "frame_generation",
+        "status": "complete",
+        "targetPhase": 4,
+    }
+
+    async def _fake_spawn(*_args, **_kwargs):  # pragma: no cover - should not fire
+        raise AssertionError("_spawn_pipeline_phase_job must not be invoked")
+
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _fake_spawn)
+
+    client = TestClient(server.app)
+    response = client.post(
+        f"/api/projects/{tmp_path.name}/workers/frame_generation/retry"
+    )
+
+    assert response.status_code == 409
+    assert "retryable failed state" in response.json()["detail"]
+
+
+def test_retry_worker_route_requeues_errored_local_worker(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.delenv("SCREENWIRE_EXECUTION_MODE", raising=False)
+    server = _load_server(monkeypatch, tmp_path)
+
+    server.ui_pipeline_jobs["frame_generation"] = {
+        "id": "frame_generation",
+        "status": "error",
+        "targetPhase": 4,
+    }
+
+    spawn_calls: list[tuple[str, int, dict[str, object]]] = []
+
+    async def _fake_spawn(job_name: str, target_phase: int, **kwargs):
+        spawn_calls.append((job_name, target_phase, kwargs))
+        return {"id": job_name, "targetPhase": target_phase}
+
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _fake_spawn)
+
+    client = TestClient(server.app)
+    response = client.post(
+        f"/api/projects/{tmp_path.name}/workers/frame_generation/retry"
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"id": "frame_generation", "targetPhase": 4}
+    assert spawn_calls and spawn_calls[0][0] == "frame_generation"
+    assert spawn_calls[0][1] == 4
 
 
 def test_set_project_concept_succeeds_when_sync_and_catchup_fail(tmp_path: Path, monkeypatch) -> None:
@@ -133389,12 +129489,6 @@ from typing import Any
 from supabase_persistence import get_supabase_persistence
 from usage_tracking import get_usage_tracker
 
-# Pillar 2.2B — webhook alert dispatcher. Fail-open: if the webhook URL
-# is unset or the HTTP call fails, dispatch_alert silently returns and
-# the quota decision proceeds unaffected. We NEVER change threshold
-# logic here; only add a hook at the existing trip sites.
-from alerts import dispatch_alert
-
 logger = logging.getLogger("team_console.tier_guard")
 
 
@@ -133597,42 +129691,6 @@ async def check_team_quota(
     # enforced on the caller side by the "first crossing wins" logic).
     await _maybe_emit_threshold_alert(team_id, decision)
 
-    # Pillar 2.2B — tierguard trip alert. Fires the application-level
-    # webhook whenever the quota decision blocks a request. Dedupe_key
-    # is (team_id, reason) so a single team hitting its ceiling doesn't
-    # spam the channel; dispatch_alert itself is fully fail-open so the
-    # caller's decision path is unaffected by alert failures.
-    if not decision.allowed:
-        try:
-            await dispatch_alert(
-                "ERROR",
-                "tierguard_trip",
-                service_origin="web",
-                team_id=team_id,
-                tier=decision.tier,
-                reason=decision.reason,
-                jobs_used=decision.jobs_used,
-                jobs_limit=decision.jobs_limit,
-                tokens_used=decision.tokens_used,
-                tokens_limit=decision.tokens_limit,
-                cost_used_usd=round(decision.cost_used_usd, 4),
-                cost_limit_usd=decision.cost_limit_usd,
-                utilization_percent_jobs=decision.utilization_percent_jobs,
-                utilization_percent_tokens=decision.utilization_percent_tokens,
-                utilization_percent_cost=decision.utilization_percent_cost,
-                message=(
-                    f"Team {team_id} tier={decision.tier} blocked: {decision.reason}"
-                ),
-                dedupe_key=f"tierguard:{team_id}:{decision.reason}",
-            )
-        except Exception as exc:  # pragma: no cover - fail-open
-            logger.warning(
-                "tierguard_alert_dispatch_failed team=%s reason=%s err=%s",
-                team_id,
-                decision.reason,
-                exc,
-            )
-
     return decision
 
 
@@ -133666,34 +129724,7 @@ async def _maybe_emit_threshold_alert(team_id: str, decision: QuotaDecision) -> 
                 details={"dimension": label, "tier": decision.tier},
             )
         except Exception:
-            # DB-layer alert failed; we still try the webhook below so
-            # ops gets a signal even if the DB alert table is degraded.
-            pass
-
-        # Pillar 2.2B — also fire the webhook alert at the threshold
-        # crossing so ops gets a Slack/Discord ping without waiting for
-        # the UI poll. Dedupe per (team, dimension, severity) with the
-        # default 15-min TTL.
-        try:
-            await dispatch_alert(
-                "WARNING" if severity == "warning" else "ERROR",
-                "tierguard_threshold_crossed",
-                service_origin="web",
-                team_id=team_id,
-                tier=decision.tier,
-                dimension=label,
-                percent_used=pct,
-                threshold_percent=threshold,
-                message=message,
-                dedupe_key=f"tierguard_threshold:{team_id}:{label}:{severity}",
-            )
-        except Exception as exc:  # pragma: no cover - fail-open
-            logger.warning(
-                "tierguard_threshold_alert_failed team=%s dimension=%s err=%s",
-                team_id,
-                label,
-                exc,
-            )
+            continue
 
 
 def check_team_quota_sync(
@@ -135433,7 +131464,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -135457,22 +131488,10 @@ from graph.api import (
 )
 from runtime_logging import configure_logging, log_event
 from supabase_persistence import (
-    SCREENWIRE_PIPELINE_EVENTS_TABLE,
-    SCREENWIRE_PIPELINE_JOBS_TABLE,
     get_supabase_persistence,
     install_pipeline_event_sink,
 )
 from workspace_api import phase_completion_state, pipeline_runtime_progress
-
-# Pillar 2.2B — application-level webhook alert dispatcher. All imports
-# from alerts.py are safe even when MORPHEUSWIRE_ALERTS_WEBHOOK_URL is
-# unset; dispatch_alert() no-ops silently in that case.
-from alerts import (
-    dispatch_alert,
-    register_circuit_breaker_alerts,
-    stalled_sweep_interval_seconds,
-    stalled_threshold_minutes,
-)
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -137174,222 +133193,6 @@ class RuntimeHandle:
 
 
 runtime_manager = RuntimeManager()
-
-
-# ----------------------------------------------------------------------
-# Pillar 2.4C / graph-stall Fix 5 — stalled-project sweep.
-#
-# Every N seconds (default 300) we query screenwire_pipeline_jobs for
-# rows where status='running' and updated_at is older than
-# MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN (default 10 minutes). For
-# each stalled row we also look at the most recent pipeline_events row
-# for that project; if it's level='error', the pipeline is stuck after
-# having failed and will not self-recover — fire an alert.
-#
-# Fail-open at every layer: Supabase unreachable → log WARNING and
-# schedule next pass. Alert dispatch → already fail-open internally.
-# ----------------------------------------------------------------------
-
-
-async def _fetch_stalled_running_jobs(threshold_minutes: int) -> list[dict[str, Any]]:
-    """Return ``screenwire_pipeline_jobs`` rows that have been in
-    ``status='running'`` for longer than ``threshold_minutes``. Silently
-    returns ``[]`` on any Supabase failure."""
-    persistence = get_supabase_persistence(None)
-    if persistence is None:
-        return []
-    cutoff = (
-        datetime.now(timezone.utc) - timedelta(minutes=max(1, int(threshold_minutes)))
-    ).strftime("%Y-%m-%dT%H:%M:%SZ")
-    try:
-        return await persistence.select_rows(
-            SCREENWIRE_PIPELINE_JOBS_TABLE,
-            filters={
-                "status": "eq.running",
-                "updated_at": f"lt.{cutoff}",
-                "order": "updated_at.asc",
-                "limit": "100",
-            },
-            columns=(
-                "id,project_id,job_key,status,updated_at,created_at,"
-                "correlation_id,failure_cause,worker_id"
-            ),
-        )
-    except Exception as exc:  # pragma: no cover - best-effort
-        gateway_log(
-            logging.WARNING,
-            "stalled_sweep_fetch_failed",
-            error=str(exc)[:300],
-        )
-        return []
-
-
-async def _latest_error_event_for_project(project_id: str) -> dict[str, Any] | None:
-    """Return the newest ``screenwire_pipeline_events`` row for the
-    project. Caller inspects ``level`` to decide whether the project is
-    stuck-after-error (the sweep's target condition)."""
-    persistence = get_supabase_persistence(None)
-    if persistence is None or not project_id:
-        return None
-    try:
-        rows = await persistence.select_rows(
-            SCREENWIRE_PIPELINE_EVENTS_TABLE,
-            filters={
-                "project_id": f"eq.{project_id}",
-                "order": "created_at.desc",
-                "limit": "1",
-            },
-            columns="level,event,message,created_at,details",
-        )
-    except Exception as exc:  # pragma: no cover - best-effort
-        gateway_log(
-            logging.WARNING,
-            "stalled_sweep_event_lookup_failed",
-            project_id=project_id,
-            error=str(exc)[:300],
-        )
-        return None
-    return rows[0] if rows else None
-
-
-def _age_minutes(iso_timestamp: str | None) -> float | None:
-    if not iso_timestamp:
-        return None
-    try:
-        # PostgREST returns ISO 8601 with ``+00:00`` or a trailing ``Z``.
-        normalised = iso_timestamp.replace("Z", "+00:00")
-        then = datetime.fromisoformat(normalised)
-        if then.tzinfo is None:
-            then = then.replace(tzinfo=timezone.utc)
-    except (TypeError, ValueError):
-        return None
-    delta = datetime.now(timezone.utc) - then
-    return round(delta.total_seconds() / 60.0, 1)
-
-
-async def _run_stalled_project_sweep_once() -> int:
-    """Execute a single pass. Returns the number of alerts fired (mostly
-    useful for tests / metrics)."""
-    threshold_min = stalled_threshold_minutes()
-    jobs = await _fetch_stalled_running_jobs(threshold_min)
-    if not jobs:
-        return 0
-    alerts_fired = 0
-    for job in jobs:
-        project_id = str(job.get("project_id") or "").strip()
-        if not project_id:
-            continue
-        job_key = str(job.get("job_key") or "unknown")
-        latest_event = await _latest_error_event_for_project(project_id)
-        if not latest_event:
-            continue
-        level = str(latest_event.get("level") or "").lower()
-        if level != "error":
-            # Project is running and the last event is info/debug — it's
-            # still making progress, skip it.
-            continue
-        last_age = _age_minutes(str(job.get("updated_at") or ""))
-        row_cid = str(job.get("correlation_id") or "") or None
-        failure_cause = str(job.get("failure_cause") or latest_event.get("event") or "unknown")
-
-        # Rebind the correlation_id of the stalled row so the alert's
-        # auto-stamp carries it — operators grep Railway with that one ID
-        # to jump straight to the stuck job's history (OBSERVABILITY §1.3).
-        tokens = bind_correlation_id(row_cid, "web")
-        try:
-            await dispatch_alert(
-                "ERROR",
-                "stalled_project",
-                service_origin="web",
-                project_id=project_id,
-                job_key=job_key,
-                failure_cause=failure_cause,
-                last_event_age_minutes=last_age,
-                worker_id=job.get("worker_id"),
-                last_event=str(latest_event.get("event") or ""),
-                message=(
-                    f"Project {project_id} job={job_key} running >"
-                    f" {threshold_min}m after last event level=error"
-                ),
-                dedupe_key=f"stalled:{project_id}:{job_key}",
-            )
-        finally:
-            reset_correlation_id(tokens)
-        alerts_fired += 1
-    if alerts_fired:
-        gateway_log(
-            logging.WARNING,
-            "stalled_sweep_alerts_fired",
-            count=alerts_fired,
-            threshold_minutes=threshold_min,
-        )
-    return alerts_fired
-
-
-async def _stalled_project_sweep_loop() -> None:
-    """Background task — sleep, sweep, repeat. Never dies; every
-    exception is swallowed and the next pass proceeds on cadence."""
-    interval = stalled_sweep_interval_seconds()
-    gateway_log(
-        logging.INFO,
-        "stalled_sweep_started",
-        interval_seconds=interval,
-        threshold_minutes=stalled_threshold_minutes(),
-    )
-    while True:
-        try:
-            await asyncio.sleep(interval)
-        except asyncio.CancelledError:
-            gateway_log(logging.INFO, "stalled_sweep_cancelled")
-            raise
-        try:
-            await _run_stalled_project_sweep_once()
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:  # pragma: no cover - loop must never die
-            gateway_log(
-                logging.WARNING,
-                "stalled_sweep_pass_failed",
-                error=str(exc)[:300],
-            )
-
-
-def _attach_alerts_to_registered_breakers() -> int:
-    """Attach alert listeners to every breaker currently in the
-    process-wide registry. Safe to call once at startup; no-op if the
-    registry is empty (gateway-level code paths don't yet create
-    breakers at import time — the hook is in place so any future
-    gateway breaker trip flows through the alert channel).
-
-    Returns the count of breakers wired (useful for the startup log).
-    """
-    try:
-        import circuit_breaker as _cb_module
-    except Exception as exc:  # pragma: no cover - defensive
-        gateway_log(
-            logging.WARNING,
-            "alerts_breaker_registry_import_failed",
-            error=str(exc)[:200],
-        )
-        return 0
-    registry = getattr(_cb_module, "_registry", None)
-    if not isinstance(registry, dict) or not registry:
-        return 0
-    wired = 0
-    for breaker in list(registry.values()):
-        try:
-            register_circuit_breaker_alerts(breaker, service_origin="web")
-            wired += 1
-        except Exception as exc:  # pragma: no cover - fail-open
-            gateway_log(
-                logging.WARNING,
-                "alerts_breaker_listener_attach_failed",
-                breaker=getattr(breaker, "name", "<unknown>"),
-                error=str(exc)[:200],
-            )
-    return wired
-
-
 app = FastAPI(title="ScreenWire Web Gateway", version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
@@ -137560,63 +133363,11 @@ async def startup_event() -> None:
                 error=str(exc),
             )
 
-    # Pillar 2.2B — attach alert listeners to every circuit breaker in
-    # the process-wide registry. No-op if none exist (gateway imports
-    # don't yet create breakers at boot); leaves the hook in place so
-    # any future gateway-level breaker open transition flows through
-    # the alert channel without touching circuit_breaker.py.
-    try:
-        wired = _attach_alerts_to_registered_breakers()
-        gateway_log(
-            logging.INFO,
-            "alerts_breaker_listeners_wired",
-            count=wired,
-        )
-    except Exception as exc:  # pragma: no cover - fail-open
-        gateway_log(
-            logging.WARNING,
-            "alerts_breaker_listener_wiring_failed",
-            error=str(exc)[:300],
-        )
-
-    # Pillar 2.4C / Fix 5 — launch the stalled-project sweep as a
-    # background task. Stored on app.state so it isn't GC'd; cancelled
-    # in the shutdown hook below. Does NOT block startup: the first
-    # pass happens after one sleep interval.
-    try:
-        task = asyncio.create_task(
-            _stalled_project_sweep_loop(),
-            name="morpheuswire_stalled_project_sweep",
-        )
-        app.state.stalled_sweep_task = task
-    except Exception as exc:  # pragma: no cover - fail-open
-        gateway_log(
-            logging.WARNING,
-            "stalled_sweep_scheduler_failed",
-            error=str(exc)[:300],
-        )
-
 
 @app.on_event("shutdown")
 async def shutdown_event() -> None:
     global http_client
     gateway_log(logging.INFO, "gateway_shutdown")
-    # Cancel the stalled-project sweep before tearing down the HTTP
-    # client so any in-flight Supabase request is aborted cleanly.
-    sweep_task = getattr(app.state, "stalled_sweep_task", None)
-    if sweep_task is not None:
-        sweep_task.cancel()
-        try:
-            await sweep_task
-        except asyncio.CancelledError:
-            pass
-        except Exception as exc:  # noqa: bare-except-ok — shutdown best-effort; a failing sweep task must not prevent gateway shutdown.
-            gateway_log(
-                logging.WARNING,
-                "stalled_sweep_shutdown_exception",
-                error=str(exc)[:300],
-            )
-        app.state.stalled_sweep_task = None
     await runtime_manager.stop()
     if http_client is not None:
         await http_client.aclose()
@@ -140175,382 +135926,6 @@ async def _wait_for_internal_sidecar(
     return False
 
 
-# ---------------------------------------------------------------------------
-# Reclaim hardening (Fix 6 / M5) — per-row attempt_count cap + exponential
-# backoff + dead-letter terminal transition.
-# ---------------------------------------------------------------------------
-#
-# The 5-minute reclaim window in `claim_screenwire_pipeline_job`
-# (supabase/migrations/20260415180000_screenwire_persistence.sql) has no cap
-# on how many times a single row can be re-issued. A pipeline subprocess that
-# consistently SIGKILLs or OOM-kills mid-execution never reaches the app-side
-# `_classify_failure_cause` / circuit-breaker path, so the breaker's
-# `same_count` never advances. The row sits in `status='running'`, ages out of
-# the 5-min window, gets re-claimed, and dies the same way — forever.
-#
-# This module adds app-side attempt accounting to the claim wrapper:
-#   1. Read `payload.attempt_count` (default 0) on every claim.
-#   2. Cap at MORPHEUSWIRE_WORKER_MAX_ATTEMPTS (default 5). On overflow, flip
-#      the row to terminal status with `payload.dead_lettered=true` and emit
-#      `worker_job_dead_lettered`.
-#   3. Enforce exponential backoff via
-#      `MORPHEUSWIRE_WORKER_RECLAIM_BASE_DELAY_SEC * 2^(attempt_count-1)`,
-#      capped at 300s. Fresh claims (attempt_count==0) are exempt.
-#   4. On an allowed claim, increment and stamp `last_claim_at` /
-#      `last_worker_host` for forensics.
-#
-# Race window: the RPC flips queued→running atomically via FOR UPDATE SKIP
-# LOCKED, then we increment attempt_count in a separate PATCH. Because only
-# one worker can hold the post-claim handle, the count cannot be double-
-# incremented. A DB-side solution (dedicated `attempt_count` int column +
-# `reclaim_after timestamptz`) would collapse this into one transaction — see
-# docs/inspections/reclaim_hardening_notes_2026-04-23.md for the ops
-# follow-up.
-#
-# Fail-open: any JSONB read / Supabase PATCH failure during the policy check
-# treats the row as a fresh claim and lets it proceed. The point of the cap
-# is to stop obvious loops, not to gate correct behaviour on Supabase uptime.
-
-WORKER_MAX_ATTEMPTS = max(
-    1, int(os.getenv("MORPHEUSWIRE_WORKER_MAX_ATTEMPTS") or "5")
-)
-WORKER_RECLAIM_BASE_DELAY_SEC = max(
-    0.0, float(os.getenv("MORPHEUSWIRE_WORKER_RECLAIM_BASE_DELAY_SEC") or "30")
-)
-# Hard cap on the exponential backoff so we never exceed the 5-minute reclaim
-# window that the RPC already enforces. Intentionally not env-tunable — the
-# value is coupled to the RPC's `updated_at < now() - interval '5 minutes'`
-# predicate and changing it without updating the migration would silently
-# erode the attempt-count guarantee.
-WORKER_RECLAIM_MAX_DELAY_SEC = 300.0
-
-
-def _read_attempt_count(payload: Any) -> int:
-    """Return ``payload.attempt_count`` as a non-negative int.
-
-    Fail-open: any missing field, non-int, or non-dict payload yields 0 so the
-    row is treated as a fresh claim. JSONB reads must never block the claim
-    path; the goal of this helper is to surface obvious retry loops, not to
-    be a hard gate on Supabase shape.
-    """
-    if not isinstance(payload, dict):
-        return 0
-    raw = payload.get("attempt_count")
-    if raw is None:
-        return 0
-    try:
-        value = int(raw)
-    except (TypeError, ValueError):
-        return 0
-    return max(0, value)
-
-
-def _parse_iso_utc(value: Any) -> datetime | None:
-    """Parse an ISO 8601 UTC timestamp to an aware ``datetime``.
-
-    Accepts both ``...Z`` and ``...+00:00`` suffixes. Returns ``None`` on any
-    failure so callers can treat missing / malformed stamps as "no prior
-    claim" (fail-open).
-    """
-    if not isinstance(value, str) or not value.strip():
-        return None
-    text = value.strip()
-    # datetime.fromisoformat does not accept the trailing 'Z' in the <3.11
-    # stdlib. The runtime pins 3.11+, but the normalisation is cheap and
-    # future-proofs against downgrade.
-    if text.endswith("Z"):
-        text = text[:-1] + "+00:00"
-    try:
-        parsed = datetime.fromisoformat(text)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
-
-
-def _compute_reclaim_delay(
-    attempt_count: int,
-    *,
-    base_delay: float = WORKER_RECLAIM_BASE_DELAY_SEC,
-    max_delay: float = WORKER_RECLAIM_MAX_DELAY_SEC,
-) -> float:
-    """Exponential backoff schedule for reclaims of a given attempt count.
-
-    Attempt 0 → 0s (fresh claims are never gated).
-    Attempt 1 → base_delay (30s default).
-    Attempt N → min(base_delay * 2^(N-1), max_delay).
-
-    At max_delay the curve flat-lines so we never exceed the 5-min reclaim
-    window. Pure function; unit-testable without Supabase.
-    """
-    if attempt_count <= 0:
-        return 0.0
-    # 2**(N-1) grows fast; clamp pre-multiplication too to avoid overflow on
-    # pathological inputs (e.g. attempt_count == 10**6 if the cap check was
-    # ever bypassed). Python ints don't overflow but float * big_int can.
-    exponent = min(attempt_count - 1, 30)
-    delay = base_delay * (2 ** exponent)
-    return min(delay, max_delay)
-
-
-def _is_backoff_elapsed(
-    attempt_count: int,
-    last_claim_at_iso: Any,
-    *,
-    now: datetime | None = None,
-    base_delay: float = WORKER_RECLAIM_BASE_DELAY_SEC,
-    max_delay: float = WORKER_RECLAIM_MAX_DELAY_SEC,
-) -> bool:
-    """True iff enough time has passed since the prior claim.
-
-    Fresh claims (attempt_count == 0) and rows missing ``last_claim_at``
-    return True — fail-open. A malformed timestamp is treated as missing.
-    """
-    if attempt_count <= 0:
-        return True
-    prior = _parse_iso_utc(last_claim_at_iso)
-    if prior is None:
-        return True
-    current = now or datetime.now(timezone.utc)
-    required = _compute_reclaim_delay(
-        attempt_count, base_delay=base_delay, max_delay=max_delay
-    )
-    return (current - prior).total_seconds() >= required
-
-
-async def _enforce_reclaim_policy_on_claim(
-    persistence,
-    job: dict,
-) -> dict | None:
-    """Gate a just-claimed job on the attempt-count cap + backoff schedule.
-
-    Runs immediately after ``persistence.claim_pipeline_job`` returns a row.
-    Exactly one of four outcomes:
-
-      1. Fresh claim (attempt_count == 0) or backoff elapsed → increment
-         the counter, stamp ``payload.last_claim_at`` + ``last_worker_host``,
-         write the row back via ``update_pipeline_job`` (preserving
-         status='running'), and return the mutated ``job`` dict.
-      2. Count exceeds ``WORKER_MAX_ATTEMPTS`` → flip the row to terminal
-         ``status='error'`` with ``payload.dead_lettered=true`` and
-         ``payload.failure_cause='attempts_exhausted'``, emit
-         ``worker_job_dead_lettered`` via the structured event sink, return
-         ``None`` so the supervisor picks the next job.
-      3. Backoff not yet elapsed → release the row back to
-         ``status='queued'`` preserving payload, return ``None``.
-      4. Persistence error during the policy check → log and fail-open by
-         returning the original job (we'd rather run once-too-often than
-         block forever on a PATCH hiccup).
-
-    The status flip to 'running' happened inside the claim RPC and is NOT
-    reverted by this function. When we release in case (3), the next claim
-    will pick it up again — the backoff window is enforced per-check, so a
-    persistently-stuck row will churn through a few release cycles before
-    its backoff clears. The hot-loop risk is mitigated by the worker's
-    ``POLL_INTERVAL_SECONDS`` sleep and by case (2)'s hard cap.
-    """
-    if persistence is None or not isinstance(job, dict):
-        return job
-
-    project_id = str(job.get("project_id") or "").strip()
-    job_key = str(job.get("job_key") or job.get("id") or "").strip()
-    if not project_id or not job_key:
-        # Malformed row — the downstream body would reject it anyway.
-        return job
-
-    raw_payload = job.get("payload") or {}
-    payload = dict(raw_payload) if isinstance(raw_payload, dict) else {}
-    attempt_count = _read_attempt_count(payload)
-    last_claim_at = payload.get("last_claim_at")
-    target_phase = int(job.get("target_phase") or 0)
-
-    # --- case 2: cap exhausted → dead-letter and move on ------------------
-    if attempt_count >= WORKER_MAX_ATTEMPTS:
-        failure_cause_last = str(
-            payload.get("failure_cause") or ""
-        ).strip() or None
-        dead_payload = dict(payload)
-        dead_payload["attempt_count"] = attempt_count
-        dead_payload["dead_lettered"] = True
-        dead_payload["dead_lettered_at"] = _utc_iso()
-        dead_payload["dead_lettered_by"] = WORKER_NAME
-        # Stamp a classified failure_cause so the Wave 4 UI surface renders
-        # the row as terminal rather than "still building". Preserve any
-        # prior subprocess-level failure_cause under `prior_failure_cause`
-        # so ops can see the original symptom that led to the cap.
-        if failure_cause_last and failure_cause_last != "attempts_exhausted":
-            dead_payload["prior_failure_cause"] = failure_cause_last
-        dead_payload["failure_cause"] = "attempts_exhausted"
-        try:
-            await persistence.update_pipeline_job(
-                project_id=project_id,
-                job_key=job_key,
-                status="error",
-                progress=100,
-                message=(
-                    f"Dead-letter: {attempt_count} attempts exceeded cap "
-                    f"{WORKER_MAX_ATTEMPTS}. "
-                    "Fix the underlying error and re-queue."
-                ),
-                active_phase=target_phase,
-                target_phase=target_phase,
-                payload=dead_payload,
-                worker_name=WORKER_NAME,
-            )
-        except Exception as exc:
-            log_exception(
-                LOGGER,
-                "worker_job_dead_letter_write_failed",
-                exc,
-                project_id=project_id,
-                job_key=job_key,
-                attempt_count=attempt_count,
-                max_attempts=WORKER_MAX_ATTEMPTS,
-            )
-            # Even if the PATCH fails we refuse to run the subprocess —
-            # returning None here is the fail-safe: the next claim will
-            # re-encounter the same cap check.
-        log_event(
-            LOGGER,
-            logging.ERROR,
-            "worker_job_dead_lettered",
-            project_id=project_id,
-            job_key=job_key,
-            attempt_count=attempt_count,
-            max_attempts=WORKER_MAX_ATTEMPTS,
-            prior_failure_cause=failure_cause_last,
-            last_claim_at=str(last_claim_at or ""),
-        )
-        # Emit a pipeline_events row (best-effort) so the UI + ops SQL see
-        # the dead-letter event alongside the existing `worker_job_failed`
-        # stream. Mirrors the shape used at the supervisor's exception path
-        # so dashboards can union-query them.
-        try:
-            await persistence.append_pipeline_event(
-                project_id=project_id,
-                event="worker_job_dead_lettered",
-                level="error",
-                job_key=job_key,
-                error_type="attempts_exhausted",
-                message=(
-                    f"Dead-letter after {attempt_count} attempts "
-                    f"(cap {WORKER_MAX_ATTEMPTS})."
-                ),
-                details={
-                    "attempt_count": attempt_count,
-                    "max_attempts": WORKER_MAX_ATTEMPTS,
-                    "prior_failure_cause": failure_cause_last,
-                    "last_claim_at": str(last_claim_at or ""),
-                    "last_worker_host": str(
-                        payload.get("last_worker_host") or ""
-                    ),
-                    "target_phase": target_phase,
-                    "worker_name": WORKER_NAME,
-                },
-            )
-        except Exception as exc:  # pragma: no cover - best-effort
-            log_exception(
-                LOGGER,
-                "worker_job_dead_lettered_event_emit_failed",
-                exc,
-                project_id=project_id,
-                job_key=job_key,
-            )
-        return None
-
-    # --- case 3: backoff not yet elapsed → release, try again later -------
-    if not _is_backoff_elapsed(attempt_count, last_claim_at):
-        required_delay = _compute_reclaim_delay(attempt_count)
-        try:
-            await persistence.update_pipeline_job(
-                project_id=project_id,
-                job_key=job_key,
-                status="queued",
-                progress=int(job.get("progress") or 0),
-                message=str(job.get("message") or ""),
-                active_phase=target_phase,
-                target_phase=target_phase,
-                payload=payload,
-                worker_name=WORKER_NAME,
-            )
-        except Exception as exc:
-            log_exception(
-                LOGGER,
-                "worker_job_backoff_release_failed",
-                exc,
-                project_id=project_id,
-                job_key=job_key,
-                attempt_count=attempt_count,
-            )
-            # Fail-open: if we can't release, let the job run. Better to
-            # over-attempt once than wedge the slot.
-            return job
-        log_event(
-            LOGGER,
-            logging.INFO,
-            "worker_job_backoff_deferred",
-            project_id=project_id,
-            job_key=job_key,
-            attempt_count=attempt_count,
-            required_delay_seconds=required_delay,
-            last_claim_at=str(last_claim_at or ""),
-        )
-        return None
-
-    # --- case 1: allowed → increment + stamp and proceed ------------------
-    next_attempt = attempt_count + 1
-    new_payload = dict(payload)
-    new_payload["attempt_count"] = next_attempt
-    new_payload["last_claim_at"] = _utc_iso()
-    try:
-        host = socket.gethostname()
-    except Exception:  # noqa: bare-except-ok
-        # gethostname() has failed on IPv6-only containers with malformed
-        # /etc/hostname. A forensics breadcrumb is not worth wedging the
-        # claim over — fall back to WORKER_NAME which already includes it.
-        host = ""
-    new_payload["last_worker_host"] = host or WORKER_NAME
-    try:
-        updated = await persistence.update_pipeline_job(
-            project_id=project_id,
-            job_key=job_key,
-            status="running",
-            progress=int(job.get("progress") or 0),
-            message=str(job.get("message") or ""),
-            active_phase=target_phase,
-            target_phase=target_phase,
-            payload=new_payload,
-            worker_name=WORKER_NAME,
-        )
-    except Exception as exc:
-        log_exception(
-            LOGGER,
-            "worker_job_attempt_count_write_failed",
-            exc,
-            project_id=project_id,
-            job_key=job_key,
-            attempt_count=next_attempt,
-        )
-        # Fail-open — the RPC already flipped status to running, so refusing
-        # the job here would leak it until the 5-min reclaim. Proceed with
-        # the in-memory mutation so downstream classifier/breaker logic
-        # still sees the incremented count.
-        mutated = dict(job)
-        mutated["payload"] = new_payload
-        return mutated
-    # `update_pipeline_job` returns the upserted row; prefer it so downstream
-    # consumers (circuit breaker, event emits) see the canonical shape.
-    if isinstance(updated, dict) and updated:
-        merged = dict(job)
-        merged.update(updated)
-        merged["payload"] = new_payload
-        return merged
-    mutated = dict(job)
-    mutated["payload"] = new_payload
-    return mutated
-
-
 async def run_claimed_job(job: dict) -> None:
     persistence = get_supabase_persistence()
     if persistence is None:
@@ -141422,19 +136797,6 @@ async def main() -> None:
                 slot_sem.release()
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)
                 continue
-            # Fix 6 / M5 — per-row attempt cap + exponential backoff +
-            # dead-letter. The RPC has already flipped the row to
-            # status='running', so we must decide here whether this claim
-            # actually gets to spawn a subprocess. Returns None when the row
-            # was dead-lettered or released back to queued; returns the
-            # (possibly-updated) job otherwise. See
-            # `_enforce_reclaim_policy_on_claim` for the full state table.
-            policied_job = await _enforce_reclaim_policy_on_claim(persistence, job)
-            if policied_job is None:
-                slot_sem.release()
-                await asyncio.sleep(POLL_INTERVAL_SECONDS)
-                continue
-            job = policied_job
             in_flight = len(active_tasks) + 1
             log_event(
                 LOGGER,

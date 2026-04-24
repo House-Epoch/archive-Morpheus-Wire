@@ -3,11 +3,14 @@ from __future__ import annotations
 from pathlib import Path
 
 from build_architecture_reports import (
+    MANUAL_SECTION_BEGIN_MARKER,
+    MANUAL_SECTION_END_MARKER,
     DependencyEdge,
     analyze_python_dependencies,
     archive_existing_outputs,
     build_reports,
     collect_repo_files,
+    extract_manual_section,
     render_repo_snapshot_index,
     render_repo_snapshot_parts,
 )
@@ -26,6 +29,7 @@ def test_collect_repo_files_excludes_docs_architecture_output_and_git(tmp_path: 
     _write(tmp_path / ".codex-runtime" / "log.txt", "ignored")
     _write(tmp_path / ".env", "SECRET=value")
     _write(tmp_path / ".env.local", "OTHER_SECRET=value")
+    _write(tmp_path / ".playwright-cli" / "console-2026.log", "runtime artifact")
     _write(tmp_path / "dist" / "bundle.js", "ignored")
     _write(tmp_path / "docs" / "guide.md", "ignored")
     _write(tmp_path / "docs" / "Architecture" / "0_archived" / "stamp" / "old.md", "ignored")
@@ -160,3 +164,69 @@ def test_build_reports_writes_stable_architectural_report_entrypoint(tmp_path: P
     assert "10_repo_snapshot_part_001.md" in content
     assert "Re-run the architecture report script after major code changes" in content
     assert result["compat_report_path"] == compat_report
+
+
+def test_extract_manual_section_returns_none_when_file_or_markers_missing(tmp_path: Path) -> None:
+    missing = tmp_path / "absent.md"
+    assert extract_manual_section(missing) is None
+
+    no_markers = tmp_path / "no_markers.md"
+    _write(no_markers, "# Architecture Summary\n\nno manual block here\n")
+    assert extract_manual_section(no_markers) is None
+
+    only_begin = tmp_path / "only_begin.md"
+    _write(only_begin, f"# Architecture Summary\n\n{MANUAL_SECTION_BEGIN_MARKER}\nbody\n")
+    assert extract_manual_section(only_begin) is None
+
+
+def test_extract_manual_section_roundtrips_marker_block(tmp_path: Path) -> None:
+    summary = tmp_path / "00_architecture_summary.md"
+    manual_body = (
+        f"{MANUAL_SECTION_BEGIN_MARKER}\n"
+        "## Unified Operational Architecture\n\n"
+        "Critical framing that should survive regeneration.\n"
+        f"{MANUAL_SECTION_END_MARKER}"
+    )
+    _write(summary, f"# Architecture Summary\n\n{manual_body}\n\n## Auto-Generated Repo Inventory\n")
+
+    assert extract_manual_section(summary) == manual_body
+
+
+def test_build_reports_preserves_manual_section_across_regeneration(tmp_path: Path) -> None:
+    _write(tmp_path / "AGENT_READ_HERE_FIRST" / "README.md", "read me first\n")
+    _write(tmp_path / "src" / "module.py", "value = 1\n")
+    output_dir = tmp_path / "docs" / "Architecture"
+    archive_dir = output_dir / "0_archived"
+    manual_body = (
+        f"{MANUAL_SECTION_BEGIN_MARKER}\n"
+        "## Preserved Framing\n\n"
+        "This paragraph must survive regeneration.\n"
+        f"{MANUAL_SECTION_END_MARKER}"
+    )
+    _write(
+        output_dir / "00_architecture_summary.md",
+        f"# Architecture Summary\n\n{manual_body}\n\n## Stale Auto Content\n",
+    )
+
+    build_reports(tmp_path, output_dir, archive_dir, snapshot_max_bytes=1024)
+
+    regenerated = (output_dir / "00_architecture_summary.md").read_text(encoding="utf-8")
+    assert MANUAL_SECTION_BEGIN_MARKER in regenerated
+    assert MANUAL_SECTION_END_MARKER in regenerated
+    assert "Preserved Framing" in regenerated
+    assert "This paragraph must survive regeneration." in regenerated
+    assert "## Auto-Generated Repo Inventory" in regenerated
+    assert "## Stale Auto Content" not in regenerated
+
+
+def test_build_reports_omits_manual_section_when_summary_absent(tmp_path: Path) -> None:
+    _write(tmp_path / "AGENT_READ_HERE_FIRST" / "README.md", "read me first\n")
+    _write(tmp_path / "src" / "module.py", "value = 1\n")
+    output_dir = tmp_path / "docs" / "Architecture"
+    archive_dir = output_dir / "0_archived"
+
+    build_reports(tmp_path, output_dir, archive_dir, snapshot_max_bytes=1024)
+
+    regenerated = (output_dir / "00_architecture_summary.md").read_text(encoding="utf-8")
+    assert MANUAL_SECTION_BEGIN_MARKER not in regenerated
+    assert "## Auto-Generated Repo Inventory" not in regenerated
