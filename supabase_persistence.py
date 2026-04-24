@@ -1784,6 +1784,26 @@ class SupabasePersistence:
         attempt_count: int | None = None,
         next_eligible_at: str | None | _Unset = _UNSET,
     ) -> dict[str, Any]:
+        # Fresh requeue: transitioning to status='queued' is *always* a new
+        # attempt, regardless of whether the prior run errored or completed.
+        # The claim RPC unconditionally increments attempt_count on every
+        # queued→running transition (see migration
+        # 20260424014518_pipeline_job_reclaim_hardening.sql), so without
+        # this reset a requeued row inherits the prior run's count and
+        # dead-letters at cap 5 on first claim — exactly the symptom seen
+        # on interknotted_1777018469798 (reclaimed 6 times over 7 h, each
+        # fresh run from a UI re-open tipped the counter past the cap
+        # *before* the pipeline subprocess ever started).
+        #
+        # If the caller passed `payload` explicitly we still honour it for
+        # every field they set, but strip the `dead_lettered`/
+        # `dead_lettered_at`/`dead_lettered_by` sentinels so the UI
+        # doesn't render a cleared row as still-failed.
+        payload_out: dict[str, Any] = dict(payload or {})
+        if status == "queued":
+            for key in ("dead_lettered", "dead_lettered_at", "dead_lettered_by", "prior_failure_cause"):
+                payload_out.pop(key, None)
+
         row = {
             "project_id": project_id,
             "job_key": job_key,
@@ -1793,19 +1813,30 @@ class SupabasePersistence:
             "active_phase": active_phase,
             "target_phase": target_phase,
             "cancel_requested": cancel_requested if cancel_requested is not None else False,
-            "payload": payload or {},
+            "payload": payload_out,
             "result": result or {},
             "worker_name": worker_name,
             "claimed_by": worker_name,
             "completed_at": _utc_now() if status in {"complete", "error"} else None,
             "updated_at": _utc_now(),
         }
+        if status == "queued":
+            # Unbounded-climb fix (origin/main 6079e4e): zero the attempt
+            # counter on every queued transition so a fresh user-driven
+            # requeue (or PipelineCatchup enqueue) gets the full retry
+            # budget again. The claim RPC post-increments this to 1 on
+            # the first claim. Also clear backoff/started/completed
+            # timestamps so the worker can pick the row up immediately.
+            row["attempt_count"] = 0
+            row["next_eligible_at"] = None
+            row["started_at"] = None
+            row["completed_at"] = None
         # Phase-3 loop fix (2026-04-24): allow the web runtime to explicitly
-        # reset attempt_count / next_eligible_at when re-queueing after a
-        # failure. The old upsert path let these fields persist across
-        # re-queues, so the claim RPC would bump attempt_count straight into
-        # the dead-letter cap on the next claim — dead-lettering the job
-        # without ever running the pipeline.
+        # override attempt_count / next_eligible_at regardless of status.
+        # `clear_worker_failure` calls this with status='error' + attempt_count=0
+        # to reset the counter without flipping the row to queued (the operator
+        # must still POST /retry explicitly). The explicit override wins over
+        # the queued-transition auto-reset above.
         if attempt_count is not None:
             row["attempt_count"] = int(attempt_count)
         if not isinstance(next_eligible_at, _Unset):
