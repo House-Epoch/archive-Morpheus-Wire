@@ -1,4 +1,4 @@
-"""Local CLI-compatible Grok runner used as the repo's process-based LLM adapter."""
+"""Morpheus Wire web-runtime Grok adapter used by process-based agents."""
 
 from __future__ import annotations
 
@@ -54,7 +54,13 @@ def _should_enable_project_tools(task_hint: str, system_prompt: str) -> bool:
     if any(token in lowered_hint for token in ("creative_coordinator", "prose_worker", "director")):
         return True
     lowered_prompt = system_prompt.lower()
-    return "your working directory is the project root" in lowered_prompt or "available skills" in lowered_prompt
+    project_runtime_markers = (
+        "your working directory is the project root",
+        "project-relative artifact",
+        "available skills",
+        "active project artifact root",
+    )
+    return any(marker in lowered_prompt for marker in project_runtime_markers)
 
 
 def _tool_reasoning_model(task_hint: str) -> str:
@@ -165,7 +171,7 @@ def _run_interactive_mode(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="ScreenWire local Grok agent runner")
+    parser = argparse.ArgumentParser(description="Morpheus Wire web runtime Grok agent runner")
     parser.add_argument("-p", "--prompt", default="")
     parser.add_argument("--print", action="store_true", dest="print_mode")
     parser.add_argument("--system-prompt", default="")

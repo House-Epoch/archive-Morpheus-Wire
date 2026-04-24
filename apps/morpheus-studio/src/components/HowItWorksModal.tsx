@@ -10,38 +10,38 @@ interface HowItWorksModalProps {
 const steps = [
   {
     id: 1,
-    title: 'Upload Your Story',
-    description: 'Upload scripts, treatments, or source materials.',
+    title: 'Upload',
+    description: 'Drop in a script, treatment, or outline. PDF, DOCX, or plain text. Morpheus ingests pages, dialogue, and scene headings.',
     icon: FileText,
   },
   {
     id: 2,
-    title: 'AI Agent Analyzes',
-    description: 'Extracts characters, locations, scenes, and narrative.',
+    title: 'Extract',
+    description: 'The agent reads the material end to end and produces a structured brief: cast, locations, scenes, and beats, ready for you to audit.',
     icon: Sparkles,
   },
   {
     id: 3,
-    title: 'Generate Cast & Locations',
-    description: 'Visual references created for every element.',
+    title: 'Reference',
+    description: "Every character and setting is rendered as a reference pack. Approve the takes that match your vision; regenerate what doesn't.",
     icon: Users,
   },
   {
     id: 4,
-    title: 'Create Storyboard',
-    description: 'Shot-by-shot visual plan generated.',
+    title: 'Storyboard',
+    description: 'Approved references become shot-by-shot boards: framing, action, mood. Reorder panels and re-render any frame in place.',
     icon: LayoutGrid,
   },
   {
     id: 5,
-    title: 'Generate Frames',
-    description: 'Storyboards become full-quality frames.',
+    title: 'Timeline',
+    description: 'Panels land on a timeline with pacing and beats preserved. Trim, rearrange, and preview the cut without leaving the studio.',
     icon: Image,
   },
   {
     id: 6,
-    title: 'Build Timeline & Export',
-    description: 'Arrange, edit, and export your video.',
+    title: 'Export',
+    description: 'Render the final video, a PDF lookbook for the pitch, or hand the whole project off to production untouched.',
     icon: Film,
   }
 ];
@@ -99,7 +99,7 @@ export function HowItWorksModal({ isOpen, onClose }: HowItWorksModalProps) {
               <Icon size={18} style={{ color: 'var(--accent)' }} />
             </div>
             <div>
-              <h3>How it works</h3>
+              <h3>Dream to production</h3>
               <p>
                 Step {currentStep + 1} of {steps.length}
               </p>

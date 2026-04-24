@@ -34,41 +34,47 @@ interface HeadlineItem {
 }
 
 const HEADLINE_DEFAULT: HeadlineItem[] = [
-  { kind: 'title', text: 'Warming the <em>wire</em>…' },
-  { kind: 'snippet', kicker: 'Now', text: 'Mapping scenes with <em>Grok-4</em>.' },
+  { kind: 'title', text: 'Dream. <em>Connect.</em> Build.' },
+  { kind: 'snippet', kicker: 'Upload', text: 'Drop in a <em>script</em>, treatment, outline, or reference pack.' },
   {
     kind: 'tip',
-    kicker: 'Directing',
-    text: 'Talk to the Creative Coordinator like a DP — <em>“Scene 2, cold blue rain”</em> beats any prompt.',
+    kicker: 'Step 01',
+    text: 'Morpheus ingests pages, dialogue, scene headings, and visual references before it draws.',
   },
-  { kind: 'snippet', kicker: 'Pipeline', text: 'Forty workers, <em>in parallel</em>.' },
+  { kind: 'snippet', kicker: 'Extract', text: 'The agent reads the material end to end and builds a structured brief.' },
   {
     kind: 'tip',
-    kicker: 'Continuity',
-    text: 'Pin a prop once — the validator re-runs on every affected frame, for the rest of the film.',
+    kicker: 'Step 02',
+    text: 'Cast, locations, scenes, and beats become a production map you can audit.',
   },
-  { kind: 'title', text: 'Composing the <em>frame</em>…' },
+  { kind: 'snippet', kicker: 'Reference', text: 'Characters and settings render as a reference pack for approval.' },
   {
     kind: 'tip',
-    kicker: 'Shortcut',
-    text: 'Press <em>⌘ K</em> to jump to any scene, frame or character.',
+    kicker: 'Step 03',
+    text: 'Approve the takes that match your vision; regenerate what does not.',
   },
-  { kind: 'snippet', kicker: 'Assets', text: 'Cast composites cached on <em>Supabase</em>.' },
+  { kind: 'snippet', kicker: 'Storyboard', text: 'Approved references become shot-by-shot boards: framing, action, mood.' },
   {
     kind: 'tip',
-    kicker: 'Style',
-    text: 'Drop a reference reel on a scene — palette, grain and lensing re-tag across the cut.',
+    kicker: 'Step 04',
+    text: 'Reorder panels and re-render any frame in place without leaving the studio.',
   },
-  { kind: 'title', text: 'Stitching the <em>cut</em>…' },
+  { kind: 'snippet', kicker: 'Timeline', text: 'Panels land on a timeline with pacing and story beats preserved.' },
   {
-    kind: 'snippet',
+    kind: 'tip',
+    kicker: 'Step 05',
+    text: 'Trim, rearrange, and preview the cut while the build keeps its context.',
+  },
+  { kind: 'title', text: 'Bring a <em>script</em>. Leave with a production.' },
+  {
+    kind: 'tip',
     kicker: 'Export',
-    text: '<em>ffmpeg</em> on your machine. MP4 and EDL, local delivery.',
+    text: 'Render the final video, a PDF lookbook for the pitch, or hand the project to production untouched.',
   },
   {
     kind: 'tip',
-    kicker: 'Undo',
-    text: 'Every change is a commit. Rewind a whole scene with <em>⌘ Z</em>, or branch from any frame.',
+    kicker: 'Private beta',
+    text: 'Request access with a sample page. Invitations usually follow within a week.',
   },
 ];
 
@@ -423,7 +429,7 @@ export function LoadingScreen({
         </main>
 
         <footer className="mw-loader-bottom">
-          <div className="mw-loader-bottom-note">Dream. Connect. Build.</div>
+          <div className="mw-loader-bottom-note">Dream · Connect · Build</div>
           <div className="mw-loader-bottom-right">
             <span>
               <span className="mw-loader-bottom-dot" /> lat {latencyMs}ms

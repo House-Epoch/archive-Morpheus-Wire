@@ -30,29 +30,29 @@ const creativityLevels: {
 }[] = [
   {
     level: 'strict',
-    name: 'Strict',
-    description: 'Follow the plan exactly. Maximum fidelity to your creative vision.',
+    name: 'Exact Dream',
+    description: 'Stay locked to the supplied script, references, and visual intent.',
     icon: Lock,
     freedoms: [
-      'Exact shot composition matching storyboard',
-      'Precise color grading per scene',
-      'Character consistency enforced',
+      'Exact shot composition from the storyboard',
+      'Reference style held across scenes',
+      'Character continuity enforced',
     ],
     constraints: [
-      'No creative deviations from plan',
-      'Limited improvisation on set',
-      'Strict adherence to script',
+      'No creative drift from the supplied plan',
+      'Minimal visual improvisation',
+      'Strict script adherence',
     ],
   },
   {
     level: 'balanced',
-    name: 'Balanced',
-    description: 'Follow the story with room for organic moments.',
+    name: 'Director Balance',
+    description: 'Preserve the story while letting Morpheus find stronger visual moments.',
     icon: Scale,
     freedoms: [
-      'Minor framing adjustments allowed',
-      'Natural lighting variations',
-      'Subtle character expression freedom',
+      'Minor framing improvements allowed',
+      'Natural lighting variation',
+      'Subtle expression freedom',
     ],
     constraints: [
       'Core story beats preserved',
@@ -62,13 +62,13 @@ const creativityLevels: {
   },
   {
     level: 'creative',
-    name: 'Creative',
-    description: 'Keep the story, but allow creative reframes and interpretations.',
+    name: 'Visual Exploration',
+    description: 'Keep the arc, but let the engine search for bolder images and pacing.',
     icon: Zap,
     freedoms: [
       'Alternative shot angles explored',
       'Creative color interpretations',
-      'Emphasis on mood over precision',
+      'Mood can lead the image',
     ],
     constraints: [
       'Narrative arc preserved',
@@ -78,14 +78,14 @@ const creativityLevels: {
   },
   {
     level: 'unbounded',
-    name: 'Unbounded',
-    description: 'Explore new angles and pacing while staying true to the arc.',
+    name: 'Dream Logic',
+    description: 'Let Morpheus Wire push the idea into surreal, cinematic variations.',
     icon: Circle,
     freedoms: [
-      'Full creative interpretation',
+      'Full visual interpretation',
       'Experimental compositions',
       'Dynamic pacing adjustments',
-      'Artistic license maximized',
+      'Maximum dream-state license',
     ],
     constraints: [
       'Core story arc honored',
@@ -245,7 +245,7 @@ export function OnboardingWizard() {
       }
 
       if (!desktopService.isAvailable()) {
-        setSubmitError('Desktop backend is unavailable. Fully restart Morpheus and try again.');
+        setSubmitError('Morpheus web runtime is unavailable. Check the deployment logs and try again.');
         return;
       }
 
@@ -273,7 +273,7 @@ export function OnboardingWizard() {
             name: 'Preproduction Build',
             status: 'running',
             progress: 5,
-            message: job.message || 'Initializing project build...',
+            message: job.message || 'Wiring your idea into a visual production plan...',
           },
         ]);
         updateProjectStatus('generating_assets');
@@ -337,12 +337,12 @@ export function OnboardingWizard() {
       data-testid="onboarding-wizard"
     >
       <div className="wizard-header">
-        <span className="wizard-overline">Project Setup</span>
+        <span className="wizard-overline">Dream intake</span>
         <h1 className="wizard-title">
           {currentProject?.name || 'New Project'}
         </h1>
         <p className="wizard-subtitle">
-          Configure your production settings
+          Prompt to film starts here: share the idea, script, or reference images.
         </p>
         <div className="wizard-progress">
           {[1, 2].map((stepNumber) => (
@@ -363,7 +363,7 @@ export function OnboardingWizard() {
           <div className="wizard-step">
             <div className="step-label">Step 1 of 2</div>
             <h2 className="step-title">
-              Tell us your story
+              Share the dream
             </h2>
             
             <div className="wizard-stack">
@@ -378,7 +378,7 @@ export function OnboardingWizard() {
                   data-testid="onboarding-idea"
                   value={ideaText}
                   onChange={(e) => setIdeaText(e.target.value)}
-                  placeholder="Type out your idea or drag and drop your files..."
+                  placeholder="Write the idea, paste a scene, describe the film, or drop reference images..."
                   className="story-intake-input"
                   style={{ minHeight: isMobile ? '150px' : '200px' }}
                 />
@@ -391,7 +391,7 @@ export function OnboardingWizard() {
                     onClick={() => document.getElementById('file-input')?.click()}
                   >
                     <Upload size={14} />
-                    Upload files
+                    Add references
                   </button>
                   <input
                     id="file-input"
@@ -411,7 +411,7 @@ export function OnboardingWizard() {
               {uploadedFiles.length > 0 && (
                 <div className="upload-list">
                   <p className="wizard-field-label">
-                    Uploaded files ({uploadedFiles.length})
+                    Reference pack ({uploadedFiles.length})
                   </p>
                   <div className="upload-list-body">
                     {uploadedFiles.map((file, index) => (
@@ -444,7 +444,7 @@ export function OnboardingWizard() {
               >
                 <div ref={mediaDropdownRef} className="wizard-field media-style-field">
                   <label className="wizard-field-label">
-                    Media Style
+                    Visual language
                   </label>
                   <button
                     type="button"
@@ -497,7 +497,7 @@ export function OnboardingWizard() {
 
                 <div className="wizard-field">
                   <label className="wizard-field-label">
-                    Frame Budget
+                    Frame target
                   </label>
                   <input
                     type="text"
@@ -508,7 +508,7 @@ export function OnboardingWizard() {
                     onChange={(e) => setFrameCount(e.target.value)}
                   />
                   <p className="wizard-note">
-                    Use <strong>auto</strong> for uncapped, highest-effort coverage, or enter a positive frame count.
+                    Use <strong>auto</strong> when the idea should decide the shot count, or set a target frame count.
                   </p>
                 </div>
               </div>
@@ -529,10 +529,10 @@ export function OnboardingWizard() {
           <div className="wizard-step">
             <div className="step-label">Step 2 of 2</div>
             <h2 className="step-title">
-              How much creative freedom?
+              How should Morpheus dream with you?
             </h2>
             <p className="wizard-step-copy">
-              Choose how closely Morpheus should follow your plan versus exploring creative alternatives.
+              Choose how closely Morpheus Wire should follow your script and references while turning language into visuals.
             </p>
             
             <div
@@ -594,10 +594,10 @@ export function OnboardingWizard() {
               isSubmitting ? (
                 <>
                   <Loader2 size={14} className="btn-spinner" />
-                  <span>Starting build…</span>
+                  <span>Wiring the dream…</span>
                 </>
               ) : (
-                'Create Project'
+                'Build Visual Plan'
               )
             ) : (
               'Next'

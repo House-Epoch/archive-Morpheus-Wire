@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """graph_sync_assets — Sync generated asset paths into the graph and manifest.
 
-After asset generation (Phase 3), image files exist on disk but their paths
-are not recorded in the graph or manifest.  This script scans the standard
-asset directories, matches files to graph entities by ID, and updates both
-the graph AND the manifest so that:
+After asset generation (Phase 3), image artifacts may exist in the runtime
+artifact mirror before their project-relative paths are recorded in the graph
+or manifest.  This script scans the standard asset directories, matches files
+to graph entities by ID, and updates both the graph AND the manifest so that:
   - prompt assembly can resolve ref_images (reads graph)
   - quality gates can verify assets (reads manifest)
 
-Scanning strategy: disk-first.  The manifest is a secondary source for paths
-that don't follow the standard naming convention.
+Scanning strategy: artifact mirror first.  The manifest is a secondary source
+for paths that don't follow the standard naming convention.
 
 Usage:
     python3 $SKILLS_DIR/graph_sync_assets --project-dir .
@@ -43,7 +43,7 @@ def main():
 
     synced = 0
 
-    # ── Cast composites: scan disk first, then manifest fallback ─────────
+    # ── Cast composites: scan artifact mirror first, then manifest fallback ─────────
     composites_dir = project_dir / "cast" / "composites"
     if composites_dir.is_dir():
         for cast_id, cast_node in graph.cast.items():
@@ -55,7 +55,7 @@ def main():
                     cast_node.composite_path = rel_path
                     cast_node.composite_status = "generated"
                     synced += 1
-                    print(f"  Synced cast composite (disk): {cast_id} -> {rel_path}")
+                    print(f"  Synced cast composite (artifact): {cast_id} -> {rel_path}")
                 # Also update manifest
                 _upsert_manifest_entry(manifest, "cast", "castId", cast_id,
                                        {"compositePath": rel_path})
@@ -71,7 +71,7 @@ def main():
                 synced += 1
                 print(f"  Synced cast composite (manifest): {cast_id} -> {comp_path}")
 
-    # ── Location primary images: scan disk first ─────────────────────────
+    # ── Location primary images: scan artifact mirror first ─────────────────────────
     loc_primary_dir = project_dir / "locations" / "primary"
     if loc_primary_dir.is_dir():
         for loc_id, loc_node in graph.locations.items():
@@ -82,7 +82,7 @@ def main():
                     loc_node.primary_image_path = rel_path
                     loc_node.image_status = "generated"
                     synced += 1
-                    print(f"  Synced location image (disk): {loc_id} -> {rel_path}")
+                    print(f"  Synced location image (artifact): {loc_id} -> {rel_path}")
                 _upsert_manifest_entry(manifest, "locations", "locationId", loc_id,
                                        {"primaryImagePath": rel_path})
 
@@ -97,7 +97,7 @@ def main():
                 synced += 1
                 print(f"  Synced location image (manifest): {loc_id} -> {img_path}")
 
-    # ── Prop images: scan disk first ─────────────────────────────────────
+    # ── Prop images: scan artifact mirror first ─────────────────────────────────────
     props_dir = project_dir / "props" / "generated"
     if props_dir.is_dir():
         for prop_id, prop_node in graph.props.items():
@@ -107,7 +107,7 @@ def main():
                 if prop_node.image_path != rel_path:
                     prop_node.image_path = rel_path
                     synced += 1
-                    print(f"  Synced prop image (disk): {prop_id} -> {rel_path}")
+                    print(f"  Synced prop image (artifact): {prop_id} -> {rel_path}")
                 _upsert_manifest_entry(manifest, "props", "propId", prop_id,
                                        {"imagePath": rel_path})
 
@@ -121,7 +121,7 @@ def main():
                 synced += 1
                 print(f"  Synced prop image (manifest): {prop_id} -> {img_path}")
 
-    # ── Frame composed images: scan disk first ───────────────────────────
+    # ── Frame composed images: scan artifact mirror first ───────────────────────────
     composed_dir = project_dir / "frames" / "composed"
     if composed_dir.is_dir():
         for frame_id, frame_node in graph.frames.items():
@@ -143,7 +143,7 @@ def main():
                 graph.frames[frame_id].composed_image_path = img_path
                 synced += 1
 
-    # ── Storyboard grid composites + cells: scan disk ──────────────────
+    # ── Storyboard grid composites + cells: scan artifact mirror ──────────────────
     storyboard_dir = project_dir / "frames" / "storyboards"
     if storyboard_dir.is_dir():
         for grid_id, grid_node in graph.storyboard_grids.items():
@@ -158,7 +158,7 @@ def main():
                     grid_node.composite_image_path = rel_path
                     grid_node.storyboard_status = "generated"
                     synced += 1
-                    print(f"  Synced grid composite (disk): {grid_id} -> {rel_path}")
+                    print(f"  Synced grid composite (artifact): {grid_id} -> {rel_path}")
             # Cell images directory
             frames_subdir = grid_dir / "frames"
             if frames_subdir.is_dir() and any(frames_subdir.glob("*.png")):
@@ -166,7 +166,7 @@ def main():
                 if grid_node.cell_image_dir != rel_cell_dir:
                     grid_node.cell_image_dir = rel_cell_dir
                     synced += 1
-                    print(f"  Synced grid cell dir (disk): {grid_id} -> {rel_cell_dir}")
+                    print(f"  Synced grid cell dir (artifact): {grid_id} -> {rel_cell_dir}")
 
     manifest["storyboardGrids"] = [
         {
@@ -207,7 +207,7 @@ def main():
     tmp_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     tmp_path.replace(manifest_path)
 
-    print(f"SUCCESS: Synced {synced} asset paths (disk scan + manifest) into graph and manifest")
+    print(f"SUCCESS: Synced {synced} asset paths (artifact scan + manifest) into graph and manifest")
 
 
 def _upsert_manifest_entry(manifest: dict, collection: str, key_field: str,

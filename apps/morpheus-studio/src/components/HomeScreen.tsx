@@ -37,15 +37,15 @@ const PROJECT_COVERS = [
 ];
 
 const PROJECT_STATUS_LABELS: Record<Project['status'], string> = {
-  draft: 'Draft',
-  onboarding: 'Setup',
-  skeleton_review: 'Building Review Pack',
-  generating_assets: 'Building Review Pack',
-  reference_review: 'Reference Review',
-  generating_frames: 'Generating Frames',
-  timeline_review: 'Timeline Review',
-  generating_video: 'Rendering Video',
-  complete: 'Complete',
+  draft: 'Dream saved',
+  onboarding: 'Prompt setup',
+  skeleton_review: 'Story blueprint ready',
+  generating_assets: 'Building visual world',
+  reference_review: 'Reference review',
+  generating_frames: 'Painting frames',
+  timeline_review: 'Timeline cut ready',
+  generating_video: 'Rendering film',
+  complete: 'Film ready',
 };
 
 function getStoredProjectId(key: string): string | null {
@@ -129,7 +129,7 @@ export function HomeScreen() {
           setDisplayProjects(page.items);
         }
       } catch (error) {
-        console.error('Failed to load desktop projects:', error);
+        console.error('Failed to load Morpheus builds:', error);
         if (!cancelled) {
           if (surfaceErrors) {
             setActionError('Failed to load web projects.');
@@ -197,11 +197,11 @@ export function HomeScreen() {
       return;
     }
     if (desktopService.isElectronHost() && !desktopService.isAvailable()) {
-      setActionError('Desktop bridge unavailable. Fully restart Morpheus and try again.');
+      setActionError('Morpheus runtime bridge is unavailable. Fully restart Morpheus and try again.');
       return;
     }
     if (!desktopService.isAvailable()) {
-      setActionError('Desktop backend is unavailable. Launch Morpheus through Electron to create a project.');
+      setActionError('Morpheus web runtime is unavailable. Check the deployment logs and try again.');
       return;
     }
     setIsCreatingProject(true);
@@ -238,7 +238,7 @@ export function HomeScreen() {
       setShowNewProjectModal(false);
       setNewProjectName('');
     } catch (error) {
-      console.error('Failed to create desktop project:', error);
+      console.error('Failed to create Morpheus build:', error);
       setActionError(error instanceof Error ? error.message : 'Failed to create project.');
     } finally {
       setIsCreatingProject(false);
@@ -279,11 +279,11 @@ export function HomeScreen() {
     }
     setActionError(null);
     if (desktopService.isElectronHost() && !desktopService.isAvailable()) {
-      setActionError('Desktop bridge unavailable. Fully restart Morpheus and try again.');
+      setActionError('Morpheus runtime bridge is unavailable. Fully restart Morpheus and try again.');
       return;
     }
     if (!desktopService.isAvailable()) {
-      setActionError('Desktop backend is unavailable. Launch Morpheus through Electron to open a project.');
+      setActionError('Morpheus web runtime is unavailable. Check the deployment logs and try again.');
       return;
     }
     // Navigate to ProjectWorkspace immediately so the user sees the
@@ -304,7 +304,7 @@ export function HomeScreen() {
         return;
       }
     } catch (error) {
-      console.error('Failed to select desktop project:', error);
+      console.error('Failed to select Morpheus build:', error);
       restoreHomeWithError(error instanceof Error ? error.message : 'Failed to open project.');
     } finally {
       setOpeningProjectId(null);
@@ -355,7 +355,7 @@ export function HomeScreen() {
   const projectSummary = (project: Project) =>
     project.coverSummary ||
     project.description ||
-    'Open the workspace to continue shaping cast, scenes, and timeline output.';
+    'Open the workspace to keep turning the idea into cast, scenes, frames, and film.';
 
   const activeProjects = sortedProjects.filter((project) => project.status !== 'complete').length;
   const completedProjects = sortedProjects.filter((project) => project.status === 'complete').length;
@@ -455,10 +455,10 @@ export function HomeScreen() {
           </div>
           <div className="home-splash-vignette" />
           <div className="home-splash-copy">
-            <span className="hero-eyebrow">Morpheus Studio</span>
-            <h1 className="home-splash-title">Build the visual world before the first final render.</h1>
+            <span className="hero-eyebrow">Morpheus Wire</span>
+            <h1 className="home-splash-title">Dream. Prompt. See your film take shape.</h1>
             <p className="home-splash-subtitle">
-              Loading your project directory, recent work, and cover art.
+              Loading your prompt-to-film workspace, reference worlds, and recent visual builds.
             </p>
             <div className="home-splash-progress" aria-hidden="true">
               <span className="home-splash-progress-bar" />
@@ -508,7 +508,7 @@ export function HomeScreen() {
                 </div>
               </div>
               <div className="directory-feature-body">
-                <span className="directory-feature-kicker">Resume first</span>
+                <span className="directory-feature-kicker">Keep building the dream</span>
                 <h2 className="directory-feature-title">{featuredProject.name}</h2>
                 <p className="directory-feature-summary">{projectSummary(featuredProject)}</p>
                 <div className="directory-feature-meta">
@@ -523,11 +523,11 @@ export function HomeScreen() {
                   {openingProjectId === featuredProject.id ? (
                     <>
                       <Loader2 size={14} className="btn-spinner" />
-                      Opening workspace…
+                      Opening film workspace…
                     </>
                   ) : (
                     <>
-                      Open workspace
+                      Open film workspace
                       <ArrowRight size={14} />
                     </>
                   )}
@@ -536,23 +536,23 @@ export function HomeScreen() {
             </button>
 
             <aside className="directory-stats-panel glass-panel">
-              <span className="section-kicker">Overview</span>
+              <span className="section-kicker">Creation pulse</span>
               <div className="directory-stats-grid">
                 <div className="directory-stat">
                   <strong>{sortedProjects.length}</strong>
-                  <span>projects tracked</span>
+                  <span>dreams wired</span>
                 </div>
                 <div className="directory-stat">
                   <strong>{activeProjects}</strong>
-                  <span>in progress</span>
+                  <span>in motion</span>
                 </div>
                 <div className="directory-stat">
                   <strong>{completedProjects}</strong>
-                  <span>completed</span>
+                  <span>films ready</span>
                 </div>
                 <div className="directory-stat">
                   <strong>{averageProgress}%</strong>
-                  <span>average readiness</span>
+                  <span>average clarity</span>
                 </div>
               </div>
               <button
@@ -561,18 +561,18 @@ export function HomeScreen() {
                 onClick={() => void handleProjectClick(featuredProject)}
               >
                 <FolderOpen size={15} />
-                Jump back into the last opened project
+                Jump back into the last visual build
               </button>
             </aside>
           </div>
         ) : (
           <div className="directory-empty-state glass-panel">
-            <span className="workspace-empty-kicker">Fresh directory</span>
-            <h2>No projects yet.</h2>
-            <p>Start a project and Morpheus will generate the workspace, directory cover art, and the first review pack from here.</p>
+            <span className="workspace-empty-kicker">Dream queue empty</span>
+            <h2>Start with an idea.</h2>
+            <p>Share a prompt, script, or reference images. Morpheus Wire will build the first visual workspace from there.</p>
             <button type="button" className="btn-accent" onClick={openCreateProjectModal}>
               <Plus size={15} />
-              Create the first project
+              Start the first film build
             </button>
           </div>
         )}
@@ -580,7 +580,7 @@ export function HomeScreen() {
         <section className="directory-recent-section glass-panel">
           <div className="directory-section-header">
             <div>
-              <span className="section-kicker">All Projects</span>
+              <span className="section-kicker">All film builds</span>
             </div>
             {hasHiddenProjects ? (
               <button
@@ -630,9 +630,9 @@ export function HomeScreen() {
             }}
           >
             <div className="modal-header">
-              <h3 className="modal-title">Create New Project</h3>
+              <h3 className="modal-title">Start a Morpheus Wire build</h3>
               <p className="modal-subtitle">
-                Start your creative journey. You can always change these details later.
+                Name the dream first. You will add the idea, script, and reference images next.
               </p>
             </div>
 
@@ -643,18 +643,18 @@ export function HomeScreen() {
             ) : null}
 
             <div className="modal-form-group">
-              <label className="field-label">Project Name *</label>
+              <label className="field-label">Film build name *</label>
               <input
                 type="text"
                 className="input-field"
                 data-testid="create-project-name"
-                placeholder="e.g., The Lighthouse"
+                placeholder="e.g., The Lighthouse Dream"
                 value={newProjectName}
                 onChange={(event) => setNewProjectName(event.target.value)}
                 autoFocus
               />
               <p className="field-hint">
-                A short summary generates automatically once you upload your brief and the pipeline runs its first enrichment pass.
+                Morpheus Wire will create the summary after it reads your prompt, script, or reference pack.
               </p>
             </div>
 
@@ -680,7 +680,7 @@ export function HomeScreen() {
                     <span>Creating…</span>
                   </>
                 ) : (
-                  'Create Project'
+                  'Start Build'
                 )}
               </button>
             </div>

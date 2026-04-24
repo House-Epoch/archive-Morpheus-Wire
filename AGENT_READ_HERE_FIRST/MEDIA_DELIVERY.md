@@ -315,8 +315,8 @@ builders:
 - Sidecar renders a WebP in-process.
 - Serves with `Cache-Control: public, max-age=31536000, immutable`
   ([server.py:1576](../server.py)) — browser caches aggressively.
-- **Requires the source file to be on disk.** If missing, falls back to
-  `mirror_remote_asset_to_cache` which downloads into
+- **Requires the source file in the runtime artifact mirror.** If missing,
+  falls back to `mirror_remote_asset_to_cache` which downloads into
   `.cache/supabase_mirror/`. That cache is small, per-asset, TTL-able —
   not the same as the full project hydration.
 - This is the path keeping the volume alive today.
@@ -337,7 +337,7 @@ tiles, storyboard detail preview. All would work against Lane A.
 
 - Authoritative: Supabase Storage bucket `user-media/{owner_id}/{project_id}/_fs/` mirrors every file under the project tree.
 - Indexed: `screenwire_project_assets` (+ `screenwire_project_exports`) tracks every mirrored asset so `hydrate_project_tree` and `mirror_remote_asset_to_cache` can translate `{project_id, rel_path}` → `{bucket, object_path}` without a list call.
-- Graph authoritative: `screenwire_project_graph_snapshots` — the narrative graph JSON is in Postgres, not only on disk.
+- Graph authoritative: `screenwire_project_graph_snapshots` — the narrative graph JSON is in Postgres, not only in the runtime artifact mirror.
 
 ---
 
@@ -509,8 +509,8 @@ engineering rule applied to the two sides of the house.** Do not ship
 one without the other — the asymmetry is what made the volume grow to
 76% in the first place.
 
-**The shared rule:** local disk is a staging counter, not a pantry.
-Once Supabase Storage has the authoritative copy, the local file is a
+**The shared rule:** the runtime filesystem is a staging counter, not a pantry.
+Once Supabase Storage has the authoritative copy, the mirrored file is a
 liability. Web and worker just implement the rule with different
 mechanisms.
 
@@ -796,7 +796,7 @@ caller explicitly chooses whether to fail the job or degrade.
 | Signed URL expires mid-session | Browser refetches from `/bridge/.../signed-url`; server re-signs | Yes | Normal; 401 on stale URL → client retries |
 | cacheControl header doesn't stick on upload | None application-side | Yes (correctness intact, cost ↑) | Supabase egress spike for immutable prefix |
 | Asset missing on Supabase (404) | `serve_missing_asset_placeholder` | Yes — always 200 with placeholder | `missing_asset_placeholder_served` event |
-| Cached file corrupted on disk | Sidecar check in `mirror_remote_asset_to_cache` | Partial — wipes + retries once, then raises | `asset_cache_corruption_detected` event |
+| Cached file corrupted in the runtime mirror | Sidecar check in `mirror_remote_asset_to_cache` | Partial — wipes + retries once, then raises | `asset_cache_corruption_detected` event |
 | Download truncated in flight | Remote-checksum validation pre-write | Partial — wipes + retries once, then raises | `asset_cache_corruption_detected` event |
 | Worker crashes mid-write | `.partial` orphan + missing sidecar detection on next read | Yes — refetches | `asset_cache_entry_wiped` event |
 | Generation fully fails | Opt-in `ensure_local_placeholder_asset("frame", …)` | Yes when opted-in | `missing_asset_placeholder_written` event |

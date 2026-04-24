@@ -1,6 +1,10 @@
-# ScreenWire AI — Active CLI Skills
+# Morpheus Wire — Web Runtime Skills
 
-This file documents the supported top-level skill surface for the current runtime.
+This file documents the supported top-level skill surface for Morpheus Wire agents.
+Skills execute inside the project runtime and use project-relative artifact paths.
+In web deployment, generated outputs are synced to Supabase-backed project storage
+and served through the deployed gateway; do not treat the runtime filesystem as canonical.
+
 The active pipeline uses a single native-audio video path: dialogue and ambience
 are delivered inside the structured `AUDIO:` section of each Grok video prompt.
 
@@ -8,7 +12,7 @@ are delivered inside the structured `AUDIO:` section of each Grok video prompt.
 
 ## `sw_read_manifest`
 
-Reads `/api/project/current` and prints a condensed project summary.
+Reads `/api/project/current` from the active runtime and prints a condensed project summary.
 
 ```
 ./sw_read_manifest
@@ -18,8 +22,9 @@ Reads `/api/project/current` and prints a condensed project summary.
 
 ## `sw_queue_update`
 
-Writes a manifest micro-update JSON to
-`{PROJECT_DIR}/dispatch/manifest_queue/micro-update_{epoch_ms}.json`.
+Queues a manifest micro-update JSON for the active project runtime. The queue file
+is a project-relative artifact mirror that the deployed pipeline consumes and
+syncs through the normal storage path.
 
 ```
 ./sw_queue_update --payload '{"key": "value"}'
@@ -33,7 +38,8 @@ Writes a manifest micro-update JSON to
 
 ## `sw_update_state`
 
-Reads `logs/{agent}/state.json`, merges new fields, and writes it back.
+Reads `logs/{agent}/state.json`, merges new fields, and writes it back as a
+project-relative runtime artifact.
 
 ```
 ./sw_update_state --agent director --status done --sub-phase review
@@ -59,9 +65,9 @@ POSTs to `/internal/fresh-generation` using the Nano Banana generation chain.
 | Arg | Required | Default | Description |
 |---|---|---|---|
 | `--prompt` | yes | — | Generation prompt |
-| `--out` | yes | — | Output path |
+| `--out` | yes | — | Project-relative output artifact path |
 | `--size` | no | `landscape_16_9` | Image size preset |
-| `--reference-image` | no | — | Optional reference image path (repeatable) |
+| `--reference-image` | no | — | Optional project artifact reference image path (repeatable) |
 | `--image-search` | no | `false` | Enable image grounding |
 | `--google-search` | no | `false` | Enable web grounding |
 
@@ -77,9 +83,9 @@ POSTs to `/internal/edit-image` using the Nano Banana edit chain.
 
 | Arg | Required | Description |
 |---|---|---|
-| `--input` | yes | Source image path |
+| `--input` | yes | Source image artifact path |
 | `--prompt` | yes | Edit instruction |
-| `--out` | yes | Output path |
+| `--out` | yes | Project-relative output artifact path |
 
 ---
 
@@ -105,7 +111,7 @@ Searches project and support text files for matches.
 | Arg | Required | Description |
 |---|---|---|
 | `--pattern` | yes | Regex pattern |
-| `--path` | no | Relative search root inside project |
+| `--path` | no | Relative search root inside the project artifact tree |
 | `--max-results` | no | Max matches to print |
 
 ---
@@ -122,9 +128,9 @@ structured `AUDIO:` section.
 
 | Arg | Required | Description |
 |---|---|---|
-| `--image` | no | Input image path |
+| `--image` | no | Input image artifact path |
 | `--prompt` | yes | Structured motion + native-audio prompt |
-| `--out` | yes | Output path |
+| `--out` | yes | Project-relative output artifact path |
 | `--duration` | no | Optional duration in seconds |
 
 ---
@@ -139,8 +145,8 @@ POSTs to `/internal/extend-video` using Grok video extension on Replicate.
 
 | Arg | Required | Description |
 |---|---|---|
-| `--video` | yes | Source video file |
-| `--out` | yes | Output video path |
+| `--video` | yes | Source video artifact path |
+| `--out` | yes | Project-relative output video artifact path |
 | `--prompt` | no | Optional extension instruction |
 | `--duration` | no | Extension duration in seconds |
 
@@ -156,8 +162,8 @@ Extracts the last frame of a video using `ffmpeg`.
 
 | Arg | Required | Description |
 |---|---|---|
-| `--video` | yes | Input video file |
-| `--out` | yes | Output image file |
+| `--video` | yes | Input video artifact path |
+| `--out` | yes | Project-relative output image artifact path |
 
 ---
 
@@ -171,7 +177,7 @@ Runs `ffprobe` on a media file and prints formatted metadata.
 
 | Arg | Required | Description |
 |---|---|---|
-| `--file` | yes | Media file to inspect |
+| `--file` | yes | Project media artifact to inspect |
 
 ---
 
@@ -195,8 +201,8 @@ current `size` schema. Default mode is audit-only; add `--apply` to rewrite.
 
 ## Graph Utility Skills
 
-The runtime also depends on the graph-oriented utility scripts such as
+The web runtime also depends on the graph-oriented utility scripts such as
 `graph_materialize`, `graph_assemble_prompts`, `graph_generate_assets`,
 `graph_build_grids`, `graph_sync_assets`, and related validation helpers.
-These operate on the canonical graph and prompt pipeline rather than on
-standalone audio subsystems.
+These operate on the canonical graph and prompt pipeline, then hand artifacts
+back to the same cloud-syncable project storage contract.

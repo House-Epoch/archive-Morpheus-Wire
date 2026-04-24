@@ -1,5 +1,5 @@
 import { useMemo, useState, type CSSProperties } from 'react';
-import { ArrowLeft, ArrowRight, Film, FolderKanban, Layers3, MousePointer2, Sparkles, Wand2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Clapperboard, Film, FolderKanban, Layers3, MousePointer2, Sparkles, Wand2 } from 'lucide-react';
 
 interface InvitationPageProps {
   email: string;
@@ -12,7 +12,7 @@ type DemoStep = {
   title: string;
   summary: string;
   detail: string;
-  target: 'brief' | 'world' | 'references' | 'timeline' | 'delivery';
+  target: 'brief' | 'world' | 'references' | 'storyboard' | 'timeline' | 'delivery';
   cursor: { x: string; y: string };
 };
 
@@ -21,43 +21,51 @@ export function InvitationPage({ email, supportEmail, onBack }: InvitationPagePr
     () => [
       {
         id: 'brief',
-        title: 'Drop in the story brief',
-        summary: 'Scripts, decks, and loose notes get normalized into one production starting point.',
-        detail: 'The entry step collapses messy source material into a clean brief so the team sees one aligned kickoff instead of chasing files.',
+        title: 'Upload the source',
+        summary: 'Drop in a script, treatment, outline, or sample page. Morpheus ingests dialogue, scene headings, and intent.',
+        detail: 'The entry step turns messy source material into one aligned kickoff packet for prompt-to-film creation.',
         target: 'brief',
         cursor: { x: '17%', y: '23%' },
       },
       {
         id: 'world',
-        title: 'Lock the creative world',
-        summary: 'Morpheus converts the concept into scenes, beats, and world logic before anything visual is generated.',
-        detail: 'This is where the pipeline clarifies tone, story scope, and approval gates so production does not drift after kickoff.',
+        title: 'Extract the production brief',
+        summary: 'The agent reads end to end and builds cast, locations, scenes, and beats for review.',
+        detail: 'This is where Morpheus Wire clarifies tone, story scope, and approval gates so production does not drift after kickoff.',
         target: 'world',
         cursor: { x: '51%', y: '23%' },
       },
       {
         id: 'references',
-        title: 'Approve cast, locations, and props',
-        summary: 'Reference generation is packaged into one review surface instead of separate asset hunts.',
-        detail: 'Reviewing entities as a set keeps continuity stable and makes the later storyboard and timeline phases much faster.',
+        title: 'Approve the reference pack',
+        summary: 'Characters and settings render into a visual reference lane you can approve or regenerate.',
+        detail: 'Reviewing references as a set keeps continuity stable before storyboard and timeline generation begin.',
         target: 'references',
         cursor: { x: '84%', y: '23%' },
       },
       {
+        id: 'storyboard',
+        title: 'Render the storyboard',
+        summary: 'Approved references become shot-by-shot boards: framing, action, and mood.',
+        detail: 'Reorder panels and re-render any frame in place while the production context stays intact.',
+        target: 'storyboard',
+        cursor: { x: '17%', y: '69%' },
+      },
+      {
         id: 'timeline',
-        title: 'Shape the storyboard into timing',
-        summary: 'Frames, prompts, dialogue, and timing collapse into one timeline review window.',
-        detail: 'Instead of jumping between tools, the pipeline lets the team approve motion and sequencing from a single timeline surface.',
+        title: 'Shape boards into a timeline',
+        summary: 'Shot boards become a paced timeline with prompts, dialogue, and beats preserved.',
+        detail: 'Trim, rearrange, preview, and refine without leaving the studio.',
         target: 'timeline',
-        cursor: { x: '33%', y: '69%' },
+        cursor: { x: '51%', y: '69%' },
       },
       {
         id: 'delivery',
-        title: 'Delivery stays gated',
-        summary: 'The platform is currently in invite-only rollout while we tighten the production path for approved teams.',
-        detail: `Currently invite only. Please contact ${supportEmail}.`,
+        title: 'Export or hand off production',
+        summary: 'Render a final video, PDF lookbook, or production-ready project package.',
+        detail: `Morpheus Wire is in private beta. Request access with a sample page; invitations usually follow within a week. Contact ${supportEmail}.`,
         target: 'delivery',
-        cursor: { x: '73%', y: '69%' },
+        cursor: { x: '84%', y: '69%' },
       },
     ],
     [supportEmail],
@@ -68,11 +76,12 @@ export function InvitationPage({ email, supportEmail, onBack }: InvitationPagePr
 
   const stageCards = useMemo(
     () => [
-      { id: 'brief', icon: FolderKanban, label: 'Source ingest', body: 'Story brief, deck, or script pages become one starting packet.' },
-      { id: 'world', icon: Sparkles, label: 'Concept pass', body: 'Scene logic, world tone, and approvals resolve before image generation.' },
-      { id: 'references', icon: Layers3, label: 'Entity review', body: 'Cast, locations, and props resolve in a single reference lane.' },
-      { id: 'timeline', icon: Film, label: 'Timeline pass', body: 'Frames, prompts, and dialogue condense into one review rail.' },
-      { id: 'delivery', icon: Wand2, label: 'Delivery gate', body: 'Exports and demo access stay behind the invite list during rollout.' },
+      { id: 'brief', icon: FolderKanban, label: 'Upload', body: 'Script, treatment, outline, or sample page enters the wire.' },
+      { id: 'world', icon: Sparkles, label: 'Extract', body: 'Cast, locations, scenes, and beats become an auditable brief.' },
+      { id: 'references', icon: Layers3, label: 'Reference', body: 'Characters and settings render for approval or regeneration.' },
+      { id: 'storyboard', icon: Clapperboard, label: 'Storyboard', body: 'References become shot-by-shot boards you can reorder and re-render.' },
+      { id: 'timeline', icon: Film, label: 'Timeline', body: 'Boards become a paced cut you can trim and preview.' },
+      { id: 'delivery', icon: Wand2, label: 'Export', body: 'Video, lookbook, or production handoff leaves the studio.' },
     ],
     [],
   );
@@ -84,12 +93,12 @@ export function InvitationPage({ email, supportEmail, onBack }: InvitationPagePr
       </div>
       <div className="invitation-layout">
         <div className="invitation-copy glass-panel">
-          <p className="access-eyebrow">Invitation page</p>
-          <h1 className="invitation-title">The studio is private, but the workflow can still be previewed.</h1>
+          <p className="access-eyebrow">Private beta</p>
+          <h1 className="invitation-title">Bring a script. Leave with a production.</h1>
           <p className="invitation-body">
             {email
-              ? `${email} is not on the active whitelist, so we are routing you through a static product walkthrough instead of the live workspace.`
-              : 'This host is invite only, so unregistered visitors are routed through a static product walkthrough instead of the live workspace.'}
+              ? `${email} is not on the active whitelist yet. Preview the Morpheus Wire journey while we review access.`
+              : 'Morpheus Wire is invite-only while the natural-language video engine is in private beta.'}
           </p>
 
           <div className="invitation-progress">
@@ -146,7 +155,7 @@ export function InvitationPage({ email, supportEmail, onBack }: InvitationPagePr
           <div className="invitation-stage-header">
             <div>
               <p className="access-eyebrow">Demo snapshot</p>
-              <h2>Five steps, one pipeline view</h2>
+              <h2>Six steps, one production engine</h2>
             </div>
             <div className="invitation-stage-status">
               <MousePointer2 size={14} />
@@ -190,8 +199,8 @@ export function InvitationPage({ email, supportEmail, onBack }: InvitationPagePr
             {isFinalStep ? (
               <div className="invitation-final-modal">
                 <p className="access-eyebrow">Invite only</p>
-                <h3>Currently invite only.</h3>
-                <p>Please contact {supportEmail}.</p>
+                <h3>Private beta.</h3>
+                <p>Request access with a sample page. We usually reply within a week.</p>
               </div>
             ) : null}
           </div>

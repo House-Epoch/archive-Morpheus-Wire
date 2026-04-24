@@ -73,8 +73,8 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
     null;
   const showExportAction = showProjectChrome && currentProject?.status === 'complete' && activeTab === 'video';
   const runtimeLabel = desktopService.isElectronHost()
-    ? 'Local desktop orchestration'
-    : 'Web runtime orchestration';
+    ? 'Morpheus Wire runtime'
+    : 'Morpheus Wire web runtime';
 
   const continueGate = showProjectChrome ? getContinueGate(currentProject?.status) : null;
   const continueDisabled = showExportAction
@@ -159,16 +159,16 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
               onClick={handleBackToProjects}
             >
               <ChevronLeft size={18} />
-              Back to projects
+              Back to builds
             </button>
             <div className="nav-project-meta">
-              <span className="nav-project-label">Active project</span>
+              <span className="nav-project-label">Active build</span>
               <span className="nav-project-name">{currentProject.name}</span>
             </div>
           </>
         ) : (
           <div className="nav-brand">
-            <Wordmark size={36} tagline="Studio pipeline" />
+            <Wordmark size={36} tagline="Dream · Prompt · See" />
           </div>
         )}
       </div>
@@ -201,12 +201,12 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
           {!showProjectChrome || !currentProject ? (
             <button
               className="btn-accent nav-create-btn"
-              aria-label="Create new project"
-              title="Create new project"
+              aria-label="Create new film build"
+              title="Create new film build"
               onClick={handleStartCreating}
             >
               <Plus size={16} />
-              New Project
+              New Build
             </button>
           ) : (
             <>
@@ -218,12 +218,12 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
                   data-testid="workflow-continue-button"
                   disabled={continueDisabled}
                   aria-busy={isContinuing}
-                  aria-label={showExportAction ? 'Export video' : 'Continue pipeline'}
+                  aria-label={showExportAction ? 'Export film' : 'Continue build'}
                   title={
                     showExportAction
                       ? exportUrl
-                        ? 'Export the current video output'
-                        : 'Export becomes available once a render output exists'
+                        ? 'Export the current film output'
+                        : 'Export becomes available once the render is ready'
                       : continueGate
                         ? `Continue from ${
                             continueGate === 'skeleton'

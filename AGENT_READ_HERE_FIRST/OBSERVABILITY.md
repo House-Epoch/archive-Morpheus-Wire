@@ -35,7 +35,7 @@ applies to observability.
 | **Primary emitter** | `server.py`, `web_gateway.py`, `workspace_api.py` | `workers/supabase_pipeline_worker.py`, `run_pipeline.py`, `handlers/*` |
 | **Boot-stage logs** | Railway stdout (`web` service) | Railway stdout (`worker` service) — `bin/start-service.sh` emits `worker_sidecar_spawn` / `worker_main_spawn` markers |
 | **Structured sink** | `screenwire_pipeline_events` (shared) | `screenwire_pipeline_events` (shared) |
-| **Pre-sink fallback** | `events.jsonl` on local disk until sink online | `events.jsonl` on local disk until sink online |
+| **Pre-sink fallback** | `events.jsonl` in the runtime artifact mirror until sink online | `events.jsonl` in the runtime artifact mirror until sink online |
 | **Health endpoint** | `GET /health` on `web` | sidecar `GET /health` on `worker` |
 
 ### Shared engineering philosophy (observability edition)
@@ -61,7 +61,7 @@ shared sink, where to escape to raw logs when the sink isn't online
 1. **"Did a specific project phase fail?"** → Supabase `screenwire_pipeline_events` (filter by `project_id` + `level`).
 2. **"Did a worker crash / did the container fail to boot?"** → Railway stdout (the sink isn't online yet if the crash is during import).
 3. **"Why is this team's billing / quota blocked?"** → Supabase `screenwire_usage_alerts` + `screenwire_team_usage_mtd` RPC.
-4. **"What did this frame actually produce on disk?"** → `/data/projects/{project_id}/logs/...` on the Railway volume (shell in only when the SQL rows don't have the file path you need).
+4. **"What did this frame actually produce in the runtime artifact mirror?"** → `/data/projects/{project_id}/logs/...` on the Railway volume (shell in only when the SQL rows don't have the file path you need).
 
 ---
 

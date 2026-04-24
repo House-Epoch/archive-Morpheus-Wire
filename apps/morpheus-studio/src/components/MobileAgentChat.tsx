@@ -162,7 +162,7 @@ export function MobileAgentChat() {
           <span>Details</span>
         </button>
         
-        <span style={{ fontSize: '14px', fontWeight: 500 }}>Morpheus Agent</span>
+        <span style={{ fontSize: '14px', fontWeight: 500 }}>Morpheus Wire</span>
         
         <button 
           data-testid="mobile-chat-open-timeline"
@@ -226,7 +226,7 @@ export function MobileAgentChat() {
             color: 'var(--text-muted)',
           }}>
             <p style={{ fontSize: '14px', textAlign: 'center' }}>
-              How can I help you with your project today?
+              Dream in plain language. Ask for a frame, scene, or reference change.
             </p>
           </div>
         )}
@@ -350,7 +350,7 @@ export function MobileAgentChat() {
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Message..."
+            placeholder="Prompt the film..."
             rows={1}
             disabled={isTyping}
             style={{
@@ -390,7 +390,7 @@ export function MobileAgentChat() {
           textAlign: 'center',
           marginTop: '8px' 
         }}>
-          Long press to focus, then choose suggest, apply, or regenerate.
+          Long press a visual target, then prompt Morpheus to suggest, apply, or regenerate.
         </p>
       </div>
     </div>

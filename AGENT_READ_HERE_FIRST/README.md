@@ -1,6 +1,6 @@
 # AGENT_READ_HERE_FIRST
 
-Priority 0 onboarding for agents working in the screenwire-pipeline.
+Priority 0 onboarding for agents working on the Morpheus Wire web-deployed pipeline.
 
 ## Required Snapshot Refresh
 
@@ -27,8 +27,8 @@ of 2026-04-24** — if you see a project stuck with repeated
      ⇒ the reclaim cap was hit (WORKER_MAX_ATTEMPTS=5).
    - `payload.failure_cause = 'phase_3_references_blocked'` ⇒ the new
      Phase-3 partial checkpoint fired (`manifest.phase_3.status = 'blocked'`
-     on disk + in Supabase Storage). Reference assets are incomplete and
-     need to be healed **before** retrying.
+     in the project artifact mirror + Supabase Storage). Reference assets
+     are incomplete and need to be healed **before** retrying.
    - `payload.failure_cause = 'worker_hydrate_incomplete'` ⇒ the
      pre-flight hydrate check found `project_manifest.json` or
      `source_files/onboarding_config.json` missing after the retry pass.
@@ -125,4 +125,4 @@ These fragment files are the source inputs for the generated repo-root
 - **xAI (Grok)** — Creative Coordinator reasoning, parallel prose workers, frame enrichment, cinematic frame tagging, and vision refinement
 - **Replicate** — Image generation (p-image, nano-banana), video generation (grok-imagine-video)
 
-Historical note: older docs may still mention Anthropic Opus / Haiku for Phase 1 or frame enrichment. That is not the active runtime path.
+Historical note: older docs may still mention legacy Phase 1 or frame-enrichment providers. That is not the active runtime path.

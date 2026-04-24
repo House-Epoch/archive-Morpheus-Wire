@@ -305,7 +305,7 @@ export function MobileDetailView() {
               ))
             ) : (
               <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>
-                <p>No outline generated yet.</p>
+                <p>The production brief appears here after Morpheus extracts scenes and beats.</p>
               </div>
             )}
           </div>
@@ -392,7 +392,7 @@ export function MobileDetailView() {
               </pre>
             ) : (
               <p style={{ fontSize: '13px', color: 'var(--text-secondary)', textAlign: 'center' }}>
-                No script text available yet.
+                Upload or paste script material to see the source text here.
               </p>
             )}
           </div>
@@ -429,7 +429,7 @@ export function MobileDetailView() {
               color: 'var(--text-secondary)',
             }}
           >
-            Video review and playback will appear here once the timeline is approved and clips are generated.
+            The film preview appears here once timeline clips are rendered.
           </div>
         );
 
@@ -479,7 +479,7 @@ export function MobileDetailView() {
           <span>Chat</span>
         </button>
         
-        <span style={{ fontSize: '16px', fontWeight: 600 }}>Details</span>
+        <span style={{ fontSize: '16px', fontWeight: 600 }}>Production</span>
         
         <div style={{ width: '60px' }} />
       </div>

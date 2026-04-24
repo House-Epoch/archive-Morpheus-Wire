@@ -132,8 +132,8 @@ export function AgentChat() {
           title={isAgentConnected ? 'Connected to Morpheus' : 'Agent offline'}
         />
         <div className="agent-header-copy">
-          <span className="agent-header-kicker">Agent Console</span>
-          <span className="agent-header-title">Morpheus Agent</span>
+          <span className="agent-header-kicker">Prompt the production</span>
+          <span className="agent-header-title">Morpheus Wire</span>
         </div>
         <div className="agent-header-status">{isAgentConnected ? 'Live' : 'Offline'}</div>
       </div>
@@ -141,11 +141,10 @@ export function AgentChat() {
       <div className="agent-messages">
         {messages.length === 0 && (
           <div className="agent-empty-state">
-            <span className="agent-empty-kicker">Ready for direction</span>
-            <h3>Ask for revisions, approvals, or a clean reframe.</h3>
+            <span className="agent-empty-kicker">Dream in plain language</span>
+            <h3>Ask Morpheus to revise the cut, regenerate a visual, or follow a reference.</h3>
             <p>
-              Focus scenes, frames, or entities from the workspace and Morpheus will work inside
-              that context.
+              Focus scenes, frames, cast, props, or locations. The engine works inside that context.
             </p>
           </div>
         )}
@@ -203,7 +202,7 @@ export function AgentChat() {
         <div className="agent-input-wrapper">
           <textarea
             className="agent-input"
-            placeholder="Ask the agent anything..."
+            placeholder="Prompt a scene, revise a frame, or ask for a script-to-visual change..."
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={handleKeyDown}
@@ -221,7 +220,7 @@ export function AgentChat() {
           </button>
         </div>
         <p className="agent-helper-copy">
-          Tip: shift-click items to focus Morpheus, then choose suggest, apply, or regenerate.
+          Tip: shift-click anything in the workspace, then prompt Morpheus to suggest, apply, or regenerate.
         </p>
       </div>
     </div>

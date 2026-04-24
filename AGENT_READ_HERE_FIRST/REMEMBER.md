@@ -49,7 +49,7 @@ Step 2d: Prompt assembly + materialization (existing code, unchanged)
 - **Dialogue** uses `///DLG` excerpt pointers (src_start/src_end/src_lines) — parser extracts verbatim from creative_output.md, CC never copies text
 - **Scene staging** uses `///SCENE_STAGING` with start/mid/end beats defining screen_position, looking_at, facing_direction per character — frame enricher workers anchor to these
 - **Frame markers** are lean: `cast`, `cam`, `dlg`, `cast_states` only — NO tag, shot, angle, movement, or duration
-- **Cinematic tags** assigned POST-GRAPH by Grok tagger, not by the CC or the old Haiku-based design. Tag definitions are textual composition directives injected into prompts
+- **Cinematic tags** assigned POST-GRAPH by Grok tagger, not by the CC or legacy enrichment design. Tag definitions are textual composition directives injected into prompts
 - **visible_description REMOVED** from frame-enricher output — redundant with location.directions[camera_facing] (api.py fallback handles it)
 - **Duration** computed downstream by prompt_assembler from tag characteristics + dialogue timing
 - **FormulaTag enum (F01-F18) REPLACED** by CinematicTag model with full taxonomy fields

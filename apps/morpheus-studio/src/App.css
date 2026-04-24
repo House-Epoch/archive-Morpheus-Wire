@@ -1257,10 +1257,6 @@
   font-size: 0.92rem;
 }
 
-.invitation-stage-card:last-of-type {
-  grid-column: 2 / span 2;
-}
-
 .invitation-cursor {
   position: absolute;
   left: var(--cursor-x);
