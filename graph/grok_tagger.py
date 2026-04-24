@@ -1186,7 +1186,7 @@ async def tag_all_frames(
     project_dir: Path | str,
     *,
     api_key: str = "",
-    concurrency: int = 10,
+    concurrency: int = 40,
 ) -> dict:
     """Tag all frames in the NarrativeGraph using Grok.
 

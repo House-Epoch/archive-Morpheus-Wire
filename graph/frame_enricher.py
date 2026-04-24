@@ -1097,7 +1097,7 @@ async def enrich_single_frame(input_dict: dict, api_key: str) -> dict:
 async def frame_enricher_batch_enrich(
     inputs: list[dict],
     api_key: str,
-    max_concurrent: int = 20,
+    max_concurrent: int = 40,
 ) -> list[dict]:
     """Run all frame enrichment calls with a concurrency semaphore.
 
@@ -1641,7 +1641,7 @@ async def re_enrich_frames(
     graph: NarrativeGraph,
     frame_issues: list[dict],
     api_key: str = "",
-    max_concurrent: int = 10,
+    max_concurrent: int = 40,
 ) -> list[dict]:
     """Re-enrich specific frames with correction context.
 

@@ -163,6 +163,19 @@ VIDEO_GEN_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_CONCURRENCY", "2"
 VIDEO_REFINE_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_REFINE_CONCURRENCY", "5")))
 VIDEO_GEN_RETRIES = max(1, int(os.getenv("SCREENWIRE_VIDEO_RETRIES", "3")))
 
+# Phase 2 "Building the narrative graph" Grok call concurrency. This
+# knob fans out every per-frame Grok-4-1-fast request — frame
+# enrichment (2b), cinematic tagging (2b.5), and continuity re-enrich
+# (2c) — against a single shared semaphore so a 40-frame project
+# finishes in ~one response window instead of ~four. Defaults to 40.
+# xAI's documented rate ceiling on grok-4-1-fast-reasoning is 3600
+# req/min + 25M tokens/min; at 40 concurrent × ~4s per response we
+# sustain ~10 req/s, an order of magnitude under the limit. Bump via
+# env when the project size or a paid-tier limit justifies it.
+GROK_BUILD_CONCURRENCY = max(
+    1, int(os.getenv("MORPHEUSWIRE_GROK_BUILD_CONCURRENCY", "40"))
+)
+
 AGENT_RUNNER_CMD = [sys.executable, "-m", "llm.agent_runner"]
 
 LOGS_DIR: Path | None = None          # Set in main() after --project
@@ -2254,7 +2267,7 @@ def _run_frame_enricher_cli_worker(input_dict: dict, *, dry_run: bool = False) -
             pass
 
 
-def _run_frame_enricher_cli_batch(inputs: list[dict], *, dry_run: bool = False, max_concurrent: int = 20) -> list[dict]:
+def _run_frame_enricher_cli_batch(inputs: list[dict], *, dry_run: bool = False, max_concurrent: int = 40) -> list[dict]:
     """Run frame-enricher workers through the local agent runner, preserving input order."""
     if not inputs:
         return []
@@ -3967,19 +3980,19 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
                 results = _run_frame_enricher_cli_batch(
                     pending_inputs,
                     dry_run=dry_run,
-                    max_concurrent=20,
+                    max_concurrent=GROK_BUILD_CONCURRENCY,
                 )
             else:
                 log(
                     f"Dispatching {len(pending_inputs)} frame enricher workers via xAI HTTP "
-                    f"(strict json_schema, max_concurrent=20, "
+                    f"(strict json_schema, max_concurrent={GROK_BUILD_CONCURRENCY}, "
                     f"skipped={len(inputs) - len(pending_inputs)} already enriched)..."
                 )
                 results = _asyncio_phase2b.run(
                     frame_enricher_batch_enrich(
                         pending_inputs,
                         api_key=xai_key_phase2b,
-                        max_concurrent=20,
+                        max_concurrent=GROK_BUILD_CONCURRENCY,
                     )
                 )
 
@@ -4024,7 +4037,7 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
             f"{h_successes} succeeded, {h_failures} failed"
         )
     else:
-        log("[DRY-RUN] Would dispatch parallel frame-enricher per-frame enrichment (max_concurrent=20)", YELLOW)
+        log(f"[DRY-RUN] Would dispatch parallel frame-enricher per-frame enrichment (max_concurrent={GROK_BUILD_CONCURRENCY})", YELLOW)
 
     # ── Step 2b.5: Grok cinematic tagging ─────────────────────────────────
     log_header("  STEP 2b.5 — Grok Cinematic Tagging")
@@ -4037,7 +4050,13 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
         if not xai_key:
             log_warn("XAI_API_KEY not set — skipping Grok cinematic tagging")
         else:
-            tag_results = _asyncio2.run(tag_all_frames(PROJECT_DIR, api_key=xai_key))
+            tag_results = _asyncio2.run(
+                tag_all_frames(
+                    PROJECT_DIR,
+                    api_key=xai_key,
+                    concurrency=GROK_BUILD_CONCURRENCY,
+                )
+            )
             log_ok(
                 f"Grok tagging complete in {t2b5.elapsed_str()}: "
                 f"{tag_results.get('tagged', 0)} tagged, "
@@ -4118,7 +4137,7 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
                             graph_cv,
                             needs_re_enrich,
                             api_key=xai_key_phase2c,
-                            max_concurrent=10,
+                            max_concurrent=GROK_BUILD_CONCURRENCY,
                         )
                     )
                 else:
@@ -4135,7 +4154,7 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
                     re_results = _run_frame_enricher_cli_batch(
                         re_inputs,
                         dry_run=dry_run,
-                        max_concurrent=10,
+                        max_concurrent=GROK_BUILD_CONCURRENCY,
                     )
                 re_ok = 0
                 for r in re_results:
