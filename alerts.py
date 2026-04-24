@@ -10,15 +10,18 @@ stalled_sweep_interval_seconds = lambda: int(os.getenv("STALLED_SWEEP_INTERVAL_S
 stalled_threshold_minutes = lambda: int(os.getenv("STALLED_THRESHOLD_MINUTES", "10"))
 
 
-def dispatch_alert(
+async def dispatch_alert(
+    level: str,
     alert_type: str,
-    payload: dict[str, Any],
+    *,
     source: str | None = None,
+    **kwargs: Any,
 ) -> None:
     """Dispatch an alert to the configured webhook, if any."""
     url = os.getenv("MORPHEUSWIRE_ALERTS_WEBHOOK_URL")
     if not url:
         return
+    # Real implementation would POST to webhook here.
     # Real implementation would POST to webhook here.
 
 
