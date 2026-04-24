@@ -190,9 +190,7 @@ export function AccessPortal({
                 Direct films the way you <em>dream</em> them.
               </h1>
               <p className="access-hero-sub">
-                Morpheus Wire is a natural language video building engine. Prompt to film.
-                Script to visuals. Use your own reference images, share your idea and see it
-                come to life.
+                MorpheusWire is a continuity-aware pipeline for AI filmmaking.
               </p>
               <div className="access-hero-ctas">
                 <a className="access-landing-btn access-landing-btn-primary" href="#access-form">

@@ -2291,6 +2291,7 @@
 
   .access-hero {
     padding-top: 96px;
+    min-height: auto;
   }
 
   .access-hero-sub,
@@ -2305,6 +2306,29 @@
   .access-value-card {
     min-height: 0;
     padding: 28px 24px;
+  }
+
+  .access-block {
+    padding-top: 86px;
+    padding-bottom: 86px;
+  }
+
+  .access-manifesto {
+    padding-top: 96px;
+    padding-bottom: 96px;
+  }
+
+  .access-waitlist {
+    padding-top: 80px;
+    padding-bottom: 110px;
+  }
+
+  .access-ribbon-visual {
+    width: min(340px, 92vw);
+  }
+
+  .access-studio-preview {
+    margin-top: 42px;
   }
 
   .access-storyboard-grid {
@@ -2325,6 +2349,38 @@
 
   .invitation-actions {
     flex-direction: column;
+  }
+}
+
+@media (max-width: 440px) {
+  .access-top-nav {
+    gap: 10px;
+  }
+
+  .access-nav-cta {
+    font-size: 12px;
+  }
+
+  .access-hero-title {
+    font-size: clamp(2.65rem, 16vw, 3.65rem);
+  }
+
+  .access-hero-ctas,
+  .access-landing-btn {
+    width: 100%;
+  }
+
+  .access-landing-btn {
+    justify-content: center;
+  }
+
+  .access-section-title,
+  .access-card-header h2 {
+    font-size: clamp(2.2rem, 12vw, 3.1rem);
+  }
+
+  .access-card {
+    padding: 20px;
   }
 }
 
