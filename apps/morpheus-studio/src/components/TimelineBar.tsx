@@ -36,6 +36,9 @@ const EDGE_HOVER_MIN_SCROLL_PX_PER_SECOND = 80;
 
 type ResizeSide = 'left' | 'right';
 type EdgeScrollDirection = 'left' | 'right' | null;
+type TimelineHoverEvent =
+  | React.PointerEvent<HTMLDivElement>
+  | React.MouseEvent<HTMLDivElement>;
 
 interface FrameTimingDraft {
   duration: number;
@@ -403,7 +406,7 @@ export function TimelineBar() {
     }
   }, [runEdgeHoverScroll]);
 
-  const handleTimelinePointerMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+  const handleTimelineHoverMove = useCallback((event: TimelineHoverEvent) => {
     if (isTimelineCollapsed || timelineFrames.length === 0 || resizeStateRef.current) {
       stopEdgeHoverScroll();
       return;
@@ -1420,8 +1423,12 @@ export function TimelineBar() {
           ].filter(Boolean).join(' ')}
           style={timelineEdgeStyle}
           onScroll={handleTimelineScroll}
-          onPointerMove={handleTimelinePointerMove}
+          onPointerEnter={handleTimelineHoverMove}
+          onPointerMoveCapture={handleTimelineHoverMove}
           onPointerLeave={stopEdgeHoverScroll}
+          onMouseEnter={handleTimelineHoverMove}
+          onMouseMoveCapture={handleTimelineHoverMove}
+          onMouseLeave={stopEdgeHoverScroll}
         >
           <div
             className="timeline-rail timeline-linear-strip"
