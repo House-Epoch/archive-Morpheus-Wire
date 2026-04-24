@@ -297,6 +297,94 @@ def _progress_eta_suffix(*, started_at: float, completed: int, total: int) -> st
 # Streaming subprocess helper
 # ---------------------------------------------------------------------------
 
+def _stream_subprocess_windows(
+    cmd,
+    cwd=None,
+    env=None,
+    timeout=None,
+    label="process",
+    echo_stdout: bool = True,
+    echo_stderr: bool = True,
+):
+    """Windows-compatible subprocess streamer. Uses reader threads instead of
+    fcntl/select (neither works on pipe HANDLEs on Windows). Behaviour is
+    otherwise identical to the POSIX path in _stream_subprocess."""
+    import queue
+    import threading
+
+    proc = subprocess.Popen(
+        cmd, cwd=str(cwd) if cwd else None, env=env,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    _register_proc(proc)
+
+    stdout_parts: list[bytes] = []
+    stderr_parts: list[bytes] = []
+    q: "queue.Queue[tuple[str, bytes] | None]" = queue.Queue()
+
+    def _drain(stream, name):
+        try:
+            while True:
+                chunk = stream.read1(8192)
+                if not chunk:
+                    break
+                q.put((name, chunk))
+        finally:
+            q.put((name, b""))
+
+    t_out = threading.Thread(target=_drain, args=(proc.stdout, "stdout"), daemon=True)
+    t_err = threading.Thread(target=_drain, args=(proc.stderr, "stderr"), daemon=True)
+    t_out.start()
+    t_err.start()
+
+    start = time.time()
+    closed = {"stdout": False, "stderr": False}
+    try:
+        while not (closed["stdout"] and closed["stderr"]):
+            if _shutting_down:
+                proc.kill()
+                proc.wait()
+                raise KeyboardInterrupt("Pipeline shutting down")
+            if timeout and (time.time() - start) > timeout:
+                proc.kill()
+                proc.wait()
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            try:
+                name, chunk = q.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            if not chunk:
+                closed[name] = True
+                continue
+            text = chunk.decode("utf-8", errors="replace")
+            if name == "stdout":
+                stdout_parts.append(chunk)
+                if echo_stdout:
+                    for line in text.splitlines(keepends=True):
+                        print(f"{DIM}[{label}]{RESET} {line}", end="", flush=True)
+            else:
+                stderr_parts.append(chunk)
+                if echo_stderr:
+                    for line in text.splitlines(keepends=True):
+                        print(f"{DIM}[{label}]{RESET} {RED}{line}{RESET}", end="", flush=True)
+        proc.wait()
+    except (subprocess.TimeoutExpired, KeyboardInterrupt):
+        _unregister_proc(proc)
+        raise
+    except Exception:
+        proc.kill()
+        proc.wait()
+        _unregister_proc(proc)
+        raise
+
+    _unregister_proc(proc)
+    return subprocess.CompletedProcess(
+        cmd, returncode=proc.returncode,
+        stdout=b"".join(stdout_parts).decode("utf-8", errors="replace"),
+        stderr=b"".join(stderr_parts).decode("utf-8", errors="replace"),
+    )
+
+
 def _stream_subprocess(
     cmd,
     cwd=None,
@@ -308,17 +396,25 @@ def _stream_subprocess(
 ):
     """Run a subprocess, streaming stdout/stderr in real-time while capturing them.
 
-    Uses os.read() on non-blocking file descriptors instead of readline()
-    so that output appears immediately even when the child process doesn't
-    emit newlines (e.g. agent runner buffering).
+    POSIX path uses non-blocking os.read() via fcntl+select so output appears
+    immediately even when the child doesn't emit newlines. Windows has no
+    fcntl and select() doesn't work on pipe handles, so it uses blocking
+    reader threads that drain each pipe into a queue consumed by the main
+    loop — same UX, same CompletedProcess shape.
 
     Returns a subprocess.CompletedProcess with stdout/stderr populated.
     """
-    import fcntl as _fcntl
-    import select as _sel
-
     if _shutting_down:
         raise KeyboardInterrupt("Pipeline shutting down")
+
+    if sys.platform == "win32":
+        return _stream_subprocess_windows(
+            cmd, cwd=cwd, env=env, timeout=timeout, label=label,
+            echo_stdout=echo_stdout, echo_stderr=echo_stderr,
+        )
+
+    import fcntl as _fcntl
+    import select as _sel
 
     proc = subprocess.Popen(
         cmd, cwd=str(cwd) if cwd else None, env=env,
