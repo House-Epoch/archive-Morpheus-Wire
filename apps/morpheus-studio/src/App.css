@@ -1590,7 +1590,8 @@
 
 .nav-worker-strip {
   min-width: 0;
-  max-width: 360px;
+  width: min(54vw, 540px);
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1688,7 +1689,7 @@
 }
 
 .nav-worker-track {
-  width: 72px;
+  width: 108px;
   height: 4px;
   border-radius: 999px;
   overflow: hidden;
@@ -1710,7 +1711,7 @@
   display: flex;
   align-items: stretch;
   gap: 2px;
-  width: 96px;
+  width: 144px;
   height: 4px;
   border-radius: 999px;
   overflow: hidden;
@@ -6376,6 +6377,10 @@
     display: none;
   }
 
+  .nav-worker-strip {
+    width: min(48vw, 540px);
+  }
+
   .hero-grid {
     grid-template-columns: 1fr;
     align-items: end;
@@ -6432,6 +6437,20 @@
 
   .nav-inline-error {
     max-width: min(300px, calc(100vw - 24px));
+  }
+
+  .nav-worker-strip {
+    width: min(52vw, 340px);
+    gap: 8px;
+    padding: 0 10px;
+  }
+
+  .nav-worker-track {
+    width: 72px;
+  }
+
+  .nav-worker-segments {
+    width: 96px;
   }
 
   .home-screen,
