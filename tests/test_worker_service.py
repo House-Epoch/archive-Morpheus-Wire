@@ -74,3 +74,56 @@ def test_project_manifest_progress_treats_missing_clips_as_incomplete_phase_five
     assert active_phase == 5
     assert progress == 80
     assert message == "Generating approved video clips (0/1 complete)..."
+
+
+def test_railway_start_defaults_to_queue_execution_mode() -> None:
+    script = Path("bin/start-service.sh").read_text(encoding="utf-8")
+
+    assert 'export SCREENWIRE_EXECUTION_MODE="${SCREENWIRE_EXECUTION_MODE:-queue}"' in script
+
+
+def test_python_entrypoints_default_to_queue_execution_mode() -> None:
+    assert 'SCREENWIRE_EXECUTION_MODE") or "queue"' in Path("server.py").read_text(encoding="utf-8")
+    assert 'SCREENWIRE_EXECUTION_MODE") or "queue"' in Path("web_gateway.py").read_text(encoding="utf-8")
+
+
+def test_local_dev_checks_backend_supabase_env_names() -> None:
+    script = Path("bin/local-dev.sh").read_text(encoding="utf-8")
+
+    assert "SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY" in script
+    assert "SCREENWIRE_SUPABASE_URL SCREENWIRE_SUPABASE_ANON_KEY" not in script
+    assert 'export SCREENWIRE_EXECUTION_MODE="${SCREENWIRE_EXECUTION_MODE:-queue}"' in script
+    assert "MORPHEUSWIRE_DOTENV_LOADED=1" in script
+    assert "SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1" in script
+
+
+def test_runtime_dotenv_loaders_respect_shared_guard() -> None:
+    guarded_sources = [
+        Path("server.py"),
+        Path("web_gateway.py"),
+        Path("run_pipeline.py"),
+        Path("create_project.py"),
+        Path("workers/supabase_pipeline_worker.py"),
+        Path("llm/xai_client.py"),
+        Path("scripts/sync_projects_to_supabase.py"),
+    ]
+
+    for path in guarded_sources:
+        source = path.read_text(encoding="utf-8")
+        assert 'os.getenv("MORPHEUSWIRE_DOTENV_LOADED")' in source, path
+        assert 'os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"' in source, path
+
+
+def test_local_dev_worker_blocks_queue_claims_unless_explicitly_allowed(monkeypatch) -> None:
+    worker = _load_worker(monkeypatch)
+
+    monkeypatch.setenv("SCREENWIRE_LOCAL_DEV", "1")
+    monkeypatch.delenv("SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS", raising=False)
+    assert worker._local_queue_claims_blocked() is True
+
+    monkeypatch.setenv("SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS", "1")
+    assert worker._local_queue_claims_blocked() is False
+
+    monkeypatch.delenv("SCREENWIRE_LOCAL_DEV", raising=False)
+    monkeypatch.delenv("SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS", raising=False)
+    assert worker._local_queue_claims_blocked() is False

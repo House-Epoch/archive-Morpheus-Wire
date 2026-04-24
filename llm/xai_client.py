@@ -119,7 +119,9 @@ def _parse_json_response(raw_text: str, *, context: str = "") -> dict[str, Any]:
 from dotenv import load_dotenv
 from openai import AsyncOpenAI, OpenAI
 
-load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
+    load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+    os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
 
 # Team Console usage tracking — imported lazily inside the tracking helper
 # to avoid any circular import risk during bootstrap and to make the

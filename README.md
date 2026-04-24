@@ -36,6 +36,7 @@ Recommended production values:
 - `SCREENWIRE_SERVICE_ROLE=web` on the web service
 - `SCREENWIRE_SERVICE_ROLE=worker` on the worker service
 - `ENABLE_INLINE_WORKER=false` when you run a dedicated worker
+- `SCREENWIRE_EXECUTION_MODE=queue` on web and worker services so the web service enqueues pipeline jobs instead of running long subprocesses inline. `bin/start-service.sh` defaults to this, but setting it explicitly in Railway makes the deployment contract visible.
 - `SCREENWIRE_LOG_JSON=1` so Railway captures structured logs
 - `SCREENWIRE_LOG_LEVEL=INFO` normally, then raise to `DEBUG` while investigating Replicate, queue, or storage failures
 - `SUPABASE_ASSET_PUBLIC_URLS=false` unless you explicitly want public CDN asset URLs
@@ -45,7 +46,9 @@ Legacy compatibility:
 
 - `SERVICE_MODE` is still accepted as a fallback by `bin/start-service.sh`, but `SCREENWIRE_SERVICE_ROLE` is the canonical env var for the Python deployment.
 
-## Local development
+## Local deployment-parity harness
+
+Local usage is deprecated as a product runtime. The only supported local path is a deployment-parity harness for debugging the same web/queue/worker behavior that runs on Railway.
 
 The production web UI lives in `apps/morpheus-studio/` (this is what the Dockerfile builds and what `web_gateway.py` serves from `apps/morpheus-studio/dist`). The top-level `src/` tree is a separate, legacy whitelist/admin shell that is **not** built into the Docker image.
 
@@ -58,13 +61,19 @@ npm install
 npm run build:web
 cd ../..
 
-# 2. Install Python deps and start the gateway
+# 2. Install Python deps and start the production-parity local stack
 pip install -r requirements.txt
-python web_gateway.py
+bin/local-dev.sh
 ```
 
-- gateway + served frontend: `http://localhost:8000` (override with `PORT`)
+- gateway + served frontend: `http://127.0.0.1:3000` (override with `WEB_PORT`)
+- sidecar API: `http://127.0.0.1:8000` (override with `SW_PORT`)
 - studio dev-server (hot reload, optional): `cd apps/morpheus-studio && npm run dev:web` → `http://127.0.0.1:5173`
+- `bin/local-dev.sh` requires `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` because it intentionally mirrors the Railway queue/worker path. Use `bin/local-dev.sh web` only for sidecar-only debugging without Supabase.
+- Local development starts in queue mode but blocks worker queue claims by default. This prevents a local laptop from consuming live Supabase jobs and hiding deployment-only failures. Set `SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 bin/local-dev.sh` only when you intentionally want the local worker to claim jobs from the configured Supabase queue.
+- Local tests are isolated from developer dotenv files by default. Set `MORPHEUSWIRE_TEST_ALLOW_DOTENV=1` only for an explicit external-service integration run.
+- `SCREENWIRE_EXECUTION_MODE=local` is a legacy/debug escape hatch only; default runtime behavior is queue/web deployment behavior.
+- `MORPHEUSWIRE_ALLOW_LEGACY_LOCAL_PROJECTS=1` is required to read old flat `PROJECTS_ROOT/{project_id}` directories. Leave it unset for deployment-parity testing.
 
 The root-level `npm run dev` wires up `web_gateway.py` plus a Vite server that serves the legacy `src/` directory. It is retained for historical reference and currently requires adding `@supabase/supabase-js` to `package.json` before it will build.
 
@@ -102,6 +111,7 @@ Production behaviors now included:
 
 - DB-backed fixed-window rate limiting for contact, beta signup, project creation, and cover uploads
 - durable help/background job queue with retries
+- queue-mode web handoff fails closed if Supabase enqueue fails; it does not fall back to local pipeline subprocess execution
 - worker health endpoint at `/api/health`
 - worker health endpoint at `/health` for Railway service checks
 - paginated admin APIs:

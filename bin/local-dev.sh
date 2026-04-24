@@ -25,10 +25,12 @@
 #   bin/local-dev.sh gateway    # web_gateway.py only
 #
 # Environment (loaded from .env.local if present, then the shell env):
-#   SCREENWIRE_SUPABASE_URL / SCREENWIRE_SUPABASE_ANON_KEY / ...
+#   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / ...
 #   SCREENWIRE_LOCAL_DATA_DIR (default: /data)
 #   SW_PORT    (default: 8000 — server.py sidecar)
 #   WEB_PORT   (default: 3000 — web_gateway.py)
+#   SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 to let the local worker claim jobs
+#     from the configured Supabase queue. Default is safe/no-claim mode.
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
@@ -57,6 +59,9 @@ export TEMP="${TEMP:-${DATA_DIR}/tmp}"
 export SW_PORT="${SW_PORT:-8000}"
 export WEB_PORT="${WEB_PORT:-3000}"
 export SW_SERVER_URL="${SW_SERVER_URL:-http://127.0.0.1:${SW_PORT}}"
+export SCREENWIRE_EXECUTION_MODE="${SCREENWIRE_EXECUTION_MODE:-queue}"
+export SCREENWIRE_LOCAL_DEV=1
+export SCREENWIRE_WORKER_HEALTH_PORT="${SCREENWIRE_WORKER_HEALTH_PORT:-8001}"
 
 ensure_data_dir() {
   # Create the scaffold if we can; fall back to a writable alternative if /data
@@ -95,7 +100,7 @@ activate_venv() {
 check_supabase_env() {
   local missing=0
   local var
-  for var in SCREENWIRE_SUPABASE_URL SCREENWIRE_SUPABASE_ANON_KEY; do
+  for var in SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY; do
     if [[ -z "${!var:-}" ]]; then
       echo "[local-dev] WARNING: ${var} is not set — Supabase calls will fail"
       missing=1
@@ -104,6 +109,22 @@ check_supabase_env() {
   if [[ "${missing}" -eq 1 ]]; then
     echo "[local-dev] Tip: drop Supabase creds into .env.local and re-run."
   fi
+  return "${missing}"
+}
+
+require_supabase_env_for_mode() {
+  case "${MODE}" in
+    all|worker|gateway|"")
+      if ! check_supabase_env; then
+        echo "[local-dev] ERROR: ${MODE:-all} mode mirrors Railway queue execution and requires Supabase credentials." >&2
+        echo "[local-dev] Use 'bin/local-dev.sh web' for sidecar-only debugging without Supabase." >&2
+        exit 64
+      fi
+      ;;
+    web|sidecar)
+      check_supabase_env || true
+      ;;
+  esac
 }
 
 spawn_sidecar() {
@@ -129,6 +150,9 @@ spawn_gateway() {
 }
 
 cleanup() {
+  if [[ -z "${GATEWAY_PID:-}" && -z "${WORKER_PID:-}" && -z "${SIDECAR_PID:-}" ]]; then
+    return
+  fi
   echo "[local-dev] Shutting down child processes"
   [[ -n "${GATEWAY_PID:-}" ]] && kill "${GATEWAY_PID}" 2>/dev/null || true
   [[ -n "${WORKER_PID:-}" ]]  && kill "${WORKER_PID}"  2>/dev/null || true
@@ -139,7 +163,12 @@ trap cleanup EXIT INT TERM
 
 ensure_data_dir
 activate_venv
-check_supabase_env
+require_supabase_env_for_mode
+# The Python services normally load .env.local with override=True. local-dev
+# has already sourced it and may have replaced unsafe production paths
+# (/data/...) with writable local paths, so prevent child imports from
+# re-clobbering those launcher-level overrides.
+export MORPHEUSWIRE_DOTENV_LOADED=1
 
 case "${MODE}" in
   web|sidecar)

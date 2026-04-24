@@ -139,6 +139,22 @@ def _require_env(name: str) -> None:
         sys.exit(1)
 
 
+def _env_flag(name: str) -> bool:
+    return str(os.getenv(name) or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _local_queue_claims_blocked() -> bool:
+    """Protect production queues from accidental local workers.
+
+    `bin/local-dev.sh` runs with real Supabase credentials for parity, but
+    claiming from a shared production queue from a laptop is a destructive
+    action: the local worker can pull a live user's job away from Railway.
+    Keep health/observability running, but require an explicit opt-in before
+    local-dev claims queue rows.
+    """
+    return _env_flag("SCREENWIRE_LOCAL_DEV") and not _env_flag("SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS")
+
+
 from usage_tracking import (
     activate_usage_context,
     get_usage_tracker,
@@ -2067,7 +2083,9 @@ async def _run_claimed_job_body(
 
 
 async def main() -> None:
-    load_dotenv(APP_DIR / ".env")
+    if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
+        load_dotenv(APP_DIR / ".env")
+        os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
     _require_env("SUPABASE_URL")
     _require_env("SUPABASE_SERVICE_ROLE_KEY")
     persistence = get_supabase_persistence()
@@ -2124,6 +2142,19 @@ async def main() -> None:
         xai_configured=bool(xai_key),
         sidecar_url=str(os.getenv("SW_SERVER_URL") or f"http://127.0.0.1:{os.getenv('SW_PORT', '8000')}"),
     )
+    local_claims_blocked = _local_queue_claims_blocked()
+    if local_claims_blocked:
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_local_queue_claims_blocked",
+            worker_name=WORKER_NAME,
+            message=(
+                "Local-dev worker health is running, but queue claims are disabled. "
+                "Set SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 only when you intend "
+                "this machine to consume jobs from the configured Supabase queue."
+            ),
+        )
 
     # Bounded in-process concurrency. The semaphore is acquired BEFORE the
     # claim RPC so we never pull a job off the queue we don't have capacity
@@ -2251,6 +2282,9 @@ async def main() -> None:
 
     try:
         while True:
+            if local_claims_blocked:
+                await asyncio.sleep(max(POLL_INTERVAL_SECONDS, 5.0))
+                continue
             if not replicate_token or not xai_key:
                 await asyncio.sleep(max(POLL_INTERVAL_SECONDS, 5.0))
                 continue

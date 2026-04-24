@@ -67,7 +67,7 @@ const preloadedVideoUrls = new Set<string>();
 const mediaUrlCache = new Map<string, { url: string; expiresAt: number }>();
 // Dedupe concurrent signed-URL requests for the same asset. A list of 20
 // projects all rendering at once should fire one signing fetch per asset, not 20.
-const mediaUrlInFlight = new Map<string, Promise<string>>();
+const mediaUrlInFlight = new Map<string, Promise<string | undefined>>();
 const MEDIA_URL_CACHE_TTL_MS = 55 * 60 * 1000;
 
 function projectIdFromEndpoint(endpoint: string): string | null {
@@ -370,8 +370,7 @@ async function resolveProjectMediaUrl(
   if (transform?.quality) params.set('quality', String(Math.round(transform.quality)));
   if (transform?.format) params.set('format', transform.format);
 
-  const fallback = withAccessTokenQuery(normalized);
-  const attempt = (async (): Promise<string> => {
+  const attempt = (async (): Promise<string | undefined> => {
     try {
       const response = await fetch(
         `${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(parsed.projectId)}/media/signed-url?${params.toString()}`,
@@ -382,14 +381,14 @@ async function resolveProjectMediaUrl(
         },
       );
       if (!response.ok) {
-        return fallback;
+        return undefined;
       }
 
       const payload = (await response.json()) as { signedUrl?: string; ttlSeconds?: number };
-      const signedUrl =
-        typeof payload.signedUrl === 'string' && payload.signedUrl
-          ? payload.signedUrl
-          : fallback;
+      const signedUrl = typeof payload.signedUrl === 'string' && payload.signedUrl ? payload.signedUrl : undefined;
+      if (!signedUrl) {
+        return undefined;
+      }
       const ttlSeconds =
         typeof payload.ttlSeconds === 'number' && payload.ttlSeconds > 60
           ? payload.ttlSeconds
@@ -400,7 +399,7 @@ async function resolveProjectMediaUrl(
       });
       return signedUrl;
     } catch {
-      return fallback;
+      return undefined;
     } finally {
       mediaUrlInFlight.delete(cacheKey);
     }
@@ -871,7 +870,7 @@ async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<Workspac
     Promise.all((snapshot.timelineFrames || []).map(normalizeTimelineFrameAsync)),
     snapshot.reports
       ? Promise.all(
-          Object.entries(snapshot.reports).map(async ([key, value]) => [key, await resolveProjectMediaUrl(value) || normalizeAssetUrl(value)] as const)
+          Object.entries(snapshot.reports).map(async ([key, value]) => [key, await resolveProjectMediaUrl(value)] as const)
         ).then((entries) => Object.fromEntries(entries))
       : Promise.resolve(snapshot.reports),
   ]);
@@ -1488,7 +1487,7 @@ export class WebSocketService {
           if (message.type === 'frame_generated' || message.type === 'entity_image_generated' || message.type === 'storyboard_generated') {
             this.emit(message.type, {
               ...message.data,
-              imageUrl: (await resolveProjectMediaUrl(message.data.imageUrl)) || normalizeAssetUrl(message.data.imageUrl) || message.data.imageUrl,
+              imageUrl: await resolveProjectMediaUrl(message.data.imageUrl),
             });
             return;
           }

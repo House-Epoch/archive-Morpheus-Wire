@@ -18,7 +18,9 @@ PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", APP_DIR / "projects"))
 
 
 async def main() -> None:
-    load_dotenv(APP_DIR / ".env")
+    if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
+        load_dotenv(APP_DIR / ".env")
+        os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
     persistence = get_supabase_persistence()
     if persistence is None:
         raise SystemExit("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required for backfill.")

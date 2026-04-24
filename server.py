@@ -277,7 +277,7 @@ PROJECT_DIR = _ProjectDirProxy()
 REPLICATE_API_TOKEN = os.getenv("REPLICATE_API_TOKEN", "")
 XAI_API_KEY = os.getenv("XAI_API_KEY", "")
 ENABLE_MANIFEST_QUEUE = os.getenv("SCREENWIRE_ENABLE_MANIFEST_QUEUE", "").strip().lower() in {"1", "true", "yes", "on"}
-SCREENWIRE_EXECUTION_MODE = str(os.getenv("SCREENWIRE_EXECUTION_MODE") or "local").strip().lower()
+SCREENWIRE_EXECUTION_MODE = str(os.getenv("SCREENWIRE_EXECUTION_MODE") or "queue").strip().lower()
 THUMBNAIL_CACHE_DIR = ".cache/thumbnails"
 THUMBNAIL_SUPPORTED_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 THUMBNAIL_FORMAT_MAP = {
@@ -3605,7 +3605,6 @@ async def _spawn_pipeline_phase_job(
     project_id = _current_project_id()
     project_dir = _assert_project(project_id)
     prelaunch_completed = False
-    queue_fallback_reason = ""
 
     # Team Console quota gate: refuse to spawn a phase job if the owning
     # team is already over its monthly jobs / tokens / cost ceiling. The
@@ -3777,7 +3776,6 @@ async def _spawn_pipeline_phase_job(
             job["message"] = queue_message
             return job
         except Exception as exc:
-            queue_fallback_reason = str(exc)
             log_exception_with_context(
                 "Queue",
                 "queue_enqueue_failed",
@@ -3786,8 +3784,21 @@ async def _spawn_pipeline_phase_job(
                 project_id=project_id,
                 job_name=job_name,
                 target_phase=target_phase,
-                fallback="local_execution",
+                fallback="disabled",
             )
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error": "queue_enqueue_failed",
+                    "message": (
+                        "Pipeline queue handoff failed. Queue-mode execution "
+                        "does not fall back to local subprocesses; fix Supabase "
+                        "Storage/queue connectivity and retry."
+                    ),
+                    "jobKey": job_name,
+                    "targetPhase": target_phase,
+                },
+            ) from exc
 
     existing = ui_pipeline_jobs.get(job_name)
     if existing and existing.get("status") == "running" and (
@@ -3795,11 +3806,10 @@ async def _spawn_pipeline_phase_job(
     ):
         return existing
 
-    # Bind persistence into the local-execution scope so the nested _watch()
-    # closure can call sync_project_tree() before/after/on-failure without a
-    # NameError. The queue branch above has its own `persistence` local; this
-    # one covers the local-subprocess path. Returns None when Supabase isn't
-    # configured, so every consumer below must null-check.
+    # Explicit local execution mode only. Queue mode returns above or raises
+    # on handoff failure; it must never fall through to this subprocess path.
+    # Persistence is still used opportunistically so manual local runs can sync
+    # artifacts, but production/parity runs should use queue mode instead.
     persistence = get_supabase_persistence(http_client)
 
     dirty_preproduction_phase = _dirty_preproduction_start_phase(target_phase)
@@ -3819,11 +3829,7 @@ async def _spawn_pipeline_phase_job(
         "name": display_name or _default_job_name(job_name, target_phase),
         "status": "running",
         "progress": progress,
-        "message": (
-            f"Queue unavailable, running locally. {running_message or progress_message}"
-            if queue_fallback_reason
-            else running_message or progress_message
-        ),
+        "message": running_message or progress_message,
         "process": None,
         "task": None,
         "cancelRequested": False,
@@ -3843,11 +3849,9 @@ async def _spawn_pipeline_phase_job(
                 job["message"] = prelaunch_message or f"Preparing {job['name'].lower()}..."
                 await prelaunch(job)
 
-            # Sync project tree to Supabase Storage so that if this local
-            # execution fails and a worker later claims the job, the worker
-            # can hydrate a complete project tree.  Without this, the queue
-            # fallback path leaves workers stranded with missing manifest /
-            # onboarding_config files (graph_state_persistence 2026-04-23).
+            # Sync project tree to Supabase Storage around explicit local
+            # execution so manual debugging runs still leave inspectable cloud
+            # artifacts. Queue mode does not use this subprocess path.
             try:
                 if persistence is not None:
                     sync_result = await persistence.sync_project_tree(project_dir)
@@ -3924,7 +3928,6 @@ async def _spawn_pipeline_phase_job(
                     command=cmd,
                     stdout_tail=_tail_text(stdout_data),
                     stderr_tail=_tail_text(stderr_data),
-                    queue_fallback_reason=queue_fallback_reason or None,
                 )
                 _schedule_job_sync(job)
                 return
@@ -3979,7 +3982,6 @@ async def _spawn_pipeline_phase_job(
                 job_name=job_name,
                 target_phase=target_phase,
                 command=cmd,
-                queue_fallback_reason=queue_fallback_reason or None,
             )
             _schedule_job_sync(job)
             # Best-effort partial sync on failure so operators can inspect

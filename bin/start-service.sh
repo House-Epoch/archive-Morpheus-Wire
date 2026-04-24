@@ -5,6 +5,11 @@ ROLE="${SCREENWIRE_SERVICE_ROLE:-${SERVICE_MODE:-web}}"
 INLINE_WORKER="${ENABLE_INLINE_WORKER:-false}"
 export PYTHONUNBUFFERED=1
 export PYTHONDONTWRITEBYTECODE=1
+# Production is a two-role deployment: the web service enqueues work and the
+# worker service claims it. Keep an explicit env override for one-process
+# debugging, but default every Railway-style boot to the queue path so the web
+# container does not accidentally run long pipeline subprocesses locally.
+export SCREENWIRE_EXECUTION_MODE="${SCREENWIRE_EXECUTION_MODE:-queue}"
 # Volumeless architecture: /data is ephemeral container disk only.
 # All durable state syncs to Supabase DB and Supabase Storage.
 # Do NOT assume /data persists across container restarts.

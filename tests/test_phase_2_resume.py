@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 import run_pipeline
-from graph.schema import NarrativeGraph, ProjectNode
+from graph.schema import FrameNode, NarrativeGraph, ProjectNode, Provenance
 from graph.store import GraphStore
 
 
@@ -57,6 +57,14 @@ def _make_enriched_graph(project_id: str, marker: str) -> NarrativeGraph:
     """
     project = ProjectNode(project_id=project_id, title="Enriched Fixture")
     graph = NarrativeGraph(project=project)
+    graph.frames["f_001"] = FrameNode(
+        frame_id="f_001",
+        scene_id="scene_001",
+        sequence_index=1,
+        narrative_beat="A fixture frame proves this graph has real content.",
+        provenance=Provenance(source_prose_chunk=marker, generated_by="test_fixture"),
+    )
+    graph.frame_order.append("f_001")
     graph.build_log.append(marker)
     return graph
 

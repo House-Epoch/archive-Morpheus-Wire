@@ -820,6 +820,15 @@ def _should_force_cloud_scaffold() -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _legacy_local_projects_allowed() -> bool:
+    return str(os.getenv("MORPHEUSWIRE_ALLOW_LEGACY_LOCAL_PROJECTS") or "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
 def slugify_project_id(name: str) -> str:
     slug = re.sub(r"[^a-z0-9_]", "", re.sub(r"\s+", "_", name.lower()))
     slug = slug.strip("_") or "project"
@@ -1110,55 +1119,6 @@ def user_project_dir(owner_user_id: str, project_id: str) -> Path:
     return project_dir
 
 
-def _local_owner_project_dir(owner_user_id: str, project_id: str) -> Path | None:
-    try:
-        project_dir = user_project_dir(owner_user_id, project_id)
-    except HTTPException:
-        return None
-    if project_dir.exists() and project_dir.is_dir():
-        return project_dir
-    return None
-
-
-def _local_owner_project_summaries(owner_user_id: str) -> list[dict[str, Any]]:
-    try:
-        owner_root = (PROJECTS_ROOT / owner_user_id).resolve()
-    except (OSError, RuntimeError):
-        # resolve() raises OSError on broken symlinks / perm issues and
-        # RuntimeError on symlink loops; treat as "no local projects".
-        return []
-    if not str(owner_root).startswith(str(PROJECTS_ROOT.resolve())) or not owner_root.exists():
-        return []
-
-    summaries: list[dict[str, Any]] = []
-    for project_dir in owner_root.iterdir():
-        if not project_dir.is_dir() or project_dir.name == "_template":
-            continue
-        manifest_path = project_dir / "project_manifest.json"
-        if not manifest_path.exists():
-            continue
-        try:
-            summaries.append(_build_project_summary_from_dir(project_dir.name, project_dir))
-        except HTTPException:
-            continue
-    summaries.sort(key=lambda item: str(item.get("updatedAt") or ""), reverse=True)
-    return summaries
-
-
-def _running_project_id_for_owner(owner_user_id: str) -> str | None:
-    current_project_id = runtime_manager.current_project_id()
-    if current_project_id:
-        current_handle = runtime_manager._handle(current_project_id)
-        if current_handle and current_handle.project_dir.parent.name == owner_user_id:
-            return current_project_id
-
-    for project_id in sorted(list(runtime_manager.backends.keys())):
-        handle = runtime_manager._handle(project_id)
-        if handle and handle.project_dir.parent.name == owner_user_id:
-            return project_id
-    return None
-
-
 async def resolve_authorized_project_dir(owner_user_id: str, project_id: str) -> Path:
     if not auth_enabled():
         return resolve_project_dir(project_id, owner_user_id)
@@ -1166,32 +1126,19 @@ async def resolve_authorized_project_dir(owner_user_id: str, project_id: str) ->
     try:
         row = await fetch_user_project_row(owner_user_id, project_id)
     except HTTPException as exc:
-        if exc.status_code < 500:
-            raise
-        local_dir = _local_owner_project_dir(owner_user_id, project_id)
-        if local_dir is not None:
-            gateway_log(
-                logging.WARNING,
-                "project_access_fallback_local",
-                owner_user_id=owner_user_id,
-                project_id=project_id,
-                reason=str(exc.detail),
-            )
-            return local_dir
+        gateway_log(
+            logging.WARNING,
+            "project_access_cloud_lookup_failed",
+            owner_user_id=owner_user_id,
+            project_id=project_id,
+            status_code=exc.status_code,
+            reason=str(exc.detail),
+        )
         raise
 
     if row is not None:
         return user_project_dir(owner_user_id, project_id)
 
-    local_dir = _local_owner_project_dir(owner_user_id, project_id)
-    if local_dir is not None:
-        gateway_log(
-            logging.WARNING,
-            "project_access_missing_row_local_fallback",
-            owner_user_id=owner_user_id,
-            project_id=project_id,
-        )
-        return local_dir
     raise HTTPException(status_code=404, detail="Project not found.")
 
 
@@ -1205,7 +1152,8 @@ def resolve_project_dir(project_id: str, owner_user_id: str | None = None) -> Pa
        auth context but still has to route to the right per-user directory.
        The project_id is already a signed unique slug so cross-user collision
        isn't possible.
-    3. Flat fallback: PROJECTS_ROOT/{project_id}/ (legacy pre-migration).
+    3. Flat legacy layout only when explicitly enabled by
+       MORPHEUSWIRE_ALLOW_LEGACY_LOCAL_PROJECTS=1.
     """
     if owner_user_id:
         project_dir = user_project_dir(owner_user_id, project_id)
@@ -1220,12 +1168,13 @@ def resolve_project_dir(project_id: str, owner_user_id: str | None = None) -> Pa
                 continue
             if candidate.exists() and candidate.is_dir() and (candidate / "project_manifest.json").exists():
                 return candidate
-    project_dir = (PROJECTS_ROOT / project_id).resolve()
-    if not str(project_dir).startswith(str(PROJECTS_ROOT.resolve())):
-        raise HTTPException(status_code=403, detail="Project path escapes the project root.")
-    if not project_dir.exists() or not project_dir.is_dir():
-        raise HTTPException(status_code=404, detail="Project not found.")
-    return project_dir
+    if _legacy_local_projects_allowed():
+        project_dir = (PROJECTS_ROOT / project_id).resolve()
+        if not str(project_dir).startswith(str(PROJECTS_ROOT.resolve())):
+            raise HTTPException(status_code=403, detail="Project path escapes the project root.")
+        if project_dir.exists() and project_dir.is_dir():
+            return project_dir
+    raise HTTPException(status_code=404, detail="Project not found.")
 
 
 # ---------------------------------------------------------------------------
@@ -2427,7 +2376,7 @@ def _health_base_payload() -> dict[str, Any]:
     return {
         "mode": "screenwire-web-gateway",
         "serviceRole": service_role,
-        "executionMode": str(os.getenv("SCREENWIRE_EXECUTION_MODE") or "local").strip().lower(),
+        "executionMode": str(os.getenv("SCREENWIRE_EXECUTION_MODE") or "queue").strip().lower(),
         "supabaseConfigured": bool(SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY),
         "replicateConfigured": bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
         "xaiConfigured": bool(str(os.getenv("XAI_API_KEY") or "").strip()),
@@ -2468,6 +2417,7 @@ async def _probe_supabase_readiness() -> str:
 
 
 @app.get("/health")
+@app.get("/api/health")
 async def health() -> JSONResponse:
     # Railway liveness endpoint: never blocks on upstream dependencies.
     return JSONResponse(content={"ok": True, **_health_base_payload()})
@@ -2512,25 +2462,14 @@ async def bridge_list_projects(
     try:
         all_rows = await fetch_user_projects_rows(owner_user_id)
     except HTTPException as exc:
-        if exc.status_code < 500:
-            raise
         gateway_log(
             logging.WARNING,
-            "bridge_list_projects_local_fallback",
+            "bridge_list_projects_cloud_lookup_failed",
             owner_user_id=owner_user_id,
+            status_code=exc.status_code,
             error=str(exc.detail),
         )
-        summaries = _local_owner_project_summaries(owner_user_id)
-        total = len(summaries)
-        items = summaries[offset : offset + limit]
-        next_offset = offset + limit if offset + limit < total else None
-        return {
-            "items": items,
-            "total": total,
-            "limit": limit,
-            "offset": offset,
-            "nextOffset": next_offset,
-        }
+        raise
 
     total = len(all_rows)
     page_rows = all_rows[offset : offset + limit]
@@ -2623,26 +2562,14 @@ async def bridge_backend_state(request: Request) -> dict[str, Any]:
     try:
         rows = await fetch_user_projects_rows(owner_user_id)
     except HTTPException as exc:
-        if exc.status_code < 500:
-            raise
         gateway_log(
             logging.WARNING,
-            "bridge_backend_state_local_fallback",
+            "bridge_backend_state_cloud_lookup_failed",
             owner_user_id=owner_user_id,
+            status_code=exc.status_code,
             error=str(exc.detail),
         )
-        current_project_id = _running_project_id_for_owner(owner_user_id)
-        running = current_project_id is not None
-        api_base_url = (
-            f"{str(request.base_url).rstrip('/')}/runtime/{current_project_id}"
-            if current_project_id
-            else str(request.base_url).rstrip("/")
-        )
-        return {
-            "currentProjectId": current_project_id,
-            "apiBaseUrl": api_base_url,
-            "running": running,
-        }
+        raise
     current_project_id = None
     for row in sorted(
         rows,
@@ -2676,22 +2603,14 @@ async def bridge_return_to_projects(request: Request) -> dict[str, Any]:
     try:
         rows = await fetch_user_projects_rows(owner_user_id)
     except HTTPException as exc:
-        if exc.status_code < 500:
-            raise
         gateway_log(
             logging.WARNING,
-            "bridge_return_local_fallback",
+            "bridge_return_cloud_lookup_failed",
             owner_user_id=owner_user_id,
+            status_code=exc.status_code,
             error=str(exc.detail),
         )
-        current_project_id = _running_project_id_for_owner(owner_user_id)
-        if current_project_id:
-            await runtime_manager.stop_project(current_project_id)
-        return {
-            "currentProjectId": None,
-            "apiBaseUrl": str(request.base_url).rstrip("/"),
-            "running": False,
-        }
+        raise
     for row in sorted(
         rows,
         key=lambda item: (

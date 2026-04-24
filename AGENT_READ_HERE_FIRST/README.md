@@ -56,12 +56,13 @@ fourth value `'blocked'` (alongside `queued`, `ready`, `running`,
 `blockedReason` + `blockedDetails` dict for UI display. `advance_phase`
 clears these keys on healed re-run.
 
-## Local-Dev Parity (bin/local-dev.sh)
+## Web-Deploy Parity (bin/local-dev.sh)
 
 Railway runs two services from the same Dockerfile, differentiated by
 `SCREENWIRE_SERVICE_ROLE={web,worker}`. Running `python3 server.py`
 alone locally bypasses the queue/claim-RPC/reclaim code paths — the
-exact surface the Phase-3 loop lived in. Use `bin/local-dev.sh` instead:
+exact surface the Phase-3 loop lived in. Local usage is deprecated as a
+product runtime; use `bin/local-dev.sh` only as a deployment-parity harness:
 
 ```bash
 bin/local-dev.sh              # sidecar + worker + gateway (mirrors Railway)
@@ -72,7 +73,17 @@ bin/local-dev.sh gateway      # web_gateway.py only (:3000)
 
 `/data` scaffolding is created automatically, with a `$HOME`-based
 fallback if `/data` is root-owned. Supabase credentials are loaded from
-`.env.local` if present. See `bin/local-dev.sh` for the full contract.
+`.env.local` if present. Local-dev sets `SCREENWIRE_EXECUTION_MODE=queue`
+but blocks worker queue claims unless `SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1`
+is explicitly set; this keeps local tests from consuming live queue rows and
+masking deployment-only bugs. See `bin/local-dev.sh` for the full contract.
+
+Do not reintroduce cloud-to-local permissive fallbacks on authenticated
+project routes. If Supabase project ownership lookup, project row listing, or
+queue enqueue fails, the local host must fail the same way a cold Railway web
+pod fails. Local disk is only a cache after cloud authorization succeeds, not
+an authority for tests. The old flat local project layout is blocked by
+default and requires `MORPHEUSWIRE_ALLOW_LEGACY_LOCAL_PROJECTS=1`.
 
 ## Active Pipeline (high level)
 

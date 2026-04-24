@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from starlette.requests import Request
 
 
 def _load_gateway(monkeypatch):
@@ -23,7 +25,25 @@ def _load_gateway(monkeypatch):
     return importlib.reload(web_gateway)
 
 
-def test_resolve_authorized_project_dir_falls_back_to_local_owner_project(monkeypatch, tmp_path: Path) -> None:
+def _request(path: str) -> Request:
+    return Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": path,
+            "headers": [],
+            "query_string": b"",
+            "client": ("testclient", 1234),
+            "server": ("testserver", 80),
+            "scheme": "http",
+        }
+    )
+
+
+def test_resolve_authorized_project_dir_does_not_fallback_to_local_owner_project(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
     gateway = _load_gateway(monkeypatch)
     owner_user_id = "user_123"
     project_id = "proj_123"
@@ -39,9 +59,80 @@ def test_resolve_authorized_project_dir_falls_back_to_local_owner_project(monkey
     monkeypatch.setattr(gateway, "SUPABASE_SERVICE_ROLE_KEY", "service")
     monkeypatch.setattr(gateway, "fetch_user_project_row", _boom)
 
-    resolved = asyncio.run(gateway.resolve_authorized_project_dir(owner_user_id, project_id))
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(gateway.resolve_authorized_project_dir(owner_user_id, project_id))
 
-    assert resolved == project_dir.resolve()
+    assert exc_info.value.status_code == 502
+
+
+def test_resolve_authorized_project_dir_requires_cloud_ownership_row_even_if_local_exists(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    gateway = _load_gateway(monkeypatch)
+    owner_user_id = "user_123"
+    project_id = "proj_123"
+    project_dir = tmp_path / owner_user_id / project_id
+    project_dir.mkdir(parents=True)
+
+    async def _missing(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(gateway, "PROJECTS_ROOT", tmp_path)
+    monkeypatch.setattr(gateway, "SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setattr(gateway, "SUPABASE_ANON_KEY", "anon")
+    monkeypatch.setattr(gateway, "SUPABASE_SERVICE_ROLE_KEY", "service")
+    monkeypatch.setattr(gateway, "fetch_user_project_row", _missing)
+
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(gateway.resolve_authorized_project_dir(owner_user_id, project_id))
+
+    assert exc_info.value.status_code == 404
+
+
+def test_resolve_project_dir_blocks_flat_legacy_local_layout_by_default(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    gateway = _load_gateway(monkeypatch)
+    project_id = "legacy_flat_project"
+    project_dir = tmp_path / project_id
+    project_dir.mkdir()
+
+    monkeypatch.setattr(gateway, "PROJECTS_ROOT", tmp_path)
+    monkeypatch.delenv("MORPHEUSWIRE_ALLOW_LEGACY_LOCAL_PROJECTS", raising=False)
+
+    with pytest.raises(HTTPException) as exc_info:
+        gateway.resolve_project_dir(project_id)
+
+    assert exc_info.value.status_code == 404
+
+    monkeypatch.setenv("MORPHEUSWIRE_ALLOW_LEGACY_LOCAL_PROJECTS", "1")
+    assert gateway.resolve_project_dir(project_id) == project_dir.resolve()
+
+
+def test_bridge_project_endpoints_do_not_fallback_to_local_state_on_cloud_failure(
+    monkeypatch,
+) -> None:
+    gateway = _load_gateway(monkeypatch)
+
+    async def _fake_user(_request: Request) -> dict[str, str]:
+        return {"id": "user_123", "email": "user@example.com"}
+
+    async def _boom(_owner_user_id: str):
+        raise HTTPException(status_code=502, detail="supabase unavailable")
+
+    monkeypatch.setattr(gateway, "require_authenticated_user", _fake_user)
+    monkeypatch.setattr(gateway, "fetch_user_projects_rows", _boom)
+
+    for call in (
+        lambda: gateway.bridge_list_projects(_request("/bridge/projects")),
+        lambda: gateway.bridge_backend_state(_request("/bridge/backend-state")),
+        lambda: gateway.bridge_return_to_projects(_request("/bridge/return-to-projects")),
+    ):
+        with pytest.raises(HTTPException) as exc_info:
+            asyncio.run(call())
+        assert exc_info.value.status_code == 502
 
 
 def test_wait_until_ready_reports_early_backend_exit(monkeypatch) -> None:
@@ -92,6 +183,17 @@ def test_health_is_fast_liveness_without_supabase(monkeypatch) -> None:
     assert response.status_code == 200
     assert payload["ok"] is True
     assert payload["mode"] == "screenwire-web-gateway"
+
+
+def test_api_health_route_returns_json_not_frontend(monkeypatch) -> None:
+    gateway = _load_gateway(monkeypatch)
+    client = TestClient(gateway.app)
+
+    response = client.get("/api/health")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.json()["mode"] == "screenwire-web-gateway"
 
 
 def test_write_lease_blocks_second_session_until_forced_claim(monkeypatch) -> None:
