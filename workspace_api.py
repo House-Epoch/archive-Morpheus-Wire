@@ -1069,7 +1069,7 @@ def pipeline_artifact_progress(
             storage_object_path=frame.get("storage_object_path"),
         ):
             composed_frame_count += 1
-        if _resolve_existing_rel_path(
+        clip_rel = _resolve_existing_rel_path(
             project_dir,
             [
                 f"video/clips/{frame_id}.mp4",
@@ -1078,7 +1078,13 @@ def pipeline_artifact_progress(
                 f"video/clips/{frame_id}.*",
             ],
             frame.get("videoPath"),
-        ):
+        )
+        if clip_rel:
+            clip_count += 1
+        elif frame.get("video_storage_object_path"):
+            # Worker uploaded the clip to Supabase Storage but this pod's
+            # ephemeral disk doesn't have it — the browser will stream it
+            # via signed URL anyway, so count it as complete.
             clip_count += 1
 
     return {
@@ -2271,7 +2277,38 @@ def _expected_reference_entity_count(project_dir: Path, manifest: dict[str, Any]
 
 
 def _completed_reference_entity_count(project_dir: Path, manifest: dict[str, Any], graph: dict[str, Any]) -> int:
-    def _count(items: list[dict[str, Any]], entity_type: str, id_key: str, path_key: str) -> int:
+    # Build a lookup of `storage_object_path` for every entity in the graph.
+    # An entity that was successfully generated + uploaded by the worker has
+    # this field populated by the media mirror; it persists in the graph
+    # snapshot even after the worker's ephemeral disk is gone. A cold web pod
+    # (scaffold_only=True rehydrate, media intentionally skipped) sees no
+    # entity images on local disk — counting only (project_dir / rel_path)
+    # existence would under-report completion and trigger an unnecessary
+    # Phase 3 rebuild on every project open. Trust Supabase Storage as
+    # authoritative when the local file isn't there yet.
+    def _graph_storage_lookup(registry: str, id_key: str) -> dict[str, str]:
+        out: dict[str, str] = {}
+        records = _graph_registry(graph, registry) if registry in {"cast", "locations", "props"} else {}
+        if isinstance(records, dict):
+            for entity_id, record in records.items():
+                path = ""
+                if isinstance(record, dict):
+                    path = str(record.get("storage_object_path") or "").strip()
+                if path:
+                    out[str(entity_id)] = path
+        return out
+
+    storage_by_cast = _graph_storage_lookup("cast", "castId")
+    storage_by_location = _graph_storage_lookup("locations", "locationId")
+    storage_by_prop = _graph_storage_lookup("props", "propId")
+
+    def _count(
+        items: list[dict[str, Any]],
+        entity_type: str,
+        id_key: str,
+        path_key: str,
+        storage_lookup: dict[str, str],
+    ) -> int:
         completed = 0
         for item in items:
             if not isinstance(item, dict):
@@ -2286,15 +2323,22 @@ def _completed_reference_entity_count(project_dir: Path, manifest: dict[str, Any
             )
             if rel_path and (project_dir / rel_path).exists():
                 completed += 1
+                continue
+            # Fallback to Supabase Storage presence. If the graph records a
+            # storage_object_path for this entity, the asset was uploaded on
+            # the worker pod and is reachable by the frontend via a signed
+            # URL regardless of whether a copy sits on this pod's disk.
+            if storage_lookup.get(entity_id):
+                completed += 1
         return completed
 
     cast_items = list(manifest.get("cast") or []) or _graph_entity_records(graph, "cast", "castId")
     location_items = list(manifest.get("locations") or []) or _graph_entity_records(graph, "locations", "locationId")
     prop_items = list(manifest.get("props") or []) or _graph_entity_records(graph, "props", "propId")
     return (
-        _count(cast_items, "cast", "castId", "compositePath")
-        + _count(location_items, "location", "locationId", "primaryImagePath")
-        + _count(prop_items, "prop", "propId", "imagePath")
+        _count(cast_items, "cast", "castId", "compositePath", storage_by_cast)
+        + _count(location_items, "location", "locationId", "primaryImagePath", storage_by_location)
+        + _count(prop_items, "prop", "propId", "imagePath", storage_by_prop)
     )
 
 
