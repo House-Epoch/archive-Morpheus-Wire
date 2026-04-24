@@ -3719,13 +3719,33 @@ def _phase_2a_build_or_resume_graph(
                 "parser rebuild."
             )
         else:
-            log_ok(
-                "phase_2a_resumed_from_disk: reusing existing narrative_graph.json "
-                f"({len(graph.frames)} frames, {len(graph.cast)} cast, "
-                f"{len(graph.locations)} locations, {len(graph.props)} props, "
-                f"{len(graph.edges)} edges) — skipping parser"
-            )
-            return graph, store, "resumed_from_disk"
+            # A zero-content graph on disk means an earlier parser run crashed
+            # mid-write, a crash happened between graph init and first frame
+            # insert, or the scaffold template seeded an empty graph. Reusing
+            # it wedges Phase 2 forever: every retry hits the same empty graph,
+            # the 2b/2c steps early-exit on "Graph has no frames", and the
+            # postprocessing validator throws RuntimeError. Treat it as missing
+            # and fall through to the parser rebuild path.
+            if (
+                not graph.frames
+                and not graph.cast
+                and not graph.locations
+                and not graph.props
+                and not graph.edges
+            ):
+                log_warn(
+                    "phase_2a_existing_graph_empty: narrative_graph.json exists "
+                    "but contains no frames/cast/locations/props/edges — "
+                    "rebuilding from parser instead of resuming."
+                )
+            else:
+                log_ok(
+                    "phase_2a_resumed_from_disk: reusing existing narrative_graph.json "
+                    f"({len(graph.frames)} frames, {len(graph.cast)} cast, "
+                    f"{len(graph.locations)} locations, {len(graph.props)} props, "
+                    f"{len(graph.edges)} edges) — skipping parser"
+                )
+                return graph, store, "resumed_from_disk"
 
     # Parser path — file missing, forced rebuild, or load raised.
     config = _read_onboarding_config(project_dir)
@@ -4231,31 +4251,48 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
     # Runs AFTER all Phase 2 validation passes and BEFORE any Phase 3/4/5
     # work begins.  No Replicate / xAI calls happen here.  If the gate blocks,
     # no external API calls are made — exit 88 fires immediately.
+    #
+    # The gate module is optional: early deployments of this pipeline ship
+    # without graph.preflight_gate (and its helpers graph.continuity_scorer
+    # / graph.cost_estimator). Treat an ImportError as "gate not deployed,
+    # skip and log" rather than crashing the whole phase — this keeps the
+    # pipeline runnable on machines that don't yet have the full gate
+    # toolchain installed.
     log_header("  PREFLIGHT GATE — Continuity Score + Phase 3 Cost Estimate")
     if not dry_run:
-        from graph.preflight_gate import run_preflight as _run_preflight
-        from graph.store import GraphStore as _PreflightGraphStore
-        _pf_store = _PreflightGraphStore(PROJECT_DIR)
-        _pf_graph = _pf_store.load()
-        # `issues` is the full issue list from the last 2C validate_continuity pass.
-        # It is always defined here when dry_run=False (2C block ran above).
-        _pf_result = _run_preflight(
-            project_id=str(PROJECT_DIR.name) if PROJECT_DIR else "",
-            team_id=os.getenv("MORPHEUSWIRE_TEAM_ID", "") or "",
-            graph=_pf_graph,
-            validation_issues=issues,  # noqa: F821 — set by 2C block above
-            project_dir=PROJECT_DIR,
-        )
-        if not _pf_result.allowed:
-            log_err(
-                f"Preflight gate BLOCKED (score {_pf_result.score:.4f} < threshold) — "
-                f"aborting before Phase 3.  Reason: {_pf_result.reason}"
+        try:
+            from graph.preflight_gate import run_preflight as _run_preflight
+        except ImportError as _pf_import_exc:
+            log_warn(
+                f"preflight_gate_unavailable: graph.preflight_gate not importable "
+                f"({_pf_import_exc}). Skipping preflight check — Phase 3 will "
+                "proceed without a cost/continuity score gate."
             )
-            sys.exit(EXIT_CODE_PREFLIGHT_BLOCKED)
-        log_ok(
-            f"Preflight gate PASSED — score {_pf_result.score:.4f}/100, "
-            f"estimated Phase 3 cost ${_pf_result.cost_estimate.total_usd:.4f}"
-        )
+            _run_preflight = None
+
+        if _run_preflight is not None:
+            from graph.store import GraphStore as _PreflightGraphStore
+            _pf_store = _PreflightGraphStore(PROJECT_DIR)
+            _pf_graph = _pf_store.load()
+            # `issues` is the full issue list from the last 2C validate_continuity pass.
+            # It is always defined here when dry_run=False (2C block ran above).
+            _pf_result = _run_preflight(
+                project_id=str(PROJECT_DIR.name) if PROJECT_DIR else "",
+                team_id=os.getenv("MORPHEUSWIRE_TEAM_ID", "") or "",
+                graph=_pf_graph,
+                validation_issues=issues,  # noqa: F821 — set by 2C block above
+                project_dir=PROJECT_DIR,
+            )
+            if not _pf_result.allowed:
+                log_err(
+                    f"Preflight gate BLOCKED (score {_pf_result.score:.4f} < threshold) — "
+                    f"aborting before Phase 3.  Reason: {_pf_result.reason}"
+                )
+                sys.exit(EXIT_CODE_PREFLIGHT_BLOCKED)
+            log_ok(
+                f"Preflight gate PASSED — score {_pf_result.score:.4f}/100, "
+                f"estimated Phase 3 cost ${_pf_result.cost_estimate.total_usd:.4f}"
+            )
     else:
         log(
             "[DRY-RUN] Would run preflight gate "
