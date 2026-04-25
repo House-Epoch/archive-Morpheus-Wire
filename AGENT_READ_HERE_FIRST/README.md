@@ -86,6 +86,11 @@ queue enqueue fails, the local host must fail the same way a cold Railway web
 pod fails. Local disk is only a cache after cloud authorization succeeds, not
 an authority for tests. The old flat local project layout is blocked by
 default and requires `MORPHEUSWIRE_ALLOW_LEGACY_LOCAL_PROJECTS=1`.
+Read paths must not repair missing Supabase Storage rows from local disk by
+default. Local asset/media backfill on read is legacy-only and requires
+`MORPHEUSWIRE_ALLOW_LOCAL_ASSET_BACKFILL_ON_READ=1` or
+`MORPHEUSWIRE_ALLOW_LOCAL_MEDIA_BACKFILL_ON_READ=1`; normal generation paths
+must upload explicitly, then serve through Supabase rows/signed URLs.
 
 ## Active Pipeline (high level)
 

@@ -150,3 +150,79 @@ def test_ensure_project_reuses_existing_remote_slug_before_upsert(tmp_path: Path
 
     assert seen == ["test-test-1776322469443"]
     assert result["slug"] == "test-test-1776322469443"
+
+
+def test_signed_url_lookup_does_not_backfill_local_asset_by_default(tmp_path: Path, monkeypatch) -> None:
+    project_dir = tmp_path / "project_001"
+    asset_path = project_dir / "frames" / "composed" / "f_001_gen.png"
+    asset_path.parent.mkdir(parents=True, exist_ok=True)
+    asset_path.write_bytes(b"png")
+    monkeypatch.delenv("MORPHEUSWIRE_ALLOW_LOCAL_ASSET_BACKFILL_ON_READ", raising=False)
+
+    persistence = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+    calls: list[str] = []
+
+    async def fake_get_asset_by_rel_path(_project_id: str, rel_path: str) -> dict | None:
+        calls.append(rel_path)
+        return None
+
+    async def fake_ensure_asset_synced(*_args, **_kwargs) -> dict:
+        raise AssertionError("read path must not upload local assets by default")
+
+    persistence.get_asset_by_rel_path = fake_get_asset_by_rel_path  # type: ignore[method-assign]
+    persistence.ensure_asset_synced = fake_ensure_asset_synced  # type: ignore[method-assign]
+
+    try:
+        asyncio.run(persistence.get_signed_url_for_rel_path(project_dir, "frames/composed/f_001_gen.png"))
+    except FileNotFoundError as exc:
+        assert str(exc) == "frames/composed/f_001_gen.png"
+    else:
+        raise AssertionError("Expected missing remote asset row to fail closed")
+
+    assert calls == ["frames/composed/f_001_gen.png"]
+
+
+def test_signed_url_lookup_backfill_is_explicit_opt_in(tmp_path: Path, monkeypatch) -> None:
+    project_dir = tmp_path / "project_001"
+    asset_path = project_dir / "frames" / "composed" / "f_001_gen.png"
+    asset_path.parent.mkdir(parents=True, exist_ok=True)
+    asset_path.write_bytes(b"png")
+    monkeypatch.setenv("MORPHEUSWIRE_ALLOW_LOCAL_ASSET_BACKFILL_ON_READ", "1")
+
+    persistence = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+    synced: list[str] = []
+
+    async def fake_ensure_asset_synced(_project_dir: Path, rel_path: str, *, local_path: Path) -> dict:
+        synced.append(rel_path)
+        assert local_path == asset_path
+        return {
+            "storage_bucket": "project-assets",
+            "storage_object_path": "project_001/frames/composed/f_001_gen.png",
+        }
+
+    async def fake_create_signed_url(_bucket: str, _object_path: str) -> str:
+        return "https://signed.example/f_001_gen.png"
+
+    persistence.ensure_asset_synced = fake_ensure_asset_synced  # type: ignore[method-assign]
+    persistence.create_signed_url = fake_create_signed_url  # type: ignore[method-assign]
+
+    result = asyncio.run(persistence.get_signed_url_for_rel_path(project_dir, "frames/composed/f_001_gen.png"))
+
+    assert result == "https://signed.example/f_001_gen.png"
+    assert synced == ["frames/composed/f_001_gen.png"]

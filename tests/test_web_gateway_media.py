@@ -31,7 +31,77 @@ def _http_status_error(status_code: int, message: str = "missing object") -> htt
     return httpx.HTTPStatusError(message, request=request, response=response)
 
 
-def test_bridge_media_signed_url_backfills_missing_storage_object(tmp_path: Path, monkeypatch) -> None:
+def test_bridge_media_signed_url_does_not_backfill_missing_storage_object_by_default(tmp_path: Path, monkeypatch) -> None:
+    project_dir = tmp_path / "project"
+    image_path = project_dir / "cast" / "composites" / "cast_lyron_ref.png"
+    image_path.parent.mkdir(parents=True, exist_ok=True)
+    image_path.write_bytes(b"png")
+
+    create_calls: list[str] = []
+    uploaded: list[tuple[str, str, str, Path, str | None]] = []
+
+    async def fake_require_authenticated_user(_request: Request) -> dict[str, str]:
+        return {"id": "user-123"}
+
+    async def fake_resolve_authorized_project_dir(owner_user_id: str, project_id: str) -> Path:
+        assert owner_user_id == "user-123"
+        assert project_id == "proj-123"
+        return project_dir
+
+    async def fake_create_signed_url(
+        object_key: str,
+        *,
+        ttl_seconds: int = 3600,
+        width: int | None = None,
+        height: int | None = None,
+        resize: str | None = None,
+        quality: int | None = None,
+        output_format: str | None = None,
+    ) -> dict[str, object]:
+        create_calls.append(object_key)
+        raise _http_status_error(400)
+
+    async def fake_upload_media_file(
+        owner_user_id: str,
+        project_id: str,
+        kind: str,
+        local_path: Path,
+        *,
+        filename: str | None = None,
+        content_type: str | None = None,
+        upsert: bool = True,
+    ) -> dict[str, object]:
+        uploaded.append((owner_user_id, project_id, kind, local_path, filename))
+        return {"path": "user-123/proj-123/cast/cast_lyron_ref.png", "bucket": "user-media"}
+
+    monkeypatch.setattr(web_gateway, "require_authenticated_user", fake_require_authenticated_user)
+    monkeypatch.setattr(web_gateway, "resolve_authorized_project_dir", fake_resolve_authorized_project_dir)
+    monkeypatch.setattr(web_gateway.media_mirror, "create_signed_url", fake_create_signed_url)
+    monkeypatch.setattr(web_gateway.media_mirror, "upload_media_file", fake_upload_media_file)
+    # Skip DB-first branch so the test exercises the user-media backfill path.
+    monkeypatch.setattr(web_gateway, "get_supabase_persistence", lambda _: None)
+    monkeypatch.delenv("MORPHEUSWIRE_ALLOW_LOCAL_MEDIA_BACKFILL_ON_READ", raising=False)
+
+    try:
+        asyncio.run(
+            web_gateway.bridge_media_signed_url(
+                "proj-123",
+                _request("/bridge/projects/proj-123/media/signed-url"),
+                "cast",
+                "cast_lyron_ref.png",
+            )
+        )
+    except HTTPException as exc:
+        assert exc.status_code == 502
+        assert exc.detail == "Storage sign failed."
+    else:
+        raise AssertionError("Expected missing storage object to fail without local backfill")
+
+    assert create_calls == ["user-123/proj-123/cast/cast_lyron_ref.png"]
+    assert uploaded == []
+
+
+def test_bridge_media_signed_url_backfill_is_explicit_opt_in(tmp_path: Path, monkeypatch) -> None:
     project_dir = tmp_path / "project"
     image_path = project_dir / "cast" / "composites" / "cast_lyron_ref.png"
     image_path.parent.mkdir(parents=True, exist_ok=True)
@@ -86,8 +156,8 @@ def test_bridge_media_signed_url_backfills_missing_storage_object(tmp_path: Path
     monkeypatch.setattr(web_gateway, "resolve_authorized_project_dir", fake_resolve_authorized_project_dir)
     monkeypatch.setattr(web_gateway.media_mirror, "create_signed_url", fake_create_signed_url)
     monkeypatch.setattr(web_gateway.media_mirror, "upload_media_file", fake_upload_media_file)
-    # Skip DB-first branch so the test exercises the user-media backfill path.
     monkeypatch.setattr(web_gateway, "get_supabase_persistence", lambda _: None)
+    monkeypatch.setenv("MORPHEUSWIRE_ALLOW_LOCAL_MEDIA_BACKFILL_ON_READ", "1")
 
     result = asyncio.run(
         web_gateway.bridge_media_signed_url(

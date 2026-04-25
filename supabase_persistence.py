@@ -54,6 +54,20 @@ _ASSET_MIRROR_BACKOFF_BASE_SECONDS = 1.0
 _ASSET_MIRROR_BACKOFF_MAX_SECONDS = 10.0
 
 
+def _env_truthy(name: str) -> bool:
+    return str(os.getenv(name) or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def allow_local_asset_backfill_on_read() -> bool:
+    """Opt-in compatibility switch for legacy local-only assets.
+
+    Production reads must not make local disk authoritative. Generation paths
+    still upload via ensure_asset_synced explicitly; this guard only blocks
+    opportunistic "read a URL, silently upload a local file" behavior.
+    """
+    return _env_truthy("MORPHEUSWIRE_ALLOW_LOCAL_ASSET_BACKFILL_ON_READ")
+
+
 class _Unset:
     """Sentinel class distinguishing "caller did not pass this kwarg" from
     "caller explicitly passed None". Used by update_pipeline_job to support
@@ -853,7 +867,11 @@ class SupabasePersistence:
     async def get_signed_url_for_rel_path(self, project_dir: Path, rel_path: str | Path) -> str:
         normalized_rel = _normalize_rel_path(rel_path)
         local_path = project_dir / normalized_rel
-        if local_path.exists() and should_persist_rel_path(normalized_rel):
+        if (
+            allow_local_asset_backfill_on_read()
+            and local_path.exists()
+            and should_persist_rel_path(normalized_rel)
+        ):
             row = await self.ensure_asset_synced(project_dir, normalized_rel, local_path=local_path)
         else:
             row = await self.get_asset_by_rel_path(project_dir.name, normalized_rel)

@@ -727,7 +727,7 @@ def test_workspace_snapshot_waits_for_full_reference_pack_before_reference_revie
     assert refreshed["project"]["status"] == "reference_review"
 
 
-def test_workspace_snapshot_counts_deploy_signable_reference_paths_without_local_media(tmp_path: Path) -> None:
+def test_workspace_snapshot_rejects_declared_reference_paths_without_storage_backing(tmp_path: Path) -> None:
     project_id, project_dir = _make_project(tmp_path)
     _write(
         project_dir / "project_manifest.json",
@@ -744,6 +744,79 @@ def test_workspace_snapshot_counts_deploy_signable_reference_paths_without_local
                 "locations": [{"locationId": "loc_001", "primaryImagePath": "locations/primary/loc_001.png"}],
                 "props": [{"propId": "prop_001", "imagePath": "props/generated/prop_001.png"}],
                 "frames": [{"frameId": "f_001"}],
+            },
+            indent=2,
+        ),
+    )
+    _write(
+        project_dir / "logs" / "ui_workspace_state.json",
+        json.dumps(
+            {
+                "approvals": {"skeletonApprovedAt": "2026-04-13T07:00:00Z"},
+                "pipelineInvalidations": {
+                    "phase_4": {"phase": 4, "dirtyAt": "2026-04-13T07:01:00Z"},
+                    "phase_5": {"phase": 5, "dirtyAt": "2026-04-13T07:01:00Z"},
+                },
+                "changeRequests": [],
+            },
+            indent=2,
+        ),
+    )
+
+    snapshot = build_workspace_snapshot(project_id, project_dir)
+
+    assert snapshot["project"]["status"] == "generating_assets"
+    assert [entity["imageUrl"] for entity in snapshot["entities"]] == [None, None, None]
+
+
+def test_workspace_snapshot_counts_storage_backed_reference_paths_without_local_media(tmp_path: Path) -> None:
+    project_id, project_dir = _make_project(tmp_path)
+    _write(
+        project_dir / "project_manifest.json",
+        json.dumps(
+            {
+                "projectName": "Deploy References",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "complete"},
+                    "phase_3": {"status": "complete"},
+                },
+                "cast": [{"castId": "cast_001", "compositePath": "cast/composites/cast_001_ref.png"}],
+                "locations": [{"locationId": "loc_001", "primaryImagePath": "locations/primary/loc_001.png"}],
+                "props": [{"propId": "prop_001", "imagePath": "props/generated/prop_001.png"}],
+                "frames": [{"frameId": "f_001"}],
+            },
+            indent=2,
+        ),
+    )
+    _write(
+        project_dir / "graph" / "narrative_graph.json",
+        json.dumps(
+            {
+                "cast": {
+                    "cast_001": {
+                        "cast_id": "cast_001",
+                        "name": "Nova",
+                        "storage_object_path": "proj_001/cast/composites/cast_001_ref.png",
+                    }
+                },
+                "locations": {
+                    "loc_001": {
+                        "location_id": "loc_001",
+                        "name": "Vault",
+                        "storage_object_path": "proj_001/locations/primary/loc_001.png",
+                    }
+                },
+                "props": {
+                    "prop_001": {
+                        "prop_id": "prop_001",
+                        "name": "Key",
+                        "storage_object_path": "proj_001/props/generated/prop_001.png",
+                    }
+                },
+                "frames": {"f_001": {"frame_id": "f_001", "scene_id": "scene_01"}},
+                "scenes": {"scene_01": {"scene_id": "scene_01"}},
             },
             indent=2,
         ),

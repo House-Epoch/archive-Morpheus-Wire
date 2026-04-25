@@ -2294,7 +2294,12 @@ def _resolve_entity_image_rel(
        file-serving endpoint can sign-redirect to Storage.
     """
     candidates = _entity_path_candidates(entity_type, entity_id)
-    result = _resolve_existing_rel_path(project_dir, candidates, declared)
+    result = _resolve_existing_rel_path(
+        project_dir,
+        candidates,
+        declared,
+        allow_declared_absent=bool(storage_object_path),
+    )
     if result is not None:
         return result
     # Local file absent and no declared path. If we know the entity image reached
@@ -2303,6 +2308,14 @@ def _resolve_entity_image_rel(
     if storage_object_path:
         return candidates[0]
     return None
+
+
+def _asset_available(project_dir: Path, rel_path: str | None, storage_object_path: str | None = None) -> bool:
+    if not rel_path:
+        return False
+    if str(storage_object_path or "").strip():
+        return True
+    return (project_dir / rel_path).exists()
 
 
 def _build_expanded_frame(project_dir: Path, source_frame: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -2445,11 +2458,8 @@ def _expected_reference_entity_count(project_dir: Path, manifest: dict[str, Any]
 def _completed_reference_entity_count(project_dir: Path, manifest: dict[str, Any], graph: dict[str, Any]) -> int:
     # A cold web pod intentionally hydrates scaffold metadata without bulk
     # media downloads. Count the same deploy-signable entity image paths that
-    # _build_entities exposes to the UI after Phase 3 completes, while still
-    # keeping partial local reference generation gated on real files.
-    phases = manifest.get("phases") or {}
-    phase_3 = phases.get("phase_3") if isinstance(phases, dict) else {}
-    phase_3_complete = isinstance(phase_3, dict) and phase_3.get("status") == "complete"
+    # _build_entities exposes to the UI, and do not treat declared-only
+    # manifest paths as remotely available without Storage backing.
 
     def _graph_storage_lookup(registry: str) -> dict[str, str]:
         out: dict[str, str] = {}
@@ -2491,7 +2501,7 @@ def _completed_reference_entity_count(project_dir: Path, manifest: dict[str, Any
                 storage_object_path=storage_object_path,
             )
             if rel_path:
-                if (project_dir / rel_path).exists() or storage_object_path or (phase_3_complete and declared):
+                if _asset_available(project_dir, rel_path, storage_object_path):
                     completed += 1
         return completed
 
@@ -2556,7 +2566,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "description": graph_item.get("description") or graph_item.get("personality") or "",
                 "storySummary": _entity_story_summary("cast", graph_item),
                 "imageUrl": _project_file_url(project_dir, rel_path),
-                "status": graph_item.get("composite_status") or ("complete" if rel_path and (project_dir / rel_path).exists() else "pending"),
+                "status": graph_item.get("composite_status") or ("complete" if _asset_available(project_dir, rel_path, graph_item.get("storage_object_path")) else "pending"),
                 "metadata": graph_item,
             }
         )
@@ -2607,7 +2617,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "description": graph_item.get("description") or graph_item.get("atmosphere") or "",
                 "storySummary": _entity_story_summary("location", graph_item),
                 "imageUrl": _project_file_url(project_dir, rel_path),
-                "status": graph_item.get("image_status") or ("complete" if rel_path and (project_dir / rel_path).exists() else "pending"),
+                "status": graph_item.get("image_status") or ("complete" if _asset_available(project_dir, rel_path, graph_item.get("storage_object_path")) else "pending"),
                 "metadata": graph_item,
             }
         )
@@ -2658,7 +2668,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "description": graph_item.get("description") or graph_item.get("narrative_significance") or "",
                 "storySummary": _entity_story_summary("prop", graph_item),
                 "imageUrl": _project_file_url(project_dir, rel_path),
-                "status": graph_item.get("image_status") or ("complete" if rel_path and (project_dir / rel_path).exists() else "pending"),
+                "status": graph_item.get("image_status") or ("complete" if _asset_available(project_dir, rel_path, graph_item.get("storage_object_path")) else "pending"),
                 "metadata": graph_item,
             }
         )

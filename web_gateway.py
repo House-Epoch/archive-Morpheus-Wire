@@ -73,6 +73,19 @@ APP_DIR = _APP_DIR_FOR_ENV
 # see the real values on local dev.
 LOGGER = configure_logging("screenwire-gateway")
 
+
+def _env_truthy(name: str) -> bool:
+    return str(os.getenv(name) or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _allow_local_media_backfill_on_read() -> bool:
+    """Legacy escape hatch for local-only user-media reads.
+
+    Default is off so a deployed web request never repairs missing Storage
+    objects from whatever happens to exist on that replica's disk.
+    """
+    return _env_truthy("MORPHEUSWIRE_ALLOW_LOCAL_MEDIA_BACKFILL_ON_READ")
+
 # Pillar 3.1 — Server-owned trace context. Configure OpenTelemetry FIRST so
 # the CorrelationLogFilter installed below can stamp trace_id/span_id from
 # the active span on every record. configure_otel() is idempotent and
@@ -3040,7 +3053,13 @@ async def bridge_media_signed_url(
         raise HTTPException(status_code=503, detail="Media storage is not configured.")
     except httpx.HTTPStatusError as exc:
         status_code = exc.response.status_code if exc.response is not None else None
-        can_backfill = status_code in {400, 404} and local_path is not None and local_path.exists() and local_path.is_file()
+        can_backfill = (
+            _allow_local_media_backfill_on_read()
+            and status_code in {400, 404}
+            and local_path is not None
+            and local_path.exists()
+            and local_path.is_file()
+        )
         if not can_backfill:
             if local_path is not None and not local_path.exists():
                 gateway_log(
@@ -3665,21 +3684,6 @@ async def bridge_project_cover(project_id: str, request: Request):
     # follows the 307 redirect to the Supabase CDN signed URL.
     persistence = get_supabase_persistence(None)
     if persistence is not None:
-        cover_path = project_dir / "reports" / "project_cover.png"
-        if cover_path.exists():
-            try:
-                await persistence.ensure_asset_synced(
-                    project_dir,
-                    "reports/project_cover.png",
-                    local_path=cover_path,
-                )
-            except Exception as exc:
-                gateway_log(
-                    logging.WARNING,
-                    "bridge_cover_sync_before_sign_failed",
-                    project_id=project_id,
-                    error=str(exc),
-                )
         try:
             signed_url = await persistence.get_signed_url_for_rel_path(
                 project_dir,
