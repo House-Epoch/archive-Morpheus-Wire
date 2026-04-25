@@ -766,7 +766,11 @@ def test_workspace_snapshot_rejects_declared_reference_paths_without_storage_bac
     snapshot = build_workspace_snapshot(project_id, project_dir)
 
     assert snapshot["project"]["status"] == "generating_assets"
-    assert [entity["imageUrl"] for entity in snapshot["entities"]] == [None, None, None]
+    assert [entity["imageUrl"] for entity in snapshot["entities"]] == [
+        "/api/projects/proj_001/file/cast/composites/cast_001_ref.png",
+        "/api/projects/proj_001/file/locations/primary/loc_001.png",
+        "/api/projects/proj_001/file/props/generated/prop_001.png",
+    ]
 
 
 def test_workspace_snapshot_counts_storage_backed_reference_paths_without_local_media(tmp_path: Path) -> None:

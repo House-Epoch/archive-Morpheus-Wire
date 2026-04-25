@@ -2310,6 +2310,36 @@ def _resolve_entity_image_rel(
     return None
 
 
+def _resolve_entity_image_display_rel(
+    project_dir: Path,
+    entity_type: str,
+    entity_id: str,
+    declared: str | None = None,
+    *,
+    storage_object_path: str | None = None,
+) -> str | None:
+    """Return a signable entity image path for UI display.
+
+    Completion checks stay stricter via _resolve_entity_image_rel. Display can
+    safely emit a declared logical path because /api/projects/{id}/file signs
+    through screenwire_project_assets and fails closed when no Storage row
+    exists. This preserves web-only behavior without blanking cards during
+    graph/storage-pointer sync races.
+    """
+    candidates = _entity_path_candidates(entity_type, entity_id)
+    result = _resolve_existing_rel_path(
+        project_dir,
+        candidates,
+        declared,
+        allow_declared_absent=True,
+    )
+    if result is not None:
+        return result
+    if storage_object_path:
+        return candidates[0]
+    return None
+
+
 def _asset_available(project_dir: Path, rel_path: str | None, storage_object_path: str | None = None) -> bool:
     if not rel_path:
         return False
@@ -2527,7 +2557,14 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
         if not cast_id:
             continue
         graph_item = graph_cast.get(cast_id, {})
-        rel_path = _resolve_entity_image_rel(
+        ready_rel_path = _resolve_entity_image_rel(
+            project_dir,
+            "cast",
+            cast_id,
+            item.get("compositePath"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        display_rel_path = _resolve_entity_image_display_rel(
             project_dir,
             "cast",
             cast_id,
@@ -2541,8 +2578,8 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "name": graph_item.get("display_name") or graph_item.get("name") or item.get("name") or cast_id,
                 "description": graph_item.get("description") or graph_item.get("personality") or item.get("description") or "",
                 "storySummary": _entity_story_summary("cast", graph_item, item),
-                "imageUrl": _project_file_url(project_dir, rel_path),
-                "status": item.get("compositeStatus") or ("complete" if rel_path else "pending"),
+                "imageUrl": _project_file_url(project_dir, display_rel_path),
+                "status": item.get("compositeStatus") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
                 "metadata": graph_item,
             }
         )
@@ -2551,7 +2588,14 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
     for cast_id, graph_item in graph_cast.items():
         if ("cast", cast_id) in seen_ids:
             continue
-        rel_path = _resolve_entity_image_rel(
+        ready_rel_path = _resolve_entity_image_rel(
+            project_dir,
+            "cast",
+            cast_id,
+            graph_item.get("composite_path"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        display_rel_path = _resolve_entity_image_display_rel(
             project_dir,
             "cast",
             cast_id,
@@ -2565,8 +2609,8 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "name": graph_item.get("display_name") or graph_item.get("name") or cast_id,
                 "description": graph_item.get("description") or graph_item.get("personality") or "",
                 "storySummary": _entity_story_summary("cast", graph_item),
-                "imageUrl": _project_file_url(project_dir, rel_path),
-                "status": graph_item.get("composite_status") or ("complete" if _asset_available(project_dir, rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "imageUrl": _project_file_url(project_dir, display_rel_path),
+                "status": graph_item.get("composite_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
                 "metadata": graph_item,
             }
         )
@@ -2578,7 +2622,14 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
         if not location_id:
             continue
         graph_item = graph_locations.get(location_id, {})
-        rel_path = _resolve_entity_image_rel(
+        ready_rel_path = _resolve_entity_image_rel(
+            project_dir,
+            "location",
+            location_id,
+            item.get("primaryImagePath"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        display_rel_path = _resolve_entity_image_display_rel(
             project_dir,
             "location",
             location_id,
@@ -2592,8 +2643,8 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "name": graph_item.get("name") or item.get("name") or location_id,
                 "description": graph_item.get("description") or graph_item.get("atmosphere") or item.get("description") or "",
                 "storySummary": _entity_story_summary("location", graph_item, item),
-                "imageUrl": _project_file_url(project_dir, rel_path),
-                "status": item.get("imageStatus") or ("complete" if rel_path else "pending"),
+                "imageUrl": _project_file_url(project_dir, display_rel_path),
+                "status": item.get("imageStatus") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
                 "metadata": graph_item,
             }
         )
@@ -2602,7 +2653,14 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
     for location_id, graph_item in graph_locations.items():
         if ("location", location_id) in seen_ids:
             continue
-        rel_path = _resolve_entity_image_rel(
+        ready_rel_path = _resolve_entity_image_rel(
+            project_dir,
+            "location",
+            location_id,
+            graph_item.get("primary_image_path"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        display_rel_path = _resolve_entity_image_display_rel(
             project_dir,
             "location",
             location_id,
@@ -2616,8 +2674,8 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "name": graph_item.get("name") or location_id,
                 "description": graph_item.get("description") or graph_item.get("atmosphere") or "",
                 "storySummary": _entity_story_summary("location", graph_item),
-                "imageUrl": _project_file_url(project_dir, rel_path),
-                "status": graph_item.get("image_status") or ("complete" if _asset_available(project_dir, rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "imageUrl": _project_file_url(project_dir, display_rel_path),
+                "status": graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
                 "metadata": graph_item,
             }
         )
@@ -2629,7 +2687,14 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
         if not prop_id:
             continue
         graph_item = graph_props.get(prop_id, {})
-        rel_path = _resolve_entity_image_rel(
+        ready_rel_path = _resolve_entity_image_rel(
+            project_dir,
+            "prop",
+            prop_id,
+            item.get("imagePath"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        display_rel_path = _resolve_entity_image_display_rel(
             project_dir,
             "prop",
             prop_id,
@@ -2643,8 +2708,8 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "name": graph_item.get("name") or item.get("name") or prop_id,
                 "description": graph_item.get("description") or graph_item.get("narrative_significance") or item.get("description") or "",
                 "storySummary": _entity_story_summary("prop", graph_item, item),
-                "imageUrl": _project_file_url(project_dir, rel_path),
-                "status": item.get("imageStatus") or ("complete" if rel_path else "pending"),
+                "imageUrl": _project_file_url(project_dir, display_rel_path),
+                "status": item.get("imageStatus") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
                 "metadata": graph_item,
             }
         )
@@ -2653,7 +2718,14 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
     for prop_id, graph_item in graph_props.items():
         if ("prop", prop_id) in seen_ids:
             continue
-        rel_path = _resolve_entity_image_rel(
+        ready_rel_path = _resolve_entity_image_rel(
+            project_dir,
+            "prop",
+            prop_id,
+            graph_item.get("image_path"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        display_rel_path = _resolve_entity_image_display_rel(
             project_dir,
             "prop",
             prop_id,
@@ -2667,8 +2739,8 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "name": graph_item.get("name") or prop_id,
                 "description": graph_item.get("description") or graph_item.get("narrative_significance") or "",
                 "storySummary": _entity_story_summary("prop", graph_item),
-                "imageUrl": _project_file_url(project_dir, rel_path),
-                "status": graph_item.get("image_status") or ("complete" if _asset_available(project_dir, rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "imageUrl": _project_file_url(project_dir, display_rel_path),
+                "status": graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
                 "metadata": graph_item,
             }
         )

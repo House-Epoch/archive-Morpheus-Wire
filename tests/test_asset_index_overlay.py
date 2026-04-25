@@ -88,7 +88,7 @@ async def test_overlay_fills_missing_storage_pointers(tmp_path: Path) -> None:
     project_id = "demo_project"
     project_dir = tmp_path / project_id
     (project_dir / "graph").mkdir(parents=True)
-    # Graph has a frame + cast entity without storage pointers (simulates a
+    # Graph has a frame + entities without storage pointers (simulates a
     # worker-side graph PATCH that failed after the Storage upload landed).
     graph = {
         "frames": {
@@ -101,6 +101,8 @@ async def test_overlay_fills_missing_storage_pointers(tmp_path: Path) -> None:
             },
         },
         "cast": {"nova": {"id": "nova", "name": "Nova"}},
+        "locations": {"observatory": {"id": "observatory", "name": "Observatory"}},
+        "props": {"sextant": {"id": "sextant", "name": "Sextant"}},
     }
     (project_dir / "graph" / "narrative_graph.json").write_text(
         json.dumps(graph), encoding="utf-8"
@@ -128,6 +130,16 @@ async def test_overlay_fills_missing_storage_pointers(tmp_path: Path) -> None:
             "storage_bucket": "screenwire",
             "storage_object_path": "owner_x/demo_project/cast/composites/nova_ref.png",
         },
+        {
+            "logical_path": "locations/primary/observatory.png",
+            "storage_bucket": "screenwire",
+            "storage_object_path": "owner_x/demo_project/locations/primary/observatory.png",
+        },
+        {
+            "logical_path": "props/generated/sextant.png",
+            "storage_bucket": "screenwire",
+            "storage_object_path": "owner_x/demo_project/props/generated/sextant.png",
+        },
         # Unknown entity: overlay must ignore rather than crash.
         {
             "logical_path": "cast/composites/ghost_ref.png",
@@ -150,6 +162,8 @@ async def test_overlay_fills_missing_storage_pointers(tmp_path: Path) -> None:
     # Scene 2 already had a pointer — overlay must not overwrite.
     assert patched["frames"]["scene_02"]["storage_object_path"] == "already/set.png"
     assert patched["cast"]["nova"]["storage_object_path"].endswith("nova_ref.png")
+    assert patched["locations"]["observatory"]["storage_object_path"].endswith("observatory.png")
+    assert patched["props"]["sextant"]["storage_object_path"].endswith("sextant.png")
     assert fake.graph_snapshot_reasons == ["asset_index_overlay"]
 
 
