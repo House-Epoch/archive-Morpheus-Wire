@@ -12,8 +12,8 @@ import {
 } from 'lucide-react';
 import { HowItWorksModal } from './HowItWorksModal';
 import { MediaImage } from './MediaImage';
-import { desktopService } from '../services';
-import { withBridgeAccessToken } from '../services/desktop';
+import { bridgeService } from '../services';
+import { withBridgeAccessToken } from '../services/bridge';
 import type { Project } from '../types';
 
 const HOME_SPLASH_MIN_DURATION_MS = 3500;
@@ -119,14 +119,14 @@ export function HomeScreen() {
     let refreshTimer: number | undefined;
 
     async function hydrateProjects(surfaceErrors: boolean) {
-      if (!desktopService.isAvailable()) {
+      if (!bridgeService.isAvailable()) {
         if (!cancelled) {
           setDisplayProjects(projects);
         }
         return;
       }
       try {
-        const page = await desktopService.listProjects();
+        const page = await bridgeService.listProjects();
         if (!cancelled) {
           setDisplayProjects(page.items);
         }
@@ -149,7 +149,7 @@ export function HomeScreen() {
     const scheduleRefresh = () => {
       refreshTimer = window.setTimeout(() => {
         void hydrateProjects(false).finally(() => {
-          if (!cancelled && desktopService.isAvailable()) {
+          if (!cancelled && bridgeService.isAvailable()) {
             scheduleRefresh();
           }
         });
@@ -157,7 +157,7 @@ export function HomeScreen() {
     };
 
     void hydrateProjects(true);
-    if (desktopService.isAvailable()) {
+    if (bridgeService.isAvailable()) {
       scheduleRefresh();
     }
 
@@ -198,17 +198,13 @@ export function HomeScreen() {
     if (!newProjectName.trim() || isCreatingProject) {
       return;
     }
-    if (desktopService.isElectronHost() && !desktopService.isAvailable()) {
-      setActionError('Morpheus runtime bridge is unavailable. Fully restart Morpheus and try again.');
-      return;
-    }
-    if (!desktopService.isAvailable()) {
+    if (!bridgeService.isAvailable()) {
       setActionError('Morpheus web runtime is unavailable. Check the deployment logs and try again.');
       return;
     }
     setIsCreatingProject(true);
     try {
-      const created = await desktopService.createProject({
+      const created = await bridgeService.createProject({
         name: newProjectName,
         // Description intentionally empty — the pipeline's enrichment phase
         // generates a coverSummary from the uploaded brief, which the
@@ -224,7 +220,7 @@ export function HomeScreen() {
         setActionError('Project creation returned no project. Restart Morpheus and try again.');
         return;
       }
-      const selected = await desktopService.selectProject(created.id);
+      const selected = await bridgeService.selectProject(created.id);
       if (!selected) {
         setActionError('Project runtime failed to start. Check the deployment logs and try again.');
         return;
@@ -255,7 +251,7 @@ export function HomeScreen() {
     setDeletingProjectId(targetId);
     setActionError(null);
     try {
-      await desktopService.deleteProject(targetId);
+      await bridgeService.deleteProject(targetId);
       // Optimistic + authoritative: drop the card immediately, then pull
       // the refreshed list on the next hydrate tick. Keeps the UI
       // responsive even if Storage-object deletion is slow.
@@ -280,11 +276,7 @@ export function HomeScreen() {
       return;
     }
     setActionError(null);
-    if (desktopService.isElectronHost() && !desktopService.isAvailable()) {
-      setActionError('Morpheus runtime bridge is unavailable. Fully restart Morpheus and try again.');
-      return;
-    }
-    if (!desktopService.isAvailable()) {
+    if (!bridgeService.isAvailable()) {
       setActionError('Morpheus web runtime is unavailable. Check the deployment logs and try again.');
       return;
     }
@@ -293,14 +285,14 @@ export function HomeScreen() {
     // for 20-60s while the runtime sidecar cold-spawns. PageLoader's
     // own retry loop polls /api/projects/:id/workspace until the
     // backend is ready. The handleProjectClick async work below
-    // (desktopService.selectProject) is advisory — it kicks the
+    // (bridgeService.selectProject) is advisory — it kicks the
     // backend to spawn, but the workspace fetch is what the user's
     // waiting on anyway.
     setOpeningProjectId(project.id);
     rememberProject(project.id);
     selectProject(project);
     try {
-      const selected = await desktopService.selectProject(project.id);
+      const selected = await bridgeService.selectProject(project.id);
       if (!selected) {
         restoreHomeWithError('Project runtime failed to start. Check the deployment logs and try again.');
         return;

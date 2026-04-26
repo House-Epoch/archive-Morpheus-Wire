@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { fixtureProjectId, generatingAssetsSnapshot, onboardingProject } from './fixtures/workflow-fixtures';
 import { mockAuthenticatedStudio } from './helpers/auth';
-import { buildDesktopProject, mockDesktopBridge, readDesktopCallLog } from './helpers/desktop';
+import { buildBridgeProject, mockBridgeApi, readBridgeCallLog } from './helpers/bridge';
 import { mockWorkflowApi } from './helpers/morpheus';
 
 test.beforeEach(async ({ page }) => {
@@ -9,14 +9,14 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('create-project flow validates required fields and leaves the user in the directory on success', async ({ page }) => {
-  const createdProject = buildDesktopProject({
+  const createdProject = buildBridgeProject({
     id: 'created-project',
     name: 'Neon Meridian',
     description: 'A neon chase through a collapsing skyline.',
     status: 'onboarding',
   });
 
-  await mockDesktopBridge(page, {
+  await mockBridgeApi(page, {
     projects: [],
     createProjectResult: createdProject,
     selectProjectResult: {
@@ -41,14 +41,14 @@ test('create-project flow validates required fields and leaves the user in the d
   await expect(page.getByTestId(`featured-project-${createdProject.id}`)).toBeVisible();
   await expect(page.getByTestId('onboarding-wizard')).toHaveCount(0);
 
-  const calls = await readDesktopCallLog(page);
+  const calls = await readBridgeCallLog(page);
   expect(calls.createProject).toHaveLength(1);
   expect(calls.createProject[0]?.name).toBe(createdProject.name);
   expect(calls.selectProject).toEqual([createdProject.id]);
 });
 
-test('create-project flow surfaces desktop creation errors without leaving the modal', async ({ page }) => {
-  await mockDesktopBridge(page, {
+test('create-project flow surfaces bridge creation errors without leaving the modal', async ({ page }) => {
+  await mockBridgeApi(page, {
     projects: [],
     createProjectError: 'Project directory is not writable.',
   });
@@ -63,7 +63,7 @@ test('create-project flow surfaces desktop creation errors without leaving the m
 });
 
 test('see-how-it-works modal opens, advances, and closes from the home screen', async ({ page }) => {
-  await mockDesktopBridge(page, { projects: [] });
+  await mockBridgeApi(page, { projects: [] });
   await page.goto('/');
 
   await page.getByTestId('home-see-how-it-works').click();
@@ -78,12 +78,12 @@ test('see-how-it-works modal opens, advances, and closes from the home screen', 
 });
 
 test('existing project selection hydrates the workspace, shows worker state, and returns home', async ({ page }) => {
-  const desktopProject = buildDesktopProject({
+  const desktopProject = buildBridgeProject({
     ...generatingAssetsSnapshot.project,
     projectDir: `/tmp/${fixtureProjectId}`,
   });
 
-  await mockDesktopBridge(page, {
+  await mockBridgeApi(page, {
     projects: [desktopProject],
   });
   await mockWorkflowApi(page, {
@@ -110,17 +110,17 @@ test('existing project selection hydrates the workspace, shows worker state, and
   await page.getByTestId('nav-back-to-projects').click();
   await expect(page.getByText('Recent productions')).toBeVisible();
 
-  const calls = await readDesktopCallLog(page);
+  const calls = await readBridgeCallLog(page);
   expect(calls.returnToProjects).toBe(1);
 });
 
 test('project selection surfaces backend start failures on the home screen', async ({ page }) => {
-  const desktopProject = buildDesktopProject({
+  const desktopProject = buildBridgeProject({
     ...generatingAssetsSnapshot.project,
     projectDir: `/tmp/${fixtureProjectId}`,
   });
 
-  await mockDesktopBridge(page, {
+  await mockBridgeApi(page, {
     projects: [desktopProject],
     selectProjectError: 'Project backend failed to start.',
   });
@@ -134,9 +134,9 @@ test('project selection surfaces backend start failures on the home screen', asy
 });
 
 test('onboarding submit surfaces backend failures and keeps the user in setup', async ({ page }) => {
-  await mockDesktopBridge(page, {
+  await mockBridgeApi(page, {
     projects: [
-      buildDesktopProject({
+      buildBridgeProject({
         ...onboardingProject,
         projectDir: `/tmp/${onboardingProject.id}`,
       }),

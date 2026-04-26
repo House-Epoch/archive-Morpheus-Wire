@@ -2,7 +2,7 @@
 
 export { API, wsService, WebSocketService, configureBackendBase, setApiAccessToken, setApiBaseUrl, setAuthRefreshHandler, setWsBaseUrl, backendConfig } from './api';
 export type { WebSocketMessage } from './api';
-export { desktopService, setBridgeAccessToken } from './desktop';
+export { bridgeService, setBridgeAccessToken } from './bridge';
 
 // Re-export all API namespaces for convenience
 export {

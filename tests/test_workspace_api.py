@@ -176,6 +176,32 @@ def test_workspace_snapshot_uses_graph_storage_for_manifest_frames(tmp_path: Pat
     assert snapshot["storyboardFrames"][0]["imageUrl"] == f"/api/projects/{project_id}/file/frames/composed/f_001_gen.png"
 
 
+def test_workspace_snapshot_renders_storage_backed_storyboard_cells_before_final_frames(tmp_path: Path) -> None:
+    project_id, project_dir = _make_project(tmp_path)
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    graph["storyboard_grids"] = {
+        "grid_01": {
+            "grid_id": "grid_01",
+            "frame_ids": ["f_001"],
+            "frame_count": 1,
+            "cell_image_dir": "frames/storyboards/grid_01/frames",
+            "storyboard_status": "generated",
+            "cell_map": {"0": "f_001"},
+        }
+    }
+    graph_path.write_text(json.dumps(graph, indent=2), encoding="utf-8")
+
+    snapshot = build_workspace_snapshot(project_id, project_dir)
+
+    assert snapshot["timelineFrames"][0]["status"] == "pending"
+    assert snapshot["timelineFrames"][0]["imageUrl"] is None
+    assert snapshot["storyboardFrames"][0]["status"] == "approved"
+    assert snapshot["storyboardFrames"][0]["imageUrl"] == (
+        f"/api/projects/{project_id}/file/frames/storyboards/grid_01/frames/f_001.png"
+    )
+
+
 def test_workspace_snapshot_does_not_complete_declared_frame_without_storage(tmp_path: Path) -> None:
     project_id, project_dir = _make_project(tmp_path)
     _write(

@@ -12,7 +12,7 @@ import { AuthActionPage } from './components/AuthActionPage';
 import { InvitationPage } from './components/InvitationPage';
 import { TeamConsoleWorkspace } from './components/TeamConsoleWorkspace';
 import { LoadingScreen } from './components/LoadingScreen';
-import { desktopService, setApiAccessToken, setAuthRefreshHandler, setBridgeAccessToken } from './services';
+import { bridgeService, setApiAccessToken, setAuthRefreshHandler, setBridgeAccessToken } from './services';
 import {
   AUTH_ACTION_PATH,
   AUTH_CONFIRM_PATH,
@@ -180,23 +180,23 @@ function StudioRuntime({
   const currentProjectStatus = currentProject?.status ?? null;
   // Init from the persisted "user wants home" flag so a fresh tab after the
   // user explicitly went home doesn't re-trigger the auto-select branch on
-  // mount. Without this, the desktop reconciliation snaps the user back
+  // mount. Without this, the bridge reconciliation snaps the user back
   // into the project they just left because returnToProjects() is async and
   // the backend may still report the project as currentProjectId.
   const autoSelectedBackendRef = useRef(userDismissedAutoSelect);
   const showNavigation = currentView !== 'onboarding';
 
   useEffect(() => {
-    if (!desktopService.isAvailable()) {
+    if (!bridgeService.isAvailable()) {
       return;
     }
     let cancelled = false;
 
-    async function reconcileDesktopState() {
+    async function reconcileBridgeState() {
       try {
         const [backendState, projectPage] = await Promise.all([
-          desktopService.getBackendState().catch(() => null),
-          desktopService
+          bridgeService.getBackendState().catch(() => null),
+          bridgeService
             .listProjects()
             .catch(() => ({ items: [], total: 0, limit: 20, offset: 0, nextOffset: null })),
         ]);
@@ -204,21 +204,21 @@ function StudioRuntime({
           return;
         }
 
-        const desktopProjects = projectPage.items;
-        setProjects(desktopProjects);
+        const bridgeProjects = projectPage.items;
+        setProjects(bridgeProjects);
 
         const persistedStillValid = currentProjectId
-          ? desktopProjects.some((project) => project.id === currentProjectId)
+          ? bridgeProjects.some((project) => project.id === currentProjectId)
           : false;
 
         const persistedProject = currentProjectId
-          ? desktopProjects.find((project) => project.id === currentProjectId) || null
+          ? bridgeProjects.find((project) => project.id === currentProjectId) || null
           : null;
 
         if (persistedProject && persistedStillValid) {
           const activeProjectId = backendState?.currentProjectId || null;
           if (activeProjectId !== persistedProject.id) {
-            const rebound = await desktopService.selectProject(persistedProject.id).catch(() => null);
+            const rebound = await bridgeService.selectProject(persistedProject.id).catch(() => null);
             if (cancelled) {
               return;
             }
@@ -243,7 +243,7 @@ function StudioRuntime({
         ) {
           const activeProjectId = backendState?.currentProjectId || null;
           const activeProject = activeProjectId
-            ? desktopProjects.find((project) => project.id === activeProjectId) || null
+            ? bridgeProjects.find((project) => project.id === activeProjectId) || null
             : null;
           if (activeProject) {
             autoSelectedBackendRef.current = true;
@@ -262,11 +262,11 @@ function StudioRuntime({
           setCurrentView('home');
         }
       } catch {
-        // leave current UI state alone if desktop reconciliation fails
+        // Leave current UI state alone if bridge reconciliation fails.
       }
     }
 
-    void reconcileDesktopState();
+    void reconcileBridgeState();
     return () => {
       cancelled = true;
     };

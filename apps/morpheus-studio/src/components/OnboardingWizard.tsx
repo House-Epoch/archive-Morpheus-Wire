@@ -2,7 +2,7 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { useMorpheusStore } from '../store';
 import { useWindowSize } from '../hooks/useWindowSize';
 import API from '../services/api';
-import { desktopService } from '../services';
+import { bridgeService } from '../services';
 import {
   Lock,
   Scale,
@@ -244,7 +244,7 @@ export function OnboardingWizard() {
         return;
       }
 
-      if (!desktopService.isAvailable()) {
+      if (!bridgeService.isAvailable()) {
         setSubmitError('Morpheus web runtime is unavailable. Check the deployment logs and try again.');
         return;
       }
@@ -292,8 +292,8 @@ export function OnboardingWizard() {
       setStep(step - 1);
     } else {
       try {
-        if (desktopService.isAvailable()) {
-          await desktopService.returnToProjects();
+        if (bridgeService.isAvailable()) {
+          await bridgeService.returnToProjects();
         }
         selectProject(null);
         setCurrentView('home');

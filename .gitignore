@@ -7,7 +7,7 @@ __pycache__/
 *.pyc
 venv/
 
-# Node / Electron
+# Node / web app
 node_modules/
 dist/
 apps/*/output/

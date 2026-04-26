@@ -8,7 +8,7 @@ import {
   timelineReviewSnapshot,
 } from './fixtures/workflow-fixtures';
 import { mockAuthenticatedStudio } from './helpers/auth';
-import { buildDesktopProject, mockDesktopBridge } from './helpers/desktop';
+import { buildBridgeProject, mockBridgeApi } from './helpers/bridge';
 import { mockWorkflowApi } from './helpers/morpheus';
 
 test.beforeEach(async ({ page }) => {
@@ -16,9 +16,9 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function openFixtureProject(page: Page, snapshot: typeof generatingAssetsSnapshot) {
-  await mockDesktopBridge(page, {
+  await mockBridgeApi(page, {
     projects: [
-      buildDesktopProject({
+      buildBridgeProject({
         ...snapshot.project,
         projectDir: `/tmp/${snapshot.project.id}`,
       }),

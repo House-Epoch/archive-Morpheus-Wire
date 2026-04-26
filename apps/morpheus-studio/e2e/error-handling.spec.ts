@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { referenceReviewSnapshot, timelineReviewSnapshot } from './fixtures/workflow-fixtures';
 import { mockAuthenticatedStudio } from './helpers/auth';
-import { buildDesktopProject, mockDesktopBridge } from './helpers/desktop';
+import { buildBridgeProject, mockBridgeApi } from './helpers/bridge';
 import { mockWorkflowApi } from './helpers/morpheus';
 
 test.beforeEach(async ({ page }) => {
@@ -9,9 +9,9 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('shows an inline error when a workflow approval request fails', async ({ page }) => {
-  await mockDesktopBridge(page, {
+  await mockBridgeApi(page, {
     projects: [
-      buildDesktopProject({
+      buildBridgeProject({
         ...referenceReviewSnapshot.project,
         projectDir: `/tmp/${referenceReviewSnapshot.project.id}`,
       }),
@@ -37,9 +37,9 @@ test('shows an inline error when a workflow approval request fails', async ({ pa
 });
 
 test('shows an inline error when the top-bar continue action fails during timeline review', async ({ page }) => {
-  await mockDesktopBridge(page, {
+  await mockBridgeApi(page, {
     projects: [
-      buildDesktopProject({
+      buildBridgeProject({
         ...timelineReviewSnapshot.project,
         projectDir: `/tmp/${timelineReviewSnapshot.project.id}`,
       }),

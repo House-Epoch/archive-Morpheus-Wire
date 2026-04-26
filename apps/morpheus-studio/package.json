@@ -2,7 +2,7 @@
   "name": "morpheus-studio",
   "private": true,
   "version": "0.4.13",
-  "description": "ScreenWire Morpheus desktop studio",
+  "description": "ScreenWire Morpheus web studio",
   "homepage": "https://github.com/houseepoch/screenwire-cleanup",
   "repository": {
     "type": "git",
@@ -14,25 +14,15 @@
   },
   "type": "module",
   "scripts": {
-    "dev": "concurrently -k \"npm:dev:web\" \"npm:dev:electron\"",
+    "dev": "npm run dev:web",
     "dev:web": "vite --host 127.0.0.1 --port 5173 --strictPort",
-    "dev:electron": "wait-on tcp:5173 && electron --no-sandbox electron/main.mjs",
-    "generate:icons": "python3 scripts/generate_installer_icons.py",
     "build": "npm run build:web",
     "build:web": "tsc -b && vite build",
-    "pack": "npm run generate:icons && npm run build:web && electron-builder --dir --publish never",
-    "dist": "npm run generate:icons && npm run build:web && electron-builder --publish never",
-    "dist:linux": "npm run generate:icons && npm run build:web && electron-builder --linux AppImage deb --publish never",
-    "dist:win": "npm run generate:icons && npm run build:web && electron-builder --win nsis --publish never",
-    "dist:mac": "npm run generate:icons && npm run build:web && electron-builder --mac dmg zip --publish never",
-    "electron:start": "electron --no-sandbox electron/main.mjs",
     "playwright:install": "playwright install chromium",
     "preview:e2e": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
-    "smoke:local": "npm run build:web && electron --no-sandbox electron/smoke.mjs --seed e2e/fixtures/seed-story.md",
     "test:e2e:workflow": "npm run build:web && playwright test e2e/error-handling.spec.ts e2e/onboarding.spec.ts e2e/shell-flows.spec.ts e2e/viewport-layout.spec.ts e2e/workflow-gates.spec.ts",
     "test:e2e:harness": "npm run build:web && playwright test e2e/harness",
-    "test:e2e:smoke": "npm run build:web && electron --no-sandbox electron/smoke.mjs --seed e2e/fixtures/seed-story.md",
-    "test:e2e": "npm run test:e2e:workflow && npm run test:e2e:harness && npm run test:e2e:smoke",
+    "test:e2e": "npm run test:e2e:workflow && npm run test:e2e:harness",
     "lint": "eslint .",
     "preview": "vite preview"
   },
@@ -98,9 +88,6 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.1",
     "autoprefixer": "^10.4.23",
-    "concurrently": "^9.2.1",
-    "electron": "^36.2.1",
-    "electron-builder": "^26.8.1",
     "eslint": "^9.39.1",
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.4.24",
@@ -113,85 +100,6 @@
     "tw-animate-css": "^1.4.0",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.46.4",
-    "vite": "^7.2.4",
-    "wait-on": "^8.0.3"
-  },
-  "build": {
-    "appId": "ai.screenwire.morpheus",
-    "productName": "ScreenWire Studio",
-    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
-    "directories": {
-      "buildResources": "build",
-      "output": "release"
-    },
-    "files": [
-      "dist/**/*",
-      "electron/**/*",
-      "package.json",
-      "!src{,/**}",
-      "!public{,/**}",
-      "!e2e{,/**}",
-      "!smoke{,/**}",
-      "!*.md",
-      "!tsconfig*.json",
-      "!vite.config.ts",
-      "!eslint.config.js",
-      "!playwright.config.ts"
-    ],
-    "extraMetadata": {
-      "main": "electron/main.mjs"
-    },
-    "extraResources": [
-      {
-        "from": "../../",
-        "to": "backend",
-        "filter": [
-          "*.py",
-          "requirements.txt",
-          ".env.example",
-          "agent_prompts/**/*",
-          "graph/**/*",
-          "handlers/**/*",
-          "llm/**/*",
-          "projects/_template/**/*",
-          "skills/**/*",
-          "!**/__pycache__/**",
-          "!**/*.pyc"
-        ]
-      }
-    ],
-    "asar": true,
-    "mac": {
-      "category": "public.app-category.video",
-      "icon": "build/icon.icns",
-      "target": [
-        "dmg",
-        "zip"
-      ]
-    },
-    "dmg": {
-      "backgroundColor": "#070b14"
-    },
-    "win": {
-      "icon": "build/icon.ico",
-      "target": [
-        "nsis"
-      ]
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
-    },
-    "linux": {
-      "category": "Graphics;Video",
-      "icon": "build/icons",
-      "maintainer": "houseepoch <houseepoch@users.noreply.github.com>",
-      "target": [
-        "AppImage",
-        "deb"
-      ]
-    }
+    "vite": "^7.2.4"
   }
 }

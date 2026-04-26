@@ -48,7 +48,7 @@ let apiBaseUrl = resolveDefaultApiBaseUrl();
 let wsBaseUrl = resolveDefaultWsBaseUrl(apiBaseUrl);
 let apiAccessToken: string | null = null;
 const bridgeBaseUrl = (() => {
-  const explicit = import.meta.env.VITE_DESKTOP_BRIDGE_URL as string | undefined;
+  const explicit = import.meta.env.VITE_BRIDGE_URL as string | undefined;
   if (explicit) {
     return explicit.replace(/\/+$/, '');
   }
@@ -208,7 +208,7 @@ export function setApiAccessToken(token: string | null): void {
 // Token-refresh bridge. App.tsx installs a handler that calls
 // `supabaseClient.auth.refreshSession()` and returns the next access
 // token (or null if refresh failed / the user is signed out). fetchApi
-// and desktop's bridgeFetch use it to recover from a one-shot 401 —
+// and bridgeFetch use it to recover from a one-shot 401 —
 // previously every 401 surfaced as a user-visible error and triggered
 // the tab to poll forever on a stale token, producing the 95% 401 rate
 // observed on /bridge/* during the 2026‑04‑23 incident.

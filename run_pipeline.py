@@ -5677,6 +5677,12 @@ def phase_4_production(dry_run: bool, phase_timers: dict) -> None:
         if not run_quality_gate(4, base):
             log_warn("Phase 4 quality gate has warnings — proceeding")
 
+    if failed > 0:
+        raise RuntimeError(
+            f"Phase 4 final frame generation failed for {failed} frame(s); "
+            "not advancing to video generation with missing composed frames."
+        )
+
     advance_phase(4, 5, dry_run)
     log_ok(f"Phase 4 complete in {timer.elapsed_str()}")
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
-import { desktopService } from '../services';
+import { bridgeService } from '../services';
 import { ChevronLeft, Loader2, Plus } from 'lucide-react';
 import { WorkerNavStrip } from './WorkerActivity';
 import { Wordmark } from './MorpheusLogo';
@@ -77,9 +77,7 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
     timelineFrames.find((frame) => frame.videoUrl)?.videoUrl ||
     null;
   const showExportAction = showProjectChrome && currentProject?.status === 'complete' && activeTab === 'video';
-  const runtimeLabel = desktopService.isElectronHost()
-    ? 'Morpheus Wire runtime'
-    : 'Morpheus Wire web runtime';
+  const runtimeLabel = 'Morpheus Wire web runtime';
 
   const continueGate = showProjectChrome ? getContinueGate(currentProject?.status) : null;
   const continueDisabled = showExportAction
@@ -109,7 +107,7 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
   const handleBackToProjects = () => {
     setContinueError(null);
     // Navigate back to the directory IMMEDIATELY. Previously we
-    // awaited desktopService.returnToProjects() before setting
+    // awaited bridgeService.returnToProjects() before setting
     // currentView='home', which parks the user on the project view
     // with a "Returning…" spinner while the sidecar shuts down
     // (10-30s in prod). The sidecar shutdown is advisory — nothing
@@ -117,8 +115,8 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
     // directory. Fire-and-forget it in the background.
     selectProject(null);
     setCurrentView('home');
-    if (desktopService.isAvailable()) {
-      void desktopService.returnToProjects().catch((error) => {
+    if (bridgeService.isAvailable()) {
+      void bridgeService.returnToProjects().catch((error) => {
         console.warn('Background returnToProjects failed (non-fatal):', error);
       });
     }

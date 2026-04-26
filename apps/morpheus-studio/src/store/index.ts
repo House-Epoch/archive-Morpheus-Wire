@@ -34,7 +34,7 @@ interface MorpheusState {
   updateProjectStatus: (projectId: string, status: ProjectStatus) => void;
   updateProjectProgress: (projectId: string, progress: number) => void;
   // True when the user explicitly clicked "back to projects". Persisted so
-  // page reloads don't undo the user's intent. The desktop reconciliation
+  // page reloads don't undo the user's intent. The bridge reconciliation
   // effect in App.tsx checks this flag before auto-selecting the active
   // backend project — without it, leaving a project would just snap the
   // user right back in because returnToProjects() is async and the backend

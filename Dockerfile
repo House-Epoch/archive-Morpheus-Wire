@@ -1,4 +1,4 @@
-FROM node:20-bookworm-slim AS frontend-build
+FROM node:22-bookworm-slim AS frontend-build
 
 # Railway passes the git commit sha in RAILWAY_GIT_COMMIT_SHA at build
 # time. Forward it into this stage so vite.config.ts can bake

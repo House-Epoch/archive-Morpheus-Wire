@@ -1,4 +1,4 @@
-export interface DesktopProjectSummary {
+export interface BridgeProjectSummary {
   id: string;
   name: string;
   description: string;
@@ -13,7 +13,7 @@ export interface DesktopProjectSummary {
   coverSummary?: string | null;
 }
 
-export interface DesktopCreateProjectRequest {
+export interface BridgeCreateProjectRequest {
   name: string;
   description?: string;
   creativityLevel?: 'strict' | 'balanced' | 'creative' | 'unbounded';
@@ -22,29 +22,14 @@ export interface DesktopCreateProjectRequest {
   seedFile?: string;
 }
 
-export interface DesktopBackendState {
+export interface BridgeBackendState {
   currentProjectId: string | null;
   apiBaseUrl: string;
   running: boolean;
 }
 
-export interface ScreenwireBridge {
-  listProjects(): Promise<DesktopProjectSummary[]>;
-  createProject(payload: DesktopCreateProjectRequest): Promise<DesktopProjectSummary>;
-  selectProject(projectId: string): Promise<{
-    projectId: string;
-    projectDir: string;
-    apiBaseUrl: string;
-  }>;
-  returnToProjects(): Promise<DesktopBackendState>;
-  getBackendState(): Promise<DesktopBackendState>;
-  openProjectFolder(projectId: string): Promise<string>;
-  chooseFile(): Promise<string | null>;
-}
-
 declare global {
   interface Window {
-    screenwire?: ScreenwireBridge;
     __chatDraft?: string | null;
   }
 }

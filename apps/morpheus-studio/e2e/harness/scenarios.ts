@@ -1,13 +1,13 @@
 import type { Page } from '@playwright/test';
 import { fixtureProjectId, generatingAssetsSnapshot } from '../fixtures/workflow-fixtures';
 import { mockAuthenticatedStudio } from '../helpers/auth';
-import { buildDesktopProject, mockDesktopBridge } from '../helpers/desktop';
+import { buildBridgeProject, mockBridgeApi } from '../helpers/bridge';
 import { mockWorkflowApi } from '../helpers/morpheus';
 
 export async function openGeneratingProject(page: Page): Promise<void> {
-  await mockDesktopBridge(page, {
+  await mockBridgeApi(page, {
     projects: [
-      buildDesktopProject({
+      buildBridgeProject({
         ...generatingAssetsSnapshot.project,
         projectDir: `/tmp/${fixtureProjectId}`,
       }),

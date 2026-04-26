@@ -1,13 +1,13 @@
 import type { Project } from '../types';
 import { configureBackendBase, refreshApiAccessToken } from './api';
 import type {
-  DesktopBackendState,
-  DesktopCreateProjectRequest,
-  DesktopProjectSummary,
-} from '../types/electron';
+  BridgeBackendState,
+  BridgeCreateProjectRequest,
+  BridgeProjectSummary,
+} from '../types/bridge';
 
 const bridgeBaseUrl = (() => {
-  const explicit = import.meta.env.VITE_DESKTOP_BRIDGE_URL as string | undefined;
+  const explicit = import.meta.env.VITE_BRIDGE_URL as string | undefined;
   if (explicit) {
     return explicit.replace(/\/+$/, '');
   }
@@ -130,7 +130,7 @@ async function bridgeFetch<T>(path: string, options: RequestInit = {}, allowRetr
   return response.json() as Promise<T>;
 }
 
-function toProject(summary: DesktopProjectSummary): Project {
+function toProject(summary: BridgeProjectSummary): Project {
   return {
     id: summary.id,
     name: summary.name,
@@ -146,11 +146,7 @@ function toProject(summary: DesktopProjectSummary): Project {
   };
 }
 
-export const desktopService = {
-  isElectronHost(): boolean {
-    return typeof navigator !== 'undefined' && /Electron/i.test(navigator.userAgent || '');
-  },
-
+export const bridgeService = {
   isAvailable(): boolean {
     return typeof window !== 'undefined';
   },
@@ -162,17 +158,11 @@ export const desktopService = {
     offset: number;
     nextOffset: number | null;
   }> {
-    // Electron bridge still returns a flat array (legacy IPC shape).
-    if (window.screenwire) {
-      const projects = await window.screenwire.listProjects();
-      const items = projects.map(toProject);
-      return { items, total: items.length, limit: items.length, offset: 0, nextOffset: null };
-    }
     const limit = Math.max(1, Math.min(options.limit ?? 20, 100));
     const offset = Math.max(0, options.offset ?? 0);
     const qs = new URLSearchParams({ limit: String(limit), offset: String(offset) }).toString();
     const payload = await bridgeFetch<{
-      items: DesktopProjectSummary[];
+      items: BridgeProjectSummary[];
       total: number;
       limit: number;
       offset: number;
@@ -187,23 +177,19 @@ export const desktopService = {
     };
   },
 
-  async createProject(payload: DesktopCreateProjectRequest): Promise<Project | null> {
-    const project = window.screenwire
-      ? await window.screenwire.createProject(payload)
-      : await bridgeFetch<DesktopProjectSummary>('/bridge/projects', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        });
+  async createProject(payload: BridgeCreateProjectRequest): Promise<Project | null> {
+    const project = await bridgeFetch<BridgeProjectSummary>('/bridge/projects', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
     return project ? toProject(project) : null;
   },
 
   async selectProject(projectId: string): Promise<{ projectId: string; apiBaseUrl: string } | null> {
-    const result = window.screenwire
-      ? await window.screenwire.selectProject(projectId)
-      : await bridgeFetch<{ projectId: string; projectDir: string; apiBaseUrl: string }>(
-          `/bridge/projects/${encodeURIComponent(projectId)}/select`,
-          { method: 'POST' },
-        );
+    const result = await bridgeFetch<{ projectId: string; projectDir: string; apiBaseUrl: string }>(
+      `/bridge/projects/${encodeURIComponent(projectId)}/select`,
+      { method: 'POST' },
+    );
     if (!result) {
       return null;
     }
@@ -211,28 +197,21 @@ export const desktopService = {
     return { projectId: result.projectId, apiBaseUrl: result.apiBaseUrl };
   },
 
-  async getBackendState(): Promise<DesktopBackendState | null> {
-    const state = window.screenwire
-      ? await window.screenwire.getBackendState()
-      : await bridgeFetch<DesktopBackendState>('/bridge/backend-state');
+  async getBackendState(): Promise<BridgeBackendState | null> {
+    const state = await bridgeFetch<BridgeBackendState>('/bridge/backend-state');
     if (state?.running && state.apiBaseUrl) {
       configureBackendBase(state.apiBaseUrl);
     }
     return state;
   },
 
-  async returnToProjects(): Promise<DesktopBackendState | null> {
-    const state = window.screenwire
-      ? await window.screenwire.returnToProjects()
-      : await bridgeFetch<DesktopBackendState>('/bridge/return-to-projects', { method: 'POST' });
+  async returnToProjects(): Promise<BridgeBackendState | null> {
+    const state = await bridgeFetch<BridgeBackendState>('/bridge/return-to-projects', { method: 'POST' });
     return state;
   },
 
   async openProjectFolder(projectId: string): Promise<void> {
-    if (!window.screenwire) {
-      return;
-    }
-    await window.screenwire.openProjectFolder(projectId);
+    void projectId;
   },
 
   // Cascading delete via the bridge. Clears user_projects, every

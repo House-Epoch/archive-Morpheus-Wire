@@ -239,15 +239,7 @@ export function StagingBlockMap({
   );
   const [activeBeat, setActiveBeat] = useState<BeatName>('start');
   const [autoPlay, setAutoPlay] = useState(false);
-
-  useEffect(() => {
-    if (!beats.length) {
-      return;
-    }
-    if (!beats.includes(activeBeat)) {
-      setActiveBeat(beats[0]);
-    }
-  }, [activeBeat, beats]);
+  const activeBeatName = beats.includes(activeBeat) ? activeBeat : beats[0];
 
   useEffect(() => {
     if (!autoPlay || compact || beats.length < 2) {
@@ -255,8 +247,8 @@ export function StagingBlockMap({
     }
     const timer = window.setInterval(() => {
       setActiveBeat((current) => {
-        const index = Math.max(0, beats.indexOf(current));
-        return beats[(index + 1) % beats.length];
+        const index = beats.indexOf(current);
+        return beats[(index >= 0 ? index + 1 : 0) % beats.length];
       });
     }, 1800);
     return () => window.clearInterval(timer);
@@ -266,7 +258,7 @@ export function StagingBlockMap({
     return null;
   }
 
-  const beat = stagingPlan[activeBeat] || stagingPlan[beats[0]];
+  const beat = stagingPlan[activeBeatName] || stagingPlan[beats[0]];
   if (!beat) {
     return null;
   }
@@ -293,7 +285,7 @@ export function StagingBlockMap({
               <button
                 key={beatName}
                 type="button"
-                className={`staging-beat-pill ${activeBeat === beatName ? 'is-active' : ''}`}
+                className={`staging-beat-pill ${activeBeatName === beatName ? 'is-active' : ''}`}
                 onClick={() => setActiveBeat(beatName)}
               >
                 {beatName}
@@ -313,7 +305,7 @@ export function StagingBlockMap({
         ) : beats.length > 1 ? (
           <div className="staging-compact-beats" aria-label={`${beats.length} staging beats`}>
             {beats.map((beatName) => (
-              <span key={beatName} className={activeBeat === beatName ? 'is-active' : ''}>
+              <span key={beatName} className={activeBeatName === beatName ? 'is-active' : ''}>
                 {compactLabel(beatName)}
               </span>
             ))}

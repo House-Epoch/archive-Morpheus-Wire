@@ -11,7 +11,7 @@ import { MobileTimelineTray } from './MobileTimelineTray';
 import { MobileDetailView } from './MobileDetailView';
 import { workerStatusUnavailable } from './workerActivityState';
 import API from '../services/api';
-import { desktopService } from '../services/desktop';
+import { bridgeService } from '../services/bridge';
 import type { ProjectStatus, WorkspaceSnapshot, WorkerStatus } from '../types';
 
 type WorkspaceLoadState = 'initial' | 'loading' | 'ready' | 'error';
@@ -286,7 +286,7 @@ export function ProjectWorkspace() {
       // fields so the Continue gate and progress bar don't stay frozen on
       // the last successful snapshot.
       try {
-        const bridgeList = await desktopService.listProjects({ limit: 100 });
+        const bridgeList = await bridgeService.listProjects({ limit: 100 });
         if (!controller.signal.aborted && isStillTargetProject()) {
           const liveProject = bridgeList.items.find((item) => item.id === projectId);
           if (liveProject) {

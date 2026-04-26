@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 import run_pipeline
 
 
@@ -38,6 +40,22 @@ def test_detect_resume_phase_reruns_phase_4_when_manifest_complete_but_artifacts
     )
 
     assert run_pipeline.detect_resume_phase() == 4
+
+
+def test_phase_4_production_does_not_advance_after_frame_generation_failures(monkeypatch) -> None:
+    advanced: list[tuple[int, int, bool]] = []
+
+    monkeypatch.setattr(run_pipeline, "_generate_final_frames", lambda _dry_run: (0, 0, 2))
+    monkeypatch.setattr(run_pipeline, "emit_substage", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(run_pipeline, "log_header", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(run_pipeline, "log", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(run_pipeline, "log_ok", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(run_pipeline, "advance_phase", lambda *args: advanced.append(args))
+
+    with pytest.raises(RuntimeError, match="not advancing to video generation"):
+        run_pipeline.phase_4_production(True, {})
+
+    assert advanced == []
 
 
 def test_phase_5_video_skips_existing_clips_before_refinement(tmp_path: Path, monkeypatch) -> None:

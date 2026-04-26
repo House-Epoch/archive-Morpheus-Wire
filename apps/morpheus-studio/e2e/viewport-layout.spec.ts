@@ -1,7 +1,7 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { fixtureProjectId, generatingAssetsSnapshot } from './fixtures/workflow-fixtures';
 import { mockAuthenticatedStudio } from './helpers/auth';
-import { buildDesktopProject, mockDesktopBridge } from './helpers/desktop';
+import { buildBridgeProject, mockBridgeApi } from './helpers/bridge';
 import { mockWorkflowApi } from './helpers/morpheus';
 
 async function expectBoundingBox(locator: Locator) {
@@ -15,12 +15,12 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('home screen keeps the featured project and create controls visible across the mobile breakpoint', async ({ page }) => {
-  const desktopProject = buildDesktopProject({
+  const desktopProject = buildBridgeProject({
     ...generatingAssetsSnapshot.project,
     projectDir: `/tmp/${fixtureProjectId}`,
   });
 
-  await mockDesktopBridge(page, {
+  await mockBridgeApi(page, {
     projects: [desktopProject],
   });
 
@@ -38,7 +38,7 @@ test('home screen keeps the featured project and create controls visible across 
 });
 
 test('create-project modal remains fully visible inside a short mobile viewport', async ({ page }) => {
-  await mockDesktopBridge(page, { projects: [] });
+  await mockBridgeApi(page, { projects: [] });
 
   await page.setViewportSize({ width: 540, height: 620 });
   await page.goto('/');
@@ -55,12 +55,12 @@ test('create-project modal remains fully visible inside a short mobile viewport'
 });
 
 test('workspace reflows from desktop split view to tablet stack and mobile shell on resize', async ({ page }) => {
-  const desktopProject = buildDesktopProject({
+  const desktopProject = buildBridgeProject({
     ...generatingAssetsSnapshot.project,
     projectDir: `/tmp/${fixtureProjectId}`,
   });
 
-  await mockDesktopBridge(page, {
+  await mockBridgeApi(page, {
     projects: [desktopProject],
   });
   await mockWorkflowApi(page, {

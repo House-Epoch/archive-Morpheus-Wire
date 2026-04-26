@@ -1,6 +1,6 @@
 # Morpheus Studio QA and Playwright Ops
 
-This UI now has two separate automation lanes:
+This UI now has two automation lanes:
 
 1. `npm run test:e2e:workflow`
    Exercises deterministic renderer coverage with Playwright against a local preview build.
@@ -8,10 +8,6 @@ This UI now has two separate automation lanes:
 
 2. `npm run test:e2e:harness`
    Exercises the reusable golden-path harness fixtures used for cross-flow UI coverage.
-
-3. `npm run test:e2e:smoke`
-   Exercises the real Electron desktop path with the existing backend bootstrap.
-   Covers new project creation, onboarding submission, backend start, workspace hydration, and worker settlement.
 
 The repo-wide harness entrypoint is `python scripts/test_harness.py --lane frontend`.
 
@@ -29,15 +25,12 @@ npm run playwright:install
 ```bash
 npm run test:e2e:workflow
 npm run test:e2e:harness
-npm run test:e2e:smoke
 npm run test:e2e
 ```
 
 Artifacts:
 
 - Deterministic Playwright outputs: `output/playwright/`
-- Electron smoke screenshots: `smoke/artifacts/`
-- Electron smoke run summary: `smoke/last-run.json`
 
 ## Coverage map
 
@@ -51,7 +44,6 @@ Automated now:
 - Timeline approval transition into video generation
 - Inline error surfacing for approval failures
 - Inline error surfacing for timeline quick-approve failures
-- Real Electron create-project to workspace bootstrap
 - Worker health check after onboarding submit
 
 Manual headed pass after restart:
@@ -63,7 +55,7 @@ Manual headed pass after restart:
 
 ## Production signoff checklist
 
-- Home screen project creation works in Electron with no console exceptions
+- Home screen project creation works in the web gateway with no console exceptions
 - Onboarding blocks progression until the user provides story input or uploads source material
 - Onboarding submit failure is visible in UI, not just console output
 - Reference and timeline approval states expose the real launch points for the next phase
@@ -71,5 +63,4 @@ Manual headed pass after restart:
 - Timeline approve failure is visible in UI
 - Worker overlay appears immediately after onboarding while the preproduction build runs
 - Worker overlay appears during active backend work and clears when workers settle
-- Smoke run leaves a usable artifact trail on failure
 - Playwright deterministic suite passes before merging renderer changes

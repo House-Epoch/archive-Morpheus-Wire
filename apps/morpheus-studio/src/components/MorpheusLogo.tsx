@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useTime } from '../hooks/useTime';
 
 export const MW_COLORS = {
   primary: '#7B5CFF',
@@ -123,26 +123,6 @@ export function AnimatedLogo({
       )}
     </svg>
   );
-}
-
-// Hook: requestAnimationFrame-driven clock in seconds. Pauses when `running`
-// is false (still iterates rAF but doesn't bump state — keeps the effect
-// subscription clean so consumers can toggle pause without remount).
-export function useTime(running = true) {
-  const [t, setT] = useState(0);
-  useEffect(() => {
-    let raf = 0;
-    let last = performance.now();
-    const loop = (now: number) => {
-      const dt = (now - last) / 1000;
-      last = now;
-      if (running) setT((p) => p + dt);
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
-  }, [running]);
-  return t;
 }
 
 interface WordmarkProps {

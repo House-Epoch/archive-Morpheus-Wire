@@ -16,7 +16,7 @@ import { useMorpheusStore } from '../store';
 import { getWorkerDisplayState, workerStatusUnavailable } from './workerActivityState';
 import type { WorkerStatus } from '../types';
 import API from '../services/api';
-import { desktopService } from '../services/desktop';
+import { bridgeService } from '../services/bridge';
 
 function getWorkerIcon(worker: WorkerStatus, size = 14) {
   // Running → always show a spinner so the nav strip reads as "work in
@@ -88,7 +88,7 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
       primaryError = error;
       console.warn('Runtime cancel failed, falling back to bridge:', error);
       try {
-        await desktopService.cancelProjectJobsViaBridge(projectId);
+        await bridgeService.cancelProjectJobsViaBridge(projectId);
       } catch (fallbackError) {
         console.error('Bridge cancel fallback also failed:', fallbackError);
         setIsStopping(false);

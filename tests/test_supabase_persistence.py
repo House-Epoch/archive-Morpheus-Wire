@@ -226,3 +226,52 @@ def test_signed_url_lookup_backfill_is_explicit_opt_in(tmp_path: Path, monkeypat
 
     assert result == "https://signed.example/f_001_gen.png"
     assert synced == ["frames/composed/f_001_gen.png"]
+
+
+def test_sync_project_tree_reuploads_graph_after_unlink_storage_pointer_patch(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project_001"
+    image_path = project_dir / "frames" / "composed" / "f_001_gen.png"
+    image_path.parent.mkdir(parents=True, exist_ok=True)
+    image_path.write_bytes(b"png" * 1024)
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
+    graph_path.write_text(
+        json.dumps({"frames": {"f_001": {"frame_id": "f_001"}}}),
+        encoding="utf-8",
+    )
+
+    persistence = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+    upsert_reasons: list[str] = []
+
+    async def fake_ensure_project(_project_dir: Path, include_graph_snapshot: bool = False) -> dict:
+        return {"id": project_dir.name}
+
+    async def fake_ensure_asset_synced(_project_dir: Path, rel_path: str, *, local_path: Path) -> dict:
+        return {
+            "storage_bucket": "project-assets",
+            "storage_object_path": f"owner/project_001/{rel_path}",
+        }
+
+    async def fake_upsert_graph_snapshot(_project_dir: Path, *, reason: str) -> dict:
+        upsert_reasons.append(reason)
+        return {"reason": reason}
+
+    persistence.ensure_project = fake_ensure_project  # type: ignore[method-assign]
+    persistence.ensure_asset_synced = fake_ensure_asset_synced  # type: ignore[method-assign]
+    persistence.upsert_graph_snapshot = fake_upsert_graph_snapshot  # type: ignore[method-assign]
+
+    result = asyncio.run(persistence.sync_project_tree(project_dir, unlink_uploaded=True, concurrency=1))
+    graph = json.loads(graph_path.read_text(encoding="utf-8"))
+
+    assert result["unlinked"] == 1
+    assert not image_path.exists()
+    assert graph["frames"]["f_001"]["storage_object_path"].endswith("frames/composed/f_001_gen.png")
+    assert upsert_reasons == ["tree_sync", "tree_sync_storage_pointers"]

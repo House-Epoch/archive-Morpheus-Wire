@@ -1490,6 +1490,16 @@ class SupabasePersistence:
                 with suppress(Exception):
                     await hb_task
 
+        if unlink_uploaded and stats["unlinked"] > 0:
+            # Unlinking bulk media can patch storage pointers into the local
+            # graph after the initial tree_sync graph snapshot was uploaded.
+            # Push that updated graph so web hydration sees signable Storage
+            # pointers instead of stale local-only media paths.
+            await self.upsert_graph_snapshot(
+                project_dir,
+                reason="tree_sync_storage_pointers",
+            )
+
         return dict(stats)
 
     # Asset kinds that the web backend reads synchronously and therefore

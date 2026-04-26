@@ -72,11 +72,12 @@ function OverflowMediaImage({
   eager?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [shouldMount, setShouldMount] = useState(eager);
+  const canObserve = typeof window !== 'undefined' && 'IntersectionObserver' in window;
+  const [isVisible, setIsVisible] = useState(() => eager || !canObserve);
+  const shouldMount = eager || !canObserve || isVisible;
 
   useEffect(() => {
-    if (eager || typeof window === 'undefined' || !('IntersectionObserver' in window)) {
-      setShouldMount(true);
+    if (eager || !canObserve) {
       return;
     }
     const node = ref.current;
@@ -84,12 +85,12 @@ function OverflowMediaImage({
       return;
     }
     const observer = new IntersectionObserver(
-      ([entry]) => setShouldMount(entry.isIntersecting),
+      ([entry]) => setIsVisible(entry.isIntersecting),
       { root: null, rootMargin: MOBILE_CARD_MEDIA_ROOT_MARGIN, threshold: 0 },
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [eager]);
+  }, [canObserve, eager]);
 
   return (
     <div ref={ref} className="overflow-media-slot">

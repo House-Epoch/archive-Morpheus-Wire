@@ -5,18 +5,8 @@ implementations of "what status is this project in?":
 
   - workspace_api._status_from_phase_files (sidecar)
   - web_gateway.derive_workflow_status (gateway HTTP)
-  - desktop-runtime.mjs deriveWorkflowStatus (Electron desktop runtime)
-
 These tests pin the Python pair (sidecar + gateway) so they always
-agree on the same input. The Electron runtime is a separate JS
-implementation that mirrors the Python helper `resolve_dirty_phase_status`
-and is tested separately when a JS test runner is configured.
-
-TODO (separate task): once a JS test runner (vitest/jest) is added to
-package.json, port these fixtures into apps/morpheus-studio/electron/__tests__/
-and assert deriveWorkflowStatus returns the same status string for each
-fixture. The package currently has no JS test runner configured, so we
-intentionally do not add a JS test file here.
+agree on the same input.
 """
 from __future__ import annotations
 

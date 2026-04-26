@@ -3106,17 +3106,80 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
     return timeline
 
 
+def _storyboard_cell_rel_by_frame(project_dir: Path, manifest: dict[str, Any], graph: dict[str, Any]) -> dict[str, str]:
+    """Return displayable storyboard cell paths keyed by frame id.
+
+    Phase 3 stores storyboard grids separately from final composed frames. The
+    storyboard UI should still render those cells before phase 4 has generated
+    final frame images, and after web hydration has left bulk media in Storage.
+    """
+    grids: list[dict[str, Any]] = []
+    graph_grids = graph.get("storyboard_grids")
+    if isinstance(graph_grids, dict):
+        grids.extend(grid for grid in graph_grids.values() if isinstance(grid, dict))
+    manifest_grids = manifest.get("storyboardGrids")
+    if isinstance(manifest_grids, list):
+        grids.extend(grid for grid in manifest_grids if isinstance(grid, dict))
+
+    resolved: dict[str, str] = {}
+    for grid in grids:
+        grid_id = str(grid.get("grid_id") or grid.get("gridId") or "").strip()
+        frame_ids = [
+            str(item).strip()
+            for item in (grid.get("frame_ids") or grid.get("frameIds") or [])
+            if str(item).strip()
+        ]
+        cell_map = grid.get("cell_map") or grid.get("cellMap") or {}
+        if isinstance(cell_map, dict):
+            for value in cell_map.values():
+                value_str = str(value).strip()
+                if value_str and value_str not in frame_ids:
+                    frame_ids.append(value_str)
+        if not frame_ids:
+            continue
+
+        cell_dir = str(grid.get("cell_image_dir") or grid.get("cellImageDir") or "").strip().replace("\\", "/")
+        status = str(grid.get("storyboard_status") or grid.get("storyboardStatus") or "").strip().lower()
+        for frame_id in frame_ids:
+            candidates: list[str] = []
+            if cell_dir:
+                base = cell_dir.strip("/")
+                candidates.extend([f"{base}/{frame_id}.png", f"{base}/{frame_id}_cell.png"])
+            if grid_id:
+                candidates.extend(
+                    [
+                        f"frames/storyboards/{grid_id}/frames/{frame_id}.png",
+                        f"frames/storyboards/cells/{grid_id}/{frame_id}_cell.png",
+                    ]
+                )
+            for candidate in dict.fromkeys(candidates):
+                if (project_dir / candidate).exists():
+                    resolved.setdefault(frame_id, candidate)
+                    break
+            if frame_id not in resolved and cell_dir and status == "generated":
+                # Local bulk media may have been unlinked after upload. Return
+                # the logical path so the file endpoint can sign-redirect via
+                # the persisted asset row.
+                resolved.setdefault(frame_id, f"{cell_dir.strip('/')}/{frame_id}.png")
+    return resolved
+
+
 def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
+    graph = _graph_data(project_dir)
     frames = _build_timeline_frames(project_dir, manifest)
     storyboard: list[dict[str, Any]] = []
     manifest_frames = {
         frame.get("frameId"): frame
-        for frame in _materialized_manifest_frames(manifest, _graph_data(project_dir))
+        for frame in _materialized_manifest_frames(manifest, graph)
         if isinstance(frame, dict) and frame.get("frameId")
     }
+    storyboard_cells = _storyboard_cell_rel_by_frame(project_dir, manifest, graph)
     for frame in frames:
         source_frame_id = frame.get("sourceFrameId") or frame["id"]
         manifest_frame = manifest_frames.get(source_frame_id, {})
+        storyboard_cell_rel = None if frame.get("isExpanded") else storyboard_cells.get(str(source_frame_id))
+        image_url = _project_file_url(project_dir, storyboard_cell_rel) or frame["imageUrl"]
+        status = "approved" if storyboard_cell_rel or frame.get("status") == "complete" else "pending"
         storyboard.append(
             {
                 "id": frame["id"],
@@ -3124,8 +3187,8 @@ def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> lis
                 "sequence": frame["sequence"],
                 "description": manifest_frame.get("narrativeBeat") or manifest_frame.get("sourceText") or frame["prompt"],
                 "shotType": ((manifest_frame.get("composition") or {}).get("shot") or manifest_frame.get("formulaTag") or ("expanded" if frame.get("isExpanded") else "frame")).title(),
-                "imageUrl": frame["imageUrl"],
-                "status": "approved" if frame.get("status") == "complete" else "pending",
+                "imageUrl": image_url,
+                "status": status,
             }
         )
     return storyboard

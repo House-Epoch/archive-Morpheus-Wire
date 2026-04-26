@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { onboardingProject } from './fixtures/workflow-fixtures';
 import { mockAuthenticatedStudio } from './helpers/auth';
-import { buildDesktopProject, mockDesktopBridge } from './helpers/desktop';
+import { buildBridgeProject, mockBridgeApi } from './helpers/bridge';
 
 test.beforeEach(async ({ page }) => {
   await mockAuthenticatedStudio(page);
@@ -13,9 +13,9 @@ test('onboarding step 1 gates progression until story input exists', async ({ pa
     description: '',
   };
 
-  await mockDesktopBridge(page, {
+  await mockBridgeApi(page, {
     projects: [
-      buildDesktopProject({
+      buildBridgeProject({
         ...blankOnboardingProject,
         projectDir: `/tmp/${blankOnboardingProject.id}`,
       }),
