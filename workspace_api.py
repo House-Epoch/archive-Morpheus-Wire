@@ -2089,21 +2089,55 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
     graph = _graph_data(project_dir)
     scenes = graph.get("scenes") or {}
     scene_order = graph.get("scene_order") or sorted(scenes.keys())
+    locations = _graph_registry(graph, "locations")
     skeleton_markdown = read_text(project_dir / "creative_output" / "outline_skeleton.md")
+
+    def _staging_plan(raw: Any) -> dict[str, Any]:
+        if not isinstance(raw, dict):
+            return {}
+        out: dict[str, Any] = {}
+        for beat_name in ("start", "mid", "end"):
+            beat = raw.get(beat_name)
+            if not isinstance(beat, dict):
+                continue
+            out[beat_name] = {
+                "castPositions": beat.get("cast_positions") or {},
+                "castLookingAt": beat.get("cast_looking_at") or {},
+                "castFacing": beat.get("cast_facing") or {},
+                "castEyeDirection": beat.get("cast_eye_direction") or {},
+                "propPositions": beat.get("prop_positions") or {},
+                "propCastRelations": beat.get("prop_cast_relations") or {},
+            }
+        return out
 
     items: list[dict[str, Any]] = []
     for scene_id in scene_order:
         scene = scenes.get(scene_id) or {}
         location_id = scene.get("location_id")
+        location_node = locations.get(str(location_id or ""), {})
+        location_name = location_node.get("name") or location_id or ""
+        staging_plan = _staging_plan(scene.get("staging_plan"))
         items.append(
             {
                 "id": scene_id,
                 "number": scene.get("scene_number") or len(items) + 1,
                 "heading": scene.get("scene_heading") or scene.get("title") or scene_id,
+                "title": scene.get("title") or "",
                 "description": scene.get("emotional_arc") or scene.get("entry_conditions") or scene.get("title") or "",
-                "location": location_id or "",
+                "location": location_name,
+                "locationId": location_id or "",
                 "characters": list(scene.get("cast_present") or []),
+                "propsPresent": list(scene.get("props_present") or []),
                 "estimatedFrames": _safe_int(scene.get("frame_count"), len(scene.get("frame_ids") or [])),
+                "timeOfDay": scene.get("time_of_day") or None,
+                "intExt": scene.get("int_ext") or "",
+                "moodKeywords": list(scene.get("mood_keywords") or []),
+                "pacing": scene.get("pacing") or None,
+                "entryConditions": scene.get("entry_conditions") or None,
+                "exitConditions": scene.get("exit_conditions") or None,
+                "continuityNotes": scene.get("continuity_notes") or None,
+                "tensionScore": scene.get("tension_score") if scene.get("tension_score") is not None else None,
+                "stagingPlan": staging_plan or None,
             }
         )
 

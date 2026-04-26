@@ -337,12 +337,13 @@ async function resolveProjectMediaUrl(
   if (!normalized) {
     return undefined;
   }
+  const fallback = withAccessTokenQuery(normalized);
   if (/^(?:data:|blob:)/i.test(normalized)) {
     return normalized;
   }
   const parsed = parseProjectMediaSource(normalized);
   if (!parsed || !apiAccessToken || !parsed.filename) {
-    return withAccessTokenQuery(normalized);
+    return fallback;
   }
 
   // Transform variants need their own cache slot so a 64x64 cast strip request
@@ -381,7 +382,7 @@ async function resolveProjectMediaUrl(
         },
       );
       if (!response.ok) {
-        return undefined;
+        return fallback;
       }
 
       const payload = (await response.json()) as { signedUrl?: string; url?: string; ttlSeconds?: number };
@@ -392,7 +393,7 @@ async function resolveProjectMediaUrl(
             ? payload.url
             : undefined;
       if (!signedUrl) {
-        return undefined;
+        return fallback;
       }
       const ttlSeconds =
         typeof payload.ttlSeconds === 'number' && payload.ttlSeconds > 60
@@ -404,7 +405,7 @@ async function resolveProjectMediaUrl(
       });
       return signedUrl;
     } catch {
-      return undefined;
+      return fallback;
     } finally {
       mediaUrlInFlight.delete(cacheKey);
     }

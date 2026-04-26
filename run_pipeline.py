@@ -5193,11 +5193,13 @@ def phase_3_assets(dry_run: bool, phase_timers: dict) -> None:
         base = PROJECT_DIR
         log("Files created by Phase 3:")
         list_dir_files(base / "cast" / "composites")
+        list_dir_files(base / "cast" / "variants")
         list_dir_files(base / "locations" / "primary")
         list_dir_files(base / "props" / "generated")
         list_dir_files(base / "frames" / "storyboards")
         list_dir_files(base / "reports")
         created_files = (collect_files_in(base / "cast" / "composites") +
+                         collect_files_in(base / "cast" / "variants") +
                          collect_files_in(base / "locations" / "primary") +
                          collect_files_in(base / "props" / "generated") +
                          collect_files_in(base / "frames" / "storyboards") +

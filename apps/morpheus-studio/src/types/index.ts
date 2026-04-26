@@ -71,14 +71,35 @@ export interface SkeletonPlan {
   markdown?: string;
 }
 
+export interface StagingBeatData {
+  castPositions: Record<string, string>;
+  castLookingAt: Record<string, string>;
+  castFacing: Record<string, string>;
+  castEyeDirection: Record<string, string>;
+  propPositions?: Record<string, string>;
+  propCastRelations?: Record<string, Record<string, string> | string>;
+}
+
 export interface Scene {
   id: string;
   number: number;
   heading: string;
+  title?: string;
   description: string;
   location: string;
+  locationId?: string;
   characters: string[];
+  propsPresent?: string[];
   estimatedFrames: number;
+  timeOfDay?: string | null;
+  intExt?: string;
+  moodKeywords?: string[];
+  pacing?: string | null;
+  entryConditions?: string | null;
+  exitConditions?: string | null;
+  continuityNotes?: string | null;
+  tensionScore?: number | null;
+  stagingPlan?: Record<string, StagingBeatData> | null;
 }
 
 export interface Entity {

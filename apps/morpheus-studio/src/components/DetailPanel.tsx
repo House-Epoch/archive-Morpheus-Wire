@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type CSSProperties, type Dispatch, type Se
 import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
 import { MediaImage } from './MediaImage';
+import { SceneOutlineCard } from './SceneOutlineCard';
+import { StagingBlockMap } from './StagingBlockMap';
 import { 
   FileText, 
   Scroll, 
@@ -26,6 +28,7 @@ import type {
   GraphCastFrameState,
   GraphPropFrameState,
   GraphLocationFrameState,
+  StagingBeatData,
 } from '../types';
 
 const tabs: { id: TabType; label: string; icon: React.ElementType }[] = [
@@ -48,6 +51,8 @@ interface SceneStagingPhase {
   cast_looking_at?: unknown;
   cast_facing?: unknown;
   cast_eye_direction?: unknown;
+  prop_positions?: unknown;
+  prop_cast_relations?: unknown;
 }
 
 interface SceneStagingPlan {
@@ -70,6 +75,14 @@ function parseJsonMap(value: string): Record<string, string> {
   }
   const parsed = JSON.parse(value);
   return typeof parsed === 'object' && parsed !== null ? parsed as Record<string, string> : {};
+}
+
+function parseJsonMapSafe(value: string): Record<string, string> {
+  try {
+    return parseJsonMap(value);
+  } catch {
+    return {};
+  }
 }
 
 const CARD_PRELOAD_LIMIT = 25;
@@ -842,25 +855,13 @@ export function DetailPanel() {
                 skeletonPlan.scenes.map((scene) => {
                   const isSelected = isItemSelected(scene.id);
                   return (
-                    <div
+                    <SceneOutlineCard
                       key={scene.id}
-                      className="skeleton-scene"
-                      onClick={(e) => handleItemClick({ type: 'scene', id: scene.id, name: `Scene ${scene.number}` }, e)}
-                      style={{
-                        border: isSelected ? '2px solid var(--success)' : undefined,
-                        borderRadius: isSelected ? '8px' : undefined,
-                        padding: isSelected ? '10px 14px' : undefined,
-                        background: isSelected ? 'rgba(16, 185, 129, 0.1)' : undefined,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <div className="skeleton-scene-header">
-                        <span className="skeleton-scene-number">Scene {scene.number}</span>
-                        <span className="skeleton-scene-location">{scene.location}</span>
-                        {isSelected && <Check size={14} style={{ color: 'var(--success)', marginLeft: 'auto' }} />}
-                      </div>
-                      <p className="skeleton-scene-description">{scene.description}</p>
-                    </div>
+                      scene={scene}
+                      entities={entities}
+                      selected={isSelected}
+                      onClick={(event) => handleItemClick({ type: 'scene', id: scene.id, name: `Scene ${scene.number}` }, event)}
+                    />
                   );
                 })
               ) : skeletonPlan?.markdown ? (
@@ -1231,18 +1232,24 @@ export function DetailPanel() {
               cast_looking_at: parseJsonMap(sceneStartLooking),
               cast_facing: parseJsonMap(sceneStartFacing),
               cast_eye_direction: parseJsonMap(sceneStartEyes),
+              prop_positions: selectedScene.stagingPlan?.start?.propPositions || {},
+              prop_cast_relations: selectedScene.stagingPlan?.start?.propCastRelations || {},
             },
             mid: {
               cast_positions: parseJsonMap(sceneMidPositions),
               cast_looking_at: parseJsonMap(sceneMidLooking),
               cast_facing: parseJsonMap(sceneMidFacing),
               cast_eye_direction: parseJsonMap(sceneMidEyes),
+              prop_positions: selectedScene.stagingPlan?.mid?.propPositions || {},
+              prop_cast_relations: selectedScene.stagingPlan?.mid?.propCastRelations || {},
             },
             end: {
               cast_positions: parseJsonMap(sceneEndPositions),
               cast_looking_at: parseJsonMap(sceneEndLooking),
               cast_facing: parseJsonMap(sceneEndFacing),
               cast_eye_direction: parseJsonMap(sceneEndEyes),
+              prop_positions: selectedScene.stagingPlan?.end?.propPositions || {},
+              prop_cast_relations: selectedScene.stagingPlan?.end?.propCastRelations || {},
             },
           },
         });
@@ -1376,6 +1383,33 @@ export function DetailPanel() {
       setEyes: setSceneEndEyes,
     },
   ];
+  const editorStagingPreview: Record<string, StagingBeatData> | null = selectedScene ? {
+    start: {
+      castPositions: parseJsonMapSafe(sceneStartPositions),
+      castLookingAt: parseJsonMapSafe(sceneStartLooking),
+      castFacing: parseJsonMapSafe(sceneStartFacing),
+      castEyeDirection: parseJsonMapSafe(sceneStartEyes),
+      propPositions: selectedScene.stagingPlan?.start?.propPositions || {},
+      propCastRelations: selectedScene.stagingPlan?.start?.propCastRelations || {},
+    },
+    mid: {
+      castPositions: parseJsonMapSafe(sceneMidPositions),
+      castLookingAt: parseJsonMapSafe(sceneMidLooking),
+      castFacing: parseJsonMapSafe(sceneMidFacing),
+      castEyeDirection: parseJsonMapSafe(sceneMidEyes),
+      propPositions: selectedScene.stagingPlan?.mid?.propPositions || {},
+      propCastRelations: selectedScene.stagingPlan?.mid?.propCastRelations || {},
+    },
+    end: {
+      castPositions: parseJsonMapSafe(sceneEndPositions),
+      castLookingAt: parseJsonMapSafe(sceneEndLooking),
+      castFacing: parseJsonMapSafe(sceneEndFacing),
+      castEyeDirection: parseJsonMapSafe(sceneEndEyes),
+      propPositions: selectedScene.stagingPlan?.end?.propPositions || {},
+      propCastRelations: selectedScene.stagingPlan?.end?.propCastRelations || {},
+    },
+  } : null;
+  const entityNameMap = Object.fromEntries(entities.map((entity) => [entity.id, entity.name || entity.id]));
 
   return (
     <div className="detail-panel" data-testid="detail-panel">
@@ -1746,6 +1780,23 @@ export function DetailPanel() {
                 placeholder="Cast ids, comma separated"
                 style={inputStyle}
               />
+              {editorStagingPreview && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                    Visual staging preview
+                  </div>
+                  <StagingBlockMap
+                    stagingPlan={editorStagingPreview}
+                    characters={editorCharacters
+                      .split(',')
+                      .map((item) => item.trim())
+                      .filter(Boolean)}
+                    propsPresent={selectedScene.propsPresent}
+                    locationName={editorLocation || selectedScene.location}
+                    entityNames={entityNameMap}
+                  />
+                </div>
+              )}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 {sceneStageEditors.map(({ label, positions, setPositions, looking, setLooking, facing, setFacing, eyes, setEyes }) => (
                   <div

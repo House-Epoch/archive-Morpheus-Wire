@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -33,6 +34,7 @@ from graph.runtime_state import (
     project_relative_path,
     save_graph_projection,
 )
+from graph.schema import CastStateVariant
 from graph.store import GraphStore
 from telemetry import current_phase, current_run_id
 
@@ -73,6 +75,20 @@ _SUBSTAGE_LABELS = {
     "props": ("3a", "Prop references"),
 }
 
+_CAST_STATE_EDIT_INSTRUCTIONS = {
+    "wet": "make the character look soaking wet, with damp hair, wet clothing, and water sheen while preserving identity, wardrobe silhouette, face, body proportions, and art style",
+    "sweating": "add visible sweat, flushed exertion, and light dampness from physical strain while preserving identity, wardrobe silhouette, face, body proportions, and art style",
+    "wounded": "add believable visible injuries and distress appropriate to the story state while preserving identity, wardrobe silhouette, face, body proportions, and art style",
+    "bloodied": "add controlled blood marks and aftermath of injury without changing the character identity, wardrobe silhouette, face, body proportions, or art style",
+    "dirty": "add grime, dust, scuffs, and environmental dirt while preserving identity, wardrobe silhouette, face, body proportions, and art style",
+    "torn_clothing": "make the clothing visibly torn and damaged while preserving the base outfit, character identity, face, body proportions, and art style",
+    "formal": "adapt the wardrobe into a formal version consistent with the character while preserving identity, face, body proportions, and art style",
+    "casual": "adapt the wardrobe into a casual version consistent with the character while preserving identity, face, body proportions, and art style",
+    "disguised": "add a plausible disguise layer while preserving enough facial structure and body identity for continuity, without changing art style",
+    "night": "adapt the character reference for night-scene continuity with darker lighting cues while preserving identity, wardrobe silhouette, face, body proportions, and art style",
+    "exhausted": "make the character visibly exhausted, with tired posture, facial fatigue, and worn clothing details while preserving identity, face, body proportions, and art style",
+}
+
 
 def _build_prompt_data(graph, category: str, entity_id: str) -> dict:
     if category == "cast":
@@ -99,6 +115,7 @@ def _build_work_item(graph, project_dir: Path, category: str, entity_id: str) ->
     out_rel = prompt_data["out_path"]
     out_abs = project_dir / out_rel
     return {
+        "project_dir": project_dir,
         "category": category,
         "entity_id": entity_id,
         "prompt_data": prompt_data,
@@ -296,6 +313,281 @@ async def generate_batch(
     return success, failed, results
 
 
+def _is_valid_asset(path: Path) -> bool:
+    return path.exists() and path.stat().st_size >= MIN_VALID_SIZE
+
+
+def _humanize_tag(tag: str) -> str:
+    return tag.replace("_", " ").strip().lower()
+
+
+def _safe_tag_for_path(tag: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9_-]+", "_", tag.strip())
+    return safe.strip("_") or "variant"
+
+
+def _cast_display_name(cast) -> str:
+    return str(getattr(cast, "display_name", "") or getattr(cast, "name", "") or getattr(cast, "cast_id", "")).strip()
+
+
+def _variant_edit_prompt(cast, variant: CastStateVariant) -> str:
+    tag = str(variant.state_tag or "").strip() or "base"
+    description = str(variant.description or "").strip()
+    instruction = description or _CAST_STATE_EDIT_INSTRUCTIONS.get(
+        tag,
+        f"make the character appear in the '{_humanize_tag(tag)}' state while preserving identity, wardrobe silhouette, face, body proportions, and art style",
+    )
+    name = _cast_display_name(cast) or "this character"
+    return (
+        f"Create a canonical full-body reference image variant for {name}: state '{_humanize_tag(tag)}'.\n"
+        f"Edit instruction: {instruction}.\n"
+        "Use the source image as the identity lock. Preserve the same character, face, body proportions, "
+        "core wardrobe design, pose readability, background simplicity, and visual style. Only change the "
+        "appearance details required by this state variant. Output a clean square character reference."
+    )
+
+
+def _collect_frame_state_tags(graph, cast_id: str) -> dict[str, str]:
+    tags: dict[str, str] = {}
+    for state in graph.cast_frame_states.values():
+        if state.cast_id != cast_id:
+            continue
+        tag = str(state.active_state_tag or "").strip()
+        if not tag or tag == "base":
+            continue
+        tags.setdefault(tag, state.frame_id)
+    return tags
+
+
+def _ensure_cast_state_variants_from_frames(graph) -> int:
+    created = 0
+    for cast_id, cast in graph.cast.items():
+        for tag, frame_id in _collect_frame_state_tags(graph, cast_id).items():
+            if tag in cast.state_variants:
+                variant = cast.state_variants[tag]
+                if not variant.trigger_frame:
+                    variant.trigger_frame = frame_id
+                continue
+            cast.state_variants[tag] = CastStateVariant(
+                state_tag=tag,
+                description="",
+                derived_from="base",
+                trigger_frame=frame_id,
+            )
+            created += 1
+    return created
+
+
+def _cast_base_reference_path(project_dir: Path, cast_id: str, cast) -> Path:
+    rel = str(cast.composite_path or "").strip() or f"cast/composites/{cast_id}_ref.png"
+    return project_dir / rel
+
+
+def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: bool) -> tuple[list[dict], list[dict]]:
+    work_items: list[dict] = []
+    projected_results: list[dict] = []
+
+    for cast_id, cast in sorted(graph.cast.items()):
+        base_path = _cast_base_reference_path(project_dir, cast_id, cast)
+        if not base_path.exists():
+            print(f"  SKIP: cast variants for {cast_id} — missing base composite {base_path}")
+            continue
+
+        for tag, variant in sorted(cast.state_variants.items()):
+            tag = str(tag or variant.state_tag or "").strip()
+            if not tag or tag == "base":
+                continue
+            variant.state_tag = tag
+            out_rel = f"cast/variants/{cast_id}_{_safe_tag_for_path(tag)}.png"
+            out_abs = project_dir / out_rel
+
+            existing_path = project_dir / variant.image_path if variant.image_path else out_abs
+            if skip_existing and _is_valid_asset(existing_path):
+                projected_results.append(
+                    {
+                        "success": True,
+                        "existing": True,
+                        "category": "cast_variant",
+                        "entity_id": cast_id,
+                        "variant_tag": tag,
+                        "path": str(existing_path),
+                    }
+                )
+                continue
+
+            work_items.append(
+                {
+                    "project_dir": project_dir,
+                    "category": "cast_variant",
+                    "entity_id": cast_id,
+                    "variant_tag": tag,
+                    "base_abs": base_path,
+                    "out_rel": out_rel,
+                    "out_abs": out_abs,
+                    "prompt": _variant_edit_prompt(cast, variant),
+                }
+            )
+
+    return work_items, projected_results
+
+
+async def generate_cast_variant_one(
+    client: httpx.AsyncClient,
+    item: dict,
+    *,
+    run_id: str = "",
+    phase: str = "",
+) -> dict:
+    import time as _time
+
+    cast_id = item["entity_id"]
+    tag = item["variant_tag"]
+    out_abs: Path = item["out_abs"]
+    out_abs.parent.mkdir(parents=True, exist_ok=True)
+    started = _time.monotonic()
+
+    _emit_marker(
+        "ACTIVITY",
+        kind="cast_variant",
+        id=f"{cast_id}:{tag}",
+        action="edit",
+        endpoint="edit-image",
+    )
+
+    body = {
+        "input_path": str(item["base_abs"]),
+        "prompt": item["prompt"],
+        "size": "square",
+        "output_path": str(out_abs),
+        "output_format": "png",
+        "run_id": run_id or None,
+        "phase": phase,
+    }
+
+    try:
+        resp = await client.post(f"{SERVER_URL}/internal/edit-image", json=body, timeout=300)
+        duration_ms = int((_time.monotonic() - started) * 1000)
+        if resp.status_code == 502:
+            detail = "502 prediction failure"
+            error_type = "MODEL_ERROR"
+            try:
+                payload = resp.json()
+                detail_payload = payload.get("detail", detail)
+                if isinstance(detail_payload, dict):
+                    error_type = str(detail_payload.get("failure_type") or error_type)
+                    detail = str(detail_payload.get("error") or detail)
+                else:
+                    detail = str(detail_payload)
+            except Exception:
+                if resp.text:
+                    detail = resp.text
+            _emit_marker(
+                "CHECKPOINT",
+                kind="cast_variant",
+                id=f"{cast_id}:{tag}",
+                status="failed",
+                error_type=error_type,
+                duration_ms=duration_ms,
+            )
+            return {
+                "success": False,
+                "category": "cast_variant",
+                "entity_id": cast_id,
+                "variant_tag": tag,
+                "path": str(out_abs),
+                "error": detail,
+            }
+        resp.raise_for_status()
+        try:
+            response_payload = resp.json() if resp.content else {}
+        except Exception:
+            response_payload = {}
+        model_used = str(response_payload.get("model") or "")
+        _emit_marker(
+            "CHECKPOINT",
+            kind="cast_variant",
+            id=f"{cast_id}:{tag}",
+            status="succeeded",
+            path=item["out_rel"],
+            model=model_used,
+            duration_ms=duration_ms,
+        )
+        return {
+            "success": True,
+            "category": "cast_variant",
+            "entity_id": cast_id,
+            "variant_tag": tag,
+            "path": str(out_abs),
+        }
+    except Exception as exc:
+        duration_ms = int((_time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind="cast_variant",
+            id=f"{cast_id}:{tag}",
+            status="failed",
+            error_type=type(exc).__name__,
+            duration_ms=duration_ms,
+        )
+        return {
+            "success": False,
+            "category": "cast_variant",
+            "entity_id": cast_id,
+            "variant_tag": tag,
+            "path": str(out_abs),
+            "error": str(exc),
+        }
+
+
+async def generate_cast_variant_batch(
+    items: list[dict],
+    *,
+    batch_size: int,
+    run_id: str = "",
+    phase: str = "",
+) -> tuple[int, int, list[dict]]:
+    batch_size = min(batch_size, 10)
+    success = 0
+    failed = 0
+    results: list[dict] = []
+
+    async with httpx.AsyncClient() as client:
+        for i in range(0, len(items), batch_size):
+            batch = items[i:i + batch_size]
+            batch_num = (i // batch_size) + 1
+            total_batches = (len(items) + batch_size - 1) // batch_size
+            print(f"  Variant batch {batch_num}/{total_batches} — dispatching {len(batch)} item(s)")
+            tasks = [
+                asyncio.create_task(generate_cast_variant_one(client, item, run_id=run_id, phase=phase))
+                for item in batch
+            ]
+            batch_success = 0
+            batch_failed = 0
+            for completed_idx, task in enumerate(asyncio.as_completed(tasks), 1):
+                result = await task
+                results.append(result)
+                if result.get("success"):
+                    success += 1
+                    batch_success += 1
+                    print(
+                        f"  OK: {Path(result['path']).name} "
+                        f"({completed_idx}/{len(batch)} in variant batch)"
+                    )
+                else:
+                    failed += 1
+                    batch_failed += 1
+                    print(
+                        f"  FAIL: {Path(result['path']).name} — "
+                        f"{result.get('error', 'unknown')}"
+                    )
+            print(
+                f"  Variant batch {batch_num}/{total_batches} complete — "
+                f"{batch_success} OK, {batch_failed} failed"
+            )
+
+    return success, failed, results
+
+
 def _mark_graph_asset(graph, category: str, entity_id: str, rel_path: str, *, run_id: str, phase: str) -> None:
     if category == "cast":
         mark_cast_asset(graph, entity_id, rel_path, run_id=run_id, actor="graph_generate_assets", phase=phase)
@@ -303,6 +595,20 @@ def _mark_graph_asset(graph, category: str, entity_id: str, rel_path: str, *, ru
         mark_location_asset(graph, entity_id, rel_path, run_id=run_id, actor="graph_generate_assets", phase=phase)
     elif category == "props":
         mark_prop_asset(graph, entity_id, rel_path, run_id=run_id, actor="graph_generate_assets", phase=phase)
+
+
+def _mark_cast_variant_asset(graph, cast_id: str, tag: str, rel_path: str) -> bool:
+    cast = graph.cast.get(cast_id)
+    if cast is None:
+        return False
+    variant = cast.state_variants.get(tag)
+    if variant is None:
+        variant = CastStateVariant(state_tag=tag, derived_from="base")
+        cast.state_variants[tag] = variant
+    variant.state_tag = tag
+    variant.derived_from = variant.derived_from or "base"
+    variant.image_path = rel_path
+    return True
 
 
 def main() -> None:
@@ -329,11 +635,14 @@ def main() -> None:
 
     store = GraphStore(project_dir)
     graph = store.load()
+    frame_variant_count = _ensure_cast_state_variants_from_frames(graph)
+    if frame_variant_count:
+        print(f"Discovered {frame_variant_count} cast state variant(s) from frame active_state_tag values")
 
     total = 0
     all_success = 0
     all_failed = 0
-    graph_updates = 0
+    graph_updates = frame_variant_count
 
     for category in category_order:
         work_items: list[dict] = []
@@ -424,6 +733,70 @@ def main() -> None:
                 phase=phase,
             )
             graph_updates += 1
+
+        if category == "cast":
+            variant_work_items, variant_projected_results = _build_cast_variant_work_items(
+                graph,
+                project_dir,
+                skip_existing=args.skip_existing,
+            )
+            variant_total = len(variant_work_items) + len(variant_projected_results)
+            if variant_total:
+                _emit_marker(
+                    "SUBSTAGE",
+                    phase=3,
+                    stage="3a",
+                    label="Cast state variants",
+                    total=variant_total,
+                    existing=len(variant_projected_results),
+                    pending=len(variant_work_items),
+                )
+                print(f"\n--- Cast State Variants ({variant_total}) ---")
+
+                for result in variant_projected_results:
+                    print(f"  OK: {Path(result['path']).name} (existing)")
+                    _emit_marker(
+                        "CHECKPOINT",
+                        kind="cast_variant",
+                        id=f"{result.get('entity_id', '')}:{result.get('variant_tag', '')}",
+                        status="succeeded",
+                        path=Path(result["path"]).name,
+                        existing="true",
+                        duration_ms=0,
+                    )
+
+                variant_success = len(variant_projected_results)
+                variant_failed = 0
+                generated_variant_results: list[dict] = []
+                if variant_work_items:
+                    batch_success, batch_failed, generated_variant_results = asyncio.run(
+                        generate_cast_variant_batch(
+                            variant_work_items,
+                            batch_size=args.batch_size,
+                            run_id=run_id,
+                            phase=phase,
+                        )
+                    )
+                    variant_success += batch_success
+                    variant_failed += batch_failed
+
+                for result in variant_projected_results + generated_variant_results:
+                    if not result.get("success"):
+                        continue
+                    rel_path = project_relative_path(project_dir, result["path"])
+                    if not rel_path:
+                        continue
+                    if _mark_cast_variant_asset(
+                        graph,
+                        str(result.get("entity_id") or ""),
+                        str(result.get("variant_tag") or ""),
+                        rel_path,
+                    ):
+                        graph_updates += 1
+
+                total += variant_total
+                success += variant_success
+                failed += variant_failed
 
         all_success += success
         all_failed += failed

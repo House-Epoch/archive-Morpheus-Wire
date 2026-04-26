@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { TabType, Entity, Scene, StoryboardFrame } from '../types';
 import { MediaImage } from './MediaImage';
+import { SceneOutlineCard } from './SceneOutlineCard';
 
 const tabs: { id: TabType; label: string; icon: React.ElementType }[] = [
   { id: 'outline', label: 'Outline', icon: FileText },
@@ -117,10 +118,12 @@ function getFocusBorder(isHighlighted: boolean, isPressing: boolean) {
 
 function OutlineSceneCard({
   scene,
+  entities,
   isHighlighted,
   onFocus,
 }: {
   scene: Scene;
+  entities: Entity[];
   isHighlighted: boolean;
   onFocus: (item: FocusTarget) => void;
 }) {
@@ -130,29 +133,20 @@ function OutlineSceneCard({
   });
 
   return (
-    <div
-      {...handlers}
-      style={{
-        padding: '14px',
-        background: 'var(--bg-secondary)',
-        borderRadius: '10px',
-        border: getFocusBorder(isHighlighted, isPressing),
-        position: 'relative',
+    <SceneOutlineCard
+      scene={scene}
+      entities={entities}
+      selected={isHighlighted || isPressing}
+      compact
+      rootProps={{
+        ...handlers,
+        style: {
+          border: getFocusBorder(isHighlighted, isPressing),
+          position: 'relative',
+        },
       }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
-        <span style={{ fontSize: '12px', color: 'var(--accent)', fontWeight: 600 }}>
-          Scene {scene.number}
-        </span>
-        <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-          {scene.location}
-        </span>
-      </div>
-      <p style={{ fontSize: '13px', color: 'var(--text-primary)', lineHeight: 1.5 }}>
-        {scene.description}
-      </p>
-      <HoldToFocusOverlay isPressing={isPressing} />
-    </div>
+      overlay={<HoldToFocusOverlay isPressing={isPressing} />}
+    />
   );
 }
 
@@ -299,6 +293,7 @@ export function MobileDetailView() {
                 <OutlineSceneCard
                   key={scene.id}
                   scene={scene}
+                  entities={entities}
                   isHighlighted={highlightedItem?.id === scene.id}
                   onFocus={handleLongPress}
                 />

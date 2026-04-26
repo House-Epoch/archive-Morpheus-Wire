@@ -12,6 +12,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import type { TabType, Entity } from '../types';
+import { SceneOutlineCard } from './SceneOutlineCard';
 
 const tabs: { id: TabType; label: string; icon: React.ElementType }[] = [
   { id: 'outline', label: 'Outline', icon: FileText },
@@ -59,13 +60,7 @@ export function LeftPanel() {
             <div className="skeleton-viewer">
               {skeletonPlan ? (
                 skeletonPlan.scenes.map((scene) => (
-                  <div key={scene.id} className="skeleton-scene">
-                    <div className="skeleton-scene-header">
-                      <span className="skeleton-scene-number">Scene {scene.number}</span>
-                      <span className="skeleton-scene-location">{scene.location}</span>
-                    </div>
-                    <p className="skeleton-scene-description">{scene.description}</p>
-                  </div>
+                  <SceneOutlineCard key={scene.id} scene={scene} entities={entities} compact />
                 ))
               ) : (
                 <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>

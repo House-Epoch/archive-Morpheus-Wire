@@ -90,6 +90,55 @@ test('reference review exposes explicit entity image drop targets on every entit
   await expect(page.getByTestId('entity-dropzone-prop-key')).toBeVisible();
 });
 
+test('reference entity cards keep project-file images when bridge signing fails', async ({ page }) => {
+  const snapshot = structuredClone(referenceReviewSnapshot);
+  snapshot.entities = snapshot.entities.map((entity) => ({
+    ...entity,
+    imageUrl:
+      entity.type === 'cast'
+        ? `/api/projects/${snapshot.project.id}/file/cast/composites/${entity.id}_ref.png`
+        : entity.type === 'location'
+          ? `/api/projects/${snapshot.project.id}/file/locations/primary/${entity.id}.png`
+          : `/api/projects/${snapshot.project.id}/file/props/generated/${entity.id}.png`,
+  }));
+
+  await mockWorkflowApi(page, {
+    initialSnapshot: snapshot,
+  });
+  await page.route('**/bridge/projects/**/media/signed-url**', async (route) => {
+    await route.fulfill({
+      status: 404,
+      contentType: 'application/json',
+      body: JSON.stringify({ message: 'Media asset not found.' }),
+    });
+  });
+  await page.route(`**/api/projects/${snapshot.project.id}/file/**`, async (route) => {
+    const requestUrl = route.request().url();
+    const label = requestUrl.includes('/locations/')
+      ? 'Location'
+      : requestUrl.includes('/props/')
+        ? 'Prop'
+        : 'Cast';
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"><rect width="320" height="320" fill="#123047"/><text x="24" y="170" fill="#fff" font-family="Arial" font-size="30">${label}</text></svg>`;
+    await route.fulfill({
+      status: 200,
+      contentType: 'image/svg+xml',
+      body: svg,
+    });
+  });
+
+  await openFixtureProject(page, snapshot);
+
+  await page.getByRole('button', { name: 'Cast' }).click();
+  await expect(page.locator('img[alt="Mara"]')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Locations' }).click();
+  await expect(page.locator('img[alt="Clocktower Plaza"]')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Props' }).click();
+  await expect(page.locator('img[alt="Analog Key"]')).toBeVisible();
+});
+
 test('timeline gate keeps media toggles working and advances to video generation', async ({ page }) => {
   await mockWorkflowApi(page, {
     initialSnapshot: timelineReviewSnapshot,

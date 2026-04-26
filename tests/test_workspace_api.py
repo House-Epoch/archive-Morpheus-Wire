@@ -113,6 +113,55 @@ def test_workspace_snapshot_exposes_ui_phase_report_link(tmp_path: Path) -> None
     assert str(snapshot["reports"]["projectCover"]).startswith(f"/api/projects/{project_id}/file/reports/project_cover.png?v=")
 
 
+def test_workspace_snapshot_exposes_rich_scene_outline_data(tmp_path: Path) -> None:
+    project_id, project_dir = _make_project(tmp_path)
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    graph["locations"]["loc_001"]["name"] = "Glass Rooftop"
+    graph["scenes"]["scene_01"].update(
+        {
+            "scene_number": 1,
+            "scene_heading": "EXT. GLASS ROOFTOP - NIGHT",
+            "title": "Signal Watch",
+            "location_id": "loc_001",
+            "time_of_day": "night",
+            "int_ext": "EXT",
+            "mood_keywords": ["tense", "exposed"],
+            "pacing": "measured",
+            "emotional_arc": "Nova steadies the group before the signal lands.",
+            "cast_present": ["cast_nova"],
+            "props_present": ["prop_signal_pager"],
+            "entry_conditions": "Nova enters already watching the skyline.",
+            "exit_conditions": "The pager starts flashing.",
+            "continuity_notes": "Keep Nova at frame left before the handoff.",
+            "tension_score": 0.7,
+            "frame_ids": ["f_001"],
+            "staging_plan": {
+                "start": {
+                    "cast_positions": {"cast_nova": "frame_left"},
+                    "cast_looking_at": {"cast_nova": "prop_signal_pager"},
+                    "cast_facing": {"cast_nova": "three_quarter_right"},
+                    "cast_eye_direction": {"cast_nova": "downward"},
+                    "prop_positions": {"prop_signal_pager": "frame_center"},
+                    "prop_cast_relations": {"prop_signal_pager": {"cast_nova": "holding"}},
+                }
+            },
+        }
+    )
+    graph_path.write_text(json.dumps(graph, indent=2), encoding="utf-8")
+
+    snapshot = build_workspace_snapshot(project_id, project_dir)
+    scene = snapshot["skeletonPlan"]["scenes"][0]
+
+    assert scene["location"] == "Glass Rooftop"
+    assert scene["locationId"] == "loc_001"
+    assert scene["propsPresent"] == ["prop_signal_pager"]
+    assert scene["moodKeywords"] == ["tense", "exposed"]
+    assert scene["stagingPlan"]["start"]["castPositions"]["cast_nova"] == "frame_left"
+    assert scene["stagingPlan"]["start"]["propPositions"]["prop_signal_pager"] == "frame_center"
+    assert scene["stagingPlan"]["start"]["propCastRelations"]["prop_signal_pager"]["cast_nova"] == "holding"
+
+
 def test_workspace_snapshot_uses_graph_storage_for_manifest_frames(tmp_path: Path) -> None:
     project_id, project_dir = _make_project(tmp_path)
     graph_path = project_dir / "graph" / "narrative_graph.json"

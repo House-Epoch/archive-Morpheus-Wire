@@ -8,6 +8,7 @@ import {
   Volume2,
   Maximize
 } from 'lucide-react';
+import { SceneOutlineCard } from './SceneOutlineCard';
 
 export function MainStage() {
   const {
@@ -18,6 +19,7 @@ export function MainStage() {
     selectedFrameId,
     dialogueBlocks,
     reports,
+    entities,
     setIsExportWizardOpen,
   } = useMorpheusStore();
 
@@ -52,43 +54,7 @@ export function MainStage() {
       <div className="skeleton-viewer" style={{ marginBottom: '24px' }}>
         {skeletonPlan ? (
           skeletonPlan.scenes.map((scene) => (
-            <div key={scene.id} className="skeleton-scene">
-              <div className="skeleton-scene-header">
-                <span className="skeleton-scene-number">Scene {scene.number}</span>
-                <span className="skeleton-scene-location">{scene.location}</span>
-                <span style={{ 
-                  fontSize: '11px', 
-                  color: 'var(--text-muted)',
-                  marginLeft: 'auto'
-                }}>
-                  ~{scene.estimatedFrames} frames
-                </span>
-              </div>
-              <p className="skeleton-scene-description">{scene.description}</p>
-              {scene.characters.length > 0 && (
-                <div style={{ 
-                  display: 'flex', 
-                  gap: '8px', 
-                  marginTop: '8px',
-                  flexWrap: 'wrap'
-                }}>
-                  {scene.characters.map((char) => (
-                    <span 
-                      key={char}
-                      style={{ 
-                        fontSize: '11px',
-                        padding: '4px 8px',
-                        background: 'var(--bg-tertiary)',
-                        borderRadius: '4px',
-                        color: 'var(--text-secondary)'
-                      }}
-                    >
-                      {char}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
+            <SceneOutlineCard key={scene.id} scene={scene} entities={entities} defaultExpanded />
           ))
         ) : (
           <div style={{ textAlign: 'center', padding: '40px' }}>

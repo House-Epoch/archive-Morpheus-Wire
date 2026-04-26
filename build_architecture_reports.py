@@ -65,6 +65,7 @@ EXCLUDED_FILE_NAMES = {
 EXCLUDED_RELATIVE_PREFIXES = (
     "audio/",
     "cast/composites/",
+    "cast/variants/",
     "dispatch/",
     "frames/composed/",
     "frames/prompts/",

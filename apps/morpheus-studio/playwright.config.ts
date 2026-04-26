@@ -1,5 +1,8 @@
 import { defineConfig } from '@playwright/test';
 
+const previewPort = process.env.PLAYWRIGHT_PREVIEW_PORT || '4173';
+const previewUrl = `http://127.0.0.1:${previewPort}`;
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -11,14 +14,14 @@ export default defineConfig({
   reporter: 'list',
   outputDir: 'output/playwright',
   use: {
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: previewUrl,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
   },
   webServer: {
-    command: 'npm run preview:e2e',
-    url: 'http://127.0.0.1:4173',
+    command: `npx vite preview --host 127.0.0.1 --port ${previewPort} --strictPort`,
+    url: previewUrl,
     reuseExistingServer: true,
     timeout: 30_000,
   },
