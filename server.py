@@ -3291,14 +3291,34 @@ async def _overlay_asset_index_onto_local_graph(
         asset_kinds=list(_ASSET_KINDS_FOR_GRAPH_OVERLAY),
     )
     if not rows:
+        log_event(
+            logging.getLogger("AssetIndexOverlay"),
+            logging.WARNING,
+            "asset_index_overlay_no_rows",
+            project_id=project_id,
+        )
         return
     project_dir = projects_root / project_id
     graph_path = project_dir / "graph" / "narrative_graph.json"
     if not graph_path.exists():
+        log_event(
+            logging.getLogger("AssetIndexOverlay"),
+            logging.WARNING,
+            "asset_index_overlay_graph_missing",
+            project_id=project_id,
+            graph_path=str(graph_path),
+        )
         return
     try:
         graph = json.loads(graph_path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception as exc:
+        log_event(
+            logging.getLogger("AssetIndexOverlay"),
+            logging.WARNING,
+            "asset_index_overlay_graph_parse_failed",
+            project_id=project_id,
+            error_type=type(exc).__name__,
+        )
         return
     if not isinstance(graph, dict):
         return
@@ -3311,41 +3331,63 @@ async def _overlay_asset_index_onto_local_graph(
     }
 
     changed = False
+    decisions: list[str] = []
     for row in rows:
-        parsed = _parse_logical_path_for_overlay(str(row.get("logical_path") or ""))
+        logical = str(row.get("logical_path") or "")
+        parsed = _parse_logical_path_for_overlay(logical)
         if parsed is None:
+            decisions.append(f"skip_unparsed:{logical}")
             continue
         collection_name, node_id = parsed
         bucket = str(row.get("storage_bucket") or "").strip()
         object_path = str(row.get("storage_object_path") or "").strip()
         if not bucket or not object_path:
+            decisions.append(f"skip_no_bucket_or_path:{logical}")
             continue
         if collection_name == "frames_video":
             frames = collections.get("frames")
             if not isinstance(frames, dict):
+                decisions.append(f"skip_no_frames_coll:{logical}")
                 continue
             node = frames.get(node_id)
             if not isinstance(node, dict):
+                decisions.append(f"skip_frame_node_missing:{node_id}")
                 continue
             if not node.get("video_storage_object_path"):
                 node["video_storage_object_path"] = object_path
                 changed = True
+                decisions.append(f"patched_vsop:{node_id}")
             if not node.get("video_storage_bucket"):
                 node["video_storage_bucket"] = bucket
                 changed = True
             continue
         coll = collections.get(collection_name)
         if not isinstance(coll, dict):
+            decisions.append(f"skip_no_coll:{collection_name}/{node_id}")
             continue
         node = coll.get(node_id)
         if not isinstance(node, dict):
+            decisions.append(f"skip_node_missing:{collection_name}/{node_id}")
             continue
-        if not node.get("storage_object_path"):
+        existing_sop = node.get("storage_object_path")
+        if not existing_sop:
             node["storage_object_path"] = object_path
             changed = True
+            decisions.append(f"patched_sop:{collection_name}/{node_id}")
+        else:
+            decisions.append(f"already_set:{collection_name}/{node_id}")
         if not node.get("storage_bucket"):
             node["storage_bucket"] = bucket
             changed = True
+    log_event(
+        logging.getLogger("AssetIndexOverlay"),
+        logging.WARNING,
+        "asset_index_overlay_iteration_summary",
+        project_id=project_id,
+        row_count=len(rows),
+        changed=changed,
+        decisions=decisions[:30],  # cap to keep payload small
+    )
 
     if changed:
         graph_path.write_text(
