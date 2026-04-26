@@ -1585,6 +1585,15 @@ async def _run_claimed_job_body(
     env = dict(os.environ)
     env["SCREENWIRE_APP_ROOT"] = str(APP_DIR)
     env["SCREENWIRE_PROJECTS_ROOT"] = str(PROJECTS_DIR)
+    # Windows-only: pin the subprocess's stdin/stdout/stderr to utf-8 so
+    # `print()` of pipeline log headers ("PHASE 2 -- Parser → Frame
+    # Enricher → Grok → Validator") doesn't crash with `UnicodeEncodeError`
+    # on cp1252. Linux/Railway default to utf-8 so this is a no-op there.
+    # Defense in depth — start-local.sh also exports these, but baking
+    # them into the subprocess env means a fresh `python run_pipeline.py`
+    # spawn from any worker (queued or local-dev) is utf-8-safe by default.
+    env.setdefault("PYTHONUTF8", "1")
+    env.setdefault("PYTHONIOENCODING", "utf-8")
     # Forward attribution into the subprocess so xAI / Replicate calls
     # fired from run_pipeline.py (and its spawned skills) end up with
     # project / user / team stamped on every screenwire_token_usage row.
