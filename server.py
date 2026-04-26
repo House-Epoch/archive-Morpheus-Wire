@@ -3301,14 +3301,46 @@ async def _overlay_asset_index_onto_local_graph(
     project_dir = projects_root / project_id
     graph_path = project_dir / "graph" / "narrative_graph.json"
     if not graph_path.exists():
+        # Self-hydrate the graph from `screenwire_project_graph_snapshots`
+        # before bailing. Catchup runs BEFORE scaffold-refresh hydrates
+        # files, so on a cold web pod (or any request that hits a freshly-
+        # spun replica) the graph file isn't on disk yet — bailing here
+        # meant the overlay never patched anything for the lifetime of
+        # that replica. Fetching the snapshot row directly bypasses the
+        # scaffold-refresh ordering issue.
+        try:
+            snapshot = await persistence.fetch_graph_snapshot(project_id)
+        except Exception as exc:
+            log_event(
+                logging.getLogger("AssetIndexOverlay"),
+                logging.WARNING,
+                "asset_index_overlay_graph_fetch_failed",
+                project_id=project_id,
+                error_type=type(exc).__name__,
+            )
+            return
+        snapshot_graph = (snapshot or {}).get("graph") if isinstance(snapshot, dict) else None
+        if not isinstance(snapshot_graph, dict):
+            log_event(
+                logging.getLogger("AssetIndexOverlay"),
+                logging.WARNING,
+                "asset_index_overlay_graph_missing",
+                project_id=project_id,
+                graph_path=str(graph_path),
+                snapshot_returned=bool(snapshot),
+            )
+            return
+        graph_path.parent.mkdir(parents=True, exist_ok=True)
+        graph_path.write_text(
+            json.dumps(snapshot_graph, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
         log_event(
             logging.getLogger("AssetIndexOverlay"),
             logging.WARNING,
-            "asset_index_overlay_graph_missing",
+            "asset_index_overlay_graph_hydrated_from_snapshot",
             project_id=project_id,
-            graph_path=str(graph_path),
         )
-        return
     try:
         graph = json.loads(graph_path.read_text(encoding="utf-8"))
     except Exception as exc:
