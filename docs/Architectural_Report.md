@@ -1,15 +1,15 @@
 # Architectural Report
 
-- Generated at: `2026-04-26T06:30:53.345298+00:00`
-- Repo root: `/home/ubuntu/repos/morpheuse-wire`
+- Generated at: `2026-04-26T07:14:00.999337+00:00`
+- Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Canonical artifact directory: `docs/Architecture`
-- Files scanned: `443`
-- Text files embedded in snapshot: `408`
+- Files scanned: `454`
+- Text files embedded in snapshot: `419`
 - Binary files summarized in snapshot: `35`
-- Python modules indexed: `105`
-- Internal dependency edges: `260`
-- Repo snapshot parts: `7`
-- Repo snapshot max part size: `1048576` bytes
+- Python modules indexed: `107`
+- Internal dependency edges: `270`
+- Repo snapshot parts: `1`
+- Repo snapshot max part size: `26214400` bytes
 
 ## Scope
 
@@ -22,12 +22,6 @@
 - `docs/Architecture/00_architecture_summary.md`
 - `docs/Architecture/10_repo_snapshot.md`
 - `docs/Architecture/10_repo_snapshot_part_001.md`
-- `docs/Architecture/10_repo_snapshot_part_002.md`
-- `docs/Architecture/10_repo_snapshot_part_003.md`
-- `docs/Architecture/10_repo_snapshot_part_004.md`
-- `docs/Architecture/10_repo_snapshot_part_005.md`
-- `docs/Architecture/10_repo_snapshot_part_006.md`
-- `docs/Architecture/10_repo_snapshot_part_007.md`
 - `docs/Architecture/20_python_dependency_report.md`
 - `docs/Architecture/21_python_dependency_graph.mmd`
 

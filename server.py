@@ -3665,6 +3665,10 @@ def _approval_key(gate: str) -> str:
     normalized = str(gate or "").strip().lower()
     mapping = {
         "skeleton": "skeletonApprovedAt",
+        "entity": "preAssetsApprovedAt",
+        "entity_review": "preAssetsApprovedAt",
+        "pre_asset": "preAssetsApprovedAt",
+        "pre_assets": "preAssetsApprovedAt",
         "references": "referencesApprovedAt",
         "reference": "referencesApprovedAt",
         "timeline": "timelineApprovedAt",
@@ -3675,6 +3679,22 @@ def _approval_key(gate: str) -> str:
     return mapping[normalized]
 
 
+def _current_gate_for_approval_gate(gate: str) -> str | None:
+    normalized = str(gate or "").strip().lower()
+    mapping = {
+        "skeleton": "skeleton",
+        "entity": "pre_assets",
+        "entity_review": "pre_assets",
+        "pre_asset": "pre_assets",
+        "pre_assets": "pre_assets",
+        "reference": "references",
+        "references": "references",
+        "timeline": "timeline",
+        "video": "video",
+    }
+    return mapping.get(normalized)
+
+
 def _apply_gate_approval(state: dict[str, Any], gate: str) -> dict[str, Any]:
     approvals = dict(state.get("approvals") or {})
     approvals[_approval_key(gate)] = datetime.now(timezone.utc).isoformat()
@@ -3683,39 +3703,70 @@ def _apply_gate_approval(state: dict[str, Any], gate: str) -> dict[str, Any]:
     return approvals
 
 
+async def _sync_checkpoint_state_to_supabase(
+    project_id: str,
+    approvals: dict[str, Any] | None,
+    *,
+    current_gate: str | None,
+) -> None:
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        return
+    try:
+        await persistence.update_user_project_checkpoint_state(
+            project_id,
+            approvals or {},
+            current_gate=current_gate,
+        )
+    except Exception as exc:
+        log_exception_with_context(
+            "SupabasePersistence",
+            "checkpoint_state_sync_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            current_gate=current_gate,
+        )
+
+
 async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     _assert_project(project_id)
     state = _workspace_state()
 
     normalized_gate = str(gate or "").strip().lower()
     if normalized_gate == "timeline":
-        _apply_gate_approval(state, gate)
+        approvals = _apply_gate_approval(state, gate)
+        await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
         preflight_error = _video_generation_preflight_error()
         if preflight_error:
             await _spawn_video_preflight_repair_job()
             return await _workspace_snapshot_async(project_id)
 
     if normalized_gate == "skeleton":
-        _apply_gate_approval(state, gate)
+        approvals = _apply_gate_approval(state, gate)
+        await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
         await _spawn_pipeline_phase_job(
             "preproduction_build",
             2,
             display_name="Preproduction Build",
         )
-    elif normalized_gate in {"reference", "references"}:
+    elif normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets", "reference", "references"}:
         manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
-        if not _phase_complete(manifest, 3):
+        pre_asset_gate = normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets"}
+        if pre_asset_gate or not _phase_complete(manifest, 3):
             approvals = dict(state.get("approvals") or {})
             approvals["preAssetsApprovedAt"] = datetime.now(timezone.utc).isoformat()
             state["approvals"] = approvals
             _save_workspace_state_file(state)
+            await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
             await _spawn_pipeline_phase_job(
                 "preproduction_build",
                 3,
                 display_name="Reference Build",
             )
         else:
-            _apply_gate_approval(state, gate)
+            approvals = _apply_gate_approval(state, gate)
+            await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
             await _spawn_pipeline_phase_job(
                 "frame_generation",
                 4,
@@ -4598,10 +4649,8 @@ async def generate_project_skeleton(project_id: str):
 async def approve_project_skeleton(project_id: str):
     _assert_project(project_id)
     state = _workspace_state()
-    approvals = dict(state.get("approvals") or {})
-    approvals["skeletonApprovedAt"] = datetime.now(timezone.utc).isoformat()
-    state["approvals"] = approvals
-    _save_workspace_state_file(state)
+    approvals = _apply_gate_approval(state, "skeleton")
+    await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
     await _spawn_pipeline_phase_job(
         "preproduction_build",
         2,
@@ -4633,6 +4682,11 @@ async def request_project_changes(project_id: str, req: UIChangeRequest):
     approvals.pop(_approval_key(req.gate), None)
     state["approvals"] = approvals
     _save_workspace_state_file(state)
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        approvals,
+        current_gate=_current_gate_for_approval_gate(req.gate),
+    )
     return {"ok": True, "changeRequests": requests}
 
 

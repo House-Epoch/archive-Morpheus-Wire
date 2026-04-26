@@ -74,6 +74,27 @@ APP_DIR = _APP_DIR_FOR_ENV
 # see the real values on local dev.
 LOGGER = configure_logging("screenwire-gateway")
 
+USER_PROJECT_APPROVAL_COLUMNS = {
+    "skeletonApprovedAt": "skeleton_approved_at",
+    "preAssetsApprovedAt": "pre_assets_approved_at",
+    "referencesApprovedAt": "references_approved_at",
+    "timelineApprovedAt": "timeline_approved_at",
+    "videoApprovedAt": "video_approved_at",
+}
+USER_PROJECT_SELECT_COLUMNS = (
+    "id,owner_user_id,owner_email,name,description,status,progress,concept,"
+    "manifest_summary,cover_image_url,current_gate,skeleton_approved_at,"
+    "pre_assets_approved_at,references_approved_at,timeline_approved_at,"
+    "video_approved_at,created_at,updated_at,last_opened_at"
+)
+
+
+class _Unset:
+    pass
+
+
+_UNSET = _Unset()
+
 
 def _env_truthy(name: str) -> bool:
     return str(os.getenv(name) or "").strip().lower() in {"1", "true", "yes", "on"}
@@ -1012,6 +1033,34 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
     return {"status": "onboarding", "progress": progress}
 
 
+def current_gate_for_status(status: str) -> str | None:
+    mapping = {
+        "skeleton_review": "skeleton",
+        "entity_review": "pre_assets",
+        "reference_review": "references",
+        "timeline_review": "timeline",
+    }
+    return mapping.get(str(status or "").strip().lower())
+
+
+def workspace_state_with_user_project_row(
+    workspace_state: dict[str, Any],
+    row: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Overlay durable user_projects approvals onto the local UI state cache."""
+    if not isinstance(row, dict):
+        return workspace_state
+    state = dict(workspace_state or {})
+    approvals = dict(state.get("approvals") or {})
+    for approval_key, column_name in USER_PROJECT_APPROVAL_COLUMNS.items():
+        value = row.get(column_name)
+        if value:
+            approvals[approval_key] = value
+    if approvals:
+        state["approvals"] = approvals
+    return state
+
+
 def project_cover_url(project_id: str, cover_path: Path) -> str | None:
     """Return a stable URL for the project cover, whether or not the file
     exists on this pod's local disk.
@@ -1045,21 +1094,34 @@ def project_cover_url(project_id: str, cover_path: Path) -> str | None:
     return f"/bridge/projects/{project_id}/cover?v={cache_buster}"
 
 
-def build_project_summary_scoped(owner_user_id: str, project_id: str) -> dict[str, Any]:
+def build_project_summary_scoped(
+    owner_user_id: str,
+    project_id: str,
+    *,
+    user_project_row: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Per-user variant of build_project_summary. Resolves the project dir
     under the owner's namespace and returns the same payload shape."""
     project_dir = user_project_dir(owner_user_id, project_id)
     if not project_dir.exists() or not project_dir.is_dir():
         raise HTTPException(status_code=404, detail="Project not found.")
-    return _build_project_summary_from_dir(project_id, project_dir)
+    return _build_project_summary_from_dir(project_id, project_dir, user_project_row=user_project_row)
 
 
-def _build_project_summary_from_dir(project_id: str, project_dir: Path) -> dict[str, Any]:
+def _build_project_summary_from_dir(
+    project_id: str,
+    project_dir: Path,
+    *,
+    user_project_row: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     manifest = read_json_if_exists(project_dir / "project_manifest.json", {})
     onboarding = read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {})
     cover_meta = read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
     graph = read_json_if_exists(project_dir / "graph" / "narrative_graph.json", {})
-    workspace_state = read_json_if_exists(project_dir / "logs" / "ui_workspace_state.json", {})
+    workspace_state = workspace_state_with_user_project_row(
+        read_json_if_exists(project_dir / "logs" / "ui_workspace_state.json", {}),
+        user_project_row,
+    )
     phase_summary = derive_workflow_status(project_dir, manifest, graph, workspace_state)
     project_stat = project_dir.stat()
     created_at = (
@@ -1093,6 +1155,7 @@ def _build_project_summary_from_dir(project_id: str, project_dir: Path) -> dict[
         "creativityLevel": normalize_creativity(onboarding.get("creativeFreedom")),
         "generationMode": "assisted",
         "progress": phase_summary["progress"],
+        "currentGate": current_gate_for_status(phase_summary["status"]),
         "projectDir": str(project_dir),
         "coverImageUrl": project_cover_url(project_id, cover_path),
         "coverSummary": cover_meta.get("summary") if isinstance(cover_meta.get("summary"), str) else None,
@@ -1209,7 +1272,7 @@ async def fetch_user_projects_rows(owner_user_id: str) -> list[dict[str, Any]]:
     return await supabase_rest_select(
         "user_projects",
         {
-            "select": "id,owner_user_id,owner_email,name,description,status,progress,concept,manifest_summary,cover_image_url,created_at,updated_at,last_opened_at",
+            "select": USER_PROJECT_SELECT_COLUMNS,
             "owner_user_id": f"eq.{owner_user_id}",
             "order": "updated_at.desc",
         },
@@ -1222,7 +1285,7 @@ async def fetch_user_project_row(owner_user_id: str, project_id: str) -> dict[st
     rows = await supabase_rest_select(
         "user_projects",
         {
-            "select": "id,owner_user_id,owner_email,name,description,status,progress,concept,manifest_summary,cover_image_url,created_at,updated_at,last_opened_at",
+            "select": USER_PROJECT_SELECT_COLUMNS,
             "owner_user_id": f"eq.{owner_user_id}",
             "id": f"eq.{project_id}",
             "limit": "1",
@@ -1243,6 +1306,7 @@ async def upsert_user_project_row(
     concept: dict[str, Any] | None = None,
     manifest_summary: dict[str, Any] | None = None,
     cover_image_url: str | None = None,
+    current_gate: str | None = None,
 ) -> dict[str, Any]:
     body = {
         "id": project_id,
@@ -1255,6 +1319,7 @@ async def upsert_user_project_row(
         "concept": concept or {},
         "manifest_summary": manifest_summary or {},
         "cover_image_url": cover_image_url,
+        "current_gate": current_gate,
     }
     # on_conflict=id upserts by primary key, keeping row stable across saves.
     rows = await supabase_rest_write(
@@ -1275,6 +1340,7 @@ async def touch_user_project_row(
     progress: int | None = None,
     cover_image_url: str | None = None,
     manifest_summary: dict[str, Any] | None = None,
+    current_gate: str | None | _Unset = _UNSET,
     mark_opened: bool = False,
 ) -> None:
     patch: dict[str, Any] = {}
@@ -1286,6 +1352,8 @@ async def touch_user_project_row(
         patch["cover_image_url"] = cover_image_url
     if manifest_summary is not None:
         patch["manifest_summary"] = manifest_summary
+    if not isinstance(current_gate, _Unset):
+        patch["current_gate"] = (str(current_gate).strip() or None) if current_gate is not None else None
     if mark_opened:
         patch["last_opened_at"] = datetime.now(timezone.utc).isoformat()
     if not patch:
@@ -2526,12 +2594,28 @@ async def bridge_list_projects(
         project_dir = user_project_dir(owner_user_id, project_id)
         if project_dir.exists() and project_dir.is_dir():
             try:
-                summary = build_project_summary_scoped(owner_user_id, project_id)
+                summary = build_project_summary_scoped(owner_user_id, project_id, user_project_row=row)
             except HTTPException:
                 summary = _summary_from_row(row)
         else:
             summary = _summary_from_row(row)
         summaries.append(summary)
+        if project_dir.exists() and project_dir.is_dir():
+            try:
+                await touch_user_project_row(
+                    owner_user_id,
+                    project_id,
+                    status=str(summary.get("status") or "onboarding"),
+                    progress=int(summary.get("progress") or 0),
+                    current_gate=summary.get("currentGate"),
+                )
+            except Exception as exc:
+                gateway_log(
+                    logging.WARNING,
+                    "user_project_checkpoint_summary_patch_failed",
+                    project_id=project_id,
+                    error=str(exc)[:300],
+                )
 
     next_offset = offset + limit if offset + limit < total else None
     return {
@@ -2570,6 +2654,7 @@ def _summary_from_row(row: dict[str, Any]) -> dict[str, Any]:
         "creativityLevel": (row.get("concept") or {}).get("creativeFreedom") or "balanced",
         "generationMode": "assisted",
         "progress": int(row.get("progress") or 0),
+        "currentGate": row.get("current_gate") or current_gate_for_status(str(row.get("status") or "")),
         "projectDir": None,
         "coverImageUrl": cover_image_url,
         "coverSummary": (summary or {}).get("coverSummary"),
@@ -2729,6 +2814,7 @@ async def bridge_create_project(
         concept=read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {}),
         manifest_summary={"coverSummary": summary.get("coverSummary")},
         cover_image_url=summary.get("coverImageUrl"),
+        current_gate=summary.get("currentGate"),
     )
     # Mirror the freshly-scaffolded project tree to Supabase Storage so
     # another replica (or the worker on a different container) can hydrate

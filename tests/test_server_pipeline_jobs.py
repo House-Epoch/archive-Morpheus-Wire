@@ -193,6 +193,39 @@ def test_next_pipeline_target_stops_before_phase_three_until_pre_assets_approved
     )
 
 
+def test_checkpoint_state_sync_patches_user_project_row(tmp_path: Path, monkeypatch) -> None:
+    server = _load_server(monkeypatch, tmp_path)
+    calls: list[dict[str, object]] = []
+
+    class _FakePersistence:
+        async def update_user_project_checkpoint_state(self, project_id, approvals, *, current_gate):
+            calls.append(
+                {
+                    "project_id": project_id,
+                    "approvals": dict(approvals),
+                    "current_gate": current_gate,
+                }
+            )
+
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda *_args, **_kwargs: _FakePersistence())
+
+    asyncio.run(
+        server._sync_checkpoint_state_to_supabase(
+            "proj_123",
+            {"skeletonApprovedAt": "2026-04-26T10:00:00Z"},
+            current_gate=None,
+        )
+    )
+
+    assert calls == [
+        {
+            "project_id": "proj_123",
+            "approvals": {"skeletonApprovedAt": "2026-04-26T10:00:00Z"},
+            "current_gate": None,
+        }
+    ]
+
+
 def test_next_pipeline_target_starts_skeleton_generation_when_outline_missing(
     tmp_path: Path, monkeypatch
 ) -> None:

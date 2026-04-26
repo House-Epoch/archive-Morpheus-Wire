@@ -26,6 +26,7 @@ _HYDRATE_LOCKS_MAX_SIZE = 200
 _HYDRATE_LOCKS_TTL_SECONDS = 120.0  # Prune idle, unlocked entries after 2 minutes
 
 SCREENWIRE_PROJECTS_TABLE = "screenwire_projects"
+USER_PROJECTS_TABLE = "user_projects"
 SCREENWIRE_PROJECT_MEMBERSHIPS_TABLE = "screenwire_project_memberships"
 SCREENWIRE_PROJECT_ASSETS_TABLE = "screenwire_project_assets"
 SCREENWIRE_PROJECT_EXPORTS_TABLE = "screenwire_project_exports"
@@ -34,6 +35,13 @@ SCREENWIRE_PIPELINE_EVENTS_TABLE = "screenwire_pipeline_events"
 SCREENWIRE_GRAPH_SNAPSHOTS_TABLE = "screenwire_project_graph_snapshots"
 SCREENWIRE_GRAPH_OPS_TABLE = "screenwire_project_graph_ops"
 SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_screenwire_pipeline_job"
+USER_PROJECT_APPROVAL_COLUMNS = {
+    "skeletonApprovedAt": "skeleton_approved_at",
+    "preAssetsApprovedAt": "pre_assets_approved_at",
+    "referencesApprovedAt": "references_approved_at",
+    "timelineApprovedAt": "timeline_approved_at",
+    "videoApprovedAt": "video_approved_at",
+}
 # Disabled-until timestamp: set when the table is missing (migration not yet
 # applied) so we skip writes for a short cooldown window rather than
 # spamming 404s. Re-checks every 5 minutes so the sink self-heals once the
@@ -564,6 +572,36 @@ class SupabasePersistence:
             filters={"id": f"eq.{project_id}", "limit": "1"},
         )
         return rows[0] if rows else None
+
+    async def update_user_project_checkpoint_state(
+        self,
+        project_id: str,
+        approvals: dict[str, Any] | None,
+        *,
+        current_gate: str | None,
+    ) -> None:
+        """Persist the approval cache fields used by the web checkpoint UI.
+
+        The sidecar keeps writing logs/ui_workspace_state.json for local
+        compatibility. This mirror makes the same gate state durable and
+        queryable from the gateway's public.user_projects listing row.
+        """
+        project_id_clean = str(project_id or "").strip()
+        if not project_id_clean:
+            return
+        approvals = approvals if isinstance(approvals, dict) else {}
+        row: dict[str, Any] = {
+            column: approvals.get(key) or None
+            for key, column in USER_PROJECT_APPROVAL_COLUMNS.items()
+        }
+        row["current_gate"] = (str(current_gate).strip() or None) if current_gate is not None else None
+        await self._request(
+            "PATCH",
+            f"/rest/v1/{USER_PROJECTS_TABLE}",
+            params={"id": f"eq.{project_id_clean}"},
+            headers=self._headers({"Prefer": "return=minimal"}),
+            json=row,
+        )
 
     async def fetch_graph_snapshot(
         self,

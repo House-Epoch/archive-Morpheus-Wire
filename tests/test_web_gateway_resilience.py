@@ -174,6 +174,46 @@ def test_derive_workflow_status_reports_skeleton_review_after_cc_completion(monk
     assert status["status"] == "skeleton_review"
 
 
+def test_build_project_summary_uses_db_checkpoint_approvals(monkeypatch, tmp_path: Path) -> None:
+    gateway = _load_gateway(monkeypatch)
+    owner_user_id = "user_123"
+    project_id = "proj_123"
+    project_dir = tmp_path / owner_user_id / project_id
+    (project_dir / "creative_output").mkdir(parents=True)
+    (project_dir / "graph").mkdir(parents=True)
+    (project_dir / "source_files").mkdir(parents=True)
+    (project_dir / "creative_output" / "outline_skeleton.md").write_text("# Outline\n", encoding="utf-8")
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Project One",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "complete"},
+                    "phase_3": {"status": "ready"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (project_dir / "graph" / "narrative_graph.json").write_text("{}\n", encoding="utf-8")
+    (project_dir / "source_files" / "onboarding_config.json").write_text(
+        '{"projectName":"Project One","conceptSubmittedAt":"2026-04-26T10:00:00Z"}\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(gateway, "PROJECTS_ROOT", tmp_path)
+
+    summary = gateway.build_project_summary_scoped(
+        owner_user_id,
+        project_id,
+        user_project_row={"skeleton_approved_at": "2026-04-26T10:05:00Z"},
+    )
+
+    assert summary["status"] == "entity_review"
+    assert summary["currentGate"] == "pre_assets"
+
+
 def test_health_is_fast_liveness_without_supabase(monkeypatch) -> None:
     gateway = _load_gateway(monkeypatch)
 
