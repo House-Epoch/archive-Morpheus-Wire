@@ -1,4 +1,4 @@
-CREATE TABLE IF NOT EXISTS worker_health_signals (
+CREATE TABLE IF NOT EXISTS public.worker_health_signals (
     worker_name TEXT NOT NULL,
     service_name TEXT NOT NULL,
     breaker_state TEXT NOT NULL DEFAULT 'closed',
@@ -12,4 +12,4 @@ CREATE TABLE IF NOT EXISTS worker_health_signals (
 );
 
 CREATE INDEX IF NOT EXISTS idx_worker_health_updated
-    ON worker_health_signals (updated_at);
+    ON public.worker_health_signals (updated_at);
