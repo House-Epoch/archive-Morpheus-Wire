@@ -1296,6 +1296,9 @@ def _build_location_invariants(
             invariants.append(location.description)
         if location.atmosphere:
             invariants.append(location.atmosphere)
+    if frame.time_of_day:
+        time_of_day = getattr(frame.time_of_day, "value", frame.time_of_day)
+        invariants.append(f"time_of_day {time_of_day}")
 
     bg = frame.background
     if bg.camera_facing:
@@ -1554,6 +1557,9 @@ _PROP_VERB_PASSIVE: dict[str, str] = {
 
 def _build_background_lines(frame: FrameNode, ctx: dict) -> list[str]:
     lines: list[str] = []
+    if frame.time_of_day:
+        time_of_day = getattr(frame.time_of_day, "value", frame.time_of_day)
+        lines.append(f"time_of_day {time_of_day}")
     bg = frame.background
     if bg.visible_description:
         lines.append(bg.visible_description)

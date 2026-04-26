@@ -950,6 +950,8 @@ def _location_prompt_sheet_fields(
         lower = line.lower()
         if lower.startswith("camera_facing "):
             fields.append(f"  camera_facing: {line[len('camera_facing '):].strip()}")
+        elif lower.startswith("time_of_day "):
+            fields.append(f"  time_of_day: {line[len('time_of_day '):].strip()}")
         elif lower.startswith("lighting "):
             fields.append(f"  lighting: {line[len('lighting '):].strip()}")
         elif lower.startswith("atmosphere "):
@@ -983,6 +985,8 @@ def _location_prompt_sheet_fields(
             fields.append(f"  midground: {line[len('midground '):].strip()}")
         elif lower.startswith("background depth "):
             fields.append(f"  background_depth: {line[len('background depth '):].strip()}")
+        elif lower.startswith("time_of_day "):
+            fields.append(f"  time_of_day: {line[len('time_of_day '):].strip()}")
         elif lower.startswith("lighting "):
             fields.append(f"  lighting: {line[len('lighting '):].strip()}")
         else:

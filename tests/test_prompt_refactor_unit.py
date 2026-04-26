@@ -191,6 +191,17 @@ def test_structured_image_prompt_uses_shot_packet_and_no_dialogue_text(tmp_path:
     assert prompt["cast_bible_snapshot"]["frame_id"] == "f_002"
 
 
+def test_time_of_day_flows_into_frame_prompt_sheet(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+
+    packet = build_shot_packet(graph, "f_002")
+    prompt = assemble_image_prompt(graph, "f_002", project_dir=tmp_path)
+
+    assert "time_of_day night" in packet.location_invariants
+    assert "time_of_day night" in packet.background
+    assert "time_of_day: night" in prompt["prompt_sheet_nodes_text"]
+
+
 def test_cast_bible_sync_produces_frame_scoped_pose_lock(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
 
