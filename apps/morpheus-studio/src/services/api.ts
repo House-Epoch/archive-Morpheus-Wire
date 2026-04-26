@@ -1012,13 +1012,13 @@ export const SkeletonAPI = {
 };
 
 export const WorkflowAPI = {
-  approve: (projectId: string, gate: 'skeleton' | 'references' | 'timeline' | 'video'): Promise<WorkspaceSnapshot> =>
+  approve: (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'timeline' | 'video'): Promise<WorkspaceSnapshot> =>
     fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/approve`, {
       method: 'POST',
       body: JSON.stringify({ gate }),
     }).then(normalizeWorkspace),
 
-  requestChanges: (projectId: string, gate: 'skeleton' | 'references' | 'timeline' | 'video', feedback: string): Promise<{ ok: boolean; changeRequests: WorkflowState['changeRequests'] }> =>
+  requestChanges: (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'timeline' | 'video', feedback: string): Promise<{ ok: boolean; changeRequests: WorkflowState['changeRequests'] }> =>
     fetchApi(`/api/projects/${projectId}/request-changes`, {
       method: 'POST',
       body: JSON.stringify({ gate, feedback }),

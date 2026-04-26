@@ -83,6 +83,7 @@ from workspace_api import (
     load_pipeline_invalidations,
     load_review_entity_changes,
     load_json,
+    _status_from_phase_files,
     pipeline_runtime_progress,
     load_timeline_overrides,
     load_ui_phase_report,
@@ -3835,16 +3836,42 @@ _PHASE_NAMES = {
     5: "Video Generation",
     6: "Final Export",
 }
+_USER_FACING_PROJECT_STATUSES = {
+    "draft",
+    "onboarding",
+    "skeleton_review",
+    "generating_assets",
+    "entity_review",
+    "generating_references",
+    "reference_review",
+    "generating_frames",
+    "timeline_review",
+    "generating_video",
+    "complete",
+}
 
 
 def _stage_context_summary() -> str:
     """Return current pipeline state for the Morpheus chat system prompt."""
     manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
     state = _workspace_state()
-    project_status = str(manifest.get("status") or "unknown")
+    manifest_status = str(manifest.get("status") or "").strip()
+    try:
+        derived_status, derived_progress = _status_from_phase_files(PROJECT_DIR, manifest)
+    except Exception:
+        derived_status = manifest_status or "unknown"
+        derived_progress = None
     phases = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
 
-    lines = ["", "", f"Current project pipeline status: {project_status}."]
+    if manifest_status in _USER_FACING_PROJECT_STATUSES:
+        status_line = f"Current project pipeline status: {manifest_status}."
+        if derived_status != manifest_status and derived_progress is not None:
+            status_line += f" Derived workflow status: {derived_status} ({derived_progress}% complete)."
+    else:
+        status_line = f"Current project pipeline status: {derived_status}."
+        if derived_progress is not None:
+            status_line = f"Current project pipeline status: {derived_status} ({derived_progress}% complete)."
+    lines = ["", "", status_line]
     for phase_num in range(7):
         phase = phases.get(f"phase_{phase_num}") if isinstance(phases, dict) else None
         if not isinstance(phase, dict):
@@ -5589,7 +5616,7 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
     agent_message = {
         "id": f"agent-{int(datetime.now(timezone.utc).timestamp() * 1000)}",
         "role": "agent",
-        "content": display_text or response_text,
+        "content": display_text if display_text or attachments else response_text,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "mode": req.mode,
         "attachments": attachments,

@@ -41,7 +41,11 @@ def extract_visual_references(text: str) -> tuple[str, list[dict[str, str]]]:
 
     stripped = VISUAL_REF_RE.sub(_replace, text or "")
     stripped = re.sub(r"[ \t]{2,}", " ", stripped)
+    stripped = re.sub(r"\s+([.,;:!?])", r"\1", stripped)
+    stripped = re.sub(r"([({\[])\s+", r"\1", stripped)
     stripped = re.sub(r"\n{3,}", "\n\n", stripped).strip()
+    if stripped and not re.search(r"[A-Za-z0-9]", stripped):
+        stripped = ""
     return stripped, refs
 
 

@@ -281,7 +281,7 @@ export interface AgentMessage {
   timestamp: Date;
   mode?: 'suggest' | 'apply' | 'regenerate';
   checkpoint?: {
-    gate: 'skeleton' | 'references' | 'timeline' | 'video';
+    gate: 'skeleton' | 'entity_review' | 'references' | 'timeline' | 'video';
     actions: Array<'new_seed' | 'edit' | 'accept'>;
     resolved?: boolean;
     projectId?: string;

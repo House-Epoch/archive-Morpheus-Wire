@@ -27,11 +27,14 @@ const PROJECT_STATUS_LABELS: Record<string, string> = {
   complete: 'Complete',
 };
 
-function getContinueGate(status?: string | null): 'skeleton' | 'references' | 'timeline' | null {
+function getContinueGate(status?: string | null): 'skeleton' | 'entity_review' | 'references' | 'timeline' | null {
   if (status === 'skeleton_review') {
     return 'skeleton';
   }
-  if (status === 'entity_review' || status === 'reference_review') {
+  if (status === 'entity_review') {
+    return 'entity_review';
+  }
+  if (status === 'reference_review') {
     return 'references';
   }
   if (status === 'timeline_review') {

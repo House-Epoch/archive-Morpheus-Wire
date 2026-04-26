@@ -18,6 +18,7 @@ export function MobileAgentChat() {
     messages, 
     addMessage, 
     setMessages,
+    updateMessage,
     currentProject,
     hydrateWorkspace,
     focusedItem, 
@@ -69,7 +70,9 @@ export function MobileAgentChat() {
   const activeCheckpointGate =
     currentProject?.status === 'skeleton_review'
       ? 'skeleton'
-      : currentProject?.status === 'entity_review' || currentProject?.status === 'reference_review'
+      : currentProject?.status === 'entity_review'
+        ? 'entity_review'
+        : currentProject?.status === 'reference_review'
         ? 'references'
         : currentProject?.status === 'timeline_review'
           ? 'timeline'
@@ -124,6 +127,10 @@ export function MobileAgentChat() {
         hydrateWorkspace(snapshot);
         setInputValue('');
       }
+      updateMessage(message.id, (current) => ({
+        ...current,
+        checkpoint: current.checkpoint ? { ...current.checkpoint, resolved: true } : current.checkpoint,
+      }));
     } catch (error) {
       console.error(`Failed mobile checkpoint action ${action}:`, error);
       setCheckpointError(error instanceof Error ? error.message : 'Checkpoint action failed.');
@@ -222,6 +229,12 @@ export function MobileAgentChat() {
         })}
       </div>
     );
+  };
+
+  const checkpointLabel = (message: AgentMessage) => {
+    if (!message.checkpoint) return '';
+    if (message.checkpoint.gate === 'entity_review') return 'entity review';
+    return `${message.checkpoint.gate} review`;
   };
 
   return (
@@ -333,7 +346,7 @@ export function MobileAgentChat() {
         {messages.map((message) => (
           message.role === 'system' && message.checkpoint ? (
             <div key={message.id} className="checkpoint-card checkpoint-card-mobile">
-              <div className="checkpoint-card-kicker">{message.checkpoint.gate} review</div>
+              <div className="checkpoint-card-kicker">{checkpointLabel(message)}</div>
               <div className="checkpoint-card-copy">{message.content}</div>
               {renderCheckpointActions(message)}
               <span className="chat-timestamp">

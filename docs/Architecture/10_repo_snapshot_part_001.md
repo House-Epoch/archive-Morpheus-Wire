@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-26T08:55:24.624084+00:00`
+- Generated at: `2026-04-26T09:19:26.911346+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `458`
-- Text files embedded: `423`
+- Included files: `459`
+- Text files embedded: `424`
 - Binary files summarized: `35`
-- Total bytes scanned: `9222363`
+- Total bytes scanned: `9228548`
 
 ## `.agents/skills/testing-cloud-storage/SKILL.md`
 
@@ -10360,6 +10360,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const REQUIRED_PYTHON_MODULES = ['fastapi', 'uvicorn', 'watchdog', 'tenacity', 'dotenv', 'httpx', 'aiofiles', 'pydantic', 'openai', 'PIL', 'multipart'];
+const FRAME_COMPOSED_DIR = path.join('frames', 'composed');
+const VIDEO_CLIPS_DIR = path.join('video', 'clips');
 
 function prependToPath(prefix, currentValue = '') {
   return currentValue ? `${prefix}${path.delimiter}${currentValue}` : prefix;
@@ -10598,6 +10600,38 @@ export class DesktopRuntime {
     return Math.round(low + ((high - low) * clamped));
   }
 
+  async phaseSubprogress(activePhase, { projectDir, manifest, graph }) {
+    if (activePhase === 1) {
+      const creativeOutput = path.join(projectDir, 'creative_output', 'creative_output.md');
+      const skeleton = path.join(projectDir, 'creative_output', 'outline_skeleton.md');
+      if (existsSync(creativeOutput)) return 1;
+      if (existsSync(skeleton)) return 0.6;
+      return 0;
+    }
+
+    const frames = Array.isArray(manifest?.frames) ? manifest.frames : [];
+    if (activePhase === 3) {
+      const expected = this.expectedReferenceEntityCount(manifest, graph);
+      if (!expected) return 0;
+      return this.countCompletedReferenceAssets(projectDir, manifest, graph) / expected;
+    }
+    if (activePhase === 4) {
+      const expected = frames.length;
+      if (!expected) return 0;
+      const composedDir = path.join(projectDir, FRAME_COMPOSED_DIR);
+      const composedFiles = existsSync(composedDir) ? await readdir(composedDir).catch(() => []) : [];
+      return composedFiles.filter((name) => /_gen\./.test(name)).length / expected;
+    }
+    if (activePhase === 5) {
+      const expected = frames.length;
+      if (!expected) return 0;
+      const clipsDir = path.join(projectDir, VIDEO_CLIPS_DIR);
+      const clipFiles = existsSync(clipsDir) ? await readdir(clipsDir).catch(() => []) : [];
+      return clipFiles.filter((name) => name.endsWith('.mp4')).length / expected;
+    }
+    return 0;
+  }
+
   firstIncompletePhase(manifest) {
     const phases = manifest?.phases || {};
     for (let idx = 0; idx < 7; idx += 1) {
@@ -10611,13 +10645,16 @@ export class DesktopRuntime {
   async deriveWorkflowStatus({ manifest, projectDir, graph, workspaceState }) {
     const phases = manifest?.phases || {};
     const activePhase = this.firstIncompletePhase(manifest);
-    const progress = this.phaseProgressValue(activePhase, activePhase === 1 ? 0.6 : 0);
+    const progress = this.phaseProgressValue(
+      activePhase,
+      await this.phaseSubprogress(activePhase, { projectDir, manifest, graph }),
+    );
 
     const approvals = workspaceState?.approvals || {};
     const creativeOutput = path.join(projectDir, 'creative_output', 'creative_output.md');
     const skeleton = path.join(projectDir, 'creative_output', 'outline_skeleton.md');
-    const composedDir = path.join(projectDir, 'frames', 'composed');
-    const clipsDir = path.join(projectDir, 'video', 'clips');
+    const composedDir = path.join(projectDir, FRAME_COMPOSED_DIR);
+    const clipsDir = path.join(projectDir, VIDEO_CLIPS_DIR);
     const clipFiles = existsSync(clipsDir) ? await readdir(clipsDir).catch(() => []) : [];
     const composedFiles = existsSync(composedDir) ? await readdir(composedDir).catch(() => []) : [];
     const hasClips = clipFiles.some((name) => name.endsWith('.mp4'));
@@ -10634,28 +10671,28 @@ export class DesktopRuntime {
       return { status: 'complete', progress: 100 };
     }
     if (approvals.timelineApprovedAt) {
-      return { status: 'generating_video', progress: Math.max(75, progress) };
+      return { status: 'generating_video', progress };
     }
     if (hasComposedFrames) {
-      return { status: 'timeline_review', progress: Math.max(75, progress) };
+      return { status: 'timeline_review', progress };
     }
     if (approvals.referencesApprovedAt) {
-      return { status: 'generating_frames', progress: Math.max(58, progress) };
+      return { status: 'generating_frames', progress };
     }
     if (hasReferenceAssets) {
-      return { status: 'reference_review', progress: Math.max(58, progress) };
+      return { status: 'reference_review', progress };
     }
     if (approvals.skeletonApprovedAt && phase2Complete && !phase3Complete && !preAssetsApproved) {
-      return { status: 'entity_review', progress: Math.max(42, progress) };
+      return { status: 'entity_review', progress };
     }
     if (approvals.skeletonApprovedAt && phase2Complete && !phase3Complete && preAssetsApproved) {
-      return { status: 'generating_references', progress: Math.max(42, progress) };
+      return { status: 'generating_references', progress };
     }
     if (approvals.skeletonApprovedAt) {
-      return { status: 'generating_assets', progress: Math.max(20, progress) };
+      return { status: 'generating_assets', progress };
     }
     if (hasSkeleton) {
-      return { status: 'skeleton_review', progress: Math.max(20, progress) };
+      return { status: 'skeleton_review', progress };
     }
     return { status: 'onboarding', progress };
   }
@@ -36514,6 +36551,7 @@ export function AgentChat() {
     messages,
     addMessage,
     setMessages,
+    updateMessage,
     currentProject,
     hydrateWorkspace,
     focusedItem,
@@ -36561,7 +36599,9 @@ export function AgentChat() {
   const activeCheckpointGate =
     currentProject?.status === 'skeleton_review'
       ? 'skeleton'
-      : currentProject?.status === 'entity_review' || currentProject?.status === 'reference_review'
+      : currentProject?.status === 'entity_review'
+        ? 'entity_review'
+        : currentProject?.status === 'reference_review'
         ? 'references'
         : currentProject?.status === 'timeline_review'
           ? 'timeline'
@@ -36616,6 +36656,10 @@ export function AgentChat() {
         hydrateWorkspace(snapshot);
         setInputValue('');
       }
+      updateMessage(message.id, (current) => ({
+        ...current,
+        checkpoint: current.checkpoint ? { ...current.checkpoint, resolved: true } : current.checkpoint,
+      }));
     } catch (error) {
       console.error(`Failed checkpoint action ${action}:`, error);
       setCheckpointError(error instanceof Error ? error.message : 'Checkpoint action failed.');
@@ -36718,6 +36762,12 @@ export function AgentChat() {
     );
   };
 
+  const checkpointLabel = (message: AgentMessage) => {
+    if (!message.checkpoint) return '';
+    if (message.checkpoint.gate === 'entity_review') return 'entity review';
+    return `${message.checkpoint.gate} review`;
+  };
+
   return (
     <div className="agent-panel" data-testid="agent-panel">
       <div className="agent-header">
@@ -36746,7 +36796,7 @@ export function AgentChat() {
         {messages.map((message) => (
           message.role === 'system' && message.checkpoint ? (
             <div key={message.id} className="checkpoint-card">
-              <div className="checkpoint-card-kicker">{message.checkpoint.gate} review</div>
+              <div className="checkpoint-card-kicker">{checkpointLabel(message)}</div>
               <div className="checkpoint-card-copy">{message.content}</div>
               {renderCheckpointActions(message)}
               <span className="chat-timestamp">
@@ -41681,6 +41731,7 @@ export function MobileAgentChat() {
     messages,
     addMessage,
     setMessages,
+    updateMessage,
     currentProject,
     hydrateWorkspace,
     focusedItem,
@@ -41732,7 +41783,9 @@ export function MobileAgentChat() {
   const activeCheckpointGate =
     currentProject?.status === 'skeleton_review'
       ? 'skeleton'
-      : currentProject?.status === 'entity_review' || currentProject?.status === 'reference_review'
+      : currentProject?.status === 'entity_review'
+        ? 'entity_review'
+        : currentProject?.status === 'reference_review'
         ? 'references'
         : currentProject?.status === 'timeline_review'
           ? 'timeline'
@@ -41787,6 +41840,10 @@ export function MobileAgentChat() {
         hydrateWorkspace(snapshot);
         setInputValue('');
       }
+      updateMessage(message.id, (current) => ({
+        ...current,
+        checkpoint: current.checkpoint ? { ...current.checkpoint, resolved: true } : current.checkpoint,
+      }));
     } catch (error) {
       console.error(`Failed mobile checkpoint action ${action}:`, error);
       setCheckpointError(error instanceof Error ? error.message : 'Checkpoint action failed.');
@@ -41885,6 +41942,12 @@ export function MobileAgentChat() {
         })}
       </div>
     );
+  };
+
+  const checkpointLabel = (message: AgentMessage) => {
+    if (!message.checkpoint) return '';
+    if (message.checkpoint.gate === 'entity_review') return 'entity review';
+    return `${message.checkpoint.gate} review`;
   };
 
   return (
@@ -41996,7 +42059,7 @@ export function MobileAgentChat() {
         {messages.map((message) => (
           message.role === 'system' && message.checkpoint ? (
             <div key={message.id} className="checkpoint-card checkpoint-card-mobile">
-              <div className="checkpoint-card-kicker">{message.checkpoint.gate} review</div>
+              <div className="checkpoint-card-kicker">{checkpointLabel(message)}</div>
               <div className="checkpoint-card-copy">{message.content}</div>
               {renderCheckpointActions(message)}
               <span className="chat-timestamp">
@@ -43297,11 +43360,14 @@ const PROJECT_STATUS_LABELS: Record<string, string> = {
   complete: 'Complete',
 };
 
-function getContinueGate(status?: string | null): 'skeleton' | 'references' | 'timeline' | null {
+function getContinueGate(status?: string | null): 'skeleton' | 'entity_review' | 'references' | 'timeline' | null {
   if (status === 'skeleton_review') {
     return 'skeleton';
   }
-  if (status === 'entity_review' || status === 'reference_review') {
+  if (status === 'entity_review') {
+    return 'entity_review';
+  }
+  if (status === 'reference_review') {
     return 'references';
   }
   if (status === 'timeline_review') {
@@ -44477,7 +44543,7 @@ export function ProjectWorkspace() {
     const previous = previousCheckpointStatusRef.current;
     previousCheckpointStatusRef.current = projectStatus;
     const checkpointByStatus: Partial<Record<ProjectStatus, {
-      gate: 'skeleton' | 'references' | 'timeline';
+      gate: 'skeleton' | 'entity_review' | 'references' | 'timeline';
       content: string;
       actions: Array<'new_seed' | 'edit' | 'accept'>;
     }>> = {
@@ -44492,7 +44558,7 @@ export function ProjectWorkspace() {
         actions: ['edit', 'accept'],
       },
       entity_review: {
-        gate: 'references',
+        gate: 'entity_review',
         content: 'Entity plan is ready. Review cast, location, and prop items, upload references if needed, or accept to generate the reference pack.',
         actions: ['edit', 'accept'],
       },
@@ -62733,13 +62799,13 @@ export const SkeletonAPI = {
 };
 
 export const WorkflowAPI = {
-  approve: (projectId: string, gate: 'skeleton' | 'references' | 'timeline' | 'video'): Promise<WorkspaceSnapshot> =>
+  approve: (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'timeline' | 'video'): Promise<WorkspaceSnapshot> =>
     fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/approve`, {
       method: 'POST',
       body: JSON.stringify({ gate }),
     }).then(normalizeWorkspace),
 
-  requestChanges: (projectId: string, gate: 'skeleton' | 'references' | 'timeline' | 'video', feedback: string): Promise<{ ok: boolean; changeRequests: WorkflowState['changeRequests'] }> =>
+  requestChanges: (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'timeline' | 'video', feedback: string): Promise<{ ok: boolean; changeRequests: WorkflowState['changeRequests'] }> =>
     fetchApi(`/api/projects/${projectId}/request-changes`, {
       method: 'POST',
       body: JSON.stringify({ gate, feedback }),
@@ -63714,7 +63780,6 @@ interface MorpheusState {
   setSkeletonPlan: (plan: SkeletonPlan) => void;
   scriptText: string;
   setScriptText: (script: string) => void;
-  approveSkeleton: () => void;
   requestSkeletonEdit: (feedback: string) => Promise<void>;
 
   // Entities
@@ -63726,7 +63791,6 @@ interface MorpheusState {
   // Storyboard
   storyboardFrames: StoryboardFrame[];
   setStoryboardFrames: (frames: StoryboardFrame[]) => void;
-  approveStoryboard: () => void;
 
   // Timeline
   timelineFrames: TimelineFrame[];
@@ -63751,6 +63815,7 @@ interface MorpheusState {
   messages: AgentMessage[];
   setMessages: (messages: AgentMessage[]) => void;
   addMessage: (message: Omit<AgentMessage, 'id' | 'timestamp'>) => void;
+  updateMessage: (id: string, updater: (message: AgentMessage) => AgentMessage) => void;
   focusedItem: { type: string; id: string; name: string } | null;
   setFocusedItem: (item: { type: string; id: string; name: string } | null) => void;
 
@@ -63908,21 +63973,6 @@ export const useMorpheusStore = create<MorpheusState>()(
       setSkeletonPlan: (plan) => set({ skeletonPlan: plan }),
       scriptText: '',
       setScriptText: (scriptText) => set({ scriptText }),
-      approveSkeleton: () => {
-        set((state) => {
-          if (state.currentProject) {
-            return {
-              currentProject: { ...state.currentProject, status: 'generating_assets' },
-              projects: state.projects.map((p) =>
-                p.id === state.currentProject!.id
-                  ? { ...p, status: 'generating_assets' }
-                  : p
-              ),
-            };
-          }
-          return state;
-        });
-      },
       requestSkeletonEdit: async (feedback) => {
         const projectId = get().currentProject?.id;
         if (!projectId) return;
@@ -63950,14 +64000,6 @@ export const useMorpheusStore = create<MorpheusState>()(
       // Storyboard
       storyboardFrames: [],
       setStoryboardFrames: (frames) => set({ storyboardFrames: frames }),
-      approveStoryboard: () => {
-        set((state) => ({
-          storyboardFrames: state.storyboardFrames.map((f) =>
-            f.status === 'complete' ? { ...f, status: 'approved' } : f
-          ),
-        }));
-        get().updateProjectStatus('generating_frames');
-      },
 
       // Timeline
       timelineFrames: [],
@@ -64067,6 +64109,10 @@ export const useMorpheusStore = create<MorpheusState>()(
               timestamp: new Date(),
             },
           ],
+        })),
+      updateMessage: (id, updater) =>
+        set((state) => ({
+          messages: state.messages.map((message) => (message.id === id ? updater(message) : message)),
         })),
       focusedItem: null,
       setFocusedItem: (item) => set({ focusedItem: item }),
@@ -64673,7 +64719,7 @@ export interface AgentMessage {
   timestamp: Date;
   mode?: 'suggest' | 'apply' | 'regenerate';
   checkpoint?: {
-    gate: 'skeleton' | 'references' | 'timeline' | 'video';
+    gate: 'skeleton' | 'entity_review' | 'references' | 'timeline' | 'video';
     actions: Array<'new_seed' | 'edit' | 'accept'>;
     resolved?: boolean;
     projectId?: string;
@@ -94031,7 +94077,11 @@ def extract_visual_references(text: str) -> tuple[str, list[dict[str, str]]]:
 
     stripped = VISUAL_REF_RE.sub(_replace, text or "")
     stripped = re.sub(r"[ \t]{2,}", " ", stripped)
+    stripped = re.sub(r"\s+([.,;:!?])", r"\1", stripped)
+    stripped = re.sub(r"([({\[])\s+", r"\1", stripped)
     stripped = re.sub(r"\n{3,}", "\n\n", stripped).strip()
+    if stripped and not re.search(r"[A-Za-z0-9]", stripped):
+        stripped = ""
     return stripped, refs
 
 
@@ -108365,6 +108415,7 @@ from workspace_api import (
     load_pipeline_invalidations,
     load_review_entity_changes,
     load_json,
+    _status_from_phase_files,
     pipeline_runtime_progress,
     load_timeline_overrides,
     load_ui_phase_report,
@@ -112117,16 +112168,42 @@ _PHASE_NAMES = {
     5: "Video Generation",
     6: "Final Export",
 }
+_USER_FACING_PROJECT_STATUSES = {
+    "draft",
+    "onboarding",
+    "skeleton_review",
+    "generating_assets",
+    "entity_review",
+    "generating_references",
+    "reference_review",
+    "generating_frames",
+    "timeline_review",
+    "generating_video",
+    "complete",
+}
 
 
 def _stage_context_summary() -> str:
     """Return current pipeline state for the Morpheus chat system prompt."""
     manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
     state = _workspace_state()
-    project_status = str(manifest.get("status") or "unknown")
+    manifest_status = str(manifest.get("status") or "").strip()
+    try:
+        derived_status, derived_progress = _status_from_phase_files(PROJECT_DIR, manifest)
+    except Exception:
+        derived_status = manifest_status or "unknown"
+        derived_progress = None
     phases = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
 
-    lines = ["", "", f"Current project pipeline status: {project_status}."]
+    if manifest_status in _USER_FACING_PROJECT_STATUSES:
+        status_line = f"Current project pipeline status: {manifest_status}."
+        if derived_status != manifest_status and derived_progress is not None:
+            status_line += f" Derived workflow status: {derived_status} ({derived_progress}% complete)."
+    else:
+        status_line = f"Current project pipeline status: {derived_status}."
+        if derived_progress is not None:
+            status_line = f"Current project pipeline status: {derived_status} ({derived_progress}% complete)."
+    lines = ["", "", status_line]
     for phase_num in range(7):
         phase = phases.get(f"phase_{phase_num}") if isinstance(phases, dict) else None
         if not isinstance(phase, dict):
@@ -113871,7 +113948,7 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
     agent_message = {
         "id": f"agent-{int(datetime.now(timezone.utc).timestamp() * 1000)}",
         "role": "agent",
-        "content": display_text or response_text,
+        "content": display_text if display_text or attachments else response_text,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "mode": req.mode,
         "attachments": attachments,
@@ -127400,6 +127477,39 @@ create index if not exists idx_screenwire_token_usage_tier_created
     where tier is not null;
 ```
 
+## `supabase/migrations/20260426114500_name_token_usage_tier_constraint.sql`
+
+```
+-- Replace the anonymous token-usage tier CHECK constraint with a named
+-- constraint so future tier additions can be migrated predictably.
+
+do $$
+declare
+    constraint_name text;
+begin
+    for constraint_name in
+        select c.conname
+        from pg_constraint c
+        join pg_class t on t.oid = c.conrelid
+        join pg_namespace n on n.oid = t.relnamespace
+        where n.nspname = 'public'
+          and t.relname = 'screenwire_token_usage'
+          and c.contype = 'c'
+          and pg_get_constraintdef(c.oid) ilike '%tier%'
+          and c.conname <> 'screenwire_token_usage_tier_check'
+    loop
+        execute format('alter table public.screenwire_token_usage drop constraint %I', constraint_name);
+    end loop;
+end $$;
+
+alter table public.screenwire_token_usage
+    drop constraint if exists screenwire_token_usage_tier_check;
+
+alter table public.screenwire_token_usage
+    add constraint screenwire_token_usage_tier_check
+    check (tier in ('conversate', 'execute'));
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -136447,8 +136557,9 @@ from usage_tracking import get_current_context
 
 
 class FakeMorpheusClient:
-    def __init__(self, *, intent: str = "chat") -> None:
+    def __init__(self, *, intent: str = "chat", fail_json: bool = False) -> None:
         self.intent = intent
+        self.fail_json = fail_json
         self.calls: list[tuple[str, str | None, str | None, str | None]] = []
 
     def _record(self, name: str, model: str | None = None) -> None:
@@ -136457,6 +136568,8 @@ class FakeMorpheusClient:
 
     def generate_json(self, **kwargs: Any) -> dict[str, Any]:
         self._record("generate_json", kwargs.get("model"))
+        if self.fail_json:
+            raise RuntimeError("classifier unavailable")
         return {
             "intent": self.intent,
             "reasoning": "test",
@@ -136479,11 +136592,17 @@ def test_extract_visual_references_strips_markers_and_dedupes() -> None:
 
     display, refs = extract_visual_references(text)
 
-    assert display == "Look at and with ."
+    assert display == "Look at and with."
     assert refs == [
         {"type": "frame", "id": "f_001"},
         {"type": "cast", "id": "cast_mara"},
     ]
+
+
+def test_extract_visual_references_handles_empty_and_plain_text() -> None:
+    assert extract_visual_references("") == ("", [])
+    assert extract_visual_references("No markers here.") == ("No markers here.", [])
+    assert extract_visual_references("{{frame:f_001}}") == ("", [{"type": "frame", "id": "f_001"}])
 
 
 def test_morpheus_chat_route_uses_conversate_tier(tmp_path) -> None:
@@ -136496,6 +136615,23 @@ def test_morpheus_chat_route_uses_conversate_tier(tmp_path) -> None:
     assert client.calls == [
         ("generate_json", MorpheusAgent.CONVERSATE_MODEL, "conversate", "morpheus_intent"),
         ("generate_text", MorpheusAgent.CONVERSATE_MODEL, "conversate", "morpheus_chat"),
+    ]
+
+
+def test_morpheus_suggest_execute_classification_uses_execute_then_stitch(monkeypatch, tmp_path) -> None:
+    client = FakeMorpheusClient(intent="execute")
+    agent = MorpheusAgent(project_root=tmp_path, repo_root=tmp_path, skills_dir=tmp_path, client=client)
+
+    monkeypatch.setattr("llm.morpheus_agent.build_project_tools", lambda: [])
+    monkeypatch.setattr("llm.morpheus_agent.make_project_tool_executor", lambda **_: lambda _name, _args: "{}")
+
+    response = agent.run("Regenerate frame f_001.", system_prompt="System context", mode="suggest", cache_key="test")
+
+    assert response == "stitched {{frame:f_001}}"
+    assert client.calls == [
+        ("generate_json", MorpheusAgent.CONVERSATE_MODEL, "conversate", "morpheus_intent"),
+        ("generate_text_with_tools", MorpheusAgent.EXECUTE_MODEL, "execute", "morpheus_execute"),
+        ("generate_text", MorpheusAgent.CONVERSATE_MODEL, "conversate", "morpheus_stitch"),
     ]
 
 
@@ -136512,6 +136648,19 @@ def test_morpheus_apply_route_uses_execute_then_stitch(monkeypatch, tmp_path) ->
     assert client.calls == [
         ("generate_text_with_tools", MorpheusAgent.EXECUTE_MODEL, "execute", "morpheus_execute"),
         ("generate_text", MorpheusAgent.CONVERSATE_MODEL, "conversate", "morpheus_stitch"),
+    ]
+
+
+def test_morpheus_classifier_failure_falls_back_to_chat(tmp_path) -> None:
+    client = FakeMorpheusClient(intent="execute", fail_json=True)
+    agent = MorpheusAgent(project_root=tmp_path, repo_root=tmp_path, skills_dir=tmp_path, client=client)
+
+    response = agent.run("Could this lighting work?", system_prompt="System context", mode="suggest", cache_key="test")
+
+    assert response == "chat {{cast:cast_mara}}"
+    assert client.calls == [
+        ("generate_json", MorpheusAgent.CONVERSATE_MODEL, "conversate", "morpheus_intent"),
+        ("generate_text", MorpheusAgent.CONVERSATE_MODEL, "conversate", "morpheus_chat"),
     ]
 ```
 

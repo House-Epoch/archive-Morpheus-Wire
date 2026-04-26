@@ -59,7 +59,6 @@ interface MorpheusState {
   setSkeletonPlan: (plan: SkeletonPlan) => void;
   scriptText: string;
   setScriptText: (script: string) => void;
-  approveSkeleton: () => void;
   requestSkeletonEdit: (feedback: string) => Promise<void>;
 
   // Entities
@@ -71,7 +70,6 @@ interface MorpheusState {
   // Storyboard
   storyboardFrames: StoryboardFrame[];
   setStoryboardFrames: (frames: StoryboardFrame[]) => void;
-  approveStoryboard: () => void;
 
   // Timeline
   timelineFrames: TimelineFrame[];
@@ -96,6 +94,7 @@ interface MorpheusState {
   messages: AgentMessage[];
   setMessages: (messages: AgentMessage[]) => void;
   addMessage: (message: Omit<AgentMessage, 'id' | 'timestamp'>) => void;
+  updateMessage: (id: string, updater: (message: AgentMessage) => AgentMessage) => void;
   focusedItem: { type: string; id: string; name: string } | null;
   setFocusedItem: (item: { type: string; id: string; name: string } | null) => void;
 
@@ -253,21 +252,6 @@ export const useMorpheusStore = create<MorpheusState>()(
       setSkeletonPlan: (plan) => set({ skeletonPlan: plan }),
       scriptText: '',
       setScriptText: (scriptText) => set({ scriptText }),
-      approveSkeleton: () => {
-        set((state) => {
-          if (state.currentProject) {
-            return {
-              currentProject: { ...state.currentProject, status: 'generating_assets' },
-              projects: state.projects.map((p) =>
-                p.id === state.currentProject!.id
-                  ? { ...p, status: 'generating_assets' }
-                  : p
-              ),
-            };
-          }
-          return state;
-        });
-      },
       requestSkeletonEdit: async (feedback) => {
         const projectId = get().currentProject?.id;
         if (!projectId) return;
@@ -295,14 +279,6 @@ export const useMorpheusStore = create<MorpheusState>()(
       // Storyboard
       storyboardFrames: [],
       setStoryboardFrames: (frames) => set({ storyboardFrames: frames }),
-      approveStoryboard: () => {
-        set((state) => ({
-          storyboardFrames: state.storyboardFrames.map((f) =>
-            f.status === 'complete' ? { ...f, status: 'approved' } : f
-          ),
-        }));
-        get().updateProjectStatus('generating_frames');
-      },
 
       // Timeline
       timelineFrames: [],
@@ -412,6 +388,10 @@ export const useMorpheusStore = create<MorpheusState>()(
               timestamp: new Date(),
             },
           ],
+        })),
+      updateMessage: (id, updater) =>
+        set((state) => ({
+          messages: state.messages.map((message) => (message.id === id ? updater(message) : message)),
         })),
       focusedItem: null,
       setFocusedItem: (item) => set({ focusedItem: item }),

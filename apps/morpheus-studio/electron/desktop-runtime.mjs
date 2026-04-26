@@ -6,6 +6,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const REQUIRED_PYTHON_MODULES = ['fastapi', 'uvicorn', 'watchdog', 'tenacity', 'dotenv', 'httpx', 'aiofiles', 'pydantic', 'openai', 'PIL', 'multipart'];
+const FRAME_COMPOSED_DIR = path.join('frames', 'composed');
+const VIDEO_CLIPS_DIR = path.join('video', 'clips');
 
 function prependToPath(prefix, currentValue = '') {
   return currentValue ? `${prefix}${path.delimiter}${currentValue}` : prefix;
@@ -244,6 +246,38 @@ export class DesktopRuntime {
     return Math.round(low + ((high - low) * clamped));
   }
 
+  async phaseSubprogress(activePhase, { projectDir, manifest, graph }) {
+    if (activePhase === 1) {
+      const creativeOutput = path.join(projectDir, 'creative_output', 'creative_output.md');
+      const skeleton = path.join(projectDir, 'creative_output', 'outline_skeleton.md');
+      if (existsSync(creativeOutput)) return 1;
+      if (existsSync(skeleton)) return 0.6;
+      return 0;
+    }
+
+    const frames = Array.isArray(manifest?.frames) ? manifest.frames : [];
+    if (activePhase === 3) {
+      const expected = this.expectedReferenceEntityCount(manifest, graph);
+      if (!expected) return 0;
+      return this.countCompletedReferenceAssets(projectDir, manifest, graph) / expected;
+    }
+    if (activePhase === 4) {
+      const expected = frames.length;
+      if (!expected) return 0;
+      const composedDir = path.join(projectDir, FRAME_COMPOSED_DIR);
+      const composedFiles = existsSync(composedDir) ? await readdir(composedDir).catch(() => []) : [];
+      return composedFiles.filter((name) => /_gen\./.test(name)).length / expected;
+    }
+    if (activePhase === 5) {
+      const expected = frames.length;
+      if (!expected) return 0;
+      const clipsDir = path.join(projectDir, VIDEO_CLIPS_DIR);
+      const clipFiles = existsSync(clipsDir) ? await readdir(clipsDir).catch(() => []) : [];
+      return clipFiles.filter((name) => name.endsWith('.mp4')).length / expected;
+    }
+    return 0;
+  }
+
   firstIncompletePhase(manifest) {
     const phases = manifest?.phases || {};
     for (let idx = 0; idx < 7; idx += 1) {
@@ -257,13 +291,16 @@ export class DesktopRuntime {
   async deriveWorkflowStatus({ manifest, projectDir, graph, workspaceState }) {
     const phases = manifest?.phases || {};
     const activePhase = this.firstIncompletePhase(manifest);
-    const progress = this.phaseProgressValue(activePhase, activePhase === 1 ? 0.6 : 0);
+    const progress = this.phaseProgressValue(
+      activePhase,
+      await this.phaseSubprogress(activePhase, { projectDir, manifest, graph }),
+    );
 
     const approvals = workspaceState?.approvals || {};
     const creativeOutput = path.join(projectDir, 'creative_output', 'creative_output.md');
     const skeleton = path.join(projectDir, 'creative_output', 'outline_skeleton.md');
-    const composedDir = path.join(projectDir, 'frames', 'composed');
-    const clipsDir = path.join(projectDir, 'video', 'clips');
+    const composedDir = path.join(projectDir, FRAME_COMPOSED_DIR);
+    const clipsDir = path.join(projectDir, VIDEO_CLIPS_DIR);
     const clipFiles = existsSync(clipsDir) ? await readdir(clipsDir).catch(() => []) : [];
     const composedFiles = existsSync(composedDir) ? await readdir(composedDir).catch(() => []) : [];
     const hasClips = clipFiles.some((name) => name.endsWith('.mp4'));
@@ -280,28 +317,28 @@ export class DesktopRuntime {
       return { status: 'complete', progress: 100 };
     }
     if (approvals.timelineApprovedAt) {
-      return { status: 'generating_video', progress: Math.max(75, progress) };
+      return { status: 'generating_video', progress };
     }
     if (hasComposedFrames) {
-      return { status: 'timeline_review', progress: Math.max(75, progress) };
+      return { status: 'timeline_review', progress };
     }
     if (approvals.referencesApprovedAt) {
-      return { status: 'generating_frames', progress: Math.max(58, progress) };
+      return { status: 'generating_frames', progress };
     }
     if (hasReferenceAssets) {
-      return { status: 'reference_review', progress: Math.max(58, progress) };
+      return { status: 'reference_review', progress };
     }
     if (approvals.skeletonApprovedAt && phase2Complete && !phase3Complete && !preAssetsApproved) {
-      return { status: 'entity_review', progress: Math.max(42, progress) };
+      return { status: 'entity_review', progress };
     }
     if (approvals.skeletonApprovedAt && phase2Complete && !phase3Complete && preAssetsApproved) {
-      return { status: 'generating_references', progress: Math.max(42, progress) };
+      return { status: 'generating_references', progress };
     }
     if (approvals.skeletonApprovedAt) {
-      return { status: 'generating_assets', progress: Math.max(20, progress) };
+      return { status: 'generating_assets', progress };
     }
     if (hasSkeleton) {
-      return { status: 'skeleton_review', progress: Math.max(20, progress) };
+      return { status: 'skeleton_review', progress };
     }
     return { status: 'onboarding', progress };
   }

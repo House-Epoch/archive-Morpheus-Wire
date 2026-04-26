@@ -102,7 +102,7 @@ export function ProjectWorkspace() {
     const previous = previousCheckpointStatusRef.current;
     previousCheckpointStatusRef.current = projectStatus;
     const checkpointByStatus: Partial<Record<ProjectStatus, {
-      gate: 'skeleton' | 'references' | 'timeline';
+      gate: 'skeleton' | 'entity_review' | 'references' | 'timeline';
       content: string;
       actions: Array<'new_seed' | 'edit' | 'accept'>;
     }>> = {
@@ -117,7 +117,7 @@ export function ProjectWorkspace() {
         actions: ['edit', 'accept'],
       },
       entity_review: {
-        gate: 'references',
+        gate: 'entity_review',
         content: 'Entity plan is ready. Review cast, location, and prop items, upload references if needed, or accept to generate the reference pack.',
         actions: ['edit', 'accept'],
       },

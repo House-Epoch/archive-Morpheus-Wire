@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-04-26T08:55:24.652874+00:00`
+- Generated at: `2026-04-26T09:19:26.940770+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `109`
 - Internal dependency edges: `286`
@@ -18,44 +18,44 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `server` -> `18` internal imports
 - `web_gateway` -> `11` internal imports
 - `handlers.base` -> `9` internal imports
-- `handlers` -> `7` internal imports
-- `graph.prompt_assembler` -> `7` internal imports
-- `workers.supabase_pipeline_worker` -> `7` internal imports
 - `tests.test_pipeline_smoke_e2e` -> `7` internal imports
-- `graph.frame_enricher` -> `6` internal imports
+- `workers.supabase_pipeline_worker` -> `7` internal imports
+- `graph.prompt_assembler` -> `7` internal imports
+- `handlers` -> `7` internal imports
 - `llm.project_tools` -> `6` internal imports
 - `graph.reference_collector` -> `6` internal imports
-- `graph.continuity_validator` -> `5` internal imports
+- `graph.frame_enricher` -> `6` internal imports
 - `graph.runtime_state` -> `5` internal imports
-- `graph.cc_parser` -> `5` internal imports
 - `tests.test_prompt_refactor_unit` -> `5` internal imports
-- `workspace_api` -> `5` internal imports
-- `graph.grok_tagger` -> `5` internal imports
 - `handlers.frame` -> `5` internal imports
+- `workspace_api` -> `5` internal imports
+- `graph.cc_parser` -> `5` internal imports
+- `graph.grok_tagger` -> `5` internal imports
+- `graph.continuity_validator` -> `5` internal imports
 - `tests.test_composition_blocking_and_dedup` -> `4` internal imports
 
 ## Highest Fan-In Modules
 
 - `graph.schema` <- `20` internal dependents
-- `graph.api` <- `19` internal dependents
 - `graph.store` <- `19` internal dependents
+- `graph.api` <- `19` internal dependents
 - `media_paths` <- `18` internal dependents
 - `llm.xai_client` <- `13` internal dependents
 - `supabase_persistence` <- `13` internal dependents
-- `handlers.models` <- `9` internal dependents
 - `usage_tracking` <- `9` internal dependents
+- `handlers.models` <- `9` internal dependents
 - `graph.reference_collector` <- `8` internal dependents
 - `handlers.base` <- `8` internal dependents
-- `tests.live_smoke_graph` <- `7` internal dependents
 - `telemetry` <- `7` internal dependents
+- `tests.live_smoke_graph` <- `7` internal dependents
 - `graph.prompt_assembler` <- `7` internal dependents
 - `runtime_logging` <- `6` internal dependents
 - `graph.runtime_state` <- `6` internal dependents
-- `circuit_breaker` <- `5` internal dependents
-- `graph.frame_enricher` <- `5` internal dependents
-- `workspace_api` <- `5` internal dependents
-- `run_pipeline` <- `5` internal dependents
 - `screenwire_contracts` <- `5` internal dependents
+- `circuit_breaker` <- `5` internal dependents
+- `workspace_api` <- `5` internal dependents
+- `graph.frame_enricher` <- `5` internal dependents
+- `handlers.reference_pack` <- `5` internal dependents
 
 ## Standard Library Modules
 
