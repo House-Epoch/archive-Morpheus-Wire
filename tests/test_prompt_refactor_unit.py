@@ -177,12 +177,17 @@ def test_structured_image_prompt_uses_shot_packet_and_no_dialogue_text(tmp_path:
     assert prompt["dialogue_present"] is True
     assert "SHOT INTENT:" in prompt["prompt"]
     assert "CONTINUITY:" in prompt["prompt"]
-    assert "POSE LOCK:" in prompt["prompt"]
-    assert "AUDIO CONTEXT:" in prompt["prompt"]
+    assert "POSE LOCK:" not in prompt["prompt"]
+    assert "AUDIO CONTEXT:" not in prompt["prompt"]
+    assert "DIALOGUE COVERAGE:" not in prompt["prompt"]
     assert "NEGATIVE CONSTRAINTS:" in prompt["prompt"]
     assert "They're early." not in prompt["prompt"]
-    assert "Do not render subtitles" in prompt["prompt"]
+    assert "No subtitles" in prompt["prompt"]
     assert "Recent transition trail:" not in prompt["prompt"]
+    assert "prompt_sheet_nodes_text" in prompt
+    assert "Nova:" in prompt["prompt_sheet_nodes_text"]
+    assert "appearance:" in prompt["prompt_sheet_nodes_text"]
+    assert "performance: hushed" in prompt["prompt_sheet_nodes_text"]
     assert prompt["cast_bible_snapshot"]["frame_id"] == "f_002"
 
 
@@ -199,6 +204,41 @@ def test_cast_bible_sync_produces_frame_scoped_pose_lock(tmp_path: Path) -> None
     assert pose.frame_id == "f_002"
     assert pose.pose.startswith("standing")
     assert any(mod.startswith("screen_position:") for mod in pose.modifiers)
+
+
+def test_assemble_image_prompt_returns_prompt_sheet_nodes_text(tmp_path: Path) -> None:
+    graph = _span_graph(tmp_path)
+
+    prompt = assemble_image_prompt(graph, "f_002", project_dir=tmp_path)
+    text = prompt["prompt"]
+    sheet = prompt["prompt_sheet_nodes_text"]
+
+    assert "prompt_sheet_nodes_text" in prompt
+    for section in (
+        "CAST INVARIANTS:",
+        "BLOCKING:",
+        "PROP INVARIANTS:",
+        "LOCATION INVARIANTS:",
+        "BACKGROUND:",
+        "DIALOGUE COVERAGE:",
+        "AUDIO CONTEXT:",
+        "POSE LOCK:",
+    ):
+        assert section not in text
+    assert "VISIBLE CAST:" in text
+    assert "- Nova, Rafe" in text
+    for section in ("SHOT INTENT:", "CONTINUITY:", "SUBJECT COUNT:", "NEGATIVE CONSTRAINTS:"):
+        assert section in text
+
+    assert "Nova:" in sheet
+    assert "Rafe:" in sheet
+    assert "appearance:" in sheet
+    assert "wearing:" in sheet
+    assert "position:" in sheet
+    assert "looking_at:" in sheet
+    assert "performance: urgent, under breath" in sheet
+    assert "signal pager:" in sheet
+    assert "location_background:" in sheet
 
 
 def test_reference_collector_stitches_three_plus_cast_refs(tmp_path: Path) -> None:
@@ -280,9 +320,9 @@ def test_group_cast_image_prompt_uses_stitched_group_guidance(tmp_path: Path) ->
     prompt = assemble_image_prompt(graph, "f_002", project_dir=tmp_path)
 
     assert "POSE LOCK:" not in prompt["prompt"]
-    assert "Use the stitched group cast reference as the authority" in prompt["prompt"]
-    assert "Visible cast left-to-right in the frame:" in prompt["prompt"]
-    assert "Use the stitched group cast reference as the authoritative left-to-right blocking map." in prompt["prompt"]
+    assert "Use the stitched group cast reference as the authority" in prompt["prompt_sheet_nodes_text"]
+    assert "Visible cast left-to-right in the frame:" in prompt["prompt_sheet_nodes_text"]
+    assert "Use the stitched group cast reference as the authoritative left-to-right blocking map." in prompt["prompt_sheet_nodes_text"]
 
 
 def test_large_group_prompt_uses_tableau_guidance_and_drops_roster_delta(tmp_path: Path) -> None:
@@ -320,8 +360,8 @@ def test_large_group_prompt_uses_tableau_guidance_and_drops_roster_delta(tmp_pat
     graph.frames["f_002"].action_summary = "The full group surges into frame around Nova in one chaotic welcoming tableau."
     prompt = assemble_image_prompt(graph, "f_002", project_dir=tmp_path)
 
-    assert "Preserve the full visible ensemble as one coherent group tableau with 6 people." in prompt["prompt"]
-    assert "Treat the remaining visible cast as one coherent moving cluster rather than isolated hero poses." in prompt["prompt"]
+    assert "Preserve the full visible ensemble as one coherent group tableau with 6 people." in prompt["prompt_sheet_nodes_text"]
+    assert "Treat the remaining visible cast as one coherent moving cluster rather than isolated hero poses." in prompt["prompt_sheet_nodes_text"]
     assert "Cast entering frame:" not in prompt["prompt"]
 
 
@@ -357,8 +397,12 @@ def test_profile_two_shot_prompt_rewrites_blocking_and_drops_pose_lock(tmp_path:
     prompt = assemble_image_prompt(graph, "f_002", project_dir=tmp_path)
 
     assert "POSE LOCK:" not in prompt["prompt"]
-    assert "- Nova | at frame_left | facing profile_right" in prompt["prompt"]
-    assert "- Lyra | at frame_right | facing profile_left" in prompt["prompt"]
+    assert "Nova:" in prompt["prompt_sheet_nodes_text"]
+    assert "  position: frame_left" in prompt["prompt_sheet_nodes_text"]
+    assert "  facing: profile_right" in prompt["prompt_sheet_nodes_text"]
+    assert "Lyra:" in prompt["prompt_sheet_nodes_text"]
+    assert "  position: frame_right" in prompt["prompt_sheet_nodes_text"]
+    assert "  facing: profile_left" in prompt["prompt_sheet_nodes_text"]
 
 
 def test_line_action_skips_at_and_facing_and_looking_segments() -> None:
@@ -503,7 +547,7 @@ def test_dialogue_span_roles_surface_in_prompt_metadata_and_sections(tmp_path: P
     assert prelap_prompt["dialogue_coverage_roles"] == ["prelap_entry"]
     assert speaker_prompt["dialogue_coverage_roles"] == ["speaker_sync"]
     assert reaction_prompt["dialogue_coverage_roles"] == ["listener_reaction"]
-    assert "DIALOGUE COVERAGE:" in prelap_prompt["prompt"]
+    assert "DIALOGUE COVERAGE:" not in prelap_prompt["prompt"]
     assert "change only one visual axis" in speaker_prompt["prompt"]
     assert "AUDIO:" in speaker_prompt["prompt"]
     assert "listener reaction" in reaction_prompt["prompt"]

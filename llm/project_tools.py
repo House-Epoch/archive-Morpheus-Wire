@@ -931,6 +931,7 @@ def make_project_tool_executor(
                 "/internal/generate-frame",
                 {
                     "prompt": prompt_payload.get("prompt") or "",
+                    "prompt_sheet_nodes_text": prompt_payload.get("prompt_sheet_nodes_text") or "",
                     "size": prompt_payload.get("size") or "landscape_16_9",
                     "output_path": str(output_abs),
                     "output_format": output_abs.suffix.lstrip(".") or "png",

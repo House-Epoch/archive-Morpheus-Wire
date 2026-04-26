@@ -825,6 +825,245 @@ def _line_action(line: str) -> str:
     return "holds position"
 
 
+def _line_parts(line: str) -> list[str]:
+    return [_compact_text(part.strip("- ").strip()) for part in (line or "").split("|") if _compact_text(part)]
+
+
+def _first_line_by_name(lines: list[str], name: str) -> str:
+    target = name.strip().lower()
+    for line in lines:
+        if _line_name(line).lower() == target:
+            return line
+    return ""
+
+
+def _field_after_prefix(parts: list[str], prefix: str) -> str:
+    prefix_l = prefix.lower()
+    for part in parts:
+        if part.lower().startswith(prefix_l):
+            return _compact_text(part[len(prefix):].strip())
+    return ""
+
+
+def _cast_prompt_sheet_fields(
+    *,
+    name: str,
+    invariant_line: str,
+    blocking_line: str,
+    pose_line: str,
+    performances: list[str],
+) -> list[str]:
+    fields: list[str] = []
+    invariant_parts = _line_parts(invariant_line)
+    blocking_parts = _line_parts(blocking_line)
+
+    appearance = ""
+    wardrobe = ""
+    state = ""
+    injuries: list[str] = []
+    for part in invariant_parts[1:]:
+        lower = part.lower()
+        if lower.startswith("wearing "):
+            wardrobe = part[len("wearing "):].strip()
+        elif lower.startswith("state "):
+            state = part[len("state "):].strip()
+        elif not appearance:
+            appearance = part
+        else:
+            injuries.append(part)
+
+    if appearance:
+        fields.append(f"  appearance: {appearance}")
+    if wardrobe:
+        fields.append(f"  wearing: {wardrobe}")
+    state_bits = [bit for bit in [state, ", ".join(injuries)] if bit]
+    if state_bits:
+        fields.append(f"  state: {'; '.join(state_bits)}")
+    if performances:
+        fields.append(f"  performance: {'; '.join(performances)}")
+
+    position = _field_after_prefix(blocking_parts, "at ")
+    facing = _field_after_prefix(blocking_parts, "facing ")
+    looking_at = _field_after_prefix(blocking_parts, "looking at ")
+    eyes = _field_after_prefix(blocking_parts, "eyes ")
+    action = _line_action(blocking_line) if blocking_line else ""
+    prop_relations = [
+        part for part in blocking_parts[1:]
+        if part
+        and not part.lower().startswith(("at ", "facing ", "looking at ", "eyes "))
+        and part != action
+    ]
+
+    if position:
+        fields.append(f"  position: {position}")
+    if facing:
+        fields.append(f"  facing: {facing}")
+    if action:
+        fields.append(f"  action: {action}")
+    if looking_at:
+        fields.append(f"  looking_at: {looking_at}")
+    if eyes:
+        fields.append(f"  eyes: {eyes}")
+    if pose_line:
+        fields.append(f"  pose_lock: {pose_line}")
+    if prop_relations:
+        fields.append(f"  props: {'; '.join(prop_relations)}")
+
+    return fields or ["  state: visible"]
+
+
+def _prop_prompt_sheet_fields(line: str) -> list[str]:
+    parts = _line_parts(line)
+    fields: list[str] = []
+    for part in parts[1:]:
+        lower = part.lower()
+        if lower.startswith("condition "):
+            fields.append(f"  condition: {part[len('condition '):].strip()}")
+        elif lower.startswith("visibility "):
+            fields.append(f"  visibility: {part[len('visibility '):].strip()}")
+        elif lower.startswith("held by "):
+            fields.append(f"  held_by: {part[len('held by '):].strip()}")
+        elif lower.startswith("at "):
+            fields.append(f"  position: {part[len('at '):].strip()}")
+        else:
+            fields.append(f"  detail: {part}")
+    return fields or ["  state: visible"]
+
+
+def _location_prompt_sheet_fields(
+    image_location_lines: list[str],
+    image_background_lines: list[str],
+) -> list[str]:
+    lines = [_compact_text(line) for line in image_location_lines if _compact_text(line)]
+    bg_lines = [_compact_text(line) for line in image_background_lines if _compact_text(line)]
+    fields: list[str] = []
+    if lines:
+        fields.append(f"location: {lines[0]}")
+    else:
+        fields.append("location: current frame location")
+
+    visible_items: list[str] = []
+    atmosphere_items: list[str] = []
+    unprefixed_count = 0
+    for line in lines[1:]:
+        lower = line.lower()
+        if lower.startswith("camera_facing "):
+            fields.append(f"  camera_facing: {line[len('camera_facing '):].strip()}")
+        elif lower.startswith("lighting "):
+            fields.append(f"  lighting: {line[len('lighting '):].strip()}")
+        elif lower.startswith("atmosphere "):
+            atmosphere_items.append(line[len("atmosphere "):].strip())
+        elif lower.startswith("location atmosphere "):
+            atmosphere_items.append(line[len("location atmosphere "):].strip())
+        elif lower.startswith("location lighting "):
+            fields.append(f"  lighting: {line[len('location lighting '):].strip()}")
+        elif lower.startswith("location modifiers "):
+            fields.append(f"  condition: {line[len('location modifiers '):].strip()}")
+        else:
+            unprefixed_count += 1
+            if unprefixed_count == 1:
+                fields.append(f"  description: {line}")
+            elif unprefixed_count == 2:
+                atmosphere_items.append(line)
+            else:
+                visible_items.append(line)
+
+    if visible_items:
+        fields.append(f"  visible: {'; '.join(visible_items)}")
+    if atmosphere_items:
+        fields.append(f"  atmosphere: {'; '.join(atmosphere_items)}")
+
+    background_details: list[str] = []
+    for line in bg_lines:
+        lower = line.lower()
+        if lower.startswith("foreground "):
+            fields.append(f"  foreground: {line[len('foreground '):].strip()}")
+        elif lower.startswith("midground "):
+            fields.append(f"  midground: {line[len('midground '):].strip()}")
+        elif lower.startswith("background depth "):
+            fields.append(f"  background_depth: {line[len('background depth '):].strip()}")
+        elif lower.startswith("lighting "):
+            fields.append(f"  lighting: {line[len('lighting '):].strip()}")
+        else:
+            background_details.append(line)
+    if background_details:
+        fields.append(f"  background: {'; '.join(background_details)}")
+    return fields
+
+
+def _build_prompt_sheet_nodes_text(
+    graph: NarrativeGraph,
+    packet,
+    *,
+    image_cast_lines: list[str],
+    cast_guidance_lines: list[str] | None = None,
+    image_blocking_lines: list[str],
+    image_location_lines: list[str],
+    image_background_lines: list[str],
+    pose_lock_lines: list[str],
+    prompt_mode: str,
+) -> str:
+    if prompt_mode in {"pure_black", "loading_wheel", "title_card"}:
+        return ""
+
+    sections: list[str] = []
+    visible_cast_names = [
+        graph.cast[cast_id].name
+        for cast_id in packet.visible_cast_ids
+        if cast_id in graph.cast and _compact_text(graph.cast[cast_id].name)
+    ]
+    performance_by_cast: dict[str, list[str]] = {}
+    for turn in packet.audio.turns:
+        if turn.cast_id and turn.performance_direction:
+            performance_by_cast.setdefault(turn.cast_id, []).append(_compact_text(turn.performance_direction))
+
+    if visible_cast_names:
+        cast_blocks: list[str] = ["cast:"]
+        guidance = [
+            line for line in (cast_guidance_lines or [])
+            if _compact_text(line) and not _first_line_by_name(image_cast_lines, _line_name(line))
+        ]
+        if guidance and guidance != image_cast_lines:
+            cast_blocks.append("guidance:")
+            cast_blocks.extend(f"  - {line}" for line in guidance)
+        for cast_id in packet.visible_cast_ids:
+            cast = graph.cast.get(cast_id)
+            if cast is None:
+                continue
+            name = _compact_text(cast.name or cast_id)
+            cast_blocks.append(f"{name}:")
+            cast_blocks.extend(
+                _cast_prompt_sheet_fields(
+                    name=name,
+                    invariant_line=_first_line_by_name(image_cast_lines, name),
+                    blocking_line=_first_line_by_name(image_blocking_lines, name),
+                    pose_line=_first_line_by_name(pose_lock_lines, name),
+                    performances=performance_by_cast.get(cast_id, []),
+                )
+            )
+        sections.append("\n".join(cast_blocks))
+
+    cast_name_keys = {name.lower() for name in visible_cast_names}
+    prop_blocks: list[str] = []
+    for line in list(packet.prop_invariants) + [
+        line for line in image_blocking_lines
+        if _line_name(line).lower() not in cast_name_keys
+    ]:
+        name = _line_name(line)
+        if not name or name.lower() in cast_name_keys:
+            continue
+        prop_blocks.append(f"{name}:")
+        prop_blocks.extend(_prop_prompt_sheet_fields(line))
+    if prop_blocks:
+        sections.append("props:\n" + "\n".join(prop_blocks))
+
+    location_fields = _location_prompt_sheet_fields(image_location_lines, image_background_lines)
+    if location_fields:
+        sections.append("location_background:\n" + "\n".join(location_fields))
+
+    return "\n\n".join(section for section in sections if section).strip()
+
+
 def _blocking_names(lines: list[str]) -> list[str]:
     """Return unique display names from blocking lines, skipping pure-prop rows.
 
@@ -1805,6 +2044,22 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
         single_subject_dialogue=single_subject_dialogue,
     )
     image_cast_lines = _image_cast_lines(packet, mode=prompt_mode)
+    visible_cast_names = [
+        graph.cast[cast_id].name
+        for cast_id in packet.visible_cast_ids
+        if cast_id in graph.cast and _compact_text(graph.cast[cast_id].name)
+    ]
+    prompt_sheet_nodes_text = _build_prompt_sheet_nodes_text(
+        graph,
+        packet,
+        image_cast_lines=list(packet.cast_invariants),
+        cast_guidance_lines=image_cast_lines,
+        image_blocking_lines=image_blocking_lines,
+        image_location_lines=image_location_lines,
+        image_background_lines=image_background_lines,
+        pose_lock_lines=_pose_lock_lines(pose_snapshot, include_history=False),
+        prompt_mode=prompt_mode,
+    )
 
     sections = [
         "\n".join(_compact_text(line) for line in lead_lines if _compact_text(line)),
@@ -1819,16 +2074,11 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
                 large_group_frame=large_group_frame,
             ),
         ),
-        core["pose_lock"] if prompt_mode not in {"pure_black", "loading_wheel", "screen_presence", "environment_transition", "title_card", "hand_object_action"} and not group_cast_frame and not profile_two_shot else "",
         core["visual_anchors"] if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} else "",
         _format_section("SUBJECT COUNT", _subject_count_lines(packet, prompt_mode, override=subject_count_override)),
-        _format_section("CAST INVARIANTS", image_cast_lines) if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} else "",
-        _format_section("PROP INVARIANTS", packet.prop_invariants) if prompt_mode not in {"pure_black", "loading_wheel", "screen_presence", "object_macro", "environment_transition", "title_card"} else "",
-        _format_section("LOCATION INVARIANTS", image_location_lines) if prompt_mode not in {"pure_black", "loading_wheel", "screen_presence", "object_macro", "environment_transition", "title_card", "hand_object_action"} else "",
-        _format_section("DIALOGUE COVERAGE", _dialogue_coverage_lines(dialogue_coverage, for_video=False)) if prompt_mode not in {"screen_presence", "title_card"} else "",
-        _format_section("BLOCKING", image_blocking_lines) if prompt_mode not in {"pure_black", "loading_wheel", "screen_presence", "object_macro", "environment_transition", "title_card", "hand_object_action"} else "",
-        _format_section("BACKGROUND", image_background_lines) if prompt_mode not in {"pure_black", "loading_wheel", "screen_presence", "object_macro", "hand_object_action"} else "",
-        core["audio_context"],
+        _format_section("VISIBLE CAST", [", ".join(visible_cast_names)])
+        if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} and visible_cast_names
+        else "",
         _format_section(
             "NEGATIVE CONSTRAINTS",
             _negative_constraints(
@@ -1846,6 +2096,7 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
         "scene_id": frame.get("scene_id", "") if isinstance(frame, dict) else getattr(frame, "scene_id", ""),
         "sequence_index": frame.get("sequence_index", 0) if isinstance(frame, dict) else getattr(frame, "sequence_index", 0),
         "prompt": full_prompt,
+        "prompt_sheet_nodes_text": prompt_sheet_nodes_text,
         "ref_images": ref_images,
         "storyboard_image": storyboard_image,
         "reference_images": reference_images,

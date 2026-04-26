@@ -526,8 +526,12 @@ class PromptPairValidator:
                     ),
                 ))
 
-        # Location label must appear in the image prompt
-        img_text = image_prompt.get("prompt", "")
+        # Location label must appear in either the lean image prompt or the
+        # prompt-sheet-nodes payload that carries entity/location state.
+        img_text = " ".join(
+            str(image_prompt.get(key) or "")
+            for key in ("prompt", "prompt_sheet_nodes_text")
+        )
         for loc_label in _labels_from_invariants(shot_packet.location_invariants):
             if loc_label and img_text and loc_label.lower() not in img_text.lower():
                 issues.append(PromptPairIssue(
@@ -538,8 +542,8 @@ class PromptPairValidator:
                         f"Location '{loc_label}' from shot_packet not found in image prompt text"
                     ),
                     suggested_fix=(
-                        "Check the LOCATION INVARIANTS section in assemble_image_prompt. "
-                        "Location label should be present verbatim."
+                        "Check assemble_image_prompt. Location label should be present "
+                        "in the image prompt or prompt_sheet_nodes_text."
                     ),
                 ))
 

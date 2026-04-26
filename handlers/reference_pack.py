@@ -32,6 +32,7 @@ class PackedReferenceSet:
     reference_images: list[Path]
     prompt_text: str
     prompt_sheet_image: Path | None = None
+    prompt_sheet_nodes_image: Path | None = None
 
 
 def _classify_ref(path: Path) -> str:
@@ -139,6 +140,7 @@ def build_reference_pack(
     pack_dir: Path,
     prompt_text: str,
     reference_images: list[Path],
+    prompt_sheet_nodes_text: str = "",
     storyboard_image: Path | None = None,
     include_prompt_image: bool = False,
 ) -> PackedReferenceSet:
@@ -152,9 +154,15 @@ def build_reference_pack(
     }
     use_prompt_image = include_prompt_image or always_include_prompt_image
     prompt_sheet_image: Path | None = None
+    prompt_sheet_nodes_image: Path | None = None
     truncated_prompt = prompt_text
     overflow_prompt = ""
-    if use_prompt_image:
+    if prompt_sheet_nodes_text:
+        prompt_sheet_nodes_image = _prompt_sheet(
+            prompt_sheet_nodes_text,
+            pack_dir / "prompt_sheet_nodes.png",
+        )
+    elif use_prompt_image:
         truncated_prompt, overflow_prompt = _split_prompt_for_image(prompt_text)
 
     packed_storyboard: Path | None = None
@@ -261,12 +269,15 @@ def build_reference_pack(
     if overflow_prompt:
         prompt_sheet_image = _prompt_sheet(overflow_prompt, pack_dir / "prompt_sheet.png")
         packed_refs.append(prompt_sheet_image)
+    if prompt_sheet_nodes_image:
+        packed_refs.append(prompt_sheet_nodes_image)
 
     return PackedReferenceSet(
         storyboard_image=packed_storyboard,
         reference_images=packed_refs,
         prompt_text=truncated_prompt,
         prompt_sheet_image=prompt_sheet_image,
+        prompt_sheet_nodes_image=prompt_sheet_nodes_image,
     )
 
 

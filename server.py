@@ -5761,6 +5761,7 @@ async def _generate_with_fallback(
 
 class GenerateFrameRequest(BaseModel):
     prompt: str
+    prompt_sheet_nodes_text: str = ""
     size: str = "landscape_16_9"
     output_path: str
     seed: Optional[int] = None
@@ -5820,6 +5821,7 @@ async def generate_frame(req: GenerateFrameRequest):
             result = await handler.generate(FrameInput(
                 frame_id=frame_id,
                 prompt=req.prompt,
+                prompt_sheet_nodes_text=req.prompt_sheet_nodes_text,
                 reference_images=ref_paths,
                 storyboard_image=storyboard_path,
                 output_dir=_current_project_dir(),
@@ -6289,6 +6291,7 @@ async def generate_location_grid(req: GenerateLocationGridRequest):
 
 class GenerateStoryboardRequest(BaseModel):
     prompt: str
+    prompt_sheet_nodes_text: str = ""
     grid_id: str
     layout: str = "2x2"
     output_path: str
@@ -6326,6 +6329,7 @@ async def generate_storyboard(req: GenerateStoryboardRequest):
             result = await handler.generate(StoryboardInput(
                 grid_id=req.grid_id,
                 prompt=req.prompt,
+                prompt_sheet_nodes_text=req.prompt_sheet_nodes_text,
                 reference_images=ref_paths,
                 layout=req.layout,
                 frame_ids=req.frame_ids,
@@ -6487,6 +6491,7 @@ async def batch_generate_frame(req: BatchGenerateFrameRequest):
             inputs.append(FrameInput(
                 frame_id=frame_id,
                 prompt=item.prompt,
+                prompt_sheet_nodes_text=item.prompt_sheet_nodes_text,
                 reference_images=ref_paths,
                 storyboard_image=item_storyboard,
                 output_dir=_current_project_dir(),
@@ -6642,6 +6647,7 @@ async def batch_generate_storyboard(req: BatchGenerateStoryboardRequest):
             inputs.append(StoryboardInput(
                 grid_id=item.grid_id,
                 prompt=item.prompt,
+                prompt_sheet_nodes_text=item.prompt_sheet_nodes_text,
                 reference_images=ref_paths,
                 layout=item.layout,
                 frame_ids=item.frame_ids,

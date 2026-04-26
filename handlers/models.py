@@ -208,6 +208,7 @@ class StoryboardInput(HandlerInput):
 
     grid_id: str
     prompt: str
+    prompt_sheet_nodes_text: str = ""
     reference_images: list[Path] = Field(default_factory=list)
     layout: str = "2x2"  # "2x2", "3x3", etc.
     frame_ids: list[str] = Field(default_factory=list)  # For cell naming
@@ -240,6 +241,7 @@ class FrameInput(HandlerInput):
 
     frame_id: str
     prompt: str
+    prompt_sheet_nodes_text: str = ""
     reference_images: list[Path] = Field(default_factory=list)
     storyboard_image: Optional[Path] = None  # Composition reference
     output_dir: Path

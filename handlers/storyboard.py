@@ -69,6 +69,7 @@ class StoryboardHandler(BaseHandler):
             pack_dir=inp.output_dir / "_packed_refs",
             prompt_text=inp.prompt,
             reference_images=[p for p in inp.reference_images if p.exists()],
+            prompt_sheet_nodes_text=inp.prompt_sheet_nodes_text,
             storyboard_image=None,
         )
         existing_refs = list(packed_refs.reference_images)
@@ -83,7 +84,7 @@ class StoryboardHandler(BaseHandler):
 
         # Build prediction input
         full_prompt_input: dict = {
-            "prompt": inp.prompt,
+            "prompt": packed_refs.prompt_text,
             "aspect_ratio": spec.aspect_ratio,  # "1:1"
             "resolution": spec.resolution,  # "2K"
             "output_format": inp.output_format,
@@ -130,6 +131,7 @@ class StoryboardHandler(BaseHandler):
                     pack_dir=inp.output_dir / "_packed_refs_prompt_image",
                     prompt_text=inp.prompt,
                     reference_images=[p for p in inp.reference_images if p.exists()],
+                    prompt_sheet_nodes_text=inp.prompt_sheet_nodes_text,
                     storyboard_image=None,
                     include_prompt_image=True,
                 )

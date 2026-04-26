@@ -1002,6 +1002,29 @@ def test_reference_pack_splits_long_prompt_into_text_plus_prompt_sheet(tmp_path:
     assert 0 < len(packed.prompt_text) < len(prompt)
 
 
+def test_build_reference_pack_uses_prompt_sheet_nodes_text(tmp_path: Path) -> None:
+    cast_dir = tmp_path / "cast" / "composites"
+    cast_dir.mkdir(parents=True, exist_ok=True)
+    cast = cast_dir / "cast_ref.png"
+    Image.new("RGB", (1600, 1600), color="white").save(cast)
+    prompt = "\n".join(f"Lean prompt line {idx}" for idx in range(100))
+    nodes_text = "cast:\nNova:\n  appearance: auburn hair\n  position: frame_center"
+
+    packed = build_reference_pack(
+        pack_dir=tmp_path / "packed_nodes",
+        prompt_text=prompt,
+        reference_images=[cast],
+        prompt_sheet_nodes_text=nodes_text,
+        include_prompt_image=True,
+    )
+
+    assert packed.prompt_text == prompt
+    assert packed.prompt_sheet_image is None
+    assert packed.prompt_sheet_nodes_image is not None
+    assert packed.prompt_sheet_nodes_image.exists()
+    assert "prompt_sheet_nodes.png" in [path.name for path in packed.reference_images]
+
+
 def test_frame_input_supports_sensitive_context_flag(tmp_path: Path) -> None:
     inp = FrameInput(
         frame_id="f_001",

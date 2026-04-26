@@ -5380,6 +5380,8 @@ def _run_final_frame_worker(
         "--size", prompt_data.get("size", "landscape_16_9"),
         "--frame-id", frame_id,
     ]
+    if prompt_data.get("prompt_sheet_nodes_text"):
+        cmd.extend(["--prompt-sheet-nodes-text", str(prompt_data.get("prompt_sheet_nodes_text") or "")])
     if storyboard_ref:
         cmd.extend(["--storyboard-image", storyboard_ref])
     if other_refs:
@@ -5437,6 +5439,7 @@ _SENSITIVE_FRAME_TOKENS = (
 def _frame_prompt_requires_sensitive_context(prompt_data: dict) -> bool:
     parts = [
         str(prompt_data.get("prompt", "")),
+        str(prompt_data.get("prompt_sheet_nodes_text", "")),
         str(prompt_data.get("negative_prompt", "")),
         str(prompt_data.get("scene_id", "")),
     ]

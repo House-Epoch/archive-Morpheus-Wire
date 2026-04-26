@@ -197,6 +197,7 @@ class FrameHandler(BaseHandler):
             pack_dir=inp.output_dir / "frames" / "ref_packs" / inp.frame_id,
             prompt_text=inp.prompt,
             reference_images=[p for p in inp.reference_images if p.exists()],
+            prompt_sheet_nodes_text=inp.prompt_sheet_nodes_text,
             storyboard_image=inp.storyboard_image if inp.storyboard_image and inp.storyboard_image.exists() else None,
         )
         upload_paths: list[Path] = []
@@ -217,7 +218,7 @@ class FrameHandler(BaseHandler):
 
         # Build prediction input
         full_prompt_input: dict = {
-            "prompt": inp.prompt,
+            "prompt": packed_refs.prompt_text,
             "aspect_ratio": spec.aspect_ratio,  # "16:9"
             "resolution": spec.resolution,  # "4K"
             "output_format": inp.output_format,
@@ -268,6 +269,7 @@ class FrameHandler(BaseHandler):
                     pack_dir=inp.output_dir / "frames" / "ref_packs" / f"{inp.frame_id}_prompt_image",
                     prompt_text=inp.prompt,
                     reference_images=[p for p in inp.reference_images if p.exists()],
+                    prompt_sheet_nodes_text=inp.prompt_sheet_nodes_text,
                     storyboard_image=inp.storyboard_image if inp.storyboard_image and inp.storyboard_image.exists() else None,
                     include_prompt_image=True,
                 )

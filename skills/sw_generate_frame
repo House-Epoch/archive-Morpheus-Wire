@@ -40,6 +40,7 @@ def main():
     parser.add_argument("--seed", type=int, default=None, help="Seed for reproducibility")
     parser.add_argument("--ref-images", default="", help="Comma-separated paths to reference images (cast composites, location refs)")
     parser.add_argument("--storyboard-image", default="", help="Path to storyboard cell image (PRIMARY composition reference)")
+    parser.add_argument("--prompt-sheet-nodes-text", default="", help="Structured entity-state text rendered as prompt_sheet_nodes.png")
     parser.add_argument("--run-id", default=os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID for telemetry correlation")
     parser.add_argument("--phase", default=os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label for telemetry correlation")
     parser.add_argument("--sensitive-context", action="store_true", help="Allow last-resort Seedream rescue with safety disabled")
@@ -74,6 +75,7 @@ def main():
 
     body = {
         "prompt": args.prompt,
+        "prompt_sheet_nodes_text": args.prompt_sheet_nodes_text,
         "size": args.size,
         "output_path": out_abs,
         "output_format": "png",
