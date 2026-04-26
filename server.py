@@ -96,6 +96,7 @@ from workspace_api import (
     attach_entity_image,
     patch_graph_node,
     is_phase_artifact_complete,
+    phase_completion_state,
     save_timeline_overrides,
     save_workspace_state,
     write_ui_phase_report,
@@ -3420,6 +3421,57 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
             await _spawn_video_preflight_repair_job()
             return
 
+    # Storage-pointer self-heal. The most common cause of "manifest says
+    # phase N is complete but `_phase_complete(N)` disagrees" is the graph
+    # missing `storage_object_path` on entity / frame / clip nodes — which
+    # was the root cause of the references-gate loop. Phase A (worker side)
+    # patches storage pointers on every fresh sync, but existing live
+    # projects whose worker ran before that fix shipped still need a
+    # back-fill pass. The asset-index overlay reconciles the on-disk graph
+    # from `screenwire_project_assets`; running it here means a stale web
+    # pod no longer needs a phase rerun or scaffold-refresh hit to recover.
+    # Cheap when the graph is fresh (overlay only patches missing fields).
+    phase_status_map = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
+    completion_state = phase_completion_state(PROJECT_DIR, manifest)
+    desynced_phases = sorted(
+        n
+        for n in (3, 4, 5)
+        if str((phase_status_map.get(f"phase_{n}") or {}).get("status") or "").strip().lower() == "complete"
+        and not completion_state.get(n, False)
+    )
+    if desynced_phases:
+        persistence = get_supabase_persistence(http_client)
+        if persistence is not None:
+            try:
+                await _overlay_asset_index_onto_local_graph(
+                    project_id,
+                    persistence,
+                    PROJECTS_ROOT,
+                )
+                # Re-load both manifest and artifact_progress after the
+                # overlay runs — graph nodes may now carry the storage
+                # pointers that flip `phase_completion_state(N)` to True.
+                manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+                artifact_progress = pipeline_artifact_progress(PROJECT_DIR, manifest)
+                expected_frames = int(artifact_progress.get("expectedFrameCount") or 0)
+                composed_frames = int(artifact_progress.get("composedFrameCount") or 0)
+                frames_incomplete = expected_frames > 0 and composed_frames < expected_frames
+                log(
+                    "PipelineCatchup",
+                    "Asset-index overlay self-heal",
+                    project_id=project_id,
+                    desynced_phases=desynced_phases,
+                )
+            except Exception as exc:
+                log_exception_with_context(
+                    "PipelineCatchup",
+                    "asset_index_overlay_self_heal_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    desynced_phases=desynced_phases,
+                )
+
     next_target = _next_pipeline_target(manifest, approvals, artifact_progress, invalidations)
     if next_target is None:
         log("PipelineCatchup", "No pipeline catch-up needed", project_id=project_id)
@@ -3940,16 +3992,22 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         existing_approvals = state.get("approvals") or {}
         # References gate (post-Phase-3 review): the user has reviewed the
         # generated cast/locations/props and is approving them. Trust that
-        # explicit approval over the local artifact-completion check, which
-        # depends on `narrative_graph.json` carrying `storage_object_path` on
-        # every entity. The Phase 3 worker reliably writes that pointer for
-        # cast composites but not for location/prop primary images, so a
-        # graph-only completeness check returns False even when every asset
-        # is signable through `screenwire_project_assets`. Without this
-        # branch, approving the references gate re-spawns Phase 3 forever.
-        # Pre-asset gate (pre-Phase-3 entity review) keeps the legacy spawn
-        # behavior because that gate signals the *start* of asset gen, not
-        # its completion.
+        # explicit approval over the local artifact-completion check.
+        #
+        # The graph desync that originally motivated this branch (Phase 3
+        # worker writing `storage_object_path` for cast composites but not
+        # for location/prop primary images) is fixed at two layers now:
+        #   - sync_project_tree always patches every entity's storage
+        #     pointer post-upload (supabase_persistence Phase A).
+        #   - _ensure_pipeline_catchup runs the asset-index overlay as a
+        #     self-heal whenever phase_3 manifest-complete diverges from
+        #     phase_completion_state(3) (catchup Phase C1).
+        # This branch is retained as belt-and-suspenders for the residual
+        # race where the user POSTs the references gate inside the catchup
+        # debounce window before the self-heal lands, AND for any future
+        # desync class we haven't anticipated. Cost: 8 lines + two unit
+        # tests. Pre-asset gate keeps the legacy spawn behavior because
+        # that gate signals the *start* of asset gen, not its completion.
         if references_gate and existing_approvals.get("preAssetsApprovedAt"):
             approvals = _apply_gate_approval(state, gate)
             await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)

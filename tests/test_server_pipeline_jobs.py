@@ -720,6 +720,141 @@ def test_ensure_pipeline_catchup_respawns_frame_generation_when_artifacts_are_pa
     assert calls[0][2]["prelaunch_message"] == "Applying review updates before frame generation..."
 
 
+def test_ensure_pipeline_catchup_runs_overlay_self_heal_when_phase3_storage_pointers_are_missing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Phase C1 regression: existing live projects whose worker uploaded
+    entity assets *before* the graph storage-pointer fix shipped have
+    `screenwire_project_assets` rows but no graph `storage_object_path`.
+    Catchup must run `_overlay_asset_index_onto_local_graph` to back-fill
+    the graph from the DB; without this self-heal the manifest claims
+    phase_3 complete while `phase_completion_state(3)` keeps returning
+    False and `_next_pipeline_target` re-queues Phase 3 forever."""
+    # `_overlay_asset_index_onto_local_graph` looks the graph up at
+    # `PROJECTS_ROOT / project_id`. Point the projects-root env var at
+    # `tmp_path.parent` so that resolution lands inside the test's tmpdir.
+    monkeypatch.setenv("SCREENWIRE_PROJECTS_ROOT", str(tmp_path.parent))
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Cold Pod Heal",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "complete"},
+                    "phase_3": {"status": "complete"},
+                },
+                "cast": [{"castId": "cast_julie", "compositePath": "cast/composites/cast_julie_ref.png"}],
+                "locations": [{"locationId": "loc_field", "primaryImagePath": "locations/primary/loc_field.png"}],
+                "props": [{"propId": "prop_football", "imagePath": "props/generated/prop_football.png"}],
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    workspace_state = tmp_path / "logs" / "ui_workspace_state.json"
+    workspace_state.parent.mkdir(parents=True, exist_ok=True)
+    workspace_state.write_text(
+        json.dumps({"approvals": {"preAssetsApprovedAt": "2026-04-26T11:25:12Z"}}, indent=2),
+        encoding="utf-8",
+    )
+
+    # Graph with cast/location/prop nodes but no storage_object_path on
+    # any of them — the exact live-bug shape. Cinematic tags satisfy the
+    # phase_2-enrichment check so it's only phase_3 that mismatches.
+    graph_path = tmp_path / "graph" / "narrative_graph.json"
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
+    graph_path.write_text(
+        json.dumps(
+            {
+                "cast": {
+                    "cast_julie": {
+                        "cast_id": "cast_julie",
+                        "composite_path": "cast/composites/cast_julie_ref.png",
+                    }
+                },
+                "locations": {
+                    "loc_field": {
+                        "location_id": "loc_field",
+                        "primary_image_path": "locations/primary/loc_field.png",
+                    }
+                },
+                "props": {
+                    "prop_football": {
+                        "prop_id": "prop_football",
+                        "image_path": "props/generated/prop_football.png",
+                    }
+                },
+                "frames": {
+                    "f_001": {
+                        "frame_id": "f_001",
+                        "cinematic_tag": {"tag": "establishing"},
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    server = _load_server(monkeypatch, tmp_path)
+
+    overlay_calls: list[str] = []
+    spawn_calls: list[tuple[str, int]] = []
+
+    class _FakePersistence:
+        async def list_project_assets(self, project_id: str, *, asset_kinds=None):
+            overlay_calls.append(project_id)
+            return [
+                {
+                    "logical_path": "cast/composites/cast_julie_ref.png",
+                    "storage_bucket": "project-assets",
+                    "storage_object_path": "owner/proj/cast/composites/cast_julie_ref.png",
+                },
+                {
+                    "logical_path": "locations/primary/loc_field.png",
+                    "storage_bucket": "project-assets",
+                    "storage_object_path": "owner/proj/locations/primary/loc_field.png",
+                },
+                {
+                    "logical_path": "props/generated/prop_football.png",
+                    "storage_bucket": "project-assets",
+                    "storage_object_path": "owner/proj/props/generated/prop_football.png",
+                },
+            ]
+
+        async def upsert_graph_snapshot(self, _project_dir, *, reason: str):
+            return {"reason": reason}
+
+    async def _fake_spawn(job_name: str, target_phase: int, **_kwargs):
+        spawn_calls.append((job_name, target_phase))
+        return {}
+
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda *_args, **_kwargs: _FakePersistence())
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _fake_spawn)
+    # Force the local-execution branch so `_active_queue_jobs` isn't consulted.
+    monkeypatch.setattr(server, "_queue_execution_enabled", lambda: False)
+    server.ui_pipeline_jobs.clear()
+
+    asyncio.run(server._ensure_pipeline_catchup(tmp_path.name))
+
+    # Overlay must have been invoked exactly once for this project.
+    assert overlay_calls == [tmp_path.name]
+
+    # The graph file is now patched with storage pointers for every entity
+    # whose `screenwire_project_assets` row was returned.
+    patched_graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    assert patched_graph["cast"]["cast_julie"]["storage_object_path"].endswith("cast_julie_ref.png")
+    assert patched_graph["locations"]["loc_field"]["storage_object_path"].endswith("loc_field.png")
+    assert patched_graph["props"]["prop_football"]["storage_object_path"].endswith("prop_football.png")
+
+    # With the graph back-filled, `_next_pipeline_target` advances past
+    # Phase 3 instead of re-queueing it. (No phase 4 spawn either because
+    # `referencesApprovedAt` is not set in this fixture; the user still
+    # has to approve the references gate. The non-spawn is the test:
+    # before C1 the catchup spawned `preproduction_build, 3` here.)
+    assert ("preproduction_build", 3) not in spawn_calls
+
+
 def test_project_scoped_file_route_serves_assets_for_active_project(tmp_path: Path, monkeypatch) -> None:
     asset_path = tmp_path / "cast" / "composites" / "cast_001_ref.png"
     asset_path.parent.mkdir(parents=True, exist_ok=True)
