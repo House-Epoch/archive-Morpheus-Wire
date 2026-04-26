@@ -5,6 +5,7 @@
 # Python
 __pycache__/
 *.pyc
+venv/
 
 # Node / Electron
 node_modules/
@@ -31,11 +32,19 @@ dispatch/
 prompt_composition_verifier_*.md
 
 # Docs (local-only; snapshots, archives, inspections, runbooks)
-docs/
+docs/*
+!docs/TESTING_PLAN.md
+!docs/Architectural_Report.md
+!docs/Architecture/
+docs/Architecture/*
+!docs/Architecture/README.md
+!docs/Architecture/run_architecture_reports.sh
+!docs/Architecture/run_architecture_reports.bat
 
 # IDE
 .idea/
 
 # Test artifacts
 tests/projects/
+.test-artifacts/
 .claude/scheduled_tasks.lock
