@@ -19,6 +19,7 @@ const PROJECT_STATUS_LABELS: Record<string, string> = {
   skeleton_review: 'Skeleton Review',
   generating_assets: 'Building Review Pack',
   entity_review: 'Entity Review',
+  generating_references: 'Generating References',
   reference_review: 'Reference Review',
   generating_frames: 'Generating Frames',
   timeline_review: 'Timeline Review',
@@ -92,7 +93,7 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
     showExportAction ||
     (showProjectChrome && continueGate !== null) ||
     (showProjectChrome &&
-      !['generating_assets', 'generating_frames', 'generating_video'].includes(
+      !['generating_assets', 'generating_references', 'generating_frames', 'generating_video'].includes(
         currentProject?.status ?? '',
       ));
   const continueErrorLabel =

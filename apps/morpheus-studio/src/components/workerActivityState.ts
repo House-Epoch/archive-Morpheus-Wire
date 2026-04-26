@@ -17,6 +17,13 @@ export function fallbackWorkers(status: string | undefined, progress: number): W
       progress,
       message: 'Initializing project build...',
     },
+    generating_references: {
+      id: 'phase-references',
+      name: 'Reference Build',
+      status: 'running',
+      progress,
+      message: 'Generating cast, location, and prop references...',
+    },
     generating_frames: {
       id: 'phase-frames',
       name: 'Frame Generation',
@@ -143,7 +150,7 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
   const showAsActive =
     activeWorkers.length > 0 ||
     errorWorkers.length > 0 ||
-    ['generating_assets', 'generating_frames', 'generating_video'].includes(currentProject?.status ?? '');
+    ['generating_assets', 'generating_references', 'generating_frames', 'generating_video'].includes(currentProject?.status ?? '');
 
   return {
     displayWorkers,

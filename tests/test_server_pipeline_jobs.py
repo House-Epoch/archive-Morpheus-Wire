@@ -226,6 +226,14 @@ def test_checkpoint_state_sync_patches_user_project_row(tmp_path: Path, monkeypa
     ]
 
 
+def test_pipeline_status_for_phase_splits_reference_generation(tmp_path: Path, monkeypatch) -> None:
+    server = _load_server(monkeypatch, tmp_path)
+
+    assert server._pipeline_status_for_phase(2) == "generating_assets"
+    assert server._pipeline_status_for_phase(3) == "generating_references"
+    assert server._pipeline_status_for_phase(4) == "generating_frames"
+
+
 def test_next_pipeline_target_starts_skeleton_generation_when_outline_missing(
     tmp_path: Path, monkeypatch
 ) -> None:

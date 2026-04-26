@@ -26,6 +26,7 @@ const PROJECT_STATUSES: readonly ProjectStatus[] = [
   'skeleton_review',
   'generating_assets',
   'entity_review',
+  'generating_references',
   'reference_review',
   'generating_frames',
   'timeline_review',
@@ -60,7 +61,7 @@ export function ProjectWorkspace() {
       worker.status === 'idle' ||
       worker.status === 'error',
   );
-  const isGeneratingStatus = ['generating_assets', 'generating_frames', 'generating_video'].includes(
+  const isGeneratingStatus = ['generating_assets', 'generating_references', 'generating_frames', 'generating_video'].includes(
     projectStatus ?? '',
   );
   const isActiveGeneration =

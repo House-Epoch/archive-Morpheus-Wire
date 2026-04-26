@@ -63,7 +63,7 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
   const canStop =
     Boolean(currentProject) &&
     (workers.some((worker) => worker.status === 'running' && worker.cancellable) ||
-      ['generating_frames', 'generating_video'].includes(currentProject?.status ?? ''));
+      ['generating_references', 'generating_frames', 'generating_video'].includes(currentProject?.status ?? ''));
 
   if (!currentProject || !canStop) {
     return null;

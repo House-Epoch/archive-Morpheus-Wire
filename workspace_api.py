@@ -1784,6 +1784,8 @@ def _status_from_phase_files(project_dir: Path, manifest: dict[str, Any]) -> tup
         if approvals.get("skeletonApprovedAt"):
             if phase_2_complete and not phase_3_complete and not pre_assets_approved:
                 return "entity_review", progress
+            if phase_2_complete and not phase_3_complete and pre_assets_approved:
+                return "generating_references", progress
             return "generating_assets", progress
         if has_skeleton:
             return "skeleton_review", progress
@@ -1815,6 +1817,8 @@ def _status_from_phase_files(project_dir: Path, manifest: dict[str, Any]) -> tup
     if approvals.get("skeletonApprovedAt"):
         if phase_2_complete and not phase_3_complete and not pre_assets_approved:
             return "entity_review", progress
+        if phase_2_complete and not phase_3_complete and pre_assets_approved:
+            return "generating_references", progress
         return "generating_assets", progress
     if has_skeleton:
         return "skeleton_review", progress

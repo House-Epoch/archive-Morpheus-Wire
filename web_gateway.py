@@ -1024,6 +1024,8 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
         return {"status": "reference_review", "progress": progress}
     if approvals.get("skeletonApprovedAt") and phase_2_complete and not phase_3_complete and not pre_assets_approved:
         return {"status": "entity_review", "progress": progress}
+    if approvals.get("skeletonApprovedAt") and phase_2_complete and not phase_3_complete and pre_assets_approved:
+        return {"status": "generating_references", "progress": progress}
     if approvals.get("skeletonApprovedAt"):
         return {"status": "generating_assets", "progress": progress}
     if has_skeleton:

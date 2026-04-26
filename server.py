@@ -2277,8 +2277,10 @@ def _schedule_job_sync(job: dict[str, Any]) -> None:
 
 
 def _pipeline_status_for_phase(phase_number: int) -> str:
-    if phase_number <= 3:
+    if phase_number <= 2:
         return "generating_assets"
+    if phase_number == 3:
+        return "generating_references"
     if phase_number == 4:
         return "generating_frames"
     return "generating_video"

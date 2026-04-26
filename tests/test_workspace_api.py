@@ -822,6 +822,46 @@ def test_workspace_snapshot_rejects_declared_reference_paths_without_storage_bac
     ]
 
 
+def test_workspace_snapshot_reports_reference_generation_after_entity_gate(tmp_path: Path) -> None:
+    project_id, project_dir = _make_project(tmp_path)
+    _write(
+        project_dir / "project_manifest.json",
+        json.dumps(
+            {
+                "projectName": "Reference Generation",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "complete"},
+                    "phase_3": {"status": "ready"},
+                },
+                "cast": [{"castId": "cast_001", "compositePath": "cast/composites/cast_001_ref.png"}],
+                "frames": [{"frameId": "f_001"}],
+            },
+            indent=2,
+        ),
+    )
+    _write(
+        project_dir / "logs" / "ui_workspace_state.json",
+        json.dumps(
+            {
+                "approvals": {
+                    "skeletonApprovedAt": "2026-04-13T07:00:00Z",
+                    "preAssetsApprovedAt": "2026-04-13T07:05:00Z",
+                },
+                "changeRequests": [],
+            },
+            indent=2,
+        ),
+    )
+
+    snapshot = build_workspace_snapshot(project_id, project_dir)
+    runtime = pipeline_runtime_progress(project_dir, json.loads((project_dir / "project_manifest.json").read_text()), 6)
+
+    assert snapshot["project"]["status"] == "generating_references"
+    assert snapshot["project"]["progress"] == runtime["progress"] == 42
+
+
 def test_workspace_snapshot_counts_storage_backed_reference_paths_without_local_media(tmp_path: Path) -> None:
     project_id, project_dir = _make_project(tmp_path)
     _write(

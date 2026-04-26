@@ -294,6 +294,9 @@ export class DesktopRuntime {
     if (approvals.skeletonApprovedAt && phase2Complete && !phase3Complete && !preAssetsApproved) {
       return { status: 'entity_review', progress: Math.max(42, progress) };
     }
+    if (approvals.skeletonApprovedAt && phase2Complete && !phase3Complete && preAssetsApproved) {
+      return { status: 'generating_references', progress: Math.max(42, progress) };
+    }
     if (approvals.skeletonApprovedAt) {
       return { status: 'generating_assets', progress: Math.max(20, progress) };
     }

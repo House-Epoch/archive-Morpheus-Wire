@@ -6,6 +6,7 @@ export type ProjectStatus =
   | 'skeleton_review'
   | 'generating_assets'
   | 'entity_review'
+  | 'generating_references'
   | 'reference_review'
   | 'generating_frames'
   | 'timeline_review'
