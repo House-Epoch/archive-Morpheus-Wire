@@ -16,8 +16,8 @@ export interface PermissionDefinition {
 export const permissionCatalog: PermissionDefinition[] = [
   {
     id: 'view_directory',
-    label: 'Project directory',
-    description: 'See the private project directory and open project cards.',
+    label: 'Project hub',
+    description: 'See the private project hub and open project cards.',
   },
   {
     id: 'view_beta_news',

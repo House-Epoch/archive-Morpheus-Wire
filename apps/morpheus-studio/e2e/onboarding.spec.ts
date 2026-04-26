@@ -17,7 +17,6 @@ test('onboarding step 1 gates progression until story input exists', async ({ pa
     projects: [
       buildBridgeProject({
         ...blankOnboardingProject,
-        projectDir: `/tmp/${blankOnboardingProject.id}`,
       }),
     ],
   });

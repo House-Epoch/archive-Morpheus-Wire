@@ -21,7 +21,6 @@ test('create-project flow validates required fields and leaves the user in the d
     createProjectResult: createdProject,
     selectProjectResult: {
       projectId: createdProject.id,
-      projectDir: `/tmp/${createdProject.id}`,
       apiBaseUrl: 'http://127.0.0.1:8000',
     },
   });
@@ -50,7 +49,7 @@ test('create-project flow validates required fields and leaves the user in the d
 test('create-project flow surfaces bridge creation errors without leaving the modal', async ({ page }) => {
   await mockBridgeApi(page, {
     projects: [],
-    createProjectError: 'Project directory is not writable.',
+    createProjectError: 'Project workspace is not writable.',
   });
 
   await page.goto('/');
@@ -58,7 +57,7 @@ test('create-project flow surfaces bridge creation errors without leaving the mo
   await page.getByTestId('create-project-name').fill('Write-Protected Project');
   await page.getByTestId('create-project-submit').click();
 
-  await expect(page.getByTestId('create-project-error')).toHaveText('Project directory is not writable.');
+  await expect(page.getByTestId('create-project-error')).toHaveText('Project workspace is not writable.');
   await expect(page.getByTestId('create-project-modal')).toBeVisible();
 });
 
@@ -80,7 +79,6 @@ test('see-how-it-works modal opens, advances, and closes from the home screen', 
 test('existing project selection hydrates the workspace, shows worker state, and returns home', async ({ page }) => {
   const desktopProject = buildBridgeProject({
     ...generatingAssetsSnapshot.project,
-    projectDir: `/tmp/${fixtureProjectId}`,
   });
 
   await mockBridgeApi(page, {
@@ -117,7 +115,6 @@ test('existing project selection hydrates the workspace, shows worker state, and
 test('project selection surfaces backend start failures on the home screen', async ({ page }) => {
   const desktopProject = buildBridgeProject({
     ...generatingAssetsSnapshot.project,
-    projectDir: `/tmp/${fixtureProjectId}`,
   });
 
   await mockBridgeApi(page, {
@@ -138,7 +135,6 @@ test('onboarding submit surfaces backend failures and keeps the user in setup', 
     projects: [
       buildBridgeProject({
         ...onboardingProject,
-        projectDir: `/tmp/${onboardingProject.id}`,
       }),
     ],
   });

@@ -13,7 +13,6 @@ test('shows an inline error when a workflow approval request fails', async ({ pa
     projects: [
       buildBridgeProject({
         ...referenceReviewSnapshot.project,
-        projectDir: `/tmp/${referenceReviewSnapshot.project.id}`,
       }),
     ],
   });
@@ -41,7 +40,6 @@ test('shows an inline error when the top-bar continue action fails during timeli
     projects: [
       buildBridgeProject({
         ...timelineReviewSnapshot.project,
-        projectDir: `/tmp/${timelineReviewSnapshot.project.id}`,
       }),
     ],
   });

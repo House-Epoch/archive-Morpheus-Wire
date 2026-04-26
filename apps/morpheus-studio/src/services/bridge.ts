@@ -186,7 +186,7 @@ export const bridgeService = {
   },
 
   async selectProject(projectId: string): Promise<{ projectId: string; apiBaseUrl: string } | null> {
-    const result = await bridgeFetch<{ projectId: string; projectDir: string; apiBaseUrl: string }>(
+    const result = await bridgeFetch<{ projectId: string; apiBaseUrl: string }>(
       `/bridge/projects/${encodeURIComponent(projectId)}/select`,
       { method: 'POST' },
     );
@@ -208,10 +208,6 @@ export const bridgeService = {
   async returnToProjects(): Promise<BridgeBackendState | null> {
     const state = await bridgeFetch<BridgeBackendState>('/bridge/return-to-projects', { method: 'POST' });
     return state;
-  },
-
-  async openProjectFolder(projectId: string): Promise<void> {
-    void projectId;
   },
 
   // Cascading delete via the bridge. Clears user_projects, every

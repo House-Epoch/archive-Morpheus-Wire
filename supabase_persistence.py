@@ -284,7 +284,6 @@ def project_metadata_from_dir(project_dir: Path) -> dict[str, Any]:
         "status": _project_phase_status(manifest),
         "storage_prefix": project_dir.name,
         "metadata": {
-            "localProjectDir": str(project_dir),
             "frameBudget": onboarding.get("frameBudget"),
             "mediaStyle": onboarding.get("mediaStyle"),
             "creativeFreedom": onboarding.get("creativeFreedom"),

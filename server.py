@@ -4658,7 +4658,6 @@ async def health():
         "supabaseConfigured": supabase_configured,
         "replicateConfigured": bool(REPLICATE_API_TOKEN),
         "xaiConfigured": bool(XAI_API_KEY),
-        "projectsRoot": str(PROJECTS_ROOT),
     }
     return JSONResponse(status_code=200 if overall_ok else 503, content=body)
 

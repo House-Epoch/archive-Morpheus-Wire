@@ -17,7 +17,6 @@ test.beforeEach(async ({ page }) => {
 test('home screen keeps the featured project and create controls visible across the mobile breakpoint', async ({ page }) => {
   const desktopProject = buildBridgeProject({
     ...generatingAssetsSnapshot.project,
-    projectDir: `/tmp/${fixtureProjectId}`,
   });
 
   await mockBridgeApi(page, {
@@ -57,7 +56,6 @@ test('create-project modal remains fully visible inside a short mobile viewport'
 test('workspace reflows from desktop split view to tablet stack and mobile shell on resize', async ({ page }) => {
   const desktopProject = buildBridgeProject({
     ...generatingAssetsSnapshot.project,
-    projectDir: `/tmp/${fixtureProjectId}`,
   });
 
   await mockBridgeApi(page, {

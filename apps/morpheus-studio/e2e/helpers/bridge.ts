@@ -7,7 +7,6 @@ import type {
 
 type BridgeSelectProjectResult = {
   projectId: string;
-  projectDir: string;
   apiBaseUrl: string;
 };
 
@@ -29,7 +28,7 @@ export type BridgeCallLog = {
 
 declare global {
   interface Window {
-    __screenwireCalls?: BridgeCallLog;
+    __bridgeCalls?: BridgeCallLog;
   }
 }
 
@@ -46,7 +45,6 @@ export function buildBridgeProject(overrides: Partial<BridgeProjectSummary> = {}
     creativityLevel: 'balanced',
     generationMode: 'assisted',
     progress: 0,
-    projectDir: '/tmp/bridge-project',
     coverImageUrl: null,
     coverSummary: null,
     ...overrides,
@@ -71,7 +69,7 @@ export async function mockBridgeApi(page: Page, scenario: BridgeScenario): Promi
   };
 
   await page.addInitScript(() => {
-    window.__screenwireCalls = {
+    window.__bridgeCalls = {
       createProject: [],
       selectProject: [],
       returnToProjects: 0,
@@ -134,9 +132,6 @@ export async function mockBridgeApi(page: Page, scenario: BridgeScenario): Promi
         creativityLevel: payload.creativityLevel || 'balanced',
         generationMode: 'assisted',
         progress: 0,
-        projectDir: `/tmp/${String(payload.name || 'project')
-          .toLowerCase()
-          .replace(/\s+/g, '_')}`,
         coverImageUrl: null,
         coverSummary: null,
       };
@@ -156,7 +151,6 @@ export async function mockBridgeApi(page: Page, scenario: BridgeScenario): Promi
       }
       const result = scenario.selectProjectResult || {
         projectId,
-        projectDir: `/tmp/${projectId}`,
         apiBaseUrl,
       };
       backendState = {
@@ -179,5 +173,5 @@ export async function mockBridgeApi(page: Page, scenario: BridgeScenario): Promi
 }
 
 export async function readBridgeCallLog(page: Page): Promise<BridgeCallLog> {
-  return callLogs.get(page) || page.evaluate(() => window.__screenwireCalls as BridgeCallLog);
+  return callLogs.get(page) || page.evaluate(() => window.__bridgeCalls as BridgeCallLog);
 }

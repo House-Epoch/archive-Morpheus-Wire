@@ -9,7 +9,6 @@ export async function openGeneratingProject(page: Page): Promise<void> {
     projects: [
       buildBridgeProject({
         ...generatingAssetsSnapshot.project,
-        projectDir: `/tmp/${fixtureProjectId}`,
       }),
     ],
   });

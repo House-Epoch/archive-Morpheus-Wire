@@ -1188,7 +1188,6 @@ def _build_project_summary_from_dir(
         "generationMode": "assisted",
         "progress": phase_summary["progress"],
         "currentGate": current_gate_for_status(phase_summary["status"]),
-        "projectDir": str(project_dir),
         "coverImageUrl": project_cover_url(project_id, cover_path),
         "coverSummary": cover_meta.get("summary") if isinstance(cover_meta.get("summary"), str) else None,
     }
@@ -2687,7 +2686,6 @@ def _summary_from_row(row: dict[str, Any]) -> dict[str, Any]:
         "generationMode": "assisted",
         "progress": int(row.get("progress") or 0),
         "currentGate": row.get("current_gate") or current_gate_for_status(str(row.get("status") or "")),
-        "projectDir": None,
         "coverImageUrl": cover_image_url,
         "coverSummary": (summary or {}).get("coverSummary"),
     }
@@ -3043,7 +3041,6 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
         )
     return {
         "projectId": project_id,
-        "projectDir": str(project_dir),
         "apiBaseUrl": f"{str(request.base_url).rstrip('/')}/runtime/{project_id}",
     }
 

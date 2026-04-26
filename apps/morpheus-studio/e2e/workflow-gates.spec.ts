@@ -20,7 +20,6 @@ async function openFixtureProject(page: Page, snapshot: typeof generatingAssetsS
     projects: [
       buildBridgeProject({
         ...snapshot.project,
-        projectDir: `/tmp/${snapshot.project.id}`,
       }),
     ],
   });

@@ -8,7 +8,6 @@ export interface BridgeProjectSummary {
   creativityLevel: 'strict' | 'balanced' | 'creative' | 'unbounded';
   generationMode: 'guided' | 'assisted' | 'open';
   progress: number;
-  projectDir: string;
   coverImageUrl?: string | null;
   coverSummary?: string | null;
 }

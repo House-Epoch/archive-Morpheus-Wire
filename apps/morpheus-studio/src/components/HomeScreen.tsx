@@ -5,7 +5,6 @@ import {
   ChevronDown,
   ChevronUp,
   Clock3,
-  FolderOpen,
   Loader2,
   Plus,
   Trash2,
@@ -554,7 +553,7 @@ export function HomeScreen() {
                 className="directory-folder-link"
                 onClick={() => void handleProjectClick(featuredProject)}
               >
-                <FolderOpen size={15} />
+                <ArrowRight size={15} />
                 Jump back into the last visual build
               </button>
             </aside>

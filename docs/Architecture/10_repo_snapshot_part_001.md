@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-26T11:01:16.068068+00:00`
+- Generated at: `2026-04-26T11:10:42.651741+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `455`
-- Text files embedded: `420`
+- Included files: `456`
+- Text files embedded: `421`
 - Binary files summarized: `35`
-- Total bytes scanned: `9071007`
+- Total bytes scanned: `9069936`
 
 ## `.agents/skills/testing-cloud-storage/SKILL.md`
 
@@ -8845,7 +8845,6 @@ test('shows an inline error when a workflow approval request fails', async ({ pa
     projects: [
       buildBridgeProject({
         ...referenceReviewSnapshot.project,
-        projectDir: `/tmp/${referenceReviewSnapshot.project.id}`,
       }),
     ],
   });
@@ -8873,7 +8872,6 @@ test('shows an inline error when the top-bar continue action fails during timeli
     projects: [
       buildBridgeProject({
         ...timelineReviewSnapshot.project,
-        projectDir: `/tmp/${timelineReviewSnapshot.project.id}`,
       }),
     ],
   });
@@ -9180,7 +9178,6 @@ export async function openGeneratingProject(page: Page): Promise<void> {
     projects: [
       buildBridgeProject({
         ...generatingAssetsSnapshot.project,
-        projectDir: `/tmp/${fixtureProjectId}`,
       }),
     ],
   });
@@ -9334,7 +9331,6 @@ import type {
 
 type BridgeSelectProjectResult = {
   projectId: string;
-  projectDir: string;
   apiBaseUrl: string;
 };
 
@@ -9356,7 +9352,7 @@ export type BridgeCallLog = {
 
 declare global {
   interface Window {
-    __screenwireCalls?: BridgeCallLog;
+    __bridgeCalls?: BridgeCallLog;
   }
 }
 
@@ -9373,7 +9369,6 @@ export function buildBridgeProject(overrides: Partial<BridgeProjectSummary> = {}
     creativityLevel: 'balanced',
     generationMode: 'assisted',
     progress: 0,
-    projectDir: '/tmp/bridge-project',
     coverImageUrl: null,
     coverSummary: null,
     ...overrides,
@@ -9398,7 +9393,7 @@ export async function mockBridgeApi(page: Page, scenario: BridgeScenario): Promi
   };
 
   await page.addInitScript(() => {
-    window.__screenwireCalls = {
+    window.__bridgeCalls = {
       createProject: [],
       selectProject: [],
       returnToProjects: 0,
@@ -9461,9 +9456,6 @@ export async function mockBridgeApi(page: Page, scenario: BridgeScenario): Promi
         creativityLevel: payload.creativityLevel || 'balanced',
         generationMode: 'assisted',
         progress: 0,
-        projectDir: `/tmp/${String(payload.name || 'project')
-          .toLowerCase()
-          .replace(/\s+/g, '_')}`,
         coverImageUrl: null,
         coverSummary: null,
       };
@@ -9483,7 +9475,6 @@ export async function mockBridgeApi(page: Page, scenario: BridgeScenario): Promi
       }
       const result = scenario.selectProjectResult || {
         projectId,
-        projectDir: `/tmp/${projectId}`,
         apiBaseUrl,
       };
       backendState = {
@@ -9506,7 +9497,7 @@ export async function mockBridgeApi(page: Page, scenario: BridgeScenario): Promi
 }
 
 export async function readBridgeCallLog(page: Page): Promise<BridgeCallLog> {
-  return callLogs.get(page) || page.evaluate(() => window.__screenwireCalls as BridgeCallLog);
+  return callLogs.get(page) || page.evaluate(() => window.__bridgeCalls as BridgeCallLog);
 }
 ```
 
@@ -9743,7 +9734,6 @@ test('onboarding step 1 gates progression until story input exists', async ({ pa
     projects: [
       buildBridgeProject({
         ...blankOnboardingProject,
-        projectDir: `/tmp/${blankOnboardingProject.id}`,
       }),
     ],
   });
@@ -9792,7 +9782,6 @@ test('create-project flow validates required fields and leaves the user in the d
     createProjectResult: createdProject,
     selectProjectResult: {
       projectId: createdProject.id,
-      projectDir: `/tmp/${createdProject.id}`,
       apiBaseUrl: 'http://127.0.0.1:8000',
     },
   });
@@ -9821,7 +9810,7 @@ test('create-project flow validates required fields and leaves the user in the d
 test('create-project flow surfaces bridge creation errors without leaving the modal', async ({ page }) => {
   await mockBridgeApi(page, {
     projects: [],
-    createProjectError: 'Project directory is not writable.',
+    createProjectError: 'Project workspace is not writable.',
   });
 
   await page.goto('/');
@@ -9829,7 +9818,7 @@ test('create-project flow surfaces bridge creation errors without leaving the mo
   await page.getByTestId('create-project-name').fill('Write-Protected Project');
   await page.getByTestId('create-project-submit').click();
 
-  await expect(page.getByTestId('create-project-error')).toHaveText('Project directory is not writable.');
+  await expect(page.getByTestId('create-project-error')).toHaveText('Project workspace is not writable.');
   await expect(page.getByTestId('create-project-modal')).toBeVisible();
 });
 
@@ -9851,7 +9840,6 @@ test('see-how-it-works modal opens, advances, and closes from the home screen', 
 test('existing project selection hydrates the workspace, shows worker state, and returns home', async ({ page }) => {
   const desktopProject = buildBridgeProject({
     ...generatingAssetsSnapshot.project,
-    projectDir: `/tmp/${fixtureProjectId}`,
   });
 
   await mockBridgeApi(page, {
@@ -9888,7 +9876,6 @@ test('existing project selection hydrates the workspace, shows worker state, and
 test('project selection surfaces backend start failures on the home screen', async ({ page }) => {
   const desktopProject = buildBridgeProject({
     ...generatingAssetsSnapshot.project,
-    projectDir: `/tmp/${fixtureProjectId}`,
   });
 
   await mockBridgeApi(page, {
@@ -9909,7 +9896,6 @@ test('onboarding submit surfaces backend failures and keeps the user in setup', 
     projects: [
       buildBridgeProject({
         ...onboardingProject,
-        projectDir: `/tmp/${onboardingProject.id}`,
       }),
     ],
   });
@@ -9977,7 +9963,6 @@ test.beforeEach(async ({ page }) => {
 test('home screen keeps the featured project and create controls visible across the mobile breakpoint', async ({ page }) => {
   const desktopProject = buildBridgeProject({
     ...generatingAssetsSnapshot.project,
-    projectDir: `/tmp/${fixtureProjectId}`,
   });
 
   await mockBridgeApi(page, {
@@ -10017,7 +10002,6 @@ test('create-project modal remains fully visible inside a short mobile viewport'
 test('workspace reflows from desktop split view to tablet stack and mobile shell on resize', async ({ page }) => {
   const desktopProject = buildBridgeProject({
     ...generatingAssetsSnapshot.project,
-    projectDir: `/tmp/${fixtureProjectId}`,
   });
 
   await mockBridgeApi(page, {
@@ -10097,7 +10081,6 @@ async function openFixtureProject(page: Page, snapshot: typeof generatingAssetsS
     projects: [
       buildBridgeProject({
         ...snapshot.project,
-        projectDir: `/tmp/${snapshot.project.id}`,
       }),
     ],
   });
@@ -31360,11 +31343,12 @@ function OverflowMediaImage({
   eager?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [shouldMount, setShouldMount] = useState(eager);
+  const canObserve = typeof window !== 'undefined' && 'IntersectionObserver' in window;
+  const [isVisible, setIsVisible] = useState(() => eager || !canObserve);
+  const shouldMount = eager || !canObserve || isVisible;
 
   useEffect(() => {
-    if (eager || typeof window === 'undefined' || !('IntersectionObserver' in window)) {
-      setShouldMount(true);
+    if (eager || !canObserve) {
       return;
     }
     const node = ref.current;
@@ -31372,12 +31356,12 @@ function OverflowMediaImage({
       return;
     }
     const observer = new IntersectionObserver(
-      ([entry]) => setShouldMount(entry.isIntersecting),
+      ([entry]) => setIsVisible(entry.isIntersecting),
       { root: null, rootMargin: CARD_MEDIA_ROOT_MARGIN, threshold: 0 },
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [eager]);
+  }, [canObserve, eager]);
 
   return (
     <div ref={ref} className="overflow-media-slot">
@@ -33169,7 +33153,6 @@ import {
   ChevronDown,
   ChevronUp,
   Clock3,
-  FolderOpen,
   Loader2,
   Plus,
   Trash2,
@@ -33718,7 +33701,7 @@ export function HomeScreen() {
                 className="directory-folder-link"
                 onClick={() => void handleProjectClick(featuredProject)}
               >
-                <FolderOpen size={15} />
+                <ArrowRight size={15} />
                 Jump back into the last visual build
               </button>
             </aside>
@@ -36295,11 +36278,12 @@ function OverflowMediaImage({
   eager?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [shouldMount, setShouldMount] = useState(eager);
+  const canObserve = typeof window !== 'undefined' && 'IntersectionObserver' in window;
+  const [isVisible, setIsVisible] = useState(() => eager || !canObserve);
+  const shouldMount = eager || !canObserve || isVisible;
 
   useEffect(() => {
-    if (eager || typeof window === 'undefined' || !('IntersectionObserver' in window)) {
-      setShouldMount(true);
+    if (eager || !canObserve) {
       return;
     }
     const node = ref.current;
@@ -36307,12 +36291,12 @@ function OverflowMediaImage({
       return;
     }
     const observer = new IntersectionObserver(
-      ([entry]) => setShouldMount(entry.isIntersecting),
+      ([entry]) => setIsVisible(entry.isIntersecting),
       { root: null, rootMargin: MOBILE_CARD_MEDIA_ROOT_MARGIN, threshold: 0 },
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [eager]);
+  }, [canObserve, eager]);
 
   return (
     <div ref={ref} className="overflow-media-slot">
@@ -37130,7 +37114,7 @@ export function MobileTimelineTray() {
 ## `apps/morpheus-studio/src/components/MorpheusLogo.tsx`
 
 ```tsx
-import { useEffect, useState } from 'react';
+import { useTime } from '../hooks/useTime';
 
 export const MW_COLORS = {
   primary: '#7B5CFF',
@@ -37255,26 +37239,6 @@ export function AnimatedLogo({
       )}
     </svg>
   );
-}
-
-// Hook: requestAnimationFrame-driven clock in seconds. Pauses when `running`
-// is false (still iterates rAF but doesn't bump state — keeps the effect
-// subscription clean so consumers can toggle pause without remount).
-export function useTime(running = true) {
-  const [t, setT] = useState(0);
-  useEffect(() => {
-    let raf = 0;
-    let last = performance.now();
-    const loop = (now: number) => {
-      const dt = (now - last) / 1000;
-      last = now;
-      if (running) setT((p) => p + dt);
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
-  }, [running]);
-  return t;
 }
 
 interface WordmarkProps {
@@ -39403,15 +39367,7 @@ export function StagingBlockMap({
   );
   const [activeBeat, setActiveBeat] = useState<BeatName>('start');
   const [autoPlay, setAutoPlay] = useState(false);
-
-  useEffect(() => {
-    if (!beats.length) {
-      return;
-    }
-    if (!beats.includes(activeBeat)) {
-      setActiveBeat(beats[0]);
-    }
-  }, [activeBeat, beats]);
+  const activeBeatName = beats.includes(activeBeat) ? activeBeat : beats[0];
 
   useEffect(() => {
     if (!autoPlay || compact || beats.length < 2) {
@@ -39419,8 +39375,8 @@ export function StagingBlockMap({
     }
     const timer = window.setInterval(() => {
       setActiveBeat((current) => {
-        const index = Math.max(0, beats.indexOf(current));
-        return beats[(index + 1) % beats.length];
+        const index = beats.indexOf(current);
+        return beats[(index >= 0 ? index + 1 : 0) % beats.length];
       });
     }, 1800);
     return () => window.clearInterval(timer);
@@ -39430,7 +39386,7 @@ export function StagingBlockMap({
     return null;
   }
 
-  const beat = stagingPlan[activeBeat] || stagingPlan[beats[0]];
+  const beat = stagingPlan[activeBeatName] || stagingPlan[beats[0]];
   if (!beat) {
     return null;
   }
@@ -39457,7 +39413,7 @@ export function StagingBlockMap({
               <button
                 key={beatName}
                 type="button"
-                className={`staging-beat-pill ${activeBeat === beatName ? 'is-active' : ''}`}
+                className={`staging-beat-pill ${activeBeatName === beatName ? 'is-active' : ''}`}
                 onClick={() => setActiveBeat(beatName)}
               >
                 {beatName}
@@ -39477,7 +39433,7 @@ export function StagingBlockMap({
         ) : beats.length > 1 ? (
           <div className="staging-compact-beats" aria-label={`${beats.length} staging beats`}>
             {beats.map((beatName) => (
-              <span key={beatName} className={activeBeat === beatName ? 'is-active' : ''}>
+              <span key={beatName} className={activeBeatName === beatName ? 'is-active' : ''}>
                 {compactLabel(beatName)}
               </span>
             ))}
@@ -52151,6 +52107,33 @@ export function useMousePosition(): MousePosition {
 }
 ```
 
+## `apps/morpheus-studio/src/hooks/useTime.ts`
+
+```typescript
+import { useEffect, useState } from 'react';
+
+// requestAnimationFrame-driven clock in seconds. Pauses when `running` is
+// false while keeping the subscription stable for pause/resume toggles.
+export function useTime(running = true) {
+  const [t, setT] = useState(0);
+  useEffect(() => {
+    let raf = 0;
+    let last = performance.now();
+    const loop = (now: number) => {
+      const dt = (now - last) / 1000;
+      last = now;
+      if (running) {
+        setT((p) => p + dt);
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [running]);
+  return t;
+}
+```
+
 ## `apps/morpheus-studio/src/hooks/useWindowSize.ts`
 
 ```typescript
@@ -52963,8 +52946,8 @@ export interface PermissionDefinition {
 export const permissionCatalog: PermissionDefinition[] = [
   {
     id: 'view_directory',
-    label: 'Project directory',
-    description: 'See the private project directory and open project cards.',
+    label: 'Project hub',
+    description: 'See the private project hub and open project cards.',
   },
   {
     id: 'view_beta_news',
@@ -57763,7 +57746,7 @@ export const bridgeService = {
   },
 
   async selectProject(projectId: string): Promise<{ projectId: string; apiBaseUrl: string } | null> {
-    const result = await bridgeFetch<{ projectId: string; projectDir: string; apiBaseUrl: string }>(
+    const result = await bridgeFetch<{ projectId: string; apiBaseUrl: string }>(
       `/bridge/projects/${encodeURIComponent(projectId)}/select`,
       { method: 'POST' },
     );
@@ -57785,10 +57768,6 @@ export const bridgeService = {
   async returnToProjects(): Promise<BridgeBackendState | null> {
     const state = await bridgeFetch<BridgeBackendState>('/bridge/return-to-projects', { method: 'POST' });
     return state;
-  },
-
-  async openProjectFolder(projectId: string): Promise<void> {
-    void projectId;
   },
 
   // Cascading delete via the bridge. Clears user_projects, every
@@ -58526,7 +58505,6 @@ export interface BridgeProjectSummary {
   creativityLevel: 'strict' | 'balanced' | 'creative' | 'unbounded';
   generationMode: 'guided' | 'assisted' | 'open';
   progress: number;
-  projectDir: string;
   coverImageUrl?: string | null;
   coverSummary?: string | null;
 }
@@ -107139,7 +107117,6 @@ async def health():
         "supabaseConfigured": supabase_configured,
         "replicateConfigured": bool(REPLICATE_API_TOKEN),
         "xaiConfigured": bool(XAI_API_KEY),
-        "projectsRoot": str(PROJECTS_ROOT),
     }
     return JSONResponse(status_code=200 if overall_ok else 503, content=body)
 
@@ -122946,7 +122923,6 @@ def project_metadata_from_dir(project_dir: Path) -> dict[str, Any]:
         "status": _project_phase_status(manifest),
         "storage_prefix": project_dir.name,
         "metadata": {
-            "localProjectDir": str(project_dir),
             "frameBudget": onboarding.get("frameBudget"),
             "mediaStyle": onboarding.get("mediaStyle"),
             "creativeFreedom": onboarding.get("creativeFreedom"),
@@ -142976,7 +142952,6 @@ def _build_project_summary_from_dir(
         "generationMode": "assisted",
         "progress": phase_summary["progress"],
         "currentGate": current_gate_for_status(phase_summary["status"]),
-        "projectDir": str(project_dir),
         "coverImageUrl": project_cover_url(project_id, cover_path),
         "coverSummary": cover_meta.get("summary") if isinstance(cover_meta.get("summary"), str) else None,
     }
@@ -144475,7 +144450,6 @@ def _summary_from_row(row: dict[str, Any]) -> dict[str, Any]:
         "generationMode": "assisted",
         "progress": int(row.get("progress") or 0),
         "currentGate": row.get("current_gate") or current_gate_for_status(str(row.get("status") or "")),
-        "projectDir": None,
         "coverImageUrl": cover_image_url,
         "coverSummary": (summary or {}).get("coverSummary"),
     }
@@ -144831,7 +144805,6 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
         )
     return {
         "projectId": project_id,
-        "projectDir": str(project_dir),
         "apiBaseUrl": f"{str(request.base_url).rstrip('/')}/runtime/{project_id}",
     }
 
