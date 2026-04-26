@@ -43,6 +43,7 @@ export function ProjectWorkspace() {
     updateWorkerStatus,
     updateProjectStatus,
     updateProjectProgress,
+    addMessage,
   } = useMorpheusStore();
   const { isMobile } = useWindowSize();
   const projectId = currentProject?.id ?? null;
@@ -87,6 +88,57 @@ export function ProjectWorkspace() {
   // trailing refresh when it completes.
   const refreshInFlightRef = useRef<boolean>(false);
   const refreshPendingRef = useRef<boolean>(false);
+  const previousCheckpointStatusRef = useRef<ProjectStatus | null>(null);
+  const injectedCheckpointKeysRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!projectId || !projectStatus) {
+      previousCheckpointStatusRef.current = projectStatus;
+      return;
+    }
+
+    const previous = previousCheckpointStatusRef.current;
+    previousCheckpointStatusRef.current = projectStatus;
+    const checkpointByStatus: Partial<Record<ProjectStatus, {
+      gate: 'skeleton' | 'references' | 'timeline';
+      content: string;
+      actions: Array<'new_seed' | 'edit' | 'accept'>;
+    }>> = {
+      skeleton_review: {
+        gate: 'skeleton',
+        content: 'Outline is complete. Review the scene plan here, request changes, generate a new seed, or accept it to start reference generation.',
+        actions: ['new_seed', 'edit', 'accept'],
+      },
+      reference_review: {
+        gate: 'references',
+        content: 'Reference images are ready. Review cast, location, and prop images, request changes, or accept them to begin frame generation.',
+        actions: ['edit', 'accept'],
+      },
+      timeline_review: {
+        gate: 'timeline',
+        content: 'Timeline frames are ready. Review the cut, request changes, or accept it to begin video generation.',
+        actions: ['edit', 'accept'],
+      },
+    };
+    const checkpoint = checkpointByStatus[projectStatus];
+    if (!checkpoint) {
+      return;
+    }
+    const key = `${projectId}:${projectStatus}`;
+    if (previous === projectStatus && injectedCheckpointKeysRef.current.has(key)) {
+      return;
+    }
+    injectedCheckpointKeysRef.current.add(key);
+    addMessage({
+      role: 'system',
+      content: checkpoint.content,
+      checkpoint: {
+        gate: checkpoint.gate,
+        actions: checkpoint.actions,
+        projectId,
+      },
+    });
+  }, [projectId, projectStatus, addMessage]);
 
   const refreshWorkspace = useCallback(async () => {
     if (!projectId) {

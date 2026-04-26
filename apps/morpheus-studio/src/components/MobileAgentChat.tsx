@@ -1,7 +1,16 @@
 import { useState, useRef, useEffect } from 'react';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
-import { Film, PanelLeft } from 'lucide-react';
+import { Check, Film, PanelLeft, Pencil, RefreshCw } from 'lucide-react';
+import type { AgentMessage } from '../types';
+
+type CheckpointAction = NonNullable<AgentMessage['checkpoint']>['actions'][number];
+
+const CHECKPOINT_ACTION_LABEL: Record<CheckpointAction, string> = {
+  new_seed: 'New Seed',
+  edit: 'Edit',
+  accept: 'Accept',
+};
 
 export function MobileAgentChat() {
   const { 
@@ -21,6 +30,8 @@ export function MobileAgentChat() {
 
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
+  const [checkpointError, setCheckpointError] = useState<string | null>(null);
+  const [checkpointAction, setCheckpointAction] = useState<CheckpointAction | null>(null);
   const [chatMode, setChatMode] = useState<'suggest' | 'apply' | 'regenerate'>('suggest');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -54,6 +65,25 @@ export function MobileAgentChat() {
     scrollToBottom();
   }, [messages]);
 
+  const activeCheckpointGate =
+    currentProject?.status === 'skeleton_review'
+      ? 'skeleton'
+      : currentProject?.status === 'reference_review'
+        ? 'references'
+        : currentProject?.status === 'timeline_review'
+          ? 'timeline'
+          : null;
+  const activeCheckpoint = [...messages]
+    .reverse()
+    .find(
+      (message) =>
+        message.role === 'system' &&
+        message.checkpoint &&
+        message.checkpoint.gate === activeCheckpointGate &&
+        !message.checkpoint.resolved &&
+        (!message.checkpoint.projectId || message.checkpoint.projectId === currentProjectId)
+    );
+
   useEffect(() => {
     if (!currentProjectId) {
       return;
@@ -63,7 +93,49 @@ export function MobileAgentChat() {
     });
   }, [currentProjectId, focusedItem]);
 
+  const handleCheckpointAction = async (message: AgentMessage, action: CheckpointAction) => {
+    if (!currentProject || !message.checkpoint || checkpointAction) {
+      return;
+    }
+    const feedback = inputValue.trim();
+    if (action === 'edit' && !feedback) {
+      setCheckpointError('Add a short change request before sending an edit.');
+      return;
+    }
+    setCheckpointError(null);
+    setCheckpointAction(action);
+    try {
+      if (action === 'new_seed') {
+        await API.skeleton.generate(currentProject.id);
+        const snapshot = await API.workspace.get(currentProject.id);
+        hydrateWorkspace(snapshot);
+      } else if (action === 'edit') {
+        if (message.checkpoint.gate === 'skeleton') {
+          await API.skeleton.requestEdit(currentProject.id, feedback);
+        } else {
+          await API.workflow.requestChanges(currentProject.id, message.checkpoint.gate, feedback);
+        }
+        const snapshot = await API.workspace.get(currentProject.id);
+        hydrateWorkspace(snapshot);
+        setInputValue('');
+      } else if (action === 'accept') {
+        const snapshot = await API.workflow.approve(currentProject.id, message.checkpoint.gate);
+        hydrateWorkspace(snapshot);
+        setInputValue('');
+      }
+    } catch (error) {
+      console.error(`Failed mobile checkpoint action ${action}:`, error);
+      setCheckpointError(error instanceof Error ? error.message : 'Checkpoint action failed.');
+    } finally {
+      setCheckpointAction(null);
+    }
+  };
+
   const handleSend = async () => {
+    if (activeCheckpoint) {
+      await handleCheckpointAction(activeCheckpoint, 'edit');
+      return;
+    }
     if (isTyping) return;
     if (!inputValue.trim()) return;
 
@@ -121,8 +193,34 @@ export function MobileAgentChat() {
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      handleSend();
+      void handleSend();
     }
+  };
+
+  const renderCheckpointActions = (message: AgentMessage) => {
+    if (!message.checkpoint) return null;
+    if (message.id !== activeCheckpoint?.id) return null;
+    return (
+      <div className="checkpoint-actions">
+        {message.checkpoint.actions.map((action) => {
+          const isBusy = checkpointAction === action;
+          const disabled = Boolean(checkpointAction) || (action === 'edit' && !inputValue.trim());
+          const Icon = action === 'accept' ? Check : action === 'new_seed' ? RefreshCw : Pencil;
+          return (
+            <button
+              key={action}
+              type="button"
+              className={`checkpoint-action checkpoint-action-${action}`}
+              onClick={() => void handleCheckpointAction(message, action)}
+              disabled={disabled}
+            >
+              <Icon size={14} />
+              {isBusy ? 'Working...' : CHECKPOINT_ACTION_LABEL[action]}
+            </button>
+          );
+        })}
+      </div>
+    );
   };
 
   return (
@@ -232,42 +330,53 @@ export function MobileAgentChat() {
         )}
         
         {messages.map((message) => (
-          <div
-            key={message.id}
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: message.role === 'user' ? 'flex-end' : 'flex-start',
-              gap: '4px',
-              animation: 'fadeIn 0.3s ease',
-            }}
-          >
-            {message.focusTarget && message.role === 'user' && (
-              <div style={{
-                padding: '4px 10px',
-                background: 'var(--accent-dim)',
-                borderRadius: '12px',
-                fontSize: '10px',
-                color: 'var(--accent)',
-              }}>
-                Focusing on: {message.focusTarget.name}
-              </div>
-            )}
-            <div style={{
-              maxWidth: '85%',
-              padding: '12px 16px',
-              borderRadius: message.role === 'user' ? '18px 18px 4px 18px' : '18px 18px 18px 4px',
-              background: message.role === 'user' ? 'var(--accent)' : 'var(--bg-secondary)',
-              color: message.role === 'user' ? 'var(--bg-primary)' : 'var(--text-primary)',
-              fontSize: '15px',
-              lineHeight: 1.5,
-            }}>
-              {message.content}
+          message.role === 'system' && message.checkpoint ? (
+            <div key={message.id} className="checkpoint-card checkpoint-card-mobile">
+              <div className="checkpoint-card-kicker">{message.checkpoint.gate} review</div>
+              <div className="checkpoint-card-copy">{message.content}</div>
+              {renderCheckpointActions(message)}
+              <span className="chat-timestamp">
+                {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </span>
             </div>
-            <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-              {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-            </span>
-          </div>
+          ) : (
+            <div
+              key={message.id}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: message.role === 'user' ? 'flex-end' : 'flex-start',
+                gap: '4px',
+                animation: 'fadeIn 0.3s ease',
+              }}
+            >
+              {message.focusTarget && message.role === 'user' && (
+                <div style={{
+                  padding: '4px 10px',
+                  background: 'var(--accent-dim)',
+                  borderRadius: '12px',
+                  fontSize: '10px',
+                  color: 'var(--accent)',
+                }}>
+                  Focusing on: {message.focusTarget.name}
+                </div>
+              )}
+              <div style={{
+                maxWidth: '85%',
+                padding: '12px 16px',
+                borderRadius: message.role === 'user' ? '18px 18px 4px 18px' : '18px 18px 18px 4px',
+                background: message.role === 'user' ? 'var(--accent)' : 'var(--bg-secondary)',
+                color: message.role === 'user' ? 'var(--bg-primary)' : 'var(--text-primary)',
+                fontSize: '15px',
+                lineHeight: 1.5,
+              }}>
+                {message.content}
+              </div>
+              <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </span>
+            </div>
+          )
         ))}
         
         {isTyping && (
@@ -317,25 +426,27 @@ export function MobileAgentChat() {
         borderTop: '1px solid var(--border-subtle)',
         background: 'var(--bg-secondary)',
       }}>
-        <div style={{ display: 'flex', gap: '6px', marginBottom: '10px', justifyContent: 'center' }}>
-          {(['suggest', 'apply', 'regenerate'] as const).map((mode) => (
-            <button
-              key={mode}
-              onClick={() => setChatMode(mode)}
-              style={{
-                padding: '4px 10px',
-                borderRadius: '999px',
-                border: `1px solid ${chatMode === mode ? 'var(--accent)' : 'var(--border-subtle)'}`,
-                background: chatMode === mode ? 'var(--accent-dim)' : 'transparent',
-                color: chatMode === mode ? 'var(--accent)' : 'var(--text-secondary)',
-                fontSize: '10px',
-                textTransform: 'uppercase',
-              }}
-            >
-              {mode}
-            </button>
-          ))}
-        </div>
+        {!activeCheckpoint && (
+          <div style={{ display: 'flex', gap: '6px', marginBottom: '10px', justifyContent: 'center' }}>
+            {(['suggest', 'apply', 'regenerate'] as const).map((mode) => (
+              <button
+                key={mode}
+                onClick={() => setChatMode(mode)}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  border: `1px solid ${chatMode === mode ? 'var(--accent)' : 'var(--border-subtle)'}`,
+                  background: chatMode === mode ? 'var(--accent-dim)' : 'transparent',
+                  color: chatMode === mode ? 'var(--accent)' : 'var(--text-secondary)',
+                  fontSize: '10px',
+                  textTransform: 'uppercase',
+                }}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
+        )}
         <div style={{
           display: 'flex',
           alignItems: 'flex-end',
@@ -350,9 +461,9 @@ export function MobileAgentChat() {
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Prompt the film..."
+            placeholder={activeCheckpoint ? 'Write a review change request...' : 'Prompt the film...'}
             rows={1}
-            disabled={isTyping}
+            disabled={isTyping || Boolean(checkpointAction)}
             style={{
               flex: 1,
               background: 'transparent',
@@ -367,30 +478,33 @@ export function MobileAgentChat() {
             }}
           />
           <button
-            onClick={handleSend}
-            disabled={!inputValue.trim() || isTyping}
-            aria-label={isTyping ? 'Sending message' : 'Send message'}
+            onClick={() => activeCheckpoint ? void handleCheckpointAction(activeCheckpoint, 'edit') : void handleSend()}
+            disabled={!inputValue.trim() || isTyping || Boolean(checkpointAction)}
+            aria-label={activeCheckpoint ? 'Send checkpoint edit request' : isTyping ? 'Sending message' : 'Send message'}
             style={{
               padding: '8px 16px',
-              background: inputValue.trim() && !isTyping ? 'var(--accent)' : 'var(--bg-tertiary)',
+              background: inputValue.trim() && !isTyping && !checkpointAction ? 'var(--accent)' : 'var(--bg-tertiary)',
               border: 'none',
               borderRadius: '16px',
-              color: inputValue.trim() && !isTyping ? 'var(--bg-primary)' : 'var(--text-muted)',
+              color: inputValue.trim() && !isTyping && !checkpointAction ? 'var(--bg-primary)' : 'var(--text-muted)',
               fontSize: '14px',
               fontWeight: 500,
-              cursor: inputValue.trim() && !isTyping ? 'pointer' : 'not-allowed',
+              cursor: inputValue.trim() && !isTyping && !checkpointAction ? 'pointer' : 'not-allowed',
             }}
           >
-            {isTyping ? '...' : 'Send'}
+            {checkpointAction === 'edit' || isTyping ? '...' : activeCheckpoint ? 'Edit' : 'Send'}
           </button>
         </div>
+        {checkpointError && <p className="checkpoint-error">{checkpointError}</p>}
         <p style={{ 
           fontSize: '11px', 
           color: 'var(--text-muted)', 
           textAlign: 'center',
           marginTop: '8px' 
         }}>
-          Long press a visual target, then prompt Morpheus to suggest, apply, or regenerate.
+          {activeCheckpoint
+            ? 'Review gate active.'
+            : 'Long press a visual target, then prompt Morpheus to suggest, apply, or regenerate.'}
         </p>
       </div>
     </div>

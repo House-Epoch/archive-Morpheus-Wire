@@ -3690,6 +3690,62 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     return await _workspace_snapshot_async(project_id)
 
 
+_PHASE_NAMES = {
+    0: "Project Scaffold",
+    1: "Narrative Contracts + Parallel Prose",
+    2: "Graph Construction",
+    3: "Asset Generation + Storyboards + Quality Gate",
+    4: "Frame Composition",
+    5: "Video Generation",
+    6: "Final Export",
+}
+
+
+def _stage_context_summary() -> str:
+    """Return current pipeline state for the Morpheus chat system prompt."""
+    manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+    state = _workspace_state()
+    project_status = str(manifest.get("status") or "unknown")
+    phases = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
+
+    lines = ["", "", f"Current project pipeline status: {project_status}."]
+    for phase_num in range(7):
+        phase = phases.get(f"phase_{phase_num}") if isinstance(phases, dict) else None
+        if not isinstance(phase, dict):
+            continue
+        phase_status = str(phase.get("status") or "pending")
+        if phase_status == "pending":
+            continue
+        lines.append(f"Phase {phase_num} ({_PHASE_NAMES.get(phase_num, 'Unknown')}): {phase_status}.")
+
+    approvals = state.get("approvals") if isinstance(state.get("approvals"), dict) else {}
+    approval_labels = {
+        "skeletonApprovedAt": "Skeleton",
+        "referencesApprovedAt": "References",
+        "timelineApprovedAt": "Timeline",
+        "videoApprovedAt": "Video",
+    }
+    for key, label in approval_labels.items():
+        value = approvals.get(key) if isinstance(approvals, dict) else None
+        if value:
+            lines.append(f"{label} approved at {value}.")
+
+    change_requests = state.get("changeRequests")
+    if isinstance(change_requests, list) and change_requests:
+        latest = change_requests[-1]
+        if isinstance(latest, dict):
+            lines.append(
+                "Latest review change request: "
+                f"{latest.get('gate') or 'unknown gate'} at {latest.get('timestamp') or 'unknown time'}."
+            )
+
+    lines.append(
+        "Use this stage context when answering operational questions. "
+        "Do not announce it proactively unless the user asks."
+    )
+    return "\n".join(lines)
+
+
 def _run_morpheus_chat(
     content: str,
     focus_target: dict[str, Any] | None = None,
@@ -3738,6 +3794,7 @@ def _run_morpheus_chat(
         " When a focused frame context is present, treat the provided image_path, video_path, and prompt JSON paths as the authoritative working paths."
     )
     system_prompt += _focus_summary(focus_target, focus_targets)
+    system_prompt += _stage_context_summary()
 
     tool_executor = make_project_tool_executor(
         project_root=PROJECT_DIR,

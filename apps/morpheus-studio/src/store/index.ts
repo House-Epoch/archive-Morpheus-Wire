@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { precacheWorkspaceMedia } from '../services/api';
+import { SkeletonAPI, precacheWorkspaceMedia } from '../services/api';
 import type {
   Project,
   ProjectStatus,
@@ -60,7 +60,7 @@ interface MorpheusState {
   scriptText: string;
   setScriptText: (script: string) => void;
   approveSkeleton: () => void;
-  requestSkeletonEdit: (feedback: string) => void;
+  requestSkeletonEdit: (feedback: string) => Promise<void>;
 
   // Entities
   entities: Entity[];
@@ -268,9 +268,11 @@ export const useMorpheusStore = create<MorpheusState>()(
           return state;
         });
       },
-      requestSkeletonEdit: (feedback) => {
-        // In real implementation, this would send feedback to the agent
-        console.log('Skeleton edit requested:', feedback);
+      requestSkeletonEdit: async (feedback) => {
+        const projectId = get().currentProject?.id;
+        if (!projectId) return;
+        const skeletonPlan = await SkeletonAPI.requestEdit(projectId, feedback);
+        set({ skeletonPlan });
       },
 
       // Entities
@@ -392,7 +394,14 @@ export const useMorpheusStore = create<MorpheusState>()(
 
       // Agent Chat
       messages: [],
-      setMessages: (messages) => set({ messages }),
+      setMessages: (messages) =>
+        set((state) => {
+          const projectId = state.currentProject?.id;
+          const systemMessages = state.messages.filter(
+            (message) => message.role === 'system' && message.checkpoint?.projectId === projectId
+          );
+          return { messages: [...systemMessages, ...messages.filter((message) => message.role !== 'system')] };
+        }),
       addMessage: (message) =>
         set((state) => ({
           messages: [
@@ -446,7 +455,15 @@ export const useMorpheusStore = create<MorpheusState>()(
           timelineFrames: snapshot.timelineFrames,
           dialogueBlocks: snapshot.dialogueBlocks,
           workers: snapshot.workers || [],
-          messages: snapshot.messages || state.messages,
+          messages: snapshot.messages
+            ? [
+                ...state.messages.filter(
+                  (message) =>
+                    message.role === 'system' && message.checkpoint?.projectId === snapshot.project.id
+                ),
+                ...snapshot.messages.filter((message) => message.role !== 'system'),
+              ]
+            : state.messages,
           workflow: snapshot.workflow || { approvals: {}, changeRequests: [] },
           reports: snapshot.reports || {},
         }));

@@ -1,7 +1,16 @@
 import { useState, useRef, useEffect } from 'react';
 import { useMorpheusStore } from '../store';
 import API, { wsService } from '../services/api';
-import { Focus, SendHorizontal } from 'lucide-react';
+import { Check, Focus, Pencil, RefreshCw, SendHorizontal } from 'lucide-react';
+import type { AgentMessage } from '../types';
+
+type CheckpointAction = NonNullable<AgentMessage['checkpoint']>['actions'][number];
+
+const CHECKPOINT_ACTION_LABEL: Record<CheckpointAction, string> = {
+  new_seed: 'New Seed',
+  edit: 'Edit',
+  accept: 'Accept',
+};
 
 export function AgentChat() {
   const {
@@ -17,6 +26,8 @@ export function AgentChat() {
 
   const [inputValue, setInputValue] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [checkpointError, setCheckpointError] = useState<string | null>(null);
+  const [checkpointAction, setCheckpointAction] = useState<CheckpointAction | null>(null);
   const [chatMode, setChatMode] = useState<'suggest' | 'apply' | 'regenerate'>('suggest');
   // Drive the header connection indicator from the project websocket events.
   // Starts as false; flips true when the backend's /ws/projects/{id} channel
@@ -50,6 +61,25 @@ export function AgentChat() {
     scrollToBottom();
   }, [messages]);
 
+  const activeCheckpointGate =
+    currentProject?.status === 'skeleton_review'
+      ? 'skeleton'
+      : currentProject?.status === 'reference_review'
+        ? 'references'
+        : currentProject?.status === 'timeline_review'
+          ? 'timeline'
+          : null;
+  const activeCheckpoint = [...messages]
+    .reverse()
+    .find(
+      (message) =>
+        message.role === 'system' &&
+        message.checkpoint &&
+        message.checkpoint.gate === activeCheckpointGate &&
+        !message.checkpoint.resolved &&
+        (!message.checkpoint.projectId || message.checkpoint.projectId === currentProject?.id)
+    );
+
   useEffect(() => {
     if (!currentProject) {
       return;
@@ -59,7 +89,49 @@ export function AgentChat() {
     });
   }, [currentProject, focusedItem]);
 
+  const handleCheckpointAction = async (message: AgentMessage, action: CheckpointAction) => {
+    if (!currentProject || !message.checkpoint || checkpointAction) {
+      return;
+    }
+    const feedback = inputValue.trim();
+    if (action === 'edit' && !feedback) {
+      setCheckpointError('Add a short change request before sending an edit.');
+      return;
+    }
+    setCheckpointError(null);
+    setCheckpointAction(action);
+    try {
+      if (action === 'new_seed') {
+        await API.skeleton.generate(currentProject.id);
+        const snapshot = await API.workspace.get(currentProject.id);
+        hydrateWorkspace(snapshot);
+      } else if (action === 'edit') {
+        if (message.checkpoint.gate === 'skeleton') {
+          await API.skeleton.requestEdit(currentProject.id, feedback);
+        } else {
+          await API.workflow.requestChanges(currentProject.id, message.checkpoint.gate, feedback);
+        }
+        const snapshot = await API.workspace.get(currentProject.id);
+        hydrateWorkspace(snapshot);
+        setInputValue('');
+      } else if (action === 'accept') {
+        const snapshot = await API.workflow.approve(currentProject.id, message.checkpoint.gate);
+        hydrateWorkspace(snapshot);
+        setInputValue('');
+      }
+    } catch (error) {
+      console.error(`Failed checkpoint action ${action}:`, error);
+      setCheckpointError(error instanceof Error ? error.message : 'Checkpoint action failed.');
+    } finally {
+      setCheckpointAction(null);
+    }
+  };
+
   const handleSend = async () => {
+    if (activeCheckpoint) {
+      await handleCheckpointAction(activeCheckpoint, 'edit');
+      return;
+    }
     // Guard against re-entry. The button is also `disabled={isSending}`,
     // but the textarea's Enter handler and unmount/remount races can
     // still trigger a second call before React repaints.
@@ -119,8 +191,34 @@ export function AgentChat() {
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      handleSend();
+      void handleSend();
     }
+  };
+
+  const renderCheckpointActions = (message: AgentMessage) => {
+    if (!message.checkpoint) return null;
+    if (message.id !== activeCheckpoint?.id) return null;
+    return (
+      <div className="checkpoint-actions">
+        {message.checkpoint.actions.map((action) => {
+          const isBusy = checkpointAction === action;
+          const disabled = Boolean(checkpointAction) || (action === 'edit' && !inputValue.trim());
+          const Icon = action === 'accept' ? Check : action === 'new_seed' ? RefreshCw : Pencil;
+          return (
+            <button
+              key={action}
+              type="button"
+              className={`checkpoint-action checkpoint-action-${action}`}
+              onClick={() => void handleCheckpointAction(message, action)}
+              disabled={disabled}
+            >
+              <Icon size={14} />
+              {isBusy ? 'Working...' : CHECKPOINT_ACTION_LABEL[action]}
+            </button>
+          );
+        })}
+      </div>
+    );
   };
 
   return (
@@ -149,23 +247,34 @@ export function AgentChat() {
           </div>
         )}
         {messages.map((message) => (
-          <div
-            key={message.id}
-            className={`chat-thread ${message.role === 'user' ? 'chat-thread-user' : 'chat-thread-agent'}`}
-          >
-            {message.focusTarget && message.role === 'user' && (
-              <div className="chat-focus-chip">
-                <Focus size={10} />
-                Focusing on: {message.focusTarget.name}
-              </div>
-            )}
-            <div className={`chat-bubble ${message.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-agent'}`}>
-              <span>{message.content}</span>
+          message.role === 'system' && message.checkpoint ? (
+            <div key={message.id} className="checkpoint-card">
+              <div className="checkpoint-card-kicker">{message.checkpoint.gate} review</div>
+              <div className="checkpoint-card-copy">{message.content}</div>
+              {renderCheckpointActions(message)}
+              <span className="chat-timestamp">
+                {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </span>
             </div>
-            <span className="chat-timestamp">
-              {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-            </span>
-          </div>
+          ) : (
+            <div
+              key={message.id}
+              className={`chat-thread ${message.role === 'user' ? 'chat-thread-user' : 'chat-thread-agent'}`}
+            >
+              {message.focusTarget && message.role === 'user' && (
+                <div className="chat-focus-chip">
+                  <Focus size={10} />
+                  Focusing on: {message.focusTarget.name}
+                </div>
+              )}
+              <div className={`chat-bubble ${message.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-agent'}`}>
+                <span>{message.content}</span>
+              </div>
+              <span className="chat-timestamp">
+                {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </span>
+            </div>
+          )
         ))}
         <div ref={messagesEndRef} />
       </div>
@@ -187,40 +296,57 @@ export function AgentChat() {
       )}
 
       <div className="agent-input-container">
-        <div className="agent-mode-toggle">
-          {(['suggest', 'apply', 'regenerate'] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => setChatMode(mode)}
-              className={`agent-mode-pill ${chatMode === mode ? 'active' : ''}`}
-            >
-              {mode}
-            </button>
-          ))}
-        </div>
+        {!activeCheckpoint && (
+          <div className="agent-mode-toggle">
+            {(['suggest', 'apply', 'regenerate'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setChatMode(mode)}
+                className={`agent-mode-pill ${chatMode === mode ? 'active' : ''}`}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="agent-input-wrapper">
           <textarea
             className="agent-input"
-            placeholder="Prompt a scene, revise a frame, or ask for a script-to-visual change..."
+            placeholder={activeCheckpoint ? 'Write a change request for the current review gate...' : 'Prompt a scene, revise a frame, or ask for a script-to-visual change...'}
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={handleKeyDown}
             rows={1}
-            disabled={isSending}
+            disabled={isSending || Boolean(checkpointAction)}
           />
-          <button
-            type="button"
-            className="agent-send-btn"
-            onClick={handleSend}
-            disabled={!inputValue.trim() || isSending}
-            aria-label={isSending ? 'Sending message' : 'Send message'}
-          >
-            {isSending ? '...' : <SendHorizontal size={16} />}
-          </button>
+          {activeCheckpoint ? (
+            <button
+              type="button"
+              className="agent-send-btn checkpoint-edit-send"
+              onClick={() => void handleCheckpointAction(activeCheckpoint, 'edit')}
+              disabled={!inputValue.trim() || Boolean(checkpointAction)}
+              aria-label="Send checkpoint edit request"
+            >
+              {checkpointAction === 'edit' ? '...' : <Pencil size={16} />}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="agent-send-btn"
+              onClick={() => void handleSend()}
+              disabled={!inputValue.trim() || isSending}
+              aria-label={isSending ? 'Sending message' : 'Send message'}
+            >
+              {isSending ? '...' : <SendHorizontal size={16} />}
+            </button>
+          )}
         </div>
+        {checkpointError && <p className="checkpoint-error">{checkpointError}</p>}
         <p className="agent-helper-copy">
-          Tip: shift-click anything in the workspace, then prompt Morpheus to suggest, apply, or regenerate.
+          {activeCheckpoint
+            ? 'Review gate active.'
+            : 'Tip: shift-click anything in the workspace, then prompt Morpheus to suggest, apply, or regenerate.'}
         </p>
       </div>
     </div>

@@ -274,10 +274,16 @@ export interface TimelineSegment {
 
 export interface AgentMessage {
   id: string;
-  role: 'user' | 'agent';
+  role: 'user' | 'agent' | 'system';
   content: string;
   timestamp: Date;
   mode?: 'suggest' | 'apply' | 'regenerate';
+  checkpoint?: {
+    gate: 'skeleton' | 'references' | 'timeline' | 'video';
+    actions: Array<'new_seed' | 'edit' | 'accept'>;
+    resolved?: boolean;
+    projectId?: string;
+  };
   focusTarget?: {
     type: 'entity' | 'scene' | 'frame' | 'storyboard' | 'cast' | 'location' | 'prop';
     id: string;
