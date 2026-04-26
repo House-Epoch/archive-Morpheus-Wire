@@ -476,6 +476,7 @@ _REQUIRED_CAST_STATE_FIELDS = [
     ("emotion",          lambda cs: cs.emotion),
     ("posture",          lambda cs: cs.posture),
     ("facing_direction", lambda cs: cs.facing_direction),
+    ("eye_direction",    lambda cs: cs.eye_direction),
 ]
 
 
@@ -524,6 +525,15 @@ _SCREEN_POSITION_LADDER: tuple[str, ...] = (
     "frame_right",
 )
 
+_FACING_DIRECTION_LADDER: tuple[str, ...] = (
+    "away",
+    "profile_left",
+    "three_quarter_left",
+    "toward_camera",
+    "three_quarter_right",
+    "profile_right",
+)
+
 
 def _position_ladder_distance(a: str, b: str) -> Optional[int]:
     """Return |rank(a) - rank(b)| on the screen_position ladder, or None if
@@ -536,6 +546,29 @@ def _position_ladder_distance(a: str, b: str) -> Optional[int]:
     except ValueError:
         return None
     return abs(ai - bi)
+
+
+def _facing_within_cone(
+    face_now: Optional[str],
+    face_next: Optional[str],
+    actual: Optional[str],
+) -> bool:
+    """Return True when actual sits on the shorter circular arc between endpoints."""
+    if not actual or not face_now or not face_next:
+        return False
+    try:
+        start = _FACING_DIRECTION_LADDER.index(face_now)
+        end = _FACING_DIRECTION_LADDER.index(face_next)
+        actual_idx = _FACING_DIRECTION_LADDER.index(actual)
+    except ValueError:
+        return False
+
+    size = len(_FACING_DIRECTION_LADDER)
+    clockwise = (end - start) % size
+    counter_clockwise = (start - end) % size
+    if clockwise <= counter_clockwise:
+        return any((start + step) % size == actual_idx for step in range(clockwise + 1))
+    return any((start - step) % size == actual_idx for step in range(counter_clockwise + 1))
 
 
 def _staging_cone_for_frame(
@@ -669,6 +702,50 @@ def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
                             frame.frame_id,
                             "STAGING_VIOLATION",
                             f"{label} looking_at '{cs.looking_at}' but staging "
+                            f"{beat_label} cone expects one of "
+                            f"{sorted(candidates)} in {frame.frame_id}",
+                        ))
+
+                # facing_direction: accept either endpoint, or a value
+                # between them on the circular facing ladder.
+                face_now = now_beat.cast_facing.get(cast_id)
+                face_next = next_beat.cast_facing.get(cast_id) if next_beat else face_now
+                if cs.facing_direction and (face_now or face_next):
+                    candidates = {v for v in (face_now, face_next) if v}
+                    if cs.facing_direction not in candidates:
+                        within_cone = _facing_within_cone(
+                            face_now,
+                            face_next,
+                            cs.facing_direction,
+                        )
+                        if not within_cone:
+                            beat_label = (
+                                now_key if now_key == next_key else f"{now_key}→{next_key}"
+                            )
+                            issues.append(_issue(
+                                "WARN",
+                                frame.frame_id,
+                                "STAGING_VIOLATION",
+                                f"{label} facing_direction '{cs.facing_direction}' but staging "
+                                f"{beat_label} cone expects one of "
+                                f"{sorted(candidates)} in {frame.frame_id}",
+                            ))
+
+                # eye_direction is a loose guardrail: eyes can move faster
+                # than body blocking, so drift is WARN-only.
+                eye_now = now_beat.cast_eye_direction.get(cast_id)
+                eye_next = next_beat.cast_eye_direction.get(cast_id) if next_beat else eye_now
+                if cs.eye_direction and (eye_now or eye_next):
+                    candidates = {v for v in (eye_now, eye_next) if v}
+                    if cs.eye_direction not in candidates:
+                        beat_label = (
+                            now_key if now_key == next_key else f"{now_key}→{next_key}"
+                        )
+                        issues.append(_issue(
+                            "WARN",
+                            frame.frame_id,
+                            "STAGING_VIOLATION",
+                            f"{label} eye_direction '{cs.eye_direction}' but staging "
                             f"{beat_label} cone expects one of "
                             f"{sorted(candidates)} in {frame.frame_id}",
                         ))

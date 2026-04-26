@@ -47,6 +47,7 @@ interface SceneStagingPhase {
   cast_positions?: unknown;
   cast_looking_at?: unknown;
   cast_facing?: unknown;
+  cast_eye_direction?: unknown;
 }
 
 interface SceneStagingPlan {
@@ -189,12 +190,15 @@ export function DetailPanel() {
   const [sceneStartPositions, setSceneStartPositions] = useState('{}');
   const [sceneStartLooking, setSceneStartLooking] = useState('{}');
   const [sceneStartFacing, setSceneStartFacing] = useState('{}');
+  const [sceneStartEyes, setSceneStartEyes] = useState('{}');
   const [sceneMidPositions, setSceneMidPositions] = useState('{}');
   const [sceneMidLooking, setSceneMidLooking] = useState('{}');
   const [sceneMidFacing, setSceneMidFacing] = useState('{}');
+  const [sceneMidEyes, setSceneMidEyes] = useState('{}');
   const [sceneEndPositions, setSceneEndPositions] = useState('{}');
   const [sceneEndLooking, setSceneEndLooking] = useState('{}');
   const [sceneEndFacing, setSceneEndFacing] = useState('{}');
+  const [sceneEndEyes, setSceneEndEyes] = useState('{}');
   const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
   const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');
@@ -538,12 +542,15 @@ export function DetailPanel() {
         setSceneStartPositions(formatJsonMap(staging.start?.cast_positions));
         setSceneStartLooking(formatJsonMap(staging.start?.cast_looking_at));
         setSceneStartFacing(formatJsonMap(staging.start?.cast_facing));
+        setSceneStartEyes(formatJsonMap(staging.start?.cast_eye_direction));
         setSceneMidPositions(formatJsonMap(staging.mid?.cast_positions));
         setSceneMidLooking(formatJsonMap(staging.mid?.cast_looking_at));
         setSceneMidFacing(formatJsonMap(staging.mid?.cast_facing));
+        setSceneMidEyes(formatJsonMap(staging.mid?.cast_eye_direction));
         setSceneEndPositions(formatJsonMap(staging.end?.cast_positions));
         setSceneEndLooking(formatJsonMap(staging.end?.cast_looking_at));
         setSceneEndFacing(formatJsonMap(staging.end?.cast_facing));
+        setSceneEndEyes(formatJsonMap(staging.end?.cast_eye_direction));
       })
       .catch((error) => {
         console.error('Failed to load scene graph node:', error);
@@ -1183,6 +1190,7 @@ export function DetailPanel() {
             screen_position: castState.screen_position || null,
             looking_at: castState.looking_at || null,
             facing_direction: castState.facing_direction || null,
+            eye_direction: castState.eye_direction || null,
             spatial_position: castState.spatial_position || null,
           });
         }
@@ -1222,16 +1230,19 @@ export function DetailPanel() {
               cast_positions: parseJsonMap(sceneStartPositions),
               cast_looking_at: parseJsonMap(sceneStartLooking),
               cast_facing: parseJsonMap(sceneStartFacing),
+              cast_eye_direction: parseJsonMap(sceneStartEyes),
             },
             mid: {
               cast_positions: parseJsonMap(sceneMidPositions),
               cast_looking_at: parseJsonMap(sceneMidLooking),
               cast_facing: parseJsonMap(sceneMidFacing),
+              cast_eye_direction: parseJsonMap(sceneMidEyes),
             },
             end: {
               cast_positions: parseJsonMap(sceneEndPositions),
               cast_looking_at: parseJsonMap(sceneEndLooking),
               cast_facing: parseJsonMap(sceneEndFacing),
+              cast_eye_direction: parseJsonMap(sceneEndEyes),
             },
           },
         });
@@ -1328,6 +1339,8 @@ export function DetailPanel() {
     setLooking: Dispatch<SetStateAction<string>>;
     facing: string;
     setFacing: Dispatch<SetStateAction<string>>;
+    eyes: string;
+    setEyes: Dispatch<SetStateAction<string>>;
   }> = [
     {
       label: 'Start',
@@ -1337,6 +1350,8 @@ export function DetailPanel() {
       setLooking: setSceneStartLooking,
       facing: sceneStartFacing,
       setFacing: setSceneStartFacing,
+      eyes: sceneStartEyes,
+      setEyes: setSceneStartEyes,
     },
     {
       label: 'Mid',
@@ -1346,6 +1361,8 @@ export function DetailPanel() {
       setLooking: setSceneMidLooking,
       facing: sceneMidFacing,
       setFacing: setSceneMidFacing,
+      eyes: sceneMidEyes,
+      setEyes: setSceneMidEyes,
     },
     {
       label: 'End',
@@ -1355,6 +1372,8 @@ export function DetailPanel() {
       setLooking: setSceneEndLooking,
       facing: sceneEndFacing,
       setFacing: setSceneEndFacing,
+      eyes: sceneEndEyes,
+      setEyes: setSceneEndEyes,
     },
   ];
 
@@ -1496,7 +1515,7 @@ export function DetailPanel() {
                       key={`${castState.cast_id}-${index}`}
                       style={{
                         display: 'grid',
-                        gridTemplateColumns: '1.2fr 1fr 1fr 1fr 1fr',
+                        gridTemplateColumns: '1.2fr 1fr 1fr 1fr 1fr 1fr',
                         gap: '8px',
                         padding: '10px',
                         background: 'var(--bg-primary)',
@@ -1526,6 +1545,12 @@ export function DetailPanel() {
                         value={castState.facing_direction || ''}
                         onChange={(e) => updateFrameCastState(index, 'facing_direction', e.target.value)}
                         placeholder="Facing"
+                        style={inputStyle}
+                      />
+                      <input
+                        value={castState.eye_direction || ''}
+                        onChange={(e) => updateFrameCastState(index, 'eye_direction', e.target.value)}
+                        placeholder="Eyes"
                         style={inputStyle}
                       />
                       <input
@@ -1722,7 +1747,7 @@ export function DetailPanel() {
                 style={inputStyle}
               />
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {sceneStageEditors.map(({ label, positions, setPositions, looking, setLooking, facing, setFacing }) => (
+                {sceneStageEditors.map(({ label, positions, setPositions, looking, setLooking, facing, setFacing, eyes, setEyes }) => (
                   <div
                     key={label}
                     style={{
@@ -1756,6 +1781,13 @@ export function DetailPanel() {
                       value={facing}
                       onChange={(e) => setFacing(e.target.value)}
                       placeholder='{"cast_id":"facing_direction"}'
+                      rows={3}
+                      style={textAreaStyle}
+                    />
+                    <textarea
+                      value={eyes}
+                      onChange={(e) => setEyes(e.target.value)}
+                      placeholder='{"cast_id":"eye_direction"}'
                       rows={3}
                       style={textAreaStyle}
                     />

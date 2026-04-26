@@ -926,8 +926,8 @@ def _image_blocking_lines(packet, *, mode: str, profile_two_shot: bool = False) 
             left_action = _line_action(name_to_line.get(names[0], lines[0]))
             right_action = _line_action(name_to_line.get(names[1], lines[1] if len(lines) > 1 else lines[0]))
             return [
-                f"{names[0]} | at frame_left | facing profile_right | {left_action} | looking at {names[1]}",
-                f"{names[1]} | at frame_right | facing profile_left | {right_action} | looking at {names[0]}",
+                f"{names[0]} | at frame_left | facing profile_right | {left_action} | looking at {names[1]} | eyes forward",
+                f"{names[1]} | at frame_right | facing profile_left | {right_action} | looking at {names[0]} | eyes forward",
             ]
     if not _is_group_cast_frame(packet, mode):
         return lines

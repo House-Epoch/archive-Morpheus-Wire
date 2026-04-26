@@ -146,6 +146,7 @@ export interface GraphCastFrameState {
   screen_position?: string | null;
   looking_at?: string | null;
   facing_direction?: string | null;
+  eye_direction?: string | null;
   spatial_position?: string | null;
   emotion?: string | null;
   action?: string | null;

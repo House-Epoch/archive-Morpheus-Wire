@@ -108,8 +108,11 @@ Rules:
   the graph prompt claims.
 - Preserve dialogue lines exactly as given — never alter spoken words.
 - Preserve the audio/ambient section — it comes from the script.
-- Fix character positions, counts, poses, and facing directions to match \
+- Fix character positions, counts, poses, body facing directions, and eye/gaze \
+  directions to match \
   the actual image.
+- Preserve the distinction between body facing and gaze: a character can face \
+  camera while eyes glance toward an off-center target.
 - Tighten camera motion cues to match the actual composition (e.g. if the \
   frame shows a close-up, don't describe a wide establishing shot).
 - Keep the emotional beat and dramatic purpose — just ground them in the \

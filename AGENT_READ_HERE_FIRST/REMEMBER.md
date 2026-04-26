@@ -17,7 +17,7 @@
 ### Architecture
 ```
 CC (Grok reasoning) → outline_skeleton.md  (///CAST, ///LOCATION, ///PROP, ///SCENE, ///SCENE_STAGING, ///DLG)
-                     → creative_output.md   (/// frame markers — cast, cam, dlg, cast_states only)
+                     → creative_output.md   (/// frame markers — cast, cam, dlg, cast_states, looking_at, facing_towards, eye_direction)
                  ↓
 Step 2a: Python parser (graph/cc_parser.py) — deterministic, <5 seconds
   → CastNodes, LocationNodes, PropNodes, SceneNodes (with staging_plan)
@@ -47,8 +47,8 @@ Step 2d: Prompt assembly + materialization (existing code, unchanged)
 ### Key Design Decisions
 - **Entity rosters** use schema-ready `///CAST`, `///LOCATION`, `///LOCATION_DIR`, `///PROP` tags mapping directly to schema fields
 - **Dialogue** uses `///DLG` excerpt pointers (src_start/src_end/src_lines) — parser extracts verbatim from creative_output.md, CC never copies text
-- **Scene staging** uses `///SCENE_STAGING` with start/mid/end beats defining screen_position, looking_at, facing_direction per character — frame enricher workers anchor to these
-- **Frame markers** are lean: `cast`, `cam`, `dlg`, `cast_states` only — NO tag, shot, angle, movement, or duration
+- **Scene staging** uses `///SCENE_STAGING` with start/mid/end beats defining `screen_position`, `looking_at`, `facing_direction`, and `eye_direction` per character. Body facing is torso orientation, looking_at is the semantic attention target, and eye_direction is the rendered gaze relative to the face.
+- **Frame markers** are lean: `cast`, `cam`, `dlg`, `cast_states`, `looking_at`, `facing_towards`, `eye_direction` — NO tag, shot, angle, movement, or duration. `looking_at`, `facing_towards`, and `eye_direction` are REQUIRED whenever cast are visible.
 - **Cinematic tags** assigned POST-GRAPH by Grok tagger, not by the CC or legacy enrichment design. Tag definitions are textual composition directives injected into prompts
 - **visible_description REMOVED** from frame-enricher output — redundant with location.directions[camera_facing] (api.py fallback handles it)
 - **Duration** computed downstream by prompt_assembler from tag characteristics + dialogue timing

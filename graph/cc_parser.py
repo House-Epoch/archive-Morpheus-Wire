@@ -814,7 +814,7 @@ def _parse_staging_block(
         beat_raw = bm.group(1).strip().strip('|').strip()
         beat = StagingBeat()
 
-        # Each entry: cast_id=position,looking_at,facing
+        # Each entry: cast_id=position,looking_at,facing,eye_direction
         for entry_m in re.finditer(r'(cast_\w+)=([^|]+)', beat_raw):
             c_id   = entry_m.group(1).strip()
             values = [v.strip() for v in entry_m.group(2).strip().split(',')]
@@ -824,6 +824,8 @@ def _parse_staging_block(
                 beat.cast_looking_at[c_id] = values[1]
             if len(values) >= 3:
                 beat.cast_facing[c_id]     = values[2]
+            if len(values) >= 4:
+                beat.cast_eye_direction[c_id] = values[3]
 
         staging_plan[beat_name] = beat
 
@@ -843,13 +845,21 @@ def _attach_staging_plans(
         elif scene_id:
             warnings.append(f"WARN: SCENE_STAGING references unknown scene '{scene_id}'")
 
+    for scene_id, scene in scenes.items():
+        if not scene.staging_plan and scene.cast_present:
+            warnings.append(
+                f"WARN: scene {scene_id} has {len(scene.cast_present)} cast but no "
+                "///SCENE_STAGING — enricher will have no positional guidance for this scene"
+            )
+
 
 # ── Frame marker parsing ──────────────────────────────────────────────────────
 
 def _parse_marker_fields(marker_content: str) -> dict[str, str]:
     """Parse frame marker content into a structured fields dict.
 
-    Handles: cast:{names} | cam:{dir} | dlg | cast_states:{...}
+    Handles: cast:{names} | cam:{dir} | dlg | cast_states:{...} |
+    looking_at:{...} | facing_towards:{...} | eye_direction:{...}
     """
     fields: dict[str, str] = {}
     segments = [s.strip() for s in marker_content.split('|')]
@@ -1019,9 +1029,33 @@ def extract_frame_markers(
                 name_map,
                 warnings,
             )
+            frame_eye_direction = _parse_named_assignments(
+                marker_fields.get('eye_direction', ''),
+                name_map,
+                warnings,
+            )
 
             referenced_cast_ids = _infer_referenced_cast_ids(source_text, cast_name_pairs)
             visible_cast_ids = [cast_id for cast_id in cast_ids if cast_id not in referenced_cast_ids]
+            if visible_cast_ids:
+                missing_looking = [c_id for c_id in visible_cast_ids if c_id not in frame_looking_at]
+                missing_facing = [c_id for c_id in visible_cast_ids if c_id not in frame_facing]
+                missing_eyes = [c_id for c_id in visible_cast_ids if c_id not in frame_eye_direction]
+                if missing_looking:
+                    warnings.append(
+                        f"WARN: frame {frame_id} has visible cast without looking_at data "
+                        f"({', '.join(missing_looking)}) — enricher will invent eyelines without CC guidance"
+                    )
+                if missing_facing:
+                    warnings.append(
+                        f"WARN: frame {frame_id} has visible cast without facing_towards data "
+                        f"({', '.join(missing_facing)}) — enricher will invent facing without CC guidance"
+                    )
+                if missing_eyes:
+                    warnings.append(
+                        f"WARN: frame {frame_id} has visible cast without eye_direction data "
+                        f"({', '.join(missing_eyes)}) — enricher will invent rendered gaze without CC guidance"
+                    )
 
             # Build base CastFrameState per cast member
             frame_cast_states: list[CastFrameState] = []
@@ -1045,6 +1079,7 @@ def extract_frame_markers(
                     active_state_tag=active_tag,
                     looking_at=frame_looking_at.get(c_id),
                     facing_direction=frame_facing.get(c_id),
+                    eye_direction=frame_eye_direction.get(c_id),
                     provenance=_make_provenance(prov_text),
                 )
                 frame_cast_states.append(cs)

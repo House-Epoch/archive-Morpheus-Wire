@@ -348,9 +348,15 @@ For EACH scene, write a dispatchable spec using structured tags plus free-text b
 
 Declares the **positional totality** of every character across the scene via three boundary poses: where each character STARTS the scene, where they are at the TURN of the scene, where they END the scene. These three beats are not fixed positions for three specific frames — they are **guardrails** that the frame enricher (downstream prose writer) uses to author fluid, continuous motion between boundaries. A character whose start and end positions differ will be interpolated across intermediate frames by the enricher, with the frame enricher honoring motivated moves in the beat action text.
 
+Four-field model:
+- `screen_position` = where in the 16:9 frame the cast/item is placed.
+- `facing_towards` = which way the body/torso points.
+- `looking_at` = what the character is attending to semantically.
+- `eye_direction` = where the eyes render relative to the face/facing direction.
+
 **Authoring contract — read before writing:**
 
-1. **Every character in `///SCENE.cast` MUST appear in every beat (start/mid/end).** If a character is stationary the whole scene, repeat the same triplet across beats. The enricher treats missing cast entries as "position unknown" and will reinvent them, reintroducing the inconsistency this tag exists to prevent.
+1. **Every character in `///SCENE.cast` MUST appear in every beat (start/mid/end).** If a character is stationary the whole scene, repeat the same quadruplet across beats. Every character in every beat MUST have all four values: `screen_position`, `looking_at`, `facing_towards`, and `eye_direction`. The enricher treats missing cast entries as "position unknown" and will reinvent them, reintroducing the inconsistency this tag exists to prevent.
 2. **Reason across the scene, not one beat at a time.** Before writing start, imagine where each character will be at end and work backwards. The three beats are ONE choreographed trajectory per character, not three unrelated snapshots.
 3. **Screen positions must form a coherent path.** `start → mid → end` for any single cast should either hold (no movement) or walk the ladder `frame_left ↔ frame_left_third ↔ frame_center ↔ frame_right_third ↔ frame_right`. Jumps of more than two ladder steps across consecutive beats must be justified by a motivated move in the free-text beats below (e.g. beat #4 says "Mei crosses to the window").
 4. **Prop-driven blocking:** when two characters share a prop (table, object, vehicle), anchor their eyelines on it and stage them on opposite sides so the prop reads as a composition element.
@@ -359,48 +365,49 @@ Declares the **positional totality** of every character across the scene via thr
 **Format:**
 ```
 ///SCENE_STAGING: id=scene_{NN} | location=loc_{slug}
-| start: {cast_id}={screen_position},{looking_at},{facing_towards} | {cast_id}={screen_position},{looking_at},{facing_towards}
-| mid:   {cast_id}={screen_position},{looking_at},{facing_towards} | {cast_id}={screen_position},{looking_at},{facing_towards}
-| end:   {cast_id}={screen_position},{looking_at},{facing_towards} | {cast_id}={screen_position},{looking_at},{facing_towards}
+| start: {cast_id}={screen_position},{looking_at},{facing_towards},{eye_direction} | {cast_id}={screen_position},{looking_at},{facing_towards},{eye_direction}
+| mid:   {cast_id}={screen_position},{looking_at},{facing_towards},{eye_direction} | {cast_id}={screen_position},{looking_at},{facing_towards},{eye_direction}
+| end:   {cast_id}={screen_position},{looking_at},{facing_towards},{eye_direction} | {cast_id}={screen_position},{looking_at},{facing_towards},{eye_direction}
 ```
 
 **Per-cast values within each beat:**
 - `screen_position` (MANDATORY): one of `frame_left` | `frame_left_third` | `frame_center` | `frame_right_third` | `frame_right`. These are ordered — the enricher enforces one-step-at-a-time motion between consecutive frames unless a motivated move is authored.
-- `looking_at` (MANDATORY): another `cast_id`, a `prop_id`, a `loc_id`, `distance`, `camera`, or a short location-feature phrase (e.g. `window`, `doorway`). Dialogue scenes usually point to the addressee.
-- `facing_towards` (MANDATORY): `toward_camera` | `away` | `profile_left` | `profile_right` | `three_quarter_left` | `three_quarter_right`. Must be consistent with `looking_at` — you can't face `toward_camera` while looking at someone who is at `frame_left`.
+- `looking_at` (MANDATORY): another `cast_id`, a `prop_id`, a `loc_id`, `distance`, `camera`, or a short location-feature phrase (e.g. `window`, `doorway`). This is the semantic attention target — what the character is attending to. Dialogue scenes usually point to the addressee.
+- `facing_towards` (MANDATORY): `toward_camera` | `away` | `profile_left` | `profile_right` | `three_quarter_left` | `three_quarter_right`. Body/torso orientation — independent of gaze. A character can face `toward_camera` while their head turns to look at someone at `frame_left`. Only hard contradiction: `away` with `looking_at=camera`.
+- `eye_direction` (MANDATORY): `forward` | `glancing_left` | `glancing_right` | `downward` | `upward` | `closed`. Where the eyes render relative to the face/facing_direction. This bridges `facing_towards` and `looking_at` for the image model. `forward` = eyes align with body facing; `glancing_left` = eyes track left of body orientation.
 
 **Template — fill one block per scene, one row per beat, one cell per cast:**
 ```
 ///SCENE_STAGING: id=scene_{NN} | location=loc_{slug}
-| start: {castA}={posA_start},{lookA_start},{faceA_start} | {castB}={posB_start},{lookB_start},{faceB_start}
-| mid:   {castA}={posA_mid},  {lookA_mid},  {faceA_mid}   | {castB}={posB_mid},  {lookB_mid},  {faceB_mid}
-| end:   {castA}={posA_end},  {lookA_end},  {faceA_end}   | {castB}={posB_end},  {lookB_end},  {faceB_end}
+| start: {castA}={posA_start},{lookA_start},{faceA_start},{eyesA_start} | {castB}={posB_start},{lookB_start},{faceB_start},{eyesB_start}
+| mid:   {castA}={posA_mid},  {lookA_mid},  {faceA_mid},  {eyesA_mid}   | {castB}={posB_mid},  {lookB_mid},  {faceB_mid},  {eyesB_mid}
+| end:   {castA}={posA_end},  {lookA_end},  {faceA_end},  {eyesA_end}   | {castB}={posB_end},  {lookB_end},  {faceB_end},  {eyesB_end}
 ```
 
 Before writing the block, fill out this mental checklist per character:
 
-- **Starting position:** where is {cast_id} when the scene opens? Who/what are they looking at? Which way is their body facing?
-- **Midpoint shift (if any):** does the scene's turn move them physically or only emotionally? If physically, to what position? If emotionally only, keep position identical and let eyeline/facing carry the turn.
+- **Starting position:** where is {cast_id} when the scene opens? Who/what are they looking at? Which way is their body facing? Where do the eyes point relative to that body facing?
+- **Midpoint shift (if any):** does the scene's turn move them physically or only emotionally? If physically, to what position? If emotionally only, keep position identical and let `looking_at`, `facing_towards`, and `eye_direction` carry the turn.
 - **Ending position:** where does {cast_id} end up? Why? Does this set up the next scene's opening?
 - **Trajectory check:** walk start → mid → end on the ladder above. Is every step ≤1 on the ladder, OR is there a motivated-move beat in the free-text that justifies a larger jump? If neither, rewrite.
 
 **Worked example — two characters, one motivated move at mid:**
 ```
 ///SCENE_STAGING: id=scene_01 | location=loc_tea_house
-| start: cast_mei_lin=frame_right,cast_min_zhu,profile_left | cast_min_zhu=frame_left,prop_go_board,three_quarter_right
-| mid:   cast_mei_lin=frame_left,cast_min_zhu,toward_camera | cast_min_zhu=frame_right,cast_mei_lin,three_quarter_left
-| end:   cast_mei_lin=frame_center,prop_coin_pouch,three_quarter_right | cast_min_zhu=frame_left,loc_tea_house,profile_right
+| start: cast_mei_lin=frame_right,cast_min_zhu,profile_left,forward | cast_min_zhu=frame_left,prop_go_board,three_quarter_right,downward
+| mid:   cast_mei_lin=frame_left,cast_min_zhu,toward_camera,glancing_left | cast_min_zhu=frame_right,cast_mei_lin,three_quarter_left,forward
+| end:   cast_mei_lin=frame_center,prop_coin_pouch,three_quarter_right,downward | cast_min_zhu=frame_left,loc_tea_house,profile_right,glancing_right
 ```
-*Reading the trajectory:* Mei walks `frame_right → frame_left → frame_center` — two two-step jumps, both justified by the free-text beats ("Mei approaches Min Zhu" at mid, "Mei pushes coin pouch to center of board" at end). Min Zhu walks `frame_left → frame_right → frame_left` — back-and-forth, both motivated. Both endings resolve on the go board (looking_at=prop_coin_pouch / loc_tea_house), cinching the composition.
+*Reading the trajectory:* Mei walks `frame_right → frame_left → frame_center` — two two-step jumps, both justified by the free-text beats ("Mei approaches Min Zhu" at mid, "Mei pushes coin pouch to center of board" at end). At mid she faces the camera while her eyes glance left toward Min Zhu, separating torso orientation from gaze. Both endings resolve on the go board (looking_at=prop_coin_pouch / loc_tea_house), cinching the composition.
 
 **Worked example — static conversation, emotional turn only:**
 ```
 ///SCENE_STAGING: id=scene_07 | location=loc_porch
-| start: cast_mei_lin=frame_right,cast_liu,profile_left | cast_liu=frame_left,cast_mei_lin,profile_right
-| mid:   cast_mei_lin=frame_right,distance,three_quarter_left | cast_liu=frame_left,cast_mei_lin,toward_camera
-| end:   cast_mei_lin=frame_right,cast_liu,toward_camera | cast_liu=frame_left,cast_mei_lin,three_quarter_right
+| start: cast_mei_lin=frame_right,cast_liu,profile_left,forward | cast_liu=frame_left,cast_mei_lin,profile_right,forward
+| mid:   cast_mei_lin=frame_right,distance,three_quarter_left,upward | cast_liu=frame_left,cast_mei_lin,toward_camera,glancing_right
+| end:   cast_mei_lin=frame_right,cast_liu,toward_camera,glancing_left | cast_liu=frame_left,cast_mei_lin,three_quarter_right,forward
 ```
-*Reading the trajectory:* nobody physically moves (screen_position holds across all three beats) — the turn is carried by `looking_at` breaking away at mid (Mei looks to `distance`, signalling she's lost in thought) and Liu's facing rotating from profile to toward_camera (letting the audience see his reaction). The enricher will produce stable frame-by-frame blocking with subtle eyeline/facing variations.
+*Reading the trajectory:* nobody physically moves (screen_position holds across all three beats) — the turn is carried by `looking_at` breaking away at mid (Mei looks to `distance`, signalling she's lost in thought), Liu's body rotating toward camera, and his eyes glancing toward Mei. The enricher will produce stable frame-by-frame blocking with subtle eyeline/facing variations.
 
 ##### Entry Conditions
 
@@ -585,7 +592,7 @@ Every paragraph in your prose MUST be preceded by a `///` frame marker line. Thi
 
 **Format:**
 ```
-/// cast:{names} | cam:{direction} | dlg | cast_states:{name1=state_tag,name2=state_tag} | looking_at:{name1=target,name2=target} | facing_towards:{name1=orientation,name2=orientation}
+/// cast:{names} | cam:{direction} | dlg | cast_states:{name1=state_tag,name2=state_tag} | looking_at:{name1=target,name2=target} | facing_towards:{name1=orientation,name2=orientation} | eye_direction:{name1=dir,name2=dir}
 ```
 
 **Fields (pipe-separated):**
@@ -595,6 +602,7 @@ Every paragraph in your prose MUST be preceded by a `///` frame marker line. Thi
 - `cast_states:{name=tag,...}` — Override scene-default state for specific cast in this frame. Only include when a character's state changes from the scene entry default. e.g. `cast_states:Mei Lin=wet,Watanabe=injured`
 - `looking_at:{name=target,...}` — REQUIRED whenever cast are visible. Per-cast eyeline target. Use another cast name, a `prop_id`, a `loc_id`, `camera`, `distance`, or a location feature phrase.
 - `facing_towards:{name=orientation,...}` — REQUIRED whenever cast are visible. Per-cast body orientation. Use `toward_camera`, `away`, `profile_left`, `profile_right`, `three_quarter_left`, or `three_quarter_right`.
+- `eye_direction:{name=dir,...}` — REQUIRED whenever cast are visible. Per-cast eye rendering direction relative to face. Use `forward`, `glancing_left`, `glancing_right`, `downward`, `upward`, or `closed`.
 
 **NO `dur:` field.** Duration is computed downstream.
 **NO `tag:`, `shot:`, `angle:`, or `movement:` fields.** These are assigned post-graph by a dedicated enrichment pass.
@@ -606,21 +614,21 @@ Every paragraph in your prose MUST be preceded by a `///` frame marker line. Thi
 /// cam:east
 The camera faces east toward the reinforced windows. Rain streaks the glass in silver threads, antenna array turning against the storm-black sky.
 
-/// cast:Watanabe | cam:west
+/// cast:Watanabe | cam:west | looking_at:Watanabe=oscilloscope | facing_towards:Watanabe=three_quarter_right | eye_direction:Watanabe=downward
 Dr. Watanabe hunches at his workstation, wire-rimmed glasses reflecting the green oscilloscope lines. His fingers adjust dials by millimeters.
 
-/// cast:Watanabe | cam:west | dlg
+/// cast:Watanabe | cam:west | dlg | looking_at:Watanabe=camera | facing_towards:Watanabe=toward_camera | eye_direction:Watanabe=forward
                     DR. WATANABE
           (breathless, barely controlled excitement)
     It's structured. It's deliberate.
 
-/// cast:Lyra,Lyron | cam:south | dlg | looking_at:Lyra=Lyron,Lyron=Lyra | facing_towards:Lyra=three_quarter_right,Lyron=three_quarter_left
+/// cast:Lyra,Lyron | cam:south | dlg | looking_at:Lyra=Lyron,Lyron=Lyra | facing_towards:Lyra=three_quarter_right,Lyron=three_quarter_left | eye_direction:Lyra=forward,Lyron=forward
                     LYRA
           (excited but deferential)
     Dad, can we go to the market first?
 Lyron's ears flatten slightly. He places a hand on her shoulder.
 
-/// cast:Mei Lin | cam:north | cast_states:Mei Lin=wet | looking_at:Mei Lin=distance | facing_towards:Mei Lin=toward_camera
+/// cast:Mei Lin | cam:north | cast_states:Mei Lin=wet | looking_at:Mei Lin=distance | facing_towards:Mei Lin=toward_camera | eye_direction:Mei Lin=upward
 Mei stumbles through the entrance, rainwater streaming from her hair. Her silk robe clings darkly to her frame.
 ```
 
@@ -744,6 +752,7 @@ Before writing final state and exiting, you MUST evaluate your own output. This 
 - Does every location have at least one `///LOCATION_DIR` tag? Does every direction referenced in a beat have a `///LOCATION_DIR` tag?
 - Does every scene have a `///SCENE` tag with all REQUIRED fields, especially `time_of_day`?
 - Does every scene have a `///SCENE_STAGING` tag with start/mid/end beats for every cast member?
+- Does every cast-visible `///` frame marker include `looking_at:{...}`, `facing_towards:{...}`, and `eye_direction:{...}` fields? Frames without these fields generate with no character blocking guidance. This is a CRITICAL quality failure.
 - Do all `///DLG` tags have valid `src_lines` that reference real line numbers in `creative_output.md`?
 - Do all entity IDs cross-reference correctly? (e.g. `cast` field in `///SCENE` references IDs from `///CAST` tags, `location` references a `///LOCATION` id)
 
@@ -755,7 +764,7 @@ Before writing final state and exiting, you MUST evaluate your own output. This 
 - **Visual flow**: Scan for dialogue dead zones — 3+ consecutive dialogue blocks without a visual beat between them. These produce talking-head frames downstream. Fix per writing guide.
 - **Acting during dialogue**: Check that dialogue blocks have physical business during or immediately adjacent. Static deliveries (character speaks but body is still) are a quality failure.
 - Does prose density make sense for the active `frameBudget`? At small numeric budgets, bloated prose is a defect because it creates excess frames. At `auto`, under-coverage is the bigger risk — make sure the back half of the story is actually present and that major turns are not being underwritten for the sake of thrift.
-- Do cast-visible frame markers carry parseable `looking_at:{...}` and `facing_towards:{...}` data, instead of defaulting everyone toward camera?
+- Do cast-visible frame markers carry parseable `looking_at:{...}`, `facing_towards:{...}`, and `eye_direction:{...}` data, instead of defaulting everyone toward camera?
 - Are ALL characters from the skeleton present and developed? Cross-check the `///CAST` tags against characters who actually appear in `creative_output.md`. No character should be tagged but absent from the prose.
 - **Continuity integrity**: Do entry conditions of each scene match exit conditions of the prior scene? Cross-check against `continuity_tracker.md`.
 - **Frame marker validation**: Every `///` frame marker in `creative_output.md` has `cam:{direction}`? No `dur:` fields remain? No `tag:`, `shot:`, `angle:`, or `movement:` fields on frame markers?

@@ -1184,6 +1184,7 @@ def _build_continuity_deltas(
             "screen_position",
             "facing_direction",
             "looking_at",
+            "eye_direction",
             "injury",
             "active_state_tag",
         ):
@@ -1400,7 +1401,7 @@ def _build_blocking_lines(
             target = state.looking_at
             resolved = cast_lookup.get(target) or prop_lookup.get(target)
             bits.append(f"looking at {resolved or target}")
-        elif state.eye_direction:
+        if state.eye_direction and state.eye_direction != "forward":
             bits.append(f"eyes {state.eye_direction}")
 
         # Prop relations — prefer the structured prop_relations map

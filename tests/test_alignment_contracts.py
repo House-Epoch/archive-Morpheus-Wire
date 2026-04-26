@@ -16,6 +16,7 @@ import graph.api
 import graph.cc_parser
 import graph.continuity_validator
 import graph.dialogue_validator
+import graph.frame_enricher
 import graph.prompt_pair_validator
 import graph.store
 from handlers.cast_image import CastImageHandler
@@ -34,7 +35,7 @@ from graph.frame_enricher import apply_frame_enrichment
 from graph.materializer import materialize_manifest
 from graph.prompt_pair_validator import PromptPairCategory, PromptPairValidator
 from graph.reference_collector import ReferenceImageCollector, cast_bible_snapshot_for_frame
-from graph.schema import CastFrameRole, CastFrameState, CastIdentity, CastNode, CastVoice, FrameNode, NarrativeRole, PoseState, Posture, ProjectNode, Provenance, SceneNode, TimeOfDay
+from graph.schema import CastFrameRole, CastFrameState, CastIdentity, CastNode, CastVoice, FrameNode, LightingDirection, LightingQuality, NarrativeRole, PoseState, Posture, ProjectNode, Provenance, SceneNode, StagingBeat, TimeOfDay
 from graph.store import GraphStore
 import run_pipeline
 from run_pipeline import (
@@ -208,7 +209,7 @@ def test_build_context_seed_surfaces_creative_freedom_and_dialogue_workflow(tmp_
 
 def test_cc_parser_extracts_per_frame_eyeline_and_facing_overrides() -> None:
     creative_text = """///SCENE: id=scene_01 | title=Test | location=loc_room | time_of_day=dusk | int_ext=INT | cast=cast_mei_lin,cast_min_zhu
-/// cast:Mei Lin,Min Zhu | cam:north | looking_at:Mei Lin=Coin Pouch,Min Zhu=Room | facing_towards:Mei Lin=profile_left,Min Zhu=three_quarter_right
+/// cast:Mei Lin,Min Zhu | cam:north | looking_at:Mei Lin=Coin Pouch,Min Zhu=Room | facing_towards:Mei Lin=profile_left,Min Zhu=three_quarter_right | eye_direction:Mei Lin=downward,Min Zhu=glancing_left
 Mei studies the pouch while Min Zhu watches the room.
 """
     scenes = {
@@ -239,6 +240,270 @@ Mei studies the pouch while Min Zhu watches the room.
     assert state_map["cast_min_zhu"].looking_at == "loc_room"
     assert state_map["cast_mei_lin"].facing_direction == "profile_left"
     assert state_map["cast_min_zhu"].facing_direction == "three_quarter_right"
+    assert state_map["cast_mei_lin"].eye_direction == "downward"
+    assert state_map["cast_min_zhu"].eye_direction == "glancing_left"
+
+
+def test_cc_parser_parses_scene_staging_quadruplet_eye_direction() -> None:
+    scene_id, staging_plan = graph.cc_parser._parse_staging_block(
+        """id=scene_01 | location=loc_room
+| start: cast_mei_lin=frame_right,cast_min_zhu,profile_left,forward | cast_min_zhu=frame_left,prop_go_board,three_quarter_right,downward
+| mid: cast_mei_lin=frame_center,cast_min_zhu,toward_camera,glancing_left
+| end: cast_mei_lin=frame_left,distance,three_quarter_left,upward
+""",
+        warnings=[],
+    )
+
+    assert scene_id == "scene_01"
+    start = staging_plan["start"]
+    assert start.cast_positions["cast_mei_lin"] == "frame_right"
+    assert start.cast_looking_at["cast_mei_lin"] == "cast_min_zhu"
+    assert start.cast_facing["cast_mei_lin"] == "profile_left"
+    assert start.cast_eye_direction["cast_mei_lin"] == "forward"
+    assert start.cast_eye_direction["cast_min_zhu"] == "downward"
+
+
+def test_cc_parser_preserves_legacy_scene_staging_triplet() -> None:
+    _, staging_plan = graph.cc_parser._parse_staging_block(
+        """id=scene_01 | location=loc_room
+| start: cast_mei_lin=frame_right,cast_min_zhu,profile_left
+| mid: cast_mei_lin=frame_center,cast_min_zhu,toward_camera
+| end: cast_mei_lin=frame_left,distance,three_quarter_left
+""",
+        warnings=[],
+    )
+
+    assert staging_plan["start"].cast_facing["cast_mei_lin"] == "profile_left"
+    assert staging_plan["start"].cast_eye_direction == {}
+
+
+def test_cc_parser_warns_when_visible_cast_marker_lacks_blocking_fields() -> None:
+    creative_text = """///SCENE: id=scene_01 | title=Test | location=loc_room | time_of_day=dusk | int_ext=INT | cast=cast_mei_lin
+/// cast:Mei Lin | cam:north
+Mei studies the rain.
+"""
+    scenes = {
+        "scene_01": SceneNode(
+            scene_id="scene_01",
+            scene_number=1,
+            title="Test",
+            location_id="loc_room",
+            cast_present=["cast_mei_lin"],
+        )
+    }
+    warnings: list[str] = []
+
+    graph.cc_parser.extract_frame_markers(
+        creative_text,
+        scenes,
+        {"mei lin": "cast_mei_lin"},
+        warnings,
+    )
+
+    assert any("without looking_at data" in warning for warning in warnings)
+    assert any("without facing_towards data" in warning for warning in warnings)
+    assert any("without eye_direction data" in warning for warning in warnings)
+
+
+def test_cc_parser_warns_when_scene_with_cast_lacks_staging_plan() -> None:
+    scenes = {
+        "scene_01": SceneNode(
+            scene_id="scene_01",
+            scene_number=1,
+            title="Test",
+            cast_present=["cast_mei_lin"],
+        )
+    }
+    warnings: list[str] = []
+
+    graph.cc_parser._attach_staging_plans("", scenes, warnings)
+
+    assert any("no ///SCENE_STAGING" in warning for warning in warnings)
+
+
+def test_staging_anchor_includes_eye_direction(tmp_path: Path) -> None:
+    smoke_graph = build_live_smoke_graph(tmp_path)
+    scene = smoke_graph.scenes["scene_01"]
+    beat = StagingBeat(
+        cast_positions={"cast_nova": "frame_center"},
+        cast_looking_at={"cast_nova": "distance"},
+        cast_facing={"cast_nova": "toward_camera"},
+        cast_eye_direction={"cast_nova": "upward"},
+    )
+    scene.staging_plan = {"start": beat, "mid": beat, "end": beat}
+
+    anchor = graph.frame_enricher._resolve_staging_anchor(scene, "f_001")
+
+    assert anchor["by_cast"]["cast_nova"]["now"]["eye_direction"] == "upward"
+    assert anchor["by_cast"]["cast_nova"]["heading_to"]["eye_direction"] == "upward"
+
+
+def test_frame_enricher_inputs_include_existing_graph_context(tmp_path: Path) -> None:
+    smoke_graph = build_live_smoke_graph(tmp_path)
+    scene = smoke_graph.scenes["scene_01"]
+    scene.emotional_arc = "rising"
+    scene.entry_conditions = "Nova enters exposed and wary."
+    scene.exit_conditions = "Nova leaves with the alert confirmed."
+    scene.continuity_notes = ["Pager stays in Nova's hand."]
+    smoke_graph.cast_frame_states["cast_nova@f_001"].facing_direction = "toward_camera"
+    smoke_graph.cast_frame_states["cast_nova@f_001"].eye_direction = "upward"
+
+    inputs = graph.frame_enricher.build_frame_enricher_inputs(smoke_graph)
+    by_id = {item["frame_id"]: item for item in inputs}
+    f001 = by_id["f_001"]
+    f002 = by_id["f_002"]
+
+    assert f001["next_frame"]["frame_id"] == "f_002"
+    assert f001["next_frame"]["action_summary"] == "Nova pulls the pager from her coat and reads the alert."
+    assert [entry["frame_id"] for entry in f001["scene_frames"]] == ["f_001", "f_002"]
+    assert [entry["is_current"] for entry in f001["scene_frames"]] == [True, False]
+    assert [entry["is_current"] for entry in f002["scene_frames"]] == [False, True]
+    assert f001["camera_facing"] == "east"
+    assert f002["previous_frame"]["composition"]["shot"] == "wide establishing shot"
+    assert "facing toward_camera" in f002["previous_frame"]["cast_states_summary"]
+    assert f002["scene_context"]["emotional_arc"] == "rising"
+    assert f002["scene_context"]["entry_conditions"] == "Nova enters exposed and wary."
+    assert f002["location_directions"]["description"].startswith("a narrow rooftop")
+    assert f002["location_directions"]["atmosphere"] == "cold, elevated, exposed"
+    assert f002["dialogue_context"][0]["performance_direction"] == "hushed"
+    assert f002["dialogue_context"][0]["env_intensity"] == "quiet"
+    assert "traffic wash" in f002["dialogue_text"]
+    assert f002["cast_in_frame"][0]["previous_frame_state"]["eye_direction"] == "upward"
+
+
+def test_facing_ladder_distance_is_circular() -> None:
+    assert graph.frame_enricher._facing_ladder_distance("profile_right", "away") == 1
+    assert graph.frame_enricher._facing_ladder_distance("away", "toward_camera") == 3
+
+
+def test_facing_smoother_corrects_unmotivated_large_jump(tmp_path: Path) -> None:
+    smoke_graph = build_live_smoke_graph(tmp_path)
+    smoke_graph.cast_frame_states["cast_nova@f_001"].screen_position = "frame_center"
+    smoke_graph.cast_frame_states["cast_nova@f_001"].facing_direction = "away"
+    smoke_graph.cast_frame_states["cast_nova@f_002"].screen_position = "frame_center"
+    smoke_graph.cast_frame_states["cast_nova@f_002"].facing_direction = "toward_camera"
+    smoke_graph.cast_frame_states["cast_nova@f_002"].action = "holds position"
+    smoke_graph.cast_frame_states["cast_nova@f_002"].delta_fields = []
+
+    stats = graph.frame_enricher.smooth_scene_staging(smoke_graph)
+
+    assert stats["facings_corrected"] == 1
+    assert smoke_graph.cast_frame_states["cast_nova@f_002"].facing_direction == "profile_left"
+
+
+def test_facing_smoother_accepts_circular_wrap(tmp_path: Path) -> None:
+    smoke_graph = build_live_smoke_graph(tmp_path)
+    smoke_graph.cast_frame_states["cast_nova@f_001"].screen_position = "frame_center"
+    smoke_graph.cast_frame_states["cast_nova@f_001"].facing_direction = "profile_right"
+    smoke_graph.cast_frame_states["cast_nova@f_002"].screen_position = "frame_center"
+    smoke_graph.cast_frame_states["cast_nova@f_002"].facing_direction = "away"
+
+    stats = graph.frame_enricher.smooth_scene_staging(smoke_graph)
+
+    assert stats["facings_corrected"] == 0
+    assert smoke_graph.cast_frame_states["cast_nova@f_002"].facing_direction == "away"
+
+
+def test_facing_smoother_exempts_motivated_moves(tmp_path: Path) -> None:
+    smoke_graph = build_live_smoke_graph(tmp_path)
+    smoke_graph.cast_frame_states["cast_nova@f_001"].screen_position = "frame_center"
+    smoke_graph.cast_frame_states["cast_nova@f_001"].facing_direction = "away"
+    smoke_graph.cast_frame_states["cast_nova@f_002"].screen_position = "frame_center"
+    smoke_graph.cast_frame_states["cast_nova@f_002"].facing_direction = "toward_camera"
+    smoke_graph.cast_frame_states["cast_nova@f_002"].action = "crosses to face the window"
+
+    stats = graph.frame_enricher.smooth_scene_staging(smoke_graph)
+
+    assert stats["facings_corrected"] == 0
+    assert smoke_graph.cast_frame_states["cast_nova@f_002"].facing_direction == "toward_camera"
+
+
+def test_lighting_smoother_corrects_unmotivated_same_view_jump(tmp_path: Path) -> None:
+    smoke_graph = build_live_smoke_graph(tmp_path)
+    first = smoke_graph.frames["f_001"]
+    second = smoke_graph.frames["f_002"]
+    first.environment.lighting.direction = LightingDirection.SIDE_RIGHT
+    first.environment.lighting.quality = LightingQuality.SOFT
+    second.environment.lighting.direction = LightingDirection.BACK
+    second.environment.lighting.quality = LightingQuality.HARSH
+    second.environment.lighting.motivated_source = ""
+    second.environment.lighting.shadow_behavior = ""
+    second.source_text = "Nova stays at the ledge and listens."
+    second.narrative_beat = "Nova holds position."
+    second.action_summary = "Nova holds position."
+
+    stats = graph.frame_enricher.smooth_scene_staging(smoke_graph)
+
+    assert stats["lighting_corrected"] == 1
+    assert second.environment.lighting.direction == LightingDirection.SIDE_RIGHT
+    assert second.environment.lighting.quality == LightingQuality.SOFT
+
+
+def test_lighting_smoother_allows_motivated_light_change(tmp_path: Path) -> None:
+    smoke_graph = build_live_smoke_graph(tmp_path)
+    first = smoke_graph.frames["f_001"]
+    second = smoke_graph.frames["f_002"]
+    first.environment.lighting.direction = LightingDirection.SIDE_RIGHT
+    first.environment.lighting.quality = LightingQuality.SOFT
+    second.environment.lighting.direction = LightingDirection.BACK
+    second.environment.lighting.quality = LightingQuality.HARSH
+    second.source_text = "A warning light flashes behind Nova."
+    second.environment.lighting.motivated_source = "red warning light"
+
+    stats = graph.frame_enricher.smooth_scene_staging(smoke_graph)
+
+    assert stats["lighting_corrected"] == 0
+    assert second.environment.lighting.direction == LightingDirection.BACK
+    assert second.environment.lighting.quality == LightingQuality.HARSH
+
+
+def test_staging_compliance_flags_facing_and_eye_direction_violations(tmp_path: Path) -> None:
+    smoke_graph = build_live_smoke_graph(tmp_path)
+    scene = smoke_graph.scenes["scene_01"]
+    beat = StagingBeat(
+        cast_positions={"cast_nova": "frame_center"},
+        cast_looking_at={"cast_nova": "distance"},
+        cast_facing={"cast_nova": "profile_left"},
+        cast_eye_direction={"cast_nova": "forward"},
+    )
+    scene.staging_plan = {"start": beat, "mid": beat, "end": beat}
+    for frame_id in scene.frame_ids:
+        state = smoke_graph.cast_frame_states[f"cast_nova@{frame_id}"]
+        state.screen_position = "frame_center"
+        state.looking_at = "distance"
+        state.facing_direction = "toward_camera"
+        state.eye_direction = "glancing_right"
+        state.action = "holds position"
+        state.delta_fields = []
+
+    issues = graph.continuity_validator._check_staging_compliance(smoke_graph)
+    messages = [issue["message"] for issue in issues]
+
+    assert any("facing_direction 'toward_camera'" in message for message in messages)
+    assert any("eye_direction 'glancing_right'" in message for message in messages)
+
+
+def test_eye_direction_is_required_by_continuity_validator() -> None:
+    required_fields = {
+        field_name for field_name, _getter in graph.continuity_validator._REQUIRED_CAST_STATE_FIELDS
+    }
+
+    assert "eye_direction" in required_fields
+
+
+def test_shot_packet_blocking_renders_looking_at_and_non_forward_eyes(tmp_path: Path) -> None:
+    smoke_graph = build_live_smoke_graph(tmp_path)
+    state = smoke_graph.cast_frame_states["cast_nova@f_001"]
+    state.facing_direction = "toward_camera"
+    state.looking_at = "distance"
+    state.eye_direction = "glancing_left"
+
+    packet = build_shot_packet(smoke_graph, "f_001")
+
+    assert any(
+        "looking at distance" in line and "eyes glancing_left" in line
+        for line in packet.blocking
+    )
 
 
 def test_extract_dialogue_supports_single_src_line_ranges(tmp_path: Path) -> None:

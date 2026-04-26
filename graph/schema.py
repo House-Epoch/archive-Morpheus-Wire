@@ -580,7 +580,7 @@ class CastFrameState(BaseModel):
     posture: Optional[Posture] = None
     facing_direction: Optional[str] = None  # "toward_camera", "away", "profile_left"
     spatial_position: Optional[str] = None  # "center_frame", "foreground_left", "background"
-    eye_direction: Optional[str] = None     # "downward", "at_other_character", "distant"
+    eye_direction: Optional[str] = None     # "forward", "glancing_left", "glancing_right", "downward", "upward", "closed"
     screen_position: Optional[str] = None       # "frame_left", "frame_center", "frame_right", "frame_left_third", "frame_right_third"
     looking_at: Optional[str] = None            # cast_id, prop_id, location feature, "camera", or "distance"
 
@@ -823,6 +823,7 @@ class StagingBeat(BaseModel):
     cast_positions: dict[str, str] = {}     # cast_id -> screen_position
     cast_looking_at: dict[str, str] = {}    # cast_id -> looking_at target
     cast_facing: dict[str, str] = {}        # cast_id -> facing_direction
+    cast_eye_direction: dict[str, str] = {}  # cast_id -> eye_direction
 
     # Prop staging — parallel to cast_positions/looking_at/facing but for
     # the objects in the scene. Lets the CC author pin a needle at

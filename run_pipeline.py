@@ -4139,10 +4139,16 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
         from graph.frame_enricher import smooth_scene_staging
 
         smoothing_stats = smooth_scene_staging(graph)
-        if smoothing_stats["positions_corrected"]:
+        if (
+            smoothing_stats["positions_corrected"]
+            or smoothing_stats.get("facings_corrected")
+            or smoothing_stats.get("lighting_corrected")
+        ):
             log(
                 f"Staging smoother corrected {smoothing_stats['positions_corrected']} "
-                f"screen_position(s) across {smoothing_stats['frames_inspected']} frame(s) "
+                f"screen_position(s) and {smoothing_stats.get('facings_corrected', 0)} "
+                f"facing_direction(s), plus {smoothing_stats.get('lighting_corrected', 0)} "
+                f"lighting continuity issue(s), across {smoothing_stats['frames_inspected']} frame(s) "
                 f"(inter-worker drift)"
             )
         else:

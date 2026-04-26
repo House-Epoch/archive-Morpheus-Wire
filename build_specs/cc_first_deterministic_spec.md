@@ -252,32 +252,39 @@ Dialogue is NOT copied into the skeleton. Instead, CC outputs `///DLG` excerpt p
 
 ### 1.7 Scene Staging Tags
 
-The CC declares a spatial staging plan per scene with three beats (start, mid, end) defining character positions, eyelines, and facing directions. frame enricher workers use these as anchors — they interpolate between beats based on frame position within the scene.
+The CC declares a spatial staging plan per scene with three beats (start, mid, end) defining character positions, semantic attention targets, torso facing directions, and rendered eye directions. Frame enricher workers use these as anchors — they interpolate between beats based on frame position within the scene.
+
+Four-field model:
+- screen_position = where in the 16:9 frame the cast/item is placed.
+- facing_direction = which way the body/torso points.
+- looking_at = what the character is attending to semantically.
+- eye_direction = where the eyes render relative to the face/facing direction.
 
 Format:
 ```
 ///SCENE_STAGING: id=scene_{NN} | location=loc_{slug}
-| start: {cast_id}={screen_position},{looking_at},{facing_direction} | {cast_id}={screen_position},{looking_at},{facing_direction}
-| mid: {cast_id}={screen_position},{looking_at},{facing_direction} | {cast_id}={screen_position},{looking_at},{facing_direction}
-| end: {cast_id}={screen_position},{looking_at},{facing_direction} | {cast_id}={screen_position},{looking_at},{facing_direction}
+| start: {cast_id}={screen_position},{looking_at},{facing_direction},{eye_direction} | {cast_id}={screen_position},{looking_at},{facing_direction},{eye_direction}
+| mid: {cast_id}={screen_position},{looking_at},{facing_direction},{eye_direction} | {cast_id}={screen_position},{looking_at},{facing_direction},{eye_direction}
+| end: {cast_id}={screen_position},{looking_at},{facing_direction},{eye_direction} | {cast_id}={screen_position},{looking_at},{facing_direction},{eye_direction}
 ```
 
 Field definitions per cast entry within a beat:
 - screen_position (MANDATORY): frame_left | frame_center | frame_right | frame_left_third | frame_right_third
-- looking_at (MANDATORY): another cast_id | prop_id | distance | camera | a location feature
-- facing_direction (MANDATORY): toward_camera | away | profile_left | profile_right | three_quarter
+- looking_at (MANDATORY): another cast_id | prop_id | distance | camera | a location feature. Semantic attention target.
+- facing_direction (MANDATORY): toward_camera | away | profile_left | profile_right | three_quarter_left | three_quarter_right. Body/torso orientation, independent of gaze.
+- eye_direction (MANDATORY): forward | glancing_left | glancing_right | downward | upward | closed. Rendered eye direction relative to face/facing_direction.
 
 Example:
 ```
 ///SCENE_STAGING: id=scene_01 | location=loc_lab
-| start: cast_watanabe=frame_center,prop_oscilloscope,three_quarter | cast_chen=frame_right,distance,profile_left
-| mid: cast_watanabe=frame_left,cast_chen,toward_camera | cast_chen=frame_right,cast_watanabe,toward_camera
-| end: cast_watanabe=frame_left,distance,profile_right | cast_chen=frame_center,prop_notebook,three_quarter
+| start: cast_watanabe=frame_center,prop_oscilloscope,three_quarter_left,downward | cast_chen=frame_right,distance,profile_left,forward
+| mid: cast_watanabe=frame_left,cast_chen,toward_camera,glancing_right | cast_chen=frame_right,cast_watanabe,toward_camera,glancing_left
+| end: cast_watanabe=frame_left,distance,profile_right,forward | cast_chen=frame_center,prop_notebook,three_quarter_left,downward
 ```
 
 Parser behavior:
 - Extract per-scene staging plans and attach to SceneNode.staging_plan
-- Each beat (start/mid/end) maps cast_id → {screen_position, looking_at, facing_direction}
+- Each beat (start/mid/end) maps cast_id → {screen_position, looking_at, facing_direction, eye_direction}
 - frame enricher workers receive the staging_plan in their input and use the appropriate beat as baseline
 
 ---
@@ -540,7 +547,8 @@ Each frame enricher worker receives a single frame and fills out a structured en
   "staging_anchor": {
     "screen_position": "frame_center",
     "looking_at": "prop_oscilloscope",
-    "facing_direction": "three_quarter"
+    "facing_direction": "three_quarter_left",
+    "eye_direction": "downward"
   },
   "is_dialogue": false,
   "dialogue_text": null
@@ -560,7 +568,7 @@ Per visible character in the frame:
 | `emotion` | str | YES | Compound term from `EMOTION_EXPRESSION_MAP` keys or novel compounds (e.g. `restrained_anger`, `quiet_determination`, `bitter_amusement`) |
 | `emotion_intensity` | float | YES | 0.0–1.0. Drives expression resolution bands in prompt_assembler |
 | `posture` | Posture | YES | One of: standing, sitting, crouching, kneeling, lying, walking, running, leaning, hunched |
-| `facing_direction` | str | YES | `toward_camera`, `away`, `profile_left`, `profile_right`, `three_quarter` |
+| `facing_direction` | str | YES | `toward_camera`, `away`, `profile_left`, `profile_right`, `three_quarter_left`, `three_quarter_right` |
 | `action` | str | YES | Verb-first description (e.g. `crosses_to_window`, `grips_door_frame`, `adjusts_dials`) |
 | `frame_role` | CastFrameRole | YES | `subject`, `object`, `background`, `partial`, `referenced` |
 | `props_held` | list[str] | NO | prop_ids currently in hand |
@@ -569,7 +577,7 @@ Per visible character in the frame:
 | `hair_state` | str | NO | Only if changed from identity (`disheveled`, `wet`, `tied_back`) |
 | `injury` | str | NO | Only if new or changed (`wounded_left_arm`, `bruised_face`) |
 | `spatial_position` | str | NO | `center_frame`, `foreground_left`, `background`, etc. Legacy field — `screen_position` is authoritative |
-| `eye_direction` | str | NO | `downward`, `at_other_character`, `distant` |
+| `eye_direction` | str | YES | `forward`, `glancing_left`, `glancing_right`, `downward`, `upward`, `closed` |
 
 **Delta tracking:** Worker reports which fields changed from the previous frame's state as `delta_fields: list[str]`.
 
@@ -675,7 +683,8 @@ Workers return structured JSON. The `composition` fields (shot, angle, movement,
       "emotion": "contemplative",
       "emotion_intensity": 0.6,
       "posture": "hunched",
-      "facing_direction": "three_quarter",
+      "facing_direction": "three_quarter_left",
+      "eye_direction": "downward",
       "action": "adjusts_oscilloscope_dials",
       "frame_role": "subject",
       "delta_fields": []
@@ -729,12 +738,14 @@ Workers return structured JSON. The `composition` fields (shot, angle, movement,
 
 5. **Graph data completeness:**
    - Every FrameNode must have: `composition.shot`, `composition.angle`, `composition.movement`, `action_summary`, `environment.lighting.direction`.
-   - Every CastFrameState must have: `screen_position`, `looking_at`, `emotion`, `posture`, `facing_direction`.
+   - Every CastFrameState must have: `screen_position`, `looking_at`, `emotion`, `posture`, `facing_direction`, `eye_direction`.
 
 6. **Staging plan compliance:**
    - For each frame, resolve which staging beat applies (start/mid/end based on frame position in scene)
    - If CastFrameState.screen_position contradicts the staging anchor, flag as STAGING_VIOLATION (WARN)
    - If CastFrameState.looking_at contradicts the staging anchor, flag as STAGING_VIOLATION (WARN)
+   - If CastFrameState.facing_direction falls outside the circular facing cone, flag as STAGING_VIOLATION (WARN)
+   - If CastFrameState.eye_direction contradicts the staging anchor, flag as STAGING_VIOLATION (WARN)
    - Tolerance: workers may drift from anchors for motivated action (e.g. character crossing room)
 
 **Output:** Validation report with `{severity, frame_id, check_name, message}` entries. Severities: ERROR (blocks pipeline), WARN (logged, pipeline continues).

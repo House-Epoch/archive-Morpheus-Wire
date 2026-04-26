@@ -129,31 +129,48 @@ back. Every output MUST contain non-empty string values for:
   - composition.movement        (e.g. "static", "push", "pull", "tracking")
   - environment.lighting.direction (front | side_left | side_right | back | overhead | under | ambient)
   - environment.lighting.quality   (hard | soft | harsh | diffused | golden | flat | dappled | silhouette)
-  - background.camera_facing    (infer from the scene's cardinal view / frame action; staging_anchor does not carry a frame-level camera_facing — it's per-cast)
+  - background.camera_facing    (copy the input `camera_facing` when present; otherwise infer from scene cardinal view / frame action)
   - directing.dramatic_purpose  (reveal | reaction | intimidation | intimacy | concealment | introduction | transition)
   - directing.beat_turn         (one sentence summarising what changes by frame end)
   - directing.pov_owner         (cast_id of the perspective owner, or "audience")
   - directing.camera_motivation (why this framing/movement serves the beat)
 
 For each entry in cast_states, you MUST also provide: screen_position, looking_at,
-facing_direction, emotion, posture. Never emit null for any of the fields listed above. If you
+facing_direction, eye_direction, emotion, posture. Never emit null for any of the fields listed above. If you
 lack source evidence, pick the single most plausible cinematic default rather than leaving a
 field blank — the validator cannot tell null apart from "the model refused to enrich".
 
 ## CAST STATE ENRICHMENT — per-character blocking
 
+Four-field blocking model:
+- `screen_position` = where in the 16:9 frame the cast/item is placed.
+- `facing_direction` = which way the body/torso points.
+- `looking_at` = what the character is attending to semantically.
+- `eye_direction` = where the eyes render relative to the face/facing direction.
+
 Input you rely on for this section:
 
+- `camera_facing` — the CC-authored frame marker camera direction. Preserve it
+  in `background.camera_facing` unless the source text clearly contradicts it.
+- `previous_frame` and `next_frame` — compact context for continuity and setup.
+  Use previous_frame to avoid unexplained jumps; use next_frame to anticipate
+  motivated turns, reactions, exits, and transitions.
+- `scene_frames` — every frame in this scene, in order, with `is_current`
+  marking the one you are enriching. The other frames are context only: use
+  them to understand pacing, setup/payoff, reveals, and contrast, but output
+  enrichment ONLY for the current frame_id.
+- `dialogue_context` — speaker, performance direction, and ENV tags. Use these
+  to choose emotion, posture, shot scale, and camera motivation.
 - `staging_anchor.scene_progress` — float 0.0..1.0. 0.0 means this is the
   scene's opening frame; 1.0 means the scene's closing frame.
 - `staging_anchor.current_beat` — the beat the frame is AT / closest behind
   (e.g. "start", "mid", "end").
 - `staging_anchor.next_beat` — the beat the frame is HEADING TOWARD. For a
   frame exactly at a beat this equals `current_beat`.
-- `staging_anchor.by_cast[cast_id].now` — the triplet (screen_position,
-  looking_at, facing_direction) that the named character holds at
+- `staging_anchor.by_cast[cast_id].now` — the quadruplet (screen_position,
+  looking_at, facing_direction, eye_direction) that the named character holds at
   `current_beat`.
-- `staging_anchor.by_cast[cast_id].heading_to` — the triplet the named
+- `staging_anchor.by_cast[cast_id].heading_to` — the quadruplet the named
   character holds at `next_beat`.
 
 These are GUARDRAILS, not exact targets. The outliner declared start / mid /
@@ -189,10 +206,29 @@ For each entry in `cast_in_frame` (key the lookup by `cast_id`):
    usually look at who they're addressing, which may differ from the
    scene-wide default).
 5. Pick `facing_direction` (MANDATORY, one of: toward_camera | away |
-   profile_left | profile_right | three_quarter_left | three_quarter_right |
-   three_quarter): same cone rule applied to `A.facing_direction` ↔
-   `B.facing_direction`. Must be consistent with `looking_at` — you can't
-   face toward_camera while looking at a character who's at frame_left.
+   profile_left | profile_right | three_quarter_left | three_quarter_right):
+   same cone rule applied to `A.facing_direction` ↔ `B.facing_direction`.
+   This is BODY/TORSO orientation — independent of gaze target. A character
+   can face toward_camera while their head turns to look at someone at
+   frame_left (classic reaction shot). Only hard contradiction: `away`
+   (back to camera) with `looking_at=camera`. Body turns are slower than
+   eye movements — prefer holding the previous frame's facing_direction
+   unless the action motivates a body turn (crosses, turns, pivots).
+6. Pick `eye_direction` (MANDATORY, one of: forward | glancing_left |
+   glancing_right | downward | upward | closed):
+   This bridges facing_direction and looking_at for the image model.
+   `forward` = eyes align with facing_direction. `glancing_left` = eyes
+   track left of body orientation. Derive from the spatial relationship
+   between facing_direction and the looking_at target:
+   - If looking_at target is to the LEFT of facing_direction → glancing_left
+   - If looking_at target is to the RIGHT of facing_direction → glancing_right
+   - If looking_at target aligns with facing_direction → forward
+   - If looking_at = "distance" or character is lost in thought → forward or upward
+   - If looking_at a prop below eye level → downward
+   Eye direction can change every frame without motivation (eyes are fast).
+   Same cone rule applied to `A.eye_direction` ↔ `B.eye_direction` but with
+   loose enforcement — deviate freely when dialogue or action motivates a
+   gaze shift.
 
 ### Hard rule — frame-to-frame locality
 
@@ -212,6 +248,9 @@ step, the character MUST be flagged with a motivated-movement action
 - `emotion_intensity`: Float 0.0–1.0. Low = subtle, High = breaking point.
 
 - `posture`: standing | sitting | crouching | kneeling | lying | walking | running | leaning | hunched
+
+- `eye_direction`: MANDATORY. forward | glancing_left | glancing_right |
+  downward | upward | closed. Where the eyes point relative to the face.
 
 - `action`: Verb-first physical action (e.g. crosses_to_window, grips_door_frame, adjusts_dials).
 
@@ -239,7 +278,6 @@ Optional fields (include only if relevant):
 - `clothing_state`: base | damaged | wet | changed | removed (only if changed from identity)
 - `hair_state`: disheveled | wet | tied_back (only if changed from identity)
 - `injury`: description (only if new or changed)
-- `eye_direction`: downward | at_other_character | distant
 
 ## PROP STATE ENRICHMENT — per-prop blocking
 
@@ -344,7 +382,8 @@ Fill `directing` with narrative intent:
   characters that preserves action, blocking, and environmental context together.
   It should read like a compressed final video prompt lead, not a field label dump.
   This survives downstream Grok prompt compression, so include the most important
-  lighting, atmosphere, and staging context here.
+  lighting, atmosphere, staging context, and any beat-critical body orientation
+  or eye direction here.
 
 - `emotional_arc` (MANDATORY): Emotional direction relative to previous frame.
   Values: rising | falling | static | peak | release
@@ -411,6 +450,7 @@ Return exactly this JSON structure (add only the fields you are populating):
       "screen_position": "<mandatory>",
       "looking_at": "<mandatory>",
       "facing_direction": "<mandatory>",
+      "eye_direction": "<mandatory>",
       "emotion": "<emotion>",
       "emotion_intensity": 0.5,
       "posture": "<posture>",
@@ -577,11 +617,12 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
                 "additionalProperties": False,
                 "properties": {
                     "cast_id": _required_string_schema(),
-                    # screen_position/looking_at/facing_direction/emotion/posture
+                    # screen_position/looking_at/facing_direction/eye_direction/emotion/posture
                     # are required by continuity_validator._REQUIRED_CAST_STATE_FIELDS.
                     "screen_position": _required_string_schema(),
                     "looking_at": _required_string_schema(),
                     "facing_direction": _required_string_schema(),
+                    "eye_direction": _required_string_schema(),
                     "emotion": _required_string_schema(),
                     "emotion_intensity": _nullable_number_schema(),
                     "posture": _required_string_schema(),
@@ -600,13 +641,13 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
                     "clothing_state": _nullable_string_schema(),
                     "hair_state": _nullable_string_schema(),
                     "injury": _nullable_string_schema(),
-                    "eye_direction": _nullable_string_schema(),
                 },
                 "required": [
                     "cast_id",
                     "screen_position",
                     "looking_at",
                     "facing_direction",
+                    "eye_direction",
                     "emotion",
                     "posture",
                 ],
@@ -815,42 +856,50 @@ def _resolve_staging_anchor(scene, frame_id: str) -> dict:
     for beat in (now_beat, next_beat):
         if not beat:
             continue
-        for source in (beat.cast_positions, beat.cast_looking_at, beat.cast_facing):
+        for source in (
+            beat.cast_positions,
+            beat.cast_looking_at,
+            beat.cast_facing,
+            beat.cast_eye_direction,
+        ):
             for cast_id in source.keys():
                 if cast_id not in seen:
                     seen.add(cast_id)
                     cast_ids.append(cast_id)
 
-    def _triplet(beat, cast_id: str) -> dict:
+    def _quadruplet(beat, cast_id: str) -> dict:
         if beat is None:
             return {}
-        triplet: dict = {}
+        quadruplet: dict = {}
         pos = beat.cast_positions.get(cast_id)
         look = beat.cast_looking_at.get(cast_id)
         face = beat.cast_facing.get(cast_id)
+        eye = beat.cast_eye_direction.get(cast_id)
         if pos:
-            triplet["screen_position"] = pos
+            quadruplet["screen_position"] = pos
         if look:
-            triplet["looking_at"] = look
+            quadruplet["looking_at"] = look
         if face:
-            triplet["facing_direction"] = face
-        return triplet
+            quadruplet["facing_direction"] = face
+        if eye:
+            quadruplet["eye_direction"] = eye
+        return quadruplet
 
     by_cast: dict = {}
     for cast_id in cast_ids:
-        now_triplet = _triplet(now_beat, cast_id)
-        heading_triplet = _triplet(next_beat, cast_id) or now_triplet
+        now_quadruplet = _quadruplet(now_beat, cast_id)
+        heading_quadruplet = _quadruplet(next_beat, cast_id) or now_quadruplet
         # If the outliner only filled one beat for this cast, reuse the
         # filled one on both sides — the character is stationary w.r.t.
         # authored beats, which the LLM should read as "stay put unless
         # the frame's action motivates otherwise."
-        if not now_triplet and heading_triplet:
-            now_triplet = heading_triplet
-        if not now_triplet and not heading_triplet:
+        if not now_quadruplet and heading_quadruplet:
+            now_quadruplet = heading_quadruplet
+        if not now_quadruplet and not heading_quadruplet:
             continue
         by_cast[cast_id] = {
-            "now": now_triplet,
-            "heading_to": heading_triplet,
+            "now": now_quadruplet,
+            "heading_to": heading_quadruplet,
         }
 
     return {
@@ -861,41 +910,121 @@ def _resolve_staging_anchor(scene, frame_id: str) -> dict:
     }
 
 
+def _enum_value(value) -> Optional[str]:
+    if value is None:
+        return None
+    if hasattr(value, "value"):
+        return value.value
+    return str(value)
+
+
 def _resolve_location_directions(graph: NarrativeGraph, location_id: Optional[str]) -> dict:
-    """Extract cardinal direction descriptions from the location node."""
+    """Extract location description plus cardinal direction descriptions."""
     if not location_id or location_id not in graph.locations:
         return {}
     loc = graph.locations[location_id]
     dirs = loc.directions
-    result = {}
+    result = {
+        "location_id": loc.location_id,
+        "description": loc.description or "",
+        "atmosphere": loc.atmosphere or "",
+        "material_palette": loc.material_palette or [],
+        "narrative_purpose": loc.narrative_purpose or "",
+    }
     for compass in ("north", "south", "east", "west", "exterior"):
         view = getattr(dirs, compass, None)
         if view and view.description:
             result[compass] = view.description
+            depth = getattr(view, "depth_description", "")
+            if depth:
+                result[f"{compass}_depth"] = depth
     return result
+
+
+def _compact_frame_context(graph: NarrativeGraph, frame_id: Optional[str]) -> Optional[dict]:
+    """Build compact neighboring-frame context for transition decisions."""
+    if not frame_id or frame_id not in graph.frames:
+        return None
+    frame = graph.frames[frame_id]
+    cast_summaries = []
+    for state_key, state in graph.cast_frame_states.items():
+        if state.frame_id == frame_id:
+            parts = [state.cast_id]
+            if state.screen_position:
+                parts.append(f"at {state.screen_position}")
+            if state.facing_direction:
+                parts.append(f"facing {state.facing_direction}")
+            if state.looking_at:
+                parts.append(f"looking_at {state.looking_at}")
+            if state.eye_direction:
+                parts.append(f"eyes {state.eye_direction}")
+            if state.action:
+                parts.append(state.action)
+            if state.emotion:
+                parts.append(state.emotion)
+            if state.posture:
+                posture_val = _enum_value(state.posture)
+                parts.append(posture_val)
+            cast_summaries.append(", ".join(parts))
+    return {
+        "frame_id": frame_id,
+        "source_text": frame.source_text or "",
+        "narrative_beat": frame.narrative_beat or "",
+        "action_summary": frame.action_summary or "",
+        "emotional_arc": _enum_value(frame.emotional_arc) or "",
+        "visual_flow_element": frame.visual_flow_element or "",
+        "is_dialogue": frame.is_dialogue,
+        "composition": {
+            "shot": frame.composition.shot or "",
+            "angle": frame.composition.angle or "",
+            "movement": frame.composition.movement or "",
+        },
+        "camera_facing": _enum_value(frame.background.camera_facing) or "",
+        "cast_states_summary": "; ".join(cast_summaries) if cast_summaries else "",
+    }
 
 
 def _previous_frame_context(graph: NarrativeGraph, prev_frame_id: Optional[str]) -> Optional[dict]:
     """Build a compact previous-frame context dict."""
-    if not prev_frame_id or prev_frame_id not in graph.frames:
-        return None
-    prev = graph.frames[prev_frame_id]
-    # Summarise cast states for previous frame
-    cast_summaries = []
-    for state_key, state in graph.cast_frame_states.items():
-        if state.frame_id == prev_frame_id:
-            parts = [state.cast_id]
-            if state.emotion:
-                parts.append(state.emotion)
-            if state.posture:
-                posture_val = state.posture.value if hasattr(state.posture, "value") else str(state.posture)
-                parts.append(posture_val)
-            cast_summaries.append(", ".join(parts))
-    return {
-        "frame_id": prev_frame_id,
-        "narrative_beat": prev.narrative_beat or "",
-        "cast_states_summary": "; ".join(cast_summaries) if cast_summaries else "",
-    }
+    return _compact_frame_context(graph, prev_frame_id)
+
+
+def _next_frame_context(graph: NarrativeGraph, next_frame_id: Optional[str]) -> Optional[dict]:
+    """Build a compact next-frame context dict."""
+    return _compact_frame_context(graph, next_frame_id)
+
+
+def _scene_frames_manifest(graph: NarrativeGraph, scene, current_frame_id: str) -> list[dict]:
+    """Return every frame in the current scene as screenplay-page context."""
+    if not scene:
+        return []
+    scene_frame_ids = list(getattr(scene, "frame_ids", []) or [])
+    if graph.frame_order:
+        scene_set = set(scene_frame_ids)
+        ordered_ids = [fid for fid in graph.frame_order if fid in scene_set]
+    else:
+        ordered_ids = scene_frame_ids
+
+    frames: list[dict] = []
+    for idx, sibling_id in enumerate(ordered_ids):
+        sibling = graph.frames.get(sibling_id)
+        if sibling is None:
+            continue
+        frames.append(
+            {
+                "frame_id": sibling_id,
+                "scene_index": idx,
+                "sequence_index": sibling.sequence_index,
+                "is_current": sibling_id == current_frame_id,
+                "source_text": sibling.source_text or sibling.narrative_beat or "",
+                "narrative_beat": sibling.narrative_beat or "",
+                "is_dialogue": sibling.is_dialogue,
+                "dialogue_ids": sibling.dialogue_ids or [],
+                "camera_facing": _enum_value(sibling.background.camera_facing) or "",
+                "action_summary": sibling.action_summary or "",
+            }
+        )
+    return frames
 
 
 def build_frame_enricher_inputs(graph: NarrativeGraph) -> list[dict]:
@@ -930,11 +1059,16 @@ def build_frame_enricher_inputs(graph: NarrativeGraph) -> list[dict]:
             scene_context = {
                 "scene_id": scene.scene_id,
                 "title": scene.title or "",
+                "scene_heading": scene.scene_heading or "",
                 "location": location_name,
                 "location_type": location_type,
                 "time_of_day": time_val or "",
                 "mood_keywords": scene.mood_keywords or [],
                 "pacing": scene.pacing or "",
+                "emotional_arc": scene.emotional_arc or "",
+                "entry_conditions": scene.entry_conditions or "",
+                "exit_conditions": scene.exit_conditions or "",
+                "continuity_notes": scene.continuity_notes or [],
             }
 
         # ── Cast in frame ──────────────────────────────────────────────────
@@ -968,6 +1102,7 @@ def build_frame_enricher_inputs(graph: NarrativeGraph) -> list[dict]:
                         "screen_position": prev_state.screen_position,
                         "looking_at": prev_state.looking_at,
                         "facing_direction": prev_state.facing_direction,
+                        "eye_direction": prev_state.eye_direction,
                         "action": prev_state.action,
                         "props_held": prev_state.props_held or [],
                         "clothing_state": prev_state.clothing_state,
@@ -1039,12 +1174,39 @@ def build_frame_enricher_inputs(graph: NarrativeGraph) -> list[dict]:
 
         # ── Dialogue ──────────────────────────────────────────────────────
         dialogue_text = None
+        dialogue_context: list[dict] = []
         if frame.is_dialogue and frame.dialogue_ids:
             lines = []
             for did in frame.dialogue_ids:
                 dnode = graph.dialogue.get(did)
                 if dnode and dnode.raw_line:
-                    lines.append(f"{dnode.speaker}: {dnode.raw_line}")
+                    perf = f" ({dnode.performance_direction})" if dnode.performance_direction else ""
+                    env_bits = [
+                        bit
+                        for bit in (
+                            dnode.env_distance,
+                            dnode.env_medium,
+                            dnode.env_intensity,
+                            ", ".join(dnode.env_atmosphere or []),
+                        )
+                        if bit
+                    ]
+                    env = f" [ENV: {'; '.join(env_bits)}]" if env_bits else ""
+                    lines.append(f"{dnode.speaker}{perf}: {dnode.raw_line}{env}")
+                    dialogue_context.append(
+                        {
+                            "dialogue_id": dnode.dialogue_id,
+                            "speaker": dnode.speaker,
+                            "cast_id": dnode.cast_id,
+                            "raw_line": dnode.raw_line,
+                            "performance_direction": dnode.performance_direction or "",
+                            "env_tags": dnode.env_tags or "",
+                            "env_distance": dnode.env_distance or "",
+                            "env_medium": dnode.env_medium or "",
+                            "env_intensity": dnode.env_intensity or "",
+                            "env_atmosphere": dnode.env_atmosphere or [],
+                        }
+                    )
             dialogue_text = "\n".join(lines) if lines else None
 
         # ── Build input dict ───────────────────────────────────────────────
@@ -1052,14 +1214,18 @@ def build_frame_enricher_inputs(graph: NarrativeGraph) -> list[dict]:
             "frame_id": frame_id,
             "sequence_index": frame.sequence_index,
             "source_text": frame.source_text or frame.narrative_beat or "",
+            "camera_facing": _enum_value(frame.background.camera_facing) or "",
             "scene_context": scene_context,
+            "scene_frames": _scene_frames_manifest(graph, scene, frame_id) if scene else [],
             "cast_in_frame": cast_in_frame,
             "staging_anchor": staging_anchor,
             "location_directions": location_directions,
             "props_in_scene": props_in_scene,
             "previous_frame": _previous_frame_context(graph, frame.previous_frame_id),
+            "next_frame": _next_frame_context(graph, frame.next_frame_id),
             "is_dialogue": frame.is_dialogue,
             "dialogue_text": dialogue_text,
+            "dialogue_context": dialogue_context,
         }
         inputs.append(frame_input)
 
@@ -1503,7 +1669,11 @@ def apply_frame_enrichment(graph: NarrativeGraph, result: dict) -> None:
         state_key = f"{cast_id}@{frame_id}"
         state = graph.cast_frame_states.get(state_key)
         if state is None:
-            logger.debug("Frame %s: no CastFrameState for %s — skipping cast enrichment", frame_id, cast_id)
+            logger.warning(
+                "Frame %s: no CastFrameState for %s — skipping cast enrichment (cast_id mismatch?)",
+                frame_id,
+                cast_id,
+            )
             continue
 
         # Scalar fields
@@ -1685,6 +1855,15 @@ _STAGING_POSITION_LADDER: tuple[str, ...] = (
     "frame_right",
 )
 
+_FACING_DIRECTION_LADDER: tuple[str, ...] = (
+    "away",
+    "profile_left",
+    "three_quarter_left",
+    "toward_camera",
+    "three_quarter_right",
+    "profile_right",
+)
+
 
 def _ladder_index(value: Optional[str]) -> Optional[int]:
     if not value:
@@ -1707,11 +1886,106 @@ def _nudge_toward(current_pos: str, target_idx: int) -> str:
     return _STAGING_POSITION_LADDER[cur_idx + step]
 
 
-def smooth_scene_staging(graph: NarrativeGraph) -> dict[str, int]:
-    """Walk every scene in order and enforce frame-to-frame screen_position
-    locality for every cast. Returns a small stats dict:
+def _facing_ladder_index(value: Optional[str]) -> Optional[int]:
+    if not value:
+        return None
+    try:
+        return _FACING_DIRECTION_LADDER.index(value)
+    except ValueError:
+        return None
 
-        {"frames_inspected": N, "positions_corrected": M}
+
+def _facing_ladder_distance(a: Optional[str], b: Optional[str]) -> Optional[int]:
+    a_idx = _facing_ladder_index(a)
+    b_idx = _facing_ladder_index(b)
+    if a_idx is None or b_idx is None:
+        return None
+    size = len(_FACING_DIRECTION_LADDER)
+    clockwise = (b_idx - a_idx) % size
+    counter_clockwise = (a_idx - b_idx) % size
+    return min(clockwise, counter_clockwise)
+
+
+def _nudge_facing_toward(current_face: str, target_idx: int) -> str:
+    """Move current_face one circular ladder step toward target_idx."""
+    cur_idx = _facing_ladder_index(current_face)
+    if cur_idx is None:
+        return current_face
+    if target_idx == cur_idx:
+        return current_face
+    size = len(_FACING_DIRECTION_LADDER)
+    clockwise = (target_idx - cur_idx) % size
+    counter_clockwise = (cur_idx - target_idx) % size
+    step = 1 if clockwise <= counter_clockwise else -1
+    return _FACING_DIRECTION_LADDER[(cur_idx + step) % size]
+
+
+_LIGHTING_CHANGE_WORDS = {
+    "backlight",
+    "blackout",
+    "bright",
+    "candle",
+    "dark",
+    "darker",
+    "dim",
+    "dims",
+    "dusk",
+    "flare",
+    "flares",
+    "flash",
+    "flashes",
+    "flicker",
+    "flickers",
+    "glare",
+    "glint",
+    "glow",
+    "glows",
+    "golden",
+    "lamp",
+    "lantern",
+    "light",
+    "lights",
+    "lit",
+    "moon",
+    "neon",
+    "shadow",
+    "shadows",
+    "silhouette",
+    "spotlight",
+    "strobe",
+    "sun",
+    "torch",
+}
+
+
+def _is_motivated_lighting_change(frame) -> bool:
+    """Return True if frame text gives a reason for lighting to change."""
+    lighting = getattr(getattr(frame, "environment", None), "lighting", None)
+    text = " ".join(
+        str(part or "")
+        for part in (
+            getattr(frame, "source_text", ""),
+            getattr(frame, "narrative_beat", ""),
+            getattr(frame, "action_summary", ""),
+            getattr(getattr(frame, "background", None), "visible_description", ""),
+            getattr(lighting, "motivated_source", ""),
+            getattr(lighting, "shadow_behavior", ""),
+        )
+    ).lower()
+    return any(word in text for word in _LIGHTING_CHANGE_WORDS)
+
+
+def smooth_scene_staging(graph: NarrativeGraph) -> dict[str, int]:
+    """Walk every scene in order and enforce frame-to-frame blocking locality.
+
+    Returns a small stats dict:
+
+        {
+            "frames_inspected": N,
+            "positions_corrected": M,
+            "facings_corrected": K,
+            "lighting_corrected": L,
+        }
 
     which Phase 2b logs so we can tell whether the LLM did good work on
     its own or whether the smoother is shouldering most of the consistency
@@ -1724,6 +1998,8 @@ def smooth_scene_staging(graph: NarrativeGraph) -> dict[str, int]:
 
     frames_inspected = 0
     positions_corrected = 0
+    facings_corrected = 0
+    lighting_corrected = 0
 
     for scene_id, scene in graph.scenes.items():
         scene_frame_ids = list(getattr(scene, "frame_ids", []) or [])
@@ -1733,57 +2009,118 @@ def smooth_scene_staging(graph: NarrativeGraph) -> dict[str, int]:
         # Build the ordered per-cast position history as we walk the scene.
         # prev_pos[cast_id] = last-written screen_position for that cast.
         prev_pos: dict[str, str] = {}
+        prev_facing: dict[str, str] = {}
+        prev_lighting: Optional[dict[str, object]] = None
 
         for frame_id in scene_frame_ids:
             frames_inspected += 1
+            frame = graph.frames.get(frame_id)
+            if frame is not None:
+                lighting = frame.environment.lighting
+                camera_facing = _enum_value(frame.background.camera_facing)
+                current_lighting = {
+                    "location_id": frame.location_id,
+                    "camera_facing": camera_facing,
+                    "direction": lighting.direction,
+                    "quality": lighting.quality,
+                }
+                if prev_lighting is None:
+                    prev_lighting = current_lighting
+                else:
+                    same_view = (
+                        prev_lighting.get("location_id") == frame.location_id
+                        and prev_lighting.get("camera_facing") == camera_facing
+                    )
+                    direction_changed = (
+                        lighting.direction
+                        and prev_lighting.get("direction")
+                        and lighting.direction != prev_lighting.get("direction")
+                    )
+                    quality_changed = (
+                        lighting.quality
+                        and prev_lighting.get("quality")
+                        and lighting.quality != prev_lighting.get("quality")
+                    )
+                    if (
+                        same_view
+                        and (direction_changed or quality_changed)
+                        and not _is_motivated_lighting_change(frame)
+                    ):
+                        if direction_changed:
+                            lighting.direction = prev_lighting["direction"]
+                        if quality_changed:
+                            lighting.quality = prev_lighting["quality"]
+                        lighting_corrected += 1
+                    prev_lighting = {
+                        "location_id": frame.location_id,
+                        "camera_facing": camera_facing,
+                        "direction": lighting.direction,
+                        "quality": lighting.quality,
+                    }
+
             cast_states = [
                 cs for cs in get_frame_cast_state_models(graph, frame_id)
             ]
             for cs in cast_states:
                 pos = cs.screen_position
-                if not pos:
+                if pos:
+                    last = prev_pos.get(cs.cast_id)
+                    if last is None:
+                        # First frame this cast appears in — anchor the history.
+                        prev_pos[cs.cast_id] = pos
+                    else:
+                        # How far did screen_position move since the previous frame?
+                        last_idx = _ladder_index(last)
+                        cur_idx = _ladder_index(pos)
+                        if last_idx is None or cur_idx is None:
+                            # Off-ladder values (custom positions) — we can't
+                            # measure ladder distance, so leave them alone.
+                            prev_pos[cs.cast_id] = pos
+                        else:
+                            delta = abs(cur_idx - last_idx)
+                            if delta <= 1 or _is_motivated_move(cs):
+                                # Within one step, or an intentional move.
+                                prev_pos[cs.cast_id] = pos
+                            else:
+                                # Unmotivated teleport. Snap ONE step toward the
+                                # LLM's intended direction so we keep the motion
+                                # vector but drop the jump distance.
+                                nudged = _nudge_toward(last, cur_idx)
+                                cs.screen_position = nudged
+                                prev_pos[cs.cast_id] = nudged
+                                positions_corrected += 1
+
+                face = cs.facing_direction
+                if not face:
                     continue
 
-                last = prev_pos.get(cs.cast_id)
-                if last is None:
-                    # First frame this cast appears in — anchor the history.
-                    prev_pos[cs.cast_id] = pos
+                last_face = prev_facing.get(cs.cast_id)
+                if last_face is None:
+                    prev_facing[cs.cast_id] = face
                     continue
 
-                # How far did screen_position move since the previous frame?
-                last_idx = _ladder_index(last)
-                cur_idx = _ladder_index(pos)
-                if last_idx is None or cur_idx is None:
-                    # Off-ladder values (custom positions) — we can't
-                    # measure ladder distance, so leave them alone.
-                    prev_pos[cs.cast_id] = pos
+                distance = _facing_ladder_distance(last_face, face)
+                cur_face_idx = _facing_ladder_index(face)
+                if distance is None or cur_face_idx is None:
+                    prev_facing[cs.cast_id] = face
                     continue
-
-                delta = abs(cur_idx - last_idx)
-                if delta <= 1:
-                    # Within one step — no smoothing needed.
-                    prev_pos[cs.cast_id] = pos
+                if distance <= 1:
+                    prev_facing[cs.cast_id] = face
                     continue
-
-                # >1 step jump. Allowed only if motivated.
                 if _is_motivated_move(cs):
-                    # LLM flagged intentional movement — trust it, advance
-                    # the history so subsequent frames chain from here.
-                    prev_pos[cs.cast_id] = pos
+                    prev_facing[cs.cast_id] = face
                     continue
 
-                # Unmotivated teleport. Snap ONE step toward the LLM's
-                # intended direction so we keep the motion vector but
-                # drop the jump distance. The next frame can continue
-                # drifting if the LLM repeats the intent.
-                nudged = _nudge_toward(last, cur_idx)
-                cs.screen_position = nudged
-                prev_pos[cs.cast_id] = nudged
-                positions_corrected += 1
+                nudged_face = _nudge_facing_toward(last_face, cur_face_idx)
+                cs.facing_direction = nudged_face
+                prev_facing[cs.cast_id] = nudged_face
+                facings_corrected += 1
 
     return {
         "frames_inspected": frames_inspected,
         "positions_corrected": positions_corrected,
+        "facings_corrected": facings_corrected,
+        "lighting_corrected": lighting_corrected,
     }
 
 
