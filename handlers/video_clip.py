@@ -23,6 +23,8 @@ from pathlib import Path
 
 from PIL import Image
 
+from media_paths import frame_video_path, video_input_frame_path
+
 from .base import BaseHandler, classify_replicate_error
 from .models import (
     MODEL_ROUTES,
@@ -65,9 +67,8 @@ class VideoClipHandler(BaseHandler):
         The video model only needs a 720p-class conditioning image, so normalize
         to a lightweight JPEG first.
         """
-        temp_dir = output_dir / "video" / "_inputs"
-        temp_dir.mkdir(parents=True, exist_ok=True)
-        prepared = temp_dir / f"{frame_id}_video_input.jpg"
+        prepared = output_dir / video_input_frame_path(frame_id)
+        prepared.parent.mkdir(parents=True, exist_ok=True)
 
         with Image.open(frame_path) as im:
             im = im.convert("RGB")
@@ -88,9 +89,8 @@ class VideoClipHandler(BaseHandler):
         model = route.primary  # Replicate fallback
 
         # Build output path
-        out_dir = inp.output_dir / "video" / "clips"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        output_path = out_dir / f"{inp.frame_id}.mp4"
+        output_path = inp.output_dir / frame_video_path(inp.frame_id)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
 
         # Clamp duration to safe range
         duration = max(MIN_DURATION_S, min(MAX_DURATION_S, inp.suggested_duration))

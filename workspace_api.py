@@ -15,7 +15,23 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 from supabase_persistence import schedule_graph_persistence, sync_graph_snapshot_to_local
-from media_paths import cast_composite_path, frame_image_path, location_primary_path, prop_image_path
+from media_paths import (
+    cast_composite_path,
+    cast_composites_dir,
+    entity_image_candidates,
+    entity_upload_media_path,
+    frame_composed_dir,
+    frame_image_candidates,
+    frame_image_path,
+    frame_video_candidates,
+    frame_video_path,
+    frame_video_path_for_storage,
+    location_primary_dir,
+    location_primary_path,
+    prop_generated_dir,
+    prop_image_path,
+    video_clips_dir,
+)
 
 
 # Upper bound for how long a cached snapshot may serve without even checking the
@@ -50,12 +66,12 @@ _WORKSPACE_SNAPSHOT_KEY_FILES = (
 # recursive walk over media-heavy folders on every workspace GET. Local UI-side
 # edits still call invalidate_workspace_snapshot_cache(...) directly.
 _WORKSPACE_SNAPSHOT_KEY_DIRS = (
-    "cast/composites",
-    "locations/primary",
-    "props/generated",
-    "frames/composed",
+    cast_composites_dir(),
+    location_primary_dir(),
+    prop_generated_dir(),
+    frame_composed_dir(),
     "frames/prompts",
-    "video/clips",
+    video_clips_dir(),
     "video/export",
 )
 
@@ -881,7 +897,7 @@ def mark_project_file_change(
         )
         return {"startPhase": 5, "reason": reason}
 
-    if normalized.startswith("frames/composed/"):
+    if normalized.startswith(f"{frame_composed_dir()}/"):
         reason = "frame_asset_updated"
         mark_pipeline_invalidation(
             project_dir,
@@ -894,7 +910,7 @@ def mark_project_file_change(
         )
         return {"startPhase": 5, "reason": reason}
 
-    if normalized.startswith("video/clips/"):
+    if normalized.startswith(f"{video_clips_dir()}/"):
         reason = "video_clip_updated"
         mark_pipeline_invalidation(
             project_dir,
@@ -2262,12 +2278,7 @@ def _resolve_frame_image_rel(
     """
     result = _resolve_existing_rel_path(
         project_dir,
-        [
-            frame_image_path(frame_id),
-            f"frames/composed/{frame_id}.png",
-            f"frames/composed/{frame_id}_gen.*",
-            f"frames/composed/{frame_id}.*",
-        ],
+        frame_image_candidates(frame_id),
         declared,
         allow_declared_absent=bool(storage_object_path),
     )
@@ -2299,12 +2310,7 @@ def _resolve_frame_image_display_rel(
     """
     result = _resolve_existing_rel_path(
         project_dir,
-        [
-            frame_image_path(frame_id),
-            f"frames/composed/{frame_id}.png",
-            f"frames/composed/{frame_id}_gen.*",
-            f"frames/composed/{frame_id}.*",
-        ],
+        frame_image_candidates(frame_id),
         declared,
         allow_declared_absent=True,
     )
@@ -2324,22 +2330,14 @@ def _resolve_frame_video_rel(
 ) -> str | None:
     result = _resolve_existing_rel_path(
         project_dir,
-        [
-            f"video/clips/{frame_id}.mp4",
-            f"video/clips/{frame_id}.mov",
-            f"video/clips/{frame_id}.webm",
-            f"video/clips/{frame_id}.*",
-        ],
+        frame_video_candidates(frame_id),
         declared,
         allow_declared_absent=bool(storage_object_path),
     )
     if result is not None:
         return result
     if storage_object_path:
-        suffix = Path(storage_object_path).suffix.lower()
-        if suffix in {".mov", ".webm"}:
-            return f"video/clips/{frame_id}{suffix}"
-        return f"video/clips/{frame_id}.mp4"
+        return frame_video_path_for_storage(frame_id, storage_object_path)
     return None
 
 
@@ -2449,22 +2447,7 @@ def _build_expanded_frame(project_dir: Path, source_frame: dict[str, Any], overr
 
 
 def _entity_path_candidates(entity_type: str, entity_id: str) -> list[str]:
-    if entity_type == "cast":
-        return [
-            cast_composite_path(entity_id),
-            f"cast/composites/{entity_id}.png",
-            f"cast/composites/{entity_id}_ref.*",
-            f"cast/composites/{entity_id}.*",
-        ]
-    if entity_type == "location":
-        return [
-            location_primary_path(entity_id),
-            f"locations/primary/{entity_id}.*",
-        ]
-    return [
-        prop_image_path(entity_id),
-        f"props/generated/{entity_id}.*",
-    ]
+    return entity_image_candidates(entity_type, entity_id)
 
 
 def _resolve_existing_rel_path(
@@ -3339,13 +3322,9 @@ def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, An
 
 def entity_upload_path(project_dir: Path, entity_id: str, entity_type: str, filename_suffix: str) -> Path:
     ext = Path(filename_suffix).suffix.lower() or ".png"
-    if entity_type == "cast":
-        return project_dir / "cast" / "composites" / f"{entity_id}_ref{ext}"
-    if entity_type == "location":
-        return project_dir / "locations" / "primary" / f"{entity_id}{ext}"
-    return project_dir / "props" / "generated" / f"{entity_id}{ext}"
+    return project_dir / entity_upload_media_path(entity_type, entity_id, ext)
 
 
 def frame_upload_path(project_dir: Path, frame_id: str, filename_suffix: str) -> Path:
     ext = Path(filename_suffix).suffix.lower() or ".png"
-    return project_dir / "frames" / "composed" / f"{frame_id}_gen{ext}"
+    return project_dir / frame_image_path(frame_id, ext)

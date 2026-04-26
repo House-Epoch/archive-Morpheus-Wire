@@ -41,10 +41,16 @@ from graph.feature_flags import ENABLE_STORYBOARD_GUIDANCE
 from media.ffmpeg_runner import run_ffmpeg, run_ffprobe
 from media_paths import (
     cast_composite_path,
+    cast_composite_candidates,
+    cast_composites_dir,
+    frame_composed_dir,
+    location_primary_dir,
     frame_image_path,
     frame_video_path,
     location_primary_path,
+    prop_generated_dir,
     prop_image_path,
+    video_clips_dir,
 )
 from llm.xai_client import (
     DEFAULT_REASONING_MODEL,
@@ -1066,12 +1072,7 @@ def _project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
             )
             image_rel = _find_existing_rel_path(
                 project_dir,
-                [
-                    cast_composite_path(entity_id, ".png"),
-                    cast_composite_path(entity_id, ".jpg"),
-                    f"cast/composites/{entity_id}.png",
-                    f"cast/composites/{entity_id}.jpg",
-                ],
+                cast_composite_candidates(entity_id),
             )
         elif entity_type == "location":
             registry = graph.get("locations") or {}
@@ -2848,7 +2849,7 @@ def quality_gate_phase_4(base: Path) -> list[str]:
     frames = manifest.get("frames", [])
 
     # Composed frames
-    composed_dir = base / "frames" / "composed"
+    composed_dir = base / frame_composed_dir()
     composed = list(composed_dir.glob("*_gen.png")) if composed_dir.exists() else []
     if len(composed) < len(frames) * 0.8:  # Allow 20% failure
         issues.append(f"Only {len(composed)}/{len(frames)} frames composed")
@@ -4579,9 +4580,9 @@ def _programmatic_image_checks(base: Path) -> list[str]:
     """Run programmatic checks on generated images. Returns list of issues."""
     issues = []
     for subdir, label in [
-        (base / "cast" / "composites", "cast composite"),
-        (base / "locations" / "primary", "location image"),
-        (base / "props" / "generated", "prop image"),
+        (base / cast_composites_dir(), "cast composite"),
+        (base / location_primary_dir(), "location image"),
+        (base / prop_generated_dir(), "prop image"),
     ]:
         if not subdir.exists():
             continue
@@ -6233,7 +6234,7 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
 
     if not dry_run:
         clips = list(clips_dir.glob("*.mp4"))
-        log_ok(f"{len(clips)} video clip(s) in video/clips/")
+        log_ok(f"{len(clips)} video clip(s) in {video_clips_dir()}/")
         log("Clips created by Phase 5:")
         list_dir_files(clips_dir)
         created_files = collect_files_in(clips_dir)
@@ -6294,8 +6295,8 @@ def phase_6_export(dry_run: bool, phase_timers: dict) -> str:
     manifest = read_manifest()
     slug = manifest.get("slug", "project")
 
-    clips_dir      = base / "video" / "clips"
-    normalized_dir = base / "video" / "clips" / "normalized"
+    clips_dir      = base / video_clips_dir()
+    normalized_dir = base / video_clips_dir() / "normalized"
     assembled_dir  = base / "video" / "assembled"
     export_dir     = base / "video" / "export"
 
@@ -6345,9 +6346,9 @@ def phase_6_export(dry_run: bool, phase_timers: dict) -> str:
     if not ordered_clips and not dry_run:
         ordered_clips = sorted(clips_dir.glob("*.mp4"))
         if not ordered_clips:
-            log_warn("No clips found in video/clips/ — export will be skipped")
+            log_warn(f"No clips found in {video_clips_dir()}/ — export will be skipped")
         log_warn(f"manifest.frames[] had no clip refs -- using {len(ordered_clips)} "
-                 f"clips found in video/clips/ (alphabetical order).")
+                 f"clips found in {video_clips_dir()}/ (alphabetical order).")
 
     log_ok(f"Step 1 done -- {len(ordered_clips)} clip(s) in timeline order")
 

@@ -43,6 +43,13 @@ from urllib.parse import quote
 
 import httpx
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from media_paths import (  # noqa: E402
+    frame_id_from_frame_image_path,
+    frame_id_from_frame_video_path,
+    storage_kind_for_relative_path,
+)
+
 
 # ─── Env / credentials ────────────────────────────────────────────────────────
 
@@ -226,21 +233,17 @@ def _frame_id_from_asset(logical_path: str, asset_kind: str) -> str | None:
 
     Returns None if the path structure is unrecognised.
     """
-    parts = logical_path.split("/")
-    stem = Path(logical_path).stem  # filename without extension
-
     if asset_kind == "frame_image":
-        # Must start with frames/composed/
-        if len(parts) >= 3 and parts[0] == "frames" and parts[1] == "composed":
-            frame_id = stem[:-4] if stem.endswith("_gen") else stem
-            return frame_id or None
+        if storage_kind_for_relative_path(logical_path) == "frames":
+            return frame_id_from_frame_image_path(logical_path) or None
         return None
 
     if asset_kind == "video_clip":
-        # Canonical: video/clips/{frame_id}.mp4
-        if len(parts) >= 3 and parts[0] == "video" and parts[1] == "clips":
-            return stem or None
+        if storage_kind_for_relative_path(logical_path) == "clips":
+            return frame_id_from_frame_video_path(logical_path) or None
         # Legacy: frames/video/{frame_id}[_final].mp4
+        parts = logical_path.split("/")
+        stem = Path(logical_path).stem
         if len(parts) >= 3 and parts[0] == "frames" and parts[1] == "video":
             frame_id = stem[:-6] if stem.endswith("_final") else stem
             return frame_id or None

@@ -45,7 +45,18 @@ from watchdog.observers import Observer
 
 from llm.morpheus_agent import MorpheusAgent, extract_visual_references
 from llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
-from media_paths import frame_image_path, frame_video_path
+from media_paths import (
+    cast_composites_dir,
+    cast_id_from_composite_path,
+    frame_composed_dir,
+    frame_id_from_frame_image_path,
+    frame_id_from_frame_video_path,
+    frame_image_path,
+    frame_video_path,
+    location_primary_dir,
+    prop_generated_dir,
+    video_clips_dir,
+)
 from runtime_logging import configure_logging, log_event, log_exception
 from graph.api import (
     bind_correlation_id,
@@ -491,16 +502,16 @@ def _parse_asset_event(path: Path) -> dict[str, Any] | None:
         return None
 
     url = _project_file_url(rel_path)
-    if rel_path.startswith("frames/composed/"):
-        frame_id = path.stem.removesuffix("_gen")
+    if rel_path.startswith(f"{frame_composed_dir()}/"):
+        frame_id = frame_id_from_frame_image_path(rel_path)
         return {"type": "frame_generated", "data": {"frameId": frame_id, "imageUrl": url}}
-    if rel_path.startswith("cast/composites/"):
-        entity_id = path.stem.removesuffix("_ref")
+    if rel_path.startswith(f"{cast_composites_dir()}/"):
+        entity_id = cast_id_from_composite_path(rel_path)
         return {"type": "entity_image_generated", "data": {"entityId": entity_id, "imageUrl": url}}
-    if rel_path.startswith("locations/primary/") or rel_path.startswith("props/generated/"):
+    if rel_path.startswith(f"{location_primary_dir()}/") or rel_path.startswith(f"{prop_generated_dir()}/"):
         return {"type": "entity_image_generated", "data": {"entityId": path.stem, "imageUrl": url}}
-    if rel_path.startswith("video/clips/"):
-        frame_id = path.stem
+    if rel_path.startswith(f"{video_clips_dir()}/"):
+        frame_id = frame_id_from_frame_video_path(rel_path)
         return {"type": "storyboard_generated", "data": {"frameId": frame_id, "imageUrl": url}}
     return None
 
@@ -704,12 +715,12 @@ class Sentinel:
     Also auto-tags images in cast/location/prop directories with entity names.
     """
 
-    WATCH_SUBDIRS = ["video/clips", "frames/composed", "audio/dialogue", "dispatch/flags"]
+    WATCH_SUBDIRS = [video_clips_dir(), frame_composed_dir(), "audio/dialogue", "dispatch/flags"]
     # Directories where images get auto-tagged with entity names
     TAG_SUBDIRS = {
-        "cast/composites": "cast",
-        "locations/primary": "location",
-        "props/generated": "prop",
+        cast_composites_dir(): "cast",
+        location_primary_dir(): "location",
+        prop_generated_dir(): "prop",
         "assets/active/mood": "mood",
     }
 
@@ -3135,19 +3146,19 @@ def _parse_logical_path_for_overlay(logical_path: str) -> tuple[str, str] | None
     rel = logical_path.strip().replace("\\", "/").lstrip("/")
     if not rel:
         return None
-    m = re.match(r"frames/composed/([^/]+?)(?:_gen)?\.[a-zA-Z0-9]+$", rel)
+    m = re.match(rf"{re.escape(frame_composed_dir())}/([^/]+?)(?:_gen)?\.[a-zA-Z0-9]+$", rel)
     if m:
         return ("frames", m.group(1))
-    m = re.match(r"video/clips/([^/]+?)(?:_clip)?\.[a-zA-Z0-9]+$", rel)
+    m = re.match(rf"{re.escape(video_clips_dir())}/([^/]+?)(?:_clip)?\.[a-zA-Z0-9]+$", rel)
     if m:
         return ("frames_video", m.group(1))
-    m = re.match(r"cast/composites/([^/]+?)(?:_ref)?\.[a-zA-Z0-9]+$", rel)
+    m = re.match(rf"{re.escape(cast_composites_dir())}/([^/]+?)(?:_ref)?\.[a-zA-Z0-9]+$", rel)
     if m:
         return ("cast", m.group(1))
-    m = re.match(r"locations/primary/([^/]+?)\.[a-zA-Z0-9]+$", rel)
+    m = re.match(rf"{re.escape(location_primary_dir())}/([^/]+?)\.[a-zA-Z0-9]+$", rel)
     if m:
         return ("locations", m.group(1))
-    m = re.match(r"props/generated/([^/]+?)\.[a-zA-Z0-9]+$", rel)
+    m = re.match(rf"{re.escape(prop_generated_dir())}/([^/]+?)\.[a-zA-Z0-9]+$", rel)
     if m:
         return ("props", m.group(1))
     return None
@@ -5697,7 +5708,7 @@ async def api_agent_status(agent_id: str):
 async def generate_image(req: GenerateImageRequest):
     """Reference image generation via cast_image handler (prunaai/p-image + optional upscale)."""
     output = _resolve_output(req.output_path)
-    cast_id = req.cast_id or output.stem
+    cast_id = req.cast_id or cast_id_from_composite_path(output)
 
     handler = get_handler(
         "cast_image",
@@ -5940,7 +5951,7 @@ class GenerateFrameRequest(BaseModel):
 async def generate_frame(req: GenerateFrameRequest):
     """Frame generation via frame handler (nano-banana-2 → nano-banana-pro, 4K, capacity rescue)."""
     output = _resolve_output(req.output_path)
-    frame_id = req.frame_id or output.stem
+    frame_id = req.frame_id or frame_id_from_frame_image_path(output)
 
     def _resolve_ref_path(ref: str) -> Path | None:
         p = Path(ref)
@@ -6193,7 +6204,7 @@ async def fresh_generation(req: FreshGenerationRequest):
 async def generate_video(req: GenerateVideoRequest):
     """Video generation via video_clip handler (xai/grok-imagine-r2v)."""
     output = _resolve_output(req.output_path)
-    frame_id = req.frame_id or output.stem
+    frame_id = req.frame_id or frame_id_from_frame_video_path(output)
 
     # Resolve frame image path
     frame_image: Path | None = None
@@ -6598,7 +6609,7 @@ async def batch_generate_image(req: BatchGenerateImageRequest):
         inputs = []
         for item in req.items:
             output = _resolve_output(item.output_path)
-            cast_id = item.cast_id or output.stem
+            cast_id = item.cast_id or cast_id_from_composite_path(output)
             inputs.append(CastImageInput(
                 cast_id=cast_id,
                 prompt=item.prompt,
@@ -6649,7 +6660,7 @@ async def batch_generate_frame(req: BatchGenerateFrameRequest):
         inputs = []
         for item in req.items:
             output = _resolve_output(item.output_path)
-            frame_id = item.frame_id or output.stem
+            frame_id = item.frame_id or frame_id_from_frame_image_path(output)
 
             # Separate storyboard from generic refs (mirrors single-frame logic)
             item_storyboard: Path | None = None
@@ -6709,7 +6720,7 @@ async def batch_generate_video(req: BatchGenerateVideoRequest):
         inputs = []
         for item in req.items:
             output = _resolve_output(item.output_path)
-            frame_id = item.frame_id or output.stem
+            frame_id = item.frame_id or frame_id_from_frame_video_path(output)
             frame_image: Path | None = None
             if item.image_path:
                 frame_image = Path(item.image_path)

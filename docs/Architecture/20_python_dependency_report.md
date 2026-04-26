@@ -1,0 +1,516 @@
+# Python Dependency Report
+
+- Generated at: `2026-04-26T08:46:33.804952+00:00`
+- Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
+- Python modules indexed: `109`
+- Internal dependency edges: `282`
+- Standard-library modules referenced: `50`
+- Third-party packages referenced: `15`
+
+## Mermaid Graph
+
+See `21_python_dependency_graph.mmd` for the standalone graph artifact.
+
+## Highest Fan-Out Modules
+
+- `run_pipeline` -> `28` internal imports
+- `tests.test_alignment_contracts` -> `21` internal imports
+- `server` -> `18` internal imports
+- `web_gateway` -> `11` internal imports
+- `handlers.base` -> `9` internal imports
+- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
+- `graph.prompt_assembler` -> `7` internal imports
+- `handlers` -> `7` internal imports
+- `workers.supabase_pipeline_worker` -> `7` internal imports
+- `graph.frame_enricher` -> `6` internal imports
+- `llm.project_tools` -> `6` internal imports
+- `graph.reference_collector` -> `6` internal imports
+- `handlers.frame` -> `5` internal imports
+- `graph.grok_tagger` -> `5` internal imports
+- `graph.runtime_state` -> `5` internal imports
+- `graph.cc_parser` -> `5` internal imports
+- `tests.test_prompt_refactor_unit` -> `5` internal imports
+- `workspace_api` -> `5` internal imports
+- `graph.continuity_validator` -> `5` internal imports
+- `graph.materializer` -> `4` internal imports
+
+## Highest Fan-In Modules
+
+- `graph.schema` <- `20` internal dependents
+- `graph.store` <- `19` internal dependents
+- `graph.api` <- `19` internal dependents
+- `media_paths` <- `16` internal dependents
+- `supabase_persistence` <- `13` internal dependents
+- `llm.xai_client` <- `13` internal dependents
+- `usage_tracking` <- `9` internal dependents
+- `handlers.base` <- `8` internal dependents
+- `graph.reference_collector` <- `8` internal dependents
+- `handlers.models` <- `8` internal dependents
+- `tests.live_smoke_graph` <- `7` internal dependents
+- `graph.prompt_assembler` <- `7` internal dependents
+- `telemetry` <- `7` internal dependents
+- `runtime_logging` <- `6` internal dependents
+- `graph.runtime_state` <- `6` internal dependents
+- `circuit_breaker` <- `5` internal dependents
+- `graph.frame_enricher` <- `5` internal dependents
+- `handlers.reference_pack` <- `5` internal dependents
+- `screenwire_contracts` <- `5` internal dependents
+- `workspace_api` <- `5` internal dependents
+
+## Standard Library Modules
+
+- `__future__` referenced `94` time(s)
+- `pathlib` referenced `80` time(s)
+- `typing` referenced `55` time(s)
+- `json` referenced `53` time(s)
+- `asyncio` referenced `41` time(s)
+- `os` referenced `35` time(s)
+- `datetime` referenced `33` time(s)
+- `logging` referenced `33` time(s)
+- `re` referenced `28` time(s)
+- `sys` referenced `28` time(s)
+- `time` referenced `27` time(s)
+- `argparse` referenced `18` time(s)
+- `dataclasses` referenced `16` time(s)
+- `hashlib` referenced `13` time(s)
+- `shutil` referenced `11` time(s)
+- `subprocess` referenced `10` time(s)
+- `collections` referenced `7` time(s)
+- `importlib` referenced `7` time(s)
+- `math` referenced `6` time(s)
+- `base64` referenced `6` time(s)
+- `mimetypes` referenced `6` time(s)
+- `threading` referenced `6` time(s)
+- `contextlib` referenced `6` time(s)
+- `tempfile` referenced `5` time(s)
+- `contextvars` referenced `4` time(s)
+- `uuid` referenced `4` time(s)
+- `urllib` referenced `4` time(s)
+- `ast` referenced `3` time(s)
+- `io` referenced `3` time(s)
+- `types` referenced `3` time(s)
+- `socket` referenced `3` time(s)
+- `itertools` referenced `2` time(s)
+- `functools` referenced `2` time(s)
+- `enum` referenced `2` time(s)
+- `copy` referenced `2` time(s)
+- `atexit` referenced `2` time(s)
+- `signal` referenced `2` time(s)
+- `queue` referenced `2` time(s)
+- `weakref` referenced `1` time(s)
+- `difflib` referenced `1` time(s)
+
+## Third-Party Packages
+
+- `PIL` referenced `17` time(s)
+- `httpx` referenced `13` time(s)
+- `fastapi` referenced `13` time(s)
+- `pytest` referenced `13` time(s)
+- `watchdog` referenced `8` time(s)
+- `dotenv` referenced `7` time(s)
+- `pydantic` referenced `6` time(s)
+- `observability` referenced `5` time(s)
+- `starlette` referenced `3` time(s)
+- `tenacity` referenced `2` time(s)
+- `fitz` referenced `2` time(s)
+- `uvicorn` referenced `2` time(s)
+- `openai` referenced `1` time(s)
+- `websockets` referenced `1` time(s)
+- `opentelemetry` referenced `1` time(s)
+
+## Module Inventory
+
+- `alerts` -> `alerts.py`
+- `apps.morpheus-studio.scripts.generate_installer_icons` -> `apps/morpheus-studio/scripts/generate_installer_icons.py`
+- `build_api_reference` -> `build_api_reference.py`
+- `build_architecture_reports` -> `build_architecture_reports.py`
+- `circuit_breaker` -> `circuit_breaker.py`
+- `create_project` -> `create_project.py`
+- `generate_project_cover` -> `generate_project_cover.py`
+- `graph` -> `graph/__init__.py`
+- `graph.api` -> `graph/api.py`
+- `graph.cc_parser` -> `graph/cc_parser.py`
+- `graph.continuity_validator` -> `graph/continuity_validator.py`
+- `graph.dialogue_validator` -> `graph/dialogue_validator.py`
+- `graph.errors` -> `graph/errors.py`
+- `graph.feature_flags` -> `graph/feature_flags.py`
+- `graph.frame_enricher` -> `graph/frame_enricher.py`
+- `graph.frame_prompt_refiner` -> `graph/frame_prompt_refiner.py`
+- `graph.grid_generate` -> `graph/grid_generate.py`
+- `graph.grok_tagger` -> `graph/grok_tagger.py`
+- `graph.materializer` -> `graph/materializer.py`
+- `graph.progress_markers` -> `graph/progress_markers.py`
+- `graph.prompt_assembler` -> `graph/prompt_assembler.py`
+- `graph.prompt_pair_validator` -> `graph/prompt_pair_validator.py`
+- `graph.qa_agent` -> `graph/qa_agent.py`
+- `graph.reference_collector` -> `graph/reference_collector.py`
+- `graph.rep_coordinator` -> `graph/rep_coordinator.py`
+- `graph.runtime_state` -> `graph/runtime_state.py`
+- `graph.scene_mapper` -> `graph/scene_mapper.py`
+- `graph.schema` -> `graph/schema.py`
+- `graph.store` -> `graph/store.py`
+- `handlers` -> `handlers/__init__.py`
+- `handlers._placeholders` -> `handlers/_placeholders.py`
+- `handlers.base` -> `handlers/base.py`
+- `handlers.cast_image` -> `handlers/cast_image.py`
+- `handlers.frame` -> `handlers/frame.py`
+- `handlers.location_grid` -> `handlers/location_grid.py`
+- `handlers.models` -> `handlers/models.py`
+- `handlers.reference_pack` -> `handlers/reference_pack.py`
+- `handlers.storyboard` -> `handlers/storyboard.py`
+- `handlers.video_clip` -> `handlers/video_clip.py`
+- `idempotency` -> `idempotency.py`
+- `image_tagger` -> `image_tagger.py`
+- `llm` -> `llm/__init__.py`
+- `llm.agent_runner` -> `llm/agent_runner.py`
+- `llm.morpheus_agent` -> `llm/morpheus_agent.py`
+- `llm.project_tools` -> `llm/project_tools.py`
+- `llm.xai_client` -> `llm/xai_client.py`
+- `media.ffmpeg_runner` -> `media/ffmpeg_runner.py`
+- `media_mirror` -> `media_mirror.py`
+- `media_paths` -> `media_paths.py`
+- `project_report` -> `project_report.py`
+- `rep_health_coordinator` -> `rep_health_coordinator.py`
+- `run_pipeline` -> `run_pipeline.py`
+- `runtime_logging` -> `runtime_logging.py`
+- `screenwire_contracts` -> `screenwire_contracts.py`
+- `scripts.backfill_graph_storage` -> `scripts/backfill_graph_storage.py`
+- `scripts.sync_projects_to_supabase` -> `scripts/sync_projects_to_supabase.py`
+- `scripts.test_harness` -> `scripts/test_harness.py`
+- `server` -> `server.py`
+- `skills` -> `skills/__init__.py`
+- `supabase_persistence` -> `supabase_persistence.py`
+- `team_console_api` -> `team_console_api.py`
+- `telemetry` -> `telemetry.py`
+- `tests` -> `tests/__init__.py`
+- `tests.conftest` -> `tests/conftest.py`
+- `tests.fixtures.bare_except_fixture` -> `tests/fixtures/bare_except_fixture.py`
+- `tests.harness` -> `tests/harness/__init__.py`
+- `tests.harness.project_factory` -> `tests/harness/project_factory.py`
+- `tests.live_smoke_graph` -> `tests/live_smoke_graph.py`
+- `tests.test_alignment_contracts` -> `tests/test_alignment_contracts.py`
+- `tests.test_api_reference_builder` -> `tests/test_api_reference_builder.py`
+- `tests.test_architecture_reports` -> `tests/test_architecture_reports.py`
+- `tests.test_asset_index_overlay` -> `tests/test_asset_index_overlay.py`
+- `tests.test_cast_state_variants` -> `tests/test_cast_state_variants.py`
+- `tests.test_composition_blocking_and_dedup` -> `tests/test_composition_blocking_and_dedup.py`
+- `tests.test_corrective_fixes` -> `tests/test_corrective_fixes.py`
+- `tests.test_image_tagger` -> `tests/test_image_tagger.py`
+- `tests.test_media_io` -> `tests/test_media_io.py`
+- `tests.test_media_paths` -> `tests/test_media_paths.py`
+- `tests.test_morpheus_agent` -> `tests/test_morpheus_agent.py`
+- `tests.test_morpheus_lint` -> `tests/test_morpheus_lint.py`
+- `tests.test_phase_2_resume` -> `tests/test_phase_2_resume.py`
+- `tests.test_pipeline_resume` -> `tests/test_pipeline_resume.py`
+- `tests.test_pipeline_smoke_e2e` -> `tests/test_pipeline_smoke_e2e.py`
+- `tests.test_project_report` -> `tests/test_project_report.py`
+- `tests.test_project_tools` -> `tests/test_project_tools.py`
+- `tests.test_prompt_refactor_unit` -> `tests/test_prompt_refactor_unit.py`
+- `tests.test_rep_coordinator` -> `tests/test_rep_coordinator.py`
+- `tests.test_rep_health_coordinator` -> `tests/test_rep_health_coordinator.py`
+- `tests.test_runtime_logging` -> `tests/test_runtime_logging.py`
+- `tests.test_runtime_state_media_paths` -> `tests/test_runtime_state_media_paths.py`
+- `tests.test_scene_mapper` -> `tests/test_scene_mapper.py`
+- `tests.test_server_pipeline_jobs` -> `tests/test_server_pipeline_jobs.py`
+- `tests.test_server_stage_context` -> `tests/test_server_stage_context.py`
+- `tests.test_supabase_persistence` -> `tests/test_supabase_persistence.py`
+- `tests.test_test_harness` -> `tests/test_test_harness.py`
+- `tests.test_web_gateway_media` -> `tests/test_web_gateway_media.py`
+- `tests.test_web_gateway_resilience` -> `tests/test_web_gateway_resilience.py`
+- `tests.test_worker_failure_classification` -> `tests/test_worker_failure_classification.py`
+- `tests.test_worker_service` -> `tests/test_worker_service.py`
+- `tests.test_workspace_api` -> `tests/test_workspace_api.py`
+- `tests.test_xai_client` -> `tests/test_xai_client.py`
+- `tier_guard` -> `tier_guard.py`
+- `tools.morpheus_lint` -> `tools/morpheus_lint.py`
+- `train_agent` -> `train_agent.py`
+- `usage_tracking` -> `usage_tracking.py`
+- `video_prompt_projection` -> `video_prompt_projection.py`
+- `web_gateway` -> `web_gateway.py`
+- `workers.supabase_pipeline_worker` -> `workers/supabase_pipeline_worker.py`
+- `workspace_api` -> `workspace_api.py`
+
+## Internal Dependency Edges
+
+- `create_project` -> `screenwire_contracts`
+- `create_project` -> `supabase_persistence`
+- `generate_project_cover` -> `run_pipeline`
+- `graph.api` -> `graph.errors`
+- `graph.api` -> `graph.schema`
+- `graph.api` -> `graph.store`
+- `graph.cc_parser` -> `graph.api`
+- `graph.cc_parser` -> `graph.runtime_state`
+- `graph.cc_parser` -> `graph.schema`
+- `graph.cc_parser` -> `media.ffmpeg_runner`
+- `graph.cc_parser` -> `media_paths`
+- `graph.continuity_validator` -> `graph.api`
+- `graph.continuity_validator` -> `graph.progress_markers`
+- `graph.continuity_validator` -> `graph.reference_collector`
+- `graph.continuity_validator` -> `graph.schema`
+- `graph.continuity_validator` -> `graph.store`
+- `graph.dialogue_validator` -> `graph.api`
+- `graph.dialogue_validator` -> `graph.store`
+- `graph.dialogue_validator` -> `screenwire_contracts`
+- `graph.frame_enricher` -> `graph.api`
+- `graph.frame_enricher` -> `graph.continuity_validator`
+- `graph.frame_enricher` -> `graph.progress_markers`
+- `graph.frame_enricher` -> `graph.schema`
+- `graph.frame_enricher` -> `graph.store`
+- `graph.frame_enricher` -> `llm.xai_client`
+- `graph.frame_prompt_refiner` -> `llm.xai_client`
+- `graph.grid_generate` -> `handlers`
+- `graph.grid_generate` -> `telemetry`
+- `graph.grok_tagger` -> `graph.api`
+- `graph.grok_tagger` -> `graph.progress_markers`
+- `graph.grok_tagger` -> `graph.schema`
+- `graph.grok_tagger` -> `graph.store`
+- `graph.grok_tagger` -> `llm.xai_client`
+- `graph.materializer` -> `graph.api`
+- `graph.materializer` -> `graph.reference_collector`
+- `graph.materializer` -> `graph.schema`
+- `graph.materializer` -> `graph.store`
+- `graph.prompt_assembler` -> `graph.api`
+- `graph.prompt_assembler` -> `graph.feature_flags`
+- `graph.prompt_assembler` -> `graph.reference_collector`
+- `graph.prompt_assembler` -> `graph.schema`
+- `graph.prompt_assembler` -> `graph.store`
+- `graph.prompt_assembler` -> `media_paths`
+- `graph.prompt_assembler` -> `telemetry`
+- `graph.prompt_pair_validator` -> `graph.api`
+- `graph.prompt_pair_validator` -> `graph.schema`
+- `graph.prompt_pair_validator` -> `graph.store`
+- `graph.qa_agent` -> `graph.progress_markers`
+- `graph.qa_agent` -> `graph.schema`
+- `graph.qa_agent` -> `llm.xai_client`
+- `graph.reference_collector` -> `graph.api`
+- `graph.reference_collector` -> `graph.feature_flags`
+- `graph.reference_collector` -> `graph.schema`
+- `graph.reference_collector` -> `graph.store`
+- `graph.reference_collector` -> `handlers.location_grid`
+- `graph.reference_collector` -> `telemetry`
+- `graph.rep_coordinator` -> `graph.frame_enricher`
+- `graph.runtime_state` -> `graph.materializer`
+- `graph.runtime_state` -> `graph.schema`
+- `graph.runtime_state` -> `graph.store`
+- `graph.runtime_state` -> `media_paths`
+- `graph.runtime_state` -> `telemetry`
+- `graph.scene_mapper` -> `llm.xai_client`
+- `graph.scene_mapper` -> `screenwire_contracts`
+- `graph.store` -> `graph.errors`
+- `graph.store` -> `graph.schema`
+- `graph.store` -> `supabase_persistence`
+- `handlers` -> `handlers.base`
+- `handlers` -> `handlers.cast_image`
+- `handlers` -> `handlers.frame`
+- `handlers` -> `handlers.location_grid`
+- `handlers` -> `handlers.models`
+- `handlers` -> `handlers.storyboard`
+- `handlers` -> `handlers.video_clip`
+- `handlers.base` -> `circuit_breaker`
+- `handlers.base` -> `handlers.models`
+- `handlers.base` -> `handlers.reference_pack`
+- `handlers.base` -> `llm.xai_client`
+- `handlers.base` -> `rep_health_coordinator`
+- `handlers.base` -> `runtime_logging`
+- `handlers.base` -> `supabase_persistence`
+- `handlers.base` -> `telemetry`
+- `handlers.base` -> `usage_tracking`
+- `handlers.cast_image` -> `handlers.base`
+- `handlers.cast_image` -> `handlers.models`
+- `handlers.cast_image` -> `media_paths`
+- `handlers.frame` -> `handlers._placeholders`
+- `handlers.frame` -> `handlers.base`
+- `handlers.frame` -> `handlers.models`
+- `handlers.frame` -> `handlers.reference_pack`
+- `handlers.frame` -> `media_paths`
+- `handlers.location_grid` -> `handlers.base`
+- `handlers.location_grid` -> `handlers.models`
+- `handlers.reference_pack` -> `handlers._placeholders`
+- `handlers.reference_pack` -> `media_paths`
+- `handlers.storyboard` -> `handlers.base`
+- `handlers.storyboard` -> `handlers.models`
+- `handlers.storyboard` -> `handlers.reference_pack`
+- `handlers.video_clip` -> `handlers.base`
+- `handlers.video_clip` -> `handlers.models`
+- `handlers.video_clip` -> `handlers.reference_pack`
+- `handlers.video_clip` -> `media_paths`
+- `llm` -> `llm.morpheus_agent`
+- `llm` -> `llm.xai_client`
+- `llm.agent_runner` -> `llm.project_tools`
+- `llm.agent_runner` -> `llm.xai_client`
+- `llm.morpheus_agent` -> `llm.project_tools`
+- `llm.morpheus_agent` -> `llm.xai_client`
+- `llm.morpheus_agent` -> `usage_tracking`
+- `llm.project_tools` -> `graph.api`
+- `llm.project_tools` -> `graph.prompt_assembler`
+- `llm.project_tools` -> `graph.store`
+- `llm.project_tools` -> `media_paths`
+- `llm.project_tools` -> `video_prompt_projection`
+- `llm.project_tools` -> `workspace_api`
+- `llm.xai_client` -> `circuit_breaker`
+- `llm.xai_client` -> `usage_tracking`
+- `media_mirror` -> `media_paths`
+- `project_report` -> `video_prompt_projection`
+- `run_pipeline` -> `graph`
+- `run_pipeline` -> `graph.api`
+- `run_pipeline` -> `graph.cc_parser`
+- `run_pipeline` -> `graph.continuity_validator`
+- `run_pipeline` -> `graph.feature_flags`
+- `run_pipeline` -> `graph.frame_enricher`
+- `run_pipeline` -> `graph.frame_prompt_refiner`
+- `run_pipeline` -> `graph.grid_generate`
+- `run_pipeline` -> `graph.grok_tagger`
+- `run_pipeline` -> `graph.materializer`
+- `run_pipeline` -> `graph.prompt_assembler`
+- `run_pipeline` -> `graph.prompt_pair_validator`
+- `run_pipeline` -> `graph.qa_agent`
+- `run_pipeline` -> `graph.reference_collector`
+- `run_pipeline` -> `graph.rep_coordinator`
+- `run_pipeline` -> `graph.runtime_state`
+- `run_pipeline` -> `graph.scene_mapper`
+- `run_pipeline` -> `graph.schema`
+- `run_pipeline` -> `graph.store`
+- `run_pipeline` -> `image_tagger`
+- `run_pipeline` -> `llm.xai_client`
+- `run_pipeline` -> `media.ffmpeg_runner`
+- `run_pipeline` -> `media_paths`
+- `run_pipeline` -> `screenwire_contracts`
+- `run_pipeline` -> `supabase_persistence`
+- `run_pipeline` -> `telemetry`
+- `run_pipeline` -> `usage_tracking`
+- `run_pipeline` -> `video_prompt_projection`
+- `scripts.backfill_graph_storage` -> `media_paths`
+- `scripts.sync_projects_to_supabase` -> `supabase_persistence`
+- `server` -> `graph.api`
+- `server` -> `graph.frame_enricher`
+- `server` -> `graph.frame_prompt_refiner`
+- `server` -> `graph.prompt_assembler`
+- `server` -> `graph.reference_collector`
+- `server` -> `graph.runtime_state`
+- `server` -> `graph.store`
+- `server` -> `handlers`
+- `server` -> `image_tagger`
+- `server` -> `llm.morpheus_agent`
+- `server` -> `llm.xai_client`
+- `server` -> `media_paths`
+- `server` -> `runtime_logging`
+- `server` -> `supabase_persistence`
+- `server` -> `telemetry`
+- `server` -> `tier_guard`
+- `server` -> `usage_tracking`
+- `server` -> `workspace_api`
+- `supabase_persistence` -> `media_paths`
+- `supabase_persistence` -> `runtime_logging`
+- `team_console_api` -> `supabase_persistence`
+- `team_console_api` -> `web_gateway`
+- `tests.live_smoke_graph` -> `graph.schema`
+- `tests.test_alignment_contracts` -> `graph.api`
+- `tests.test_alignment_contracts` -> `graph.cc_parser`
+- `tests.test_alignment_contracts` -> `graph.continuity_validator`
+- `tests.test_alignment_contracts` -> `graph.dialogue_validator`
+- `tests.test_alignment_contracts` -> `graph.frame_enricher`
+- `tests.test_alignment_contracts` -> `graph.frame_prompt_refiner`
+- `tests.test_alignment_contracts` -> `graph.materializer`
+- `tests.test_alignment_contracts` -> `graph.prompt_pair_validator`
+- `tests.test_alignment_contracts` -> `graph.reference_collector`
+- `tests.test_alignment_contracts` -> `graph.schema`
+- `tests.test_alignment_contracts` -> `graph.store`
+- `tests.test_alignment_contracts` -> `handlers.base`
+- `tests.test_alignment_contracts` -> `handlers.cast_image`
+- `tests.test_alignment_contracts` -> `handlers.frame`
+- `tests.test_alignment_contracts` -> `handlers.location_grid`
+- `tests.test_alignment_contracts` -> `handlers.models`
+- `tests.test_alignment_contracts` -> `handlers.reference_pack`
+- `tests.test_alignment_contracts` -> `handlers.video_clip`
+- `tests.test_alignment_contracts` -> `run_pipeline`
+- `tests.test_alignment_contracts` -> `screenwire_contracts`
+- `tests.test_alignment_contracts` -> `tests.live_smoke_graph`
+- `tests.test_api_reference_builder` -> `build_api_reference`
+- `tests.test_architecture_reports` -> `build_architecture_reports`
+- `tests.test_asset_index_overlay` -> `server`
+- `tests.test_cast_state_variants` -> `graph.reference_collector`
+- `tests.test_cast_state_variants` -> `graph.runtime_state`
+- `tests.test_cast_state_variants` -> `graph.schema`
+- `tests.test_cast_state_variants` -> `tests.live_smoke_graph`
+- `tests.test_composition_blocking_and_dedup` -> `graph.api`
+- `tests.test_composition_blocking_and_dedup` -> `graph.prompt_assembler`
+- `tests.test_composition_blocking_and_dedup` -> `graph.schema`
+- `tests.test_composition_blocking_and_dedup` -> `tests.live_smoke_graph`
+- `tests.test_corrective_fixes` -> `graph.prompt_assembler`
+- `tests.test_corrective_fixes` -> `run_pipeline`
+- `tests.test_image_tagger` -> `image_tagger`
+- `tests.test_media_io` -> `handlers.base`
+- `tests.test_media_paths` -> `media_mirror`
+- `tests.test_media_paths` -> `media_paths`
+- `tests.test_morpheus_agent` -> `llm.morpheus_agent`
+- `tests.test_morpheus_agent` -> `usage_tracking`
+- `tests.test_phase_2_resume` -> `graph.schema`
+- `tests.test_phase_2_resume` -> `graph.store`
+- `tests.test_phase_2_resume` -> `run_pipeline`
+- `tests.test_pipeline_resume` -> `run_pipeline`
+- `tests.test_pipeline_smoke_e2e` -> `graph.api`
+- `tests.test_pipeline_smoke_e2e` -> `graph.grid_generate`
+- `tests.test_pipeline_smoke_e2e` -> `graph.materializer`
+- `tests.test_pipeline_smoke_e2e` -> `graph.prompt_assembler`
+- `tests.test_pipeline_smoke_e2e` -> `graph.schema`
+- `tests.test_pipeline_smoke_e2e` -> `graph.store`
+- `tests.test_pipeline_smoke_e2e` -> `handlers.storyboard`
+- `tests.test_project_report` -> `project_report`
+- `tests.test_project_report` -> `video_prompt_projection`
+- `tests.test_project_tools` -> `llm.project_tools`
+- `tests.test_prompt_refactor_unit` -> `graph.api`
+- `tests.test_prompt_refactor_unit` -> `graph.prompt_assembler`
+- `tests.test_prompt_refactor_unit` -> `graph.reference_collector`
+- `tests.test_prompt_refactor_unit` -> `graph.schema`
+- `tests.test_prompt_refactor_unit` -> `tests.live_smoke_graph`
+- `tests.test_rep_coordinator` -> `graph.frame_enricher`
+- `tests.test_rep_coordinator` -> `graph.rep_coordinator`
+- `tests.test_rep_coordinator` -> `tests.live_smoke_graph`
+- `tests.test_rep_health_coordinator` -> `circuit_breaker`
+- `tests.test_rep_health_coordinator` -> `rep_health_coordinator`
+- `tests.test_runtime_logging` -> `runtime_logging`
+- `tests.test_runtime_state_media_paths` -> `graph.runtime_state`
+- `tests.test_runtime_state_media_paths` -> `tests.live_smoke_graph`
+- `tests.test_scene_mapper` -> `graph.scene_mapper`
+- `tests.test_server_pipeline_jobs` -> `server`
+- `tests.test_server_stage_context` -> `server`
+- `tests.test_supabase_persistence` -> `supabase_persistence`
+- `tests.test_test_harness` -> `tests.harness.project_factory`
+- `tests.test_web_gateway_media` -> `web_gateway`
+- `tests.test_web_gateway_resilience` -> `web_gateway`
+- `tests.test_worker_failure_classification` -> `graph.errors`
+- `tests.test_worker_failure_classification` -> `graph.store`
+- `tests.test_worker_failure_classification` -> `workers.supabase_pipeline_worker`
+- `tests.test_worker_service` -> `workers.supabase_pipeline_worker`
+- `tests.test_workspace_api` -> `graph.store`
+- `tests.test_workspace_api` -> `tests.live_smoke_graph`
+- `tests.test_workspace_api` -> `workspace_api`
+- `tests.test_xai_client` -> `llm.xai_client`
+- `tier_guard` -> `alerts`
+- `tier_guard` -> `supabase_persistence`
+- `tier_guard` -> `usage_tracking`
+- `train_agent` -> `llm.xai_client`
+- `usage_tracking` -> `supabase_persistence`
+- `web_gateway` -> `alerts`
+- `web_gateway` -> `circuit_breaker`
+- `web_gateway` -> `graph.api`
+- `web_gateway` -> `idempotency`
+- `web_gateway` -> `media_mirror`
+- `web_gateway` -> `media_paths`
+- `web_gateway` -> `runtime_logging`
+- `web_gateway` -> `supabase_persistence`
+- `web_gateway` -> `team_console_api`
+- `web_gateway` -> `usage_tracking`
+- `web_gateway` -> `workspace_api`
+- `workers.supabase_pipeline_worker` -> `circuit_breaker`
+- `workers.supabase_pipeline_worker` -> `graph.api`
+- `workers.supabase_pipeline_worker` -> `rep_health_coordinator`
+- `workers.supabase_pipeline_worker` -> `runtime_logging`
+- `workers.supabase_pipeline_worker` -> `supabase_persistence`
+- `workers.supabase_pipeline_worker` -> `usage_tracking`
+- `workers.supabase_pipeline_worker` -> `workspace_api`
+- `workspace_api` -> `graph.api`
+- `workspace_api` -> `graph.runtime_state`
+- `workspace_api` -> `graph.store`
+- `workspace_api` -> `media_paths`
+- `workspace_api` -> `supabase_persistence`

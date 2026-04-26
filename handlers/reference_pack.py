@@ -8,6 +8,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+from media_paths import reference_category_for_path
+
 from ._placeholders import log_missing_reference
 
 CAST_CELL = 748
@@ -36,16 +38,7 @@ class PackedReferenceSet:
 
 
 def _classify_ref(path: Path) -> str:
-    posix = path.as_posix().lower()
-    if "/cast/composites/" in posix:
-        return "cast"
-    if "/props/" in posix:
-        return "prop"
-    if "/locations/" in posix:
-        return "location"
-    if "/frames/composed/" in posix:
-        return "previous"
-    return "misc"
+    return reference_category_for_path(path)
 
 
 def _load_font(size: int) -> ImageFont.ImageFont:

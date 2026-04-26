@@ -29,6 +29,9 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from media_paths import cast_composites_dir, cast_variants_dir
+
 PROJECT_DIR_DEFAULT = os.environ.get(
     "PROJECT_DIR",
     os.getcwd()
@@ -56,7 +59,8 @@ def archive_cast(project_dir: Path, reason: str = "") -> dict:
 
     Returns a summary dict with archive path, file count, and details.
     """
-    composites_dir = project_dir / "cast" / "composites"
+    composites_dir = project_dir / cast_composites_dir()
+    variants_dir = project_dir / cast_variants_dir()
     archive_base = composites_dir / "archive"
 
     if not composites_dir.exists():
@@ -70,11 +74,10 @@ def archive_cast(project_dir: Path, reason: str = "") -> dict:
     for f in sorted(composites_dir.glob("*_ref.png")):
         files_to_archive.append(f)
 
-    # State variants: cast/composites/{castId}/*_ref.png
-    for subdir in sorted(composites_dir.iterdir()):
-        if subdir.is_dir() and subdir.name != "archive":
-            for f in sorted(subdir.glob("*_ref.png")):
-                files_to_archive.append(f)
+    # State variants: cast/variants/*.png
+    if variants_dir.is_dir():
+        for f in sorted(variants_dir.glob("*.png")):
+            files_to_archive.append(f)
 
     if not files_to_archive:
         print("WARNING: No cast composite images found to archive")
@@ -90,8 +93,8 @@ def archive_cast(project_dir: Path, reason: str = "") -> dict:
     # Copy files preserving relative structure
     archived_files = []
     for src in files_to_archive:
-        # Get path relative to composites_dir
-        rel = src.relative_to(composites_dir)
+        # Keep project-relative paths so composites and variants cannot collide.
+        rel = src.relative_to(project_dir)
         dst = archive_path / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)

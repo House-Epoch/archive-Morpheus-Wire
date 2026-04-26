@@ -25,6 +25,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from media_paths import frame_image_path
+
 from ._placeholders import (
     ensure_local_placeholder_asset,
     log_missing_reference,
@@ -142,9 +144,8 @@ class FrameHandler(BaseHandler):
         spec = RESOLUTION_SPECS[self.handler_name]
 
         # Build output path
-        out_dir = inp.output_dir / "frames" / "composed"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        output_path = out_dir / f"{inp.frame_id}_gen.{inp.output_format}"
+        output_path = inp.output_dir / frame_image_path(inp.frame_id, f".{inp.output_format}")
+        output_path.parent.mkdir(parents=True, exist_ok=True)
 
         local_model_used = _render_local_special_frame(
             inp.prompt,

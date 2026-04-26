@@ -24,6 +24,8 @@ from pathlib import Path
 
 from PIL import Image
 
+from media_paths import cast_composite_path
+
 from .base import BaseHandler, classify_replicate_error
 from .models import (
     MODEL_ROUTES,
@@ -62,9 +64,8 @@ class CastImageHandler(BaseHandler):
         spec = RESOLUTION_SPECS[self.handler_name]
 
         # Build output path
-        out_dir = inp.output_dir / "cast" / "composites"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        output_path = out_dir / f"{inp.cast_id}_ref.png"
+        output_path = inp.output_dir / cast_composite_path(inp.cast_id)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
 
         # ── Step 1: Generate with p-image at 1:1 ──────────────
 

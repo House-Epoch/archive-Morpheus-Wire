@@ -31,12 +31,16 @@ dispatch/
 # Prompt verifier outputs (runtime generated)
 prompt_composition_verifier_*.md
 
-# Docs (local-only; snapshots, archives, inspections, runbooks)
+# Docs: only the current architecture snapshot/report set is tracked.
 docs/*
-!docs/TESTING_PLAN.md
 !docs/Architectural_Report.md
 !docs/Architecture/
 docs/Architecture/*
+!docs/Architecture/00_architecture_summary.md
+!docs/Architecture/10_repo_snapshot.md
+!docs/Architecture/10_repo_snapshot_part_*.md
+!docs/Architecture/20_python_dependency_report.md
+!docs/Architecture/21_python_dependency_graph.mmd
 !docs/Architecture/README.md
 !docs/Architecture/run_architecture_reports.sh
 !docs/Architecture/run_architecture_reports.bat

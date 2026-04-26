@@ -48,6 +48,10 @@ def cast_composite_path(cast_id: str, suffix: str = ".png") -> str:
     return f"cast/composites/{cast_id}_ref{suffix}"
 
 
+def legacy_cast_composite_path(cast_id: str, suffix: str = ".png") -> str:
+    return f"cast/composites/{cast_id}{suffix}"
+
+
 def cast_variant_path(cast_id: str, state_tag: str, suffix: str = ".png") -> str:
     return f"cast/variants/{cast_id}_{safe_state_tag(state_tag)}{suffix}"
 
@@ -66,6 +70,113 @@ def frame_image_path(frame_id: str, suffix: str = ".png") -> str:
 
 def frame_video_path(frame_id: str, suffix: str = ".mp4") -> str:
     return f"video/clips/{frame_id}{suffix}"
+
+
+def video_input_frame_path(frame_id: str, suffix: str = ".jpg") -> str:
+    return f"video/_inputs/{frame_id}_video_input{suffix}"
+
+
+def cast_composites_dir() -> str:
+    return "cast/composites"
+
+
+def cast_variants_dir() -> str:
+    return "cast/variants"
+
+
+def location_primary_dir() -> str:
+    return "locations/primary"
+
+
+def prop_generated_dir() -> str:
+    return "props/generated"
+
+
+def frame_composed_dir() -> str:
+    return "frames/composed"
+
+
+def video_clips_dir() -> str:
+    return "video/clips"
+
+
+def video_inputs_dir() -> str:
+    return "video/_inputs"
+
+
+def cast_composite_candidates(cast_id: str, suffixes: tuple[str, ...] = (".png", ".jpg")) -> list[str]:
+    candidates: list[str] = []
+    for suffix in suffixes:
+        candidates.append(cast_composite_path(cast_id, suffix))
+    for suffix in suffixes:
+        candidates.append(legacy_cast_composite_path(cast_id, suffix))
+    return _dedupe_media_paths(candidates)
+
+
+def frame_image_candidates(frame_id: str) -> list[str]:
+    return _dedupe_media_paths(
+        [
+            frame_image_path(frame_id),
+            f"{frame_composed_dir()}/{frame_id}.png",
+            frame_image_path(frame_id, ".*"),
+            f"{frame_composed_dir()}/{frame_id}.*",
+        ]
+    )
+
+
+def entity_image_candidates(entity_type: str, entity_id: str) -> list[str]:
+    type_norm = str(entity_type or "").strip().lower()
+    if type_norm == "cast":
+        return _dedupe_media_paths(
+            cast_composite_candidates(entity_id, (".png",))
+            + [
+                cast_composite_path(entity_id, ".*"),
+                legacy_cast_composite_path(entity_id, ".*"),
+            ]
+        )
+    if type_norm == "location":
+        return _dedupe_media_paths([location_primary_path(entity_id), location_primary_path(entity_id, ".*")])
+    return _dedupe_media_paths([prop_image_path(entity_id), prop_image_path(entity_id, ".*")])
+
+
+def entity_upload_media_path(entity_type: str, entity_id: str, suffix: str = ".png") -> str:
+    type_norm = str(entity_type or "").strip().lower()
+    if type_norm == "cast":
+        return cast_composite_path(entity_id, suffix)
+    if type_norm == "location":
+        return location_primary_path(entity_id, suffix)
+    return prop_image_path(entity_id, suffix)
+
+
+def frame_video_candidates(frame_id: str) -> list[str]:
+    return _dedupe_media_paths(
+        [
+            frame_video_path(frame_id, ".mp4"),
+            frame_video_path(frame_id, ".mov"),
+            frame_video_path(frame_id, ".webm"),
+            frame_video_path(frame_id, ".*"),
+        ]
+    )
+
+
+def frame_video_path_for_storage(frame_id: str, storage_object_path: str | Path) -> str:
+    suffix = Path(str(storage_object_path or "")).suffix.lower()
+    if suffix in {".mov", ".webm"}:
+        return frame_video_path(frame_id, suffix)
+    return frame_video_path(frame_id)
+
+
+def frame_id_from_frame_image_path(path_value: str | Path) -> str:
+    stem = Path(str(path_value or "")).stem
+    return stem[:-4] if stem.endswith("_gen") else stem
+
+
+def frame_id_from_frame_video_path(path_value: str | Path) -> str:
+    return Path(str(path_value or "")).stem
+
+
+def cast_id_from_composite_path(path_value: str | Path) -> str:
+    return Path(str(path_value or "")).stem.removesuffix("_ref")
 
 
 def canonical_graph_media_path(
@@ -139,8 +250,44 @@ def storage_kind_for_relative_path(relative_path: str) -> str | None:
     return None
 
 
+def storage_kind_for_path(path_value: str | Path) -> str | None:
+    normalized = str(path_value or "").replace("\\", "/").lstrip("/")
+    direct = storage_kind_for_relative_path(normalized)
+    if direct:
+        return direct
+    suffix = Path(normalized).suffix.lower()
+    if suffix not in MIRRORABLE_SUFFIXES:
+        return None
+    for prefix, kind in KIND_BY_PREFIX:
+        if f"/{prefix}" in normalized:
+            return kind
+    return None
+
+
+def reference_category_for_path(path_value: str | Path) -> str:
+    kind = storage_kind_for_path(path_value)
+    if kind == "cast":
+        return "cast"
+    if kind == "props":
+        return "prop"
+    if kind == "locations":
+        return "location"
+    if kind == "frames":
+        return "previous"
+    return "misc"
+
+
 def indexed_asset_kind_for_media_kind(kind: str) -> str | None:
     return INDEXED_ASSET_KIND_BY_MEDIA_KIND.get(str(kind or "").strip().lower())
+
+
+def _dedupe_media_paths(paths: list[str]) -> list[str]:
+    deduped: list[str] = []
+    for path in paths:
+        normalized = str(path or "").replace("\\", "/").lstrip("/")
+        if normalized and normalized not in deduped:
+            deduped.append(normalized)
+    return deduped
 
 
 def relative_media_path_candidates(kind: str, filename: str) -> list[str]:
@@ -178,12 +325,7 @@ def relative_media_path_candidates(kind: str, filename: str) -> list[str]:
     elif kind_norm == "exports":
         candidates = [f"video/export/{safe}"]
 
-    deduped: list[str] = []
-    for candidate in candidates:
-        normalized = candidate.replace("\\", "/").lstrip("/")
-        if normalized and normalized not in deduped:
-            deduped.append(normalized)
-    return deduped
+    return _dedupe_media_paths(candidates)
 
 
 def canonical_relative_media_path(kind: str, filename: str) -> str | None:

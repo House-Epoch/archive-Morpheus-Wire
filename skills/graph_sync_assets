@@ -22,6 +22,12 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from graph.store import GraphStore
+from media_paths import (
+    cast_composite_path,
+    frame_image_path,
+    location_primary_path,
+    prop_image_path,
+)
 
 
 def main():
@@ -44,13 +50,13 @@ def main():
     synced = 0
 
     # ── Cast composites: scan artifact mirror first, then manifest fallback ─────────
-    composites_dir = project_dir / "cast" / "composites"
+    composites_dir = (project_dir / cast_composite_path("_")).parent
     if composites_dir.is_dir():
         for cast_id, cast_node in graph.cast.items():
             # Standard naming: {cast_id}_ref.png
-            expected = composites_dir / f"{cast_id}_ref.png"
+            rel_path = cast_composite_path(cast_id)
+            expected = project_dir / rel_path
             if expected.exists():
-                rel_path = f"cast/composites/{cast_id}_ref.png"
                 if cast_node.composite_path != rel_path:
                     cast_node.composite_path = rel_path
                     cast_node.composite_status = "generated"
@@ -72,12 +78,12 @@ def main():
                 print(f"  Synced cast composite (manifest): {cast_id} -> {comp_path}")
 
     # ── Location primary images: scan artifact mirror first ─────────────────────────
-    loc_primary_dir = project_dir / "locations" / "primary"
+    loc_primary_dir = (project_dir / location_primary_path("_")).parent
     if loc_primary_dir.is_dir():
         for loc_id, loc_node in graph.locations.items():
-            expected = loc_primary_dir / f"{loc_id}.png"
+            rel_path = location_primary_path(loc_id)
+            expected = project_dir / rel_path
             if expected.exists():
-                rel_path = f"locations/primary/{loc_id}.png"
                 if loc_node.primary_image_path != rel_path:
                     loc_node.primary_image_path = rel_path
                     loc_node.image_status = "generated"
@@ -98,12 +104,12 @@ def main():
                 print(f"  Synced location image (manifest): {loc_id} -> {img_path}")
 
     # ── Prop images: scan artifact mirror first ─────────────────────────────────────
-    props_dir = project_dir / "props" / "generated"
+    props_dir = (project_dir / prop_image_path("_")).parent
     if props_dir.is_dir():
         for prop_id, prop_node in graph.props.items():
-            expected = props_dir / f"{prop_id}.png"
+            rel_path = prop_image_path(prop_id)
+            expected = project_dir / rel_path
             if expected.exists():
-                rel_path = f"props/generated/{prop_id}.png"
                 if prop_node.image_path != rel_path:
                     prop_node.image_path = rel_path
                     synced += 1
@@ -122,12 +128,12 @@ def main():
                 print(f"  Synced prop image (manifest): {prop_id} -> {img_path}")
 
     # ── Frame composed images: scan artifact mirror first ───────────────────────────
-    composed_dir = project_dir / "frames" / "composed"
+    composed_dir = (project_dir / frame_image_path("_")).parent
     if composed_dir.is_dir():
         for frame_id, frame_node in graph.frames.items():
-            expected = composed_dir / f"{frame_id}_gen.png"
+            rel_path = frame_image_path(frame_id)
+            expected = project_dir / rel_path
             if expected.exists():
-                rel_path = f"frames/composed/{frame_id}_gen.png"
                 if frame_node.composed_image_path != rel_path:
                     frame_node.composed_image_path = rel_path
                     synced += 1

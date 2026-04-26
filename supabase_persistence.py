@@ -18,6 +18,15 @@ from urllib.parse import quote
 
 import httpx
 
+from media_paths import (
+    cast_composites_dir,
+    frame_composed_dir,
+    frame_id_from_frame_image_path,
+    frame_id_from_frame_video_path,
+    location_primary_dir,
+    prop_generated_dir,
+    video_clips_dir,
+)
 from runtime_logging import configure_logging, log_event, log_exception
 
 LOGGER = configure_logging("screenwire-runtime")
@@ -225,7 +234,7 @@ def guess_asset_kind(rel_path: str | Path) -> str:
         return "prop_asset"
     if rel.startswith("storyboard/"):
         return "storyboard_asset"
-    if rel.startswith("frames/composed/"):
+    if rel.startswith(f"{frame_composed_dir()}/"):
         return "frame_image"
     if rel.startswith("frames/prompts/"):
         return "frame_prompt"
@@ -236,7 +245,7 @@ def guess_asset_kind(rel_path: str | Path) -> str:
     # hydrated) needs them locally.
     if rel.startswith("frames/shot_packets/") or rel.startswith("frames/ref_packs/"):
         return "frame_prompt"
-    if rel.startswith("video/clips/"):
+    if rel.startswith(f"{video_clips_dir()}/"):
         return "video_clip"
     if rel.startswith("video/prompts/"):
         return "video_prompt"
@@ -1193,14 +1202,12 @@ class SupabasePersistence:
         if not storage_object_path:
             return
 
-        # Derive frame_id from the relative path.
-        stem = Path(rel).stem  # e.g. "f_001_gen" from "frames/composed/f_001_gen.png"
         if asset_kind == "frame_image":
-            frame_id = stem[:-4] if stem.endswith("_gen") else stem
+            frame_id = frame_id_from_frame_image_path(rel)
             obj_key = "storage_object_path"
             bucket_key = "storage_bucket"
         elif asset_kind == "video_clip":
-            frame_id = stem  # e.g. "f_001" from "video/clips/f_001.mp4"
+            frame_id = frame_id_from_frame_video_path(rel)
             obj_key = "video_storage_object_path"
             bucket_key = "video_storage_bucket"
         else:
@@ -1260,9 +1267,9 @@ class SupabasePersistence:
         and any files that don't land in the entity's primary image subfolder.
         """
         _SUBFOLDER_GATES: dict[str, str] = {
-            "cast_asset": "cast/composites/",
-            "location_asset": "locations/primary/",
-            "prop_asset": "props/generated/",
+            "cast_asset": f"{cast_composites_dir()}/",
+            "location_asset": f"{location_primary_dir()}/",
+            "prop_asset": f"{prop_generated_dir()}/",
         }
         _REGISTRY_KEYS: dict[str, str] = {
             "cast_asset": "cast",

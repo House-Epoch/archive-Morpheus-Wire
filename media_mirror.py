@@ -33,9 +33,15 @@ import httpx
 from media_paths import (
     KIND_BY_PREFIX,
     MIRRORABLE_SUFFIXES,
+    cast_composites_dir,
+    cast_variants_dir,
     canonical_relative_media_path,
+    frame_composed_dir,
+    location_primary_dir,
+    prop_generated_dir,
     relative_media_path_candidates,
     storage_kind_for_relative_path,
+    video_clips_dir,
 )
 
 SUPABASE_URL = (os.getenv("SUPABASE_URL") or os.getenv("VITE_SUPABASE_URL") or "").rstrip("/")
@@ -376,13 +382,15 @@ _SCAFFOLD_PREFIXES = (
 # hydrate even though mirror does upload them. The frontend loads each
 # frame/clip via a signed URL direct from Supabase Storage.
 _SCAFFOLD_SKIP_PREFIXES = (
-    "frames/composed/",
-    "video/clips/",
+    f"{frame_composed_dir()}/",
+    f"{video_clips_dir()}/",
     "video/export/",
-    "cast/variants/",
-    "cast/composites/",
+    f"{cast_variants_dir()}/",
+    f"{cast_composites_dir()}/",
     "locations/grids/",
     "locations/variants/",
+    f"{location_primary_dir()}/",
+    f"{prop_generated_dir()}/",
     "props/composites/",
     "storyboard/",
     "variants/",
