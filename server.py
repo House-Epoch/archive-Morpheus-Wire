@@ -3401,8 +3401,21 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     if last_catchup is not None:
         last_at, last_signature = last_catchup
         if now - last_at < 5.0 and last_signature == catchup_signature:
+            log_event(
+                logging.getLogger("PipelineCatchup"),
+                logging.WARNING,
+                "catchup_debounced",
+                project_id=project_id,
+                seconds_since_last=round(now - last_at, 2),
+            )
             return
     _catchup_last_run[project_id] = (now, catchup_signature)
+    log_event(
+        logging.getLogger("PipelineCatchup"),
+        logging.WARNING,
+        "catchup_entered",
+        project_id=project_id,
+    )
 
     artifact_progress = pipeline_artifact_progress(PROJECT_DIR, manifest)
     dirty_phases = {
@@ -3458,9 +3471,32 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         if str((phase_status_map.get(f"phase_{n}") or {}).get("status") or "").strip().lower() == "complete"
         and not completion_state.get(n, False)
     )
+    # Persist self-heal entry/exit at WARNING so it lands in
+    # `screenwire_pipeline_events` (`runtime_logging.log_event` only writes
+    # to the persistent sink at WARNING+). Telemetry-only — no behavior
+    # change. Lets us confirm exactly which branch fires for a given run
+    # without parsing Railway stdout. Reverted to INFO once Phase A+B+C
+    # are observed working in production.
+    log_event(
+        logging.getLogger("PipelineCatchup"),
+        logging.WARNING,
+        "asset_index_overlay_self_heal_check",
+        project_id=project_id,
+        desynced_phases=desynced_phases,
+        manifest_phase_3_status=str((phase_status_map.get("phase_3") or {}).get("status") or ""),
+        completion_state_phase_3=bool(completion_state.get(3, False)),
+    )
     if desynced_phases:
         persistence = get_supabase_persistence(http_client)
-        if persistence is not None:
+        if persistence is None:
+            log_event(
+                logging.getLogger("PipelineCatchup"),
+                logging.WARNING,
+                "asset_index_overlay_self_heal_no_persistence",
+                project_id=project_id,
+                desynced_phases=desynced_phases,
+            )
+        else:
             try:
                 await _overlay_asset_index_onto_local_graph(
                     project_id,
@@ -3475,9 +3511,10 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
                 expected_frames = int(artifact_progress.get("expectedFrameCount") or 0)
                 composed_frames = int(artifact_progress.get("composedFrameCount") or 0)
                 frames_incomplete = expected_frames > 0 and composed_frames < expected_frames
-                log(
-                    "PipelineCatchup",
-                    "Asset-index overlay self-heal",
+                log_event(
+                    logging.getLogger("PipelineCatchup"),
+                    logging.WARNING,
+                    "asset_index_overlay_self_heal_completed",
                     project_id=project_id,
                     desynced_phases=desynced_phases,
                 )
