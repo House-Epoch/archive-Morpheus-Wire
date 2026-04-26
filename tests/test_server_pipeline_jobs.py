@@ -48,6 +48,24 @@ def test_build_pipeline_job_command_uses_resume_through_phase(tmp_path: Path, mo
     ]
 
 
+def test_build_pipeline_job_command_supports_skeleton_only_checkpoint(tmp_path: Path, monkeypatch) -> None:
+    server = _load_server(monkeypatch, tmp_path)
+
+    command = server._build_pipeline_job_command(1, skeleton_only=True)
+
+    assert command[0] == sys.executable
+    assert command[1].endswith("run_pipeline.py")
+    assert command[2:] == [
+        "--project",
+        tmp_path.name,
+        "--resume",
+        "--through-phase",
+        "1",
+        "--skeleton-only",
+        "--live",
+    ]
+
+
 def test_build_pipeline_job_command_runs_frame_generation_phase_directly(tmp_path: Path, monkeypatch) -> None:
     server = _load_server(monkeypatch, tmp_path)
 
@@ -150,7 +168,9 @@ def test_supabase_worker_payload_exposes_worker_origin(tmp_path: Path, monkeypat
     assert payload["workerOrigin"] == "local-dev"
 
 
-def test_next_pipeline_target_prefers_preproduction_until_phase_three_complete(tmp_path: Path, monkeypatch) -> None:
+def test_next_pipeline_target_stops_before_phase_three_until_pre_assets_approved(
+    tmp_path: Path, monkeypatch
+) -> None:
     server = _load_server(monkeypatch, tmp_path)
 
     manifest = {
@@ -162,7 +182,71 @@ def test_next_pipeline_target_prefers_preproduction_until_phase_three_complete(t
         }
     }
 
-    assert server._next_pipeline_target(manifest, {}) == ("preproduction_build", 3)
+    assert server._next_pipeline_target(manifest, {}) is None
+    assert server._next_pipeline_target(manifest, {"preAssetsApprovedAt": "2026-04-13T06:00:00Z"}) == (
+        "preproduction_build",
+        3,
+    )
+    assert server._next_pipeline_target(manifest, {"referencesApprovedAt": "2026-04-13T06:30:00Z"}) == (
+        "preproduction_build",
+        3,
+    )
+
+
+def test_next_pipeline_target_starts_skeleton_generation_when_outline_missing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    server = _load_server(monkeypatch, tmp_path)
+
+    manifest = {
+        "phases": {
+            "phase_0": {"status": "complete"},
+            "phase_1": {"status": "ready"},
+            "phase_2": {"status": "ready"},
+            "phase_3": {"status": "ready"},
+        }
+    }
+
+    assert server._next_pipeline_target(manifest, {}) == ("skeleton_generation", 1)
+
+
+def test_next_pipeline_target_pauses_when_outline_needs_approval(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "creative_output").mkdir(parents=True)
+    (tmp_path / "creative_output" / "outline_skeleton.md").write_text("# Outline\n", encoding="utf-8")
+    server = _load_server(monkeypatch, tmp_path)
+
+    manifest = {
+        "phases": {
+            "phase_0": {"status": "complete"},
+            "phase_1": {"status": "ready"},
+            "phase_2": {"status": "ready"},
+            "phase_3": {"status": "ready"},
+        }
+    }
+
+    assert server._next_pipeline_target(manifest, {}) is None
+
+
+def test_next_pipeline_target_resumes_preproduction_after_skeleton_approval(
+    tmp_path: Path, monkeypatch
+) -> None:
+    (tmp_path / "creative_output").mkdir(parents=True)
+    (tmp_path / "creative_output" / "outline_skeleton.md").write_text("# Outline\n", encoding="utf-8")
+    server = _load_server(monkeypatch, tmp_path)
+
+    manifest = {
+        "phases": {
+            "phase_0": {"status": "complete"},
+            "phase_1": {"status": "ready"},
+            "phase_2": {"status": "ready"},
+            "phase_3": {"status": "ready"},
+        }
+    }
+
+    assert server._next_pipeline_target(manifest, {"skeletonApprovedAt": "2026-04-13T06:00:00Z"}) == (
+        "preproduction_build",
+        2,
+    )
 
 
 def test_next_pipeline_target_uses_approvals_for_later_resume_jobs(tmp_path: Path, monkeypatch) -> None:
@@ -253,7 +337,9 @@ def test_next_pipeline_target_replays_dirty_frame_phase_even_when_artifacts_exis
     ) == ("frame_generation", 4)
 
 
-def test_next_pipeline_target_replays_dirty_preproduction_when_phase_three_is_invalidated(tmp_path: Path, monkeypatch) -> None:
+def test_next_pipeline_target_replays_dirty_graph_phase_after_skeleton_approval(
+    tmp_path: Path, monkeypatch
+) -> None:
     server = _load_server(monkeypatch, tmp_path)
 
     manifest = {
@@ -269,9 +355,33 @@ def test_next_pipeline_target_replays_dirty_preproduction_when_phase_three_is_in
 
     assert server._next_pipeline_target(
         manifest,
-        {},
+        {"skeletonApprovedAt": "2026-04-13T06:00:00Z"},
         {"expectedFrameCount": 4, "composedFrameCount": 4, "clipCount": 4},
         {"phase_2": {"phase": 2}, "phase_3": {"phase": 3}},
+    ) == ("preproduction_build", 2)
+
+
+def test_next_pipeline_target_replays_dirty_asset_phase_after_pre_assets_approval(
+    tmp_path: Path, monkeypatch
+) -> None:
+    server = _load_server(monkeypatch, tmp_path)
+
+    manifest = {
+        "phases": {
+            "phase_0": {"status": "complete"},
+            "phase_1": {"status": "complete"},
+            "phase_2": {"status": "complete"},
+            "phase_3": {"status": "complete"},
+            "phase_4": {"status": "complete"},
+            "phase_5": {"status": "complete"},
+        }
+    }
+
+    assert server._next_pipeline_target(
+        manifest,
+        {"preAssetsApprovedAt": "2026-04-13T06:10:00Z"},
+        {"expectedFrameCount": 4, "composedFrameCount": 4, "clipCount": 4},
+        {"phase_3": {"phase": 3}},
     ) == ("preproduction_build", 3)
 
 
@@ -1014,9 +1124,12 @@ def test_ensure_pipeline_catchup_does_not_requeue_completed_remote_target(
     )
     workspace_state = tmp_path / "logs" / "ui_workspace_state.json"
     workspace_state.parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "creative_output").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "creative_output" / "outline_skeleton.md").write_text("# Outline\n", encoding="utf-8")
     workspace_state.write_text(
         json.dumps(
             {
+                "approvals": {"skeletonApprovedAt": "2026-04-24T19:19:00+00:00"},
                 "pipelineInvalidations": {
                     "phase_1": {
                         "phase": 1,
@@ -1104,6 +1217,7 @@ def test_ensure_pipeline_catchup_requeues_when_dirty_state_is_newer_than_complet
     workspace_state.write_text(
         json.dumps(
             {
+                "approvals": {"preAssetsApprovedAt": "2026-04-24T19:19:00+00:00"},
                 "pipelineInvalidations": {
                     "phase_3": {
                         "phase": 3,

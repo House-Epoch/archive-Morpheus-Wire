@@ -814,7 +814,7 @@ def test_workspace_snapshot_rejects_declared_reference_paths_without_storage_bac
 
     snapshot = build_workspace_snapshot(project_id, project_dir)
 
-    assert snapshot["project"]["status"] == "generating_assets"
+    assert snapshot["project"]["status"] == "reference_review"
     assert [entity["imageUrl"] for entity in snapshot["entities"]] == [
         "/api/projects/proj_001/file/cast/composites/cast_001_ref.png",
         "/api/projects/proj_001/file/locations/primary/loc_001.png",

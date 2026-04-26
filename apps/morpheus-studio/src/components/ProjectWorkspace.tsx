@@ -111,7 +111,7 @@ export function ProjectWorkspace() {
       },
       reference_review: {
         gate: 'references',
-        content: 'Reference images are ready. Review cast, location, and prop images, request changes, or accept them to begin frame generation.',
+        content: 'Reference checkpoint is ready. Review cast, location, and prop items, upload or adjust references if needed, then accept to continue.',
         actions: ['edit', 'accept'],
       },
       timeline_review: {

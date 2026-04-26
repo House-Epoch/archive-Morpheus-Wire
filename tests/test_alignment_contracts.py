@@ -1362,6 +1362,29 @@ def test_parse_args_accepts_resume_through_phase(monkeypatch) -> None:
     assert args.through_phase == 3
 
 
+def test_parse_args_accepts_skeleton_only_checkpoint(monkeypatch) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_pipeline.py",
+            "--project",
+            "demo_project",
+            "--resume",
+            "--through-phase",
+            "1",
+            "--skeleton-only",
+        ],
+    )
+
+    args = run_pipeline.parse_args()
+
+    assert args.project == "demo_project"
+    assert args.resume is True
+    assert args.through_phase == 1
+    assert args.skeleton_only is True
+
+
 def test_frame_enricher_cli_worker_uses_unlimited_agent_timeout(tmp_path: Path, monkeypatch) -> None:
     timeout_seen: list[object] = []
     stream_output_seen: list[object] = []

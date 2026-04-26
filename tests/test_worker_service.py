@@ -143,6 +143,24 @@ def test_worker_progress_payload_stamps_worker_identity(monkeypatch) -> None:
     assert payload["workerOrigin"] == "local-dev"
 
 
+def test_worker_pipeline_command_supports_skeleton_only(monkeypatch) -> None:
+    worker = _load_worker(monkeypatch)
+
+    command = worker._build_pipeline_command("demo_project", 1, skeleton_only=True)
+
+    assert command[0] == sys.executable
+    assert command[1].endswith("run_pipeline.py")
+    assert command[2:] == [
+        "--project",
+        "demo_project",
+        "--resume",
+        "--through-phase",
+        "1",
+        "--skeleton-only",
+        "--live",
+    ]
+
+
 def test_worker_progress_checkpoint_tolerates_concatenated_marker_values(monkeypatch) -> None:
     worker = _load_worker(monkeypatch)
     state = worker.JobProgressState(target_phase=3)

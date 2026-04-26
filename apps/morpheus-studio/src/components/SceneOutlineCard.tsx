@@ -1,5 +1,5 @@
 import { useMemo, useState, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, Focus } from 'lucide-react';
 import type { Entity, Scene } from '../types';
 import { StagingBlockMap } from './StagingBlockMap';
 
@@ -25,7 +25,7 @@ interface SceneOutlineCardProps {
   selected?: boolean;
   compact?: boolean;
   defaultExpanded?: boolean;
-  onClick?: (event: MouseEvent<HTMLDivElement>) => void;
+  onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
   rootProps?: HTMLAttributes<HTMLDivElement>;
   overlay?: ReactNode;
 }
@@ -67,33 +67,49 @@ export function SceneOutlineCard({
     compact ? 'is-compact' : '',
     rootProps?.className || '',
   ].filter(Boolean).join(' ');
-  const rootOnClick = onClick || rootProps?.onClick;
 
   return (
     <div
       {...rootProps}
       className={rootClassName}
-      onClick={rootOnClick}
+      onClick={rootProps?.onClick}
     >
       <div className="scene-card-topline">
         <span className="skeleton-scene-number">Scene {scene.number}</span>
         {scene.intExt && <span className="scene-card-badge">{scene.intExt}</span>}
         {scene.timeOfDay && <span className="scene-card-badge">{scene.timeOfDay}</span>}
         <span className="skeleton-scene-location">{scene.location || scene.locationId || 'Location pending'}</span>
-        <span className="scene-card-frame-count">~{scene.estimatedFrames} frames</span>
-        {hasExpandedData && !compact && (
-          <button
-            type="button"
-            className="scene-card-expand"
-            onClick={(event) => {
-              event.stopPropagation();
-              setExpanded((value) => !value);
-            }}
-            aria-label={isExpanded ? 'Collapse scene details' : 'Expand scene details'}
-          >
-            {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-          </button>
-        )}
+        <div className="scene-card-actions">
+          {onClick && !compact && (
+            <button
+              type="button"
+              className={`scene-card-focus ${selected ? 'is-selected' : ''}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onClick(event);
+              }}
+              aria-label={`Focus Scene ${scene.number}`}
+              title={`Focus Scene ${scene.number}`}
+            >
+              <Focus size={14} />
+            </button>
+          )}
+          <span className="scene-card-frame-count">~{scene.estimatedFrames} frames</span>
+          {hasExpandedData && !compact && (
+            <button
+              type="button"
+              className="scene-card-expand"
+              onClick={(event) => {
+                event.stopPropagation();
+                setExpanded((value) => !value);
+              }}
+              aria-label={isExpanded ? 'Collapse scene details' : 'Expand scene details'}
+              title={isExpanded ? 'Collapse scene details' : 'Expand scene details'}
+            >
+              {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
+          )}
+        </div>
       </div>
 
       {scene.heading && <div className="skeleton-scene-heading">{scene.heading}</div>}

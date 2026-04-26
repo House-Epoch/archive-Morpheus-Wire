@@ -2284,6 +2284,8 @@ def _pipeline_status_for_phase(phase_number: int) -> str:
 
 
 def _default_job_name(job_name: str, target_phase: int) -> str:
+    if job_name == "skeleton_generation":
+        return "Outline Build"
     if job_name == "preproduction_build" or target_phase == 3:
         return "Preproduction Build"
     if job_name == "frame_generation" or target_phase == 4:
@@ -2294,6 +2296,8 @@ def _default_job_name(job_name: str, target_phase: int) -> str:
 
 
 def _default_job_running_message(job_name: str, target_phase: int, active_phase: int) -> str:
+    if job_name == "skeleton_generation":
+        return "Writing outline skeleton..."
     if job_name == "preproduction_build" or target_phase == 3:
         if active_phase <= 0:
             return "Initializing project build..."
@@ -2310,6 +2314,8 @@ def _default_job_running_message(job_name: str, target_phase: int, active_phase:
 
 
 def _default_job_complete_message(job_name: str, target_phase: int) -> str:
+    if job_name == "skeleton_generation":
+        return "Outline skeleton completed"
     if job_name == "preproduction_build" or target_phase == 3:
         return "Preproduction build completed"
     if job_name == "frame_generation" or target_phase == 4:
@@ -2322,6 +2328,8 @@ def _default_job_complete_message(job_name: str, target_phase: int) -> str:
 
 
 def _pipeline_spawn_kwargs(job_name: str, target_phase: int) -> dict[str, Any]:
+    if job_name == "skeleton_generation":
+        return {"skeleton_only": True}
     if job_name == "frame_generation" or target_phase == 4:
         return {
             "prelaunch": _finalize_review_and_resume_phase4,
@@ -2368,16 +2376,33 @@ def _next_pipeline_target(
         if _phase_blocked(manifest, _blocked_phase):
             return None
 
-    if not _phases_complete_through(manifest, 3):
-        return ("preproduction_build", 3)
-
     dirty_phases = {
         int(str(key).split("_", 1)[1])
         for key in (invalidations or {})
         if re.fullmatch(r"phase_\d+", str(key))
     }
-    if 3 in dirty_phases:
-        return ("preproduction_build", 3)
+    skeleton_path = PROJECT_DIR / "creative_output" / "outline_skeleton.md"
+    has_skeleton = skeleton_path.exists()
+
+    if not _phase_complete(manifest, 1) or 1 in dirty_phases:
+        if has_skeleton and not approvals.get("skeletonApprovedAt"):
+            return None
+        if not has_skeleton:
+            return ("skeleton_generation", 1)
+        if approvals.get("skeletonApprovedAt"):
+            return ("preproduction_build", 2)
+        return None
+
+    if not _phase_complete(manifest, 2) or 2 in dirty_phases:
+        if approvals.get("skeletonApprovedAt"):
+            return ("preproduction_build", 2)
+        return None
+
+    pre_assets_gate_approved = approvals.get("preAssetsApprovedAt") or approvals.get("referencesApprovedAt")
+    if not _phase_complete(manifest, 3) or 3 in dirty_phases:
+        if pre_assets_gate_approved:
+            return ("preproduction_build", 3)
+        return None
 
     # artifact_progress is the disk/storage-derived count of composed
     # frames / clips. We still do NOT let raw counts rewind the pipeline
@@ -2404,7 +2429,7 @@ def _next_pipeline_target(
     return None
 
 
-def _build_pipeline_job_command(target_phase: int) -> list[str]:
+def _build_pipeline_job_command(target_phase: int, *, skeleton_only: bool = False) -> list[str]:
     cmd = [
         sys.executable,
         str(APP_DIR / "run_pipeline.py"),
@@ -2413,7 +2438,9 @@ def _build_pipeline_job_command(target_phase: int) -> list[str]:
     ]
     # Post-approval catch-up should resume from the approved gate itself rather
     # than rewinding earlier "complete" phases based on reuse warnings.
-    if target_phase >= 4:
+    if skeleton_only:
+        cmd.extend(["--resume", "--through-phase", "1", "--skeleton-only"])
+    elif target_phase >= 4:
         cmd.extend(["--phase", str(target_phase)])
     else:
         cmd.extend(["--resume", "--through-phase", str(target_phase)])
@@ -3658,34 +3685,50 @@ def _apply_gate_approval(state: dict[str, Any], gate: str) -> dict[str, Any]:
 async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     _assert_project(project_id)
     state = _workspace_state()
-    _apply_gate_approval(state, gate)
 
     normalized_gate = str(gate or "").strip().lower()
     if normalized_gate == "timeline":
+        _apply_gate_approval(state, gate)
         preflight_error = _video_generation_preflight_error()
         if preflight_error:
             await _spawn_video_preflight_repair_job()
             return await _workspace_snapshot_async(project_id)
 
     if normalized_gate == "skeleton":
+        _apply_gate_approval(state, gate)
         await _spawn_pipeline_phase_job(
             "preproduction_build",
-            3,
+            2,
             display_name="Preproduction Build",
         )
     elif normalized_gate in {"reference", "references"}:
-        await _spawn_pipeline_phase_job(
-            "frame_generation",
-            4,
-            display_name="Frame Generation",
-            **_pipeline_spawn_kwargs("frame_generation", 4),
-        )
+        manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+        if not _phase_complete(manifest, 3):
+            approvals = dict(state.get("approvals") or {})
+            approvals["preAssetsApprovedAt"] = datetime.now(timezone.utc).isoformat()
+            state["approvals"] = approvals
+            _save_workspace_state_file(state)
+            await _spawn_pipeline_phase_job(
+                "preproduction_build",
+                3,
+                display_name="Reference Build",
+            )
+        else:
+            _apply_gate_approval(state, gate)
+            await _spawn_pipeline_phase_job(
+                "frame_generation",
+                4,
+                display_name="Frame Generation",
+                **_pipeline_spawn_kwargs("frame_generation", 4),
+            )
     elif normalized_gate == "timeline":
         await _spawn_pipeline_phase_job(
             "video_generation",
             5,
             display_name="Video Generation",
         )
+    else:
+        _approval_key(gate)
 
     return await _workspace_snapshot_async(project_id)
 
@@ -3721,6 +3764,7 @@ def _stage_context_summary() -> str:
     approvals = state.get("approvals") if isinstance(state.get("approvals"), dict) else {}
     approval_labels = {
         "skeletonApprovedAt": "Skeleton",
+        "preAssetsApprovedAt": "Reference asset generation",
         "referencesApprovedAt": "References",
         "timelineApprovedAt": "Timeline",
         "videoApprovedAt": "Video",
@@ -3822,6 +3866,7 @@ async def _spawn_pipeline_phase_job(
     completion_message: str | None = None,
     prelaunch: Any = None,
     prelaunch_message: str | None = None,
+    skeleton_only: bool = False,
 ) -> dict[str, Any]:
     phases = [int(phase_numbers)] if isinstance(phase_numbers, int) else [int(phase) for phase in phase_numbers]
     target_phase = max(phases)
@@ -3988,6 +4033,7 @@ async def _spawn_pipeline_phase_job(
                     "phaseNumbers": phases,
                     "cancelRequested": False,
                     "correlation_id": dispatch_correlation_id,
+                    "skeletonOnly": bool(skeleton_only),
                 },
                 worker_name="",
                 attempt_count=0,
@@ -4098,7 +4144,7 @@ async def _spawn_pipeline_phase_job(
                     job_name=job_name,
                 )
 
-            cmd = _build_pipeline_job_command(target_phase)
+            cmd = _build_pipeline_job_command(target_phase, skeleton_only=skeleton_only)
             child_env = dict(os.environ)
             current_port = str(os.environ.get("SW_PORT", "8000")).strip() or "8000"
             child_env["SCREENWIRE_SKIP_SERVER_BOOT"] = "1"
@@ -4535,9 +4581,10 @@ async def get_project_skeleton(project_id: str):
 async def generate_project_skeleton(project_id: str):
     _assert_project(project_id)
     job = await _spawn_pipeline_phase_job(
-        "preproduction_build",
-        3,
-        display_name="Preproduction Build",
+        "skeleton_generation",
+        1,
+        display_name="Outline Build",
+        skeleton_only=True,
     )
     return {
         "jobId": job["id"],
@@ -4556,7 +4603,7 @@ async def approve_project_skeleton(project_id: str):
     _save_workspace_state_file(state)
     await _spawn_pipeline_phase_job(
         "preproduction_build",
-        3,
+        2,
         display_name="Preproduction Build",
     )
     return await _workspace_snapshot_async(project_id)

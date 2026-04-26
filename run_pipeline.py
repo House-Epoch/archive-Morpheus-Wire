@@ -141,6 +141,7 @@ SKIP_SERVER_BOOT = str(os.getenv("SCREENWIRE_SKIP_SERVER_BOOT") or "").strip().l
 }
 
 PHASE_TIMEOUT = None       # No timeout — agents run until complete
+SKELETON_ONLY_MODE = False
 SERVER_START_TIMEOUT = 30  # seconds to wait for server to come up
 SERVER_POLL_INTERVAL = 1   # seconds between /health polls
 
@@ -3684,6 +3685,13 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
                 )
 
     state = _checkpoint("skeleton_complete")
+    if SKELETON_ONLY_MODE:
+        if not dry_run:
+            verify_files("1a", [skeleton_path])
+            created_files = collect_files_in(creative_dir)
+            save_phase_report(1, timer, "phase_1_skeleton_only", result_skeleton, created_files)
+        log_ok(f"Phase 1 skeleton checkpoint complete in {timer.elapsed_str()}")
+        return
 
     # Step 2: Parallel prose workers write prose per scene
     log("--- Phase 1b: Parallel prose writing (Grok per scene) ---")
@@ -6642,6 +6650,11 @@ def parse_args() -> argparse.Namespace:
         help="Auto-detect last completed phase from manifest and continue from the next one.",
     )
     parser.add_argument(
+        "--skeleton-only",
+        action="store_true",
+        help="Stop Phase 1 after writing outline_skeleton.md; do not write prose, assemble creative_output.md, or advance to Phase 2.",
+    )
+    parser.add_argument(
         "--audit",
         action="store_true",
         help="After Phase 2 continuity validation, spawn the graph auditor agent for optional QA.",
@@ -6664,7 +6677,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
-    global PROJECT_DIR, MANIFEST_PATH, LOGS_DIR, PIPELINE_LOGS_DIR, DEFAULT_MODEL, AUDIT_PHASE2, PIPELINE_RUN_ID, LIVE_MODE, REBUILD_GRAPH
+    global PROJECT_DIR, MANIFEST_PATH, LOGS_DIR, PIPELINE_LOGS_DIR, DEFAULT_MODEL, AUDIT_PHASE2, PIPELINE_RUN_ID, LIVE_MODE, REBUILD_GRAPH, SKELETON_ONLY_MODE
     args = parse_args()
     dry_run   = args.dry_run
     only_phase = args.phase
@@ -6673,9 +6686,14 @@ def main() -> None:
     AUDIT_PHASE2 = args.audit
     LIVE_MODE = bool(args.live)
     REBUILD_GRAPH = bool(getattr(args, "rebuild_graph", False))
+    SKELETON_ONLY_MODE = bool(getattr(args, "skeleton_only", False))
 
     if only_phase is not None and through_phase is not None:
         fail("Use either --phase or --through-phase, not both.")
+    if SKELETON_ONLY_MODE and only_phase not in (None, 1):
+        fail("--skeleton-only can only be used with Phase 1.")
+    if SKELETON_ONLY_MODE and through_phase not in (None, 1):
+        fail("--skeleton-only can only run through Phase 1.")
 
     # Override model if specified
     if args.model:

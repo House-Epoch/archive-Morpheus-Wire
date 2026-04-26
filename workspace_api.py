@@ -193,7 +193,7 @@ def patch_graph_node(
             source=modified_by,
             subject_type=node_type,
             subject_id=node_id,
-            clear_approvals=("referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+            clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
         )
     elif collection_name in {"scenes", "frames", "dialogue", "cast_frame_states", "prop_frame_states", "location_frame_states"}:
         mark_pipeline_invalidation(
@@ -331,7 +331,7 @@ def create_graph_node(
         source=modified_by,
         subject_type=normalized_type,
         subject_id=node_id,
-        clear_approvals=("referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+        clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
     )
     return getattr(graph, collection_name)[node_id].model_dump()
 
@@ -397,7 +397,7 @@ def delete_graph_node(
         source=modified_by,
         subject_type=normalized_type,
         subject_id=node_id,
-        clear_approvals=("referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+        clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
     )
 
 
@@ -485,7 +485,7 @@ def attach_entity_image(
         source=modified_by,
         subject_type=entity_type,
         subject_id=entity_id,
-        clear_approvals=("referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+        clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
     )
     return updated
 
@@ -810,7 +810,7 @@ def mark_project_file_change(
             source=source,
             subject_type="file",
             subject_id=normalized,
-            clear_approvals=("skeletonApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+            clear_approvals=("skeletonApprovedAt", "preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
         )
         rewind_manifest_phases(project_dir, 1, reason, source=source)
         return {"startPhase": 1, "reason": reason}
@@ -824,7 +824,7 @@ def mark_project_file_change(
             source=source,
             subject_type="file",
             subject_id=normalized,
-            clear_approvals=("skeletonApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+            clear_approvals=("skeletonApprovedAt", "preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
         )
         rewind_manifest_phases(project_dir, 2, reason, source=source)
         return {"startPhase": 2, "reason": reason}
@@ -851,7 +851,7 @@ def mark_project_file_change(
             source=source,
             subject_type="file",
             subject_id=normalized,
-            clear_approvals=("referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+            clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
         )
         return {"startPhase": 4, "reason": reason}
 
@@ -1751,9 +1751,14 @@ def _status_from_phase_files(project_dir: Path, manifest: dict[str, Any]) -> tup
     reference_expected = _expected_reference_entity_count(project_dir, manifest, graph)
     reference_ready = _completed_reference_entity_count(project_dir, manifest, graph)
     has_reference_assets = reference_expected > 0 and reference_ready >= reference_expected
+    phase_2_complete = bool(completion_state.get(2))
+    phase_3_complete = bool(completion_state.get(3))
+    pre_assets_approved = bool(approvals.get("preAssetsApprovedAt") or approvals.get("referencesApprovedAt"))
 
     if dirty_preproduction:
         if approvals.get("skeletonApprovedAt"):
+            if phase_2_complete and not phase_3_complete and not pre_assets_approved:
+                return "reference_review", max(34, round((completed / total) * 100))
             return "generating_assets", max(28, round((completed / total) * 100))
         if has_skeleton:
             return "skeleton_review", max(24, round((completed / total) * 100))
@@ -1783,6 +1788,8 @@ def _status_from_phase_files(project_dir: Path, manifest: dict[str, Any]) -> tup
     if has_reference_assets:
         return "reference_review", max(45, round((completed / total) * 100))
     if approvals.get("skeletonApprovedAt"):
+        if phase_2_complete and not phase_3_complete and not pre_assets_approved:
+            return "reference_review", max(34, round((completed / total) * 100))
         return "generating_assets", max(28, round((completed / total) * 100))
     if has_skeleton:
         return "skeleton_review", max(24, round((completed / total) * 100))

@@ -428,9 +428,11 @@ def _project_manifest_progress(project_dir: Path, target_phase: int) -> tuple[in
     )
 
 
-def _build_pipeline_command(project_id: str, target_phase: int) -> list[str]:
+def _build_pipeline_command(project_id: str, target_phase: int, *, skeleton_only: bool = False) -> list[str]:
     cmd = [sys.executable, str(APP_DIR / "run_pipeline.py"), "--project", project_id]
-    if target_phase >= 4:
+    if skeleton_only:
+        cmd.extend(["--resume", "--through-phase", "1", "--skeleton-only"])
+    elif target_phase >= 4:
         cmd.extend(["--phase", str(target_phase)])
     else:
         cmd.extend(["--resume", "--through-phase", str(target_phase)])
@@ -1667,7 +1669,12 @@ async def _run_claimed_job_body(
             f"server.py sidecar unreachable at {sidecar_url}; cannot spawn pipeline."
         )
 
-    command = _build_pipeline_command(project_id, target_phase)
+    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    command = _build_pipeline_command(
+        project_id,
+        target_phase,
+        skeleton_only=bool(payload.get("skeletonOnly") or payload.get("skeleton_only")),
+    )
     log_event(
         LOGGER,
         logging.INFO,

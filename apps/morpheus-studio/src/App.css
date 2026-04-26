@@ -4816,7 +4816,6 @@
   flex-direction: column;
   gap: 9px;
   position: relative;
-  cursor: pointer;
   transition: border-color 160ms ease, background 160ms ease;
 }
 
@@ -4902,11 +4901,18 @@
 }
 
 .scene-card-frame-count {
-  margin-left: auto;
   color: var(--text-muted);
   white-space: nowrap;
 }
 
+.scene-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.scene-card-focus,
 .scene-card-expand {
   width: 26px;
   height: 26px;
@@ -4918,6 +4924,18 @@
   color: var(--text-secondary);
   background: rgba(255, 255, 255, 0.04);
   cursor: pointer;
+}
+
+.scene-card-focus.is-selected {
+  color: var(--success, #3bd4a0);
+  border-color: rgba(16, 185, 129, 0.56);
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.scene-card-focus:hover,
+.scene-card-expand:hover {
+  border-color: var(--accent-border);
+  color: var(--accent-strong);
 }
 
 .scene-card-chip-row {
