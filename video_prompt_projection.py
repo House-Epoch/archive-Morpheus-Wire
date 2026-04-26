@@ -128,6 +128,8 @@ def build_video_request_projection(prompt_data: dict[str, Any]) -> dict[str, Any
         "dialogue_present": bool(prompt_data.get("dialogue_present")),
         "dialogue_turn_count": int(prompt_data.get("dialogue_turn_count") or 0),
         "dialogue_fit_status": prompt_data.get("dialogue_fit_status"),
+        "dialogue_extension_required": bool(prompt_data.get("dialogue_extension_required")),
+        "dialogue_extension_plans": prompt_data.get("dialogue_extension_plans") or [],
         "dialogue_text": dialogue_text,
         "motion_prompt": motion_prompt,
         "full_prompt": full_prompt,

@@ -6044,7 +6044,7 @@ async def generate_video(req: GenerateVideoRequest):
             detail="image_path is required and must exist for video generation",
         )
 
-    duration = _normalize_video_request_duration(req.duration)
+    duration = max(2, min(10, _normalize_video_request_duration(req.duration)))
 
     handler = get_handler(
         "video_clip",

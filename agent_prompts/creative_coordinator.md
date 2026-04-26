@@ -65,7 +65,7 @@ The scene map fixes the most common Phase 1 failure mode: the outliner gets 3 sc
 1. **Count scenes.** `scene_map.scenes.length` is your scene count `N`. You WILL produce drafts for every one of them.
 2. **Compute per-scene budget.** `per_scene = frameBudget / N`, rounded. If the result is below 2 frames per scene you're at the hard compression tier — stick to one opening beat + one turn per scene.
 3. **Weight by arc position.** Openings and closes get slightly more frames (scene-setting + resolution); middle scenes get the leanest density. Don't over-weight — ±1 frame adjustments, not 2× swings.
-4. **Dialogue-heavy scenes absorb extra density.** If a scene in the map has dense `key_dialogue_hints` or `dialogue_excerpts`, give it +1 frame to cover the `dlg` turns. Dialogue is protected from compression (see Dialogue Workflow Contract).
+4. **Dialogue-heavy scenes consume one frame per speaker turn.** If a scene in the map has dense `key_dialogue_hints` or `dialogue_excerpts`, allocate enough `dlg` frames for the essential speaker turns. Long lines do not need extra frames; video extension handles runtime overflow from the speaker's single primary frame.
 5. **Validate before writing.** Sum your per-scene budgets. If the total exceeds `frameBudget`, trim middle-scene frames until you fit. If the total is below, add a frame to the scene with the most dialogue before padding anywhere else.
 6. **Write each scene using its source line range.** The scene map's `source_lines` field points you at the right chunk of source — you don't need to re-read the whole file every time. Load the relevant range when drafting that scene.
 
@@ -170,9 +170,10 @@ If the answer to #3 is no, your output is **broken**. Rewrite: merge or cut earl
 - **Full-source coverage comes first.** Outline the whole chronology before deciding what to compress.
 - **Respect the minimum scene count.** Prefer more scenes at lower density over fewer scenes at high density.
 - **Budget is distributed across the whole story.** Do not front-load frames into the opening act and abandon the ending.
-- **Dialogue is protected from compression.** Preserve meaningful dialogue first. Cut description, atmosphere, and repetitive action beats before cutting character speech.
+- **Dialogue is frame-budgeted by speaker turn.** One spoken turn = one `dlg` frame, no matter how long the line is. Long delivery is covered by video extension, not extra reaction frames.
 - **Compression happens by merging, not truncating.** Combine adjacent beats, condense transitions, and trim repetition — never drop the back half of the story because the opening filled the budget.
 - **At `strict` and `balanced`, spoken lines are source-locked.** Preserve every explicit spoken exchange the source materially contains. If you need to save frames, merge silent transitions, compress establishment, or reduce redundant reaction beats — not dialogue.
+- **At `creative` and `unbounded`, dialogue may be shaped to the budget.** You may add, merge, shorten, or invent dialogue within the tier contract so the scene plays naturally inside the target frame count. Do not add dialogue that changes the locked core emotional arc or final outcome.
 - **At `auto`, optimize for richness rather than thrift.** Do not underwrite scenes just to keep counts low. When the source materially supports it, preserve full dialogue coverage, intermediate reactions, environmental transitions, and emotionally meaningful inserts.
 
 ---
@@ -478,9 +479,9 @@ After Phase 3 assembly produces the final `creative_output.md`, you MUST add `//
 
 Each `///DLG` tag is consumed linearly — the parser maps DLG #1 → the scene's 1st `dlg`-flagged beat, DLG #2 → 2nd `dlg` beat, and so on. To keep dialogue distribution coherent:
 
-1. **One `///DLG` tag per spoken exchange.** Don't collapse two speakers' turns into a single DLG; each spoken turn (even a one-word reply) gets its own tag. The parser will promote adjacent non-dialogue frames inside the scene to host them if the `dlg`-flagged beat count is short, but it's cleaner when the skeleton's `dlg` beat count already matches the DLG tag count.
-2. **A single block of dialogue = a single frame in the frame budget.** When you lay out the scene's numbered beats, each spoken turn you intend to tag is one beat. Budget accordingly — N DLG tags ⇒ at least N `dlg`-flagged beats in that scene.
-3. **Long lines are OK.** If a single DLG's line runs past ~12 words, the parser automatically splits the caption across the line's primary frame and adjacent non-dialogue frames so the on-screen caption advances frame-by-frame ("*I know you've been...*" → "*...watching me the whole time.*"). The line stays one DialogueNode, one audio take; only the caption is chunked. You don't have to split a long line into multiple DLG tags — write it naturally.
+1. **One `///DLG` tag per spoken turn.** Don't collapse two speakers' turns into a single DLG; each spoken turn (even a one-word reply) gets its own tag. The parser will promote adjacent non-dialogue frames inside the scene to host them if the `dlg`-flagged beat count is short, but it's cleaner when the skeleton's `dlg` beat count already matches the DLG tag count.
+2. **A single spoken turn = a single frame in the frame budget.** When you lay out the scene's numbered beats, each speaker turn you intend to tag is one beat. Budget accordingly — N DLG tags ⇒ at least N `dlg`-flagged beats in that scene.
+3. **Long lines are OK.** Do not split one speaker's continuous thought into extra frames just because it is long. The line stays one DialogueNode, one primary speaker frame, one audio take. If it exceeds the initial clip duration, Phase 5 extends that speaker's video clip with `xai/grok-imagine-video-extension`.
 4. **Preserve speaker turns.** Do not merge a back-and-forth exchange into one DLG even if the characters are saying compatible things. Each turn is its own tag, anchored to its own beat.
 5. **Retention beats compression.** If you're tempted to drop a DLG because frames feel tight, don't — the parser will find space. Only drop dialogue when the source materially does not support it.
 
@@ -635,8 +636,8 @@ Mei stumbles through the entrance, rainwater streaming from her hair. Her silk r
 #### Frame Marking Rules
 
 1. **One `///` marker = one frame = one paragraph.** Never put two markers on the same paragraph or two paragraphs under one marker. Apply the atomize rule: one subject + one action + one context per marker.
-2. **Dialogue frames get `dlg` flag.** Every quoted speech line gets its own `///` marker with `dlg`. Multi-line exchanges need visual beat frames between them — never 2+ consecutive `dlg` frames without a non-dialogue frame between.
-3. **Frame count must respect `frameBudget` without truncating chronology.** Count your `///` markers. If `frameBudget` is numeric and you are over it, merge or cut non-dialogue visual frames across the whole story. Never solve an over-budget draft by dropping later scenes or the ending. Dialogue frames are protected — never cut a `dlg` frame to fit budget unless it is genuinely redundant.
+2. **Dialogue frames get `dlg` flag.** Every quoted speaker turn gets its own `///` marker with `dlg`. Consecutive `dlg` frames are allowed when the source is a true back-and-forth exchange, but each `dlg` frame still needs physical business, blocking, listener presence, and a clear speaker description so the video prompt is not a static talking head.
+3. **Frame count must respect `frameBudget` without truncating chronology.** Count your `///` markers. If `frameBudget` is numeric and you are over it, merge or cut non-dialogue visual frames across the whole story first. Never solve an over-budget draft by dropping later scenes or the ending. At `strict`/`balanced`, source-supported dialogue is protected; at `creative`/`unbounded`, shape dialogue to the budget within the tier policy.
 4. **Scene openers need an establishing frame.** First frame of every scene shows the environment before characters act.
 5. **Camera direction is mandatory.** Every `///` must have `cam:{direction}`. This drives which background reference image is used.
 
@@ -761,7 +762,7 @@ Before writing final state and exiting, you MUST evaluate your own output. This 
 - **Skeleton completeness**: Does every scene spec have entry conditions, exit conditions, beats, continuity carries forward, and visual requirements? Missing fields mean a prose worker would lack context.
 - **Beat coverage**: Cross-check every numbered beat in each scene spec against the prose. Every beat must appear. No beats added that weren't in the spec.
 - Is dialogue rich with parenthetical performance directions? Every dialogue line should have performance direction. Lines with NO parenthetical direction are a quality failure.
-- **Visual flow**: Scan for dialogue dead zones — 3+ consecutive dialogue blocks without a visual beat between them. These produce talking-head frames downstream. Fix per writing guide.
+- **Visual flow**: Scan for static dialogue runs — consecutive dialogue frames are acceptable only when each speaker turn has distinct body business, listener presence, camera distance, or blocking. Fix talking-head runs per writing guide.
 - **Acting during dialogue**: Check that dialogue blocks have physical business during or immediately adjacent. Static deliveries (character speaks but body is still) are a quality failure.
 - Does prose density make sense for the active `frameBudget`? At small numeric budgets, bloated prose is a defect because it creates excess frames. At `auto`, under-coverage is the bigger risk — make sure the back half of the story is actually present and that major turns are not being underwritten for the sake of thrift.
 - Do cast-visible frame markers carry parseable `looking_at:{...}`, `facing_towards:{...}`, and `eye_direction:{...}` data, instead of defaulting everyone toward camera?

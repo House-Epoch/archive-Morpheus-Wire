@@ -3015,6 +3015,14 @@ def _build_dialogue_blocks(project_dir: Path, timeline_frames: list[dict[str, An
                     for seg in (item.get("frame_segments") or [])
                     if isinstance(seg, dict) and seg.get("frame_id")
                 ],
+                "estimatedDurationSec": item.get("estimated_duration_sec"),
+                "primaryClipDurationSec": item.get("primary_clip_duration_sec"),
+                "videoExtensionRequired": item.get("video_extension_required"),
+                "videoExtensionCount": item.get("video_extension_count"),
+                "videoExtensionTotalDurationSec": item.get("video_extension_total_duration_sec"),
+                "videoExtensionSegmentDurationSec": item.get("video_extension_segment_duration_sec"),
+                "videoExtensionPrompt": item.get("video_extension_prompt"),
+                "videoExtensionPaths": item.get("video_extension_paths") or [],
             }
             for dialogue_id, item in graph_dialogue.items()
         ]
@@ -3111,6 +3119,14 @@ def _build_dialogue_blocks(project_dir: Path, timeline_frames: list[dict[str, An
                 "primaryVisualFrameId": start_frame_id,
                 "reactionFrameIds": reaction_ids,
                 "frameSegments": frame_segments,
+                "estimatedDurationSec": item.get("estimatedDurationSec"),
+                "primaryClipDurationSec": item.get("primaryClipDurationSec"),
+                "videoExtensionRequired": bool(item.get("videoExtensionRequired")),
+                "videoExtensionCount": int(item.get("videoExtensionCount") or 0),
+                "videoExtensionTotalDurationSec": _safe_float(item.get("videoExtensionTotalDurationSec"), 0.0),
+                "videoExtensionSegmentDurationSec": int(item.get("videoExtensionSegmentDurationSec") or 0),
+                "videoExtensionPrompt": item.get("videoExtensionPrompt") or "",
+                "videoExtensionPaths": item.get("videoExtensionPaths") or [],
             }
         )
 

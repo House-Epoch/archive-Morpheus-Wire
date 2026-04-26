@@ -161,19 +161,20 @@ Step 2d: Prompt assembly + materialization (existing code, unchanged)
 
 **Prompt assembler** (`graph/api._build_blocking_lines`): renders cast lines with verb-grouped relations (`"holding needle | leaning on workbench"`) AND emits per-prop blocking lines (`"needle | at frame_center | held by Lyra, looked at by Kael"`). `_PROP_VERB_PASSIVE` flips active verbs to passive voice for the prop-anchored render.
 
-## Dialogue Is a Time-Block (2026-04-20)
+## Dialogue Is a Single Speaker Frame (2026-04-26)
 
 **File:** `graph/cc_parser.py`.
 
-The mental model: a dialogue is a time-block (its estimated speaking time at ~2.5 words/sec). It lays across the timeline starting at the speaker's primary frame. Each downstream frame is a time-slot with its own duration; the dialogue only spills onto the next frame when its duration exceeds the primary's `suggested_duration`, and keeps spilling forward until accumulated frame duration covers the block.
+The mental model: one spoken speaker turn consumes one primary `dlg` frame in the frame budget. Estimated speaking time is still tracked at ~2.5 words/sec, but long lines do not spill into adjacent reaction/listener frames. If a line needs more runtime than the primary clip can cover, Phase 5 records and uses video-extension metadata for that same frame.
 
-- **Spill decision** is duration-based, not word-count based. The old "spill any line over 12 words" was independent of frame size, so a 13-word line on a 6-second primary still pulled a reaction frame even though it fit comfortably.
-- **`_split_dialogue_line_across_frames`** distributes words proportional to each span frame's duration. 30 words across 2/4/6 s frames → 5/10/15. Single-frame spans return `[]` so short phrases render whole on the primary frame and never echo onto neighbours.
+- **Frame budget rule**: `N` speaker turns ⇒ `N` dialogue frames. Do not add reaction frames solely to host overflow captions.
+- **Extension decision**: `_estimate_dialogue_duration_sec` decides whether `DialogueNode.video_extension_required` is needed. Overflow uses `xai/grok-imagine-video-extension` seeded from the last 3 seconds of the primary frame's generated clip; Phase 5 trims the returned overlap and stitches only the new continuation after the original clip.
+- **Legacy splitter**: `_split_dialogue_line_across_frames` remains for older graph snapshots, but new `///DLG` parsing leaves `frame_segments=[]` and keeps `start_frame == end_frame == primary_visual_frame`.
 - **`_estimate_dialogue_duration_sec`** uses `_DIALOGUE_WORDS_PER_SECOND = 2.5`.
 
-**UI invariant** (`TimelineBar`, `MainStage`, `MobileTimelineTray`, `TimelinePanel`): when EITHER `dialogue.linkedFrameIds` OR `frame.dialogueIds` is populated, that authoritative linkage wins exclusively. The sequence-range check (`startFrame ≤ frame.sequence ≤ endFrame`) is a last-resort fallback for legacy snapshots only — it over-includes intermediate frames whenever the dialogue spans a gap, which was the "triple dialogue shots" bug.
+**UI invariant** (`TimelineBar`, `MainStage`, `MobileTimelineTray`, `TimelinePanel`): new dialogue blocks should link to the primary frame only. The sequence-range check (`startFrame ≤ frame.sequence ≤ endFrame`) is a last-resort fallback for legacy snapshots only.
 
-**Caption invariant**: `captionTextForFrame` returns `null` on reaction/listener frames (no segment for this frame AND not the `primaryVisualFrameId`). Render sites filter the nulls. Dialogue is heard on reaction frames but not captioned — duplicating it visually was the over-spread symptom.
+**Caption invariant**: captions render on the primary dialogue frame. Reaction/listener frames are not dialogue overflow targets in new parses.
 
 ## Server-Exposed `dialogueIds` (Plural) Per Frame (2026-04-20)
 

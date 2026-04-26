@@ -15,8 +15,8 @@ Your prose tells a linear story of **motion, dialogue, reaction, action, weight,
 | Element | What it means | What it produces downstream |
 |---|---|---|
 | **Motion** | Something is always moving — a character, the camera, light, wind, background life. The frame is never still. | Gives the video agent movement to animate. Dead-still frames feel broken. |
-| **Dialogue** | Characters speak with their bodies as much as their words. Speech is physical performance — the mouth, hands, posture, position in space all work together. | Produces setup-payoff frame pairs. Body business during speech gives Narrative Atomization visual frames to interleave with dialogue frames. |
-| **Reaction** | Every action and every line produces a visible response — from another character, from the environment, from the speaker's own body. Nothing lands in silence. | Creates the alternating visual/event rhythm Narrative Atomization requires. Prevents consecutive dialogue frames. |
+| **Dialogue** | Characters speak with their bodies as much as their words. Speech is physical performance — the mouth, hands, posture, position in space all work together. | Produces one primary speaker frame per speaker turn. Long delivery is handled by video extension, not extra frame budget. |
+| **Reaction** | Every action and every line produces a visible response — from another character, from the environment, from the speaker's own body. Nothing lands in silence. | Creates visual rhythm around dialogue without requiring a separate reaction frame after every line. |
 | **Action** | Physical business that advances the scene — crossing a room, opening a door, placing a Go stone, gripping a railing. Purposeful movement, not idle fidgeting. | Maps directly to F10/F11 frames. Gives scenes kinetic energy between dialogue exchanges. |
 | **Weight** | Moments that land. The camera holds. A breath. A trembling hand. The instant before a decision. Not every beat is fast — some earn stillness through what preceded them. | Produces F18 cinematic emphasis frames. These are the emotional anchors of the edit. Use sparingly — they earn their power from contrast with motion. |
 | **Establishment** | The environment, lighting, atmosphere, and space that everything sits inside. The canvas before the figures. Always leads — never assumed. | Feeds directly into the narrativeBeat priority order. Produces F07/F08 frames that ground every scene visually. |
@@ -70,7 +70,7 @@ Narrative Atomization reads your prose and decomposes it into story atoms: one s
 ### The Cardinal Rules Narrative Atomization Enforces
 
 1. **Never reorder out of script sequence.** Your prose order = atom order = frame order = video edit order.
-2. **No consecutive dialogue frames.** If atomization finds 2+ dialogue frames (F04/F05/F06) in a row, it means you failed to write a visual beat between them. The result is talking-head video.
+2. **Consecutive dialogue frames are allowed for true speaker turns.** Each F04/F05/F06 frame must still contain speaker-specific physical business, blocking, listener presence, and a clear visual change. Avoid a static talking-head run, but do not insert filler frames just to separate speaker turns.
 3. **No more than 4 consecutive action frames** without a breathing frame (F01 character moment or F07 establishing shot).
 4. **No compression.** If your prose describes 3 separate beats, atomization creates 3 atoms → 3 frames. If you pack 3 beats into one paragraph, they WILL be split — but you lose control over how. Write one atom per paragraph.
 5. **Implied actions surface as atoms.** If you write "sits down at the table", atomization will extract "crosses to chair" as a separate atom. Write these transitions explicitly to control their framing.
@@ -78,13 +78,9 @@ Narrative Atomization reads your prose and decomposes it into story atoms: one s
 
 ### The Setup-Payoff Pair Pattern
 
-Every dialogue exchange produces a minimum of TWO frames:
-- **Setup frame** (visual) — who is about to speak, where they are, what their body is doing
-- **Payoff frame** (event) — the dialogue itself
+Every speaker turn produces ONE primary dialogue frame. The setup, body business, listener presence, and line delivery should be carried inside that frame. Use reaction or setup frames only when they are dramatically meaningful, not as a mandatory tax on every line.
 
-This means your prose should naturally write in pairs: a visual beat, then the line. A reaction beat, then the next line. Atomization expects this cadence. When you skip the setup, it has to manufacture one or accept a talking head.
-
-**Practical density check:** Count dialogue lines in a scene. Multiply by ~1.5-2. That's roughly your minimum frame count for that scene. Add environment openers, transitions, and non-dialogue action beats on top.
+**Practical density check:** Count speaker turns in a scene. That is the minimum dialogue-frame count. Add environment openers, transitions, and non-dialogue action beats only where they materially improve the edit.
 
 ### Frame Density Targets
 
@@ -236,9 +232,9 @@ Camera movements: `push-in`, `pull-back`, `pan`, `track`, `static`, `handheld`
 
 These are suggestions Narrative Atomization may adjust — but they establish intended visual rhythm and prevent framing ambiguity.
 
-### 5. Break Longer Dialogues With Frameable Moments
+### 5. Give Longer Dialogue Frameable Business
 
-When a character speaks more than ~30 words, break the speech into segments separated by physical business — the speaker's own body, a listener's reaction, or an environment shift. The dialogue continues; the camera has somewhere to go.
+When a character speaks more than ~30 words, keep the spoken turn on one primary dialogue frame unless the thought truly changes speaker intent. Put the physical business inside that frame — the speaker's hands, a listener held in the composition, a prop, or an environment shift — so the video extension has something to animate.
 
 **Pattern for long speeches:**
 ```
@@ -268,7 +264,7 @@ When a character is alone (reading a letter, making a decision, waiting), they s
 
 **Example — Lin reading the note (bad vs good):**
 
-Bad: Lin reads the note at the table through 5 consecutive dialogue blocks. Same pose, same location, same framing. Atomization produces 5 F04 talking-head frames.
+Bad: Lin reads the note at the table through 5 dialogue blocks with the same pose, same location, and same framing. Atomization produces repeated F04 talking-head frames.
 
 Good: Lin reads the first lines at the table (F04). Rises, carries the note closer to the lantern (F10). Reads the next lines while walking to the shuttered window (F04 + F11). Presses his hand flat against the shutter — looking toward the street he can't see through (F01). Picks up the orchid he nursed back to health, holds it while reading the final lines (F11 + F04). Moves to the door before he finishes reading — his body deciding before his mind does (F10). Each shift is a frame. The same 5 dialogue blocks now produce 10+ frames.
 
@@ -309,7 +305,7 @@ If a sentence does none of these, cut it. A 50-word paragraph that produces one 
 Before finalizing any scene draft, verify against Narrative Atomization's expectations:
 
 - [ ] Every dialogue block has physical business during or immediately adjacent — no static deliveries
-- [ ] No 3+ consecutive dialogue blocks without a visual beat between them (would stack F04/F05 frames)
+- [ ] No static dialogue run: consecutive speaker turns must vary body business, listener presence, camera distance, or blocking
 - [ ] No more than 4 consecutive action beats without a breathing frame (F01 or F07)
 - [ ] Parentheticals include both performance direction AND shot hint
 - [ ] Environment/lighting leads each new location or significant time shift (feeds narrativeBeat priority)
@@ -320,5 +316,5 @@ Before finalizing any scene draft, verify against Narrative Atomization's expect
 - [ ] Dialogue scenes alternate camera directions between speakers for background variety
 - [ ] Transitions between locations/times are written as explicit visual moments (F09/F17)
 - [ ] Backgrounds contain at least one element of motion or life
-- [ ] Frame density sanity check: dialogue lines × ~1.5-2 ≈ minimum frame count for the scene
+- [ ] Frame density sanity check: speaker turns ≈ minimum dialogue-frame count for the scene
 - [ ] Every sentence earns its place (frameable moment, plot advancement, or dialogue delivery)

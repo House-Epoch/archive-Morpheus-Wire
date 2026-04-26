@@ -37,6 +37,7 @@ from graph.prompt_pair_validator import PromptPairCategory, PromptPairValidator
 from graph.reference_collector import ReferenceImageCollector, cast_bible_snapshot_for_frame
 from graph.schema import CastFrameRole, CastFrameState, CastIdentity, CastNode, CastVoice, FrameNode, LightingDirection, LightingQuality, NarrativeRole, PoseState, Posture, ProjectNode, Provenance, SceneNode, StagingBeat, TimeOfDay
 from graph.store import GraphStore
+from screenwire_contracts import normalize_frame_budget
 import run_pipeline
 from run_pipeline import (
     _frame_prompt_requires_sensitive_context,
@@ -55,6 +56,14 @@ from tests.live_smoke_graph import build_live_smoke_graph
 def _write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def test_frame_budget_rejects_legacy_size_names() -> None:
+    assert normalize_frame_budget(24) == 24
+    assert normalize_frame_budget("24") == 24
+    assert normalize_frame_budget("auto") is None
+    with pytest.raises(ValueError):
+        normalize_frame_budget("short_film")
 
 
 def test_materialize_manifest_preserves_runtime_frame_fields(tmp_path: Path) -> None:
@@ -520,6 +529,34 @@ def test_extract_dialogue_supports_single_src_line_ranges(tmp_path: Path) -> Non
     )
 
     assert dialogue[0].raw_line == "They're early."
+
+
+def test_extract_dialogue_keeps_long_turn_on_primary_frame() -> None:
+    frames = [
+        FrameNode(frame_id="f_001", scene_id="scene_01", sequence_index=0, is_dialogue=True, suggested_duration=4),
+        FrameNode(frame_id="f_002", scene_id="scene_01", sequence_index=1, is_dialogue=False, suggested_duration=4),
+    ]
+    warnings: list[str] = []
+    long_line = " ".join(f"word{i}" for i in range(50))
+
+    dialogue = graph.cc_parser.extract_dialogue(
+        "///DLG: speaker=Nova | cast_id=cast_nova | src_lines=2 | perf=urgent\n",
+        f"Action beat\n{long_line}\nAftermath beat\n",
+        frames,
+        {"nova": "cast_nova"},
+        warnings,
+    )
+
+    node = dialogue[0]
+    assert node.start_frame == "f_001"
+    assert node.end_frame == "f_001"
+    assert node.primary_visual_frame == "f_001"
+    assert node.reaction_frame_ids == []
+    assert node.frame_segments == []
+    assert frames[0].dialogue_ids == ["dlg_001"]
+    assert frames[1].dialogue_ids == []
+    assert node.video_extension_required is True
+    assert node.video_extension_count >= 1
 
 
 def test_dialogue_split_limits_spill_frames_and_tiny_chunks() -> None:
@@ -1129,7 +1166,7 @@ def test_quality_gate_phase_5_flags_missing_video_prompt_json(tmp_path: Path) ->
 
 
 def test_quality_gate_phase_1_allows_single_scene_short_project(tmp_path: Path) -> None:
-    _write_json(tmp_path / "source_files" / "onboarding_config.json", {"outputSize": "short"})
+    _write_json(tmp_path / "source_files" / "onboarding_config.json", {"frameBudget": 20})
     creative_dir = tmp_path / "creative_output"
     creative_dir.mkdir(parents=True, exist_ok=True)
     (creative_dir / "creative_output.md").write_text("x" * 6000, encoding="utf-8")
@@ -1295,7 +1332,7 @@ def test_quality_gate_phase_2_allows_single_protagonist_short_project(
         tmp_path / "project_manifest.json",
         {"frames": frames, "cast": [{"castId": "cast_001", "role": "protagonist"}]},
     )
-    _write_json(tmp_path / "source_files" / "onboarding_config.json", {"outputSize": "short"})
+    _write_json(tmp_path / "source_files" / "onboarding_config.json", {"frameBudget": 20})
     _write_json(tmp_path / "dialogue.json", {"lines": ["a", "b", "c"]})
     _write_json(tmp_path / "cast" / "cast_001.json", {"role": "protagonist"})
     _write_json(tmp_path / "locations" / "loc_001.json", {"name": "Roof"})
@@ -1328,7 +1365,7 @@ def test_quality_gate_phase_2_flags_low_dialogue_density(
         tmp_path / "project_manifest.json",
         {"frames": frames, "cast": [{"castId": "cast_001", "role": "protagonist"}]},
     )
-    _write_json(tmp_path / "source_files" / "onboarding_config.json", {"outputSize": "short"})
+    _write_json(tmp_path / "source_files" / "onboarding_config.json", {"frameBudget": 20})
     _write_json(tmp_path / "dialogue.json", {"lines": ["a", "b", "c", "d", "e"]})
     _write_json(tmp_path / "cast" / "cast_001.json", {"role": "protagonist"})
     _write_json(tmp_path / "locations" / "loc_001.json", {"name": "Roof"})
@@ -1382,7 +1419,7 @@ def test_quality_gate_phase_2_flags_dialogue_frame_coverage_mismatch(
         tmp_path / "project_manifest.json",
         {"frames": frames, "cast": [{"castId": "cast_001", "role": "protagonist"}]},
     )
-    _write_json(tmp_path / "source_files" / "onboarding_config.json", {"outputSize": "short"})
+    _write_json(tmp_path / "source_files" / "onboarding_config.json", {"frameBudget": 20})
     (tmp_path / "creative_output").mkdir(parents=True, exist_ok=True)
     (tmp_path / "creative_output" / "outline_skeleton.md").write_text(
         "///DLG: speaker=Monday\n///DLG: speaker=Monday\n///DLG: speaker=Monday\n",
@@ -1444,7 +1481,7 @@ def test_quality_gate_phase_2_exempts_voice_over_primary_speaker_visibility(
             "cast": [{"castId": "cast_female_voice_over", "role": "supporting"}],
         },
     )
-    _write_json(tmp_path / "source_files" / "onboarding_config.json", {"outputSize": "short"})
+    _write_json(tmp_path / "source_files" / "onboarding_config.json", {"frameBudget": 20})
     _write_json(tmp_path / "dialogue.json", {"lines": ["a", "b", "c"]})
     _write_json(tmp_path / "cast" / "cast_female_voice_over.json", {"role": "supporting"})
     _write_json(tmp_path / "locations" / "loc_001.json", {"name": "Void"})

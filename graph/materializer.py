@@ -202,6 +202,14 @@ def materialize_dialogue(graph: NarrativeGraph, output_path: Path) -> int:
             "envMedium": dnode.env_medium,
             "envIntensity": dnode.env_intensity,
             "envAtmosphere": dnode.env_atmosphere,
+            "estimatedDurationSec": dnode.estimated_duration_sec,
+            "primaryClipDurationSec": dnode.primary_clip_duration_sec,
+            "videoExtensionRequired": dnode.video_extension_required,
+            "videoExtensionCount": dnode.video_extension_count,
+            "videoExtensionTotalDurationSec": dnode.video_extension_total_duration_sec,
+            "videoExtensionSegmentDurationSec": dnode.video_extension_segment_duration_sec,
+            "videoExtensionPrompt": dnode.video_extension_prompt,
+            "videoExtensionPaths": dnode.video_extension_paths,
             "order": dnode.order,
         })
 

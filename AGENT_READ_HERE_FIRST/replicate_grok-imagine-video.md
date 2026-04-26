@@ -12,11 +12,11 @@
 |----------|-------|
 | Type | Image-to-video / Text-to-video / Video editing |
 | Architecture | Autoregressive mixture-of-experts (Aurora) |
-| Video Duration | 1–15 seconds |
+| Video Duration | 1–15 seconds for initial generation; extension model adds 2–10 seconds |
 | Resolutions | 480p, 720p |
 | Aspect Ratios | 16:9, 9:16, 1:1, 4:3, 3:4, 3:2, 2:3 |
 | Audio | Native generation, auto-synchronized |
-| Video Edit Input Limit | 8.7 seconds |
+| Video Extension Input | MP4, H.264/H.265/AV1, 2–15 seconds |
 
 ## Pricing
 
@@ -51,6 +51,7 @@ Returns a video file URL (MP4) with synchronized audio.
 ## Model Notes
 
 - **Three modes**: text-to-video, image-to-video, and video editing
+- **Extension workflow**: Phase 5 seeds extension from the last 3 seconds of the prior clip, then stitches only the generated continuation after the original clip so the overlap is not duplicated.
 - Native audio generation — background music, sound effects, and ambient audio are generated and synced automatically
 - Supports character animation with potential lip-sync capabilities
 - Prompt structure recommendation: "Subject + Action + Setting + Camera + Lighting/Mood" in natural sentences

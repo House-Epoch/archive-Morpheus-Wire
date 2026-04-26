@@ -28,11 +28,15 @@ from graph.prompt_assembler import _serialize_video_prompt_sections
 # Helpers
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _budget_for_test_band(output_size: str) -> int:
+    return 20 if output_size == "short" else 60
+
+
 def _make_project(tmp_path: Path, *, output_size: str = "short") -> Path:
     """Minimal project scaffold under tmp_path for gate tests."""
     (tmp_path / "source_files").mkdir(parents=True)
     (tmp_path / "source_files" / "onboarding_config.json").write_text(
-        json.dumps({"outputSize": output_size, "aspectRatio": "16:9"})
+        json.dumps({"frameBudget": _budget_for_test_band(output_size), "aspectRatio": "16:9"})
     )
     return tmp_path
 
@@ -73,7 +77,7 @@ def _make_phase2_manifest(
         for i in range(1, num_frames + 1)
     ]
     manifest = {
-        "outputSize": output_size,
+        "frameBudget": _budget_for_test_band(output_size),
         "frames": frames,
         "cast": [{"castId": cast_id, "role": protagonist_role}],
     }

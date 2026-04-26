@@ -54,14 +54,20 @@ Each agent owns `logs/{agent_id}/` containing:
 - `events.jsonl` — structured telemetry (see schema above)
 - `context.json` — resumability checkpoint (see schema above)
 
-## Project Size Definitions
+## Frame Budget Guidance
 
-| outputSize | Frame Range | Scene Range |
-|---|---|---|
-| `short` | 10–20 frames | 1–3 scenes |
-| `short_film` | 50–125 frames | 5–15 scenes |
-| `televised` | 200–300 frames | 20–40 scenes |
-| `feature` | 750–1250 frames | 60–120 scenes |
+`frameBudget` is a direct numeric frame target, or `auto` for uncapped coverage.
+Do not ask users for legacy `outputSize` names. Internal quality gates may still
+derive coarse bands from the numeric budget, but project authoring should treat
+the number itself as the contract.
+
+| frameBudget | Guidance |
+|---|---|
+| `auto` | Full-source coverage with no fixed cap. |
+| `<= 20` | Extreme compression; preserve core arc and essential speaker turns. |
+| `21-125` | Strong compression; selective detail. |
+| `126-300` | Moderate compression; broad coverage with controlled density. |
+| `> 300` | Light compression; richer environmental and character detail. |
 
 ## Stickiness Scale (1-5)
 

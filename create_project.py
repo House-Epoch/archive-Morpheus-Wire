@@ -20,7 +20,6 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from screenwire_contracts import (
-    FRAME_BUDGET_PRESETS,
     creative_freedom_contract,
     default_dialogue_workflow,
     normalize_frame_budget,
@@ -39,12 +38,6 @@ TEMPLATE_DIR = Path(os.getenv("SCREENWIRE_TEMPLATE_ROOT", PROJECTS_DIR / "_templ
 # ---------------------------------------------------------------------------
 
 CREATIVE_FREEDOM_TIERS = ("strict", "balanced", "creative", "unbounded")
-
-# ---------------------------------------------------------------------------
-# Legacy size aliases — translated into nominal frame budgets
-# ---------------------------------------------------------------------------
-
-PROJECT_SIZES = FRAME_BUDGET_PRESETS
 
 # ---------------------------------------------------------------------------
 # Media style → image generation prefix
@@ -218,12 +211,6 @@ def main():
             "highest-effort full-story coverage"
         ),
     )
-    parser.add_argument(
-        "--size",
-        default=None,
-        choices=list(PROJECT_SIZES.keys()),
-        help=argparse.SUPPRESS,
-    )
     parser.add_argument("--media-style", default="live_clear",
                         choices=list(MEDIA_STYLE_PREFIX.keys()),
                         help="Media style determines image generation prefix")
@@ -233,8 +220,6 @@ def main():
     args = parser.parse_args()
 
     frame_budget = args.frame_budget
-    if args.size and str(frame_budget).strip().lower() == "auto":
-        frame_budget = PROJECT_SIZES[args.size]
 
     create_project(
         project_id=args.id,

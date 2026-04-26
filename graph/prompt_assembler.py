@@ -1146,6 +1146,12 @@ def _build_dialogue_coverage(
             "padding_weight": role_policy["padding_weight"],
             "line_chunk": turn.line or "",
             "env_intensity": turn.env_intensity or "",
+            "video_extension_required": bool(getattr(dnode, "video_extension_required", False)),
+            "video_extension_count": int(getattr(dnode, "video_extension_count", 0) or 0),
+            "video_extension_total_duration_sec": float(getattr(dnode, "video_extension_total_duration_sec", 0.0) or 0.0),
+            "video_extension_segment_duration_sec": int(getattr(dnode, "video_extension_segment_duration_sec", 0) or 0),
+            "video_extension_prompt": getattr(dnode, "video_extension_prompt", "") or "",
+            "primary_clip_duration_sec": getattr(dnode, "primary_clip_duration_sec", None),
         })
 
     coverage.sort(key=lambda item: next(
@@ -1173,6 +1179,11 @@ def _dialogue_coverage_lines(coverage: list[dict[str, object]], *, for_video: bo
         lines.append(
             f'{item["speaker"]} | {item["role_label"]} | span {item["span_index"]}/{item["span_length"]}{listener_text}'
         )
+        if item.get("video_extension_required"):
+            lines.append(
+                "Long speaker turn: keep the same primary speaker frame; "
+                "the video clip will be extended for the remaining dialogue."
+            )
         policy_line = item["video_rule"] if for_video else item["image_rule"]
         if policy_line:
             lines.append(str(policy_line))
@@ -1561,6 +1572,7 @@ def _resolve_video_duration(
 
     dialogue_timing: dict[str, float | int | bool] | None = None
     duration_allocation_details: list[dict[str, object]] = []
+    extension_plans: list[dict[str, object]] = []
 
     if dialogue_lines:
         if multi_frame_dialogue:
@@ -1582,6 +1594,15 @@ def _resolve_video_duration(
             dnode = graph.dialogue.get(dialogue_id)
             if dnode is None:
                 continue
+            if getattr(dnode, "video_extension_required", False):
+                extension_plans.append({
+                    "dialogue_id": dialogue_id,
+                    "primary_clip_duration_sec": float(getattr(dnode, "primary_clip_duration_sec", 0.0) or 0.0),
+                    "extension_count": int(getattr(dnode, "video_extension_count", 0) or 0),
+                    "extension_total_duration_sec": float(getattr(dnode, "video_extension_total_duration_sec", 0.0) or 0.0),
+                    "extension_segment_duration_sec": int(getattr(dnode, "video_extension_segment_duration_sec", 0) or 0),
+                    "extension_prompt": getattr(dnode, "video_extension_prompt", "") or "",
+                })
             allocated = _allocate_dialogue_span_duration(
                 graph,
                 dnode,
@@ -1605,6 +1626,23 @@ def _resolve_video_duration(
                 env_intensity=env_intensity or "",
             )
 
+    if extension_plans:
+        primary_duration = max(
+            float(plan.get("primary_clip_duration_sec") or MIN_VIDEO_DURATION_SECONDS)
+            for plan in extension_plans
+        )
+        actual_duration = int(min(MAX_VIDEO_DURATION_SECONDS, max(MIN_VIDEO_DURATION_SECONDS, math.ceil(primary_duration))))
+        return {
+            "duration": actual_duration,
+            "recommended_duration": round(primary_duration, 2),
+            "duration_reason": "dialogue_primary_clip_for_extension",
+            "dialogue_fit_status": "extension_required",
+            "dialogue_timing": dialogue_timing,
+            "duration_allocation_details": duration_allocation_details,
+            "dialogue_extension_required": True,
+            "dialogue_extension_plans": extension_plans,
+        }
+
     reason, recommended_duration = max(duration_candidates, key=lambda item: item[1])
     recommended_duration = max(recommended_duration, float(MIN_VIDEO_DURATION_SECONDS))
     actual_duration = int(min(MAX_VIDEO_DURATION_SECONDS, math.ceil(recommended_duration)))
@@ -1626,6 +1664,8 @@ def _resolve_video_duration(
         "dialogue_fit_status": dialogue_fit_status,
         "dialogue_timing": dialogue_timing,
         "duration_allocation_details": duration_allocation_details,
+        "dialogue_extension_required": False,
+        "dialogue_extension_plans": [],
     }
 
 
@@ -1970,6 +2010,8 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     dialogue_fit_status = str(duration_data["dialogue_fit_status"])
     dialogue_timing = duration_data["dialogue_timing"]
     duration_allocation_details = duration_data["duration_allocation_details"]
+    dialogue_extension_required = bool(duration_data.get("dialogue_extension_required"))
+    dialogue_extension_plans = duration_data.get("dialogue_extension_plans") or []
 
     dialogue_pacing = ""
     if dialogue_line_all:
@@ -2022,6 +2064,8 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "recommended_duration": recommended_duration,
         "duration_reason": duration_reason,
         "dialogue_fit_status": dialogue_fit_status,
+        "dialogue_extension_required": dialogue_extension_required,
+        "dialogue_extension_plans": dialogue_extension_plans,
         "target_api": "grok-video",
         "input_image_path": (frame.get("composed_image_path") if isinstance(frame, dict) else getattr(frame, "composed_image_path", None)) or f"frames/composed/{frame_id}_gen.png",
         "dialogue_line": " ".join(dialogue_line_all) if dialogue_line_all else None,

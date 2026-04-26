@@ -73,13 +73,6 @@ CREATIVE_FREEDOM_CONTRACTS: dict[str, dict[str, str]] = {
 DEFAULT_CREATIVE_FREEDOM = "balanced"
 DEFAULT_FRAME_BUDGET: int | None = None
 
-FRAME_BUDGET_PRESETS: dict[str, int] = {
-    "short": 20,
-    "short_film": 125,
-    "televised": 300,
-    "feature": 1250,
-}
-
 DEFAULT_DIALOGUE_WORKFLOW: dict = {
     "enabled": True,
     "version": "grok-4.2-recovery-universal",
@@ -164,8 +157,6 @@ def normalize_frame_budget(value: Any) -> int | None:
     raw = str(value).strip().lower()
     if not raw or raw == "auto":
         return None
-    if raw in FRAME_BUDGET_PRESETS:
-        return FRAME_BUDGET_PRESETS[raw]
     if raw.isdigit():
         budget = int(raw)
         if budget <= 0:

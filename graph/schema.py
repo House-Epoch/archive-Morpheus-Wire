@@ -1049,16 +1049,7 @@ class FrameNode(BaseModel):
 # ─── Dialogue ────────────────────────────────────────────────────────────────
 
 class DialogueFrameSegment(BaseModel):
-    """One frame's worth of captioned text inside a dialogue line.
-
-    A long line spread across N frames has N segments. Each segment's
-    `text` is the chunk to caption during `frame_id`. The UI renders
-    segments in order so viewers see the line progress across frames
-    instead of the full line blasted on every spanned frame. If a
-    dialogue line is short enough to fit one frame, frame_segments is
-    left empty and the UI falls back to rendering `raw_line` on
-    `primary_visual_frame`.
-    """
+    """Legacy per-frame caption chunk for older multi-frame dialogue spans."""
 
     frame_id: str
     text: str
@@ -1068,19 +1059,17 @@ class DialogueFrameSegment(BaseModel):
 class DialogueNode(BaseModel):
     """A single dialogue line with full performance metadata.
 
-    TEMPORAL SPAN: A dialogue line may span multiple visual frames.
-    The graph tracks where the spoken line begins, remains audible, and
-    becomes the primary on-camera sync frame so prompt assembly can size
-    native-audio video clips correctly.
+    TEMPORAL MODEL: A spoken turn belongs to one primary on-camera sync
+    frame. If the spoken line needs more time than the initial video clip can
+    cover, Phase 5 extends that primary clip with Grok video extension rather
+    than spreading the line across reaction/listener frames.
 
-    - start_frame: first frame where this audio is heard (may be a J-cut —
-      audio starts before we see the speaker)
-    - end_frame: last frame where this audio is heard (may be an L-cut —
-      audio continues over a reaction shot)
+    - start_frame/end_frame: primary frame for current dialogue ownership
+      (legacy graphs may still use wider spans)
     - primary_visual_frame: the frame where the speaker is the camera's
       subject (the 'sync' frame for lip movement)
-    - reaction_frame_ids: frames showing other characters' reactions while
-      this dialogue plays underneath"""
+    - reaction_frame_ids/frame_segments: legacy span data retained for
+      backwards compatibility"""
 
     dialogue_id: str
     scene_id: str
@@ -1102,13 +1091,21 @@ class DialogueNode(BaseModel):
     performance_direction: str = ""         # Extracted from brackets (before |)
     env_tags: str = ""                      # Extracted from brackets (after ENV:)
 
-    # Line-splitting: when a line is long enough to span multiple visual
-    # frames, this maps each frame in [start_frame..end_frame] to the
-    # word-chunk that should be captioned during that frame. Captions
-    # advance frame-by-frame — "next frame continues where the last left
-    # off." Empty list means the line renders whole on primary_visual_frame
-    # (the common case for short lines).
+    # Legacy line-splitting. New dialogue turns stay on primary_visual_frame
+    # and use video extension metadata below when extra runtime is needed.
     frame_segments: list["DialogueFrameSegment"] = Field(default_factory=list)
+
+    # Video-extension planning. The initial primary clip is generated from
+    # the frame image; overflow is handled by extending that clip with short
+    # continuation prompts instead of consuming additional frame budget.
+    estimated_duration_sec: Optional[float] = None
+    primary_clip_duration_sec: Optional[float] = None
+    video_extension_required: bool = False
+    video_extension_count: int = 0
+    video_extension_total_duration_sec: float = 0.0
+    video_extension_segment_duration_sec: int = 0
+    video_extension_prompt: str = ""
+    video_extension_paths: list[str] = Field(default_factory=list)
 
     # ENV tag breakdown (parsed from env_tags for direct graph queries)
     env_location: Optional[str] = None      # outdoor, indoor, jungle, etc.

@@ -22,6 +22,7 @@ Expected wall time: <5 seconds for any project size.
 from __future__ import annotations
 
 import logging
+import math
 import re
 import subprocess
 from datetime import datetime, timezone
@@ -1159,7 +1160,7 @@ def _validate_fuzzy_anchors(
 
 # Natural conversational speaking pace in English. 150 words/min ≈ 2.5
 # words/sec; used to estimate how many seconds a dialogue line takes to
-# speak so we can lay it across the timeline as a time-block.
+# speak so we can decide whether the primary clip needs video extension.
 _DIALOGUE_WORDS_PER_SECOND = 2.5
 
 # Fallback frame duration in seconds when a FrameNode doesn't yet have a
@@ -1173,6 +1174,59 @@ _DEFAULT_FRAME_DURATION_SEC = 4.0
 _DIALOGUE_WORDS_PER_FRAME = 12
 _DIALOGUE_MAX_SPILL_FRAMES = 3
 _DIALOGUE_MIN_WORDS_PER_CHUNK = 3
+
+# Replicate's xai/grok-imagine-video-extension currently extends by short
+# segments. Keep planning conservative; Phase 5 may cap to provider limits.
+_DIALOGUE_EXTENSION_SEGMENT_SEC = 10
+_DIALOGUE_PRIMARY_CLIP_MAX_SEC = 15
+_DIALOGUE_EXTENSION_HEADROOM_SEC = 0.75
+
+
+def _dialogue_primary_clip_duration(estimated_duration: float, authored_duration: float) -> float:
+    """Plan the initial clip length for a single-frame dialogue turn."""
+    if estimated_duration > _DIALOGUE_PRIMARY_CLIP_MAX_SEC:
+        return float(_DIALOGUE_PRIMARY_CLIP_MAX_SEC)
+    return float(min(_DIALOGUE_PRIMARY_CLIP_MAX_SEC, max(authored_duration, math.ceil(estimated_duration), 2)))
+
+
+def _dialogue_extension_fields(
+    *,
+    speaker: str,
+    raw_line: str,
+    estimated_duration: float,
+    primary_duration: float,
+) -> dict[str, object]:
+    """Return DialogueNode extension fields for a single-frame spoken turn."""
+    overflow = max(float(estimated_duration) - float(primary_duration), 0.0)
+    if overflow <= _DIALOGUE_EXTENSION_HEADROOM_SEC:
+        return {
+            "estimated_duration_sec": round(float(estimated_duration), 2),
+            "primary_clip_duration_sec": round(float(primary_duration), 2),
+            "video_extension_required": False,
+            "video_extension_count": 0,
+            "video_extension_total_duration_sec": 0.0,
+            "video_extension_segment_duration_sec": 0,
+            "video_extension_prompt": "",
+        }
+
+    total_extension = math.ceil(overflow)
+    extension_count = max(1, math.ceil(total_extension / _DIALOGUE_EXTENSION_SEGMENT_SEC))
+    segment_duration = min(_DIALOGUE_EXTENSION_SEGMENT_SEC, max(2, total_extension))
+    clean_line = re.sub(r"\s+", " ", raw_line or "").strip()
+    prompt = (
+        f"Continue the same shot and performance for {speaker}. "
+        f"Keep the same camera angle, blocking, lighting, and cast continuity. "
+        f"Continue only this spoken turn: {clean_line}"
+    ).strip()
+    return {
+        "estimated_duration_sec": round(float(estimated_duration), 2),
+        "primary_clip_duration_sec": round(float(primary_duration), 2),
+        "video_extension_required": True,
+        "video_extension_count": extension_count,
+        "video_extension_total_duration_sec": float(total_extension),
+        "video_extension_segment_duration_sec": int(segment_duration),
+        "video_extension_prompt": prompt,
+    }
 
 
 def _merge_dialogue_segments(
@@ -1457,10 +1511,9 @@ def extract_dialogue(
         we PROMOTE adjacent non-dialogue frames in the same scene to
         is_dialogue=True until we've made room for every DLG. Dialogue
         retention is prioritised over the outliner's original frame budget.
-      - Long lines can extend end_frame forward across adjacent frames and
-        populate DialogueNode.frame_segments so captions advance frame-by-
-        frame ("next frame continues where the last left off") without
-        stealing another DLG's primary frame.
+      - Long lines do not extend across adjacent frames. The DialogueNode
+        records video-extension metadata so Phase 5 can continue the primary
+        clip without increasing frame count.
     """
     creative_lines = creative_text.splitlines()
     dialogue_tag_matches = list(RE_DIALOGUE_TAG.finditer(skeleton_text))
@@ -1562,6 +1615,12 @@ def extract_dialogue(
             for block in inline_blocks:
                 dlg_counter += 1
                 dialogue_id = f"dlg_{dlg_counter:03d}"
+                estimated_duration = _estimate_dialogue_duration_sec(block["raw_line"])
+                authored_duration = float(
+                    getattr(assoc_frame, "suggested_duration", None)
+                    or _DEFAULT_FRAME_DURATION_SEC
+                )
+                primary_duration = _dialogue_primary_clip_duration(estimated_duration, authored_duration)
                 node = DialogueNode(
                     dialogue_id=dialogue_id,
                     scene_id=assoc_frame.scene_id,
@@ -1574,6 +1633,12 @@ def extract_dialogue(
                     raw_line=block["raw_line"],
                     line=block["raw_line"],
                     performance_direction=block["perf"],
+                    **_dialogue_extension_fields(
+                        speaker=block["speaker"],
+                        raw_line=block["raw_line"],
+                        estimated_duration=estimated_duration,
+                        primary_duration=primary_duration,
+                    ),
                     provenance=_make_provenance(assoc_frame.source_text or "(inline dialogue)"),
                 )
                 dialogue_nodes.append(node)
@@ -1655,64 +1720,19 @@ def extract_dialogue(
             assoc_frame_id = assoc_frame.frame_id if assoc_frame else 'f_001'
             assoc_scene_id = frame_to_scene.get(assoc_frame_id, '')
 
-            # ── Dialogue as a time-block ───────────────────────────────────
-            # Picture the dialogue as a block whose length is its
-            # estimated speaking time. It lays across the timeline
-            # starting at its primary (speaker) frame. The block only
-            # spills into the NEXT frame when it's too long to finish
-            # inside the primary frame's clip duration — otherwise it
-            # fits entirely inside that one frame and no adjacent
-            # frame gets linked to it. This is what kills the
-            # "triple dialogue shots" bug: short phrases stop
-            # propagating onto reaction/listener frames.
+            # ── Dialogue as a single-frame speaker turn ────────────────────
+            # Each ///DLG tag owns exactly one primary speaker frame. Long
+            # lines are handled by extending that frame's video clip, not by
+            # stealing adjacent reaction/listener frames from the frame budget.
             estimated_duration = _estimate_dialogue_duration_sec(raw_line)
-            primary_duration = float(
+            authored_duration = float(
                 getattr(assoc_frame, "suggested_duration", None)
                 or _DEFAULT_FRAME_DURATION_SEC
             )
-            span_frame_ids: list[str] = [assoc_frame_id]
-            span_frame_durations: list[float] = [primary_duration]
+            primary_duration = _dialogue_primary_clip_duration(estimated_duration, authored_duration)
             reaction_frame_ids: list[str] = []
-            accumulated_duration = primary_duration
-            if (
-                estimated_duration > primary_duration
-                and assoc_frame is not None
-            ):
-                # Walk forward from assoc_frame in the main `frames`
-                # list, grabbing frames that are same-scene AND not
-                # already flagged is_dialogue (don't collide with
-                # another DLG's primary). Stop as soon as cumulative
-                # clip duration covers the estimated speaking time or
-                # we hit a scene boundary / dialogue frame.
-                try:
-                    anchor_idx = frames.index(assoc_frame)
-                except ValueError:
-                    anchor_idx = -1
-                if anchor_idx >= 0:
-                    for probe in frames[anchor_idx + 1:]:
-                        if accumulated_duration >= estimated_duration:
-                            break
-                        if probe.scene_id != assoc_scene_id:
-                            break
-                        if probe.is_dialogue:
-                            # Next DLG's primary — respect the
-                            # reserved slot, stop expanding.
-                            break
-                        probe_duration = float(
-                            getattr(probe, "suggested_duration", None)
-                            or _DEFAULT_FRAME_DURATION_SEC
-                        )
-                        span_frame_ids.append(probe.frame_id)
-                        span_frame_durations.append(probe_duration)
-                        reaction_frame_ids.append(probe.frame_id)
-                        accumulated_duration += probe_duration
-
-            frame_segments = _split_dialogue_line_across_frames(
-                raw_line.strip(),
-                span_frame_ids,
-                frame_durations=span_frame_durations,
-            )
-            end_frame_id = span_frame_ids[-1] if span_frame_ids else assoc_frame_id
+            frame_segments: list[DialogueFrameSegment] = []
+            end_frame_id = assoc_frame_id
 
             dlg_counter += 1
             dialogue_id = f"dlg_{dlg_counter:03d}"
@@ -1737,28 +1757,25 @@ def extract_dialogue(
                 env_medium=env_medium,
                 env_atmosphere=env_atmosphere,
                 frame_segments=frame_segments,
+                **_dialogue_extension_fields(
+                    speaker=speaker,
+                    raw_line=raw_line.strip(),
+                    estimated_duration=estimated_duration,
+                    primary_duration=primary_duration,
+                ),
                 provenance=_make_provenance(raw),
             )
             dialogue_nodes.append(node)
 
-            # Register dialogue_id on every frame in the span so downstream
-            # lookups (workspace_api linkedFrameIds, validator DIALOGUE_SPANS
-            # edges) can find the dialogue from any of its visible frames.
+            # Register dialogue_id on the primary frame only. Long dialogue
+            # remains on this frame and continues through video extension.
             if assoc_frame is not None:
                 if dialogue_id not in assoc_frame.dialogue_ids:
                     assoc_frame.dialogue_ids.append(dialogue_id)
                 last_used_dlg_frame = assoc_frame
-                for reaction_fid in reaction_frame_ids:
-                    reaction_frame = next(
-                        (fr for fr in frames if fr.frame_id == reaction_fid), None
-                    )
-                    if reaction_frame and dialogue_id not in reaction_frame.dialogue_ids:
-                        reaction_frame.dialogue_ids.append(dialogue_id)
                 # Advance only once per DLG tag so multiple tags can share a frame
                 # if there's only one dlg frame left. This advance moves us to
-                # the next PRIMARY frame for the next DLG — reaction frames we
-                # consumed above are non-dialogue neighbours and aren't in
-                # dlg_iter.
+                # the next PRIMARY frame for the next DLG.
                 next_frame = next(dlg_iter, None)
                 if next_frame is not None:
                     current_dlg_frame = next_frame
@@ -1795,6 +1812,12 @@ def extract_dialogue(
 
             dlg_counter += 1
             dialogue_id = f"dlg_{dlg_counter:03d}"
+            estimated_duration = _estimate_dialogue_duration_sec(block["raw_line"])
+            authored_duration = float(
+                getattr(frame, "suggested_duration", None)
+                or _DEFAULT_FRAME_DURATION_SEC
+            )
+            primary_duration = _dialogue_primary_clip_duration(estimated_duration, authored_duration)
             node = DialogueNode(
                 dialogue_id=dialogue_id,
                 scene_id=frame.scene_id,
@@ -1807,6 +1830,12 @@ def extract_dialogue(
                 raw_line=block["raw_line"],
                 line=block["raw_line"],
                 performance_direction=block["perf"],
+                **_dialogue_extension_fields(
+                    speaker=block["speaker"],
+                    raw_line=block["raw_line"],
+                    estimated_duration=estimated_duration,
+                    primary_duration=primary_duration,
+                ),
                 provenance=_make_provenance(frame.source_text or "(inline dialogue recovery)"),
             )
             dialogue_nodes.append(node)

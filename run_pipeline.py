@@ -2368,7 +2368,7 @@ def _run_frame_enricher_cli_batch(inputs: list[dict], *, dry_run: bool = False, 
     return [result if result is not None else {"frame_id": str(inputs[idx].get("frame_id", "unknown")), "error": "missing_result"} for idx, result in enumerate(results)]
 
 def _project_output_size(base: Path, manifest: dict | None = None) -> str:
-    """Resolve the project's declared output size from onboarding/manifest."""
+    """Resolve the internal quality band from direct frameBudget only."""
     config = _read_onboarding_config(base)
     frame_budget = (
         config.get("frameBudget")
@@ -2378,14 +2378,7 @@ def _project_output_size(base: Path, manifest: dict | None = None) -> str:
     )
     if frame_budget not in (None, "", []):
         return derive_output_size_from_frame_budget(frame_budget)
-    raw = (
-        config.get("outputSize")
-        or config.get("output_size")
-        or (manifest or {}).get("outputSize")
-        or (manifest or {}).get("output_size")
-        or "short"
-    )
-    return str(raw).strip().lower()
+    return "auto"
 
 
 def _project_frame_budget(base: Path, manifest: dict | None = None) -> int | None:
@@ -3234,9 +3227,7 @@ def _scan_phase_1_state(project_dir: Path) -> dict:
 
 def _phase_1_min_scene_count(project_dir: Path) -> int:
     config = _read_onboarding_config(project_dir)
-    return minimum_scene_count_for_frame_budget(
-        config.get("frameBudget", config.get("outputSize"))
-    )
+    return minimum_scene_count_for_frame_budget(config.get("frameBudget"))
 
 
 def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
@@ -3852,6 +3843,7 @@ def _phase_2a_build_or_resume_graph(
     # Parser path — file missing, forced rebuild, or load raised.
     config = _read_onboarding_config(project_dir)
     frame_budget = _project_frame_budget(project_dir)
+    declared_frame_budget = config.get("frameBudget", config.get("frame_budget", "auto"))
     project_node = ProjectNode(
         project_id=config.get("projectId", ""),
         title=config.get("projectName", ""),
@@ -3861,15 +3853,9 @@ def _phase_2a_build_or_resume_graph(
         creative_freedom_failure_modes=config.get("creativeFreedomFailureModes", ""),
         dialogue_policy=config.get("dialoguePolicy", ""),
         frame_budget=frame_budget,
-        output_size=derive_output_size_from_frame_budget(
-            config.get("frameBudget", config.get("outputSize", "auto"))
-        ),
-        output_size_label=derive_output_size_label_from_frame_budget(
-            config.get("frameBudget", config.get("outputSizeLabel", "auto"))
-        ),
-        frame_range=derive_frame_range_from_budget(
-            config.get("frameBudget", config.get("frameRange"))
-        ),
+        output_size=derive_output_size_from_frame_budget(declared_frame_budget),
+        output_size_label=derive_output_size_label_from_frame_budget(declared_frame_budget),
+        frame_range=derive_frame_range_from_budget(declared_frame_budget),
         media_style=config.get("mediaStyle", "live_clear"),
         media_style_prefix=config.get("mediaStylePrefix", ""),
         aspect_ratio=config.get("aspectRatio", "16:9"),
@@ -5707,6 +5693,168 @@ def _generate_video_clip(frame_id: str, image_path: Path, prompt: str,
     return result
 
 
+def _extend_video_clip(frame_id: str, video_path: Path, prompt: str,
+                       duration: int, out_path: Path,
+                       dry_run: bool) -> subprocess.CompletedProcess | None:
+    """Extend an existing dialogue clip with xai/grok-imagine-video-extension."""
+    if out_path.exists() and out_path.stat().st_size > 5000:
+        log(f"  {frame_id}: extended clip exists ({out_path.stat().st_size:,}B) — skipping")
+        return None
+    cmd = [
+        sys.executable, str(SKILLS_DIR / "sw_extend_video"),
+        "--video", str(video_path),
+        "--out", str(out_path),
+        "--prompt", prompt,
+        "--duration", str(max(2, min(10, int(duration)))),
+    ]
+    if dry_run:
+        log(f"  [DRY-RUN] Would extend clip for {frame_id}", YELLOW)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+    return _stream_subprocess(
+        cmd, cwd=PROJECT_DIR, timeout=None, label=f"video_extend_{frame_id}",
+        env={**os.environ, "PROJECT_DIR": str(PROJECT_DIR), "SKILLS_DIR": str(SKILLS_DIR)},
+    )
+
+
+_VIDEO_EXTENSION_TAIL_SECONDS = 3.0
+
+
+def _video_duration_seconds(path: Path) -> float:
+    probe = run_ffprobe(
+        [
+            "-v", "error",
+            "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            str(path),
+        ],
+        step_label="video duration",
+        timeout=10,
+    )
+    try:
+        return float((probe.stdout or "").strip())
+    except Exception:
+        return 0.0
+
+
+def _extract_video_tail(source_path: Path, tail_path: Path,
+                        tail_seconds: float = _VIDEO_EXTENSION_TAIL_SECONDS,
+                        *, dry_run: bool = False) -> subprocess.CompletedProcess:
+    duration = _video_duration_seconds(source_path) if source_path.exists() else 0.0
+    start = max(duration - tail_seconds, 0.0)
+    tail_path.parent.mkdir(parents=True, exist_ok=True)
+    return run_ffmpeg(
+        [
+            "-y",
+            "-ss", f"{start:.3f}",
+            "-i", str(source_path),
+            "-t", f"{tail_seconds:.3f}",
+            "-c", "copy",
+            "-avoid_negative_ts", "make_zero",
+            str(tail_path),
+        ],
+        step_label="extract video tail for extension",
+        timeout=120,
+        dry_run=dry_run,
+    )
+
+
+def _trim_extension_continuation(extended_tail_path: Path, continuation_path: Path,
+                                 tail_seconds: float = _VIDEO_EXTENSION_TAIL_SECONDS,
+                                 *, dry_run: bool = False) -> subprocess.CompletedProcess:
+    continuation_path.parent.mkdir(parents=True, exist_ok=True)
+    return run_ffmpeg(
+        [
+            "-y",
+            "-ss", f"{tail_seconds:.3f}",
+            "-i", str(extended_tail_path),
+            "-c", "copy",
+            "-avoid_negative_ts", "make_zero",
+            str(continuation_path),
+        ],
+        step_label="trim extension continuation",
+        timeout=120,
+        dry_run=dry_run,
+    )
+
+
+def _concat_video_parts(part_paths: list[Path], out_path: Path,
+                        *, dry_run: bool = False) -> subprocess.CompletedProcess:
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    concat_list = out_path.with_suffix(".concat.txt")
+
+    def _concat_escape(path: Path) -> str:
+        return str(path).replace("'", "'\\''")
+
+    concat_list.write_text(
+        "".join(f"file '{_concat_escape(path)}'\n" for path in part_paths),
+        encoding="utf-8",
+    )
+    return run_ffmpeg(
+        [
+            "-y",
+            "-f", "concat",
+            "-safe", "0",
+            "-i", str(concat_list),
+            "-c", "copy",
+            str(out_path),
+        ],
+        step_label="concat original and extension continuation",
+        timeout=240,
+        dry_run=dry_run,
+    )
+
+
+def _extend_video_clip_from_tail(frame_id: str, source_video_path: Path, prompt: str,
+                                 duration: int, out_path: Path,
+                                 dry_run: bool) -> subprocess.CompletedProcess | None:
+    """Extend from the last 3 seconds, then stitch only the new continuation."""
+    stem = out_path.stem
+    tail_path = out_path.with_name(f"{stem}_tail3_source{out_path.suffix}")
+    raw_extended_tail_path = out_path.with_name(f"{stem}_tail3_extended_raw{out_path.suffix}")
+    continuation_path = out_path.with_name(f"{stem}_continuation_only{out_path.suffix}")
+
+    tail_result = _extract_video_tail(source_video_path, tail_path, dry_run=dry_run)
+    if tail_result.returncode != 0:
+        return tail_result
+
+    extend_result = _extend_video_clip(
+        frame_id,
+        tail_path,
+        prompt,
+        duration,
+        raw_extended_tail_path,
+        dry_run,
+    )
+    if extend_result is not None and extend_result.returncode != 0:
+        return extend_result
+
+    trim_result = _trim_extension_continuation(
+        raw_extended_tail_path,
+        continuation_path,
+        dry_run=dry_run,
+    )
+    if trim_result.returncode != 0:
+        return trim_result
+
+    return _concat_video_parts([source_video_path, continuation_path], out_path, dry_run=dry_run)
+
+
+def _first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, Any] | None:
+    """Return the primary extension plan for a prompt, if any.
+
+    Phase 5 currently performs one provider extension per dialogue frame.
+    Additional segments remain recorded in the prompt state for later chaining
+    support once tail-trim/concat handling is added.
+    """
+    plans = prompt_state.get("dialogue_extension_plans") or []
+    if not isinstance(plans, list):
+        return None
+    for plan in plans:
+        if isinstance(plan, dict) and int(plan.get("extension_count") or 0) > 0:
+            return plan
+    return None
+
+
 def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
     """Phase 5 -- Pipelined video generation: Grok vision refine → generate per frame.
 
@@ -5776,9 +5924,17 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
             missing += 1
             continue
         out_path = clips_dir / f"{fid}.mp4"
+        extension_plan = _first_dialogue_extension_plan(prompt_data)
+        extended_out_path = clips_dir / f"{fid}_extended.mp4"
         if out_path.exists() and out_path.stat().st_size > 5000:
+            if extension_plan and not (extended_out_path.exists() and extended_out_path.stat().st_size > 5000):
+                frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path))
+                continue
+            if extension_plan and extended_out_path.exists() and extended_out_path.stat().st_size > 5000:
+                video_updates[fid] = project_relative_path(base, extended_out_path) or str(extended_out_path)
+            else:
+                video_updates[fid] = project_relative_path(base, out_path) or str(out_path)
             existing_clip_skips += 1
-            video_updates[fid] = project_relative_path(base, out_path) or str(out_path)
             log(f"  [{i}/{total}] {fid}: clip exists ({out_path.stat().st_size:,}B) — skipping refinement/generation")
             continue
         frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path))
@@ -5790,7 +5946,8 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
 
     gen_queue: Queue = Queue()
     stats = {"refined": 0, "refine_skipped": 0, "refine_failed": 0,
-             "generated": 0, "gen_skipped": 0, "gen_failed": 0}
+             "generated": 0, "gen_skipped": 0, "gen_failed": 0,
+             "extended": 0, "extension_failed": 0}
     stats_lock = threading.Lock()
     refine_started_at = time.time()
     gen_started_at = time.time()
@@ -5848,7 +6005,8 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
             log_warn(f"  [{idx}/{total}] {fid}: dialogue wants "
                      f"{prompt_state.get('recommended_duration', dur)}s, capped to 15s")
 
-        gen_queue.put((idx, fid, image_path, video_prompt, dialogue_text, dur, out_path))
+        extension_plan = _first_dialogue_extension_plan(prompt_state)
+        gen_queue.put((idx, fid, image_path, video_prompt, dialogue_text, dur, out_path, extension_plan))
 
     def _gen_from_queue():
         """Pull refined frames from queue and generate clips."""
@@ -5859,9 +6017,39 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
                 gen_queue.task_done()
                 break
             try:
-                idx, fid, image_path, video_prompt, dialogue_text, dur, out_path = item
+                idx, fid, image_path, video_prompt, dialogue_text, dur, out_path, extension_plan = item
                 log(f"  [{idx}/{total}] {fid} ({dur}s) → generating clip")
                 result = _generate_video_clip(fid, image_path, video_prompt, dur, out_path, dialogue_text, dry_run)
+                final_video_path = out_path
+                extension_failed = False
+                if (result is None or result.returncode == 0) and extension_plan and out_path.exists():
+                    requested_count = int(extension_plan.get("extension_count") or 1)
+                    if requested_count > 1:
+                        log_warn(
+                            f"  {fid}: dialogue extension needs {requested_count} segment(s); "
+                            "generating the first segment only until chained tail-extension is available"
+                        )
+                    extension_duration = int(extension_plan.get("extension_segment_duration_sec") or 10)
+                    extension_prompt = str(extension_plan.get("extension_prompt") or video_prompt).strip()
+                    extended_out_path = out_path.with_name(f"{out_path.stem}_extended{out_path.suffix}")
+                    log(f"  [{idx}/{total}] {fid} (+{max(2, min(10, extension_duration))}s) → extending dialogue clip")
+                    ext_result = _extend_video_clip_from_tail(
+                        fid,
+                        out_path,
+                        extension_prompt,
+                        extension_duration,
+                        extended_out_path,
+                        dry_run,
+                    )
+                    if ext_result is None or ext_result.returncode == 0:
+                        final_video_path = extended_out_path if extended_out_path.exists() else out_path
+                        with stats_lock:
+                            stats["extended"] += 1
+                    else:
+                        extension_failed = True
+                        with stats_lock:
+                            stats["extension_failed"] += 1
+                        log_err(f"  {fid} dialogue extension failed (exit={ext_result.returncode})")
                 done = 0
                 generated_ok = 0
                 generated_skipped = 0
@@ -5871,14 +6059,21 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
                 with stats_lock:
                     if result is None:
                         stats["gen_skipped"] += 1
-                        if out_path.exists():
-                            video_updates[fid] = project_relative_path(base, out_path) or str(out_path)
-                        status = "skipped"
-                        color = YELLOW
+                        if final_video_path.exists():
+                            video_updates[fid] = project_relative_path(base, final_video_path) or str(final_video_path)
+                        if extension_failed:
+                            status = "skipped (extension failed)"
+                            color = YELLOW
+                        else:
+                            status = "skipped" if not extension_plan else "extended"
+                            color = YELLOW if not extension_plan else CYAN
                     elif result.returncode == 0:
                         stats["generated"] += 1
-                        if out_path.exists():
-                            video_updates[fid] = project_relative_path(base, out_path) or str(out_path)
+                        if final_video_path.exists():
+                            video_updates[fid] = project_relative_path(base, final_video_path) or str(final_video_path)
+                        if extension_failed:
+                            status = "generated (extension failed)"
+                            color = YELLOW
                     else:
                         stats["gen_failed"] += 1
                         status = f"failed (exit={result.returncode})"
@@ -5952,6 +6147,8 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
     total_gen_skipped = existing_clip_skips + stats["gen_skipped"]
     log_ok(f"Generate: {stats['generated']} generated, {total_gen_skipped} skipped, "
            f"{stats['gen_failed']} failed")
+    if stats["extended"] or stats["extension_failed"]:
+        log_ok(f"Extend: {stats['extended']} extended, {stats['extension_failed']} failed")
 
     if not dry_run and graph is not None and store is not None and video_updates:
         for fid, rel_path in video_updates.items():
