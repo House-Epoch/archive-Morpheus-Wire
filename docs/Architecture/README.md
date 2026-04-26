@@ -4,6 +4,10 @@
 for agents and reviewers. After major code changes or architectural decisions,
 refresh it with:
 
+```bat
+docs\Architecture\run_architecture_reports.bat
+```
+
 ```bash
 bash docs/Architecture/run_architecture_reports.sh
 ```

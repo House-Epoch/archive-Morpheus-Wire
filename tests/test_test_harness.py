@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
 from tests.harness.project_factory import create_project_fixture
@@ -27,7 +28,7 @@ def test_project_factory_writes_current_manifest_shape(tmp_path: Path) -> None:
 
 def test_test_harness_entrypoint_lists_lanes() -> None:
     result = subprocess.run(
-        ["python3", "scripts/test_harness.py", "--help"],
+        [sys.executable, "scripts/test_harness.py", "--help"],
         cwd=REPO_ROOT,
         text=True,
         stdout=subprocess.PIPE,

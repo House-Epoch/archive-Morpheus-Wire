@@ -29,7 +29,7 @@
     "playwright:install": "playwright install chromium",
     "preview:e2e": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
     "smoke:local": "npm run build:web && electron --no-sandbox electron/smoke.mjs --seed e2e/fixtures/seed-story.md",
-    "test:e2e:workflow": "npm run build:web && playwright test",
+    "test:e2e:workflow": "npm run build:web && playwright test e2e/error-handling.spec.ts e2e/onboarding.spec.ts e2e/shell-flows.spec.ts e2e/viewport-layout.spec.ts e2e/workflow-gates.spec.ts",
     "test:e2e:harness": "npm run build:web && playwright test e2e/harness",
     "test:e2e:smoke": "npm run build:web && electron --no-sandbox electron/smoke.mjs --seed e2e/fixtures/seed-story.md",
     "test:e2e": "npm run test:e2e:workflow && npm run test:e2e:harness && npm run test:e2e:smoke",

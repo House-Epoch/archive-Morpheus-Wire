@@ -142,10 +142,22 @@ def write_report(report: HarnessReport) -> Path:
 
 
 def python_executable() -> str:
-    venv_python = REPO_ROOT / "venv" / "bin" / "python"
-    if venv_python.exists():
-        return str(venv_python)
+    candidates = (
+        REPO_ROOT / "venv" / "bin" / "python",
+        REPO_ROOT / "venv" / "Scripts" / "python.exe",
+        REPO_ROOT / ".venv" / "bin" / "python",
+        REPO_ROOT / ".venv" / "Scripts" / "python.exe",
+    )
+    for candidate in candidates:
+        if candidate.exists():
+            return str(candidate)
     return sys.executable
+
+
+def architecture_report_command() -> list[str]:
+    if os.name == "nt":
+        return ["cmd", "/c", r"docs\Architecture\run_architecture_reports.bat"]
+    return ["bash", "docs/Architecture/run_architecture_reports.sh"]
 
 
 def unit_lane(report: HarnessReport) -> None:
@@ -165,7 +177,7 @@ def frontend_lane(report: HarnessReport) -> None:
 
 
 def architecture_lane(report: HarnessReport) -> None:
-    run_step(report, "architecture report refresh", ["bash", "docs/Architecture/run_architecture_reports.sh"])
+    run_step(report, "architecture report refresh", architecture_report_command())
     run_step(
         report,
         "architecture report tests",
@@ -175,11 +187,14 @@ def architecture_lane(report: HarnessReport) -> None:
 
 def deploy_parity_lane(report: HarnessReport, *, allow_live: bool) -> None:
     run_step(report, "studio production build", ["npm", "run", "build:web"], cwd=STUDIO_DIR)
+    if shutil.which("bash"):
+        run_step(report, "local-dev sidecar dry check", ["bash", "-n", "bin/local-dev.sh"])
+    else:
+        skip_step(report, "local-dev sidecar dry check", "bash executable not found")
+
     missing = [name for name in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY") if not os.getenv(name)]
     if missing:
         skip_step(report, "supabase env validation", f"missing {', '.join(missing)}")
-    else:
-        run_step(report, "local-dev sidecar dry check", ["bash", "-n", "bin/local-dev.sh"])
 
     if allow_live:
         run_step(
