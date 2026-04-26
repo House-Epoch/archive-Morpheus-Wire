@@ -1378,6 +1378,46 @@ def _publish_handler_output(
     return requested_output
 
 
+def _publish_batch_handler_output(
+    entry: dict[str, Any],
+    generated_path: Path | None,
+    requested_output: Path,
+    *,
+    handler: str,
+    asset_id: str,
+) -> bool:
+    """Publish one batch item without letting a bad item abort the batch."""
+    try:
+        _publish_handler_output(generated_path, requested_output, handler=handler, asset_id=asset_id)
+        return True
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {"error": str(exc.detail)}
+        entry["success"] = False
+        entry["error"] = detail.get("error") or f"{handler} output publish failed"
+        entry["error_detail"] = detail
+        return False
+    except Exception as exc:
+        entry["success"] = False
+        entry["error"] = f"{handler} output publish failed"
+        entry["error_detail"] = {
+            "error": str(exc),
+            "asset_id": asset_id,
+            "failure_type": "OUTPUT_PUBLISH_ERROR",
+        }
+        return False
+
+
+def _batch_response(results: list[dict[str, Any]]) -> dict[str, Any]:
+    total = len(results)
+    succeeded = sum(1 for entry in results if entry.get("success") is True)
+    return {
+        "results": results,
+        "total": total,
+        "succeeded": succeeded,
+        "failed": total - succeeded,
+    }
+
+
 def _assert_project(project_id: str) -> Path:
     normalized = _sanitize_project_id(project_id)
     project_dir = _current_project_dir()
@@ -6667,25 +6707,21 @@ async def batch_generate_image(req: BatchGenerateImageRequest):
         output = _resolve_output(item.output_path)
         entry: dict[str, Any] = {"success": result.success, "path": str(output)}
         if result.success:
-            _publish_handler_output(
+            if _publish_batch_handler_output(
+                entry,
                 result.image_path,
                 output,
                 handler="cast_image",
                 asset_id=item.cast_id or cast_id_from_composite_path(output),
-            )
-            entry["model"] = result.model_used
-            entry["upscaled"] = getattr(result, "upscaled", False)
+            ):
+                entry["model"] = result.model_used
+                entry["upscaled"] = getattr(result, "upscaled", False)
         else:
             entry["error"] = result.error
             entry["error_detail"] = result.error_detail
         results.append(entry)
 
-    return {
-        "results": results,
-        "total": batch.total,
-        "succeeded": batch.succeeded,
-        "failed": batch.failed,
-    }
+    return _batch_response(results)
 
 
 @app.post("/internal/batch-generate-frame")
@@ -6736,25 +6772,21 @@ async def batch_generate_frame(req: BatchGenerateFrameRequest):
         output = _resolve_output(item.output_path)
         entry: dict[str, Any] = {"success": result.success, "path": str(output)}
         if result.success:
-            _publish_handler_output(
+            if _publish_batch_handler_output(
+                entry,
                 result.image_path,
                 output,
                 handler="frame",
                 asset_id=item.frame_id or frame_id_from_frame_image_path(output),
-            )
-            entry["model"] = result.model_used
-            entry["downshifted"] = getattr(result, "downshifted", False)
+            ):
+                entry["model"] = result.model_used
+                entry["downshifted"] = getattr(result, "downshifted", False)
         else:
             entry["error"] = result.error
             entry["error_detail"] = result.error_detail
         results.append(entry)
 
-    return {
-        "results": results,
-        "total": batch.total,
-        "succeeded": batch.succeeded,
-        "failed": batch.failed,
-    }
+    return _batch_response(results)
 
 
 @app.post("/internal/batch-generate-video")
@@ -6802,25 +6834,21 @@ async def batch_generate_video(req: BatchGenerateVideoRequest):
         output = _resolve_output(item.output_path)
         entry: dict[str, Any] = {"success": result.success, "path": str(output)}
         if result.success:
-            _publish_handler_output(
+            if _publish_batch_handler_output(
+                entry,
                 result.video_path,
                 output,
                 handler="video_clip",
                 asset_id=item.frame_id or frame_id_from_frame_video_path(output),
-            )
-            entry["model"] = result.model_used
-            entry["duration"] = getattr(result, "duration", 0)
+            ):
+                entry["model"] = result.model_used
+                entry["duration"] = getattr(result, "duration", 0)
         else:
             entry["error"] = result.error
             entry["error_detail"] = result.error_detail
         results.append(entry)
 
-    return {
-        "results": results,
-        "total": batch.total,
-        "succeeded": batch.succeeded,
-        "failed": batch.failed,
-    }
+    return _batch_response(results)
 
 
 @app.post("/internal/batch-generate-location-grid")
@@ -6852,20 +6880,21 @@ async def batch_generate_location_grid(req: BatchGenerateLocationGridRequest):
         output = _resolve_output(item.output_path)
         entry: dict[str, Any] = {"success": result.success, "path": str(output)}
         if result.success:
-            _publish_handler_output(result.image_path, output, handler="location_grid", asset_id=item.location_id)
-            entry["model"] = result.model_used
-            entry["resolution"] = getattr(result, "resolution", "")
+            if _publish_batch_handler_output(
+                entry,
+                result.image_path,
+                output,
+                handler="location_grid",
+                asset_id=item.location_id,
+            ):
+                entry["model"] = result.model_used
+                entry["resolution"] = getattr(result, "resolution", "")
         else:
             entry["error"] = result.error
             entry["error_detail"] = result.error_detail
         results.append(entry)
 
-    return {
-        "results": results,
-        "total": batch.total,
-        "succeeded": batch.succeeded,
-        "failed": batch.failed,
-    }
+    return _batch_response(results)
 
 
 @app.post("/internal/batch-generate-storyboard")
@@ -6904,26 +6933,25 @@ async def batch_generate_storyboard(req: BatchGenerateStoryboardRequest):
     results: list[dict[str, Any]] = []
     for item, result in zip(req.items, batch.results):
         output = _resolve_output(item.output_path)
-        entry: dict[str, Any] = {"success": result.success}
+        entry: dict[str, Any] = {"success": result.success, "composite_path": str(output)}
         if result.success:
-            _publish_handler_output(result.composite_path, output, handler="storyboard", asset_id=item.grid_id)
-            entry["composite_path"] = str(output)
-            entry["cell_paths"] = [str(p) for p in getattr(result, "cell_paths", [])]
-            entry["grid_id"] = getattr(result, "grid_id", "")
-            entry["model"] = result.model_used
-            entry["resolution"] = getattr(result, "resolution", "")
+            if _publish_batch_handler_output(
+                entry,
+                result.composite_path,
+                output,
+                handler="storyboard",
+                asset_id=item.grid_id,
+            ):
+                entry["cell_paths"] = [str(p) for p in getattr(result, "cell_paths", [])]
+                entry["grid_id"] = getattr(result, "grid_id", "")
+                entry["model"] = result.model_used
+                entry["resolution"] = getattr(result, "resolution", "")
         else:
-            entry["composite_path"] = str(output)
             entry["error"] = result.error
             entry["error_detail"] = result.error_detail
         results.append(entry)
 
-    return {
-        "results": results,
-        "total": batch.total,
-        "succeeded": batch.succeeded,
-        "failed": batch.failed,
-    }
+    return _batch_response(results)
 
 
 # ---------------------------------------------------------------------------

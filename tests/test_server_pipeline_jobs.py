@@ -82,6 +82,27 @@ def test_build_pipeline_job_command_runs_frame_generation_phase_directly(tmp_pat
     ]
 
 
+def test_batch_publish_missing_output_marks_item_failed(tmp_path: Path, monkeypatch) -> None:
+    server = _load_server(monkeypatch, tmp_path)
+    output = tmp_path / "frames" / "composed" / "f_001_gen.png"
+    entry = {"success": True, "path": str(output)}
+
+    published = server._publish_batch_handler_output(
+        entry,
+        None,
+        output,
+        handler="frame",
+        asset_id="f_001",
+    )
+    response = server._batch_response([entry])
+
+    assert published is False
+    assert entry["success"] is False
+    assert entry["error_detail"]["failure_type"] == "HANDLER_CONTRACT_ERROR"
+    assert response["succeeded"] == 0
+    assert response["failed"] == 1
+
+
 def test_job_checkpoint_progress_treats_missing_frames_as_incomplete_phase_four(tmp_path: Path, monkeypatch) -> None:
     (tmp_path / "project_manifest.json").write_text(
         json.dumps(
