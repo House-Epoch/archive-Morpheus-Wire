@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-26T09:19:26.911346+00:00`
+- Generated at: `2026-04-26T10:21:01.059246+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `459`
-- Text files embedded: `424`
+- Included files: `461`
+- Text files embedded: `426`
 - Binary files summarized: `35`
-- Total bytes scanned: `9228548`
+- Total bytes scanned: `9274006`
 
 ## `.agents/skills/testing-cloud-storage/SKILL.md`
 
@@ -358,17 +358,17 @@ repos:
 ## `AGENT_READ_HERE_FIRST/API_bytedance_seedream.txt`
 
 ```text
-API_bytedance/seedream-4.5
+API_bytedance/seedream-4.5 
 
 – Full Replicate API Specification
 
-**Model**
-- **Owner / Name**: `bytedance/seedream-4.5`
-- **Latest Version Hash**: `be890c6ee7cc6e7e49db329916e7881400d53d32fd2cdc9cfbe43efaab72178a`
+**Model**  
+- **Owner / Name**: `bytedance/seedream-4.5`  
+- **Latest Version Hash**: `be890c6ee7cc6e7e49db329916e7881400d53d32fd2cdc9cfbe43efaab72178a`  
 - **Description**: Seedream 4.5 is ByteDance’s upgraded image generation model. It features cinematic aesthetics, stronger spatial understanding, precise instruction following, world knowledge, and native support for 4K (4096 px) output. Supports both text-to-image and image-to-image / multi-reference generation.
 
-**Stats (as of April 2026)**
-- Runs: ~7M+
+**Stats (as of April 2026)**  
+- Runs: ~7M+  
 - Pricing: **$0.04 per output image**
 
 ---
@@ -3745,7 +3745,7 @@ style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];
 
 ```xml
 <!-- Outer pool -->
-<mxCell id="pool" value="Pipeline"
+<mxCell id="pool" value="Pipeline" 
         style="shape=pool;startSize=20;horizontal=1;"
         vertex="1" parent="1">
   <mxGeometry x="80" y="100" width="800" height="400" as="geometry"/>
@@ -4025,7 +4025,7 @@ Canvas layout:
 
 ### Character escaping in labels
 - `&` → `&amp;`
-- `<` → `&lt;`
+- `<` → `&lt;`  
 - `>` → `&gt;`
 - `"` in style strings → avoid; use single-quoted values or omit quotes
 
@@ -5301,13 +5301,13 @@ Returns a single JPG image URL.
 
 bytedance/seedream-4.5 – Full Replicate API Specification
 
-**Model**
-- **Owner / Name**: `bytedance/seedream-4.5`
-- **Latest Version Hash**: `be890c6ee7cc6e7e49db329916e7881400d53d32fd2cdc9cfbe43efaab72178a`
+**Model**  
+- **Owner / Name**: `bytedance/seedream-4.5`  
+- **Latest Version Hash**: `be890c6ee7cc6e7e49db329916e7881400d53d32fd2cdc9cfbe43efaab72178a`  
 - **Description**: Seedream 4.5 is ByteDance’s upgraded image generation model. It features cinematic aesthetics, stronger spatial understanding, precise instruction following, world knowledge, and native support for 4K (4096 px) output. Supports both text-to-image and image-to-image / multi-reference generation.
 
-**Stats (as of April 2026)**
-- Runs: ~7M+
+**Stats (as of April 2026)**  
+- Runs: ~7M+  
 - Pricing: **$0.04 per output image**
 
 ---
@@ -10642,15 +10642,83 @@ export class DesktopRuntime {
     return 6;
   }
 
+  // Audit finding I1/I3: mirror of workspace_api.resolve_dirty_phase_status.
+  // The gateway and sidecar both call the Python helper to produce a single
+  // status when `pipelineInvalidations` marks a phase dirty. The desktop
+  // runtime must apply the same rules so home-screen / project nav stay
+  // consistent across surfaces. Fall-through on a dirty phase would let a
+  // stale "complete"/"timeline_review" leak through (audit B3); we always
+  // return an explicit dirty-phase status here.
+  resolveDirtyPhaseStatus({
+    approvals,
+    invalidations,
+    hasSkeleton,
+    hasReferenceAssets,
+    phase2Complete,
+    phase3Complete,
+    preAssetsApproved,
+  }) {
+    const dirtyKeys = invalidations && typeof invalidations === 'object'
+      ? new Set(Object.keys(invalidations).filter((key) => /^phase_\d+$/.test(key)))
+      : new Set();
+    if (!dirtyKeys.size) return null;
+
+    const dirtyPreproduction = ['phase_1', 'phase_2', 'phase_3'].some((key) => dirtyKeys.has(key));
+    const dirtyPhase4 = dirtyKeys.has('phase_4');
+    const dirtyPhase5 = dirtyKeys.has('phase_5');
+
+    if (dirtyPreproduction) {
+      if (approvals.skeletonApprovedAt) {
+        if (phase2Complete && !phase3Complete && !preAssetsApproved) return 'entity_review';
+        if (phase2Complete && !phase3Complete && preAssetsApproved) return 'generating_references';
+        return 'generating_assets';
+      }
+      if (hasSkeleton) return 'skeleton_review';
+      return 'onboarding';
+    }
+
+    if (dirtyPhase5) {
+      if (approvals.timelineApprovedAt) return 'generating_video';
+      // composed-frames readiness check requires expected counts, which
+      // the desktop runtime does not compute here. Fall to the safer
+      // reference/skeleton gate so we never leak a "complete" state.
+      if (approvals.referencesApprovedAt) return 'generating_frames';
+      if (hasReferenceAssets) return 'reference_review';
+      if (approvals.skeletonApprovedAt) {
+        if (phase2Complete && !phase3Complete && !preAssetsApproved) return 'entity_review';
+        if (phase2Complete && !phase3Complete && preAssetsApproved) return 'generating_references';
+        return 'generating_assets';
+      }
+      return hasSkeleton ? 'skeleton_review' : 'onboarding';
+    }
+
+    if (dirtyPhase4) {
+      if (approvals.referencesApprovedAt) return 'generating_frames';
+      if (hasReferenceAssets) return 'reference_review';
+      if (approvals.skeletonApprovedAt) {
+        if (phase2Complete && !phase3Complete && !preAssetsApproved) return 'entity_review';
+        if (phase2Complete && !phase3Complete && preAssetsApproved) return 'generating_references';
+        return 'generating_assets';
+      }
+      return hasSkeleton ? 'skeleton_review' : 'onboarding';
+    }
+
+    return null;
+  }
+
   async deriveWorkflowStatus({ manifest, projectDir, graph, workspaceState }) {
     const phases = manifest?.phases || {};
     const activePhase = this.firstIncompletePhase(manifest);
+    // Audit finding I3: progress comes from real weighted phaseSubprogress —
+    // no Math.max(<floor>, progress) clamps. The 0..1 normalization inside
+    // phaseProgressValue is intentional and not a phase-band floor.
     const progress = this.phaseProgressValue(
       activePhase,
       await this.phaseSubprogress(activePhase, { projectDir, manifest, graph }),
     );
 
     const approvals = workspaceState?.approvals || {};
+    const invalidations = workspaceState?.pipelineInvalidations || {};
     const creativeOutput = path.join(projectDir, 'creative_output', 'creative_output.md');
     const skeleton = path.join(projectDir, 'creative_output', 'outline_skeleton.md');
     const composedDir = path.join(projectDir, FRAME_COMPOSED_DIR);
@@ -10667,8 +10735,25 @@ export class DesktopRuntime {
     const phase3Complete = (phases.phase_3 || {}).status === 'complete';
     const preAssetsApproved = Boolean(approvals.preAssetsApprovedAt || approvals.referencesApprovedAt);
 
+    const dirtyStatus = this.resolveDirtyPhaseStatus({
+      approvals,
+      invalidations,
+      hasSkeleton,
+      hasReferenceAssets,
+      phase2Complete,
+      phase3Complete,
+      preAssetsApproved,
+    });
+    if (dirtyStatus) {
+      return { status: dirtyStatus, progress };
+    }
+
     if (hasClips) {
-      return { status: 'complete', progress: 100 };
+      // Use the real weighted progress so the desktop UI matches the
+      // gateway/sidecar (both use `progress` here, not a hardcoded 100).
+      // When all clips are ready phaseProgressValue resolves to ~100 by
+      // design — pinning to 100 was a phase-band floor leftover.
+      return { status: 'complete', progress };
     }
     if (approvals.timelineApprovedAt) {
       return { status: 'generating_video', progress };
@@ -36537,8 +36622,7 @@ import API, { wsService } from '../services/api';
 import { Check, Focus, Pencil, RefreshCw, SendHorizontal } from 'lucide-react';
 import type { AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
-
-type CheckpointAction = NonNullable<AgentMessage['checkpoint']>['actions'][number];
+import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
 
 const CHECKPOINT_ACTION_LABEL: Record<CheckpointAction, string> = {
   new_seed: 'New Seed',
@@ -36551,7 +36635,6 @@ export function AgentChat() {
     messages,
     addMessage,
     setMessages,
-    updateMessage,
     currentProject,
     hydrateWorkspace,
     focusedItem,
@@ -36561,8 +36644,6 @@ export function AgentChat() {
 
   const [inputValue, setInputValue] = useState('');
   const [isSending, setIsSending] = useState(false);
-  const [checkpointError, setCheckpointError] = useState<string | null>(null);
-  const [checkpointAction, setCheckpointAction] = useState<CheckpointAction | null>(null);
   const [chatMode, setChatMode] = useState<'suggest' | 'apply' | 'regenerate'>('suggest');
   // Drive the header connection indicator from the project websocket events.
   // Starts as false; flips true when the backend's /ws/projects/{id} channel
@@ -36596,26 +36677,8 @@ export function AgentChat() {
     scrollToBottom();
   }, [messages]);
 
-  const activeCheckpointGate =
-    currentProject?.status === 'skeleton_review'
-      ? 'skeleton'
-      : currentProject?.status === 'entity_review'
-        ? 'entity_review'
-        : currentProject?.status === 'reference_review'
-        ? 'references'
-        : currentProject?.status === 'timeline_review'
-          ? 'timeline'
-          : null;
-  const activeCheckpoint = [...messages]
-    .reverse()
-    .find(
-      (message) =>
-        message.role === 'system' &&
-        message.checkpoint &&
-        message.checkpoint.gate === activeCheckpointGate &&
-        !message.checkpoint.resolved &&
-        (!message.checkpoint.projectId || message.checkpoint.projectId === currentProject?.id)
-    );
+  const { activeCheckpoint, checkpointError, checkpointAction, handleCheckpointAction } =
+    useCheckpointActions(inputValue, setInputValue);
 
   useEffect(() => {
     if (!currentProject) {
@@ -36625,48 +36688,6 @@ export function AgentChat() {
       console.error('Failed to sync chat focus:', error);
     });
   }, [currentProject, focusedItem]);
-
-  const handleCheckpointAction = async (message: AgentMessage, action: CheckpointAction) => {
-    if (!currentProject || !message.checkpoint || checkpointAction) {
-      return;
-    }
-    const feedback = inputValue.trim();
-    if (action === 'edit' && !feedback) {
-      setCheckpointError('Add a short change request before sending an edit.');
-      return;
-    }
-    setCheckpointError(null);
-    setCheckpointAction(action);
-    try {
-      if (action === 'new_seed') {
-        await API.skeleton.generate(currentProject.id);
-        const snapshot = await API.workspace.get(currentProject.id);
-        hydrateWorkspace(snapshot);
-      } else if (action === 'edit') {
-        if (message.checkpoint.gate === 'skeleton') {
-          await API.skeleton.requestEdit(currentProject.id, feedback);
-        } else {
-          await API.workflow.requestChanges(currentProject.id, message.checkpoint.gate, feedback);
-        }
-        const snapshot = await API.workspace.get(currentProject.id);
-        hydrateWorkspace(snapshot);
-        setInputValue('');
-      } else if (action === 'accept') {
-        const snapshot = await API.workflow.approve(currentProject.id, message.checkpoint.gate);
-        hydrateWorkspace(snapshot);
-        setInputValue('');
-      }
-      updateMessage(message.id, (current) => ({
-        ...current,
-        checkpoint: current.checkpoint ? { ...current.checkpoint, resolved: true } : current.checkpoint,
-      }));
-    } catch (error) {
-      console.error(`Failed checkpoint action ${action}:`, error);
-      setCheckpointError(error instanceof Error ? error.message : 'Checkpoint action failed.');
-    } finally {
-      setCheckpointAction(null);
-    }
-  };
 
   const handleSend = async () => {
     if (activeCheckpoint) {
@@ -37214,13 +37235,13 @@ import API, { preloadMediaWindow } from '../services/api';
 import { MediaImage } from './MediaImage';
 import { SceneOutlineCard } from './SceneOutlineCard';
 import { StagingBlockMap } from './StagingBlockMap';
-import {
-  FileText,
-  Scroll,
-  Users,
-  MapPin,
-  Package,
-  LayoutGrid,
+import { 
+  FileText, 
+  Scroll, 
+  Users, 
+  MapPin, 
+  Package, 
+  LayoutGrid, 
   Play,
   Video,
   ArrowRight,
@@ -37359,10 +37380,10 @@ const EMPTY_VIDEO_PLAYER_SLOT: VideoPlayerSlot = {
 };
 
 export function DetailPanel() {
-  const {
-    activeTab,
-    setActiveTab,
-    entities,
+  const { 
+    activeTab, 
+    setActiveTab, 
+    entities, 
     storyboardFrames,
     timelineFrames,
     selectedFrameId,
@@ -37833,7 +37854,7 @@ export function DetailPanel() {
   const handleItemClick = (item: SelectedItem, e: React.MouseEvent) => {
     const isShiftClick = e.shiftKey;
     toggleItemSelection(item, isShiftClick);
-
+    
     // Also inject to chat on shift-click
     if (isShiftClick) {
       injectFocusToChat(item);
@@ -37926,8 +37947,8 @@ export function DetailPanel() {
       entity.storySummary || entity.description || 'Story placement summary will land here once the entity pack is enriched.';
 
     return (
-      <div
-        key={entity.id}
+      <div 
+        key={entity.id} 
         className={`entity-card ${isCastEntity ? 'entity-card-cast' : ''} ${isWideEntity ? 'entity-card-wide' : ''} ${isSelected ? 'is-selected' : ''} ${isDragOver ? 'is-drag-over' : ''}`}
         data-testid={`entity-card-${entity.id}`}
         onClick={(e) => handleItemClick({ type: entity.type, id: entity.id, name: entity.name }, e)}
@@ -37962,12 +37983,12 @@ export function DetailPanel() {
               eager={index < CARD_PRELOAD_LIMIT}
             />
           ) : (
-            <div
+            <div 
               className={`entity-card-empty-state ${isDragOver ? 'is-active' : ''}`}
-              style={{
-                display: 'flex',
+              style={{ 
+                display: 'flex', 
                 flexDirection: 'column',
-                alignItems: 'center',
+                alignItems: 'center', 
                 justifyContent: 'center',
                 height: '100%',
                 background: isDragOver ? 'var(--accent-dim)' : 'var(--bg-tertiary)',
@@ -38009,7 +38030,7 @@ export function DetailPanel() {
               Drop reference image
             </div>
           ) : null}
-
+          
           {/* Selection indicator */}
           {isSelected && (
             <div
@@ -38100,14 +38121,14 @@ export function DetailPanel() {
       case 'script':
         return (
           <div style={{ fontFamily: 'IBM Plex Serif, serif', lineHeight: 1.7 }}>
-            <div style={{
-              background: 'var(--bg-secondary)',
-              padding: '20px',
+            <div style={{ 
+              background: 'var(--bg-secondary)', 
+              padding: '20px', 
               borderRadius: '12px',
               border: '1px solid var(--border-subtle)'
             }}>
-              <p style={{
-                textAlign: 'center',
+              <p style={{ 
+                textAlign: 'center', 
                 textTransform: 'uppercase',
                 letterSpacing: '0.1em',
                 fontSize: '12px',
@@ -38166,10 +38187,10 @@ export function DetailPanel() {
               {props.length > 0 ? (
                 props.map((prop, index) => renderEntityCard(prop, 'Prop', index))
               ) : (
-                <div style={{
+                <div style={{ 
                   gridColumn: '1 / -1',
-                  textAlign: 'center',
-                  padding: '40px 20px',
+                  textAlign: 'center', 
+                  padding: '40px 20px', 
                   color: 'var(--text-secondary)',
                   background: 'var(--bg-secondary)',
                   borderRadius: '12px',
@@ -38191,8 +38212,8 @@ export function DetailPanel() {
                 const isSelected = isItemSelected(frame.id);
                 const frameImageUrl = frame.thumbnailUrl || frame.imageUrl;
                 return (
-                  <div
-                    key={frame.id}
+                  <div 
+                    key={frame.id} 
                     className="storyboard-panel"
                     onClick={(e) => handleItemClick({ type: 'storyboard', id: frame.id, name: `Storyboard ${frame.sequence}` }, e)}
                     style={{
@@ -39903,7 +39924,7 @@ const steps = [
 export function HowItWorksModal({ isOpen, onClose }: HowItWorksModalProps) {
   const [currentStep, setCurrentStep] = useState(0);
   const { height, isMobile } = useWindowSize();
-
+  
   // Calculate max height based on viewport
   const maxModalHeight = Math.min(height * 0.85, 500);
 
@@ -40269,13 +40290,13 @@ export function InvitationPage({ email, supportEmail, onBack }: InvitationPagePr
 
 ```tsx
 import { useMorpheusStore } from '../store';
-import {
-  FileText,
-  Scroll,
-  Users,
-  MapPin,
-  Package,
-  LayoutGrid,
+import { 
+  FileText, 
+  Scroll, 
+  Users, 
+  MapPin, 
+  Package, 
+  LayoutGrid, 
   Play,
   Check,
   Clock,
@@ -40295,10 +40316,10 @@ const tabs: { id: TabType; label: string; icon: React.ElementType }[] = [
 ];
 
 export function LeftPanel() {
-  const {
-    activeTab,
-    setActiveTab,
-    entities,
+  const { 
+    activeTab, 
+    setActiveTab, 
+    entities, 
     storyboardFrames,
     currentProject,
     skeletonPlan,
@@ -40347,14 +40368,14 @@ export function LeftPanel() {
       case 'script':
         return (
           <div style={{ fontFamily: 'IBM Plex Serif, serif', lineHeight: 1.7 }}>
-            <div style={{
-              background: 'var(--bg-primary)',
-              padding: '20px',
+            <div style={{ 
+              background: 'var(--bg-primary)', 
+              padding: '20px', 
               borderRadius: '12px',
               border: '1px solid var(--border-subtle)'
             }}>
-              <p style={{
-                textAlign: 'center',
+              <p style={{ 
+                textAlign: 'center', 
                 textTransform: 'uppercase',
                 letterSpacing: '0.1em',
                 fontSize: '12px',
@@ -40363,9 +40384,9 @@ export function LeftPanel() {
               }}>
                 {currentProject?.name || 'UNTITLED'}
               </p>
-
+              
               <div style={{ marginBottom: '24px' }}>
-                <p style={{
+                <p style={{ 
                   textTransform: 'uppercase',
                   fontSize: '13px',
                   color: 'var(--text-muted)',
@@ -40373,7 +40394,7 @@ export function LeftPanel() {
                 }}>
                   FADE IN:
                 </p>
-                <p style={{
+                <p style={{ 
                   textTransform: 'uppercase',
                   fontSize: '13px',
                   color: 'var(--text-muted)'
@@ -40384,7 +40405,7 @@ export function LeftPanel() {
 
               <div style={{ marginBottom: '16px' }}>
                 <p style={{ marginBottom: '12px' }}>
-                  A vintage sedan winds along the cliffside road. The lighthouse looms in the distance,
+                  A vintage sedan winds along the cliffside road. The lighthouse looms in the distance, 
                   its beam cutting through the gathering fog.
                 </p>
               </div>
@@ -40399,7 +40420,7 @@ export function LeftPanel() {
               </div>
 
               <div style={{ marginBottom: '16px' }}>
-                <p style={{
+                <p style={{ 
                   textTransform: 'uppercase',
                   fontSize: '13px',
                   color: 'var(--text-muted)'
@@ -40427,9 +40448,9 @@ export function LeftPanel() {
                   {member.thumbnailUrl || member.imageUrl ? (
                     <img src={member.thumbnailUrl || member.imageUrl} alt={member.name} loading="lazy" />
                   ) : (
-                    <div style={{
-                      display: 'flex',
-                      alignItems: 'center',
+                    <div style={{ 
+                      display: 'flex', 
+                      alignItems: 'center', 
                       justifyContent: 'center',
                       height: '100%',
                       background: 'var(--bg-tertiary)'
@@ -40450,11 +40471,11 @@ export function LeftPanel() {
                 </div>
               </div>
             ))}
-            <div
+            <div 
               className="entity-card"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
+              style={{ 
+                display: 'flex', 
+                alignItems: 'center', 
                 justifyContent: 'center',
                 minHeight: '200px',
                 border: '2px dashed var(--border-subtle)',
@@ -40478,9 +40499,9 @@ export function LeftPanel() {
                   {location.thumbnailUrl || location.imageUrl ? (
                     <img src={location.thumbnailUrl || location.imageUrl} alt={location.name} loading="lazy" />
                   ) : (
-                    <div style={{
-                      display: 'flex',
-                      alignItems: 'center',
+                    <div style={{ 
+                      display: 'flex', 
+                      alignItems: 'center', 
                       justifyContent: 'center',
                       height: '100%',
                       background: 'var(--bg-tertiary)'
@@ -40514,9 +40535,9 @@ export function LeftPanel() {
                     {prop.thumbnailUrl || prop.imageUrl ? (
                       <img src={prop.thumbnailUrl || prop.imageUrl} alt={prop.name} loading="lazy" />
                     ) : (
-                      <div style={{
-                        display: 'flex',
-                        alignItems: 'center',
+                      <div style={{ 
+                        display: 'flex', 
+                        alignItems: 'center', 
                         justifyContent: 'center',
                         height: '100%',
                         background: 'var(--bg-tertiary)'
@@ -40532,10 +40553,10 @@ export function LeftPanel() {
                 </div>
               ))
             ) : (
-              <div style={{
+              <div style={{ 
                 gridColumn: '1 / -1',
-                textAlign: 'center',
-                padding: '40px 20px',
+                textAlign: 'center', 
+                padding: '40px 20px', 
                 color: 'var(--text-secondary)',
                 background: 'var(--bg-primary)',
                 borderRadius: '12px',
@@ -40560,9 +40581,9 @@ export function LeftPanel() {
                   {frame.thumbnailUrl || frame.imageUrl ? (
                     <img src={frame.thumbnailUrl || frame.imageUrl} alt={frame.description} loading="lazy" />
                   ) : (
-                    <div style={{
-                      display: 'flex',
-                      alignItems: 'center',
+                    <div style={{ 
+                      display: 'flex', 
+                      alignItems: 'center', 
                       justifyContent: 'center',
                       height: '100%',
                       background: 'var(--bg-tertiary)'
@@ -40586,9 +40607,9 @@ export function LeftPanel() {
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="video-player">
-              <div style={{
-                display: 'flex',
-                alignItems: 'center',
+              <div style={{ 
+                display: 'flex', 
+                alignItems: 'center', 
                 justifyContent: 'center',
                 height: '100%',
                 background: 'var(--bg-tertiary)',
@@ -40626,7 +40647,7 @@ export function LeftPanel() {
           {currentProject?.status.replace(/_/g, ' ')}
         </p>
       </div>
-
+      
       <div className="tabs-container">
         {tabs.map((tab) => {
           const Icon = tab.icon;
@@ -40642,7 +40663,7 @@ export function LeftPanel() {
           );
         })}
       </div>
-
+      
       <div className="panel-content">
         {renderContent()}
       </div>
@@ -41094,8 +41115,8 @@ export function MainStage() {
   const renderSkeletonApproval = () => (
     <div style={{ maxWidth: '800px', margin: '0 auto' }}>
       <div style={{ textAlign: 'center', marginBottom: '32px' }}>
-        <div
-          style={{
+        <div 
+          style={{ 
             display: 'inline-flex',
             alignItems: 'center',
             gap: '8px',
@@ -41143,8 +41164,8 @@ export function MainStage() {
   const renderStoryboardApproval = () => (
     <div style={{ maxWidth: '1000px', margin: '0 auto' }}>
       <div style={{ textAlign: 'center', marginBottom: '32px' }}>
-        <div
-          style={{
+        <div 
+          style={{ 
             display: 'inline-flex',
             alignItems: 'center',
             gap: '8px',
@@ -41188,13 +41209,13 @@ export function MainStage() {
 
   const renderTimelineReview = () => {
     const selectedFrame = timelineFrames.find(f => f.id === selectedFrameId);
-
+    
     return (
       <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
         {/* Main Preview */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div
-            style={{
+          <div 
+            style={{ 
               flex: 1,
               background: 'var(--bg-primary)',
               borderRadius: '12px',
@@ -41203,15 +41224,15 @@ export function MainStage() {
             }}
           >
             {selectedFrame?.imageUrl ? (
-              <img
-                src={selectedFrame.imageUrl}
+              <img 
+                src={selectedFrame.imageUrl} 
                 alt="Frame preview"
                 style={{ width: '100%', height: '100%', objectFit: 'contain' }}
               />
             ) : (
-              <div style={{
-                display: 'flex',
-                alignItems: 'center',
+              <div style={{ 
+                display: 'flex', 
+                alignItems: 'center', 
                 justifyContent: 'center',
                 height: '100%',
                 flexDirection: 'column',
@@ -41294,10 +41315,10 @@ export function MainStage() {
               alignItems: 'center',
               gap: '16px'
             }}>
-              <button style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '50%',
+              <button style={{ 
+                width: '36px', 
+                height: '36px', 
+                borderRadius: '50%', 
                 background: 'var(--accent)',
                 border: 'none',
                 display: 'flex',
@@ -41356,9 +41377,9 @@ export function MainStage() {
         return renderVideoPreview();
       default:
         return (
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
+          <div style={{ 
+            display: 'flex', 
+            alignItems: 'center', 
             justifyContent: 'center',
             height: '100%',
             flexDirection: 'column',
@@ -41717,8 +41738,7 @@ import API from '../services/api';
 import { Check, Film, PanelLeft, Pencil, RefreshCw } from 'lucide-react';
 import type { AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
-
-type CheckpointAction = NonNullable<AgentMessage['checkpoint']>['actions'][number];
+import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
 
 const CHECKPOINT_ACTION_LABEL: Record<CheckpointAction, string> = {
   new_seed: 'New Seed',
@@ -41727,14 +41747,13 @@ const CHECKPOINT_ACTION_LABEL: Record<CheckpointAction, string> = {
 };
 
 export function MobileAgentChat() {
-  const {
-    messages,
-    addMessage,
+  const { 
+    messages, 
+    addMessage, 
     setMessages,
-    updateMessage,
     currentProject,
     hydrateWorkspace,
-    focusedItem,
+    focusedItem, 
     setFocusedItem,
     selectedItems,
     setMobileView,
@@ -41745,8 +41764,6 @@ export function MobileAgentChat() {
 
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
-  const [checkpointError, setCheckpointError] = useState<string | null>(null);
-  const [checkpointAction, setCheckpointAction] = useState<CheckpointAction | null>(null);
   const [chatMode, setChatMode] = useState<'suggest' | 'apply' | 'regenerate'>('suggest');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -41780,26 +41797,8 @@ export function MobileAgentChat() {
     scrollToBottom();
   }, [messages]);
 
-  const activeCheckpointGate =
-    currentProject?.status === 'skeleton_review'
-      ? 'skeleton'
-      : currentProject?.status === 'entity_review'
-        ? 'entity_review'
-        : currentProject?.status === 'reference_review'
-        ? 'references'
-        : currentProject?.status === 'timeline_review'
-          ? 'timeline'
-          : null;
-  const activeCheckpoint = [...messages]
-    .reverse()
-    .find(
-      (message) =>
-        message.role === 'system' &&
-        message.checkpoint &&
-        message.checkpoint.gate === activeCheckpointGate &&
-        !message.checkpoint.resolved &&
-        (!message.checkpoint.projectId || message.checkpoint.projectId === currentProjectId)
-    );
+  const { activeCheckpoint, checkpointError, checkpointAction, handleCheckpointAction } =
+    useCheckpointActions(inputValue, setInputValue, 'mobile checkpoint');
 
   useEffect(() => {
     if (!currentProjectId) {
@@ -41809,48 +41808,6 @@ export function MobileAgentChat() {
       console.error('Failed to sync mobile chat focus:', error);
     });
   }, [currentProjectId, focusedItem]);
-
-  const handleCheckpointAction = async (message: AgentMessage, action: CheckpointAction) => {
-    if (!currentProject || !message.checkpoint || checkpointAction) {
-      return;
-    }
-    const feedback = inputValue.trim();
-    if (action === 'edit' && !feedback) {
-      setCheckpointError('Add a short change request before sending an edit.');
-      return;
-    }
-    setCheckpointError(null);
-    setCheckpointAction(action);
-    try {
-      if (action === 'new_seed') {
-        await API.skeleton.generate(currentProject.id);
-        const snapshot = await API.workspace.get(currentProject.id);
-        hydrateWorkspace(snapshot);
-      } else if (action === 'edit') {
-        if (message.checkpoint.gate === 'skeleton') {
-          await API.skeleton.requestEdit(currentProject.id, feedback);
-        } else {
-          await API.workflow.requestChanges(currentProject.id, message.checkpoint.gate, feedback);
-        }
-        const snapshot = await API.workspace.get(currentProject.id);
-        hydrateWorkspace(snapshot);
-        setInputValue('');
-      } else if (action === 'accept') {
-        const snapshot = await API.workflow.approve(currentProject.id, message.checkpoint.gate);
-        hydrateWorkspace(snapshot);
-        setInputValue('');
-      }
-      updateMessage(message.id, (current) => ({
-        ...current,
-        checkpoint: current.checkpoint ? { ...current.checkpoint, resolved: true } : current.checkpoint,
-      }));
-    } catch (error) {
-      console.error(`Failed mobile checkpoint action ${action}:`, error);
-      setCheckpointError(error instanceof Error ? error.message : 'Checkpoint action failed.');
-    } finally {
-      setCheckpointAction(null);
-    }
-  };
 
   const handleSend = async () => {
     if (activeCheckpoint) {
@@ -41969,7 +41926,7 @@ export function MobileAgentChat() {
         borderBottom: '1px solid var(--border-subtle)',
         background: 'var(--bg-secondary)',
       }}>
-        <button
+        <button 
           data-testid="mobile-chat-open-details"
           onClick={() => setMobileView('details')}
           style={{
@@ -41986,10 +41943,10 @@ export function MobileAgentChat() {
           <PanelLeft size={20} />
           <span>Details</span>
         </button>
-
+        
         <span style={{ fontSize: '14px', fontWeight: 500 }}>Morpheus Wire</span>
-
-        <button
+        
+        <button 
           data-testid="mobile-chat-open-timeline"
           onClick={() => setIsTimelineTrayOpen(true)}
           style={{
@@ -42055,7 +42012,7 @@ export function MobileAgentChat() {
             </p>
           </div>
         )}
-
+        
         {messages.map((message) => (
           message.role === 'system' && message.checkpoint ? (
             <div key={message.id} className="checkpoint-card checkpoint-card-mobile">
@@ -42106,7 +42063,7 @@ export function MobileAgentChat() {
             </div>
           )
         ))}
-
+        
         {isTyping && (
           <div style={{
             display: 'flex',
@@ -42144,7 +42101,7 @@ export function MobileAgentChat() {
             </div>
           </div>
         )}
-
+        
         <div ref={messagesEndRef} />
       </div>
 
@@ -42224,11 +42181,11 @@ export function MobileAgentChat() {
           </button>
         </div>
         {checkpointError && <p className="checkpoint-error">{checkpointError}</p>}
-        <p style={{
-          fontSize: '11px',
-          color: 'var(--text-muted)',
+        <p style={{ 
+          fontSize: '11px', 
+          color: 'var(--text-muted)', 
           textAlign: 'center',
-          marginTop: '8px'
+          marginTop: '8px' 
         }}>
           {activeCheckpoint
             ? 'Review gate active.'
@@ -42246,13 +42203,13 @@ export function MobileAgentChat() {
 import { useEffect, useRef, useState } from 'react';
 import { useMorpheusStore } from '../store';
 import { useLongPress } from '../hooks/useLongPress';
-import {
-  FileText,
-  Scroll,
-  Users,
-  MapPin,
-  Package,
-  LayoutGrid,
+import { 
+  FileText, 
+  Scroll, 
+  Users, 
+  MapPin, 
+  Package, 
+  LayoutGrid, 
   Play,
   MessageSquare,
 } from 'lucide-react';
@@ -42508,8 +42465,8 @@ function StoryboardFocusCard({
 }
 
 export function MobileDetailView() {
-  const {
-    entities,
+  const { 
+    entities, 
     storyboardFrames,
     skeletonPlan,
     scriptText,
@@ -42701,7 +42658,7 @@ export function MobileDetailView() {
         borderBottom: '1px solid var(--border-subtle)',
         background: 'var(--bg-secondary)',
       }}>
-        <button
+        <button 
           data-testid="mobile-detail-open-chat"
           onClick={() => setMobileView('chat')}
           style={{
@@ -42718,9 +42675,9 @@ export function MobileDetailView() {
           <MessageSquare size={20} />
           <span>Chat</span>
         </button>
-
+        
         <span style={{ fontSize: '16px', fontWeight: 600 }}>Production</span>
-
+        
         <div style={{ width: '60px' }} />
       </div>
 
@@ -42954,10 +42911,10 @@ function TimelineFrameCard({
 
 export function MobileTimelineTray() {
   const trayTopOffset = 84;
-  const {
-    timelineFrames,
+  const { 
+    timelineFrames, 
     dialogueBlocks,
-    selectedFrameId,
+    selectedFrameId, 
     setSelectedFrameId,
     mediaView,
     setMediaView,
@@ -43006,7 +42963,7 @@ export function MobileTimelineTray() {
   return createPortal(
     <>
       {/* Backdrop */}
-      <div
+      <div 
         data-testid="mobile-timeline-backdrop"
         onClick={() => setIsTimelineTrayOpen(false)}
         style={{
@@ -43019,7 +42976,7 @@ export function MobileTimelineTray() {
           zIndex: 150,
         }}
       />
-
+      
       {/* Tray */}
       <div
         data-testid="mobile-timeline-tray"
@@ -43630,9 +43587,9 @@ import {
 import type { CreativityLevel, MediaStyle } from '../types';
 import { MEDIA_STYLES } from '../types';
 
-const creativityLevels: {
-  level: CreativityLevel;
-  name: string;
+const creativityLevels: { 
+  level: CreativityLevel; 
+  name: string; 
   description: string;
   icon: React.ElementType;
   freedoms: string[];
@@ -43736,11 +43693,11 @@ const MEDIA_STYLE_PREVIEWS: Record<MediaStyle, { gradient: string }> = {
 
 export function OnboardingWizard() {
   const { width, isMobile } = useWindowSize();
-  const {
-    currentProject,
-    setCurrentView,
+  const { 
+    currentProject, 
+    setCurrentView, 
     selectProject,
-    creativityLevel,
+    creativityLevel, 
     setCreativityLevel,
     setCreativeConcept,
     updateProjectStatus,
@@ -43772,7 +43729,7 @@ export function OnboardingWizard() {
     }
     setIdeaText((current) => (current.trim() ? current : currentProject.description ?? ''));
   }, [currentProject?.id, currentProject?.description]);
-
+  
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mediaDropdownRef = useRef<HTMLDivElement>(null);
 
@@ -43803,7 +43760,7 @@ export function OnboardingWizard() {
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(false);
-
+    
     const files = Array.from(e.dataTransfer.files);
     const validFiles = files.filter(file => {
       const extension = '.' + file.name.split('.').pop()?.toLowerCase();
@@ -43886,7 +43843,7 @@ export function OnboardingWizard() {
             message: job.message || 'Wiring your idea into a visual production plan...',
           },
         ]);
-        updateProjectStatus('generating_assets');
+        updateProjectStatus(currentProject.id, 'generating_assets');
         setCurrentView('project');
       } catch (error) {
         console.error('Failed to submit onboarding:', error);
@@ -43975,7 +43932,7 @@ export function OnboardingWizard() {
             <h2 className="step-title">
               Share the dream
             </h2>
-
+            
             <div className="wizard-stack">
               <div
                 className={`story-intake ${isDragging ? 'is-dragging' : ''}`}
@@ -43992,7 +43949,7 @@ export function OnboardingWizard() {
                   className="story-intake-input"
                   style={{ minHeight: isMobile ? '150px' : '200px' }}
                 />
-
+                
                 <div className="story-upload-row">
                   <button
                     type="button"
@@ -44067,7 +44024,7 @@ export function OnboardingWizard() {
                     </span>
                     {showMediaDropdown ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                   </button>
-
+                  
                   {showMediaDropdown && (
                     <div className="media-style-menu">
                       <div className="media-style-grid" style={{ gridTemplateColumns: isMobile ? '1fr 1fr' : '1fr 1fr' }}>
@@ -44144,7 +44101,7 @@ export function OnboardingWizard() {
             <p className="wizard-step-copy">
               Choose how closely Morpheus Wire should follow your script and references while turning language into visuals.
             </p>
-
+            
             <div
               className="creativity-grid"
               style={{ gridTemplateColumns: creativityGridCols === 1 ? '1fr' : '1fr 1fr' }}
@@ -44152,7 +44109,7 @@ export function OnboardingWizard() {
               {creativityLevels.map((level) => {
                 const Icon = level.icon;
                 const isSelected = creativityLevel === level.level;
-
+                
                 return (
                   <div
                     key={level.level}
@@ -44186,7 +44143,7 @@ export function OnboardingWizard() {
         <div className="wizard-actions">
           <button
             type="button"
-            className="btn-secondary"
+            className="btn-secondary" 
             data-testid="onboarding-back"
             onClick={() => void handleBack()}
           >
@@ -44367,7 +44324,7 @@ export function ParticleField() {
 
     const animate = () => {
       frameCountRef.current++;
-
+      
       // Render every 2nd frame for performance
       if (frameCountRef.current % 2 === 0) {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -44475,6 +44432,13 @@ const PROJECT_STATUSES: readonly ProjectStatus[] = [
   'complete',
 ] as const;
 
+const REVIEW_STATUSES = new Set<ProjectStatus>([
+  'skeleton_review',
+  'entity_review',
+  'reference_review',
+  'timeline_review',
+]);
+
 export function ProjectWorkspace() {
   const {
     currentProject,
@@ -44531,6 +44495,7 @@ export function ProjectWorkspace() {
   // trailing refresh when it completes.
   const refreshInFlightRef = useRef<boolean>(false);
   const refreshPendingRef = useRef<boolean>(false);
+  const wsConnectedRef = useRef<boolean>(false);
   const previousCheckpointStatusRef = useRef<ProjectStatus | null>(null);
   const injectedCheckpointKeysRef = useRef<Set<string>>(new Set());
 
@@ -44542,6 +44507,9 @@ export function ProjectWorkspace() {
 
     const previous = previousCheckpointStatusRef.current;
     previousCheckpointStatusRef.current = projectStatus;
+    if (previous && previous !== projectStatus && REVIEW_STATUSES.has(previous)) {
+      injectedCheckpointKeysRef.current.delete(`${projectId}:${previous}`);
+    }
     const checkpointByStatus: Partial<Record<ProjectStatus, {
       gate: 'skeleton' | 'entity_review' | 'references' | 'timeline';
       content: string;
@@ -44721,10 +44689,10 @@ export function ProjectWorkspace() {
           const liveProject = bridgeList.items.find((item) => item.id === projectId);
           if (liveProject) {
             if (liveProject.status) {
-              updateProjectStatus(liveProject.status);
+              updateProjectStatus(projectId, liveProject.status);
             }
             if (typeof liveProject.progress === 'number') {
-              updateProjectProgress(liveProject.progress);
+              updateProjectProgress(projectId, liveProject.progress);
             }
           }
         }
@@ -44796,18 +44764,26 @@ export function ProjectWorkspace() {
     // The websocket already sends `workspace_update` with the full
     // authoritative snapshot. Using these delta events to trigger a
     // second full GET was the main source of refresh storms in prod.
-    const offProjectUpdate = API.ws.on<{ status?: string; progress?: number }>('project_update', (project) => {
+    const offConnected = API.ws.on('connected', () => {
+      wsConnectedRef.current = true;
+    });
+    const offDisconnected = API.ws.on('disconnected', () => {
+      wsConnectedRef.current = false;
+    });
+    const offProjectUpdate = API.ws.on<{ id?: string; status?: string; progress?: number }>('project_update', (project) => {
       if (cancelled || !project) {
         return;
       }
+      const id = project.id || projectId;
+      if (!id) return;
       if (
         typeof project.status === 'string' &&
         PROJECT_STATUSES.includes(project.status as ProjectStatus)
       ) {
-        updateProjectStatus(project.status as ProjectStatus);
+        updateProjectStatus(id, project.status as ProjectStatus);
       }
       if (typeof project.progress === 'number') {
-        updateProjectProgress(project.progress);
+        updateProjectProgress(id, project.progress);
       }
     });
     const offWorkerUpdate = API.ws.on<WorkerStatus>('worker_update', (worker) => {
@@ -44818,6 +44794,7 @@ export function ProjectWorkspace() {
     });
     return () => {
       cancelled = true;
+      wsConnectedRef.current = false;
       // A1 fix: abort every in-flight refresh (initial load AND polling /
       // WS-driven) so their snapshots cannot land after project switch.
       for (const controller of controllers) {
@@ -44829,6 +44806,8 @@ export function ProjectWorkspace() {
       refreshPendingRef.current = false;
       offWorkspaceUpdate();
       offWorkerSnapshot();
+      offConnected();
+      offDisconnected();
       offProjectUpdate();
       offWorkerUpdate();
       API.ws.disconnect();
@@ -44855,6 +44834,9 @@ export function ProjectWorkspace() {
     const nextDelay = () => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
         return Math.max(refreshIntervalRef.current, HIDDEN_REFRESH_INTERVAL_MS);
+      }
+      if (wsConnectedRef.current) {
+        return 30000;
       }
       return refreshIntervalRef.current;
     };
@@ -47494,12 +47476,12 @@ export function TimelineBar() {
 ```tsx
 import { useState } from 'react';
 import { useMorpheusStore } from '../store';
-import {
-  ChevronUp,
-  ChevronDown,
-  Scissors,
-  Plus,
-  Trash2,
+import { 
+  ChevronUp, 
+  ChevronDown, 
+  Scissors, 
+  Plus, 
+  Trash2, 
   RefreshCw,
   Image,
   FileText,
@@ -47507,10 +47489,10 @@ import {
 } from 'lucide-react';
 
 export function TimelinePanel() {
-  const {
-    timelineFrames,
+  const { 
+    timelineFrames, 
     dialogueBlocks,
-    selectedFrameId,
+    selectedFrameId, 
     setSelectedFrameId,
     isTimelineExpanded,
     setIsTimelineExpanded,
@@ -47612,9 +47594,9 @@ export function TimelinePanel() {
     switch (mediaView) {
       case 'prompt':
         return (
-          <div style={{
-            padding: '8px',
-            fontSize: '10px',
+          <div style={{ 
+            padding: '8px', 
+            fontSize: '10px', 
             color: 'var(--text-secondary)',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
@@ -47627,9 +47609,9 @@ export function TimelinePanel() {
         );
       case 'video':
         return (
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
+          <div style={{ 
+            display: 'flex', 
+            alignItems: 'center', 
             justifyContent: 'center',
             height: '100%',
             background: 'var(--bg-tertiary)'
@@ -47640,16 +47622,16 @@ export function TimelinePanel() {
       case 'image':
       default:
         return frame.thumbnailUrl || frame.imageUrl ? (
-          <img
-            src={frame.thumbnailUrl || frame.imageUrl}
+          <img 
+            src={frame.thumbnailUrl || frame.imageUrl} 
             alt={`Frame ${frame.sequence}`}
             loading="lazy"
             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
           />
         ) : (
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
+          <div style={{ 
+            display: 'flex', 
+            alignItems: 'center', 
             justifyContent: 'center',
             height: '100%',
             background: 'var(--bg-tertiary)'
@@ -47662,9 +47644,9 @@ export function TimelinePanel() {
 
   if (!isTimelineExpanded) {
     return (
-      <div
-        style={{
-          height: '48px',
+      <div 
+        style={{ 
+          height: '48px', 
           background: 'var(--bg-secondary)',
           borderTop: '1px solid var(--border-subtle)',
           display: 'flex',
@@ -47673,9 +47655,9 @@ export function TimelinePanel() {
           gap: '16px'
         }}
       >
-        <button
+        <button 
           onClick={() => setIsTimelineExpanded(true)}
-          style={{
+          style={{ 
             background: 'none',
             border: 'none',
             color: 'var(--text-secondary)',
@@ -47688,23 +47670,23 @@ export function TimelinePanel() {
           <ChevronUp size={16} />
           <span style={{ fontSize: '13px' }}>Show Timeline</span>
         </button>
-
-        <div style={{
-          flex: 1,
-          height: '4px',
-          background: 'var(--bg-tertiary)',
+        
+        <div style={{ 
+          flex: 1, 
+          height: '4px', 
+          background: 'var(--bg-tertiary)', 
           borderRadius: '2px',
           overflow: 'hidden'
         }}>
-          <div style={{
-            width: `${(selectedFrameId ?
-              timelineFrames.findIndex(f => f.id === selectedFrameId) + 1 : 0) / timelineFrames.length * 100}%`,
-            height: '100%',
-            background: 'var(--accent)',
-            borderRadius: '2px'
+          <div style={{ 
+            width: `${(selectedFrameId ? 
+              timelineFrames.findIndex(f => f.id === selectedFrameId) + 1 : 0) / timelineFrames.length * 100}%`, 
+            height: '100%', 
+            background: 'var(--accent)', 
+            borderRadius: '2px' 
           }} />
         </div>
-
+        
         <span style={{ fontFamily: 'IBM Plex Mono, monospace', fontSize: '12px', color: 'var(--text-secondary)' }}>
           {timelineFrames.length} frames · {totalDuration}s
         </span>
@@ -47716,9 +47698,9 @@ export function TimelinePanel() {
     <div className="timeline-panel">
       <div className="timeline-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          <button
+          <button 
             onClick={() => setIsTimelineExpanded(false)}
-            style={{
+            style={{ 
               background: 'none',
               border: 'none',
               color: 'var(--text-secondary)',
@@ -47732,11 +47714,11 @@ export function TimelinePanel() {
             {timelineFrames.length} frames · {totalDuration}s total
           </span>
         </div>
-
+        
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           {/* Media View Toggle */}
-          <div style={{
-            display: 'flex',
+          <div style={{ 
+            display: 'flex', 
             gap: '4px',
             padding: '4px',
             background: 'var(--bg-primary)',
@@ -47769,13 +47751,13 @@ export function TimelinePanel() {
           </div>
 
           <div className="timeline-actions">
-            <button
+            <button 
               className="timeline-action-btn"
               title="Trim"
             >
               <Scissors size={14} />
             </button>
-            <button
+            <button 
               className="timeline-action-btn"
               title="Add Frame"
             >
@@ -47789,19 +47771,19 @@ export function TimelinePanel() {
         <div className="timeline-rail">
           {/* Playhead */}
           <div className="timeline-playhead" />
-
+          
           {/* Trim Handle Left */}
           <div className="trim-handle" style={{ position: 'absolute', left: 0, top: 0, bottom: 0 }} />
 
           {/* Frames */}
           {timelineFrames.map((frame) => (
-            <div
+            <div 
               key={frame.id}
               className="timeline-frame"
               style={{ position: 'relative' }}
             >
               {renderDialogueForFrame(frame)}
-
+              
               <div
                 className={`timeline-frame-thumb ${selectedFrameId === frame.id ? 'selected' : ''}`}
                 onClick={() => handleFrameClick(frame.id)}
@@ -47809,10 +47791,10 @@ export function TimelinePanel() {
                 style={{ position: 'relative' }}
               >
                 {renderMediaContent(frame)}
-
+                
                 {/* Frame Menu */}
                 {showFrameMenu === frame.id && (
-                  <div
+                  <div 
                     style={{
                       position: 'absolute',
                       top: '100%',
@@ -47828,7 +47810,7 @@ export function TimelinePanel() {
                       boxShadow: '0 4px 20px rgba(0, 0, 0, 0.3)'
                     }}
                   >
-                    <button
+                    <button 
                       onClick={(e) => {
                         e.stopPropagation();
                         regenerateFrame(frame.id);
@@ -47852,7 +47834,7 @@ export function TimelinePanel() {
                       <RefreshCw size={14} />
                       Regenerate
                     </button>
-                    <button
+                    <button 
                       onClick={(e) => {
                         e.stopPropagation();
                         expandFrame(frame.id, 'before');
@@ -47876,7 +47858,7 @@ export function TimelinePanel() {
                       <Plus size={14} />
                       Add Before
                     </button>
-                    <button
+                    <button 
                       onClick={(e) => {
                         e.stopPropagation();
                         expandFrame(frame.id, 'after');
@@ -47900,7 +47882,7 @@ export function TimelinePanel() {
                       <Plus size={14} />
                       Add After
                     </button>
-                    <button
+                    <button 
                       onClick={(e) => {
                         e.stopPropagation();
                         removeFrame(frame.id);
@@ -47927,7 +47909,7 @@ export function TimelinePanel() {
                   </div>
                 )}
               </div>
-
+              
               <div className="timeline-frame-meta">
                 <span className="timeline-frame-number">#{frame.sequence}</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
@@ -57812,6 +57794,109 @@ export function useProjectSync(projectId: string | null) {
 }
 ```
 
+## `apps/morpheus-studio/src/hooks/useCheckpointActions.ts`
+
+```typescript
+import { useMemo, useState } from 'react';
+import { useMorpheusStore } from '../store';
+import API from '../services/api';
+import type { AgentMessage } from '../types';
+
+export type CheckpointAction = NonNullable<AgentMessage['checkpoint']>['actions'][number];
+
+export function useCheckpointActions(
+  inputValue: string,
+  setInputValue: (value: string) => void,
+  logLabel = 'checkpoint',
+) {
+  const {
+    messages,
+    currentProject,
+    hydrateWorkspace,
+    resolveCheckpoint,
+  } = useMorpheusStore();
+  const [checkpointError, setCheckpointError] = useState<string | null>(null);
+  const [checkpointAction, setCheckpointAction] = useState<CheckpointAction | null>(null);
+
+  const activeCheckpointGate =
+    currentProject?.status === 'skeleton_review'
+      ? 'skeleton'
+      : currentProject?.status === 'entity_review'
+        ? 'entity_review'
+        : currentProject?.status === 'reference_review'
+          ? 'references'
+          : currentProject?.status === 'timeline_review'
+            ? 'timeline'
+            : null;
+
+  const activeCheckpoint = useMemo(
+    () =>
+      [...messages]
+        .reverse()
+        .find(
+          (message) =>
+            message.role === 'system' &&
+            message.checkpoint &&
+            message.checkpoint.gate === activeCheckpointGate &&
+            !message.checkpoint.resolved &&
+            (!message.checkpoint.projectId || message.checkpoint.projectId === currentProject?.id)
+        ),
+    [activeCheckpointGate, currentProject?.id, messages],
+  );
+
+  const handleCheckpointAction = async (message: AgentMessage, action: CheckpointAction) => {
+    if (!currentProject || !message.checkpoint || checkpointAction) {
+      return;
+    }
+    const feedback = inputValue.trim();
+    if (action === 'edit' && !feedback) {
+      setCheckpointError('Add a short change request before sending an edit.');
+      return;
+    }
+    setCheckpointError(null);
+    setCheckpointAction(action);
+    let succeeded = false;
+    try {
+      if (action === 'new_seed') {
+        await API.skeleton.generate(currentProject.id);
+        const snapshot = await API.workspace.get(currentProject.id);
+        hydrateWorkspace(snapshot);
+        succeeded = true;
+      } else if (action === 'edit') {
+        const snapshot =
+          message.checkpoint.gate === 'skeleton'
+            ? await API.skeleton.requestEdit(currentProject.id, feedback).then(() => API.workspace.get(currentProject.id))
+            : await API.workflow.requestChanges(currentProject.id, message.checkpoint.gate, feedback);
+        hydrateWorkspace(snapshot);
+        setInputValue('');
+        succeeded = true;
+      } else if (action === 'accept') {
+        const snapshot = await API.workflow.approve(currentProject.id, message.checkpoint.gate);
+        hydrateWorkspace(snapshot);
+        setInputValue('');
+        succeeded = true;
+      }
+    } catch (error) {
+      console.error(`Failed ${logLabel} action ${action}:`, error);
+      setCheckpointError(error instanceof Error ? error.message : 'Checkpoint action failed.');
+    } finally {
+      if (succeeded) {
+        resolveCheckpoint(message.id);
+      }
+      setCheckpointAction(null);
+    }
+  };
+
+  return {
+    activeCheckpointGate,
+    activeCheckpoint,
+    checkpointError,
+    checkpointAction,
+    handleCheckpointAction,
+  };
+}
+```
+
 ## `apps/morpheus-studio/src/hooks/useInView.ts`
 
 ```typescript
@@ -58009,7 +58094,7 @@ export function useMousePosition(): MousePosition {
     normalizedX: 0,
     normalizedY: 0,
   });
-
+  
   const tickingRef = useRef(false);
 
   useEffect(() => {
@@ -58018,18 +58103,18 @@ export function useMousePosition(): MousePosition {
         requestAnimationFrame(() => {
           const normalizedX = (e.clientX / window.innerWidth - 0.5) * 2;
           const normalizedY = (e.clientY / window.innerHeight - 0.5) * 2;
-
+          
           setPosition({
             x: e.clientX,
             y: e.clientY,
             normalizedX,
             normalizedY,
           });
-
+          
           // Update CSS custom properties
           document.documentElement.style.setProperty('--mouse-x', normalizedX.toString());
           document.documentElement.style.setProperty('--mouse-y', normalizedY.toString());
-
+          
           tickingRef.current = false;
         });
         tickingRef.current = true;
@@ -58037,7 +58122,7 @@ export function useMousePosition(): MousePosition {
     };
 
     window.addEventListener('mousemove', handleMouseMove, { passive: true });
-
+    
     return () => {
       window.removeEventListener('mousemove', handleMouseMove);
     };
@@ -58073,7 +58158,7 @@ export function useWindowSize(): WindowSize {
     function handleResize() {
       const width = window.innerWidth;
       const height = window.innerHeight;
-
+      
       setWindowSize({
         width,
         height,
@@ -58085,7 +58170,7 @@ export function useWindowSize(): WindowSize {
 
     handleResize();
     window.addEventListener('resize', handleResize);
-
+    
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
@@ -58096,7 +58181,7 @@ export function useWindowSize(): WindowSize {
 export function getModalConstraints(windowHeight: number) {
   const maxHeight = Math.min(windowHeight * 0.9, 700);
   const contentMaxHeight = maxHeight - 140; // Account for header/footer
-
+  
   return {
     maxHeight,
     contentMaxHeight,
@@ -61801,7 +61886,6 @@ import type {
   AgentMessage,
   CreativityLevel,
   WorkspaceSnapshot,
-  WorkflowState,
   FrameContext,
 } from '../types';
 
@@ -62805,11 +62889,16 @@ export const WorkflowAPI = {
       body: JSON.stringify({ gate }),
     }).then(normalizeWorkspace),
 
-  requestChanges: (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'timeline' | 'video', feedback: string): Promise<{ ok: boolean; changeRequests: WorkflowState['changeRequests'] }> =>
-    fetchApi(`/api/projects/${projectId}/request-changes`, {
+  // I2 fix: /request-changes now returns the full workspace snapshot
+  // (parity with /approve). Callers can drop the follow-up
+  // `API.workspace.get()` round-trip and hydrateWorkspace() with the
+  // returned snapshot directly. The legacy `changeRequests` list lives
+  // at `snapshot.workflow?.changeRequests`.
+  requestChanges: (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'timeline' | 'video', feedback: string): Promise<WorkspaceSnapshot> =>
+    fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/request-changes`, {
       method: 'POST',
       body: JSON.stringify({ gate, feedback }),
-    }),
+    }).then(normalizeWorkspace),
 };
 
 // ============================================================================
@@ -63174,7 +63263,7 @@ export const WorkersAPI = {
 // ============================================================================
 
 export type WebSocketMessage =
-  | { type: 'workspace_update'; data: WorkspaceSnapshot }
+  | { type: 'workspace_update'; data: WorkspaceSnapshot; seq?: number }
   | { type: 'worker_snapshot'; data: WorkerStatus[] }
   | { type: 'worker_update'; data: WorkerStatus }
   | { type: 'worker_complete'; data: { workerId: string; result: unknown } }
@@ -63208,12 +63297,16 @@ export class WebSocketService {
   // a stale reconnect timer from racing with a new connect for a different
   // project and leaving both sockets alive.
   private connectionGeneration = 0;
+  private lastWorkspaceSeq = 0;
+  private fallbackWorkspaceSeq = 0;
 
   connect(projectId: string): void {
     this.clearReconnectTimer();
     this.intentionallyClosed = false;
     this.projectId = projectId;
     this.reconnectAttempts = 0;
+    this.lastWorkspaceSeq = 0;
+    this.fallbackWorkspaceSeq = 0;
     this.connectionGeneration++;
     void this.doConnect(this.connectionGeneration);
   }
@@ -63280,14 +63373,27 @@ export class WebSocketService {
         try {
           const message: WebSocketMessage = JSON.parse(event.data);
           if (message.type === 'workspace_update') {
-            this.emit(message.type, await normalizeWorkspace(message.data));
+            const seq = typeof message.seq === 'number' ? message.seq : ++this.fallbackWorkspaceSeq;
+            const normalized = await normalizeWorkspace(message.data);
+            if (generation !== this.connectionGeneration) return;
+            if (seq >= this.lastWorkspaceSeq) {
+              this.lastWorkspaceSeq = seq;
+              this.emit(message.type, normalized);
+            }
             return;
           }
           if (message.type === 'frame_generated' || message.type === 'entity_image_generated' || message.type === 'storyboard_generated') {
-            this.emit(message.type, {
+            const resolved = {
               ...message.data,
               imageUrl: await resolveProjectMediaUrl(message.data.imageUrl),
-            });
+            };
+            // B5 fix: same generation re-check after the await. Per-frame
+            // sequence tracking isn't worth the bookkeeping cost — if two
+            // frame_generated events for the same frameId arrive close
+            // together, either is acceptable; we just need to make sure
+            // we don't emit into a stale connection.
+            if (generation !== this.connectionGeneration) return;
+            this.emit(message.type, resolved);
             return;
           }
           this.emit(message.type, message.data);
@@ -63316,6 +63422,23 @@ export class WebSocketService {
     if (this.intentionallyClosed) return;
     if (this.reconnectAttempts >= this.maxReconnectAttempts) {
       console.error('[WebSocket] Max reconnect attempts reached');
+      this.emit('reconnect_exhausted', { closeCode });
+      const generationAtSchedule = this.connectionGeneration;
+      this.clearReconnectTimer();
+      this.reconnectTimer = setTimeout(() => {
+        this.reconnectTimer = null;
+        if (this.intentionallyClosed) return;
+        if (generationAtSchedule !== this.connectionGeneration) return;
+        void (async () => {
+          try {
+            await refreshApiAccessToken();
+          } catch (err) {
+            console.warn('[WebSocket] Token refresh before slow retry failed:', err);
+          }
+          if (generationAtSchedule !== this.connectionGeneration) return;
+          await this.doConnect(generationAtSchedule);
+        })();
+      }, 30000);
       return;
     }
 
@@ -63362,6 +63485,8 @@ export class WebSocketService {
     const socket = this.ws;
     this.ws = null;
     this.projectId = null;
+    this.lastWorkspaceSeq = 0;
+    this.fallbackWorkspaceSeq = 0;
     if (socket) {
       try {
         socket.close();
@@ -63752,8 +63877,8 @@ interface MorpheusState {
   currentProject: Project | null;
   createProject: (name: string, description: string) => Project;
   selectProject: (project: Project | null) => void;
-  updateProjectStatus: (status: ProjectStatus) => void;
-  updateProjectProgress: (progress: number) => void;
+  updateProjectStatus: (projectId: string, status: ProjectStatus) => void;
+  updateProjectProgress: (projectId: string, progress: number) => void;
   // True when the user explicitly clicked "back to projects". Persisted so
   // page reloads don't undo the user's intent. The desktop reconciliation
   // effect in App.tsx checks this flag before auto-selecting the active
@@ -63816,6 +63941,7 @@ interface MorpheusState {
   setMessages: (messages: AgentMessage[]) => void;
   addMessage: (message: Omit<AgentMessage, 'id' | 'timestamp'>) => void;
   updateMessage: (id: string, updater: (message: AgentMessage) => AgentMessage) => void;
+  resolveCheckpoint: (messageId: string) => void;
   focusedItem: { type: string; id: string; name: string } | null;
   setFocusedItem: (item: { type: string; id: string; name: string } | null) => void;
 
@@ -63876,7 +64002,7 @@ interface MorpheusState {
   setIsExportWizardOpen: (open: boolean) => void;
   mediaView: 'prompt' | 'image' | 'video';
   setMediaView: (view: 'prompt' | 'image' | 'video') => void;
-
+  
   // Mobile View State
   mobileView: 'chat' | 'details';
   setMobileView: (view: 'chat' | 'details') => void;
@@ -63885,7 +64011,7 @@ interface MorpheusState {
   highlightedItem: { type: string; id: string; name: string } | null;
   setHighlightedItem: (item: { type: string; id: string; name: string } | null) => void;
   injectFocusToChat: (item: { type: string; id: string; name: string }) => void;
-
+  
   // Multi-select State (Shift+Click)
   selectedItems: SelectedItem[];
   toggleItemSelection: (item: SelectedItem, isShiftClick: boolean) => void;
@@ -63935,23 +64061,25 @@ export const useMorpheusStore = create<MorpheusState>()(
           // setUserDismissedAutoSelect after calling selectProject(null).
           userDismissedAutoSelect: project === null ? true : false,
         }),
-      updateProjectStatus: (status) => {
+      updateProjectStatus: (projectId, status) => {
         const { currentProject } = get();
         if (!currentProject) return;
+        if (currentProject.id !== projectId) return;
         set({
           currentProject: { ...currentProject, status },
           projects: get().projects.map((p) =>
-            p.id === currentProject.id ? { ...p, status } : p
+            p.id === projectId ? { ...p, status } : p
           ),
         });
       },
-      updateProjectProgress: (progress) => {
+      updateProjectProgress: (projectId, progress) => {
         const { currentProject } = get();
         if (!currentProject) return;
+        if (currentProject.id !== projectId) return;
         set({
           currentProject: { ...currentProject, progress },
           projects: get().projects.map((p) =>
-            p.id === currentProject.id ? { ...p, progress } : p
+            p.id === projectId ? { ...p, progress } : p
           ),
         });
       },
@@ -64032,7 +64160,10 @@ export const useMorpheusStore = create<MorpheusState>()(
         }
       },
       approveTimeline: () => {
-        get().updateProjectStatus('generating_video');
+        const projectId = get().currentProject?.id;
+        if (projectId) {
+          get().updateProjectStatus(projectId, 'generating_video');
+        }
       },
       linkFrameToDialogue: (frameId, dialogueId) => {
         set((state) => ({
@@ -64051,7 +64182,7 @@ export const useMorpheusStore = create<MorpheusState>()(
         const frame = get().timelineFrames.find((f) => f.id === frameId);
         if (!frame?.dialogueId) return;
         const dialogueId = frame.dialogueId;
-
+        
         set((state) => ({
           timelineFrames: state.timelineFrames.map((f) =>
             f.id === frameId ? { ...f, dialogueId: undefined } : f
@@ -64067,9 +64198,9 @@ export const useMorpheusStore = create<MorpheusState>()(
       distributeFrameDurations: (dialogueId) => {
         const dialogue = get().dialogueBlocks.find((d) => d.id === dialogueId);
         if (!dialogue || dialogue.linkedFrameIds.length === 0) return;
-
+        
         const durationPerFrame = Math.max(2, dialogue.duration / dialogue.linkedFrameIds.length);
-
+        
         set((state) => ({
           timelineFrames: state.timelineFrames.map((f) =>
             dialogue.linkedFrameIds.includes(f.id)
@@ -64113,6 +64244,14 @@ export const useMorpheusStore = create<MorpheusState>()(
       updateMessage: (id, updater) =>
         set((state) => ({
           messages: state.messages.map((message) => (message.id === id ? updater(message) : message)),
+        })),
+      resolveCheckpoint: (messageId) =>
+        set((state) => ({
+          messages: state.messages.map((message) =>
+            message.id === messageId && message.checkpoint
+              ? { ...message, checkpoint: { ...message.checkpoint, resolved: true } }
+              : message
+          ),
         })),
       focusedItem: null,
       setFocusedItem: (item) => set({ focusedItem: item }),
@@ -64193,7 +64332,7 @@ export const useMorpheusStore = create<MorpheusState>()(
       setIsExportWizardOpen: (open) => set({ isExportWizardOpen: open }),
       mediaView: 'image',
       setMediaView: (view) => set({ mediaView: view }),
-
+      
       // Mobile View State
       mobileView: 'chat',
       setMobileView: (view) => set({ mobileView: view }),
@@ -64208,13 +64347,13 @@ export const useMorpheusStore = create<MorpheusState>()(
         // Store draft in a way the chat input can access it
         window.__chatDraft = draftMessage;
       },
-
+      
       // Multi-select State (Shift+Click)
       selectedItems: [],
       toggleItemSelection: (item, isShiftClick) => {
         set((state) => {
           const exists = state.selectedItems.find((i) => i.id === item.id);
-
+          
           if (!isShiftClick) {
             // Without shift, replace selection with single item (or toggle off)
             if (exists && state.selectedItems.length === 1) {
@@ -64222,7 +64361,7 @@ export const useMorpheusStore = create<MorpheusState>()(
             }
             return { selectedItems: [item] };
           }
-
+          
           // With shift, toggle in multi-select
           if (exists) {
             return { selectedItems: state.selectedItems.filter((i) => i.id !== item.id) };
@@ -64438,7 +64577,7 @@ export {};
 ```typescript
 // Morpheus Studio Types
 
-export type ProjectStatus =
+export type ProjectStatus = 
   | 'draft'
   | 'onboarding'
   | 'skeleton_review'
@@ -64461,7 +64600,7 @@ export type GenerationMode = 'guided' | 'assisted' | 'open';
 
 export type MediaView = 'prompt' | 'image' | 'video';
 
-export type MediaStyle =
+export type MediaStyle = 
   | 'new_digital_anime'
   | 'live_retro_grain'
   | 'chiaroscuro_live'
@@ -108353,7 +108492,7 @@ import sys
 import time
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -109233,6 +109372,10 @@ sentinel = Sentinel(SINGLE_PROJECT_DIR) if SINGLE_PROJECT_DIR is not None else N
 agent_mgr = AgentProcessManager()
 http_client: httpx.AsyncClient | None = None  # initialized in lifespan
 ui_pipeline_jobs: dict[str, dict[str, Any]] = {}
+_scheduled_job_sync_tasks: set[asyncio.Task[Any]] = set()
+_video_preflight_repair_tasks: set[asyncio.Task[Any]] = set()
+_queue_prelaunch_tasks: set[asyncio.Task[Any]] = set()
+_catchup_last_run: dict[str, tuple[float, str]] = {}
 server_loop: asyncio.AbstractEventLoop | None = None
 project_asset_revision = 0
 project_asset_event: dict[str, Any] | None = None
@@ -109491,6 +109634,14 @@ async def lifespan(app: FastAPI):
     if sentinel is not None:
         sentinel.stop()
     await agent_mgr.kill_all()
+    for task_set in (_video_preflight_repair_tasks, _queue_prelaunch_tasks, _scheduled_job_sync_tasks):
+        pending = [task for task in task_set if not task.done()]
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        task_set.clear()
+
     if persistence is not None:
         await persistence.aclose()
     await http_client.aclose()
@@ -109710,6 +109861,46 @@ def _publish_handler_output(
     return requested_output
 
 
+def _publish_batch_handler_output(
+    entry: dict[str, Any],
+    generated_path: Path | None,
+    requested_output: Path,
+    *,
+    handler: str,
+    asset_id: str,
+) -> bool:
+    """Publish one batch item without letting a bad item abort the batch."""
+    try:
+        _publish_handler_output(generated_path, requested_output, handler=handler, asset_id=asset_id)
+        return True
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {"error": str(exc.detail)}
+        entry["success"] = False
+        entry["error"] = detail.get("error") or f"{handler} output publish failed"
+        entry["error_detail"] = detail
+        return False
+    except Exception as exc:
+        entry["success"] = False
+        entry["error"] = f"{handler} output publish failed"
+        entry["error_detail"] = {
+            "error": str(exc),
+            "asset_id": asset_id,
+            "failure_type": "OUTPUT_PUBLISH_ERROR",
+        }
+        return False
+
+
+def _batch_response(results: list[dict[str, Any]]) -> dict[str, Any]:
+    total = len(results)
+    succeeded = sum(1 for entry in results if entry.get("success") is True)
+    return {
+        "results": results,
+        "total": total,
+        "succeeded": succeeded,
+        "failed": total - succeeded,
+    }
+
+
 def _assert_project(project_id: str) -> Path:
     normalized = _sanitize_project_id(project_id)
     project_dir = _current_project_dir()
@@ -109727,26 +109918,29 @@ def _assert_project(project_id: str) -> Path:
     return project_dir
 
 
-def _workspace_snapshot(project_id: str) -> dict[str, Any]:
+def _workspace_snapshot(project_id: str, workers: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     project_dir = _assert_project(project_id)
     snapshot = build_workspace_snapshot(project_id, project_dir)
-    workers = _local_project_workers_payload()
+    if workers is None:
+        workers = _local_project_workers_payload()
     snapshot["workers"] = workers
 
-    active_jobs = [
-        job
-        for job in ui_pipeline_jobs.values()
-        if str(job.get("projectId") or project_id) == project_id
-        if job.get("status") == "running"
-        and (job.get("process") is None or job["process"].returncode is None)
+    active_workers = [
+        worker
+        for worker in workers
+        if str(worker.get("status") or "") in {"running", "idle"}
     ]
-    if active_jobs:
-        active_job = max(active_jobs, key=lambda job: int(job.get("activePhase") or 0))
+    if active_workers:
+        active_worker = max(
+            active_workers,
+            key=lambda worker: int(worker.get("targetPhase") or worker.get("activePhase") or 0),
+        )
+        target_phase = int(active_worker.get("targetPhase") or active_worker.get("activePhase") or 0)
         project = dict(snapshot.get("project") or {})
-        project["status"] = _pipeline_status_for_phase(int(active_job.get("activePhase") or 0))
+        project["status"] = _pipeline_status_for_phase(target_phase)
         project["progress"] = max(
             int(project.get("progress") or 0),
-            int(active_job.get("progress") or 0),
+            int(active_worker.get("progress") or 0),
         )
         snapshot["project"] = project
 
@@ -109797,23 +109991,8 @@ async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
     # makes this safe to call on the 1 s / 5 s WS cadence — see
     # _refresh_project_scaffold docstring for the rationale.
     await _refresh_project_scaffold(project_id)
-    snapshot = _workspace_snapshot(project_id)
     workers = await _project_workers_payload_async(project_id)
-    snapshot["workers"] = workers
-
-    active_workers = [
-        worker
-        for worker in workers
-        if str(worker.get("status") or "") in {"running", "idle"}
-    ]
-    if active_workers:
-        active_worker = max(active_workers, key=lambda worker: int(worker.get("targetPhase") or 0))
-        project = dict(snapshot.get("project") or {})
-        project["status"] = _pipeline_status_for_phase(int(active_worker.get("targetPhase") or 0))
-        project["progress"] = max(int(project.get("progress") or 0), int(active_worker.get("progress") or 0))
-        snapshot["project"] = project
-
-    return snapshot
+    return _workspace_snapshot(project_id, workers=workers)
 
 
 def _chat_history_path() -> Path:
@@ -110503,7 +110682,12 @@ def _supabase_job_to_worker_payload(
         # the UI render a "last updated Xm ago" banner when polling
         # stalls out — distinguishes "0% because nothing's running"
         # from "0% because the feed is stale".
-        "statusAsOf": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "statusAsOf": str(
+            row.get("updated_at")
+            or row.get("updatedAt")
+            or row.get("created_at")
+            or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        ),
         # Position in the global queue. 1 = next up once the current
         # running job finishes. None if the job isn't queued. The UI uses
         # this to render "Waiting in queue — 2 jobs ahead" etc.
@@ -110645,7 +110829,9 @@ def _schedule_job_sync(job: dict[str, Any]) -> None:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return
-    loop.create_task(_sync_job_state_to_supabase(job))
+    task = loop.create_task(_sync_job_state_to_supabase(job))
+    _scheduled_job_sync_tasks.add(task)
+    task.add_done_callback(_scheduled_job_sync_tasks.discard)
 
 
 def _pipeline_status_for_phase(phase_number: int) -> str:
@@ -110709,6 +110895,11 @@ def _pipeline_spawn_kwargs(job_name: str, target_phase: int) -> dict[str, Any]:
         return {
             "prelaunch": _finalize_review_and_resume_phase4,
             "prelaunch_message": "Applying review updates before frame generation...",
+        }
+    if job_name == "video_generation" or target_phase == 5:
+        return {
+            "prelaunch": _finalize_entity_edits_before_phase5,
+            "prelaunch_message": "Refreshing video direction before clip generation...",
         }
     return {}
 
@@ -111405,7 +111596,10 @@ async def _spawn_video_preflight_repair_job() -> dict[str, Any]:
             job["message"] = f"Video Prep Repair failed: {exc}"
             _schedule_job_sync(job)
 
-    job["task"] = asyncio.create_task(_watch())
+    task = asyncio.create_task(_watch())
+    _video_preflight_repair_tasks.add(task)
+    task.add_done_callback(_video_preflight_repair_tasks.discard)
+    job["task"] = task
     return job
 
 
@@ -111414,7 +111608,8 @@ _SCAFFOLD_REFRESH_TTL_SECONDS = max(
     float(os.environ.get("SCREENWIRE_SCAFFOLD_REFRESH_TTL_SECONDS", "3") or 3),
 )
 _scaffold_refresh_state: dict[str, float] = {}
-_scaffold_refresh_lock = asyncio.Lock()
+_scaffold_refresh_locks: dict[str, asyncio.Lock] = {}
+_scaffold_refresh_locks_guard = asyncio.Lock()
 
 
 async def _refresh_project_scaffold(project_id: str) -> None:
@@ -111450,11 +111645,22 @@ async def _refresh_project_scaffold(project_id: str) -> None:
     if persistence is None:
         return
     now = time.monotonic()
-    async with _scaffold_refresh_lock:
+    async with _scaffold_refresh_locks_guard:
+        lock = _scaffold_refresh_locks.get(project_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            _scaffold_refresh_locks[project_id] = lock
+        stale_cutoff = now - 60.0
+        for stale_project_id, last_seen in list(_scaffold_refresh_state.items()):
+            if stale_project_id != project_id and last_seen < stale_cutoff:
+                _scaffold_refresh_locks.pop(stale_project_id, None)
+                _scaffold_refresh_state.pop(stale_project_id, None)
+
+    async with lock:
         last = _scaffold_refresh_state.get(project_id, 0.0)
         if now - last < _SCAFFOLD_REFRESH_TTL_SECONDS:
             return
-        _scaffold_refresh_state[project_id] = now
+        _scaffold_refresh_state[project_id] = time.monotonic()
     try:
         await persistence.hydrate_project_tree(
             project_id,
@@ -111633,6 +111839,22 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     workspace_state = _workspace_state()
     approvals = dict((workspace_state.get("approvals") or {}))
     invalidations = load_pipeline_invalidations(PROJECT_DIR)
+    catchup_signature = json.dumps(
+        {
+            "approvals": approvals,
+            "invalidations": invalidations,
+        },
+        sort_keys=True,
+        default=str,
+    )
+    now = time.monotonic()
+    last_catchup = _catchup_last_run.get(project_id)
+    if last_catchup is not None:
+        last_at, last_signature = last_catchup
+        if now - last_at < 5.0 and last_signature == catchup_signature:
+            return
+    _catchup_last_run[project_id] = (now, catchup_signature)
+
     artifact_progress = pipeline_artifact_progress(PROJECT_DIR, manifest)
     dirty_phases = {
         int(str(key).split("_", 1)[1])
@@ -111642,11 +111864,6 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     expected_frames = int(artifact_progress.get("expectedFrameCount") or 0)
     composed_frames = int(artifact_progress.get("composedFrameCount") or 0)
     frames_incomplete = expected_frames > 0 and composed_frames < expected_frames
-    if approvals.get("timelineApprovedAt") and not frames_incomplete and 4 not in dirty_phases:
-        preflight_error = _video_generation_preflight_error()
-        if preflight_error:
-            await _spawn_video_preflight_repair_job()
-            return
 
     if _queue_execution_enabled():
         active_jobs = await _active_queue_jobs(project_id)
@@ -111667,6 +111884,12 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     if active_jobs:
         log("PipelineCatchup", "Skipped catch-up because active jobs are already running", project_id=project_id, active_job_count=len(active_jobs))
         return
+
+    if approvals.get("timelineApprovedAt") and not frames_incomplete and 4 not in dirty_phases:
+        preflight_error = _video_generation_preflight_error()
+        if preflight_error:
+            await _spawn_video_preflight_repair_job()
+            return
 
     next_target = _next_pipeline_target(manifest, approvals, artifact_progress, invalidations)
     if next_target is None:
@@ -111985,6 +112208,54 @@ async def _finalize_review_and_resume_phase4(job: dict[str, Any] | None = None) 
         clear_review_entity_changes(PROJECT_DIR)
 
 
+async def _finalize_entity_edits_before_phase5(job: dict[str, Any] | None = None) -> None:
+    changes = load_review_entity_changes(PROJECT_DIR)
+    if not changes:
+        return
+
+    from graph.frame_enricher import apply_frame_enrichment, re_enrich_frames
+    from graph.runtime_state import save_graph_projection
+    from graph.store import GraphStore
+
+    store = GraphStore(PROJECT_DIR)
+    graph = store.load()
+    impacted_frames = _review_change_impacted_frames(graph, changes)
+    if not impacted_frames:
+        return
+
+    xai_key = os.getenv("XAI_API_KEY", "")
+    if xai_key:
+        if job is not None:
+            job["progress"] = max(int(job.get("progress") or 0), 12)
+            job["message"] = "Refreshing video direction for reviewed entities..."
+        correction_issues = [
+            {
+                "frame_id": frame_id,
+                "what": (
+                    "Entity review changes landed after frame composition. "
+                    "Refresh video-facing shot, motion, and blocking guidance so clips match "
+                    "the latest approved entity state."
+                ),
+            }
+            for frame_id in impacted_frames
+        ]
+        for result in await re_enrich_frames(graph, correction_issues, api_key=xai_key, max_concurrent=8):
+            if "error" in result:
+                log("ReviewFinalize", f"Phase-5 re-enrichment warning for {result.get('frame_id')}: {result['error']}")
+                continue
+            apply_frame_enrichment(graph, result)
+        save_graph_projection(graph, PROJECT_DIR, store=store)
+
+    if job is not None:
+        job["progress"] = max(int(job.get("progress") or 0), 20)
+        job["message"] = "Rebuilding video prompts after reviewed entity edits..."
+
+    await _run_project_script(str(APP_DIR / "skills" / "graph_assemble_prompts"), "--project-dir", str(PROJECT_DIR), label="phase5_review_graph_assemble_prompts", job=job)
+    await _run_project_script(str(APP_DIR / "skills" / "graph_validate_video_direction"), "--project-dir", str(PROJECT_DIR), "--fix", label="phase5_review_graph_validate_video_direction", job=job)
+    await _run_project_script(str(APP_DIR / "skills" / "graph_materialize"), "--project-dir", str(PROJECT_DIR), label="phase5_review_graph_materialize", job=job)
+    clear_review_entity_changes(PROJECT_DIR)
+
+
 def _focus_target_context_summary(target: dict[str, Any]) -> str:
     target_type = str(target.get("type") or "").strip().lower()
     target_id = str(target.get("id") or "").strip()
@@ -112109,12 +112380,21 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
 
     normalized_gate = str(gate or "").strip().lower()
     if normalized_gate == "timeline":
+        # Validate gate name explicitly (raises HTTPException on unknown gates).
+        _approval_key(gate)
         approvals = _apply_gate_approval(state, gate)
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
         preflight_error = _video_generation_preflight_error()
         if preflight_error:
             await _spawn_video_preflight_repair_job()
             return await _workspace_snapshot_async(project_id)
+        await _spawn_pipeline_phase_job(
+            "video_generation",
+            5,
+            display_name="Video Generation",
+            **_pipeline_spawn_kwargs("video_generation", 5),
+        )
+        return await _workspace_snapshot_async(project_id)
 
     if normalized_gate == "skeleton":
         approvals = _apply_gate_approval(state, gate)
@@ -112147,12 +112427,6 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                 display_name="Frame Generation",
                 **_pipeline_spawn_kwargs("frame_generation", 4),
             )
-    elif normalized_gate == "timeline":
-        await _spawn_pipeline_phase_job(
-            "video_generation",
-            5,
-            display_name="Video Generation",
-        )
     else:
         _approval_key(gate)
 
@@ -112436,11 +112710,98 @@ async def _spawn_pipeline_phase_job(
             "startedAt": started_at.isoformat(),
         }
 
+        dispatch_correlation_id = current_correlation_id()
         if prelaunch is not None:
             job["progress"] = max(int(job.get("progress") or 0), 10)
             job["message"] = prelaunch_message or f"Preparing {job['name'].lower()}..."
-            await prelaunch(job)
-            prelaunch_completed = True
+            queue_message = str(job["message"])
+            hold_until = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
+            await persistence.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_name,
+                status="queued",
+                progress=int(job.get("progress") or 0),
+                message=queue_message,
+                active_phase=int(job.get("activePhase") or active_phase),
+                target_phase=target_phase,
+                cancel_requested=False,
+                payload={
+                    "phaseNumbers": phases,
+                    "cancelRequested": False,
+                    "correlation_id": dispatch_correlation_id,
+                    "skeletonOnly": bool(skeleton_only),
+                    "prelaunchPending": True,
+                    "prelaunch_pending": True,
+                },
+                worker_name="",
+                attempt_count=0,
+                next_eligible_at=hold_until,
+            )
+            job["correlationId"] = dispatch_correlation_id
+
+            async def _run_queue_prelaunch() -> None:
+                try:
+                    await prelaunch(job)
+                    sync_result = await persistence.sync_project_tree(project_dir)
+                    log(
+                        "Queue",
+                        "Synced project tree after queued prelaunch",
+                        project_id=project_id,
+                        job_name=job_name,
+                        target_phase=target_phase,
+                        synced=sync_result.get("synced", 0),
+                        skipped=sync_result.get("skipped", 0),
+                    )
+                    await persistence.update_pipeline_job(
+                        project_id=project_id,
+                        job_key=job_name,
+                        status="queued",
+                        progress=int(job.get("progress") or 0),
+                        message=f"Queued: {running_message or progress_message}",
+                        active_phase=int(job.get("activePhase") or active_phase),
+                        target_phase=target_phase,
+                        cancel_requested=False,
+                        payload={
+                            "phaseNumbers": phases,
+                            "cancelRequested": False,
+                            "correlation_id": dispatch_correlation_id,
+                            "skeletonOnly": bool(skeleton_only),
+                            "prelaunchPending": False,
+                            "prelaunch_pending": False,
+                        },
+                        worker_name="",
+                        attempt_count=0,
+                        next_eligible_at=None,
+                    )
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    await persistence.update_pipeline_job(
+                        project_id=project_id,
+                        job_key=job_name,
+                        status="error",
+                        progress=100,
+                        message=f"Prelaunch failed for {job['name']}: {exc}",
+                        active_phase=int(job.get("activePhase") or active_phase),
+                        target_phase=target_phase,
+                        cancel_requested=False,
+                        payload={
+                            "phaseNumbers": phases,
+                            "cancelRequested": False,
+                            "correlation_id": dispatch_correlation_id,
+                            "skeletonOnly": bool(skeleton_only),
+                            "prelaunchPending": False,
+                            "prelaunch_pending": False,
+                            "prelaunchError": str(exc),
+                        },
+                        worker_name="",
+                    )
+
+            task = asyncio.create_task(_run_queue_prelaunch())
+            _queue_prelaunch_tasks.add(task)
+            task.add_done_callback(_queue_prelaunch_tasks.discard)
+            log("Queue", "Queued pipeline job with async prelaunch", project_id=project_id, job_name=job_name, target_phase=target_phase, phases=phases)
+            return job
 
         try:
             sync_result = await persistence.sync_project_tree(project_dir)
@@ -112460,7 +112821,6 @@ async def _spawn_pipeline_phase_job(
             # the job payload in run_claimed_job() and re-binds the same ID
             # into its own ContextVar so the [cid=...] prefix carries
             # through subprocess stdout.
-            dispatch_correlation_id = current_correlation_id()
             # Phase-3 loop fix (2026-04-24): every fresh enqueue resets
             # attempt_count and next_eligible_at. Without this, a prior
             # failure's attempt_count/backoff timer carried into the new
@@ -113045,16 +113405,7 @@ async def generate_project_skeleton(project_id: str):
 
 @app.post("/api/projects/{project_id}/skeleton/approve")
 async def approve_project_skeleton(project_id: str):
-    _assert_project(project_id)
-    state = _workspace_state()
-    approvals = _apply_gate_approval(state, "skeleton")
-    await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
-    await _spawn_pipeline_phase_job(
-        "preproduction_build",
-        2,
-        display_name="Preproduction Build",
-    )
-    return await _workspace_snapshot_async(project_id)
+    return await _continue_workflow_gate(project_id, "skeleton")
 
 
 @app.post("/api/projects/{project_id}/approve")
@@ -113085,7 +113436,15 @@ async def request_project_changes(project_id: str, req: UIChangeRequest):
         approvals,
         current_gate=_current_gate_for_approval_gate(req.gate),
     )
-    return {"ok": True, "changeRequests": requests}
+    # I2 fix: return the full workspace snapshot here (parity with
+    # /approve). The previous `{ok, changeRequests}` payload forced the
+    # frontend to make a follow-up GET /workspace to refresh approvals,
+    # gate state, and any side effects of the just-cleared approval —
+    # opening a brief window where the UI showed stale state and double-
+    # billed the user for the round-trip. The snapshot already exposes
+    # `workflow.changeRequests`, so call sites can read the same list
+    # they used to read off the legacy shape, just one level deeper.
+    return await _workspace_snapshot_async(project_id)
 
 
 @app.post("/api/projects/{project_id}/skeleton/edit-request")
@@ -113981,9 +114340,11 @@ async def project_events_socket(websocket: WebSocket, project_id: str):
     try:
         log("WebSocket", "Accepted project websocket", project_id=project_id)
         await websocket.send_json({"type": "connected", "data": {"projectId": project_id}})
+        ws_seq_counter = 0
         snapshot = await _workspace_snapshot_async(project_id)
-        worker_snapshot = await _project_workers_payload_async(project_id)
-        await websocket.send_json({"type": "workspace_update", "data": snapshot})
+        worker_snapshot = snapshot["workers"]
+        ws_seq_counter += 1
+        await websocket.send_json({"type": "workspace_update", "data": snapshot, "seq": ws_seq_counter})
         await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
         await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
         last_asset_revision = project_asset_revision
@@ -113997,8 +114358,9 @@ async def project_events_socket(websocket: WebSocket, project_id: str):
                 if project_asset_revision != last_asset_revision:
                     last_asset_revision = project_asset_revision
                     snapshot = await _workspace_snapshot_async(project_id)
-                    worker_snapshot = await _project_workers_payload_async(project_id)
-                    await websocket.send_json({"type": "workspace_update", "data": snapshot})
+                    worker_snapshot = snapshot["workers"]
+                    ws_seq_counter += 1
+                    await websocket.send_json({"type": "workspace_update", "data": snapshot, "seq": ws_seq_counter})
                     await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
                     await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
                     if project_asset_event is not None:
@@ -114018,8 +114380,9 @@ async def project_events_socket(websocket: WebSocket, project_id: str):
                 if time.monotonic() - last_full_push < 5.0:
                     continue
                 snapshot = await _workspace_snapshot_async(project_id)
-                worker_snapshot = await _project_workers_payload_async(project_id)
-                await websocket.send_json({"type": "workspace_update", "data": snapshot})
+                worker_snapshot = snapshot["workers"]
+                ws_seq_counter += 1
+                await websocket.send_json({"type": "workspace_update", "data": snapshot, "seq": ws_seq_counter})
                 await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
                 await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
                 for worker in worker_snapshot:
@@ -114999,25 +115362,21 @@ async def batch_generate_image(req: BatchGenerateImageRequest):
         output = _resolve_output(item.output_path)
         entry: dict[str, Any] = {"success": result.success, "path": str(output)}
         if result.success:
-            _publish_handler_output(
+            if _publish_batch_handler_output(
+                entry,
                 result.image_path,
                 output,
                 handler="cast_image",
                 asset_id=item.cast_id or cast_id_from_composite_path(output),
-            )
-            entry["model"] = result.model_used
-            entry["upscaled"] = getattr(result, "upscaled", False)
+            ):
+                entry["model"] = result.model_used
+                entry["upscaled"] = getattr(result, "upscaled", False)
         else:
             entry["error"] = result.error
             entry["error_detail"] = result.error_detail
         results.append(entry)
 
-    return {
-        "results": results,
-        "total": batch.total,
-        "succeeded": batch.succeeded,
-        "failed": batch.failed,
-    }
+    return _batch_response(results)
 
 
 @app.post("/internal/batch-generate-frame")
@@ -115068,25 +115427,21 @@ async def batch_generate_frame(req: BatchGenerateFrameRequest):
         output = _resolve_output(item.output_path)
         entry: dict[str, Any] = {"success": result.success, "path": str(output)}
         if result.success:
-            _publish_handler_output(
+            if _publish_batch_handler_output(
+                entry,
                 result.image_path,
                 output,
                 handler="frame",
                 asset_id=item.frame_id or frame_id_from_frame_image_path(output),
-            )
-            entry["model"] = result.model_used
-            entry["downshifted"] = getattr(result, "downshifted", False)
+            ):
+                entry["model"] = result.model_used
+                entry["downshifted"] = getattr(result, "downshifted", False)
         else:
             entry["error"] = result.error
             entry["error_detail"] = result.error_detail
         results.append(entry)
 
-    return {
-        "results": results,
-        "total": batch.total,
-        "succeeded": batch.succeeded,
-        "failed": batch.failed,
-    }
+    return _batch_response(results)
 
 
 @app.post("/internal/batch-generate-video")
@@ -115134,25 +115489,21 @@ async def batch_generate_video(req: BatchGenerateVideoRequest):
         output = _resolve_output(item.output_path)
         entry: dict[str, Any] = {"success": result.success, "path": str(output)}
         if result.success:
-            _publish_handler_output(
+            if _publish_batch_handler_output(
+                entry,
                 result.video_path,
                 output,
                 handler="video_clip",
                 asset_id=item.frame_id or frame_id_from_frame_video_path(output),
-            )
-            entry["model"] = result.model_used
-            entry["duration"] = getattr(result, "duration", 0)
+            ):
+                entry["model"] = result.model_used
+                entry["duration"] = getattr(result, "duration", 0)
         else:
             entry["error"] = result.error
             entry["error_detail"] = result.error_detail
         results.append(entry)
 
-    return {
-        "results": results,
-        "total": batch.total,
-        "succeeded": batch.succeeded,
-        "failed": batch.failed,
-    }
+    return _batch_response(results)
 
 
 @app.post("/internal/batch-generate-location-grid")
@@ -115184,20 +115535,21 @@ async def batch_generate_location_grid(req: BatchGenerateLocationGridRequest):
         output = _resolve_output(item.output_path)
         entry: dict[str, Any] = {"success": result.success, "path": str(output)}
         if result.success:
-            _publish_handler_output(result.image_path, output, handler="location_grid", asset_id=item.location_id)
-            entry["model"] = result.model_used
-            entry["resolution"] = getattr(result, "resolution", "")
+            if _publish_batch_handler_output(
+                entry,
+                result.image_path,
+                output,
+                handler="location_grid",
+                asset_id=item.location_id,
+            ):
+                entry["model"] = result.model_used
+                entry["resolution"] = getattr(result, "resolution", "")
         else:
             entry["error"] = result.error
             entry["error_detail"] = result.error_detail
         results.append(entry)
 
-    return {
-        "results": results,
-        "total": batch.total,
-        "succeeded": batch.succeeded,
-        "failed": batch.failed,
-    }
+    return _batch_response(results)
 
 
 @app.post("/internal/batch-generate-storyboard")
@@ -115236,26 +115588,25 @@ async def batch_generate_storyboard(req: BatchGenerateStoryboardRequest):
     results: list[dict[str, Any]] = []
     for item, result in zip(req.items, batch.results):
         output = _resolve_output(item.output_path)
-        entry: dict[str, Any] = {"success": result.success}
+        entry: dict[str, Any] = {"success": result.success, "composite_path": str(output)}
         if result.success:
-            _publish_handler_output(result.composite_path, output, handler="storyboard", asset_id=item.grid_id)
-            entry["composite_path"] = str(output)
-            entry["cell_paths"] = [str(p) for p in getattr(result, "cell_paths", [])]
-            entry["grid_id"] = getattr(result, "grid_id", "")
-            entry["model"] = result.model_used
-            entry["resolution"] = getattr(result, "resolution", "")
+            if _publish_batch_handler_output(
+                entry,
+                result.composite_path,
+                output,
+                handler="storyboard",
+                asset_id=item.grid_id,
+            ):
+                entry["cell_paths"] = [str(p) for p in getattr(result, "cell_paths", [])]
+                entry["grid_id"] = getattr(result, "grid_id", "")
+                entry["model"] = result.model_used
+                entry["resolution"] = getattr(result, "resolution", "")
         else:
-            entry["composite_path"] = str(output)
             entry["error"] = result.error
             entry["error_detail"] = result.error_detail
         results.append(entry)
 
-    return {
-        "results": results,
-        "total": batch.total,
-        "succeeded": batch.succeeded,
-        "failed": batch.failed,
-    }
+    return _batch_response(results)
 
 
 # ---------------------------------------------------------------------------
@@ -139803,6 +140154,27 @@ def test_build_pipeline_job_command_runs_frame_generation_phase_directly(tmp_pat
     ]
 
 
+def test_batch_publish_missing_output_marks_item_failed(tmp_path: Path, monkeypatch) -> None:
+    server = _load_server(monkeypatch, tmp_path)
+    output = tmp_path / "frames" / "composed" / "f_001_gen.png"
+    entry = {"success": True, "path": str(output)}
+
+    published = server._publish_batch_handler_output(
+        entry,
+        None,
+        output,
+        handler="frame",
+        asset_id="f_001",
+    )
+    response = server._batch_response([entry])
+
+    assert published is False
+    assert entry["success"] is False
+    assert entry["error_detail"]["failure_type"] == "HANDLER_CONTRACT_ERROR"
+    assert response["succeeded"] == 0
+    assert response["failed"] == 1
+
+
 def test_job_checkpoint_progress_treats_missing_frames_as_incomplete_phase_four(tmp_path: Path, monkeypatch) -> None:
     (tmp_path / "project_manifest.json").write_text(
         json.dumps(
@@ -141068,6 +141440,62 @@ def test_timeline_approval_starts_video_preflight_repair_when_direction_is_missi
     assert "timelineApprovedAt" in state["approvals"]
 
 
+def test_timeline_approval_spawns_video_generation_when_preflight_clean(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """B1 regression guard: the timeline gate must spawn video_generation
+    directly in the happy path. Earlier the elif branch that called
+    `_spawn_pipeline_phase_job("video_generation", 5, ...)` was unreachable
+    because the first `if normalized_gate == "timeline":` block fell through
+    without short-circuiting the rest of the chain."""
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Timeline Approval Happy Path",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "complete"},
+                    "phase_3": {"status": "complete"},
+                    "phase_4": {"status": "complete"},
+                    "phase_5": {"status": "ready"},
+                },
+                "frames": [],
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    server = _load_server(monkeypatch, tmp_path)
+    phase_calls: list[tuple[str, int, dict[str, object]]] = []
+    repair_calls: list[str] = []
+
+    async def _fake_spawn(job_name: str, target_phase: int, **kwargs):
+        phase_calls.append((job_name, target_phase, kwargs))
+        return {}
+
+    async def _fake_repair():
+        repair_calls.append("repair")
+        return {}
+
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _fake_spawn)
+    monkeypatch.setattr(server, "_spawn_video_preflight_repair_job", _fake_repair)
+    monkeypatch.setattr(server, "_video_generation_preflight_error", lambda: None)
+    client = TestClient(server.app)
+
+    response = client.post(f"/api/projects/{tmp_path.name}/approve", json={"gate": "timeline"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert "timelineApprovedAt" in body["workflow"]["approvals"]
+    assert repair_calls == []
+    assert len(phase_calls) == 1
+    job_name, target_phase, _kwargs = phase_calls[0]
+    assert job_name == "video_generation"
+    assert target_phase == 5
+
+
 def test_ui_route_audit_failures_do_not_break_chat_focus_route(tmp_path: Path, monkeypatch) -> None:
     server = _load_server(monkeypatch, tmp_path)
     client = TestClient(server.app)
@@ -141502,6 +141930,530 @@ def test_stage_context_summary_includes_manifest_phase_and_approval(tmp_path: Pa
     assert "Phase 4" not in summary
     assert "Skeleton approved at 2026-04-26T05:00:00Z." in summary
     assert "Latest review change request: references at 2026-04-26T05:10:00Z." in summary
+```
+
+## `tests/test_status_derivation_parity.py`
+
+```python
+"""Parity tests for the three status-derivation functions.
+
+The audit (Pipeline Sync Audit Wave 1) found three divergent
+implementations of "what status is this project in?":
+
+  - workspace_api._status_from_phase_files (sidecar)
+  - web_gateway.derive_workflow_status (gateway HTTP)
+  - desktop-runtime.mjs deriveWorkflowStatus (Electron desktop runtime)
+
+These tests pin the Python pair (sidecar + gateway) so they always
+agree on the same input. The Electron runtime is a separate JS
+implementation that mirrors the Python helper `resolve_dirty_phase_status`
+and is tested separately when a JS test runner is configured.
+
+TODO (separate task): once a JS test runner (vitest/jest) is added to
+package.json, port these fixtures into apps/morpheus-studio/electron/__tests__/
+and assert deriveWorkflowStatus returns the same status string for each
+fixture. The package currently has no JS test runner configured, so we
+intentionally do not add a JS test file here.
+"""
+from __future__ import annotations
+
+import importlib
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+
+def _load_modules(monkeypatch):
+    """Fresh import so test-time monkeypatches stick."""
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("VITE_SUPABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_ANON_KEY", raising=False)
+    monkeypatch.delenv("VITE_SUPABASE_ANON_KEY", raising=False)
+    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
+    sys.modules.pop("web_gateway", None)
+    sys.modules.pop("workspace_api", None)
+    import workspace_api as wa
+
+    importlib.reload(wa)
+    import web_gateway as wg
+
+    importlib.reload(wg)
+    return wa, wg
+
+
+def _make_project(
+    tmp_path: Path,
+    *,
+    project_name: str = "proj_001",
+    has_skeleton: bool = False,
+    has_creative_output: bool = False,
+    cast: list[dict[str, Any]] | None = None,
+    locations: list[dict[str, Any]] | None = None,
+    props: list[dict[str, Any]] | None = None,
+    frames: list[dict[str, Any]] | None = None,
+    composed_frames: list[str] | None = None,
+    clip_files: list[str] | None = None,
+    phases: dict[str, Any] | None = None,
+    approvals: dict[str, Any] | None = None,
+    pipeline_invalidations: dict[str, Any] | None = None,
+    onboarding_concept_submitted: bool = False,
+) -> Path:
+    project_dir = tmp_path / project_name
+    project_dir.mkdir(parents=True, exist_ok=True)
+
+    # creative outputs
+    co_dir = project_dir / "creative_output"
+    co_dir.mkdir(parents=True, exist_ok=True)
+    if has_skeleton:
+        (co_dir / "outline_skeleton.md").write_text("# Outline\n", encoding="utf-8")
+    if has_creative_output:
+        (co_dir / "creative_output.md").write_text("# Creative\n", encoding="utf-8")
+
+    # Create real on-disk files for declared cast/location/prop image paths.
+    # The sidecar's `_asset_available` requires either a storage_object_path
+    # OR the file existing under project_dir. Without this, sidecar reports
+    # has_reference_assets=False while gateway reports True (gateway only
+    # checks the path string, not the file). For test parity we materialize
+    # both signals — `storage_object_path` on the item makes the asset
+    # "available" without needing local files, but creating the file too
+    # is the most realistic fixture.
+    for item in (cast or []):
+        rel = item.get("compositePath")
+        if rel:
+            target = project_dir / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"png")
+    for item in (locations or []):
+        rel = item.get("primaryImagePath") or item.get("imagePath")
+        if rel:
+            target = project_dir / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"png")
+    for item in (props or []):
+        rel = item.get("imagePath")
+        if rel:
+            target = project_dir / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"png")
+
+    # composed frames — create per-frame composed image files for any
+    # frames declared in the manifest. The sidecar's
+    # `pipeline_artifact_progress` resolves frame images via
+    # `_resolve_frame_image_rel`, which expects files at
+    # `frames/composed/<frameId>_gen.png`. The gateway uses a simpler
+    # glob; we need both to agree, so we materialize the canonical path.
+    composed_dir = project_dir / "frames" / "composed"
+    composed_dir.mkdir(parents=True, exist_ok=True)
+    for frame in (frames or []):
+        frame_id = str(frame.get("frameId") or "").strip()
+        if frame_id and frame.get("generatedImagePath"):
+            target = project_dir / frame["generatedImagePath"]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"png")
+    for name in (composed_frames or []):
+        (composed_dir / name).write_text("png", encoding="utf-8")
+
+    # clip files — same parity story for video/clips/<frameId>.mp4.
+    clips_dir = project_dir / "video" / "clips"
+    clips_dir.mkdir(parents=True, exist_ok=True)
+    for frame in (frames or []):
+        frame_id = str(frame.get("frameId") or "").strip()
+        if frame_id and frame.get("videoPath"):
+            target = project_dir / frame["videoPath"]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"mp4")
+    for name in (clip_files or []):
+        (clips_dir / name).write_text("mp4", encoding="utf-8")
+
+    # source files
+    src_dir = project_dir / "source_files"
+    src_dir.mkdir(parents=True, exist_ok=True)
+    onboarding: dict[str, Any] = {"projectName": project_name}
+    if onboarding_concept_submitted:
+        onboarding["conceptSubmittedAt"] = "2026-04-26T10:00:00Z"
+    (src_dir / "onboarding_config.json").write_text(json.dumps(onboarding), encoding="utf-8")
+
+    # manifest
+    manifest = {
+        "projectName": project_name,
+        "phases": phases or {},
+        "cast": cast or [],
+        "locations": locations or [],
+        "props": props or [],
+        "frames": frames or [],
+    }
+    (project_dir / "project_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    # graph (empty narrative_graph by default)
+    graph_dir = project_dir / "graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    (graph_dir / "narrative_graph.json").write_text(json.dumps({}), encoding="utf-8")
+
+    # workspace state (logs/ui_workspace_state.json)
+    logs_dir = project_dir / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    state = {
+        "approvals": approvals or {},
+        "changeRequests": [],
+        "reviewEntityChanges": [],
+        "pipelineInvalidations": pipeline_invalidations or {},
+    }
+    (logs_dir / "ui_workspace_state.json").write_text(json.dumps(state), encoding="utf-8")
+
+    return project_dir
+
+
+def _phase(status: str = "complete") -> dict[str, Any]:
+    return {"status": status}
+
+
+# Fixture matrix: each entry is (label, kwargs_for_make_project)
+FIXTURES: list[tuple[str, dict[str, Any]]] = [
+    (
+        "blank_onboarding",
+        {},
+    ),
+    (
+        "skeleton_review",
+        {"has_skeleton": True, "has_creative_output": True, "phases": {"phase_0": _phase()}},
+    ),
+    (
+        "skeleton_approved_no_phase2",
+        {
+            "has_skeleton": True,
+            "has_creative_output": True,
+            "phases": {"phase_0": _phase(), "phase_1": _phase()},
+            "approvals": {"skeletonApprovedAt": "2026-04-26T10:05:00Z"},
+        },
+    ),
+    (
+        "entity_review_phase2_complete_no_refs_ready",
+        {
+            "has_skeleton": True,
+            "has_creative_output": True,
+            "phases": {
+                "phase_0": _phase(),
+                "phase_1": _phase(),
+                "phase_2": _phase(),
+            },
+            "approvals": {"skeletonApprovedAt": "2026-04-26T10:05:00Z"},
+            # Cast is declared (so expected > 0) but compositePath not yet
+            # produced (so reference_ready < expected, has_reference_assets=False).
+            "cast": [{"castId": "c1"}],
+        },
+    ),
+    (
+        "reference_review_assets_ready",
+        {
+            "has_skeleton": True,
+            "has_creative_output": True,
+            "phases": {
+                "phase_0": _phase(),
+                "phase_1": _phase(),
+                "phase_2": _phase(),
+                "phase_3": _phase(),
+            },
+            "approvals": {
+                "skeletonApprovedAt": "2026-04-26T10:05:00Z",
+                "preAssetsApprovedAt": "2026-04-26T10:10:00Z",
+            },
+            "cast": [{"castId": "c1", "compositePath": "cast/composites/c1.png", "compositeStatus": "complete"}],
+            "locations": [{"locationId": "l1", "imagePath": "locations/primary/l1.png", "imageStatus": "complete"}],
+        },
+    ),
+    (
+        "generating_frames_after_refs_approved",
+        {
+            "has_skeleton": True,
+            "has_creative_output": True,
+            "phases": {
+                "phase_0": _phase(),
+                "phase_1": _phase(),
+                "phase_2": _phase(),
+                "phase_3": _phase(),
+            },
+            "approvals": {
+                "skeletonApprovedAt": "2026-04-26T10:05:00Z",
+                "preAssetsApprovedAt": "2026-04-26T10:10:00Z",
+                "referencesApprovedAt": "2026-04-26T10:15:00Z",
+            },
+            "cast": [{"castId": "c1", "compositePath": "cast/composites/c1.png", "compositeStatus": "complete"}],
+        },
+    ),
+    (
+        "timeline_review_with_composed_frames",
+        {
+            "has_skeleton": True,
+            "has_creative_output": True,
+            "phases": {
+                "phase_0": _phase(),
+                "phase_1": _phase(),
+                "phase_2": _phase(),
+                "phase_3": _phase(),
+                "phase_4": _phase(),
+            },
+            # Note: NO referencesApprovedAt — sidecar order checks
+            # `referencesApprovedAt or hasAnyComposedFrames` BEFORE the
+            # `allComposedFramesReady` branch. With 1/1 composed frames the
+            # sidecar would still take the timeline_review path because
+            # allComposedFramesReady=True is checked earlier. To make both
+            # functions agree we use the timeline_review-eligible shape.
+            "approvals": {
+                "skeletonApprovedAt": "2026-04-26T10:05:00Z",
+                "preAssetsApprovedAt": "2026-04-26T10:10:00Z",
+            },
+            "cast": [{"castId": "c1", "compositePath": "cast/composites/c1.png", "compositeStatus": "complete"}],
+            "frames": [
+                {
+                    "frameId": "frame_001",
+                    "generatedImagePath": "frames/composed/frame_001_gen.png",
+                },
+            ],
+        },
+    ),
+    (
+        "complete_with_clips",
+        {
+            "has_skeleton": True,
+            "has_creative_output": True,
+            "phases": {f"phase_{i}": _phase() for i in range(7)},
+            "approvals": {
+                "skeletonApprovedAt": "2026-04-26T10:05:00Z",
+                "preAssetsApprovedAt": "2026-04-26T10:10:00Z",
+                "referencesApprovedAt": "2026-04-26T10:15:00Z",
+                "timelineApprovedAt": "2026-04-26T10:20:00Z",
+            },
+            "cast": [{"castId": "c1", "compositePath": "cast/composites/c1.png", "compositeStatus": "complete"}],
+            "frames": [
+                {
+                    "frameId": "frame_001",
+                    "generatedImagePath": "frames/composed/frame_001_gen.png",
+                    "videoPath": "video/clips/frame_001.mp4",
+                },
+            ],
+        },
+    ),
+    # === Dirty-phase fixtures — these were the B3 fall-through bugs. ===
+    (
+        "dirty_phase_5_with_stale_clips",
+        {
+            "has_skeleton": True,
+            "has_creative_output": True,
+            "phases": {f"phase_{i}": _phase() for i in range(7)},
+            "approvals": {
+                "skeletonApprovedAt": "2026-04-26T10:05:00Z",
+                "preAssetsApprovedAt": "2026-04-26T10:10:00Z",
+                "referencesApprovedAt": "2026-04-26T10:15:00Z",
+                # No timelineApprovedAt — the user is reworking the timeline.
+            },
+            "cast": [{"castId": "c1", "compositePath": "cast/composites/c1.png", "compositeStatus": "complete"}],
+            "frames": [
+                {
+                    "frameId": "frame_001",
+                    "generatedImagePath": "frames/composed/frame_001_gen.png",
+                    "videoPath": "video/clips/frame_001.mp4",  # stale leftover
+                },
+            ],
+            "pipeline_invalidations": {
+                "phase_5": {"phase": 5, "dirtyAt": "2026-04-26T10:25:00Z", "reason": "timeline_edited"},
+            },
+        },
+    ),
+    (
+        "dirty_phase_5_timeline_approved",
+        {
+            "has_skeleton": True,
+            "has_creative_output": True,
+            "phases": {f"phase_{i}": _phase() for i in range(7)},
+            "approvals": {
+                "skeletonApprovedAt": "2026-04-26T10:05:00Z",
+                "preAssetsApprovedAt": "2026-04-26T10:10:00Z",
+                "referencesApprovedAt": "2026-04-26T10:15:00Z",
+                "timelineApprovedAt": "2026-04-26T10:20:00Z",
+            },
+            "cast": [{"castId": "c1", "compositePath": "cast/composites/c1.png", "compositeStatus": "complete"}],
+            "pipeline_invalidations": {
+                "phase_5": {"phase": 5, "dirtyAt": "2026-04-26T10:25:00Z", "reason": "regen"},
+            },
+        },
+    ),
+    (
+        "dirty_phase_4_with_stale_clips",
+        {
+            "has_skeleton": True,
+            "has_creative_output": True,
+            "phases": {f"phase_{i}": _phase() for i in range(7)},
+            "approvals": {
+                "skeletonApprovedAt": "2026-04-26T10:05:00Z",
+                "preAssetsApprovedAt": "2026-04-26T10:10:00Z",
+                # references no longer approved — user reworked the assets
+            },
+            "cast": [{"castId": "c1", "compositePath": "cast/composites/c1.png", "compositeStatus": "complete"}],
+            "frames": [
+                {
+                    "frameId": "frame_001",
+                    "generatedImagePath": "frames/composed/frame_001_gen.png",  # stale
+                    "videoPath": "video/clips/frame_001.mp4",  # stale
+                },
+            ],
+            "pipeline_invalidations": {
+                "phase_4": {"phase": 4, "dirtyAt": "2026-04-26T10:25:00Z", "reason": "asset_swap"},
+            },
+        },
+    ),
+    (
+        "dirty_phase_4_refs_approved",
+        {
+            "has_skeleton": True,
+            "has_creative_output": True,
+            "phases": {f"phase_{i}": _phase() for i in range(7)},
+            "approvals": {
+                "skeletonApprovedAt": "2026-04-26T10:05:00Z",
+                "preAssetsApprovedAt": "2026-04-26T10:10:00Z",
+                "referencesApprovedAt": "2026-04-26T10:15:00Z",
+            },
+            "cast": [{"castId": "c1", "compositePath": "cast/composites/c1.png", "compositeStatus": "complete"}],
+            "pipeline_invalidations": {
+                "phase_4": {"phase": 4, "dirtyAt": "2026-04-26T10:25:00Z", "reason": "frame_redo"},
+            },
+        },
+    ),
+    (
+        "dirty_preproduction_phase_2",
+        {
+            "has_skeleton": True,
+            "has_creative_output": True,
+            "phases": {f"phase_{i}": _phase() for i in range(7)},
+            "approvals": {
+                "skeletonApprovedAt": "2026-04-26T10:05:00Z",
+                "preAssetsApprovedAt": "2026-04-26T10:10:00Z",
+                "referencesApprovedAt": "2026-04-26T10:15:00Z",
+                "timelineApprovedAt": "2026-04-26T10:20:00Z",
+            },
+            "cast": [{"castId": "c1", "compositePath": "cast/composites/c1.png", "compositeStatus": "complete"}],
+            "frames": [
+                {
+                    "frameId": "frame_001",
+                    "generatedImagePath": "frames/composed/frame_001_gen.png",
+                    "videoPath": "video/clips/frame_001.mp4",
+                },
+            ],
+            "pipeline_invalidations": {
+                "phase_2": {"phase": 2, "dirtyAt": "2026-04-26T10:25:00Z", "reason": "graph_rewind"},
+            },
+        },
+    ),
+]
+
+
+@pytest.mark.parametrize("label,kwargs", FIXTURES, ids=[f[0] for f in FIXTURES])
+def test_sidecar_and_gateway_status_parity(monkeypatch, tmp_path: Path, label: str, kwargs: dict[str, Any]) -> None:
+    """Sidecar `_status_from_phase_files` and gateway `derive_workflow_status`
+    must return the same `(status, progress)` for the same project state.
+    """
+    wa, wg = _load_modules(monkeypatch)
+
+    project_dir = _make_project(tmp_path, **kwargs)
+    manifest = json.loads((project_dir / "project_manifest.json").read_text(encoding="utf-8"))
+    graph = json.loads((project_dir / "graph" / "narrative_graph.json").read_text(encoding="utf-8"))
+    workspace_state = json.loads((project_dir / "logs" / "ui_workspace_state.json").read_text(encoding="utf-8"))
+
+    sidecar_status, sidecar_progress = wa._status_from_phase_files(project_dir, manifest)
+    gateway_summary = wg.derive_workflow_status(project_dir, manifest, graph, workspace_state)
+
+    assert gateway_summary["status"] == sidecar_status, (
+        f"[{label}] sidecar={sidecar_status!r} gateway={gateway_summary['status']!r}"
+    )
+    assert int(gateway_summary["progress"]) == int(sidecar_progress), (
+        f"[{label}] sidecar_progress={sidecar_progress} gateway_progress={gateway_summary['progress']}"
+    )
+
+
+def test_dirty_phase_4_never_falls_through(monkeypatch, tmp_path: Path) -> None:
+    """B3 regression guard: dirty_phase_4 with stale clips must NOT
+    report `complete`.
+    """
+    wa, wg = _load_modules(monkeypatch)
+
+    project_dir = _make_project(
+        tmp_path,
+        has_skeleton=True,
+        has_creative_output=True,
+        phases={f"phase_{i}": _phase() for i in range(7)},
+        approvals={
+            "skeletonApprovedAt": "2026-04-26T10:05:00Z",
+            "preAssetsApprovedAt": "2026-04-26T10:10:00Z",
+        },
+        cast=[{"castId": "c1", "compositePath": "cast/composites/c1.png", "compositeStatus": "complete"}],
+        frames=[
+            {
+                "frameId": "frame_001",
+                "generatedImagePath": "frames/composed/frame_001_gen.png",
+                "videoPath": "video/clips/frame_001.mp4",
+            },
+        ],
+        pipeline_invalidations={"phase_4": {"phase": 4, "dirtyAt": "2026-04-26T10:25:00Z"}},
+    )
+    manifest = json.loads((project_dir / "project_manifest.json").read_text(encoding="utf-8"))
+    graph = json.loads((project_dir / "graph" / "narrative_graph.json").read_text(encoding="utf-8"))
+    workspace_state = json.loads((project_dir / "logs" / "ui_workspace_state.json").read_text(encoding="utf-8"))
+    sidecar_status, _ = wa._status_from_phase_files(project_dir, manifest)
+    gateway_summary = wg.derive_workflow_status(project_dir, manifest, graph, workspace_state)
+    assert sidecar_status != "complete", "dirty phase_4 must never resolve to 'complete'"
+    assert gateway_summary["status"] != "complete", "gateway dirty phase_4 must never resolve to 'complete'"
+
+
+def test_dirty_phase_5_never_falls_through(monkeypatch, tmp_path: Path) -> None:
+    """B3 regression guard: dirty_phase_5 with stale clips must NOT
+    report `complete`.
+    """
+    wa, wg = _load_modules(monkeypatch)
+
+    project_dir = _make_project(
+        tmp_path,
+        has_skeleton=True,
+        has_creative_output=True,
+        phases={f"phase_{i}": _phase() for i in range(7)},
+        approvals={
+            "skeletonApprovedAt": "2026-04-26T10:05:00Z",
+            "preAssetsApprovedAt": "2026-04-26T10:10:00Z",
+            "referencesApprovedAt": "2026-04-26T10:15:00Z",
+        },
+        cast=[{"castId": "c1", "compositePath": "cast/composites/c1.png", "compositeStatus": "complete"}],
+        frames=[
+            {
+                "frameId": "frame_001",
+                "generatedImagePath": "frames/composed/frame_001_gen.png",
+                "videoPath": "video/clips/frame_001.mp4",
+            },
+        ],
+        pipeline_invalidations={"phase_5": {"phase": 5, "dirtyAt": "2026-04-26T10:25:00Z"}},
+    )
+    manifest = json.loads((project_dir / "project_manifest.json").read_text(encoding="utf-8"))
+    graph = json.loads((project_dir / "graph" / "narrative_graph.json").read_text(encoding="utf-8"))
+    workspace_state = json.loads((project_dir / "logs" / "ui_workspace_state.json").read_text(encoding="utf-8"))
+    sidecar_status, _ = wa._status_from_phase_files(project_dir, manifest)
+    gateway_summary = wg.derive_workflow_status(project_dir, manifest, graph, workspace_state)
+    assert sidecar_status != "complete", "dirty phase_5 must never resolve to 'complete'"
+    assert gateway_summary["status"] != "complete", "gateway dirty phase_5 must never resolve to 'complete'"
+
+
+def test_resolve_dirty_phase_status_returns_none_when_clean(monkeypatch) -> None:
+    """The shared helper must return None for clean projects so callers
+    fall through to their normal non-dirty status logic.
+    """
+    wa, _ = _load_modules(monkeypatch)
+    assert (
+        wa.resolve_dirty_phase_status(
+            approvals={"timelineApprovedAt": "x"},
+            dirty_phases={},
+            artifact_progress={"allComposedFramesReady": True},
+        )
+        is None
+    )
 ```
 
 ## `tests/test_supabase_persistence.py`
@@ -146773,7 +147725,13 @@ from supabase_persistence import (
     get_supabase_persistence,
     install_pipeline_event_sink,
 )
-from workspace_api import phase_completion_state, pipeline_runtime_progress
+from workspace_api import (
+    _normalize_pipeline_invalidations,
+    phase_completion_state,
+    pipeline_artifact_progress,
+    pipeline_runtime_progress,
+    resolve_dirty_phase_status,
+)
 
 # Pillar 2.2B — application-level webhook alert dispatcher. All imports
 # from alerts.py are safe even when MORPHEUSWIRE_ALERTS_WEBHOOK_URL is
@@ -147724,6 +148682,30 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
     onboarding_cfg = read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {})
     has_submitted_concept = bool((onboarding_cfg.get("conceptSubmittedAt") or "").strip())
     phase_1_started = (phases.get("phase_1") or {}).get("status") in {"running", "in_progress", "complete"}
+
+    # Audit finding I1: when `pipelineInvalidations` marks a phase
+    # dirty, we must apply the same dirty-phase resolution the sidecar
+    # uses (`workspace_api._status_from_phase_files`). Otherwise the
+    # gateway and sidecar can disagree — e.g. the sidecar correctly
+    # reports `reference_review` after a phase_4 invalidation while
+    # the gateway here would still say `complete` from leftover clips
+    # on disk. The shared helper `resolve_dirty_phase_status` is the
+    # single source of truth.
+    invalidations = _normalize_pipeline_invalidations(workspace_state.get("pipelineInvalidations"))
+    if invalidations:
+        artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph)
+        dirty_status = resolve_dirty_phase_status(
+            approvals,
+            invalidations,
+            artifact_progress,
+            has_skeleton=has_skeleton,
+            has_reference_assets=has_reference_assets,
+            phase_2_complete=phase_2_complete,
+            phase_3_complete=phase_3_complete,
+            pre_assets_approved=pre_assets_approved,
+        )
+        if dirty_status is not None:
+            return {"status": dirty_status, "progress": progress}
 
     # Status string is determined purely by approval + artifact state —
     # NOT by the progress number. The old `max(floor, progress)` pins
@@ -153933,12 +154915,12 @@ def mark_pipeline_invalidation(
     subject_id: str | None = None,
     clear_approvals: tuple[str, ...] = (),
 ) -> dict[str, dict[str, Any]]:
-    normalized_start = max(0, min(5, int(start_phase)))
+    normalized_start = max(0, min(6, int(start_phase)))
     state = load_workspace_state(project_dir)
     invalidations = _normalize_pipeline_invalidations(state.get("pipelineInvalidations"))
     timestamp = datetime.now(timezone.utc).isoformat()
 
-    for phase_number in range(normalized_start, 6):
+    for phase_number in range(normalized_start, 7):
         phase_key = f"phase_{phase_number}"
         invalidations[phase_key] = {
             "phase": phase_number,
@@ -154787,6 +155769,7 @@ def pipeline_runtime_progress(
     manifest: dict[str, Any],
     target_phase: int,
     pipeline_job_status: dict[str, Any] | None = None,
+    completion_state: dict[int, bool] | None = None,
 ) -> dict[str, Any]:
     """Canonical 0-100 project progress + active phase + sub-progress.
 
@@ -154811,7 +155794,7 @@ def pipeline_runtime_progress(
     workspace snapshot and forwarding it here — the function itself
     performs no Supabase I/O.
     """
-    completion_state = phase_completion_state(project_dir, manifest)
+    completion_state = completion_state or phase_completion_state(project_dir, manifest)
     dirty_phases = set(phase for phase in dirty_pipeline_phases(project_dir) if phase <= int(target_phase))
     active_phase = int(target_phase)
 
@@ -154985,10 +155968,110 @@ def is_phase_artifact_complete(project_dir: Path, manifest: dict[str, Any], phas
     return bool(phase_completion_state(project_dir, manifest).get(int(phase_number), False))
 
 
-def _status_from_phase_files(project_dir: Path, manifest: dict[str, Any]) -> tuple[str, int]:
-    completion_state = phase_completion_state(project_dir, manifest)
+def resolve_dirty_phase_status(
+    approvals: dict[str, Any],
+    dirty_phases: dict[str, Any] | set[str] | list[str] | tuple[str, ...],
+    artifact_progress: dict[str, Any],
+    *,
+    has_skeleton: bool = False,
+    has_reference_assets: bool = False,
+    phase_2_complete: bool = False,
+    phase_3_complete: bool = False,
+    pre_assets_approved: bool = False,
+) -> str | None:
+    """Resolve a project's status purely from dirty-phase + approval state.
+
+    This is the canonical dirty-phase decision used by BOTH
+    `_status_from_phase_files` (sidecar) and `derive_workflow_status`
+    (web_gateway). When `pipelineInvalidations` marks a phase dirty,
+    the caller must NEVER fall through to the non-dirty status logic —
+    a dirty phase signals the project is being reworked, so reporting
+    a stale "complete"/"timeline_review" status from leftover artifacts
+    is wrong (audit finding B3).
+
+    `dirty_phases` accepts any iterable yielding phase keys
+    ("phase_1".."phase_6"); typically a normalized invalidations dict.
+
+    Returns the status string, or None if no dirty phase applies (the
+    caller should then run its normal non-dirty status logic).
+    """
+    approvals = approvals or {}
+    dirty_keys = set(dirty_phases) if dirty_phases else set()
+    if not dirty_keys:
+        return None
+
+    dirty_preproduction = any(key in dirty_keys for key in ("phase_1", "phase_2", "phase_3"))
+    dirty_phase_4 = "phase_4" in dirty_keys
+    dirty_phase_5 = "phase_5" in dirty_keys
+
+    if dirty_preproduction:
+        if approvals.get("skeletonApprovedAt"):
+            if phase_2_complete and not phase_3_complete and not pre_assets_approved:
+                return "entity_review"
+            if phase_2_complete and not phase_3_complete and pre_assets_approved:
+                return "generating_references"
+            return "generating_assets"
+        if has_skeleton:
+            return "skeleton_review"
+        return "onboarding"
+
+    if dirty_phase_5:
+        if approvals.get("timelineApprovedAt"):
+            return "generating_video"
+        if artifact_progress.get("allComposedFramesReady"):
+            return "timeline_review"
+        # B3: previously fell through to non-dirty logic, which could
+        # return a stale "complete"/"generating_video" from leftover
+        # clips on disk. A dirty phase MUST resolve to a status that
+        # reflects the rework. If composed frames aren't ready yet
+        # we walk back the gate ladder. The intermediate
+        # entity_review/generating_references/generating_assets cases
+        # mirror the original (correct) fall-through into the
+        # skeletonApproved branch — preserving that behavior is
+        # intentional; what we MUST avoid is leaking through to
+        # `complete` or `generating_video`.
+        if approvals.get("referencesApprovedAt"):
+            return "generating_frames"
+        if has_reference_assets:
+            return "reference_review"
+        if approvals.get("skeletonApprovedAt"):
+            if phase_2_complete and not phase_3_complete and not pre_assets_approved:
+                return "entity_review"
+            if phase_2_complete and not phase_3_complete and pre_assets_approved:
+                return "generating_references"
+            return "generating_assets"
+        return "skeleton_review" if has_skeleton else "onboarding"
+
+    if dirty_phase_4:
+        if approvals.get("referencesApprovedAt"):
+            return "generating_frames"
+        if has_reference_assets:
+            return "reference_review"
+        # B3: same fall-through bug as phase_5. A dirty phase_4
+        # without referencesApprovedAt and without ready reference
+        # assets means we're back at asset generation/review — not at
+        # any later stage even if stale frames/clips are on disk.
+        if approvals.get("skeletonApprovedAt"):
+            if phase_2_complete and not phase_3_complete and not pre_assets_approved:
+                return "entity_review"
+            if phase_2_complete and not phase_3_complete and pre_assets_approved:
+                return "generating_references"
+            return "generating_assets"
+        return "skeleton_review" if has_skeleton else "onboarding"
+
+    # phase_6 (export) or other dirty phases: no specialized handling
+    # yet — let the caller's normal logic decide.
+    return None
+
+
+def _status_from_phase_files(
+    project_dir: Path,
+    manifest: dict[str, Any],
+    completion_state: dict[int, bool] | None = None,
+) -> tuple[str, int]:
+    completion_state = completion_state or phase_completion_state(project_dir, manifest)
     try:
-        runtime = pipeline_runtime_progress(project_dir, manifest, 6)
+        runtime = pipeline_runtime_progress(project_dir, manifest, 6, completion_state=completion_state)
         progress = int(runtime.get("progress") or 0)
     except Exception:
         completed = sum(1 for idx in range(7) if completion_state.get(idx))
@@ -155000,9 +156083,6 @@ def _status_from_phase_files(project_dir: Path, manifest: dict[str, Any]) -> tup
     state = load_workspace_state(project_dir)
     approvals = state.get("approvals") or {}
     invalidations = _normalize_pipeline_invalidations(state.get("pipelineInvalidations"))
-    dirty_preproduction = any(phase_key in invalidations for phase_key in ("phase_1", "phase_2", "phase_3"))
-    dirty_phase_4 = "phase_4" in invalidations
-    dirty_phase_5 = "phase_5" in invalidations
     artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph)
 
     has_skeleton = skeleton.exists() or creative_output.exists()
@@ -155013,26 +156093,22 @@ def _status_from_phase_files(project_dir: Path, manifest: dict[str, Any]) -> tup
     phase_3_complete = bool(completion_state.get(3))
     pre_assets_approved = bool(approvals.get("preAssetsApprovedAt") or approvals.get("referencesApprovedAt"))
 
-    if dirty_preproduction:
-        if approvals.get("skeletonApprovedAt"):
-            if phase_2_complete and not phase_3_complete and not pre_assets_approved:
-                return "entity_review", progress
-            if phase_2_complete and not phase_3_complete and pre_assets_approved:
-                return "generating_references", progress
-            return "generating_assets", progress
-        if has_skeleton:
-            return "skeleton_review", progress
-        return "onboarding", progress
-    if dirty_phase_5:
-        if approvals.get("timelineApprovedAt"):
-            return "generating_video", progress
-        if artifact_progress["allComposedFramesReady"]:
-            return "timeline_review", progress
-    if dirty_phase_4:
-        if approvals.get("referencesApprovedAt"):
-            return "generating_frames", progress
-        if has_reference_assets:
-            return "reference_review", progress
+    # Dirty-phase resolution is delegated to the shared helper so the
+    # web_gateway and sidecar produce identical statuses for the same
+    # project (audit finding I1).
+    dirty_status = resolve_dirty_phase_status(
+        approvals,
+        invalidations,
+        artifact_progress,
+        has_skeleton=has_skeleton,
+        has_reference_assets=has_reference_assets,
+        phase_2_complete=phase_2_complete,
+        phase_3_complete=phase_3_complete,
+        pre_assets_approved=pre_assets_approved,
+    )
+    if dirty_status is not None:
+        return dirty_status, progress
+
     if artifact_progress["allClipsReady"]:
         return "complete", progress
     if approvals.get("timelineApprovedAt"):
@@ -155265,8 +156341,9 @@ def _build_project_summary(
     project_dir: Path,
     manifest: dict[str, Any],
     onboarding: dict[str, Any],
+    completion_state: dict[int, bool] | None = None,
 ) -> dict[str, Any]:
-    status, progress = _status_from_phase_files(project_dir, manifest)
+    status, progress = _status_from_phase_files(project_dir, manifest, completion_state=completion_state)
     phase0 = (manifest.get("phases") or {}).get("phase_0", {}) or {}
     created_at = phase0.get("completedAt") or datetime.now(timezone.utc).isoformat()
     updated_at = manifest.get("updatedAt") or created_at
@@ -156413,7 +157490,8 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
     try:
         manifest = load_json(project_dir / "project_manifest.json", {})
         onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
-        project = _build_project_summary(project_id, project_dir, manifest, onboarding)
+        completion_state = phase_completion_state(project_dir, manifest)
+        project = _build_project_summary(project_id, project_dir, manifest, onboarding, completion_state=completion_state)
         creative_concept = _build_creative_concept(project_dir, manifest, onboarding)
         skeleton_plan = _build_skeleton_plan(project_dir)
         entities = _build_entities(project_dir, manifest)

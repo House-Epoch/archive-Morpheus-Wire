@@ -1368,6 +1368,62 @@ def test_timeline_approval_starts_video_preflight_repair_when_direction_is_missi
     assert "timelineApprovedAt" in state["approvals"]
 
 
+def test_timeline_approval_spawns_video_generation_when_preflight_clean(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """B1 regression guard: the timeline gate must spawn video_generation
+    directly in the happy path. Earlier the elif branch that called
+    `_spawn_pipeline_phase_job("video_generation", 5, ...)` was unreachable
+    because the first `if normalized_gate == "timeline":` block fell through
+    without short-circuiting the rest of the chain."""
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Timeline Approval Happy Path",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "complete"},
+                    "phase_3": {"status": "complete"},
+                    "phase_4": {"status": "complete"},
+                    "phase_5": {"status": "ready"},
+                },
+                "frames": [],
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    server = _load_server(monkeypatch, tmp_path)
+    phase_calls: list[tuple[str, int, dict[str, object]]] = []
+    repair_calls: list[str] = []
+
+    async def _fake_spawn(job_name: str, target_phase: int, **kwargs):
+        phase_calls.append((job_name, target_phase, kwargs))
+        return {}
+
+    async def _fake_repair():
+        repair_calls.append("repair")
+        return {}
+
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _fake_spawn)
+    monkeypatch.setattr(server, "_spawn_video_preflight_repair_job", _fake_repair)
+    monkeypatch.setattr(server, "_video_generation_preflight_error", lambda: None)
+    client = TestClient(server.app)
+
+    response = client.post(f"/api/projects/{tmp_path.name}/approve", json={"gate": "timeline"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert "timelineApprovedAt" in body["workflow"]["approvals"]
+    assert repair_calls == []
+    assert len(phase_calls) == 1
+    job_name, target_phase, _kwargs = phase_calls[0]
+    assert job_name == "video_generation"
+    assert target_phase == 5
+
+
 def test_ui_route_audit_failures_do_not_break_chat_focus_route(tmp_path: Path, monkeypatch) -> None:
     server = _load_server(monkeypatch, tmp_path)
     client = TestClient(server.app)

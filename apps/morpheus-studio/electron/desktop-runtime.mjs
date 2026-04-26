@@ -288,15 +288,83 @@ export class DesktopRuntime {
     return 6;
   }
 
+  // Audit finding I1/I3: mirror of workspace_api.resolve_dirty_phase_status.
+  // The gateway and sidecar both call the Python helper to produce a single
+  // status when `pipelineInvalidations` marks a phase dirty. The desktop
+  // runtime must apply the same rules so home-screen / project nav stay
+  // consistent across surfaces. Fall-through on a dirty phase would let a
+  // stale "complete"/"timeline_review" leak through (audit B3); we always
+  // return an explicit dirty-phase status here.
+  resolveDirtyPhaseStatus({
+    approvals,
+    invalidations,
+    hasSkeleton,
+    hasReferenceAssets,
+    phase2Complete,
+    phase3Complete,
+    preAssetsApproved,
+  }) {
+    const dirtyKeys = invalidations && typeof invalidations === 'object'
+      ? new Set(Object.keys(invalidations).filter((key) => /^phase_\d+$/.test(key)))
+      : new Set();
+    if (!dirtyKeys.size) return null;
+
+    const dirtyPreproduction = ['phase_1', 'phase_2', 'phase_3'].some((key) => dirtyKeys.has(key));
+    const dirtyPhase4 = dirtyKeys.has('phase_4');
+    const dirtyPhase5 = dirtyKeys.has('phase_5');
+
+    if (dirtyPreproduction) {
+      if (approvals.skeletonApprovedAt) {
+        if (phase2Complete && !phase3Complete && !preAssetsApproved) return 'entity_review';
+        if (phase2Complete && !phase3Complete && preAssetsApproved) return 'generating_references';
+        return 'generating_assets';
+      }
+      if (hasSkeleton) return 'skeleton_review';
+      return 'onboarding';
+    }
+
+    if (dirtyPhase5) {
+      if (approvals.timelineApprovedAt) return 'generating_video';
+      // composed-frames readiness check requires expected counts, which
+      // the desktop runtime does not compute here. Fall to the safer
+      // reference/skeleton gate so we never leak a "complete" state.
+      if (approvals.referencesApprovedAt) return 'generating_frames';
+      if (hasReferenceAssets) return 'reference_review';
+      if (approvals.skeletonApprovedAt) {
+        if (phase2Complete && !phase3Complete && !preAssetsApproved) return 'entity_review';
+        if (phase2Complete && !phase3Complete && preAssetsApproved) return 'generating_references';
+        return 'generating_assets';
+      }
+      return hasSkeleton ? 'skeleton_review' : 'onboarding';
+    }
+
+    if (dirtyPhase4) {
+      if (approvals.referencesApprovedAt) return 'generating_frames';
+      if (hasReferenceAssets) return 'reference_review';
+      if (approvals.skeletonApprovedAt) {
+        if (phase2Complete && !phase3Complete && !preAssetsApproved) return 'entity_review';
+        if (phase2Complete && !phase3Complete && preAssetsApproved) return 'generating_references';
+        return 'generating_assets';
+      }
+      return hasSkeleton ? 'skeleton_review' : 'onboarding';
+    }
+
+    return null;
+  }
+
   async deriveWorkflowStatus({ manifest, projectDir, graph, workspaceState }) {
     const phases = manifest?.phases || {};
     const activePhase = this.firstIncompletePhase(manifest);
+    // Audit finding I3: progress comes from real weighted phaseSubprogress —
+    // no Math.max(<floor>, progress) clamps. The 0..1 normalization inside
+    // phaseProgressValue is intentional and not a phase-band floor.
     const progress = this.phaseProgressValue(
       activePhase,
       await this.phaseSubprogress(activePhase, { projectDir, manifest, graph }),
     );
 
     const approvals = workspaceState?.approvals || {};
+    const invalidations = workspaceState?.pipelineInvalidations || {};
     const creativeOutput = path.join(projectDir, 'creative_output', 'creative_output.md');
     const skeleton = path.join(projectDir, 'creative_output', 'outline_skeleton.md');
     const composedDir = path.join(projectDir, FRAME_COMPOSED_DIR);
@@ -313,8 +381,25 @@ export class DesktopRuntime {
     const phase3Complete = (phases.phase_3 || {}).status === 'complete';
     const preAssetsApproved = Boolean(approvals.preAssetsApprovedAt || approvals.referencesApprovedAt);
 
+    const dirtyStatus = this.resolveDirtyPhaseStatus({
+      approvals,
+      invalidations,
+      hasSkeleton,
+      hasReferenceAssets,
+      phase2Complete,
+      phase3Complete,
+      preAssetsApproved,
+    });
+    if (dirtyStatus) {
+      return { status: dirtyStatus, progress };
+    }
+
     if (hasClips) {
-      return { status: 'complete', progress: 100 };
+      // Use the real weighted progress so the desktop UI matches the
+      // gateway/sidecar (both use `progress` here, not a hardcoded 100).
+      // When all clips are ready phaseProgressValue resolves to ~100 by
+      // design — pinning to 100 was a phase-band floor leftover.
+      return { status: 'complete', progress };
     }
     if (approvals.timelineApprovedAt) {
       return { status: 'generating_video', progress };

@@ -716,12 +716,12 @@ def mark_pipeline_invalidation(
     subject_id: str | None = None,
     clear_approvals: tuple[str, ...] = (),
 ) -> dict[str, dict[str, Any]]:
-    normalized_start = max(0, min(5, int(start_phase)))
+    normalized_start = max(0, min(6, int(start_phase)))
     state = load_workspace_state(project_dir)
     invalidations = _normalize_pipeline_invalidations(state.get("pipelineInvalidations"))
     timestamp = datetime.now(timezone.utc).isoformat()
 
-    for phase_number in range(normalized_start, 6):
+    for phase_number in range(normalized_start, 7):
         phase_key = f"phase_{phase_number}"
         invalidations[phase_key] = {
             "phase": phase_number,
@@ -1570,6 +1570,7 @@ def pipeline_runtime_progress(
     manifest: dict[str, Any],
     target_phase: int,
     pipeline_job_status: dict[str, Any] | None = None,
+    completion_state: dict[int, bool] | None = None,
 ) -> dict[str, Any]:
     """Canonical 0-100 project progress + active phase + sub-progress.
 
@@ -1594,7 +1595,7 @@ def pipeline_runtime_progress(
     workspace snapshot and forwarding it here — the function itself
     performs no Supabase I/O.
     """
-    completion_state = phase_completion_state(project_dir, manifest)
+    completion_state = completion_state or phase_completion_state(project_dir, manifest)
     dirty_phases = set(phase for phase in dirty_pipeline_phases(project_dir) if phase <= int(target_phase))
     active_phase = int(target_phase)
 
@@ -1768,10 +1769,110 @@ def is_phase_artifact_complete(project_dir: Path, manifest: dict[str, Any], phas
     return bool(phase_completion_state(project_dir, manifest).get(int(phase_number), False))
 
 
-def _status_from_phase_files(project_dir: Path, manifest: dict[str, Any]) -> tuple[str, int]:
-    completion_state = phase_completion_state(project_dir, manifest)
+def resolve_dirty_phase_status(
+    approvals: dict[str, Any],
+    dirty_phases: dict[str, Any] | set[str] | list[str] | tuple[str, ...],
+    artifact_progress: dict[str, Any],
+    *,
+    has_skeleton: bool = False,
+    has_reference_assets: bool = False,
+    phase_2_complete: bool = False,
+    phase_3_complete: bool = False,
+    pre_assets_approved: bool = False,
+) -> str | None:
+    """Resolve a project's status purely from dirty-phase + approval state.
+
+    This is the canonical dirty-phase decision used by BOTH
+    `_status_from_phase_files` (sidecar) and `derive_workflow_status`
+    (web_gateway). When `pipelineInvalidations` marks a phase dirty,
+    the caller must NEVER fall through to the non-dirty status logic —
+    a dirty phase signals the project is being reworked, so reporting
+    a stale "complete"/"timeline_review" status from leftover artifacts
+    is wrong (audit finding B3).
+
+    `dirty_phases` accepts any iterable yielding phase keys
+    ("phase_1".."phase_6"); typically a normalized invalidations dict.
+
+    Returns the status string, or None if no dirty phase applies (the
+    caller should then run its normal non-dirty status logic).
+    """
+    approvals = approvals or {}
+    dirty_keys = set(dirty_phases) if dirty_phases else set()
+    if not dirty_keys:
+        return None
+
+    dirty_preproduction = any(key in dirty_keys for key in ("phase_1", "phase_2", "phase_3"))
+    dirty_phase_4 = "phase_4" in dirty_keys
+    dirty_phase_5 = "phase_5" in dirty_keys
+
+    if dirty_preproduction:
+        if approvals.get("skeletonApprovedAt"):
+            if phase_2_complete and not phase_3_complete and not pre_assets_approved:
+                return "entity_review"
+            if phase_2_complete and not phase_3_complete and pre_assets_approved:
+                return "generating_references"
+            return "generating_assets"
+        if has_skeleton:
+            return "skeleton_review"
+        return "onboarding"
+
+    if dirty_phase_5:
+        if approvals.get("timelineApprovedAt"):
+            return "generating_video"
+        if artifact_progress.get("allComposedFramesReady"):
+            return "timeline_review"
+        # B3: previously fell through to non-dirty logic, which could
+        # return a stale "complete"/"generating_video" from leftover
+        # clips on disk. A dirty phase MUST resolve to a status that
+        # reflects the rework. If composed frames aren't ready yet
+        # we walk back the gate ladder. The intermediate
+        # entity_review/generating_references/generating_assets cases
+        # mirror the original (correct) fall-through into the
+        # skeletonApproved branch — preserving that behavior is
+        # intentional; what we MUST avoid is leaking through to
+        # `complete` or `generating_video`.
+        if approvals.get("referencesApprovedAt"):
+            return "generating_frames"
+        if has_reference_assets:
+            return "reference_review"
+        if approvals.get("skeletonApprovedAt"):
+            if phase_2_complete and not phase_3_complete and not pre_assets_approved:
+                return "entity_review"
+            if phase_2_complete and not phase_3_complete and pre_assets_approved:
+                return "generating_references"
+            return "generating_assets"
+        return "skeleton_review" if has_skeleton else "onboarding"
+
+    if dirty_phase_4:
+        if approvals.get("referencesApprovedAt"):
+            return "generating_frames"
+        if has_reference_assets:
+            return "reference_review"
+        # B3: same fall-through bug as phase_5. A dirty phase_4
+        # without referencesApprovedAt and without ready reference
+        # assets means we're back at asset generation/review — not at
+        # any later stage even if stale frames/clips are on disk.
+        if approvals.get("skeletonApprovedAt"):
+            if phase_2_complete and not phase_3_complete and not pre_assets_approved:
+                return "entity_review"
+            if phase_2_complete and not phase_3_complete and pre_assets_approved:
+                return "generating_references"
+            return "generating_assets"
+        return "skeleton_review" if has_skeleton else "onboarding"
+
+    # phase_6 (export) or other dirty phases: no specialized handling
+    # yet — let the caller's normal logic decide.
+    return None
+
+
+def _status_from_phase_files(
+    project_dir: Path,
+    manifest: dict[str, Any],
+    completion_state: dict[int, bool] | None = None,
+) -> tuple[str, int]:
+    completion_state = completion_state or phase_completion_state(project_dir, manifest)
     try:
-        runtime = pipeline_runtime_progress(project_dir, manifest, 6)
+        runtime = pipeline_runtime_progress(project_dir, manifest, 6, completion_state=completion_state)
         progress = int(runtime.get("progress") or 0)
     except Exception:
         completed = sum(1 for idx in range(7) if completion_state.get(idx))
@@ -1783,9 +1884,6 @@ def _status_from_phase_files(project_dir: Path, manifest: dict[str, Any]) -> tup
     state = load_workspace_state(project_dir)
     approvals = state.get("approvals") or {}
     invalidations = _normalize_pipeline_invalidations(state.get("pipelineInvalidations"))
-    dirty_preproduction = any(phase_key in invalidations for phase_key in ("phase_1", "phase_2", "phase_3"))
-    dirty_phase_4 = "phase_4" in invalidations
-    dirty_phase_5 = "phase_5" in invalidations
     artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph)
 
     has_skeleton = skeleton.exists() or creative_output.exists()
@@ -1796,26 +1894,22 @@ def _status_from_phase_files(project_dir: Path, manifest: dict[str, Any]) -> tup
     phase_3_complete = bool(completion_state.get(3))
     pre_assets_approved = bool(approvals.get("preAssetsApprovedAt") or approvals.get("referencesApprovedAt"))
 
-    if dirty_preproduction:
-        if approvals.get("skeletonApprovedAt"):
-            if phase_2_complete and not phase_3_complete and not pre_assets_approved:
-                return "entity_review", progress
-            if phase_2_complete and not phase_3_complete and pre_assets_approved:
-                return "generating_references", progress
-            return "generating_assets", progress
-        if has_skeleton:
-            return "skeleton_review", progress
-        return "onboarding", progress
-    if dirty_phase_5:
-        if approvals.get("timelineApprovedAt"):
-            return "generating_video", progress
-        if artifact_progress["allComposedFramesReady"]:
-            return "timeline_review", progress
-    if dirty_phase_4:
-        if approvals.get("referencesApprovedAt"):
-            return "generating_frames", progress
-        if has_reference_assets:
-            return "reference_review", progress
+    # Dirty-phase resolution is delegated to the shared helper so the
+    # web_gateway and sidecar produce identical statuses for the same
+    # project (audit finding I1).
+    dirty_status = resolve_dirty_phase_status(
+        approvals,
+        invalidations,
+        artifact_progress,
+        has_skeleton=has_skeleton,
+        has_reference_assets=has_reference_assets,
+        phase_2_complete=phase_2_complete,
+        phase_3_complete=phase_3_complete,
+        pre_assets_approved=pre_assets_approved,
+    )
+    if dirty_status is not None:
+        return dirty_status, progress
+
     if artifact_progress["allClipsReady"]:
         return "complete", progress
     if approvals.get("timelineApprovedAt"):
@@ -2048,8 +2142,9 @@ def _build_project_summary(
     project_dir: Path,
     manifest: dict[str, Any],
     onboarding: dict[str, Any],
+    completion_state: dict[int, bool] | None = None,
 ) -> dict[str, Any]:
-    status, progress = _status_from_phase_files(project_dir, manifest)
+    status, progress = _status_from_phase_files(project_dir, manifest, completion_state=completion_state)
     phase0 = (manifest.get("phases") or {}).get("phase_0", {}) or {}
     created_at = phase0.get("completedAt") or datetime.now(timezone.utc).isoformat()
     updated_at = manifest.get("updatedAt") or created_at
@@ -3196,7 +3291,8 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
     try:
         manifest = load_json(project_dir / "project_manifest.json", {})
         onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
-        project = _build_project_summary(project_id, project_dir, manifest, onboarding)
+        completion_state = phase_completion_state(project_dir, manifest)
+        project = _build_project_summary(project_id, project_dir, manifest, onboarding, completion_state=completion_state)
         creative_concept = _build_creative_concept(project_dir, manifest, onboarding)
         skeleton_plan = _build_skeleton_plan(project_dir)
         entities = _build_entities(project_dir, manifest)

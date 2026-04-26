@@ -276,7 +276,7 @@ export function OnboardingWizard() {
             message: job.message || 'Wiring your idea into a visual production plan...',
           },
         ]);
-        updateProjectStatus('generating_assets');
+        updateProjectStatus(currentProject.id, 'generating_assets');
         setCurrentView('project');
       } catch (error) {
         console.error('Failed to submit onboarding:', error);

@@ -31,8 +31,8 @@ interface MorpheusState {
   currentProject: Project | null;
   createProject: (name: string, description: string) => Project;
   selectProject: (project: Project | null) => void;
-  updateProjectStatus: (status: ProjectStatus) => void;
-  updateProjectProgress: (progress: number) => void;
+  updateProjectStatus: (projectId: string, status: ProjectStatus) => void;
+  updateProjectProgress: (projectId: string, progress: number) => void;
   // True when the user explicitly clicked "back to projects". Persisted so
   // page reloads don't undo the user's intent. The desktop reconciliation
   // effect in App.tsx checks this flag before auto-selecting the active
@@ -95,6 +95,7 @@ interface MorpheusState {
   setMessages: (messages: AgentMessage[]) => void;
   addMessage: (message: Omit<AgentMessage, 'id' | 'timestamp'>) => void;
   updateMessage: (id: string, updater: (message: AgentMessage) => AgentMessage) => void;
+  resolveCheckpoint: (messageId: string) => void;
   focusedItem: { type: string; id: string; name: string } | null;
   setFocusedItem: (item: { type: string; id: string; name: string } | null) => void;
 
@@ -214,23 +215,25 @@ export const useMorpheusStore = create<MorpheusState>()(
           // setUserDismissedAutoSelect after calling selectProject(null).
           userDismissedAutoSelect: project === null ? true : false,
         }),
-      updateProjectStatus: (status) => {
+      updateProjectStatus: (projectId, status) => {
         const { currentProject } = get();
         if (!currentProject) return;
+        if (currentProject.id !== projectId) return;
         set({
           currentProject: { ...currentProject, status },
           projects: get().projects.map((p) =>
-            p.id === currentProject.id ? { ...p, status } : p
+            p.id === projectId ? { ...p, status } : p
           ),
         });
       },
-      updateProjectProgress: (progress) => {
+      updateProjectProgress: (projectId, progress) => {
         const { currentProject } = get();
         if (!currentProject) return;
+        if (currentProject.id !== projectId) return;
         set({
           currentProject: { ...currentProject, progress },
           projects: get().projects.map((p) =>
-            p.id === currentProject.id ? { ...p, progress } : p
+            p.id === projectId ? { ...p, progress } : p
           ),
         });
       },
@@ -311,7 +314,10 @@ export const useMorpheusStore = create<MorpheusState>()(
         }
       },
       approveTimeline: () => {
-        get().updateProjectStatus('generating_video');
+        const projectId = get().currentProject?.id;
+        if (projectId) {
+          get().updateProjectStatus(projectId, 'generating_video');
+        }
       },
       linkFrameToDialogue: (frameId, dialogueId) => {
         set((state) => ({
@@ -392,6 +398,14 @@ export const useMorpheusStore = create<MorpheusState>()(
       updateMessage: (id, updater) =>
         set((state) => ({
           messages: state.messages.map((message) => (message.id === id ? updater(message) : message)),
+        })),
+      resolveCheckpoint: (messageId) =>
+        set((state) => ({
+          messages: state.messages.map((message) =>
+            message.id === messageId && message.checkpoint
+              ? { ...message, checkpoint: { ...message.checkpoint, resolved: true } }
+              : message
+          ),
         })),
       focusedItem: null,
       setFocusedItem: (item) => set({ focusedItem: item }),

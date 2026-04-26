@@ -4,8 +4,7 @@ import API from '../services/api';
 import { Check, Film, PanelLeft, Pencil, RefreshCw } from 'lucide-react';
 import type { AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
-
-type CheckpointAction = NonNullable<AgentMessage['checkpoint']>['actions'][number];
+import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
 
 const CHECKPOINT_ACTION_LABEL: Record<CheckpointAction, string> = {
   new_seed: 'New Seed',
@@ -18,7 +17,6 @@ export function MobileAgentChat() {
     messages, 
     addMessage, 
     setMessages,
-    updateMessage,
     currentProject,
     hydrateWorkspace,
     focusedItem, 
@@ -32,8 +30,6 @@ export function MobileAgentChat() {
 
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
-  const [checkpointError, setCheckpointError] = useState<string | null>(null);
-  const [checkpointAction, setCheckpointAction] = useState<CheckpointAction | null>(null);
   const [chatMode, setChatMode] = useState<'suggest' | 'apply' | 'regenerate'>('suggest');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -67,26 +63,8 @@ export function MobileAgentChat() {
     scrollToBottom();
   }, [messages]);
 
-  const activeCheckpointGate =
-    currentProject?.status === 'skeleton_review'
-      ? 'skeleton'
-      : currentProject?.status === 'entity_review'
-        ? 'entity_review'
-        : currentProject?.status === 'reference_review'
-        ? 'references'
-        : currentProject?.status === 'timeline_review'
-          ? 'timeline'
-          : null;
-  const activeCheckpoint = [...messages]
-    .reverse()
-    .find(
-      (message) =>
-        message.role === 'system' &&
-        message.checkpoint &&
-        message.checkpoint.gate === activeCheckpointGate &&
-        !message.checkpoint.resolved &&
-        (!message.checkpoint.projectId || message.checkpoint.projectId === currentProjectId)
-    );
+  const { activeCheckpoint, checkpointError, checkpointAction, handleCheckpointAction } =
+    useCheckpointActions(inputValue, setInputValue, 'mobile checkpoint');
 
   useEffect(() => {
     if (!currentProjectId) {
@@ -96,48 +74,6 @@ export function MobileAgentChat() {
       console.error('Failed to sync mobile chat focus:', error);
     });
   }, [currentProjectId, focusedItem]);
-
-  const handleCheckpointAction = async (message: AgentMessage, action: CheckpointAction) => {
-    if (!currentProject || !message.checkpoint || checkpointAction) {
-      return;
-    }
-    const feedback = inputValue.trim();
-    if (action === 'edit' && !feedback) {
-      setCheckpointError('Add a short change request before sending an edit.');
-      return;
-    }
-    setCheckpointError(null);
-    setCheckpointAction(action);
-    try {
-      if (action === 'new_seed') {
-        await API.skeleton.generate(currentProject.id);
-        const snapshot = await API.workspace.get(currentProject.id);
-        hydrateWorkspace(snapshot);
-      } else if (action === 'edit') {
-        if (message.checkpoint.gate === 'skeleton') {
-          await API.skeleton.requestEdit(currentProject.id, feedback);
-        } else {
-          await API.workflow.requestChanges(currentProject.id, message.checkpoint.gate, feedback);
-        }
-        const snapshot = await API.workspace.get(currentProject.id);
-        hydrateWorkspace(snapshot);
-        setInputValue('');
-      } else if (action === 'accept') {
-        const snapshot = await API.workflow.approve(currentProject.id, message.checkpoint.gate);
-        hydrateWorkspace(snapshot);
-        setInputValue('');
-      }
-      updateMessage(message.id, (current) => ({
-        ...current,
-        checkpoint: current.checkpoint ? { ...current.checkpoint, resolved: true } : current.checkpoint,
-      }));
-    } catch (error) {
-      console.error(`Failed mobile checkpoint action ${action}:`, error);
-      setCheckpointError(error instanceof Error ? error.message : 'Checkpoint action failed.');
-    } finally {
-      setCheckpointAction(null);
-    }
-  };
 
   const handleSend = async () => {
     if (activeCheckpoint) {

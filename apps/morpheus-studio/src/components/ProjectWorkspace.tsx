@@ -34,6 +34,13 @@ const PROJECT_STATUSES: readonly ProjectStatus[] = [
   'complete',
 ] as const;
 
+const REVIEW_STATUSES = new Set<ProjectStatus>([
+  'skeleton_review',
+  'entity_review',
+  'reference_review',
+  'timeline_review',
+]);
+
 export function ProjectWorkspace() {
   const {
     currentProject,
@@ -90,6 +97,7 @@ export function ProjectWorkspace() {
   // trailing refresh when it completes.
   const refreshInFlightRef = useRef<boolean>(false);
   const refreshPendingRef = useRef<boolean>(false);
+  const wsConnectedRef = useRef<boolean>(false);
   const previousCheckpointStatusRef = useRef<ProjectStatus | null>(null);
   const injectedCheckpointKeysRef = useRef<Set<string>>(new Set());
 
@@ -101,6 +109,9 @@ export function ProjectWorkspace() {
 
     const previous = previousCheckpointStatusRef.current;
     previousCheckpointStatusRef.current = projectStatus;
+    if (previous && previous !== projectStatus && REVIEW_STATUSES.has(previous)) {
+      injectedCheckpointKeysRef.current.delete(`${projectId}:${previous}`);
+    }
     const checkpointByStatus: Partial<Record<ProjectStatus, {
       gate: 'skeleton' | 'entity_review' | 'references' | 'timeline';
       content: string;
@@ -280,10 +291,10 @@ export function ProjectWorkspace() {
           const liveProject = bridgeList.items.find((item) => item.id === projectId);
           if (liveProject) {
             if (liveProject.status) {
-              updateProjectStatus(liveProject.status);
+              updateProjectStatus(projectId, liveProject.status);
             }
             if (typeof liveProject.progress === 'number') {
-              updateProjectProgress(liveProject.progress);
+              updateProjectProgress(projectId, liveProject.progress);
             }
           }
         }
@@ -355,18 +366,26 @@ export function ProjectWorkspace() {
     // The websocket already sends `workspace_update` with the full
     // authoritative snapshot. Using these delta events to trigger a
     // second full GET was the main source of refresh storms in prod.
-    const offProjectUpdate = API.ws.on<{ status?: string; progress?: number }>('project_update', (project) => {
+    const offConnected = API.ws.on('connected', () => {
+      wsConnectedRef.current = true;
+    });
+    const offDisconnected = API.ws.on('disconnected', () => {
+      wsConnectedRef.current = false;
+    });
+    const offProjectUpdate = API.ws.on<{ id?: string; status?: string; progress?: number }>('project_update', (project) => {
       if (cancelled || !project) {
         return;
       }
+      const id = project.id || projectId;
+      if (!id) return;
       if (
         typeof project.status === 'string' &&
         PROJECT_STATUSES.includes(project.status as ProjectStatus)
       ) {
-        updateProjectStatus(project.status as ProjectStatus);
+        updateProjectStatus(id, project.status as ProjectStatus);
       }
       if (typeof project.progress === 'number') {
-        updateProjectProgress(project.progress);
+        updateProjectProgress(id, project.progress);
       }
     });
     const offWorkerUpdate = API.ws.on<WorkerStatus>('worker_update', (worker) => {
@@ -377,6 +396,7 @@ export function ProjectWorkspace() {
     });
     return () => {
       cancelled = true;
+      wsConnectedRef.current = false;
       // A1 fix: abort every in-flight refresh (initial load AND polling /
       // WS-driven) so their snapshots cannot land after project switch.
       for (const controller of controllers) {
@@ -388,6 +408,8 @@ export function ProjectWorkspace() {
       refreshPendingRef.current = false;
       offWorkspaceUpdate();
       offWorkerSnapshot();
+      offConnected();
+      offDisconnected();
       offProjectUpdate();
       offWorkerUpdate();
       API.ws.disconnect();
@@ -414,6 +436,9 @@ export function ProjectWorkspace() {
     const nextDelay = () => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
         return Math.max(refreshIntervalRef.current, HIDDEN_REFRESH_INTERVAL_MS);
+      }
+      if (wsConnectedRef.current) {
+        return 30000;
       }
       return refreshIntervalRef.current;
     };

@@ -55,7 +55,13 @@ from supabase_persistence import (
     get_supabase_persistence,
     install_pipeline_event_sink,
 )
-from workspace_api import phase_completion_state, pipeline_runtime_progress
+from workspace_api import (
+    _normalize_pipeline_invalidations,
+    phase_completion_state,
+    pipeline_artifact_progress,
+    pipeline_runtime_progress,
+    resolve_dirty_phase_status,
+)
 
 # Pillar 2.2B — application-level webhook alert dispatcher. All imports
 # from alerts.py are safe even when MORPHEUSWIRE_ALERTS_WEBHOOK_URL is
@@ -1006,6 +1012,30 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
     onboarding_cfg = read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {})
     has_submitted_concept = bool((onboarding_cfg.get("conceptSubmittedAt") or "").strip())
     phase_1_started = (phases.get("phase_1") or {}).get("status") in {"running", "in_progress", "complete"}
+
+    # Audit finding I1: when `pipelineInvalidations` marks a phase
+    # dirty, we must apply the same dirty-phase resolution the sidecar
+    # uses (`workspace_api._status_from_phase_files`). Otherwise the
+    # gateway and sidecar can disagree — e.g. the sidecar correctly
+    # reports `reference_review` after a phase_4 invalidation while
+    # the gateway here would still say `complete` from leftover clips
+    # on disk. The shared helper `resolve_dirty_phase_status` is the
+    # single source of truth.
+    invalidations = _normalize_pipeline_invalidations(workspace_state.get("pipelineInvalidations"))
+    if invalidations:
+        artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph)
+        dirty_status = resolve_dirty_phase_status(
+            approvals,
+            invalidations,
+            artifact_progress,
+            has_skeleton=has_skeleton,
+            has_reference_assets=has_reference_assets,
+            phase_2_complete=phase_2_complete,
+            phase_3_complete=phase_3_complete,
+            pre_assets_approved=pre_assets_approved,
+        )
+        if dirty_status is not None:
+            return {"status": dirty_status, "progress": progress}
 
     # Status string is determined purely by approval + artifact state —
     # NOT by the progress number. The old `max(floor, progress)` pins

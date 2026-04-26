@@ -14,7 +14,6 @@ import type {
   AgentMessage,
   CreativityLevel,
   WorkspaceSnapshot,
-  WorkflowState,
   FrameContext,
 } from '../types';
 
@@ -1018,11 +1017,16 @@ export const WorkflowAPI = {
       body: JSON.stringify({ gate }),
     }).then(normalizeWorkspace),
 
-  requestChanges: (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'timeline' | 'video', feedback: string): Promise<{ ok: boolean; changeRequests: WorkflowState['changeRequests'] }> =>
-    fetchApi(`/api/projects/${projectId}/request-changes`, {
+  // I2 fix: /request-changes now returns the full workspace snapshot
+  // (parity with /approve). Callers can drop the follow-up
+  // `API.workspace.get()` round-trip and hydrateWorkspace() with the
+  // returned snapshot directly. The legacy `changeRequests` list lives
+  // at `snapshot.workflow?.changeRequests`.
+  requestChanges: (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'timeline' | 'video', feedback: string): Promise<WorkspaceSnapshot> =>
+    fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/request-changes`, {
       method: 'POST',
       body: JSON.stringify({ gate, feedback }),
-    }),
+    }).then(normalizeWorkspace),
 };
 
 // ============================================================================
@@ -1387,7 +1391,7 @@ export const WorkersAPI = {
 // ============================================================================
 
 export type WebSocketMessage =
-  | { type: 'workspace_update'; data: WorkspaceSnapshot }
+  | { type: 'workspace_update'; data: WorkspaceSnapshot; seq?: number }
   | { type: 'worker_snapshot'; data: WorkerStatus[] }
   | { type: 'worker_update'; data: WorkerStatus }
   | { type: 'worker_complete'; data: { workerId: string; result: unknown } }
@@ -1421,12 +1425,16 @@ export class WebSocketService {
   // a stale reconnect timer from racing with a new connect for a different
   // project and leaving both sockets alive.
   private connectionGeneration = 0;
+  private lastWorkspaceSeq = 0;
+  private fallbackWorkspaceSeq = 0;
 
   connect(projectId: string): void {
     this.clearReconnectTimer();
     this.intentionallyClosed = false;
     this.projectId = projectId;
     this.reconnectAttempts = 0;
+    this.lastWorkspaceSeq = 0;
+    this.fallbackWorkspaceSeq = 0;
     this.connectionGeneration++;
     void this.doConnect(this.connectionGeneration);
   }
@@ -1493,14 +1501,27 @@ export class WebSocketService {
         try {
           const message: WebSocketMessage = JSON.parse(event.data);
           if (message.type === 'workspace_update') {
-            this.emit(message.type, await normalizeWorkspace(message.data));
+            const seq = typeof message.seq === 'number' ? message.seq : ++this.fallbackWorkspaceSeq;
+            const normalized = await normalizeWorkspace(message.data);
+            if (generation !== this.connectionGeneration) return;
+            if (seq >= this.lastWorkspaceSeq) {
+              this.lastWorkspaceSeq = seq;
+              this.emit(message.type, normalized);
+            }
             return;
           }
           if (message.type === 'frame_generated' || message.type === 'entity_image_generated' || message.type === 'storyboard_generated') {
-            this.emit(message.type, {
+            const resolved = {
               ...message.data,
               imageUrl: await resolveProjectMediaUrl(message.data.imageUrl),
-            });
+            };
+            // B5 fix: same generation re-check after the await. Per-frame
+            // sequence tracking isn't worth the bookkeeping cost — if two
+            // frame_generated events for the same frameId arrive close
+            // together, either is acceptable; we just need to make sure
+            // we don't emit into a stale connection.
+            if (generation !== this.connectionGeneration) return;
+            this.emit(message.type, resolved);
             return;
           }
           this.emit(message.type, message.data);
@@ -1529,6 +1550,23 @@ export class WebSocketService {
     if (this.intentionallyClosed) return;
     if (this.reconnectAttempts >= this.maxReconnectAttempts) {
       console.error('[WebSocket] Max reconnect attempts reached');
+      this.emit('reconnect_exhausted', { closeCode });
+      const generationAtSchedule = this.connectionGeneration;
+      this.clearReconnectTimer();
+      this.reconnectTimer = setTimeout(() => {
+        this.reconnectTimer = null;
+        if (this.intentionallyClosed) return;
+        if (generationAtSchedule !== this.connectionGeneration) return;
+        void (async () => {
+          try {
+            await refreshApiAccessToken();
+          } catch (err) {
+            console.warn('[WebSocket] Token refresh before slow retry failed:', err);
+          }
+          if (generationAtSchedule !== this.connectionGeneration) return;
+          await this.doConnect(generationAtSchedule);
+        })();
+      }, 30000);
       return;
     }
 
@@ -1575,6 +1613,8 @@ export class WebSocketService {
     const socket = this.ws;
     this.ws = null;
     this.projectId = null;
+    this.lastWorkspaceSeq = 0;
+    this.fallbackWorkspaceSeq = 0;
     if (socket) {
       try {
         socket.close();

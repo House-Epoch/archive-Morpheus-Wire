@@ -21,7 +21,7 @@ import sys
 import time
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -901,6 +901,10 @@ sentinel = Sentinel(SINGLE_PROJECT_DIR) if SINGLE_PROJECT_DIR is not None else N
 agent_mgr = AgentProcessManager()
 http_client: httpx.AsyncClient | None = None  # initialized in lifespan
 ui_pipeline_jobs: dict[str, dict[str, Any]] = {}
+_scheduled_job_sync_tasks: set[asyncio.Task[Any]] = set()
+_video_preflight_repair_tasks: set[asyncio.Task[Any]] = set()
+_queue_prelaunch_tasks: set[asyncio.Task[Any]] = set()
+_catchup_last_run: dict[str, tuple[float, str]] = {}
 server_loop: asyncio.AbstractEventLoop | None = None
 project_asset_revision = 0
 project_asset_event: dict[str, Any] | None = None
@@ -1159,6 +1163,14 @@ async def lifespan(app: FastAPI):
     if sentinel is not None:
         sentinel.stop()
     await agent_mgr.kill_all()
+    for task_set in (_video_preflight_repair_tasks, _queue_prelaunch_tasks, _scheduled_job_sync_tasks):
+        pending = [task for task in task_set if not task.done()]
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        task_set.clear()
+
     if persistence is not None:
         await persistence.aclose()
     await http_client.aclose()
@@ -1435,26 +1447,29 @@ def _assert_project(project_id: str) -> Path:
     return project_dir
 
 
-def _workspace_snapshot(project_id: str) -> dict[str, Any]:
+def _workspace_snapshot(project_id: str, workers: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     project_dir = _assert_project(project_id)
     snapshot = build_workspace_snapshot(project_id, project_dir)
-    workers = _local_project_workers_payload()
+    if workers is None:
+        workers = _local_project_workers_payload()
     snapshot["workers"] = workers
 
-    active_jobs = [
-        job
-        for job in ui_pipeline_jobs.values()
-        if str(job.get("projectId") or project_id) == project_id
-        if job.get("status") == "running"
-        and (job.get("process") is None or job["process"].returncode is None)
+    active_workers = [
+        worker
+        for worker in workers
+        if str(worker.get("status") or "") in {"running", "idle"}
     ]
-    if active_jobs:
-        active_job = max(active_jobs, key=lambda job: int(job.get("activePhase") or 0))
+    if active_workers:
+        active_worker = max(
+            active_workers,
+            key=lambda worker: int(worker.get("targetPhase") or worker.get("activePhase") or 0),
+        )
+        target_phase = int(active_worker.get("targetPhase") or active_worker.get("activePhase") or 0)
         project = dict(snapshot.get("project") or {})
-        project["status"] = _pipeline_status_for_phase(int(active_job.get("activePhase") or 0))
+        project["status"] = _pipeline_status_for_phase(target_phase)
         project["progress"] = max(
             int(project.get("progress") or 0),
-            int(active_job.get("progress") or 0),
+            int(active_worker.get("progress") or 0),
         )
         snapshot["project"] = project
 
@@ -1505,23 +1520,8 @@ async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
     # makes this safe to call on the 1 s / 5 s WS cadence — see
     # _refresh_project_scaffold docstring for the rationale.
     await _refresh_project_scaffold(project_id)
-    snapshot = _workspace_snapshot(project_id)
     workers = await _project_workers_payload_async(project_id)
-    snapshot["workers"] = workers
-
-    active_workers = [
-        worker
-        for worker in workers
-        if str(worker.get("status") or "") in {"running", "idle"}
-    ]
-    if active_workers:
-        active_worker = max(active_workers, key=lambda worker: int(worker.get("targetPhase") or 0))
-        project = dict(snapshot.get("project") or {})
-        project["status"] = _pipeline_status_for_phase(int(active_worker.get("targetPhase") or 0))
-        project["progress"] = max(int(project.get("progress") or 0), int(active_worker.get("progress") or 0))
-        snapshot["project"] = project
-
-    return snapshot
+    return _workspace_snapshot(project_id, workers=workers)
 
 
 def _chat_history_path() -> Path:
@@ -2211,7 +2211,12 @@ def _supabase_job_to_worker_payload(
         # the UI render a "last updated Xm ago" banner when polling
         # stalls out — distinguishes "0% because nothing's running"
         # from "0% because the feed is stale".
-        "statusAsOf": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "statusAsOf": str(
+            row.get("updated_at")
+            or row.get("updatedAt")
+            or row.get("created_at")
+            or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        ),
         # Position in the global queue. 1 = next up once the current
         # running job finishes. None if the job isn't queued. The UI uses
         # this to render "Waiting in queue — 2 jobs ahead" etc.
@@ -2353,7 +2358,9 @@ def _schedule_job_sync(job: dict[str, Any]) -> None:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return
-    loop.create_task(_sync_job_state_to_supabase(job))
+    task = loop.create_task(_sync_job_state_to_supabase(job))
+    _scheduled_job_sync_tasks.add(task)
+    task.add_done_callback(_scheduled_job_sync_tasks.discard)
 
 
 def _pipeline_status_for_phase(phase_number: int) -> str:
@@ -2417,6 +2424,11 @@ def _pipeline_spawn_kwargs(job_name: str, target_phase: int) -> dict[str, Any]:
         return {
             "prelaunch": _finalize_review_and_resume_phase4,
             "prelaunch_message": "Applying review updates before frame generation...",
+        }
+    if job_name == "video_generation" or target_phase == 5:
+        return {
+            "prelaunch": _finalize_entity_edits_before_phase5,
+            "prelaunch_message": "Refreshing video direction before clip generation...",
         }
     return {}
 
@@ -3113,7 +3125,10 @@ async def _spawn_video_preflight_repair_job() -> dict[str, Any]:
             job["message"] = f"Video Prep Repair failed: {exc}"
             _schedule_job_sync(job)
 
-    job["task"] = asyncio.create_task(_watch())
+    task = asyncio.create_task(_watch())
+    _video_preflight_repair_tasks.add(task)
+    task.add_done_callback(_video_preflight_repair_tasks.discard)
+    job["task"] = task
     return job
 
 
@@ -3122,7 +3137,8 @@ _SCAFFOLD_REFRESH_TTL_SECONDS = max(
     float(os.environ.get("SCREENWIRE_SCAFFOLD_REFRESH_TTL_SECONDS", "3") or 3),
 )
 _scaffold_refresh_state: dict[str, float] = {}
-_scaffold_refresh_lock = asyncio.Lock()
+_scaffold_refresh_locks: dict[str, asyncio.Lock] = {}
+_scaffold_refresh_locks_guard = asyncio.Lock()
 
 
 async def _refresh_project_scaffold(project_id: str) -> None:
@@ -3158,11 +3174,22 @@ async def _refresh_project_scaffold(project_id: str) -> None:
     if persistence is None:
         return
     now = time.monotonic()
-    async with _scaffold_refresh_lock:
+    async with _scaffold_refresh_locks_guard:
+        lock = _scaffold_refresh_locks.get(project_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            _scaffold_refresh_locks[project_id] = lock
+        stale_cutoff = now - 60.0
+        for stale_project_id, last_seen in list(_scaffold_refresh_state.items()):
+            if stale_project_id != project_id and last_seen < stale_cutoff:
+                _scaffold_refresh_locks.pop(stale_project_id, None)
+                _scaffold_refresh_state.pop(stale_project_id, None)
+
+    async with lock:
         last = _scaffold_refresh_state.get(project_id, 0.0)
         if now - last < _SCAFFOLD_REFRESH_TTL_SECONDS:
             return
-        _scaffold_refresh_state[project_id] = now
+        _scaffold_refresh_state[project_id] = time.monotonic()
     try:
         await persistence.hydrate_project_tree(
             project_id,
@@ -3341,6 +3368,22 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     workspace_state = _workspace_state()
     approvals = dict((workspace_state.get("approvals") or {}))
     invalidations = load_pipeline_invalidations(PROJECT_DIR)
+    catchup_signature = json.dumps(
+        {
+            "approvals": approvals,
+            "invalidations": invalidations,
+        },
+        sort_keys=True,
+        default=str,
+    )
+    now = time.monotonic()
+    last_catchup = _catchup_last_run.get(project_id)
+    if last_catchup is not None:
+        last_at, last_signature = last_catchup
+        if now - last_at < 5.0 and last_signature == catchup_signature:
+            return
+    _catchup_last_run[project_id] = (now, catchup_signature)
+
     artifact_progress = pipeline_artifact_progress(PROJECT_DIR, manifest)
     dirty_phases = {
         int(str(key).split("_", 1)[1])
@@ -3350,11 +3393,6 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     expected_frames = int(artifact_progress.get("expectedFrameCount") or 0)
     composed_frames = int(artifact_progress.get("composedFrameCount") or 0)
     frames_incomplete = expected_frames > 0 and composed_frames < expected_frames
-    if approvals.get("timelineApprovedAt") and not frames_incomplete and 4 not in dirty_phases:
-        preflight_error = _video_generation_preflight_error()
-        if preflight_error:
-            await _spawn_video_preflight_repair_job()
-            return
 
     if _queue_execution_enabled():
         active_jobs = await _active_queue_jobs(project_id)
@@ -3375,6 +3413,12 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     if active_jobs:
         log("PipelineCatchup", "Skipped catch-up because active jobs are already running", project_id=project_id, active_job_count=len(active_jobs))
         return
+
+    if approvals.get("timelineApprovedAt") and not frames_incomplete and 4 not in dirty_phases:
+        preflight_error = _video_generation_preflight_error()
+        if preflight_error:
+            await _spawn_video_preflight_repair_job()
+            return
 
     next_target = _next_pipeline_target(manifest, approvals, artifact_progress, invalidations)
     if next_target is None:
@@ -3693,6 +3737,54 @@ async def _finalize_review_and_resume_phase4(job: dict[str, Any] | None = None) 
         clear_review_entity_changes(PROJECT_DIR)
 
 
+async def _finalize_entity_edits_before_phase5(job: dict[str, Any] | None = None) -> None:
+    changes = load_review_entity_changes(PROJECT_DIR)
+    if not changes:
+        return
+
+    from graph.frame_enricher import apply_frame_enrichment, re_enrich_frames
+    from graph.runtime_state import save_graph_projection
+    from graph.store import GraphStore
+
+    store = GraphStore(PROJECT_DIR)
+    graph = store.load()
+    impacted_frames = _review_change_impacted_frames(graph, changes)
+    if not impacted_frames:
+        return
+
+    xai_key = os.getenv("XAI_API_KEY", "")
+    if xai_key:
+        if job is not None:
+            job["progress"] = max(int(job.get("progress") or 0), 12)
+            job["message"] = "Refreshing video direction for reviewed entities..."
+        correction_issues = [
+            {
+                "frame_id": frame_id,
+                "what": (
+                    "Entity review changes landed after frame composition. "
+                    "Refresh video-facing shot, motion, and blocking guidance so clips match "
+                    "the latest approved entity state."
+                ),
+            }
+            for frame_id in impacted_frames
+        ]
+        for result in await re_enrich_frames(graph, correction_issues, api_key=xai_key, max_concurrent=8):
+            if "error" in result:
+                log("ReviewFinalize", f"Phase-5 re-enrichment warning for {result.get('frame_id')}: {result['error']}")
+                continue
+            apply_frame_enrichment(graph, result)
+        save_graph_projection(graph, PROJECT_DIR, store=store)
+
+    if job is not None:
+        job["progress"] = max(int(job.get("progress") or 0), 20)
+        job["message"] = "Rebuilding video prompts after reviewed entity edits..."
+
+    await _run_project_script(str(APP_DIR / "skills" / "graph_assemble_prompts"), "--project-dir", str(PROJECT_DIR), label="phase5_review_graph_assemble_prompts", job=job)
+    await _run_project_script(str(APP_DIR / "skills" / "graph_validate_video_direction"), "--project-dir", str(PROJECT_DIR), "--fix", label="phase5_review_graph_validate_video_direction", job=job)
+    await _run_project_script(str(APP_DIR / "skills" / "graph_materialize"), "--project-dir", str(PROJECT_DIR), label="phase5_review_graph_materialize", job=job)
+    clear_review_entity_changes(PROJECT_DIR)
+
+
 def _focus_target_context_summary(target: dict[str, Any]) -> str:
     target_type = str(target.get("type") or "").strip().lower()
     target_id = str(target.get("id") or "").strip()
@@ -3817,12 +3909,21 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
 
     normalized_gate = str(gate or "").strip().lower()
     if normalized_gate == "timeline":
+        # Validate gate name explicitly (raises HTTPException on unknown gates).
+        _approval_key(gate)
         approvals = _apply_gate_approval(state, gate)
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
         preflight_error = _video_generation_preflight_error()
         if preflight_error:
             await _spawn_video_preflight_repair_job()
             return await _workspace_snapshot_async(project_id)
+        await _spawn_pipeline_phase_job(
+            "video_generation",
+            5,
+            display_name="Video Generation",
+            **_pipeline_spawn_kwargs("video_generation", 5),
+        )
+        return await _workspace_snapshot_async(project_id)
 
     if normalized_gate == "skeleton":
         approvals = _apply_gate_approval(state, gate)
@@ -3855,12 +3956,6 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                 display_name="Frame Generation",
                 **_pipeline_spawn_kwargs("frame_generation", 4),
             )
-    elif normalized_gate == "timeline":
-        await _spawn_pipeline_phase_job(
-            "video_generation",
-            5,
-            display_name="Video Generation",
-        )
     else:
         _approval_key(gate)
 
@@ -4144,11 +4239,98 @@ async def _spawn_pipeline_phase_job(
             "startedAt": started_at.isoformat(),
         }
 
+        dispatch_correlation_id = current_correlation_id()
         if prelaunch is not None:
             job["progress"] = max(int(job.get("progress") or 0), 10)
             job["message"] = prelaunch_message or f"Preparing {job['name'].lower()}..."
-            await prelaunch(job)
-            prelaunch_completed = True
+            queue_message = str(job["message"])
+            hold_until = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
+            await persistence.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_name,
+                status="queued",
+                progress=int(job.get("progress") or 0),
+                message=queue_message,
+                active_phase=int(job.get("activePhase") or active_phase),
+                target_phase=target_phase,
+                cancel_requested=False,
+                payload={
+                    "phaseNumbers": phases,
+                    "cancelRequested": False,
+                    "correlation_id": dispatch_correlation_id,
+                    "skeletonOnly": bool(skeleton_only),
+                    "prelaunchPending": True,
+                    "prelaunch_pending": True,
+                },
+                worker_name="",
+                attempt_count=0,
+                next_eligible_at=hold_until,
+            )
+            job["correlationId"] = dispatch_correlation_id
+
+            async def _run_queue_prelaunch() -> None:
+                try:
+                    await prelaunch(job)
+                    sync_result = await persistence.sync_project_tree(project_dir)
+                    log(
+                        "Queue",
+                        "Synced project tree after queued prelaunch",
+                        project_id=project_id,
+                        job_name=job_name,
+                        target_phase=target_phase,
+                        synced=sync_result.get("synced", 0),
+                        skipped=sync_result.get("skipped", 0),
+                    )
+                    await persistence.update_pipeline_job(
+                        project_id=project_id,
+                        job_key=job_name,
+                        status="queued",
+                        progress=int(job.get("progress") or 0),
+                        message=f"Queued: {running_message or progress_message}",
+                        active_phase=int(job.get("activePhase") or active_phase),
+                        target_phase=target_phase,
+                        cancel_requested=False,
+                        payload={
+                            "phaseNumbers": phases,
+                            "cancelRequested": False,
+                            "correlation_id": dispatch_correlation_id,
+                            "skeletonOnly": bool(skeleton_only),
+                            "prelaunchPending": False,
+                            "prelaunch_pending": False,
+                        },
+                        worker_name="",
+                        attempt_count=0,
+                        next_eligible_at=None,
+                    )
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    await persistence.update_pipeline_job(
+                        project_id=project_id,
+                        job_key=job_name,
+                        status="error",
+                        progress=100,
+                        message=f"Prelaunch failed for {job['name']}: {exc}",
+                        active_phase=int(job.get("activePhase") or active_phase),
+                        target_phase=target_phase,
+                        cancel_requested=False,
+                        payload={
+                            "phaseNumbers": phases,
+                            "cancelRequested": False,
+                            "correlation_id": dispatch_correlation_id,
+                            "skeletonOnly": bool(skeleton_only),
+                            "prelaunchPending": False,
+                            "prelaunch_pending": False,
+                            "prelaunchError": str(exc),
+                        },
+                        worker_name="",
+                    )
+
+            task = asyncio.create_task(_run_queue_prelaunch())
+            _queue_prelaunch_tasks.add(task)
+            task.add_done_callback(_queue_prelaunch_tasks.discard)
+            log("Queue", "Queued pipeline job with async prelaunch", project_id=project_id, job_name=job_name, target_phase=target_phase, phases=phases)
+            return job
 
         try:
             sync_result = await persistence.sync_project_tree(project_dir)
@@ -4168,7 +4350,6 @@ async def _spawn_pipeline_phase_job(
             # the job payload in run_claimed_job() and re-binds the same ID
             # into its own ContextVar so the [cid=...] prefix carries
             # through subprocess stdout.
-            dispatch_correlation_id = current_correlation_id()
             # Phase-3 loop fix (2026-04-24): every fresh enqueue resets
             # attempt_count and next_eligible_at. Without this, a prior
             # failure's attempt_count/backoff timer carried into the new
@@ -4753,16 +4934,7 @@ async def generate_project_skeleton(project_id: str):
 
 @app.post("/api/projects/{project_id}/skeleton/approve")
 async def approve_project_skeleton(project_id: str):
-    _assert_project(project_id)
-    state = _workspace_state()
-    approvals = _apply_gate_approval(state, "skeleton")
-    await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
-    await _spawn_pipeline_phase_job(
-        "preproduction_build",
-        2,
-        display_name="Preproduction Build",
-    )
-    return await _workspace_snapshot_async(project_id)
+    return await _continue_workflow_gate(project_id, "skeleton")
 
 
 @app.post("/api/projects/{project_id}/approve")
@@ -4793,7 +4965,15 @@ async def request_project_changes(project_id: str, req: UIChangeRequest):
         approvals,
         current_gate=_current_gate_for_approval_gate(req.gate),
     )
-    return {"ok": True, "changeRequests": requests}
+    # I2 fix: return the full workspace snapshot here (parity with
+    # /approve). The previous `{ok, changeRequests}` payload forced the
+    # frontend to make a follow-up GET /workspace to refresh approvals,
+    # gate state, and any side effects of the just-cleared approval —
+    # opening a brief window where the UI showed stale state and double-
+    # billed the user for the round-trip. The snapshot already exposes
+    # `workflow.changeRequests`, so call sites can read the same list
+    # they used to read off the legacy shape, just one level deeper.
+    return await _workspace_snapshot_async(project_id)
 
 
 @app.post("/api/projects/{project_id}/skeleton/edit-request")
@@ -5689,9 +5869,11 @@ async def project_events_socket(websocket: WebSocket, project_id: str):
     try:
         log("WebSocket", "Accepted project websocket", project_id=project_id)
         await websocket.send_json({"type": "connected", "data": {"projectId": project_id}})
+        ws_seq_counter = 0
         snapshot = await _workspace_snapshot_async(project_id)
-        worker_snapshot = await _project_workers_payload_async(project_id)
-        await websocket.send_json({"type": "workspace_update", "data": snapshot})
+        worker_snapshot = snapshot["workers"]
+        ws_seq_counter += 1
+        await websocket.send_json({"type": "workspace_update", "data": snapshot, "seq": ws_seq_counter})
         await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
         await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
         last_asset_revision = project_asset_revision
@@ -5705,8 +5887,9 @@ async def project_events_socket(websocket: WebSocket, project_id: str):
                 if project_asset_revision != last_asset_revision:
                     last_asset_revision = project_asset_revision
                     snapshot = await _workspace_snapshot_async(project_id)
-                    worker_snapshot = await _project_workers_payload_async(project_id)
-                    await websocket.send_json({"type": "workspace_update", "data": snapshot})
+                    worker_snapshot = snapshot["workers"]
+                    ws_seq_counter += 1
+                    await websocket.send_json({"type": "workspace_update", "data": snapshot, "seq": ws_seq_counter})
                     await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
                     await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
                     if project_asset_event is not None:
@@ -5726,8 +5909,9 @@ async def project_events_socket(websocket: WebSocket, project_id: str):
                 if time.monotonic() - last_full_push < 5.0:
                     continue
                 snapshot = await _workspace_snapshot_async(project_id)
-                worker_snapshot = await _project_workers_payload_async(project_id)
-                await websocket.send_json({"type": "workspace_update", "data": snapshot})
+                worker_snapshot = snapshot["workers"]
+                ws_seq_counter += 1
+                await websocket.send_json({"type": "workspace_update", "data": snapshot, "seq": ws_seq_counter})
                 await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
                 await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
                 for worker in worker_snapshot:
