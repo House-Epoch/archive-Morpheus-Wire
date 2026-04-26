@@ -10,6 +10,7 @@ from .xai_client import (
     is_multi_agent_model,
     resolve_model_alias,
 )
+from .morpheus_agent import MorpheusAgent, extract_visual_references
 
 __all__ = [
     "DEFAULT_MULTI_AGENT_MODEL",
@@ -19,5 +20,7 @@ __all__ = [
     "XAIClient",
     "build_prompt_cache_key",
     "is_multi_agent_model",
+    "MorpheusAgent",
+    "extract_visual_references",
     "resolve_model_alias",
 ]

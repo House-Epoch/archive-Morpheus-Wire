@@ -43,9 +43,8 @@ from tenacity import (
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
+from llm.morpheus_agent import MorpheusAgent, extract_visual_references
 from llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
-from llm.project_tools import build_project_tools, make_project_tool_executor
-from llm.xai_client import SyncXAIClient
 from media_paths import frame_image_path, frame_video_path
 from runtime_logging import configure_logging, log_event, log_exception
 from graph.api import (
@@ -3894,18 +3893,16 @@ def _run_morpheus_chat(
     system_prompt += _focus_summary(focus_target, focus_targets)
     system_prompt += _stage_context_summary()
 
-    tool_executor = make_project_tool_executor(
+    agent = MorpheusAgent(
+        api_key=XAI_API_KEY,
         project_root=PROJECT_DIR,
         repo_root=APP_DIR,
         skills_dir=APP_DIR / "skills",
     )
-    client = SyncXAIClient(api_key=XAI_API_KEY)
-    return client.generate_text_with_tools(
-        prompt=content,
+    return agent.run(
+        content,
         system_prompt=system_prompt,
-        tools=build_project_tools(),
-        tool_executor=tool_executor,
-        task_hint="morpheus-ui-chat",
+        mode=mode_normalized,
         cache_key=f"{PROJECT_DIR.name}-ui-chat-{mode_normalized}",
         max_tool_turns=16,
     )
@@ -5548,12 +5545,14 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
     history.append(user_message)
 
     response_text = _run_morpheus_chat(req.content, req.focusTarget, req.focusTargets, req.mode)
+    display_text, attachments = extract_visual_references(response_text)
     agent_message = {
         "id": f"agent-{int(datetime.now(timezone.utc).timestamp() * 1000)}",
         "role": "agent",
-        "content": response_text,
+        "content": display_text or response_text,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "mode": req.mode,
+        "attachments": attachments,
     }
     history.append(agent_message)
     _save_chat_history(history)

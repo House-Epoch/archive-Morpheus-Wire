@@ -353,6 +353,7 @@ class UsageTracker:
         user_id: str | None = None,
         request_id: str | None = None,
         prompt_cache_key: str | None = None,
+        tier: str | None = None,
         metadata: dict[str, Any] | None = None,
         estimated_cost_usd: float | None = None,
     ) -> None:
@@ -370,11 +371,16 @@ class UsageTracker:
                 reasoning_tokens=reasoning_tokens,
                 cached_input_tokens=cached_input_tokens,
             )
+        tier_clean = str(tier or "").strip().lower() or None
+        metadata_out = dict(metadata or {})
+        if tier_clean:
+            metadata_out.setdefault("tier", tier_clean)
         payload: dict[str, Any] = {
             "usage_job_id": usage_job.id if usage_job else None,
             "project_id": resolved_project,
             "team_id": resolved_team,
             "user_id": resolved_user,
+            "tier": tier_clean,
             "provider": provider,
             "model": model,
             "request_kind": request_kind,
@@ -385,7 +391,7 @@ class UsageTracker:
             "estimated_cost_usd": round(float(estimated_cost_usd), 6),
             "request_id": request_id,
             "prompt_cache_key": prompt_cache_key,
-            "metadata": metadata or {},
+            "metadata": metadata_out,
         }
         await self._enqueue(TOKEN_USAGE_TABLE, payload)
 
@@ -691,6 +697,7 @@ class UsageContext:
     run_id: str | None = None
     phase: str | None = None
     handler: str | None = None
+    tier: str | None = None
 
 
 CURRENT_CONTEXT: ContextVar[UsageContext] = ContextVar("usage_context", default=UsageContext())
@@ -711,6 +718,7 @@ def set_current_context(**fields: Any) -> UsageContext:
         run_id=fields.get("run_id", current.run_id),
         phase=fields.get("phase", current.phase),
         handler=fields.get("handler", current.handler),
+        tier=fields.get("tier", current.tier),
     )
     CURRENT_CONTEXT.set(merged)
     return merged
@@ -727,6 +735,7 @@ def activate_usage_context(**fields: Any):
         run_id=fields.get("run_id", current.run_id),
         phase=fields.get("phase", current.phase),
         handler=fields.get("handler", current.handler),
+        tier=fields.get("tier", current.tier),
     )
     token = CURRENT_CONTEXT.set(merged)
     try:

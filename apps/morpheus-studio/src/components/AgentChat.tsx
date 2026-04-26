@@ -3,6 +3,7 @@ import { useMorpheusStore } from '../store';
 import API, { wsService } from '../services/api';
 import { Check, Focus, Pencil, RefreshCw, SendHorizontal } from 'lucide-react';
 import type { AgentMessage } from '../types';
+import { ChatVisualAttachments } from './ChatVisualAttachments';
 
 type CheckpointAction = NonNullable<AgentMessage['checkpoint']>['actions'][number];
 
@@ -270,6 +271,7 @@ export function AgentChat() {
               <div className={`chat-bubble ${message.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-agent'}`}>
                 <span>{message.content}</span>
               </div>
+              {message.role === 'agent' && <ChatVisualAttachments attachments={message.attachments} />}
               <span className="chat-timestamp">
                 {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>

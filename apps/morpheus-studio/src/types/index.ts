@@ -291,6 +291,12 @@ export interface AgentMessage {
     id: string;
     name: string;
   };
+  attachments?: AgentMessageAttachment[];
+}
+
+export interface AgentMessageAttachment {
+  type: 'frame' | 'cast' | 'location' | 'prop' | 'scene' | 'storyboard' | 'lighting' | 'blocking';
+  id: string;
 }
 
 export interface WorkerSubStage {

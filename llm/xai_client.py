@@ -169,6 +169,7 @@ def _track_xai_usage(
     project_id = getattr(context, "project_id", None) if context else None
     team_id = getattr(context, "team_id", None) if context else None
     user_id = getattr(context, "user_id", None) if context else None
+    tier = getattr(context, "tier", None) if context else None
     # ThreadPoolExecutor workers don't inherit the ContextVar set in the
     # main thread (Python's threading doesn't propagate contextvars
     # automatically). The worker plants SCREENWIRE_CURRENT_* on the
@@ -195,6 +196,8 @@ def _track_xai_usage(
             user_id=user_id,
             request_id=getattr(response, "id", None),
             prompt_cache_key=cache_key or None,
+            tier=tier,
+            metadata={"tier": tier} if tier else None,
             **usage,
         )
         # Schedule without awaiting — the tracker drains its own queue.
@@ -570,6 +573,47 @@ class SyncXAIClient(_BaseXAIClient):
         response = self.client.chat.completions.create(**request)
         _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
         return _extract_chat_text(response)
+
+    def generate_json(
+        self,
+        *,
+        schema: dict[str, Any],
+        prompt: str | None = None,
+        system_prompt: str = "",
+        messages: Optional[list[dict[str, Any]]] = None,
+        model: str = DEFAULT_REASONING_MODEL,
+        task_hint: str = "",
+        temperature: float = 0.0,
+        max_tokens: int | None = 4096,
+        cache_key: str = "",
+        schema_name: str = "screenwire_output",
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        resolved_model = resolve_model_alias(model, task_hint=task_hint)
+        if is_multi_agent_model(resolved_model):
+            resolved_model = DEFAULT_REASONING_MODEL
+
+        request: dict[str, Any] = {
+            "model": resolved_model,
+            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
+            "temperature": temperature,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": schema_name,
+                    "schema": schema,
+                    "strict": True,
+                },
+            },
+            **kwargs,
+        }
+        if max_tokens is not None:
+            request["max_tokens"] = max_tokens
+        if cache_key:
+            request["extra_headers"] = {"x-grok-conv-id": cache_key}
+        response = self.client.chat.completions.create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
+        return _parse_json_response(_extract_chat_text(response), context=schema_name)
 
     def generate_text_with_tools(
         self,

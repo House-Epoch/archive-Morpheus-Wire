@@ -3,6 +3,7 @@ import { useMorpheusStore } from '../store';
 import API from '../services/api';
 import { Check, Film, PanelLeft, Pencil, RefreshCw } from 'lucide-react';
 import type { AgentMessage } from '../types';
+import { ChatVisualAttachments } from './ChatVisualAttachments';
 
 type CheckpointAction = NonNullable<AgentMessage['checkpoint']>['actions'][number];
 
@@ -372,6 +373,7 @@ export function MobileAgentChat() {
               }}>
                 {message.content}
               </div>
+              {message.role === 'agent' && <ChatVisualAttachments attachments={message.attachments} />}
               <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
                 {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>
