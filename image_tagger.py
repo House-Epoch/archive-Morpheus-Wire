@@ -208,9 +208,25 @@ def tag_image(
         else:
             img.save(tmp_path, "PNG")
         os.replace(tmp_path, image_path)
+    except FileNotFoundError as exc:
+        # The tagger races with `sync_project_tree(unlink_uploaded=True)`:
+        # the worker may unlink the source image (and its parent dir) AFTER
+        # we read it but BEFORE the os.replace lands the tagged copy. Treat
+        # this as a benign skip — the file the tagger was about to overwrite
+        # is gone anyway, and crashing the watchdog observer thread (which
+        # is what an unhandled exception here does) breaks tagging for every
+        # subsequent file in this run.
+        print(
+            f"[ImageTagger] Skipped tag (source removed mid-write): {image_path.name} ({exc})",
+            file=sys.stderr,
+        )
+        return False
     finally:
         if tmp_path.exists():
-            tmp_path.unlink()
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
 
     print(f"[ImageTagger] Tagged: {image_path.name} → \"{label}\"")
 

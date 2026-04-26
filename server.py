@@ -3361,6 +3361,25 @@ async def _overlay_asset_index_onto_local_graph(
                 exc,
                 extra={"event": "asset_index_graph_snapshot_sync_failed", "project_id": project_id},
             )
+        # Also re-upload the raw `narrative_graph.json` storage object so
+        # `screenwire_project_assets` matches the snapshot table we just
+        # pushed. Workers hydrate from the storage object, not the
+        # snapshot table; without this resync the next worker reads a
+        # pre-patch graph and (on its next ensure_project) clobbers the
+        # snapshot back to the stale state we just self-healed.
+        try:
+            await persistence.ensure_asset_synced(
+                project_dir,
+                "graph/narrative_graph.json",
+                local_path=graph_path,
+            )
+        except Exception as exc:
+            logging.getLogger("ScaffoldRefresh").warning(
+                "Asset-index graph object resync failed for %s: %s",
+                project_id,
+                exc,
+                extra={"event": "asset_index_graph_object_resync_failed", "project_id": project_id},
+            )
 
 
 async def _ensure_pipeline_catchup(project_id: str) -> None:

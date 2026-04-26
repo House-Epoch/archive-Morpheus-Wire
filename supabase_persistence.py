@@ -1512,6 +1512,37 @@ class SupabasePersistence:
             reason="tree_sync_storage_pointers",
         )
 
+        # Re-upload `graph/narrative_graph.json` as a storage object so the
+        # raw file in `screenwire_project_assets` matches the snapshot table
+        # we just pushed. The fan-out above uploaded the file alongside other
+        # assets — but with `concurrency=16` ordering is non-deterministic,
+        # so the storage-object copy may have been uploaded BEFORE the
+        # per-entity patches landed in memory. The next worker (e.g. Phase
+        # 4 frame_generation) hydrates from the storage object, not from
+        # the snapshot table, so it would otherwise start with a graph that
+        # is missing every entity / frame storage_object_path. When that
+        # worker finishes (success or failure) it calls
+        # `ensure_project(include_graph_snapshot=True)`, which clobbers the
+        # snapshot table back to the pre-patch state. Re-uploading the
+        # storage object here closes that race.
+        graph_path = project_dir / "graph" / "narrative_graph.json"
+        if graph_path.exists() and graph_path.is_file():
+            try:
+                await self.ensure_asset_synced(
+                    project_dir,
+                    "graph/narrative_graph.json",
+                    local_path=graph_path,
+                )
+            except Exception as exc:
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "tree_sync_graph_object_resync_failed",
+                    project_id=project_dir.name,
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:200],
+                )
+
         return dict(stats)
 
     # Asset kinds that the web backend reads synchronously and therefore

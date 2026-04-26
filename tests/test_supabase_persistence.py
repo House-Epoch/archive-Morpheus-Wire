@@ -355,3 +355,79 @@ def test_sync_project_tree_patches_entity_storage_paths_without_unlink(tmp_path:
     # The graph snapshot must be re-pushed AFTER the patches land so cloud
     # hydration sees the same pointers the on-disk graph now carries.
     assert upsert_reasons == ["tree_sync", "tree_sync_storage_pointers"]
+
+
+def test_sync_project_tree_reuploads_graph_storage_object_after_patches(tmp_path: Path) -> None:
+    """The fan-out's per-asset upload may push the raw `narrative_graph.json`
+    storage object BEFORE the per-entity storage_object_path patches land
+    (concurrency=16, ordering non-deterministic). The next pipeline that
+    hydrates from `screenwire_project_assets` reads the storage object,
+    not the snapshot table, so without a post-patch resync it would start
+    with a graph missing every entity pointer — and on completion clobber
+    the snapshot table back to that pre-patch state via
+    `ensure_project(include_graph_snapshot=True)`. This test pins the
+    resync.
+    """
+    project_dir = tmp_path / "project_resync"
+    cast_path = project_dir / "cast" / "composites" / "cast_a_ref.png"
+    cast_path.parent.mkdir(parents=True, exist_ok=True)
+    cast_path.write_bytes(b"\x89PNG\r\n\x1a\n")
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
+    graph_path.write_text(
+        json.dumps({"cast": {"cast_a": {"cast_id": "cast_a", "composite_path": "cast/composites/cast_a_ref.png"}}}),
+        encoding="utf-8",
+    )
+
+    persistence = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+
+    upsert_reasons: list[str] = []
+    asset_sync_calls: list[str] = []
+
+    async def fake_ensure_project(_project_dir, include_graph_snapshot: bool = False):
+        return {"id": project_dir.name}
+
+    async def fake_ensure_asset_synced(_project_dir, rel_path, *, local_path):
+        asset_sync_calls.append(rel_path)
+        return {"storage_bucket": "project-assets", "storage_object_path": f"owner/{rel_path}"}
+
+    async def fake_upsert_graph_snapshot(_project_dir, *, reason):
+        upsert_reasons.append(reason)
+        return {"reason": reason}
+
+    persistence.ensure_project = fake_ensure_project  # type: ignore[method-assign]
+    persistence.ensure_asset_synced = fake_ensure_asset_synced  # type: ignore[method-assign]
+    persistence.upsert_graph_snapshot = fake_upsert_graph_snapshot  # type: ignore[method-assign]
+
+    asyncio.run(persistence.sync_project_tree(project_dir, unlink_uploaded=False, concurrency=1))
+
+    # `narrative_graph.json` must appear in `asset_sync_calls` AFTER the
+    # cast asset was patched. We use a count-based assertion: it should
+    # be present at least twice (once during the fan-out, once during
+    # the post-patch resync).
+    graph_resync_count = asset_sync_calls.count("graph/narrative_graph.json")
+    assert graph_resync_count >= 2, (
+        f"Expected graph/narrative_graph.json to be uploaded at least twice "
+        f"(fan-out + post-patch resync); got {graph_resync_count}. "
+        f"All sync calls: {asset_sync_calls}"
+    )
+    # And the LAST graph upload must come after the last cast upload, so
+    # the storage object reflects the patched in-memory graph.
+    cast_idx = max(i for i, p in enumerate(asset_sync_calls) if p.startswith("cast/"))
+    last_graph_idx = max(i for i, p in enumerate(asset_sync_calls) if p == "graph/narrative_graph.json")
+    assert last_graph_idx > cast_idx, (
+        f"Expected the post-patch graph resync to come AFTER all entity "
+        f"asset uploads. cast_idx={cast_idx}, last_graph_idx={last_graph_idx}. "
+        f"Sequence: {asset_sync_calls}"
+    )
+
+    # Snapshot push order is unchanged.
+    assert upsert_reasons == ["tree_sync", "tree_sync_storage_pointers"]
