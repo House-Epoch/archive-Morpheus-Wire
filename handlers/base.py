@@ -678,7 +678,13 @@ class BaseHandler(ABC):
         output_path.parent.mkdir(parents=True, exist_ok=True)
         resp = await self.client.get(url, follow_redirects=True)
         resp.raise_for_status()
-        output_path.write_bytes(resp.content)
+        tmp_path = output_path.with_name(f".{output_path.name}.{os.getpid()}.tmp")
+        try:
+            tmp_path.write_bytes(resp.content)
+            os.replace(tmp_path, output_path)
+        finally:
+            if tmp_path.exists():
+                tmp_path.unlink()
         return output_path
 
     # ── Fallback Chain Execution ───────────────────────────────

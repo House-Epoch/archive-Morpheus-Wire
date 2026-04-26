@@ -15,6 +15,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 from supabase_persistence import schedule_graph_persistence, sync_graph_snapshot_to_local
+from media_paths import cast_composite_path, frame_image_path, location_primary_path, prop_image_path
 
 
 # Upper bound for how long a cached snapshot may serve without even checking the
@@ -2226,7 +2227,7 @@ def _resolve_frame_image_rel(
     result = _resolve_existing_rel_path(
         project_dir,
         [
-            f"frames/composed/{frame_id}_gen.png",
+            frame_image_path(frame_id),
             f"frames/composed/{frame_id}.png",
             f"frames/composed/{frame_id}_gen.*",
             f"frames/composed/{frame_id}.*",
@@ -2241,7 +2242,7 @@ def _resolve_frame_image_rel(
     # canonical rel-path so _project_file_url builds a URL that the server's
     # _project_file_response can sign-redirect to Storage.
     if storage_object_path:
-        return f"frames/composed/{frame_id}_gen.png"
+        return frame_image_path(frame_id)
     return None
 
 
@@ -2263,7 +2264,7 @@ def _resolve_frame_image_display_rel(
     result = _resolve_existing_rel_path(
         project_dir,
         [
-            f"frames/composed/{frame_id}_gen.png",
+            frame_image_path(frame_id),
             f"frames/composed/{frame_id}.png",
             f"frames/composed/{frame_id}_gen.*",
             f"frames/composed/{frame_id}.*",
@@ -2274,7 +2275,7 @@ def _resolve_frame_image_display_rel(
     if result is not None:
         return result
     if storage_object_path:
-        return f"frames/composed/{frame_id}_gen.png"
+        return frame_image_path(frame_id)
     return None
 
 
@@ -2414,18 +2415,18 @@ def _build_expanded_frame(project_dir: Path, source_frame: dict[str, Any], overr
 def _entity_path_candidates(entity_type: str, entity_id: str) -> list[str]:
     if entity_type == "cast":
         return [
-            f"cast/composites/{entity_id}_ref.png",
+            cast_composite_path(entity_id),
             f"cast/composites/{entity_id}.png",
             f"cast/composites/{entity_id}_ref.*",
             f"cast/composites/{entity_id}.*",
         ]
     if entity_type == "location":
         return [
-            f"locations/primary/{entity_id}.png",
+            location_primary_path(entity_id),
             f"locations/primary/{entity_id}.*",
         ]
     return [
-        f"props/generated/{entity_id}.png",
+        prop_image_path(entity_id),
         f"props/generated/{entity_id}.*",
     ]
 

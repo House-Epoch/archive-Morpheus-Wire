@@ -35,6 +35,7 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
 
 import media_mirror
+from media_paths import indexed_asset_kind_for_media_kind, relative_media_path_candidates
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
@@ -2960,7 +2961,6 @@ async def bridge_media_signed_url(
     safe_filename = Path(filename).name
     if not safe_filename:
         raise HTTPException(status_code=400, detail="Filename is required.")
-    entity_id = Path(safe_filename).stem  # used in logical-path templates below
 
     ttl_seconds = max(60, min(int(ttl or 3600), 24 * 3600))
     transform_kwargs: dict[str, Any] = {
@@ -2973,24 +2973,14 @@ async def bridge_media_signed_url(
 
     # DB-first branch: cast / locations / props / frames / covers / clips / exports
     # are stored in screenwire_project_assets + project-assets bucket, not user-media.
-    # 'misc' is not in this dict and falls through to the user-media path below.
-    _bridge_kind_to_logical = {
-        "cast":      ("cast_asset",      f"cast/composites/{entity_id}_ref.png",  f"cast/composites/{entity_id}.png"),
-        "locations": ("location_asset",  f"locations/primary/{entity_id}.png",    None),
-        "props":     ("prop_asset",      f"props/generated/{entity_id}.png",      None),
-        "frames":    ("frame_image",     f"frames/composed/{entity_id}_gen.png",  f"frames/composed/{entity_id}.png"),
-        "covers":    ("report_artifact", "reports/project_cover.png",             None),
-        "clips":     ("video_clip",      f"video/clips/{entity_id}.mp4",          None),
-        "exports":   ("video_export",    None,                                    None),
-    }
-    if kind_norm in _bridge_kind_to_logical:
+    # 'misc' has no indexed project-asset kind and falls through to user-media.
+    indexed_asset_kind = indexed_asset_kind_for_media_kind(kind_norm)
+    indexed_candidates = relative_media_path_candidates(kind_norm, safe_filename)
+    if indexed_asset_kind and indexed_candidates:
         persistence = get_supabase_persistence(None)
         if persistence is not None:
-            _, primary, secondary = _bridge_kind_to_logical[kind_norm]
             row = None
-            for candidate in (primary, secondary):
-                if not candidate:
-                    continue
+            for candidate in indexed_candidates:
                 try:
                     row = await persistence.get_asset_by_rel_path(project_id, candidate)
                 except Exception as exc:
@@ -3037,7 +3027,7 @@ async def bridge_media_signed_url(
                 project_id=project_id,
                 kind=kind_norm,
                 filename=safe_filename,
-                candidates=[c for c in (primary, secondary) if c],
+                candidates=indexed_candidates,
             )
             raise HTTPException(status_code=404, detail="Media asset not found.")
 

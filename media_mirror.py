@@ -23,12 +23,20 @@ pulling a request context through.
 """
 from __future__ import annotations
 
+import asyncio
 import mimetypes
 import os
 from pathlib import Path
 from typing import Any
 
 import httpx
+from media_paths import (
+    KIND_BY_PREFIX,
+    MIRRORABLE_SUFFIXES,
+    canonical_relative_media_path,
+    relative_media_path_candidates,
+    storage_kind_for_relative_path,
+)
 
 SUPABASE_URL = (os.getenv("SUPABASE_URL") or os.getenv("VITE_SUPABASE_URL") or "").rstrip("/")
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or ""
@@ -36,26 +44,9 @@ SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or ""
 USER_MEDIA_BUCKET = "user-media"
 DEFAULT_SIGNED_URL_TTL_SECONDS = 60 * 60  # 1 hour — refreshed on demand by UI
 
-# Maps the on-disk subdirectory (first relevant path component) to a stable
-# "kind" label inside the bucket. Keeping the set tight so we don't accidentally
-# upload prompts, logs, or other non-media files.
-_KIND_BY_PREFIX: tuple[tuple[str, str], ...] = (
-    ("reports/project_cover", "covers"),
-    ("cast/", "cast"),
-    ("locations/", "locations"),
-    ("props/", "props"),
-    ("frames/composed/", "frames"),
-    ("video/clips/", "clips"),
-    ("video/export/", "exports"),
-)
-
-# Which suffixes are worth mirroring — everything else (JSON, markdown,
-# YAML) stays local because the browser never fetches it as media.
-_MIRRORABLE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".mov"}
-
-_CANONICAL_REL_PATH_BY_KIND: dict[str, str] = {
-    "covers": "reports/project_cover.png",
-}
+_KIND_BY_PREFIX = KIND_BY_PREFIX
+_MIRRORABLE_SUFFIXES = MIRRORABLE_SUFFIXES
+_HTTP_CLIENTS_BY_LOOP: dict[int, httpx.AsyncClient] = {}
 
 
 class MediaMirrorUnavailable(RuntimeError):
@@ -66,17 +57,26 @@ def is_available() -> bool:
     return bool(SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY)
 
 
-def storage_kind_for_relative_path(relative_path: str) -> str | None:
-    """Return the bucket "kind" for an on-disk relative path, or None if the
-    file is not a media artifact worth mirroring."""
-    normalized = relative_path.replace("\\", "/").lstrip("/")
-    suffix = Path(normalized).suffix.lower()
-    if suffix not in _MIRRORABLE_SUFFIXES:
-        return None
-    for prefix, kind in _KIND_BY_PREFIX:
-        if normalized.startswith(prefix):
-            return kind
-    return None
+def _storage_client() -> httpx.AsyncClient:
+    """Return a pooled Supabase Storage client scoped to the running event loop."""
+    loop_id = id(asyncio.get_running_loop())
+    client = _HTTP_CLIENTS_BY_LOOP.get(loop_id)
+    if client is None or client.is_closed:
+        client = httpx.AsyncClient(
+            timeout=httpx.Timeout(60.0, connect=10.0),
+            limits=httpx.Limits(max_connections=32, max_keepalive_connections=16),
+        )
+        _HTTP_CLIENTS_BY_LOOP[loop_id] = client
+    return client
+
+
+async def close_storage_clients() -> None:
+    """Close shared Storage clients, primarily for tests and graceful shutdown."""
+    clients = list(_HTTP_CLIENTS_BY_LOOP.values())
+    _HTTP_CLIENTS_BY_LOOP.clear()
+    for client in clients:
+        if not client.is_closed:
+            await client.aclose()
 
 
 def object_path(owner_user_id: str, project_id: str, kind: str, filename: str) -> str:
@@ -89,47 +89,23 @@ def object_path(owner_user_id: str, project_id: str, kind: str, filename: str) -
     return f"{owner_user_id}/{project_id}/{kind}/{safe_filename}"
 
 
-def canonical_relative_media_path(kind: str, filename: str) -> str | None:
-    """Resolve a signed-url media request to its canonical on-disk relative path.
-
-    The browser signs by logical kind + basename, while the project tree stores
-    assets under deeper canonical directories such as `cast/composites/` and
-    `locations/primary/`. This mapping lets the gateway backfill a missing
-    Storage object from the local project copy on demand.
-    """
-    kind_norm = str(kind or "").strip().lower()
-    safe_filename = Path(filename).name
-    if not safe_filename:
-        return None
-    if kind_norm in _CANONICAL_REL_PATH_BY_KIND:
-        return _CANONICAL_REL_PATH_BY_KIND[kind_norm]
-    if kind_norm == "cast":
-        return f"cast/composites/{safe_filename}"
-    if kind_norm == "locations":
-        return f"locations/primary/{safe_filename}"
-    if kind_norm == "props":
-        return f"props/generated/{safe_filename}"
-    if kind_norm == "frames":
-        return f"frames/composed/{safe_filename}"
-    if kind_norm == "clips":
-        return f"video/clips/{safe_filename}"
-    if kind_norm == "exports":
-        return f"video/export/{safe_filename}"
-    return None
-
-
 def local_media_path(project_dir: Path, kind: str, filename: str) -> Path | None:
-    """Return the canonical local file path for a signed-url request."""
-    relative = canonical_relative_media_path(kind, filename)
-    if not relative:
+    """Return the best local file path for a signed-url request."""
+    candidates = relative_media_path_candidates(kind, filename)
+    if not candidates:
         return None
     base_dir = project_dir.resolve()
-    target = (base_dir / relative).resolve()
-    try:
-        target.relative_to(base_dir)
-    except ValueError:
-        return None
-    return target
+    fallback: Path | None = None
+    for relative in candidates:
+        target = (base_dir / relative).resolve()
+        try:
+            target.relative_to(base_dir)
+        except ValueError:
+            continue
+        fallback = fallback or target
+        if target.exists() and target.is_file():
+            return target
+    return fallback
 
 
 # CONCURRENCY_ROADMAP B1 — kinds whose object key is content-addressed
@@ -212,8 +188,7 @@ async def upload_media_file(
         "Cache-Control": cache_directive,
     }
     data = local_path.read_bytes()
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        response = await client.post(url, headers=headers, content=data)
+    response = await _storage_client().post(url, headers=headers, content=data)
     if response.status_code >= 400:
         raise httpx.HTTPStatusError(
             f"Storage upload failed for {path}: HTTP {response.status_code} {response.text[:200]}",
@@ -309,19 +284,17 @@ async def create_signed_url(
         "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
         "Content-Type": "application/json",
     }
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        response = await client.post(url, headers=headers, json=body)
+    response = await _storage_client().post(url, headers=headers, json=body)
 
     if use_transform and response.status_code >= 400:
         # Image transforms are an opt-in Supabase feature; if the project
         # hasn't enabled it the endpoint 400s. Fall back to a plain signed URL
         # so the browser still gets *something* renderable instead of a 502.
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.post(
-                f"{SUPABASE_URL}/storage/v1/object/sign/{USER_MEDIA_BUCKET}/{object_key}",
-                headers=headers,
-                json={"expiresIn": int(ttl_seconds)},
-            )
+        response = await _storage_client().post(
+            f"{SUPABASE_URL}/storage/v1/object/sign/{USER_MEDIA_BUCKET}/{object_key}",
+            headers=headers,
+            json={"expiresIn": int(ttl_seconds)},
+        )
 
     if response.status_code >= 400:
         raise httpx.HTTPStatusError(
@@ -406,8 +379,10 @@ _SCAFFOLD_SKIP_PREFIXES = (
     "frames/composed/",
     "video/clips/",
     "video/export/",
+    "cast/variants/",
     "cast/composites/",
     "locations/grids/",
+    "locations/variants/",
     "props/composites/",
     "storyboard/",
     "variants/",
@@ -475,8 +450,7 @@ async def _storage_upload_raw(object_key: str, data: bytes, content_type: str) -
         "x-upsert": "true",
         "Cache-Control": cache_directive,
     }
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        response = await client.post(url, headers=headers, content=data)
+    response = await _storage_client().post(url, headers=headers, content=data)
     if response.status_code >= 400:
         raise httpx.HTTPStatusError(
             f"Storage upload failed for {object_key}: HTTP {response.status_code} {response.text[:200]}",
@@ -500,31 +474,31 @@ async def _storage_list_prefix(prefix: str) -> list[dict[str, Any]]:
     # Supabase Storage list is shallow by default; we pass sortBy + limit and
     # iterate manually until the response is shorter than the limit.
     page_limit = 1000
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        while True:
-            resp = await client.post(
-                url,
-                headers=headers,
-                json={
-                    "prefix": prefix,
-                    "limit": page_limit,
-                    "offset": offset,
-                    "sortBy": {"column": "name", "order": "asc"},
-                },
+    client = _storage_client()
+    while True:
+        resp = await client.post(
+            url,
+            headers=headers,
+            json={
+                "prefix": prefix,
+                "limit": page_limit,
+                "offset": offset,
+                "sortBy": {"column": "name", "order": "asc"},
+            },
+        )
+        if resp.status_code >= 400:
+            raise httpx.HTTPStatusError(
+                f"Storage list failed for {prefix}: HTTP {resp.status_code} {resp.text[:200]}",
+                request=resp.request,
+                response=resp,
             )
-            if resp.status_code >= 400:
-                raise httpx.HTTPStatusError(
-                    f"Storage list failed for {prefix}: HTTP {resp.status_code} {resp.text[:200]}",
-                    request=resp.request,
-                    response=resp,
-                )
-            items = resp.json() or []
-            if not isinstance(items, list):
-                break
-            out.extend(items)
-            if len(items) < page_limit:
-                break
-            offset += page_limit
+        items = resp.json() or []
+        if not isinstance(items, list):
+            break
+        out.extend(items)
+        if len(items) < page_limit:
+            break
+        offset += page_limit
     return out
 
 
@@ -536,8 +510,7 @@ async def _storage_download_raw(object_key: str) -> bytes | None:
         "apikey": SUPABASE_SERVICE_ROLE_KEY,
         "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
     }
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        resp = await client.get(url, headers=headers)
+    resp = await _storage_client().get(url, headers=headers)
     if resp.status_code == 404:
         return None
     if resp.status_code >= 400:
@@ -794,12 +767,11 @@ async def ensure_bucket_exists() -> None:
         "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
         "Content-Type": "application/json",
     }
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        response = await client.post(
-            url,
-            headers=headers,
-            json={"id": USER_MEDIA_BUCKET, "name": USER_MEDIA_BUCKET, "public": False},
-        )
+    response = await _storage_client().post(
+        url,
+        headers=headers,
+        json={"id": USER_MEDIA_BUCKET, "name": USER_MEDIA_BUCKET, "public": False},
+    )
     # 200/201 = created, 409 = already exists, both fine. 4xx/5xx surface.
     if response.status_code >= 400 and response.status_code != 409:
         raise httpx.HTTPStatusError(

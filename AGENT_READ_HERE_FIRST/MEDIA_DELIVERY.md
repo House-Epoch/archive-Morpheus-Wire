@@ -115,15 +115,15 @@ Default per-unit costs (USD):
 
 ### Preflight Gate — Alert Kinds (Migration)
 
-`supabase/migrations/20260424120000_continuity_halt_alert_kind.sql` added
-`'continuity_halt'`.
-
-`supabase/migrations/20260424130000_preflight_alert_kinds.sql` adds:
+`supabase/migrations/20260424080000_continuity_gate_schema.sql` widens the
+`screenwire_usage_alerts.alert_kind` CHECK constraint with:
+- `'continuity_halt'`
 - `'continuity_score_below_threshold'` — fired when the preflight gate blocks
 - `'preflight_estimate'` — fired when the preflight gate passes (cost estimate)
+- `'pipeline_stall'` — fired when pipeline heartbeat/stall detection trips
 
-Apply **both** migrations before deploying any code that uses the circuit
-breaker or the preflight gate.
+Apply that migration before deploying any code that uses the circuit breaker,
+preflight gate, or stall alerts.
 
 ---
 
@@ -170,8 +170,8 @@ set this in production.**
 ### Schema dependency
 
 The `continuity_halt` value is added to the `screenwire_usage_alerts.alert_kind`
-CHECK constraint by migration
-`supabase/migrations/20260424120000_continuity_halt_alert_kind.sql`.
+CHECK constraint by
+`supabase/migrations/20260424080000_continuity_gate_schema.sql`.
 Apply that migration before deploying any code that uses the circuit breaker.
 
 ---
@@ -258,11 +258,27 @@ projects for one user currently occupy 3.4 GB.
 
 ## 2. What we already have (inventory)
 
+### 2.0 Canonical media path registry
+
+`media_paths.py` is the source of truth for project-relative media layout:
+cast composites and variants, location primaries, prop images, frame images,
+clips, exports, and the project cover. New writers and readers should import
+its helpers instead of hardcoding strings such as
+`cast/composites/{id}_ref.png` or `frames/composed/{id}_gen.png`.
+
+The registry also returns candidate paths for signed-URL lookups. This matters
+for assets whose browser request uses only `kind + filename`, especially cast
+state variants under `cast/variants/`, which must resolve alongside base cast
+composites.
+
 ### 2.1 Signed URLs + Supabase image transforms
 
 `media_mirror.create_signed_url(object_key, ...)` ([media_mirror.py:228](../media_mirror.py)):
 
 - Default TTL 1 hour (configurable via `SUPABASE_SIGNED_URL_TTL_SECONDS`).
+- Storage calls share a pooled `httpx.AsyncClient` per event loop; do not add
+  per-call `async with httpx.AsyncClient(...)` blocks for uploads, downloads,
+  listings, or signing.
 - If `width`/`height` are passed, signs against
   `https://{project}.supabase.co/storage/v1/render/image/sign/{bucket}/{key}`
   so the browser pulls a resized WebP/JPEG straight from Supabase's CDN.

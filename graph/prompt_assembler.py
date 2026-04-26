@@ -45,6 +45,7 @@ from .api import (
     build_shot_packet,
 )
 from telemetry import current_run_id
+from media_paths import cast_composite_path, frame_image_path, location_primary_path, prop_image_path
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -2131,7 +2132,7 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
         "reference_manifest": reference_manifest,
         "cast_bible_snapshot": cast_bible_snapshot,
         "size": size,  # canonical schema key — do not use legacy 'image_size'
-        "out_path": f"frames/composed/{frame_id}_gen.png",
+        "out_path": frame_image_path(frame_id),
         "cinematic_tag": _ct_field(_ct_img, "tag"),
         "style_prefix_used": style_prefix,
         "shot_packet_path": f"frames/shot_packets/{frame_id}.json",
@@ -2366,7 +2367,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "dialogue_extension_required": dialogue_extension_required,
         "dialogue_extension_plans": dialogue_extension_plans,
         "target_api": "grok-r2v",
-        "input_image_path": (frame.get("composed_image_path") if isinstance(frame, dict) else getattr(frame, "composed_image_path", None)) or f"frames/composed/{frame_id}_gen.png",
+        "input_image_path": (frame.get("composed_image_path") if isinstance(frame, dict) else getattr(frame, "composed_image_path", None)) or frame_image_path(frame_id),
         "dialogue_line": " ".join(dialogue_line_all) if dialogue_line_all else None,
         "voice_delivery": dialogue_delivery,
         "dialogue_pacing": dialogue_pacing,
@@ -2452,7 +2453,7 @@ def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
         "cast_id": cast_id,
         "prompt": " ".join(parts),
         "size": "portrait_9_16",  # canonical schema key — cast composites are always portrait_9_16
-        "out_path": f"cast/composites/{cast_id}_ref.png",
+        "out_path": cast_composite_path(cast_id),
     }
 
 
@@ -2511,7 +2512,7 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
         "prompt": " ".join(parts),
         "template_type": template_type,
         "size": size_map.get(ar, "landscape_16_9"),  # canonical schema key — do not use legacy 'image_size'
-        "out_path": f"locations/primary/{location_id}.png",
+        "out_path": location_primary_path(location_id),
     }
 def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str) -> dict:
     """Build a prop reference image prompt."""
@@ -2534,7 +2535,7 @@ def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str) -> dict:
         "prop_id": prop_id,
         "prompt": " ".join(p for p in parts if p),
         "size": size_map.get(ar, "landscape_16_9"),  # canonical schema key — do not use legacy 'image_size'
-        "out_path": f"props/generated/{prop_id}.png",
+        "out_path": prop_image_path(prop_id),
     }
 
 

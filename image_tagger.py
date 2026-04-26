@@ -196,13 +196,19 @@ def tag_image(
         stroke_fill=TEXT_STROKE,
     )
 
-    # Save back — convert to RGB if original was JPEG/PNG without alpha
+    # Save atomically so downstream consumers never observe a half-written tag.
     original_format = image_path.suffix.lower()
-    if original_format in (".jpg", ".jpeg"):
-        img = img.convert("RGB")
-        img.save(image_path, "JPEG", quality=95)
-    else:
-        img.save(image_path, "PNG")
+    tmp_path = image_path.with_name(f".{image_path.name}.{os.getpid()}.tmp")
+    try:
+        if original_format in (".jpg", ".jpeg"):
+            img = img.convert("RGB")
+            img.save(tmp_path, "JPEG", quality=95)
+        else:
+            img.save(tmp_path, "PNG")
+        os.replace(tmp_path, image_path)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink()
 
     print(f"[ImageTagger] Tagged: {image_path.name} → \"{label}\"")
 
