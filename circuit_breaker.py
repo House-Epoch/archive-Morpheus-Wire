@@ -70,7 +70,10 @@ class CircuitBreaker:
         self.failure_threshold = failure_threshold
         self.window_seconds = window_seconds
         self.open_seconds = open_seconds
+        self._base_failure_threshold = failure_threshold
+        self._base_open_seconds = open_seconds
         self._failures: deque[float] = deque()
+        self._latencies: deque[tuple[float, float, bool]] = deque()
         self._state: str = "closed"
         self._opened_at: float = 0.0
         self._lock = asyncio.Lock()
@@ -105,18 +108,88 @@ class CircuitBreaker:
                     remaining = self.open_seconds - (now - self._opened_at)
                     raise CircuitBreakerOpenError(self.name, remaining)
 
+        started = time.monotonic()
         try:
             result = await call()
         except Exception:
+            self._record_latency(time.monotonic() - started, success=False)
             await self._record_failure()
             raise
         else:
+            self._record_latency(time.monotonic() - started, success=True)
             await self._record_success()
             return result
 
     def _prune_failures(self, now: float) -> None:
         while self._failures and now - self._failures[0] > self.window_seconds:
             self._failures.popleft()
+
+    def _record_latency(self, seconds: float, *, success: bool) -> None:
+        now = time.monotonic()
+        self._latencies.append((now, max(seconds, 0.0), bool(success)))
+        self._prune_latencies(now)
+
+    def _prune_latencies(self, now: float) -> None:
+        while self._latencies and now - self._latencies[0][0] > self.window_seconds:
+            self._latencies.popleft()
+
+    def get_latency_stats(self) -> dict[str, float]:
+        """Return avg/p50/p99/error_rate stats over the breaker window."""
+        now = time.monotonic()
+        self._prune_latencies(now)
+        samples = list(self._latencies)
+        if not samples:
+            return {
+                "count": 0,
+                "avg_latency_ms": 0.0,
+                "p50_latency_ms": 0.0,
+                "p99_latency_ms": 0.0,
+                "error_rate_60s": 0.0,
+            }
+        latencies = sorted(sample[1] * 1000.0 for sample in samples)
+        failures = sum(1 for _, _, success in samples if not success)
+
+        def _percentile(pct: float) -> float:
+            if not latencies:
+                return 0.0
+            idx = min(len(latencies) - 1, max(0, round((len(latencies) - 1) * pct)))
+            return latencies[idx]
+
+        return {
+            "count": float(len(samples)),
+            "avg_latency_ms": sum(latencies) / len(latencies),
+            "p50_latency_ms": _percentile(0.50),
+            "p99_latency_ms": _percentile(0.99),
+            "error_rate_60s": failures / max(len(samples), 1),
+        }
+
+    @property
+    def failure_count(self) -> int:
+        now = time.monotonic()
+        self._prune_failures(now)
+        return len(self._failures)
+
+    def apply_health_modulation(
+        self,
+        *,
+        failure_threshold: int | None = None,
+        open_seconds: float | None = None,
+        preemptive_open: bool = False,
+    ) -> None:
+        """Apply cross-worker health recommendations to this local breaker."""
+        if failure_threshold is None:
+            self.failure_threshold = self._base_failure_threshold
+        else:
+            self.failure_threshold = max(1, int(failure_threshold))
+        if open_seconds is None:
+            self.open_seconds = self._base_open_seconds
+        else:
+            self.open_seconds = max(1.0, float(open_seconds))
+        if preemptive_open and self._state != "open":
+            self._state = "open"
+            self._opened_at = time.monotonic()
+            self._failures.clear()
+            self._fire_open()
 
     async def _record_failure(self) -> None:
         async with self._lock:

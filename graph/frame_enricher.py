@@ -172,6 +172,9 @@ Input you rely on for this section:
   `current_beat`.
 - `staging_anchor.by_cast[cast_id].heading_to` — the quadruplet the named
   character holds at `next_beat`.
+- `coordination_context` — optional REP neighbor decisions from the prior
+  coordination round. When present, treat it as a consistency signal from
+  adjacent frames, not a replacement for source text or staging anchors.
 
 These are GUARDRAILS, not exact targets. The outliner declared start / mid /
 end as positional totality for each character across the whole scene — your
@@ -258,6 +261,18 @@ step, the character MUST be flagged with a motivated-movement action
   The primary character(s) in the shot = subject. Others = object/background.
 
 - `delta_fields`: list of field names that changed from previous_frame_state.
+
+## SENSITIVITY SIGNAL (for coordination)
+
+After filling the enrichment form, emit a `sensitivity` object:
+- `position_confidence` (0.0-1.0): how certain you are about each cast member's
+  screen_position. 1.0 = staging anchor is unambiguous and action confirms it.
+  0.3 = multiple valid positions, you picked one.
+- `would_shift_if_prev_changed`: one sentence describing how your blocking
+  would change if the previous frame's cast positions were different.
+- `emotional_arc_reasoning`: one sentence on why you chose this emotional_arc.
+- `lighting_continuity_note`: one sentence on lighting consistency with
+  previous/next frames and any REP coordination_context.
   Empty list if this is the first frame or nothing changed.
 
 Optional fields (include only if relevant):
@@ -682,6 +697,16 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
                 "required": ["prop_id"],
             },
         },
+        "sensitivity": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "position_confidence": {"type": "number"},
+                "would_shift_if_prev_changed": _nullable_string_schema(),
+                "emotional_arc_reasoning": _nullable_string_schema(),
+                "lighting_continuity_note": _nullable_string_schema(),
+            },
+        },
     },
     "required": [
         "frame_id",
@@ -1027,7 +1052,10 @@ def _scene_frames_manifest(graph: NarrativeGraph, scene, current_frame_id: str) 
     return frames
 
 
-def build_frame_enricher_inputs(graph: NarrativeGraph) -> list[dict]:
+def build_frame_enricher_inputs(
+    graph: NarrativeGraph,
+    coordination_context_by_frame: dict[str, dict] | None = None,
+) -> list[dict]:
     """Build one frame-enricher input dict per frame, following Section 3.1 format.
 
     Returns a list ordered by frame_order.
@@ -1226,6 +1254,11 @@ def build_frame_enricher_inputs(graph: NarrativeGraph) -> list[dict]:
             "is_dialogue": frame.is_dialogue,
             "dialogue_text": dialogue_text,
             "dialogue_context": dialogue_context,
+            "coordination_context": (
+                coordination_context_by_frame.get(frame_id, {})
+                if coordination_context_by_frame
+                else {}
+            ),
         }
         inputs.append(frame_input)
 

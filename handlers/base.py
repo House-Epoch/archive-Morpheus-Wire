@@ -58,6 +58,8 @@ try:
         CircuitBreakerOpenError,
         get_breaker,
     )
+    from rep_health_coordinator import aggregate_health_signals, modulate_local_breaker
+    from supabase_persistence import get_supabase_persistence
     _REPLICATE_BREAKER = get_breaker(
         "replicate.predictions",
         failure_threshold=10,
@@ -67,6 +69,9 @@ try:
 except Exception:  # pragma: no cover - defensive in case circuit_breaker import fails
     _REPLICATE_BREAKER = None
     CircuitBreakerOpenError = RuntimeError  # type: ignore[assignment]
+    aggregate_health_signals = None  # type: ignore[assignment]
+    modulate_local_breaker = None  # type: ignore[assignment]
+    get_supabase_persistence = None  # type: ignore[assignment]
 
 # Team Console cost tracking. Optional — None in local dev without Supabase.
 try:  # pragma: no cover - exercised via integration
@@ -81,6 +86,7 @@ except Exception:  # noqa: BLE001
     get_usage_tracker = None  # type: ignore[assignment]
 
 logger = logging.getLogger("handlers")
+_LAST_REP_HEALTH_MODULATION_TS = 0.0
 
 # ── Constants ──────────────────────────────────────────────────────
 
@@ -149,6 +155,33 @@ def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[fl
         return 1.0, "image"
 
     return 1.0, "image"
+
+
+async def _maybe_modulate_replicate_breaker() -> None:
+    """Best-effort REP health modulation, throttled to avoid per-call DB load."""
+    global _LAST_REP_HEALTH_MODULATION_TS
+    if (
+        _REPLICATE_BREAKER is None
+        or aggregate_health_signals is None
+        or modulate_local_breaker is None
+        or get_supabase_persistence is None
+        or os.getenv("MORPHEUSWIRE_REP_HEALTH_ENABLE", "1").strip().lower()
+        in {"0", "false", "no", "off"}
+    ):
+        return
+    interval = float(os.getenv("MORPHEUSWIRE_REP_HEALTH_PUBLISH_INTERVAL_S", "5"))
+    now = time.monotonic()
+    if now - _LAST_REP_HEALTH_MODULATION_TS < interval:
+        return
+    _LAST_REP_HEALTH_MODULATION_TS = now
+    persistence = get_supabase_persistence()
+    if persistence is None:
+        return
+    try:
+        score = await aggregate_health_signals(persistence, "replicate")
+        modulate_local_breaker(_REPLICATE_BREAKER, score)
+    except Exception:
+        logger.debug("REP health modulation failed", exc_info=True)
 
 
 def _trace_fields(extra_headers: dict[str, str] | None = None, **fields: Any) -> dict[str, Any]:
@@ -532,6 +565,7 @@ class BaseHandler(ABC):
                 if _REPLICATE_BREAKER is not None
                 else await _do_call()
             )
+            await _maybe_modulate_replicate_breaker()
             log_event(
                 logger,
                 logging.INFO,
@@ -543,6 +577,7 @@ class BaseHandler(ABC):
             )
             return payload
         except Exception as exc:
+            await _maybe_modulate_replicate_breaker()
             response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
             log_exception(
                 logger,

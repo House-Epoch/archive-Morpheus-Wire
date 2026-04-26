@@ -40,6 +40,12 @@ from graph.api import (  # noqa: E402
     trace_fields as _trace_fields,
 )
 from workspace_api import clear_pipeline_invalidations  # noqa: E402
+from circuit_breaker import get_breaker  # noqa: E402
+from rep_health_coordinator import (  # noqa: E402
+    aggregate_health_signals,
+    modulate_local_breaker,
+    publish_health_signal,
+)
 
 
 # Pillar 1.3 — Cross-service tracing. Wrap the imported log_event /
@@ -121,6 +127,14 @@ JOB_TIMEOUT_SECONDS = float(
 # and CPU scale linearly.
 MAX_CONCURRENT_JOBS = max(1, int(os.getenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS") or "4"))
 WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{os.getpid()}"
+REP_HEALTH_ENABLED = os.getenv("MORPHEUSWIRE_REP_HEALTH_ENABLE", "1").strip().lower() not in {"0", "false", "no", "off"}
+REP_HEALTH_PUBLISH_INTERVAL_SECONDS = float(os.getenv("MORPHEUSWIRE_REP_HEALTH_PUBLISH_INTERVAL_S", "5"))
+_REPLICATE_BREAKER = get_breaker(
+    "replicate.predictions",
+    failure_threshold=10,
+    window_seconds=60.0,
+    open_seconds=30.0,
+)
 WORKER_ORIGIN = str(
     os.getenv("SCREENWIRE_WORKER_ORIGIN")
     or (
@@ -2189,6 +2203,35 @@ async def main() -> None:
             ),
         )
 
+    last_rep_health_publish = 0.0
+
+    async def _publish_rep_health_if_due() -> None:
+        nonlocal last_rep_health_publish
+        if not REP_HEALTH_ENABLED:
+            return
+        now = time.monotonic()
+        if now - last_rep_health_publish < REP_HEALTH_PUBLISH_INTERVAL_SECONDS:
+            return
+        last_rep_health_publish = now
+        try:
+            await publish_health_signal(
+                persistence,
+                WORKER_NAME,
+                "replicate",
+                _REPLICATE_BREAKER,
+                _REPLICATE_BREAKER.get_latency_stats(),
+            )
+            health_score = await aggregate_health_signals(persistence, "replicate")
+            modulate_local_breaker(_REPLICATE_BREAKER, health_score)
+        except Exception as exc:  # pragma: no cover - best-effort coordination
+            log_exception(
+                LOGGER,
+                "worker_rep_health_coordination_failed",
+                exc,
+                level=logging.WARNING,
+                worker_name=WORKER_NAME,
+            )
+
     # Bounded in-process concurrency. The semaphore is acquired BEFORE the
     # claim RPC so we never pull a job off the queue we don't have capacity
     # to start — that would block the next worker behind us and negate the
@@ -2315,6 +2358,7 @@ async def main() -> None:
 
     try:
         while True:
+            await _publish_rep_health_if_due()
             if local_claims_blocked:
                 await asyncio.sleep(max(POLL_INTERVAL_SECONDS, 5.0))
                 continue

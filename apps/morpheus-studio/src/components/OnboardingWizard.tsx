@@ -30,29 +30,29 @@ const creativityLevels: {
 }[] = [
   {
     level: 'strict',
-    name: 'Exact Dream',
-    description: 'Stay locked to the supplied script, references, and visual intent.',
+    name: 'Strict',
+    description: 'Follow the plan exactly. Maximum fidelity to your creative vision.',
     icon: Lock,
     freedoms: [
-      'Exact shot composition from the storyboard',
-      'Reference style held across scenes',
+      'Exact shot composition matching storyboard',
+      'Precise color grading per scene',
       'Character continuity enforced',
     ],
     constraints: [
-      'No creative drift from the supplied plan',
-      'Minimal visual improvisation',
-      'Strict script adherence',
+      'No creative deviations from plan',
+      'Limited improvisation on set',
+      'Strict adherence to script',
     ],
   },
   {
     level: 'balanced',
-    name: 'Director Balance',
-    description: 'Preserve the story while letting Morpheus find stronger visual moments.',
+    name: 'Balanced',
+    description: 'Follow the story with room for organic moments.',
     icon: Scale,
     freedoms: [
-      'Minor framing improvements allowed',
-      'Natural lighting variation',
-      'Subtle expression freedom',
+      'Minor framing adjustments allowed',
+      'Natural lighting variations',
+      'Subtle character expression freedom',
     ],
     constraints: [
       'Core story beats preserved',
@@ -62,13 +62,13 @@ const creativityLevels: {
   },
   {
     level: 'creative',
-    name: 'Visual Exploration',
-    description: 'Keep the arc, but let the engine search for bolder images and pacing.',
+    name: 'Creative',
+    description: 'Keep the story, but allow creative reframes and interpretations.',
     icon: Zap,
     freedoms: [
       'Alternative shot angles explored',
       'Creative color interpretations',
-      'Mood can lead the image',
+      'Emphasis on mood over precision',
     ],
     constraints: [
       'Narrative arc preserved',
@@ -78,14 +78,14 @@ const creativityLevels: {
   },
   {
     level: 'unbounded',
-    name: 'Dream Logic',
-    description: 'Let Morpheus Wire push the idea into surreal, cinematic variations.',
+    name: 'Unbounded',
+    description: 'Explore new angles and pacing while staying true to the arc.',
     icon: Circle,
     freedoms: [
-      'Full visual interpretation',
+      'Full creative interpretation',
       'Experimental compositions',
       'Dynamic pacing adjustments',
-      'Maximum dream-state license',
+      'Artistic license maximized',
     ],
     constraints: [
       'Core story arc honored',

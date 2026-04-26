@@ -4049,6 +4049,7 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
             build_frame_enricher_inputs,
             frame_enricher_batch_enrich,
         )
+        from graph.rep_coordinator import rep_enrichment_loop
 
         restored_from_manifest = _rehydrate_phase_2_from_manifest(PROJECT_DIR, graph)
         if restored_from_manifest:
@@ -4083,24 +4084,39 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
                     max_concurrent=GROK_BUILD_CONCURRENCY,
                 )
             else:
+                rep_enabled = os.getenv("MORPHEUSWIRE_REP_ENABLE", "1").strip().lower() not in {"0", "false", "no", "off"}
                 log(
                     f"Dispatching {len(pending_inputs)} frame enricher workers via xAI HTTP "
                     f"(strict json_schema, max_concurrent={GROK_BUILD_CONCURRENCY}, "
-                    f"skipped={len(inputs) - len(pending_inputs)} already enriched)..."
+                    f"skipped={len(inputs) - len(pending_inputs)} already enriched, "
+                    f"rep={'on' if rep_enabled else 'off'})..."
                 )
-                # Pass graph + store so the enricher flushes to disk every N
-                # frames (MORPHEUSWIRE_GRAPH_SAVE_EVERY_N, default 10) instead
-                # of only at end-of-batch. Mid-batch crashes keep the work
-                # done so far instead of re-billing the whole fan-out.
-                results = _asyncio_phase2b.run(
-                    frame_enricher_batch_enrich(
-                        pending_inputs,
-                        api_key=xai_key_phase2b,
-                        max_concurrent=GROK_BUILD_CONCURRENCY,
-                        graph=graph,
-                        store=store,
+                if rep_enabled:
+                    results = _asyncio_phase2b.run(
+                        rep_enrichment_loop(
+                            pending_inputs,
+                            api_key=xai_key_phase2b,
+                            graph=graph,
+                            store=store,
+                            max_rounds=int(os.getenv("MORPHEUSWIRE_REP_MAX_ROUNDS", "3")),
+                            max_concurrent=GROK_BUILD_CONCURRENCY,
+                            convergence_threshold=int(os.getenv("MORPHEUSWIRE_REP_CONVERGENCE_THRESHOLD", "0")),
+                        )
                     )
-                )
+                else:
+                    # Pass graph + store so the enricher flushes to disk every N
+                    # frames (MORPHEUSWIRE_GRAPH_SAVE_EVERY_N, default 10) instead
+                    # of only at end-of-batch. Mid-batch crashes keep the work
+                    # done so far instead of re-billing the whole fan-out.
+                    results = _asyncio_phase2b.run(
+                        frame_enricher_batch_enrich(
+                            pending_inputs,
+                            api_key=xai_key_phase2b,
+                            max_concurrent=GROK_BUILD_CONCURRENCY,
+                            graph=graph,
+                            store=store,
+                        )
+                    )
 
         h_successes = 0
         h_failures = 0
@@ -4190,6 +4206,7 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
             build_frame_enricher_inputs,
             re_enrich_frames,
         )
+        from graph.rep_coordinator import compute_drift
         from graph.store import GraphStore as _GraphStore
 
         _store_cv = _GraphStore(PROJECT_DIR)
@@ -4200,6 +4217,8 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
         # Invariant: each pass MUST shrink the (frame_id, check) set; if it
         # doesn't, the LLM is stuck and retrying just burns tokens.
         prev_stuck_set: set[tuple[str, str]] | None = None
+        prev_re_enrich_results: dict[str, dict] = {}
+        last_re_enrichment_drift: int | None = None
 
         for pass_num in range(1, MAX_FIX_PASSES + 1):
             log(f"  [Pass {pass_num}/{MAX_FIX_PASSES}] Running validate_continuity(fix=True)...")
@@ -4228,10 +4247,11 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
                 and prev_stuck_set is not None
                 and current_stuck_set
                 and current_stuck_set >= prev_stuck_set
+                and (last_re_enrichment_drift is None or last_re_enrichment_drift <= 0)
             ):
                 log_warn(
                     f"  Re-enrichment not converging — same {len(current_stuck_set)} "
-                    f"(frame, check) pair(s) flagged across passes; breaking early"
+                    f"(frame, check) pair(s) flagged across passes with no REP drift; breaking early"
                 )
                 for fid, chk in list(current_stuck_set)[:5]:
                     log_warn(f"    [STUCK] {chk} on {fid}")
@@ -4270,6 +4290,16 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
                         max_concurrent=GROK_BUILD_CONCURRENCY,
                     )
                 re_ok = 0
+                current_re_enrich_results = {
+                    str(r.get("frame_id") or "").strip(): r
+                    for r in re_results
+                    if isinstance(r, dict) and str(r.get("frame_id") or "").strip()
+                }
+                last_re_enrichment_drift = compute_drift(
+                    prev_re_enrich_results,
+                    current_re_enrich_results,
+                )
+                prev_re_enrich_results = current_re_enrich_results
                 for r in re_results:
                     if "error" not in r:
                         apply_frame_enrichment(graph_cv, r)
@@ -4281,7 +4311,8 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
                 cv_stats = _smooth_cv(graph_cv)
                 log(
                     f"  Re-enrichment complete: {re_ok}/{len(re_results)} succeeded "
-                    f"(smoother corrected {cv_stats['positions_corrected']})"
+                    f"(REP drift={last_re_enrichment_drift}, "
+                    f"smoother corrected {cv_stats['positions_corrected']})"
                 )
                 _store_cv.save(graph_cv)
                 prev_stuck_set = current_stuck_set
