@@ -373,7 +373,7 @@ def build_project_tools() -> list[dict[str, Any]]:
                     "prompt": {"type": "string"},
                     "output_path": {"type": "string"},
                     "dialogue_text": {"type": "string"},
-                    "duration": {"type": "integer", "minimum": 1, "maximum": 15},
+                    "duration": {"type": "integer", "minimum": 1, "maximum": 10},
                     "frame_id": {"type": "string"},
                 },
                 "required": ["image_path", "prompt", "output_path"],
@@ -389,7 +389,7 @@ def build_project_tools() -> list[dict[str, Any]]:
                     "video_path": {"type": "string"},
                     "output_path": {"type": "string"},
                     "prompt": {"type": "string"},
-                    "duration": {"type": "integer", "minimum": 1, "maximum": 15},
+                    "duration": {"type": "integer", "minimum": 1, "maximum": 10},
                 },
                 "required": ["video_path", "output_path"],
             },
@@ -421,7 +421,7 @@ def build_project_tools() -> list[dict[str, Any]]:
                 "type": "object",
                 "properties": {
                     "frame_id": {"type": "string"},
-                    "duration": {"type": "integer", "minimum": 2, "maximum": 15},
+                    "duration": {"type": "integer", "minimum": 2, "maximum": 10},
                     "force": {"type": "boolean"},
                 },
                 "required": ["frame_id"],
@@ -952,7 +952,7 @@ def make_project_tool_executor(
         graph = _load_graph_store()
         prompt_payload = assemble_video_prompt(graph, frame_id, project_dir=project_root)
         if duration is not None:
-            prompt_payload["duration"] = max(2, min(15, int(duration)))
+            prompt_payload["duration"] = max(2, min(10, int(duration)))
         prompt_path = project_root / "video" / "prompts" / f"{frame_id}_video.json"
         _save_prompt_json(prompt_path, prompt_payload)
         projected = build_video_request_projection(prompt_payload)
@@ -971,6 +971,12 @@ def make_project_tool_executor(
                     "image_path": resolved_input_image,
                     "prompt": projected.get("motion_prompt") or prompt_payload.get("prompt") or "",
                     "dialogue_text": projected.get("dialogue_text") or "",
+                    "reference_images": [
+                        str(_resolve_read_path(path_value))
+                        for path_value in (projected.get("reference_images") or prompt_payload.get("reference_images") or [])
+                        if str(path_value or "").strip()
+                    ],
+                    "prompt_sheet_video_text": projected.get("prompt_sheet_video_text") or prompt_payload.get("prompt_sheet_video_text") or "",
                     "output_path": str(output_abs),
                     "duration": int(projected.get("duration") or prompt_payload.get("duration") or 5),
                     "frame_id": frame_id,

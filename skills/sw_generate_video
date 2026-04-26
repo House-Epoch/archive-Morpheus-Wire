@@ -31,9 +31,11 @@ def main():
     parser.add_argument("--image", default=None, help="Input image artifact path (relative or absolute)")
     parser.add_argument("--prompt", required=True, help="Video generation prompt")
     parser.add_argument("--dialogue-text", default="", help="Optional dialogue prefix for lip-sync")
+    parser.add_argument("--ref-images", default="", help="Comma-separated cast reference image paths for R2V")
+    parser.add_argument("--prompt-sheet-video-text", default="", help="Structured video state text rendered as prompt_sheet_video.png")
     parser.add_argument("--out", required=True, help="Output video artifact path (relative or absolute)")
     parser.add_argument("--frame-id", default="", help="Canonical frame ID for telemetry and output tracking")
-    parser.add_argument("--duration", type=int, default=5, help="Duration in seconds (2-15, default: 5)")
+    parser.add_argument("--duration", type=int, default=5, help="Duration in seconds (2-10, default: 5)")
     parser.add_argument("--run-id", default=os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID for telemetry correlation")
     parser.add_argument("--phase", default=os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label for telemetry correlation")
     args = parser.parse_args()
@@ -50,7 +52,13 @@ def main():
         "prompt": args.prompt,
         "dialogue_text": args.dialogue_text or None,
         "output_path": out_abs,
-        "duration": min(max(args.duration, 2), 15),
+        "duration": min(max(args.duration, 2), 10),
+        "reference_images": [
+            resolve(ref.strip())
+            for ref in args.ref_images.split(",")
+            if ref.strip()
+        ],
+        "prompt_sheet_video_text": args.prompt_sheet_video_text,
         "frame_id": args.frame_id or None,
         "run_id": args.run_id or None,
         "phase": args.phase,

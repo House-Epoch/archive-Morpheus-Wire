@@ -5675,7 +5675,9 @@ def phase_4_production(dry_run: bool, phase_timers: dict) -> None:
 def _generate_video_clip(frame_id: str, image_path: Path, prompt: str,
                          duration: int, out_path: Path,
                          dialogue_text: str,
-                         dry_run: bool) -> subprocess.CompletedProcess | None:
+                         reference_images: list[str] | None = None,
+                         prompt_sheet_video_text: str = "",
+                         dry_run: bool = False) -> subprocess.CompletedProcess | None:
     """Generate a single video clip from a composed frame. No agent needed."""
     if out_path.exists() and out_path.stat().st_size > 5000:
         log(f"  {frame_id}: clip exists ({out_path.stat().st_size:,}B) — skipping")
@@ -5691,6 +5693,10 @@ def _generate_video_clip(frame_id: str, image_path: Path, prompt: str,
     ]
     if dialogue_text.strip():
         cmd.extend(["--dialogue-text", dialogue_text.strip()])
+    if reference_images:
+        cmd.extend(["--ref-images", ",".join(reference_images)])
+    if prompt_sheet_video_text.strip():
+        cmd.extend(["--prompt-sheet-video-text", prompt_sheet_video_text.strip()])
 
     if dry_run:
         log(f"  [DRY-RUN] Would generate clip for {frame_id}", YELLOW)
@@ -6028,7 +6034,7 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
         projected_payload = build_video_request_projection(prompt_state)
         video_prompt = projected_payload.get("motion_prompt", "") or prompt_state.get("prompt", "")
         dialogue_text = projected_payload.get("dialogue_text", "")
-        dur = max(2, min(15, math.ceil(float(prompt_state.get("duration", 5)))))
+        dur = max(2, min(10, math.ceil(float(prompt_state.get("duration", 5)))))
         prompt_state["duration"] = dur
         if not dry_run:
             video_prompt_file.write_text(
@@ -6037,10 +6043,21 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
             )
         if prompt_state.get("dialogue_fit_status") == "capped_to_model_max":
             log_warn(f"  [{idx}/{total}] {fid}: dialogue wants "
-                     f"{prompt_state.get('recommended_duration', dur)}s, capped to 15s")
+                     f"{prompt_state.get('recommended_duration', dur)}s, capped to 10s")
 
         extension_plan = _first_dialogue_extension_plan(prompt_state)
-        gen_queue.put((idx, fid, image_path, video_prompt, dialogue_text, dur, out_path, extension_plan))
+        gen_queue.put((
+            idx,
+            fid,
+            image_path,
+            video_prompt,
+            dialogue_text,
+            dur,
+            out_path,
+            extension_plan,
+            list(projected_payload.get("reference_images") or prompt_state.get("reference_images") or []),
+            str(projected_payload.get("prompt_sheet_video_text") or prompt_state.get("prompt_sheet_video_text") or ""),
+        ))
 
     def _gen_from_queue():
         """Pull refined frames from queue and generate clips."""
@@ -6051,9 +6068,19 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
                 gen_queue.task_done()
                 break
             try:
-                idx, fid, image_path, video_prompt, dialogue_text, dur, out_path, extension_plan = item
+                idx, fid, image_path, video_prompt, dialogue_text, dur, out_path, extension_plan, ref_images, prompt_sheet_video_text = item
                 log(f"  [{idx}/{total}] {fid} ({dur}s) → generating clip")
-                result = _generate_video_clip(fid, image_path, video_prompt, dur, out_path, dialogue_text, dry_run)
+                result = _generate_video_clip(
+                    fid,
+                    image_path,
+                    video_prompt,
+                    dur,
+                    out_path,
+                    dialogue_text,
+                    ref_images,
+                    prompt_sheet_video_text,
+                    dry_run,
+                )
                 final_video_path = out_path
                 extension_failed = False
                 if (result is None or result.returncode == 0) and extension_plan and out_path.exists():

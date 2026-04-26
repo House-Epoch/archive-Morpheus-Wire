@@ -1178,7 +1178,7 @@ _DIALOGUE_MIN_WORDS_PER_CHUNK = 3
 # Replicate's xai/grok-imagine-video-extension currently extends by short
 # segments. Keep planning conservative; Phase 5 may cap to provider limits.
 _DIALOGUE_EXTENSION_SEGMENT_SEC = 10
-_DIALOGUE_PRIMARY_CLIP_MAX_SEC = 15
+_DIALOGUE_PRIMARY_CLIP_MAX_SEC = 10
 _DIALOGUE_EXTENSION_HEADROOM_SEC = 0.75
 
 

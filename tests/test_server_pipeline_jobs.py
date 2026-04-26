@@ -455,7 +455,7 @@ def test_normalize_video_request_duration_rounds_up_to_whole_seconds(tmp_path: P
 
     assert server._normalize_video_request_duration(2.0) == 2
     assert server._normalize_video_request_duration(2.1) == 3
-    assert server._normalize_video_request_duration(14.2) == 15
+    assert server._normalize_video_request_duration(14.2) == 10
     assert server._normalize_video_request_duration(0.5) == 2
 
 

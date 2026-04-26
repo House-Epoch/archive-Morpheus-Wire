@@ -143,6 +143,22 @@ def test_worker_progress_payload_stamps_worker_identity(monkeypatch) -> None:
     assert payload["workerOrigin"] == "local-dev"
 
 
+def test_worker_progress_checkpoint_tolerates_concatenated_marker_values(monkeypatch) -> None:
+    worker = _load_worker(monkeypatch)
+    state = worker.JobProgressState(target_phase=3)
+
+    state.apply_checkpoint({
+        "kind": "cast",
+        "id": "cast_nova",
+        "status": "succeeded",
+        "attempts": "2[graph_generate_assets]",
+        "duration_ms": "3255[graph_generate_assets]",
+    })
+
+    assert state.completed_items[0]["attempts"] == 2
+    assert state.completed_items[0]["durationMs"] == 3255
+
+
 def test_successful_worker_completion_clears_only_stale_invalidations(monkeypatch, tmp_path: Path) -> None:
     worker = _load_worker(monkeypatch)
     workspace_state = tmp_path / "logs" / "ui_workspace_state.json"

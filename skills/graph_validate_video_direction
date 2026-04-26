@@ -461,7 +461,7 @@ def main():
 
         # Check each dialogue node individually for overlong duration.
         # Use per-node timing (not a combined batch) so each line is evaluated
-        # against the 15s clip limit on its own. Skip continuation nodes
+        # against the R2V clip limit on its own. Skip continuation nodes
         # (start_frame != frame_id) — those were already checked at their
         # origin frame and are handled by the span mechanism.
         for dnode_dict in dialogue_nodes:

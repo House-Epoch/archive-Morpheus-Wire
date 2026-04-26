@@ -49,7 +49,7 @@ def _strip_audio_dialogue_lines(prompt: str, dialogue_text: str) -> str:
 
     rebuilt: list[str] = []
     for title, body in _split_sections(prompt):
-        if title == "AUDIO":
+        if title in {"AUDIO", "DIALOGUE"}:
             kept_lines: list[str] = []
             for line in body.splitlines():
                 stripped = line.strip()
@@ -133,6 +133,8 @@ def build_video_request_projection(prompt_data: dict[str, Any]) -> dict[str, Any
         "dialogue_text": dialogue_text,
         "motion_prompt": motion_prompt,
         "full_prompt": full_prompt,
+        "prompt_sheet_video_text": prompt_data.get("prompt_sheet_video_text") or "",
+        "reference_images": prompt_data.get("reference_images") or [],
         "shot_type": prompt_data.get("shot_type"),
         "camera_motion": prompt_data.get("camera_motion"),
         "voice_delivery": prompt_data.get("voice_delivery"),

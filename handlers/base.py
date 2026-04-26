@@ -119,7 +119,7 @@ def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[fl
 
     if "video" in lowered:
         # Grok Imagine Video is $0.05/sec. Duration comes in as seconds
-        # (range 1–15 per the model card). Default to 5s when the caller
+        # (R2V range 1–10 per the model card). Default to 5s when the caller
         # didn't specify.
         duration_raw = adapted_input.get("duration")
         try:
@@ -296,6 +296,7 @@ def adapt_input_for_model(model: str, base_input: dict) -> dict:
     - nano-banana (base): only prompt/image_input/aspect_ratio/output_format
     - p-image: prompt/aspect_ratio/seed/disable_safety_checker (no output_format)
     - grok-imagine-video: prompt/image/duration/resolution/aspect_ratio/mode
+    - grok-imagine-r2v: prompt/reference_images/duration/resolution/aspect_ratio
     """
     inp = dict(base_input)
 
@@ -344,6 +345,16 @@ def adapt_input_for_model(model: str, base_input: dict) -> dict:
             "image",
             "video",
             "mode",
+            "duration",
+            "resolution",
+            "aspect_ratio",
+        }
+        inp = {k: v for k, v in inp.items() if k in allowed}
+
+    elif model == "xai/grok-imagine-r2v":
+        allowed = {
+            "prompt",
+            "reference_images",
             "duration",
             "resolution",
             "aspect_ratio",

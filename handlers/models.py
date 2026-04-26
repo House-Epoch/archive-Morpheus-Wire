@@ -50,7 +50,7 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
         fallback=["google/nano-banana-pro"],
     ),
     "video_clip": ModelRoute(
-        primary="xai/grok-imagine-video",
+        primary="xai/grok-imagine-r2v",
     ),
 }
 
@@ -264,10 +264,10 @@ class FrameOutput(HandlerOutput):
 
 class VideoClipInput(BaseModel):
     """
-    Input for video clip generation from a composed frame.
+    Input for video clip generation from a composed frame plus R2V references.
 
-    Model: xai/grok-imagine-video (via Replicate).
-    Resolution: 720p | Duration: suggested_duration clamped to 2-15s.
+    Model: xai/grok-imagine-r2v (via Replicate).
+    Resolution: 720p | Duration: suggested_duration clamped to 2-10s.
     Prompt: dialogue text prefixed before the motion/action prompt.
     Audio: native generation — Grok synthesises dialogue + ambient.
     """
@@ -276,7 +276,9 @@ class VideoClipInput(BaseModel):
     dialogue_text: str  # Prefixed before motion prompt
     motion_prompt: str  # Motion/action description
     frame_image_path: Path  # Composed frame image to animate
-    suggested_duration: int = 5  # Seconds, clamped 2-15
+    reference_images: list[Path] = Field(default_factory=list)  # Cast reference images after frame slot
+    prompt_sheet_video_text: str = ""  # Rendered as final R2V reference slot
+    suggested_duration: int = 5  # Seconds, clamped 2-10
     output_dir: Path
     run_id: Optional[str] = None
     phase: str = ""

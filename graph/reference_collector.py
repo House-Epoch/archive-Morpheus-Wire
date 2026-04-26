@@ -364,6 +364,32 @@ class ReferenceImageCollector:
 
         return flat
 
+    def get_video_reference_list(self, frame_id: str, *, max_refs: int = 5) -> list[Path]:
+        """Return entity references for R2V video conditioning.
+
+        R2V receives the composed frame separately as reference slot 0 and
+        reserves the final slot for a prompt-sheet-video PNG. The middle slots
+        should still carry the same entity anchors users expect from image
+        generation: cast first, then location, then props.
+        """
+        frame_refs = self.get_frame_references(frame_id)
+        refs: list[Path] = []
+        stitched_cast = self._resolve_stitched_cast_reference(frame_id)
+        if stitched_cast is not None and stitched_cast.exists():
+            refs.append(stitched_cast)
+        else:
+            for path in frame_refs.cast_composites:
+                if path.exists():
+                    refs.append(path)
+
+        if frame_refs.location_primary and frame_refs.location_primary.exists():
+            refs.append(frame_refs.location_primary)
+
+        for path in frame_refs.props:
+            if path.exists():
+                refs.append(path)
+        return refs[:max(0, max_refs)]
+
     def validate_references(self, frame_id: str) -> list[str]:
         """Check all expected reference paths. Return warnings for missing files.
 

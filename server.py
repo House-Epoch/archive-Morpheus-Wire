@@ -967,6 +967,8 @@ class FreshGenerationRequest(BaseModel):
 class GenerateVideoRequest(BaseModel):
     prompt: str
     image_path: Optional[str] = None
+    reference_images: list[str] = Field(default_factory=list)
+    prompt_sheet_video_text: str = ""
     duration: float = 5
     resolution: str = "720p"
     output_path: str
@@ -1493,7 +1495,7 @@ def _normalize_timeline_duration(value: float | int | None) -> float:
         numeric = float(value if value is not None else 5)
     except Exception:
         numeric = 5.0
-    return round(max(2.0, min(15.0, numeric)), 1)
+    return round(max(2.0, min(10.0, numeric)), 1)
 
 
 def _normalize_video_request_duration(value: float | int | None) -> int:
@@ -1501,7 +1503,7 @@ def _normalize_video_request_duration(value: float | int | None) -> int:
         numeric = float(value if value is not None else 5)
     except Exception:
         numeric = 5.0
-    return max(2, min(15, math.ceil(numeric)))
+    return max(2, min(10, math.ceil(numeric)))
 
 
 def _normalize_timeline_trim(value: float | int | None) -> float:
@@ -1509,7 +1511,7 @@ def _normalize_timeline_trim(value: float | int | None) -> float:
         numeric = float(value if value is not None else 0)
     except Exception:
         numeric = 0.0
-    return round(max(0.0, min(15.0, numeric)), 1)
+    return round(max(0.0, min(10.0, numeric)), 1)
 
 
 def _timeline_image_rel_from_url(image_url: str | None) -> str | None:
@@ -6029,7 +6031,7 @@ async def fresh_generation(req: FreshGenerationRequest):
 
 @app.post("/internal/generate-video")
 async def generate_video(req: GenerateVideoRequest):
-    """Video generation via video_clip handler (xai/grok-imagine-video)."""
+    """Video generation via video_clip handler (xai/grok-imagine-r2v)."""
     output = _resolve_output(req.output_path)
     frame_id = req.frame_id or output.stem
 
@@ -6046,6 +6048,14 @@ async def generate_video(req: GenerateVideoRequest):
             detail="image_path is required and must exist for video generation",
         )
 
+    ref_paths: list[Path] = []
+    for ref in req.reference_images:
+        p = Path(ref)
+        if not p.is_absolute():
+            p = PROJECT_DIR / p
+        if p.exists():
+            ref_paths.append(p)
+
     duration = max(2, min(10, _normalize_video_request_duration(req.duration)))
 
     handler = get_handler(
@@ -6061,6 +6071,8 @@ async def generate_video(req: GenerateVideoRequest):
                 dialogue_text=req.dialogue_text or "",
                 motion_prompt=req.prompt,
                 frame_image_path=frame_image,
+                reference_images=ref_paths,
+                prompt_sheet_video_text=req.prompt_sheet_video_text,
                 suggested_duration=duration,
                 output_dir=_current_project_dir(),
                 run_id=req.run_id,
@@ -6543,12 +6555,21 @@ async def batch_generate_video(req: BatchGenerateVideoRequest):
                 frame_image = Path(item.image_path)
                 if not frame_image.is_absolute():
                     frame_image = PROJECT_DIR / frame_image
+            ref_paths: list[Path] = []
+            for ref in item.reference_images:
+                p = Path(ref)
+                if not p.is_absolute():
+                    p = PROJECT_DIR / p
+                if p.exists():
+                    ref_paths.append(p)
             duration = _normalize_video_request_duration(item.duration)
             inputs.append(VideoClipInput(
                 frame_id=frame_id,
                 dialogue_text=item.dialogue_text or "",
                 motion_prompt=item.prompt,
                 frame_image_path=frame_image,
+                reference_images=ref_paths,
+                prompt_sheet_video_text=item.prompt_sheet_video_text,
                 suggested_duration=duration,
                 output_dir=_current_project_dir(),
                 run_id=item.run_id,

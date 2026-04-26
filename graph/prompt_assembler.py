@@ -85,7 +85,7 @@ KINETIC_STYLE_HINT: dict[str, str] = {
 
 # Native runtime floor/ceiling enforced by server.py for grok-video clips.
 MIN_VIDEO_DURATION_SECONDS = 2
-MAX_VIDEO_DURATION_SECONDS = 15
+MAX_VIDEO_DURATION_SECONDS = 10
 # Cinematic tag family → default duration (seconds)
 # D=dialogue, E=establishment, R=revealer, A=action, C=cast/portrait,
 # T=transitional, S=stylistic, M=music
@@ -1064,6 +1064,34 @@ def _build_prompt_sheet_nodes_text(
     return "\n\n".join(section for section in sections if section).strip()
 
 
+def _build_prompt_sheet_video_text(
+    graph: NarrativeGraph,
+    packet,
+    *,
+    image_location_lines: list[str],
+    image_background_lines: list[str],
+    pose_lock_lines: list[str],
+    dialogue_coverage_lines: list[str],
+    prompt_mode: str,
+) -> str:
+    nodes = _build_prompt_sheet_nodes_text(
+        graph,
+        packet,
+        image_cast_lines=list(packet.cast_invariants),
+        cast_guidance_lines=list(packet.cast_invariants),
+        image_blocking_lines=list(packet.blocking),
+        image_location_lines=image_location_lines,
+        image_background_lines=image_background_lines,
+        pose_lock_lines=pose_lock_lines,
+        prompt_mode=prompt_mode,
+    )
+    extras: list[str] = []
+    if dialogue_coverage_lines and prompt_mode != "title_card":
+        extras.append("dialogue_coverage:")
+        extras.extend(f"  - {line}" for line in dialogue_coverage_lines if _compact_text(line))
+    return "\n\n".join(section for section in [nodes, "\n".join(extras)] if section).strip()
+
+
 def _blocking_names(lines: list[str]) -> list[str]:
     """Return unique display names from blocking lines, skipping pure-prop rows.
 
@@ -1806,7 +1834,7 @@ def _resolve_video_duration(
         duration_candidates: list[tuple[str, float]] = [("dialogue_floor", float(dialogue_floor))]
     else:
         duration_candidates = [("formula_default", float(formula_duration))]
-    if authored_duration and MIN_VIDEO_DURATION_SECONDS <= authored_duration <= 30:
+    if authored_duration and MIN_VIDEO_DURATION_SECONDS <= authored_duration <= MAX_VIDEO_DURATION_SECONDS:
         duration_candidates.append(("authored_duration", float(authored_duration)))
 
     dialogue_timing: dict[str, float | int | bool] | None = None
@@ -2140,6 +2168,14 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     scene = ctx["scene"] or {}
     packet = build_shot_packet(graph, frame_id)
     dialogue_coverage = _build_dialogue_coverage(graph, frame_id, ctx, packet)
+    collector = ReferenceImageCollector(graph, Path(project_dir)) if project_dir else None
+    reference_images: list[str] = []
+    if collector is not None:
+        reference_images = [
+            str(path.relative_to(Path(project_dir)).as_posix())
+            for path in collector.get_video_reference_list(frame_id, max_refs=5)
+            if path.exists()
+        ]
     cast_bible_snapshot = _load_cast_bible_snapshot(
         graph,
         frame_id=frame_id,
@@ -2195,19 +2231,9 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         ]
     else:
         lead_lines = ["Generate a cinematic motion clip with native audio."]
-    if kinetic_hint and prompt_mode not in {"pure_black", "loading_wheel", "title_card"}:
-        lead_lines.append(kinetic_hint)
-    if prompt_mode not in {"pure_black", "loading_wheel", "title_card"}:
-        lead_lines.extend([
-            compressed_lead or packet.current_beat,
-            f"Shot type: {packet.shot_intent.shot or shot_type}.",
-            f"Camera motion: {camera_movement}.",
-        ])
     if scene.get("mood_keywords"):
         lead_lines.append("Mood: " + ", ".join(scene["mood_keywords"]))
     _ct_vid_dof = _ct_field(_ct_vid, "dof_guidance")
-    if _ct_vid_dof and prompt_mode not in {"pure_black", "loading_wheel", "title_card"}:
-        lead_lines.append(_ct_vid_dof)
 
     dialogue_turn_lines: list[str] = []
     dialogue_line_all: list[str] = []
@@ -2215,7 +2241,6 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     dialogue_delivery = ""
     for turn in packet.audio.turns:
         speaker_name = _get_cast_name(ctx["cast"], turn.cast_id) or turn.speaker or turn.cast_id or "Character"
-        speaker_appearance = _get_cast_appearance(ctx["cast"], {"cast_id": turn.cast_id})
         speaker_voice = _get_cast_voice_profile(ctx["cast"], turn.cast_id)
         delivery, tempo = _build_dialogue_delivery({
             "performance_direction": turn.performance_direction,
@@ -2230,22 +2255,21 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
             dialogue_delivery = delivery
         if turn.line:
             dialogue_line_all.append(turn.line)
-            label = f"{speaker_name} ({speaker_appearance})" if speaker_appearance else speaker_name
-            detail = f'{label}: "{turn.line}"'
+            detail = f'{speaker_name}: "{turn.line}"'
             if delivery:
                 detail += f" | delivery {delivery}"
             dialogue_turn_lines.append(detail)
 
-    audio_lines = []
+    dialogue_lines = []
     if packet.audio.dialogue_present:
-        audio_lines.append("Native spoken dialogue is required in this clip.")
-        audio_lines.extend(dialogue_turn_lines)
+        dialogue_lines.append("Native spoken dialogue is required in this clip.")
+        dialogue_lines.extend(dialogue_turn_lines)
     else:
-        audio_lines.append("No spoken dialogue. Native audio should come only from ambience.")
+        dialogue_lines.append("No spoken dialogue. Native audio should come only from ambience.")
     if packet.audio.ambient_layers:
-        audio_lines.append("Ambient layers: " + ", ".join(packet.audio.ambient_layers))
+        dialogue_lines.append("Ambient layers: " + ", ".join(packet.audio.ambient_layers))
     if packet.audio.background_music:
-        audio_lines.append("Background music: " + packet.audio.background_music)
+        dialogue_lines.append("Background music: " + packet.audio.background_music)
 
     duration_data = _resolve_video_duration(
         graph,
@@ -2277,31 +2301,53 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         else:
             dialogue_pacing = "slow"
 
-    # Shared core: SHOT INTENT, CONTINUITY, VISUAL ANCHORS.
-    # Video uses its own detailed AUDIO section rather than core["audio_context"]
-    # to include full dialogue turn lines with speaker identity and delivery.
+    # Shared core is still built for pose/visual-anchor extraction, but R2V
+    # keeps bulky entity state in prompt_sheet_video_text and uses a lean
+    # dialogue-first textual prompt.
     core = _build_core_sections(packet, frame, graph, refs=refs, pose_snapshot=cast_bible_snapshot)
+    video_location_lines = list(packet.location_invariants)
+    video_background_lines = list(packet.background)
+    dialogue_coverage_lines = _dialogue_coverage_lines(dialogue_coverage, for_video=True)
+    prompt_sheet_video_text = _build_prompt_sheet_video_text(
+        graph,
+        packet,
+        image_location_lines=video_location_lines,
+        image_background_lines=video_background_lines,
+        pose_lock_lines=_pose_lock_lines(cast_bible_snapshot, include_history=True),
+        dialogue_coverage_lines=dialogue_coverage_lines,
+        prompt_mode=prompt_mode,
+    )
+
+    acting_lines = [
+        compressed_lead or packet.current_beat,
+        *packet.blocking,
+    ]
+    camera_lines = [
+        f"Shot: {packet.shot_intent.shot or shot_type}",
+        f"Angle: {packet.shot_intent.angle}",
+        f"Motion: {camera_movement}",
+        kinetic_hint,
+        _ct_vid_dof,
+        f"POV owner: {packet.shot_intent.pov_owner}" if packet.shot_intent.pov_owner else "",
+        f"Camera motivation: {packet.shot_intent.camera_motivation}" if packet.shot_intent.camera_motivation else "",
+    ]
+    motion_lines = _motion_continuity_lines(frame, packet)
+    if not motion_lines:
+        motion_lines = ["Maintain physically continuous motion from the target frame."]
+    negative_lines = [
+        "No subtitles, captions, speech bubbles, lyric text, labels, watermarks, or UI overlays.",
+        "Keep identities, wardrobe, blocking, and location consistent with the reference images and prompt-sheet-video.",
+    ]
 
     sections = [
         "\n".join(_compact_text(line) for line in lead_lines if _compact_text(line)),
+        _format_section("DIALOGUE", dialogue_lines),
         special_handling,
-        core["shot_intent"],
-        _format_section("CONTINUITY", _continuity_lines(packet, mode=prompt_mode)),
-        core["pose_lock"] if prompt_mode not in {"pure_black", "loading_wheel", "screen_presence", "environment_transition", "title_card", "hand_object_action"} else "",
         core["visual_anchors"] if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} else "",
-        _format_section("SUBJECT COUNT", _subject_count_lines(packet, prompt_mode)),
-        _format_section("CAST INVARIANTS", packet.cast_invariants) if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} else "",
-        _format_section("PROP INVARIANTS", packet.prop_invariants) if prompt_mode not in {"pure_black", "loading_wheel", "screen_presence", "object_macro", "environment_transition", "title_card"} else "",
-        _format_section("LOCATION INVARIANTS", packet.location_invariants) if prompt_mode not in {"pure_black", "loading_wheel", "screen_presence", "object_macro", "environment_transition", "title_card", "hand_object_action"} else "",
-        _format_section("DIALOGUE COVERAGE", _dialogue_coverage_lines(dialogue_coverage, for_video=True)) if prompt_mode != "title_card" else "",
-        _format_section("BLOCKING", packet.blocking) if prompt_mode not in {"pure_black", "loading_wheel", "screen_presence", "object_macro", "environment_transition", "title_card", "hand_object_action"} else "",
-        _format_section("BACKGROUND", packet.background) if prompt_mode not in {"pure_black", "loading_wheel", "screen_presence", "object_macro", "hand_object_action"} else "",
-        _format_section("MOTION CONTINUITY", _motion_continuity_lines(frame, packet)),
-        _format_section("AUDIO", audio_lines),
-        _format_section(
-            "NEGATIVE CONSTRAINTS",
-            _negative_constraints(packet, dialogue_present=packet.audio.dialogue_present, mode=prompt_mode),
-        ),
+        _format_section("ACTING", acting_lines),
+        _format_section("CAMERA", camera_lines),
+        _format_section("MOTION", motion_lines),
+        _format_section("NEGATIVE CONSTRAINTS", negative_lines),
     ]
     sections = [s for s in sections if s]
     full_prompt = _serialize_video_prompt_sections(sections)
@@ -2311,13 +2357,15 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "scene_id": frame.get("scene_id", "") if isinstance(frame, dict) else getattr(frame, "scene_id", ""),
         "sequence_index": frame.get("sequence_index", 0) if isinstance(frame, dict) else getattr(frame, "sequence_index", 0),
         "prompt": full_prompt,
+        "prompt_sheet_video_text": prompt_sheet_video_text,
+        "reference_images": reference_images,
         "duration": actual_duration,
         "recommended_duration": recommended_duration,
         "duration_reason": duration_reason,
         "dialogue_fit_status": dialogue_fit_status,
         "dialogue_extension_required": dialogue_extension_required,
         "dialogue_extension_plans": dialogue_extension_plans,
-        "target_api": "grok-video",
+        "target_api": "grok-r2v",
         "input_image_path": (frame.get("composed_image_path") if isinstance(frame, dict) else getattr(frame, "composed_image_path", None)) or f"frames/composed/{frame_id}_gen.png",
         "dialogue_line": " ".join(dialogue_line_all) if dialogue_line_all else None,
         "voice_delivery": dialogue_delivery,

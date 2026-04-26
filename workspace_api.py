@@ -2360,7 +2360,7 @@ def _build_expanded_frame(project_dir: Path, source_frame: dict[str, Any], overr
         "videoUrl": _project_file_url(project_dir, rel_video),
         "prompt": override.get("prompt") or source_frame.get("prompt") or "",
         "status": "complete" if rel_image else "pending",
-        "duration": max(2, min(15, _safe_float(override.get("duration"), source_duration or 5.0))),
+        "duration": max(2, min(10, _safe_float(override.get("duration"), source_duration or 5.0))),
         "dialogueId": override.get("dialogueId", source_frame.get("dialogueId")),
         "trimStart": _safe_float(
             override.get("trimStart") if override.get("trimStart") is not None else source_frame.get("trimStart"),
@@ -2920,7 +2920,7 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
             "videoUrl": _project_file_url(project_dir, video_rel),
             "prompt": image_prompt.get("prompt") or frame.get("narrativeBeat") or frame.get("sourceText") or "",
             "status": "complete" if image_ready_rel else "pending",
-            "duration": max(2, min(15, base_duration)),
+            "duration": max(2, min(10, base_duration)),
             "dialogueId": dialogue_id,
             "dialogueIds": dialogue_ids,
             "trimStart": max(0.0, _safe_float(frame_override.get("trimStart"), 0.0)),

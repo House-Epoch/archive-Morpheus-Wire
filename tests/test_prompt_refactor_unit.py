@@ -480,18 +480,21 @@ def test_cast_blocking_names_filters_to_visible_cast_ids() -> None:
     assert _cast_blocking_names(_Packet(), lines) == ["Nova", "Lyra"]
 
 
-def test_structured_video_prompt_keeps_dialogue_in_audio_section(tmp_path: Path) -> None:
+def test_structured_video_prompt_keeps_dialogue_on_top_for_r2v(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
     build_storyboard_grids(graph)
 
     prompt = assemble_video_prompt(graph, "f_002")
 
-    assert prompt["target_api"] == "grok-video"
+    assert prompt["target_api"] == "grok-r2v"
     assert prompt["dialogue_present"] is True
     assert prompt["dialogue_line"] == "They're early."
-    assert "AUDIO:" in prompt["prompt"]
+    assert "DIALOGUE:" in prompt["prompt"]
+    assert prompt["prompt"].index("DIALOGUE:") < prompt["prompt"].index("ACTING:")
     assert '"They\'re early."' in prompt["prompt"]
     assert "No subtitles" in prompt["prompt"]
+    assert "prompt_sheet_video_text" in prompt
+    assert "dialogue_coverage:" in prompt["prompt_sheet_video_text"]
 
 
 def test_structured_video_prompt_prefers_upstream_optimized_block(tmp_path: Path) -> None:
@@ -548,9 +551,9 @@ def test_dialogue_span_roles_surface_in_prompt_metadata_and_sections(tmp_path: P
     assert speaker_prompt["dialogue_coverage_roles"] == ["speaker_sync"]
     assert reaction_prompt["dialogue_coverage_roles"] == ["listener_reaction"]
     assert "DIALOGUE COVERAGE:" not in prelap_prompt["prompt"]
-    assert "change only one visual axis" in speaker_prompt["prompt"]
-    assert "AUDIO:" in speaker_prompt["prompt"]
-    assert "listener reaction" in reaction_prompt["prompt"]
+    assert "change only one visual axis" in speaker_prompt["prompt_sheet_video_text"]
+    assert "DIALOGUE:" in speaker_prompt["prompt"]
+    assert "listener reaction" in reaction_prompt["prompt_sheet_video_text"]
 
 
 def test_dialogue_span_duration_is_distributed_across_frames(tmp_path: Path) -> None:
@@ -564,9 +567,9 @@ def test_dialogue_span_duration_is_distributed_across_frames(tmp_path: Path) -> 
     assert speaker_prompt["dialogue_fit_status"] == "span_allocated"
     assert reaction_prompt["dialogue_fit_status"] == "span_allocated"
 
-    assert 2 <= prelap_prompt["duration"] <= 15
-    assert 2 <= speaker_prompt["duration"] <= 15
-    assert 2 <= reaction_prompt["duration"] <= 15
+    assert 2 <= prelap_prompt["duration"] <= 10
+    assert 2 <= speaker_prompt["duration"] <= 10
+    assert 2 <= reaction_prompt["duration"] <= 10
     assert speaker_prompt["duration"] >= prelap_prompt["duration"]
     assert speaker_prompt["duration"] >= reaction_prompt["duration"]
 

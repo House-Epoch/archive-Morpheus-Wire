@@ -486,8 +486,13 @@ def _generate_video_from_prompt(prompt_data: dict, project_dir: Path) -> dict:
 
     image_path = project_dir / prompt_data["input_image_path"]
     body = {
-        "model": "xai/grok-imagine-video",
+        "model": "xai/grok-imagine-r2v",
         "prompt": prompt_data["prompt"],
+        "reference_images": [
+            str(project_dir / ref)
+            for ref in prompt_data.get("reference_images", [])
+        ],
+        "prompt_sheet_video_text": prompt_data.get("prompt_sheet_video_text", ""),
         "output_path": str(output_path),
         "duration": int(prompt_data["duration"]),
         "image_path": str(image_path),

@@ -460,6 +460,7 @@ _KV_PATTERN = re.compile(r'(\w+)=("([^"]*)"|(\S+))')
 # recognised even after wrapping.
 _ANSI_RE = re.compile(r'\x1b\[[0-9;]*m')
 _LABEL_PREFIX_RE = re.compile(r'^\[[a-z_][a-z0-9_]*\]\s+')
+_LEADING_INT_RE = re.compile(r"^-?\d+")
 
 
 def _parse_marker(text: str) -> tuple[str, dict[str, str]] | None:
@@ -475,6 +476,17 @@ def _parse_marker(text: str) -> tuple[str, dict[str, str]] | None:
         if key:
             fields[key] = value or ""
     return kind, fields
+
+
+def _safe_marker_int(value: str | None, default: int = 0) -> int:
+    text = str(value or "").strip()
+    match = _LEADING_INT_RE.match(text)
+    if not match:
+        return default
+    try:
+        return int(match.group(0))
+    except ValueError:
+        return default
 
 
 def _utc_iso() -> str:
@@ -537,8 +549,8 @@ class JobProgressState:
             "path": fields.get("path", ""),
             "model": fields.get("model", ""),
             "errorType": fields.get("error_type", ""),
-            "attempts": int(fields.get("attempts", "1") or "1"),
-            "durationMs": int(fields.get("duration_ms", "0") or "0"),
+            "attempts": _safe_marker_int(fields.get("attempts"), 1),
+            "durationMs": _safe_marker_int(fields.get("duration_ms"), 0),
             "completedAt": _utc_iso(),
         }
         key = self._key(fields)

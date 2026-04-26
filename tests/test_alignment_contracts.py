@@ -748,6 +748,29 @@ def test_reference_collector_extracts_location_variants_on_demand(tmp_path: Path
     assert (tmp_path / "locations" / "variants" / "loc_rooftop_north.png").exists()
 
 
+def test_video_reference_list_keeps_cast_location_and_props(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    graph.cast["cast_nova"].composite_path = "cast/composites/cast_nova_ref.png"
+    graph.locations["loc_rooftop"].primary_image_path = "locations/primary/loc_rooftop.png"
+    graph.props["prop_signal_pager"].image_path = "props/generated/prop_signal_pager.png"
+
+    for rel, color in (
+        ("cast/composites/cast_nova_ref.png", "red"),
+        ("locations/primary/loc_rooftop.png", "blue"),
+        ("props/generated/prop_signal_pager.png", "green"),
+    ):
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (64, 64), color=color).save(path)
+
+    refs = ReferenceImageCollector(graph, tmp_path).get_video_reference_list("f_002", max_refs=5)
+    rels = [path.relative_to(tmp_path).as_posix() for path in refs]
+
+    assert "cast/composites/cast_nova_ref.png" in rels
+    assert "locations/primary/loc_rooftop.png" in rels
+    assert "props/generated/prop_signal_pager.png" in rels
+
+
 def test_frame_enrichment_normalizes_list_ambient_motion(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
 
@@ -1619,7 +1642,7 @@ def test_phase_5_video_skips_refinement_without_xai_key(tmp_path: Path, monkeypa
     monkeypatch.setattr(
         run_pipeline,
         "_generate_video_clip",
-        lambda _fid, _img, prompt, duration, _out, _dialogue, _dry: recorded.append((prompt, duration)) or SimpleNamespace(returncode=0),
+        lambda _fid, _img, prompt, duration, _out, _dialogue, *_args, **_kwargs: recorded.append((prompt, duration)) or SimpleNamespace(returncode=0),
     )
     monkeypatch.delenv("XAI_API_KEY", raising=False)
 
@@ -1719,10 +1742,12 @@ def test_video_clip_handler_uses_prepared_frame_for_replicate(tmp_path: Path, mo
     )
 
     assert result.success is True
-    assert result.model_used == "xai/grok-imagine-video"
+    assert result.model_used == "xai/grok-imagine-r2v"
     assert recorded["url"] == "https://example.test/video.mp4"
-    assert recorded["pred_input"]["image"].startswith("data:image/jpeg;base64,")
+    assert recorded["pred_input"]["reference_images"][0].startswith("data:image/jpeg;base64,")
     assert recorded["pred_input"]["resolution"] == "720p"
+    assert recorded["pred_input"]["duration"] == 5
+    assert recorded["pred_input"]["aspect_ratio"] == "16:9"
     assert recorded["uploaded_path"].endswith("_video_input.jpg")
     assert recorded["uploaded_size"] < image_path.stat().st_size
 
@@ -2246,7 +2271,7 @@ def test_graph_validate_video_direction_halts_on_overlong_dialogue(tmp_path: Pat
 
     assert result.returncode == 1
     assert "[PIPELINE HALT]" in result.stdout
-    assert "exceeds Grok model maximum of 15s" in result.stdout
+    assert "exceeds Grok model maximum of 10s" in result.stdout
 
 
 def test_graph_validate_video_direction_fix_breaks_high_tension_pose_repetition(tmp_path: Path) -> None:

@@ -111,6 +111,11 @@ def _prompt_sheet(prompt_text: str, dst: Path) -> Path:
     return dst
 
 
+def prompt_sheet_image(prompt_text: str, dst: Path) -> Path:
+    """Render structured prompt text as a PNG reference sheet."""
+    return _prompt_sheet(prompt_text, dst)
+
+
 def _split_prompt_for_image(prompt_text: str) -> tuple[str, str]:
     if not prompt_text:
         return "", ""
