@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pause, Play } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Pause, Play } from 'lucide-react';
 import type { StagingBeatData } from '../types';
 
 const BEAT_ORDER = ['start', 'mid', 'end'] as const;
+type BeatName = (typeof BEAT_ORDER)[number];
 
 const POSITION_X: Record<string, number> = {
   frame_left: 6,
@@ -21,6 +22,42 @@ const FACING_CLASS: Record<string, string> = {
   three_quarter_right: 'facing-right-soft',
 };
 
+const FACING_LABEL: Record<string, string> = {
+  toward_camera: 'Facing camera',
+  away: 'Facing away',
+  profile_left: 'Profile left',
+  three_quarter_left: 'Three-quarter left',
+  profile_right: 'Profile right',
+  three_quarter_right: 'Three-quarter right',
+};
+
+const EYE_LABEL: Record<string, string> = {
+  forward: 'Eyes forward',
+  glancing_left: 'Eyes left',
+  glancing_right: 'Eyes right',
+  upward: 'Eyes up',
+  downward: 'Eyes down',
+  closed: 'Eyes closed',
+};
+
+interface LayoutPoint {
+  id: string;
+  x: number;
+  y: number;
+}
+
+interface CastLayoutPoint extends LayoutPoint {
+  position: string;
+  facing: string;
+  eyes: string;
+  lookingAt?: string;
+}
+
+interface PropLayoutPoint extends LayoutPoint {
+  position: string;
+  relationSummary?: string;
+}
+
 function labelFromId(id: string, names?: Record<string, string>): string {
   const named = names?.[id];
   if (named) {
@@ -38,15 +75,53 @@ function positionFor(value?: string): number {
   return POSITION_X[value || ''] ?? 50;
 }
 
-function relationEntries(beat: StagingBeatData, castIds: string[], propIds: string[]) {
+function compactLabel(beat: BeatName): string {
+  return beat.charAt(0).toUpperCase();
+}
+
+function clusterOffset(index: number, compact: boolean): { x: number; y: number } {
+  const xOffsets = compact ? [0, -4, 4, -7, 7] : [0, -5, 5, -9, 9, -13, 13];
+  const yOffsets = compact ? [0, 10, -6, 15, -11] : [0, 8, -7, 15, -14, 21, -21];
+  return {
+    x: xOffsets[index % xOffsets.length],
+    y: yOffsets[index % yOffsets.length],
+  };
+}
+
+function gazeTargetX(castPoint: CastLayoutPoint, target?: string): number {
+  const normalized = (target || '').toLowerCase();
+  if (normalized.includes('left')) return Math.max(2, castPoint.x - 18);
+  if (normalized.includes('right')) return Math.min(98, castPoint.x + 18);
+  if (normalized === 'camera' || normalized === 'forward') return castPoint.x;
+  if (normalized === 'distance') {
+    if (castPoint.eyes === 'glancing_left' || castPoint.facing.includes('left')) return Math.max(2, castPoint.x - 22);
+    if (castPoint.eyes === 'glancing_right' || castPoint.facing.includes('right')) return Math.min(98, castPoint.x + 22);
+  }
+  return castPoint.x;
+}
+
+function gazeTargetY(castPoint: CastLayoutPoint, target?: string): number {
+  const normalized = (target || '').toLowerCase();
+  if (castPoint.eyes === 'upward') return Math.max(12, castPoint.y - 22);
+  if (castPoint.eyes === 'downward') return Math.min(88, castPoint.y + 24);
+  if (normalized === 'camera' || normalized === 'forward') return 8;
+  if (normalized === 'distance') return Math.max(12, castPoint.y - 10);
+  return castPoint.y;
+}
+
+function relationLabel(value: string, castId: string): string {
+  return value.replace(castId, '').replace(/[:=,|]/g, ' ').trim() || value || 'linked';
+}
+
+function propRelationEntries(beat: StagingBeatData, castIds: string[], propIds: string[]) {
   const relations = beat.propCastRelations || {};
   const entries: Array<{ propId: string; castId: string; label: string }> = [];
   for (const propId of propIds) {
     const relation = relations[propId];
     if (typeof relation === 'string') {
-      const castId = castIds.find((id) => relation.includes(id));
+      const castId = castIds.find((id) => relation.includes(id)) || (castIds.length === 1 ? castIds[0] : '');
       if (castId) {
-        entries.push({ propId, castId, label: relation });
+        entries.push({ propId, castId, label: relationLabel(relation, castId) });
       }
       continue;
     }
@@ -60,6 +135,85 @@ function relationEntries(beat: StagingBeatData, castIds: string[], propIds: stri
     }
   }
   return entries;
+}
+
+function castGazeEntries(beat: StagingBeatData, castIds: string[], propIds: string[]) {
+  return castIds
+    .map((castId) => {
+      const targetId = beat.castLookingAt?.[castId];
+      if (!targetId) return null;
+      if (castIds.includes(targetId)) {
+        return { fromCastId: castId, toId: targetId, targetType: 'cast' as const, label: 'looks' };
+      }
+      if (propIds.includes(targetId)) {
+        return { fromCastId: castId, toId: targetId, targetType: 'prop' as const, label: 'looks' };
+      }
+      if (['camera', 'distance', 'forward'].includes(targetId)) {
+        return { fromCastId: castId, toId: targetId, targetType: 'edge' as const, label: targetId };
+      }
+      return null;
+    })
+    .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
+}
+
+function buildCastLayout(beat: StagingBeatData, castIds: string[], compact: boolean): CastLayoutPoint[] {
+  const positionCounts = new Map<string, number>();
+  return castIds.map((castId) => {
+    const position = beat.castPositions?.[castId] || 'frame_center';
+    const clusterIndex = positionCounts.get(position) || 0;
+    positionCounts.set(position, clusterIndex + 1);
+    const offset = clusterOffset(clusterIndex, compact);
+    const lookingAt = beat.castLookingAt?.[castId];
+    const baseY = compact ? 36 : lookingAt?.startsWith('prop_') ? 42 : lookingAt === 'distance' ? 28 : 34;
+    return {
+      id: castId,
+      position,
+      facing: beat.castFacing?.[castId] || 'toward_camera',
+      eyes: beat.castEyeDirection?.[castId] || 'forward',
+      lookingAt,
+      x: Math.max(4, Math.min(96, positionFor(position) + offset.x)),
+      y: Math.max(18, Math.min(62, baseY + offset.y)),
+    };
+  });
+}
+
+function buildPropLayout(beat: StagingBeatData, propIds: string[], relations: ReturnType<typeof propRelationEntries>, compact: boolean): PropLayoutPoint[] {
+  const positionCounts = new Map<string, number>();
+  return propIds.map((propId) => {
+    const position = beat.propPositions?.[propId] || 'frame_center';
+    const clusterIndex = positionCounts.get(position) || 0;
+    positionCounts.set(position, clusterIndex + 1);
+    const offset = clusterOffset(clusterIndex, compact);
+    const related = relations
+      .filter((entry) => entry.propId === propId)
+      .map((entry) => entry.label)
+      .filter(Boolean);
+    return {
+      id: propId,
+      position,
+      relationSummary: related.length ? related.join(', ') : undefined,
+      x: Math.max(4, Math.min(96, positionFor(position) + offset.x)),
+      y: Math.max(64, Math.min(88, (compact ? 74 : 74) + offset.y * 0.45)),
+    };
+  });
+}
+
+function FacingIcon({ facing }: { facing: string }) {
+  const size = 12;
+  if (facing.includes('left')) return <ArrowLeft size={size} />;
+  if (facing.includes('right')) return <ArrowRight size={size} />;
+  if (facing === 'away') return <ArrowUp size={size} />;
+  return <ArrowDown size={size} />;
+}
+
+function EyeIcon({ eyes }: { eyes: string }) {
+  const size = 11;
+  if (eyes === 'glancing_left') return <ArrowLeft size={size} />;
+  if (eyes === 'glancing_right') return <ArrowRight size={size} />;
+  if (eyes === 'upward') return <ArrowUp size={size} />;
+  if (eyes === 'downward') return <ArrowDown size={size} />;
+  if (eyes === 'closed') return <span className="staging-eye-closed" />;
+  return <span className="staging-eye-forward" />;
 }
 
 interface StagingBlockMapProps {
@@ -83,7 +237,7 @@ export function StagingBlockMap({
     () => BEAT_ORDER.filter((beat) => stagingPlan?.[beat]),
     [stagingPlan],
   );
-  const [activeBeat, setActiveBeat] = useState<(typeof BEAT_ORDER)[number]>('start');
+  const [activeBeat, setActiveBeat] = useState<BeatName>('start');
   const [autoPlay, setAutoPlay] = useState(false);
 
   useEffect(() => {
@@ -118,13 +272,22 @@ export function StagingBlockMap({
   }
 
   const visibleCast = characters.filter((castId) => beat.castPositions?.[castId] || characters.length <= 8);
-  const visibleProps = propsPresent.filter((propId) => beat.propPositions?.[propId]);
-  const relations = relationEntries(beat, visibleCast, visibleProps);
+  const propIdsFromRelations = Object.keys(beat.propCastRelations || {});
+  const visibleProps = [...new Set([
+    ...propsPresent.filter((propId) => beat.propPositions?.[propId]),
+    ...propIdsFromRelations,
+  ])];
+  const propRelations = propRelationEntries(beat, visibleCast, visibleProps);
+  const castLayout = buildCastLayout(beat, visibleCast, compact);
+  const propLayout = buildPropLayout(beat, visibleProps, propRelations, compact);
+  const castById = Object.fromEntries(castLayout.map((point) => [point.id, point]));
+  const propById = Object.fromEntries(propLayout.map((point) => [point.id, point]));
+  const gazeRelations = castGazeEntries(beat, visibleCast, visibleProps);
 
   return (
     <div className={`staging-block-map ${compact ? 'is-compact' : ''}`}>
       <div className="staging-map-toolbar">
-        {!compact && (
+        {!compact ? (
           <div className="staging-beat-selector" aria-label="Scene staging beat">
             {beats.map((beatName) => (
               <button
@@ -147,20 +310,48 @@ export function StagingBlockMap({
               </button>
             )}
           </div>
-        )}
+        ) : beats.length > 1 ? (
+          <div className="staging-compact-beats" aria-label={`${beats.length} staging beats`}>
+            {beats.map((beatName) => (
+              <span key={beatName} className={activeBeat === beatName ? 'is-active' : ''}>
+                {compactLabel(beatName)}
+              </span>
+            ))}
+          </div>
+        ) : null}
         {locationName && <div className="staging-location-label">{locationName}</div>}
       </div>
 
       <div className="staging-frame-plane">
         <svg className="staging-relation-layer" viewBox="0 0 100 100" preserveAspectRatio="none">
-          {!compact && relations.map(({ propId, castId, label }) => {
-            const x1 = positionFor(beat.propPositions?.[propId]);
-            const x2 = positionFor(beat.castPositions?.[castId]);
-            const midX = (x1 + x2) / 2;
+          {!compact && propRelations.map(({ propId, castId, label }) => {
+            const prop = propById[propId];
+            const cast = castById[castId];
+            if (!prop || !cast) return null;
+            const midX = (prop.x + cast.x) / 2;
+            const midY = (prop.y + cast.y) / 2;
             return (
-              <g key={`${propId}-${castId}`}>
-                <line x1={x1} y1="74" x2={x2} y2="38" />
-                <text x={midX} y="57">{label}</text>
+              <g key={`${propId}-${castId}`} className="staging-prop-relation">
+                <line x1={prop.x} y1={prop.y} x2={cast.x} y2={cast.y} />
+                <text x={midX} y={midY}>{label}</text>
+              </g>
+            );
+          })}
+          {!compact && gazeRelations.map(({ fromCastId, toId, targetType, label }) => {
+            const from = castById[fromCastId];
+            if (!from) return null;
+            const target = targetType === 'cast'
+              ? castById[toId]
+              : targetType === 'prop'
+                ? propById[toId]
+                : { x: gazeTargetX(from, toId), y: gazeTargetY(from, toId) };
+            if (!target) return null;
+            const midX = (from.x + target.x) / 2;
+            const midY = (from.y + target.y) / 2;
+            return (
+              <g key={`${fromCastId}-looks-${toId}`} className="staging-gaze-relation">
+                <line x1={from.x} y1={from.y} x2={target.x} y2={target.y} />
+                <text x={midX} y={midY}>{label}</text>
               </g>
             );
           })}
@@ -174,46 +365,47 @@ export function StagingBlockMap({
           ))}
         </div>
 
-        {visibleCast.map((castId, index) => {
-          const position = beat.castPositions?.[castId] || 'frame_center';
-          const facing = beat.castFacing?.[castId] || 'toward_camera';
-          const eyes = beat.castEyeDirection?.[castId] || 'forward';
-          const lookingAt = beat.castLookingAt?.[castId];
-          return (
-            <div
-              key={castId}
-              className={`staging-cast-block ${FACING_CLASS[facing] || ''}`}
-              style={{
-                left: `${positionFor(position)}%`,
-                top: `${compact ? 32 + (index % 2) * 10 : 30 + (index % 3) * 5}%`,
-              }}
-              title={`${labelFromId(castId, entityNames)}: ${position}, ${facing}, eyes ${eyes}`}
-            >
-              <span className="staging-block-name">{labelFromId(castId, entityNames)}</span>
-              <span className={`staging-eye-dot eyes-${eyes}`} />
-              {!compact && lookingAt && (
-                <span className="staging-gaze-label">looks {labelFromId(lookingAt, entityNames)}</span>
-              )}
-            </div>
-          );
-        })}
+        {castLayout.map((point) => (
+          <div
+            key={point.id}
+            className={`staging-cast-block ${FACING_CLASS[point.facing] || ''}`}
+            style={{
+              left: `${point.x}%`,
+              top: `${point.y}%`,
+            }}
+            title={`${labelFromId(point.id, entityNames)}: ${point.position}, ${FACING_LABEL[point.facing] || point.facing}, ${EYE_LABEL[point.eyes] || point.eyes}`}
+          >
+            <span className="staging-block-name">{labelFromId(point.id, entityNames)}</span>
+            <span className="staging-cast-symbols">
+              <span className="staging-facing-icon" aria-label={FACING_LABEL[point.facing] || point.facing}>
+                <FacingIcon facing={point.facing} />
+              </span>
+              <span className={`staging-eye-icon eyes-${point.eyes}`} aria-label={EYE_LABEL[point.eyes] || point.eyes}>
+                <EyeIcon eyes={point.eyes} />
+              </span>
+            </span>
+            {!compact && point.lookingAt && (
+              <span className="staging-gaze-label">looks {labelFromId(point.lookingAt, entityNames)}</span>
+            )}
+          </div>
+        ))}
 
-        {visibleProps.map((propId, index) => {
-          const position = beat.propPositions?.[propId] || 'frame_center';
-          return (
-            <div
-              key={propId}
-              className="staging-prop-block"
-              style={{
-                left: `${positionFor(position)}%`,
-                top: `${compact ? 72 : 72 + (index % 2) * 8}%`,
-              }}
-              title={`${labelFromId(propId, entityNames)}: ${position}`}
-            >
-              {labelFromId(propId, entityNames)}
-            </div>
-          );
-        })}
+        {propLayout.map((point) => (
+          <div
+            key={point.id}
+            className="staging-prop-block"
+            style={{
+              left: `${point.x}%`,
+              top: `${point.y}%`,
+            }}
+            title={`${labelFromId(point.id, entityNames)}: ${point.position}${point.relationSummary ? `, ${point.relationSummary}` : ''}`}
+          >
+            <span>{labelFromId(point.id, entityNames)}</span>
+            {point.relationSummary && !compact ? (
+              <small>{point.relationSummary}</small>
+            ) : null}
+          </div>
+        ))}
       </div>
     </div>
   );

@@ -272,6 +272,22 @@ def test_cc_parser_parses_scene_staging_quadruplet_eye_direction() -> None:
     assert start.cast_eye_direction["cast_min_zhu"] == "downward"
 
 
+def test_cc_parser_parses_scene_staging_prop_positions_and_relations() -> None:
+    scene_id, staging_plan = graph.cc_parser._parse_staging_block(
+        """id=scene_01 | location=loc_room
+| start: cast_mei_lin=frame_right,prop_coin_pouch,profile_left,downward | prop_coin_pouch=frame_center,cast_mei_lin,holding
+| mid: prop_coin_pouch=frame_left,examining,cast_min_zhu
+""",
+        warnings=[],
+    )
+
+    assert scene_id == "scene_01"
+    assert staging_plan["start"].prop_positions["prop_coin_pouch"] == "frame_center"
+    assert staging_plan["start"].prop_cast_relations["prop_coin_pouch"]["cast_mei_lin"] == "holding"
+    assert staging_plan["mid"].prop_positions["prop_coin_pouch"] == "frame_left"
+    assert staging_plan["mid"].prop_cast_relations["prop_coin_pouch"]["cast_min_zhu"] == "examining"
+
+
 def test_cc_parser_preserves_legacy_scene_staging_triplet() -> None:
     _, staging_plan = graph.cc_parser._parse_staging_block(
         """id=scene_01 | location=loc_room

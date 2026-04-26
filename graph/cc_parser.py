@@ -815,7 +815,7 @@ def _parse_staging_block(
         beat_raw = bm.group(1).strip().strip('|').strip()
         beat = StagingBeat()
 
-        # Each entry: cast_id=position,looking_at,facing,eye_direction
+        # Each cast entry: cast_id=position,looking_at,facing,eye_direction
         for entry_m in re.finditer(r'(cast_\w+)=([^|]+)', beat_raw):
             c_id   = entry_m.group(1).strip()
             values = [v.strip() for v in entry_m.group(2).strip().split(',')]
@@ -827,6 +827,29 @@ def _parse_staging_block(
                 beat.cast_facing[c_id]     = values[2]
             if len(values) >= 4:
                 beat.cast_eye_direction[c_id] = values[3]
+
+        # Prop entries support either:
+        #   prop_id=position
+        #   prop_id=position,cast_id,relation
+        #   prop_id=position,relation,cast_id
+        # The latter two populate prop_cast_relations for the visual map and
+        # downstream frame-state seeding.
+        for entry_m in re.finditer(r'(prop_\w+)=([^|]+)', beat_raw):
+            p_id = entry_m.group(1).strip()
+            values = [v.strip() for v in entry_m.group(2).strip().split(',') if v.strip()]
+            if not values:
+                continue
+            beat.prop_positions[p_id] = values[0]
+            if len(values) >= 3:
+                first, second = values[1], values[2]
+                if first.startswith("cast_"):
+                    cast_id, relation = first, second
+                elif second.startswith("cast_"):
+                    cast_id, relation = second, first
+                else:
+                    cast_id, relation = "", ""
+                if cast_id and relation:
+                    beat.prop_cast_relations.setdefault(p_id, {})[cast_id] = relation
 
         staging_plan[beat_name] = beat
 
