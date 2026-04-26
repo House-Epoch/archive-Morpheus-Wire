@@ -948,6 +948,10 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
     reference_expected = expected_reference_entity_count(manifest, graph)
     reference_ready = count_completed_reference_assets(manifest, graph)
     has_reference_assets = reference_expected > 0 and reference_ready >= reference_expected
+    completion = phase_completion_state(project_dir, manifest)
+    phase_2_complete = bool(completion.get(2))
+    phase_3_complete = bool(completion.get(3))
+    pre_assets_approved = bool(approvals.get("preAssetsApprovedAt") or approvals.get("referencesApprovedAt"))
 
     # Weighted progress from the canonical pipeline_runtime_progress
     # function. target_phase=6 (the final phase) so we get the full
@@ -967,7 +971,6 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
             project_dir=str(project_dir),
             error=str(exc)[:300],
         )
-        completion = phase_completion_state(project_dir, manifest)
         completed = sum(1 for idx in range(7) if completion.get(idx))
         progress = round((completed / 7) * 100)
 
@@ -998,6 +1001,8 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
         return {"status": "generating_frames", "progress": progress}
     if has_reference_assets:
         return {"status": "reference_review", "progress": progress}
+    if approvals.get("skeletonApprovedAt") and phase_2_complete and not phase_3_complete and not pre_assets_approved:
+        return {"status": "entity_review", "progress": progress}
     if approvals.get("skeletonApprovedAt"):
         return {"status": "generating_assets", "progress": progress}
     if has_skeleton:

@@ -1105,22 +1105,37 @@ def _safe_ratio(numerator: int, denominator: int) -> float:
     return max(0.0, min(1.0, numerator / denominator))
 
 
-# User-facing progress bands. These are intentionally aligned to the
-# review gates the product exposes rather than raw wall-clock minutes:
-# phase 0 verify        ->  0-24%
-# phase 1 narrative     -> 24-45%
-# phase 2 graph build   -> 45-58%
-# phase 3 preproduction -> 58-70%
-# phase 4 frame compose -> 70-80%
-# phase 5 video clips   -> 80-96%
-# phase 6 export        -> 96-100%
-#
-# The previous tiny early-phase weights made an in-flight narrative pass
-# read as ~5% complete even when half the scenes were already written,
-# which is not how the product communicates progress anywhere else. These
-# bands preserve monotonic cumulative math while matching the review-gate
-# milestones users actually see in the UI.
-PHASE_WEIGHTS: dict[int, int] = {0: 24, 1: 21, 2: 13, 3: 12, 4: 10, 5: 16, 6: 4}
+# User-facing progress bands. These are aligned to approval checkpoints,
+# not raw wall-clock minutes:
+# phase 0   scaffold       ->  0-5%
+# phase 1a  skeleton       ->  5-20%   (skeleton_review parks here)
+# phase 1b  prose/assembly -> 20-30%
+# phase 2   graph          -> 30-42%   (entity_review parks here)
+# phase 3   references     -> 42-58%   (reference_review parks here)
+# phase 4   frames         -> 58-75%   (timeline_review parks here)
+# phase 5   video clips    -> 75-95%
+# phase 6   export         -> 95-100%
+PHASE_SEGMENTS: tuple[dict[str, Any], ...] = (
+    {"key": "0", "phase": 0, "weight": 5},
+    {"key": "1a", "phase": 1, "weight": 15},
+    {"key": "1b", "phase": 1, "weight": 10},
+    {"key": "2", "phase": 2, "weight": 12},
+    {"key": "3", "phase": 3, "weight": 16},
+    {"key": "4", "phase": 4, "weight": 17},
+    {"key": "5", "phase": 5, "weight": 20},
+    {"key": "6", "phase": 6, "weight": 5},
+)
+PHASE_WEIGHTS: dict[int, int] = {
+    phase: sum(int(segment["weight"]) for segment in PHASE_SEGMENTS if int(segment["phase"]) == phase)
+    for phase in range(7)
+}
+CHECKPOINT_PROGRESS = {
+    "skeleton_review": 20,
+    "entity_review": 42,
+    "reference_review": 58,
+    "timeline_review": 75,
+    "complete": 100,
+}
 
 
 def _phase_weight_cumulative(phase_number: int) -> tuple[int, int]:
@@ -1129,18 +1144,23 @@ def _phase_weight_cumulative(phase_number: int) -> tuple[int, int]:
     low = sum of weights of all phases strictly before this one
     high = low + this phase's weight
 
-    For the declared `PHASE_WEIGHTS`, this produces:
-      phase 0 → (0, 24)
-      phase 1 → (24, 45)
-      phase 2 → (45, 58)
-      phase 3 → (58, 70)
-      phase 4 → (70, 80)
-      phase 5 → (80, 96)
-      phase 6 → (96, 100)
+    Phase 1 spans both the 1a skeleton and 1b prose segments.
     """
-    low = sum(PHASE_WEIGHTS.get(p, 0) for p in range(int(phase_number)))
-    high = low + PHASE_WEIGHTS.get(int(phase_number), 0)
+    phase = int(phase_number)
+    matching_indexes = [
+        idx for idx, segment in enumerate(PHASE_SEGMENTS) if int(segment["phase"]) == phase
+    ]
+    if not matching_indexes:
+        return 0, 0
+    low = sum(int(segment["weight"]) for segment in PHASE_SEGMENTS[: matching_indexes[0]])
+    high = sum(int(segment["weight"]) for segment in PHASE_SEGMENTS[: matching_indexes[-1] + 1])
     return low, high
+
+
+def _phase_1_progress_value(subprogress: float) -> int:
+    """Phase 1 is split into skeleton (5-20) and prose/assembly (20-30)."""
+    clamped = max(0.0, min(1.0, float(subprogress)))
+    return int(round(CHECKPOINT_PROGRESS["skeleton_review"] + (10 * clamped)))
 
 
 def _phase_progress_value(phase_number: int, subprogress: float) -> int:
@@ -1404,18 +1424,20 @@ def _compute_active_phase_detail(
         ratio = _safe_ratio(completed_scene_count, expected_scene_count)
         sub = _sub_progress(1, completed_scene_count, expected_scene_count)
 
+        if stage == "skeleton_complete" and not creative_output_exists and completed_scene_count <= 0:
+            return CHECKPOINT_PROGRESS["skeleton_review"], "Outline skeleton ready for review.", sub
         if stage in {"assembly_complete", "assembly_rebuilt"} or (
             creative_output_exists and expected_scene_count > 0 and completed_scene_count >= expected_scene_count
         ):
-            return _phase_progress_value(1, 0.95), "Assembling creative output...", sub
+            return _phase_1_progress_value(0.95), "Assembling creative output...", sub
         if skeleton_exists and expected_scene_count > 0:
             if completed_scene_count < expected_scene_count:
                 return (
-                    _phase_progress_value(1, 0.25 + (0.6 * ratio)),
+                    _phase_1_progress_value(ratio),
                     f"Writing scene prose ({completed_scene_count}/{expected_scene_count} scenes complete)...",
                     sub,
                 )
-            return _phase_progress_value(1, 0.9), "Assembling creative output...", sub
+            return _phase_1_progress_value(0.9), "Assembling creative output...", sub
         if stage == "phase_1_start":
             return _phase_progress_value(1, 0.08), "Writing outline skeleton...", sub
         return _phase_progress_value(1, 0.15), "Writing outline skeleton...", sub
@@ -1731,10 +1753,13 @@ def is_phase_artifact_complete(project_dir: Path, manifest: dict[str, Any], phas
 
 
 def _status_from_phase_files(project_dir: Path, manifest: dict[str, Any]) -> tuple[str, int]:
-    phases = manifest.get("phases") or {}
-    total = 7
     completion_state = phase_completion_state(project_dir, manifest)
-    completed = sum(1 for idx in range(total) if completion_state.get(idx))
+    try:
+        runtime = pipeline_runtime_progress(project_dir, manifest, 6)
+        progress = int(runtime.get("progress") or 0)
+    except Exception:
+        completed = sum(1 for idx in range(7) if completion_state.get(idx))
+        progress = round((completed / 7) * 100)
 
     creative_output = project_dir / "creative_output" / "creative_output.md"
     skeleton = project_dir / "creative_output" / "outline_skeleton.md"
@@ -1758,42 +1783,42 @@ def _status_from_phase_files(project_dir: Path, manifest: dict[str, Any]) -> tup
     if dirty_preproduction:
         if approvals.get("skeletonApprovedAt"):
             if phase_2_complete and not phase_3_complete and not pre_assets_approved:
-                return "reference_review", max(34, round((completed / total) * 100))
-            return "generating_assets", max(28, round((completed / total) * 100))
+                return "entity_review", progress
+            return "generating_assets", progress
         if has_skeleton:
-            return "skeleton_review", max(24, round((completed / total) * 100))
-        return "onboarding", max(0, round((completed / total) * 100))
+            return "skeleton_review", progress
+        return "onboarding", progress
     if dirty_phase_5:
         if approvals.get("timelineApprovedAt"):
-            return "generating_video", max(82, round((completed / total) * 100))
+            return "generating_video", progress
         if artifact_progress["allComposedFramesReady"]:
-            return "timeline_review", max(70, round((completed / total) * 100))
+            return "timeline_review", progress
     if dirty_phase_4:
         if approvals.get("referencesApprovedAt"):
-            return "generating_frames", max(58, round((completed / total) * 100))
+            return "generating_frames", progress
         if has_reference_assets:
-            return "reference_review", max(45, round((completed / total) * 100))
+            return "reference_review", progress
     if artifact_progress["allClipsReady"]:
-        return "complete", max(92, round((completed / total) * 100))
+        return "complete", progress
     if approvals.get("timelineApprovedAt"):
         if not artifact_progress["allComposedFramesReady"]:
-            return "generating_frames", max(58, round((completed / total) * 100))
-        return "generating_video", max(82, round((completed / total) * 100))
+            return "generating_frames", progress
+        return "generating_video", progress
     if artifact_progress["hasAnyClips"]:
-        return "generating_video", max(82, round((completed / total) * 100))
+        return "generating_video", progress
     if artifact_progress["allComposedFramesReady"]:
-        return "timeline_review", max(70, round((completed / total) * 100))
+        return "timeline_review", progress
     if approvals.get("referencesApprovedAt") or artifact_progress["hasAnyComposedFrames"]:
-        return "generating_frames", max(58, round((completed / total) * 100))
+        return "generating_frames", progress
     if has_reference_assets:
-        return "reference_review", max(45, round((completed / total) * 100))
+        return "reference_review", progress
     if approvals.get("skeletonApprovedAt"):
         if phase_2_complete and not phase_3_complete and not pre_assets_approved:
-            return "reference_review", max(34, round((completed / total) * 100))
-        return "generating_assets", max(28, round((completed / total) * 100))
+            return "entity_review", progress
+        return "generating_assets", progress
     if has_skeleton:
-        return "skeleton_review", max(24, round((completed / total) * 100))
-    return "onboarding", max(0, round((completed / total) * 100))
+        return "skeleton_review", progress
+    return "onboarding", progress
 
 
 def classify_ui_gate(path: str) -> str:

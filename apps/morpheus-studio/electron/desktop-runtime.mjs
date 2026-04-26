@@ -220,15 +220,44 @@ export class DesktopRuntime {
     return castExpected + locationExpected + propExpected;
   }
 
-  async deriveWorkflowStatus({ manifest, projectDir, graph, workspaceState }) {
+  phaseProgressValue(activePhase, subprogress = 0) {
+    const segments = [
+      { phase: 0, weight: 5 },
+      { phase: 1, weight: 15 },
+      { phase: 1, weight: 10 },
+      { phase: 2, weight: 12 },
+      { phase: 3, weight: 16 },
+      { phase: 4, weight: 17 },
+      { phase: 5, weight: 20 },
+      { phase: 6, weight: 5 },
+    ];
+    const indexes = segments
+      .map((segment, index) => ({ segment, index }))
+      .filter(({ segment }) => segment.phase === activePhase)
+      .map(({ index }) => index);
+    if (!indexes.length) return 0;
+    const first = indexes[0];
+    const last = indexes[indexes.length - 1];
+    const low = segments.slice(0, first).reduce((sum, segment) => sum + segment.weight, 0);
+    const high = segments.slice(0, last + 1).reduce((sum, segment) => sum + segment.weight, 0);
+    const clamped = Math.max(0, Math.min(1, Number(subprogress) || 0));
+    return Math.round(low + ((high - low) * clamped));
+  }
+
+  firstIncompletePhase(manifest) {
     const phases = manifest?.phases || {};
-    let completed = 0;
-    const total = 7;
-    for (let idx = 0; idx < total; idx += 1) {
-      if ((phases[`phase_${idx}`] || {}).status === 'complete') {
-        completed += 1;
+    for (let idx = 0; idx < 7; idx += 1) {
+      if ((phases[`phase_${idx}`] || {}).status !== 'complete') {
+        return idx;
       }
     }
+    return 6;
+  }
+
+  async deriveWorkflowStatus({ manifest, projectDir, graph, workspaceState }) {
+    const phases = manifest?.phases || {};
+    const activePhase = this.firstIncompletePhase(manifest);
+    const progress = this.phaseProgressValue(activePhase, activePhase === 1 ? 0.6 : 0);
 
     const approvals = workspaceState?.approvals || {};
     const creativeOutput = path.join(projectDir, 'creative_output', 'creative_output.md');
@@ -243,26 +272,35 @@ export class DesktopRuntime {
     const referenceExpected = this.expectedReferenceEntityCount(manifest, graph);
     const referenceReady = this.countCompletedReferenceAssets(projectDir, manifest, graph);
     const hasReferenceAssets = referenceExpected > 0 && referenceReady >= referenceExpected;
+    const phase2Complete = (phases.phase_2 || {}).status === 'complete';
+    const phase3Complete = (phases.phase_3 || {}).status === 'complete';
+    const preAssetsApproved = Boolean(approvals.preAssetsApprovedAt || approvals.referencesApprovedAt);
 
     if (hasClips) {
-      return { status: 'complete', progress: Math.max(92, Math.round((completed / total) * 100)) };
+      return { status: 'complete', progress: 100 };
     }
     if (approvals.timelineApprovedAt) {
-      return { status: 'generating_video', progress: Math.max(82, Math.round((completed / total) * 100)) };
+      return { status: 'generating_video', progress: Math.max(75, progress) };
     }
     if (hasComposedFrames) {
-      return { status: 'timeline_review', progress: Math.max(70, Math.round((completed / total) * 100)) };
+      return { status: 'timeline_review', progress: Math.max(75, progress) };
     }
     if (approvals.referencesApprovedAt) {
-      return { status: 'generating_frames', progress: Math.max(58, Math.round((completed / total) * 100)) };
+      return { status: 'generating_frames', progress: Math.max(58, progress) };
     }
     if (hasReferenceAssets) {
-      return { status: 'reference_review', progress: Math.max(45, Math.round((completed / total) * 100)) };
+      return { status: 'reference_review', progress: Math.max(58, progress) };
     }
-    if (approvals.skeletonApprovedAt || hasSkeleton) {
-      return { status: 'generating_assets', progress: Math.max(28, Math.round((completed / total) * 100)) };
+    if (approvals.skeletonApprovedAt && phase2Complete && !phase3Complete && !preAssetsApproved) {
+      return { status: 'entity_review', progress: Math.max(42, progress) };
     }
-    return { status: 'onboarding', progress: Math.max(0, Math.round((completed / total) * 100)) };
+    if (approvals.skeletonApprovedAt) {
+      return { status: 'generating_assets', progress: Math.max(20, progress) };
+    }
+    if (hasSkeleton) {
+      return { status: 'skeleton_review', progress: Math.max(20, progress) };
+    }
+    return { status: 'onboarding', progress };
   }
 
   mapCreativeFreedom(onboarding) {

@@ -1,9 +1,10 @@
 """Scene mapper — Phase 1 pre-pass.
 
 Before the creative_coordinator agent runs, this module does a single
-xAI call over the concatenated source text and produces a structural
-scene map: an ordered list of scenes in the source, each with a title,
-line range, cast/location hints, arc position, and a short summary.
+xAI call over the concatenated source text plus onboarding settings and
+produces a structural scene map: an ordered list of budgeted effective
+production scenes, each with a title, line range, cast/location hints,
+arc position, and a short summary.
 The coordinator reads the resulting ``source_files/scene_map.json`` at
 the top of its prompt and uses it to pre-allocate the frameBudget across
 every scene in the source — preventing the "stopped at act 2 because
@@ -18,8 +19,11 @@ own agent invocation still reads the full source via tools — but the
 scene map is a deterministic, compressed artifact the coordinator can
 trust as its authoring spine.
 
-Output shape is a minimal structural skeleton (Option 3a) — titles,
-line ranges, summaries, arc positions — not verbatim excerpts.
+For numeric frame budgets, the mapper may merge adjacent raw source scenes
+into broader effective scenes so the downstream outline does not create more
+scene cards than the frame budget can support. Output shape is a minimal
+structural skeleton (Option 3a) — titles, line ranges, summaries, arc
+positions — not verbatim excerpts.
 """
 
 from __future__ import annotations
@@ -31,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from llm.xai_client import XAIClient, build_prompt_cache_key
+from screenwire_contracts import normalize_frame_budget
 
 logger = logging.getLogger(__name__)
 
@@ -40,15 +45,17 @@ SCENE_MAPPER_TEMPERATURE = 0.2
 SCENE_MAPPER_MAX_TOKENS = 4096
 
 
-SCENE_MAPPER_SYSTEM_PROMPT = """You are a **scene mapper** for a story-to-video pipeline.
+SCENE_MAPPER_SYSTEM_PROMPT = """You are a **budget-aware scene mapper** for a story-to-video pipeline.
 
 You receive the full source text of a story (a chapter, script, short piece,
-or transcript). Your job is to produce a structural scene map — a JSON
-document that lists every distinct scene in the source, in order, with
+or transcript) plus onboarding constraints. Your job is to produce a structural scene map — a JSON
+document that lists the effective production scenes for this project, in order, with
 enough metadata for a downstream writer to plan a frame budget across the
 whole arc without re-reading the source.
 
-You are NOT writing or compressing the story. You are indexing it.
+You are NOT writing the story. You ARE allowed to merge adjacent raw source
+scenes into one effective production scene when the numeric frameBudget is
+tight. The map must respect the user's onboarding details and frame budget.
 
 ## What counts as a "scene"
 
@@ -58,9 +65,34 @@ when any of those change: a location cut, a POV shift, a time jump, a
 flashback, a new cast enters or leaves in a way that changes the center
 of gravity.
 
-Typical short-form (story, single chapter) sources land at 4-10 scenes.
-Longer sources (feature script, novella) land at 10-40. If you'd
-produce fewer than 3 scenes you are probably grouping too coarsely.
+These are raw source boundaries. Your output is the budgeted production map,
+not a literal inventory of every raw boundary. For numeric frame budgets,
+merge adjacent raw boundaries into larger effective scenes/sequences when
+needed so the downstream outline can fit the frame budget without producing
+dozens of scene cards.
+
+Typical short-form (story, single chapter) sources land at 4-10 effective
+scenes. Longer sources may land higher only when the frameBudget can afford
+that density.
+
+## Frame budget boundaries
+
+Read the ONBOARDING CONFIG and BUDGET GUIDANCE supplied in the user message.
+If frameBudget is numeric, treat it as the production boundary:
+
+- The scene count must fit the provided target/max effective scene guidance.
+- Prefer fewer effective scenes with broader source ranges over many thin
+  micro-scenes.
+- Preserve full chronology from opening through ending.
+- Merge by adjacency only. Never reorder source events.
+- A merged scene's `source_lines` should span the full merged range.
+- The `summary` should describe the combined dramatic movement, not just the
+  first raw beat.
+- `key_dialogue_hints` should keep only the most pivotal lines/turns that can
+  survive the numeric budget.
+
+If frameBudget is `auto`, do not cap scene count for thrift; let the source
+determine the map.
 
 ## What to output per scene
 
@@ -104,6 +136,9 @@ At the top level of the JSON, also return:
   `source_line_count`.
 - Scenes must be ordered and non-overlapping. Scene N's end line must
   be less than scene N+1's start line.
+- For numeric frameBudget, do not exceed the max effective scene guidance
+  supplied in the user message unless the source has fewer natural scenes
+  than the minimum needed to preserve beginning/middle/end.
 - If a section of source is purely metadata (author notes, chapter
   header, table of contents) and contains no narrative, do NOT emit a
   scene for it. Skip the range.
@@ -191,12 +226,94 @@ def _source_hash(source_text: str) -> str:
     return hashlib.sha256(source_text.encode("utf-8")).hexdigest()[:16]
 
 
+def _stable_json(value: Any) -> str:
+    return json.dumps(value or {}, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def _onboarding_hash(onboarding: dict[str, Any] | None) -> str:
+    return hashlib.sha256(_stable_json(onboarding).encode("utf-8")).hexdigest()[:16]
+
+
+def _budget_guidance(onboarding: dict[str, Any] | None) -> dict[str, Any]:
+    onboarding = onboarding or {}
+    raw_budget = onboarding.get("frameBudget", onboarding.get("frame_budget", "auto"))
+    try:
+        numeric_budget = normalize_frame_budget(raw_budget)
+    except ValueError:
+        numeric_budget = None
+
+    if numeric_budget is None:
+        return {
+            "frameBudget": raw_budget or "auto",
+            "numericFrameBudget": None,
+            "targetEffectiveSceneCount": "source-determined",
+            "maxEffectiveScenes": None,
+            "framesPerScene": "source-determined",
+            "instruction": (
+                "frameBudget is auto; map the source naturally and favor faithful, rich coverage."
+            ),
+        }
+
+    if numeric_budget <= 15:
+        target, max_scenes, fps = "3-5", 5, "2-4"
+    elif numeric_budget <= 20:
+        target, max_scenes, fps = "4-6", 6, "2-4"
+    elif numeric_budget <= 30:
+        target, max_scenes, fps = "5-7", 7, "3-5"
+    elif numeric_budget <= 60:
+        target, max_scenes, fps = "7-10", 10, "4-6"
+    elif numeric_budget <= 125:
+        target, max_scenes, fps = "10-16", 16, "5-8"
+    elif numeric_budget <= 300:
+        max_scenes = max(16, min(40, numeric_budget // 5))
+        target, fps = f"12-{max_scenes}", "5-8"
+    else:
+        max_scenes = max(30, min(80, numeric_budget // 6))
+        target, fps = f"source-determined up to {max_scenes}", "6-10"
+
+    return {
+        "frameBudget": raw_budget,
+        "numericFrameBudget": numeric_budget,
+        "targetEffectiveSceneCount": target,
+        "maxEffectiveScenes": max_scenes,
+        "framesPerScene": fps,
+        "instruction": (
+            "Merge adjacent raw source scenes into budgeted effective production scenes "
+            "when the raw scene count would exceed this boundary."
+        ),
+    }
+
+
+def _scene_mapper_onboarding_context(onboarding: dict[str, Any] | None) -> dict[str, Any]:
+    onboarding = onboarding or {}
+    keys = [
+        "projectName",
+        "pipeline",
+        "creativeFreedom",
+        "creativeFreedomPermission",
+        "creativeFreedomFailureModes",
+        "dialoguePolicy",
+        "dialogueWorkflow",
+        "frameBudget",
+        "mediaStyle",
+        "mediaStylePrefix",
+        "genre",
+        "genres",
+        "mood",
+        "style",
+        "extraDetails",
+        "aspectRatio",
+    ]
+    return {key: onboarding.get(key) for key in keys if key in onboarding}
+
+
 async def build_scene_map(
     source_text: str,
     *,
     project_id: str,
     api_key: str,
     source_files: list[dict[str, Any]] | None = None,
+    onboarding: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Produce a structural scene map for `source_text`.
 
@@ -235,8 +352,17 @@ async def build_scene_map(
             listing_lines.append(f"- {name}  ({size} chars)")
         file_listing = "\n".join(listing_lines) + "\n\n"
 
+    onboarding_context = _scene_mapper_onboarding_context(onboarding)
+    budget_guidance = _budget_guidance(onboarding_context)
+
     user_message = (
-        (f"Source files (concatenated into the single source text below):\n{file_listing}"
+        "ONBOARDING CONFIG (authoritative project constraints):\n"
+        + _stable_json(onboarding_context)
+        + "\n\n"
+        + "BUDGET GUIDANCE (derived from onboarding frameBudget):\n"
+        + _stable_json(budget_guidance)
+        + "\n\n"
+        + (f"Source files (concatenated into the single source text below):\n{file_listing}"
          if file_listing else "")
         + f"Total line count: {line_count}\n\n"
         + "SOURCE (line-numbered):\n\n"
@@ -247,6 +373,7 @@ async def build_scene_map(
         "scene-mapper",
         project_id,
         _source_hash(source_text),
+        _onboarding_hash(onboarding_context),
     )
 
     client = XAIClient(api_key=api_key)
@@ -266,6 +393,8 @@ async def build_scene_map(
     result["source_line_count"] = line_count
     scenes = result.get("scenes") or []
     result["scene_count"] = len(scenes)
+    result["onboarding_context"] = onboarding_context
+    result["budget_guidance"] = budget_guidance
     return result
 
 

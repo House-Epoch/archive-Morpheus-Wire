@@ -39,6 +39,13 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
 
 from graph.feature_flags import ENABLE_STORYBOARD_GUIDANCE
 from media.ffmpeg_runner import run_ffmpeg, run_ffprobe
+from media_paths import (
+    cast_composite_path,
+    frame_image_path,
+    frame_video_path,
+    location_primary_path,
+    prop_image_path,
+)
 from llm.xai_client import (
     DEFAULT_REASONING_MODEL,
     DEFAULT_STAGE1_REASONING_MODEL,
@@ -1060,8 +1067,8 @@ def _project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
             image_rel = _find_existing_rel_path(
                 project_dir,
                 [
-                    f"cast/composites/{entity_id}_ref.png",
-                    f"cast/composites/{entity_id}_ref.jpg",
+                    cast_composite_path(entity_id, ".png"),
+                    cast_composite_path(entity_id, ".jpg"),
                     f"cast/composites/{entity_id}.png",
                     f"cast/composites/{entity_id}.jpg",
                 ],
@@ -1074,8 +1081,8 @@ def _project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
             image_rel = _find_existing_rel_path(
                 project_dir,
                 [
-                    f"locations/primary/{entity_id}.png",
-                    f"locations/primary/{entity_id}.jpg",
+                    location_primary_path(entity_id, ".png"),
+                    location_primary_path(entity_id, ".jpg"),
                 ],
             )
         else:
@@ -1086,8 +1093,8 @@ def _project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
             image_rel = _find_existing_rel_path(
                 project_dir,
                 [
-                    f"props/generated/{entity_id}.png",
-                    f"props/generated/{entity_id}.jpg",
+                    prop_image_path(entity_id, ".png"),
+                    prop_image_path(entity_id, ".jpg"),
                 ],
             )
 
@@ -3623,6 +3630,7 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
                             project_id=base.name,
                             api_key=xai_key_mapper,
                             source_files=source_items,
+                            onboarding=onboarding,
                         )
                     )
                     # Write scene_map.json next to the source files so
@@ -4583,16 +4591,6 @@ def _programmatic_image_checks(base: Path) -> list[str]:
     return issues
 
 
-# ---------------------------------------------------------------------------
-# Prompt-to-output mapping for each asset type
-# ---------------------------------------------------------------------------
-_ASSET_PROMPT_MAP = [
-    # (prompt_dir_relative, output_dir_relative, prompt_suffix, output_suffix, target_type, id_field)
-    ("cast/prompts", "cast/composites", "_composite.json", "_ref.png", "cast", "castId"),
-    ("locations/prompts", "locations/primary", "_location.json", ".png", "location", "locationId"),
-    ("props/prompts", "props/generated", "_prop.json", ".png", "prop", "propId"),
-]
-
 # Maps project aspectRatio (from onboarding_config.json) → expected image size key.
 # Cast composites are always portrait_9_16 regardless of project AR and are excluded
 # from this check. Location and prop prompts must match the project's declared AR.
@@ -5325,7 +5323,7 @@ def _audit_phase4_assets() -> dict:
                 missing_cast.append(cast_id)
         else:
             # No path recorded — check expected location
-            expected = base / "cast" / "composites" / f"{cast_id}_ref.png"
+            expected = base / cast_composite_path(cast_id)
             if not expected.exists() or expected.stat().st_size < MIN_VALID_SIZE:
                 missing_cast.append(cast_id)
 
@@ -5336,7 +5334,7 @@ def _audit_phase4_assets() -> dict:
             if not p.exists() or p.stat().st_size < MIN_VALID_SIZE:
                 missing_locations.append(loc_id)
         else:
-            expected = base / "locations" / "primary" / f"{loc_id}.png"
+            expected = base / location_primary_path(loc_id)
             if not expected.exists() or expected.stat().st_size < MIN_VALID_SIZE:
                 missing_locations.append(loc_id)
 
@@ -5347,7 +5345,7 @@ def _audit_phase4_assets() -> dict:
             if not p.exists() or p.stat().st_size < MIN_VALID_SIZE:
                 missing_props.append(prop_id)
         else:
-            expected = base / "props" / "generated" / f"{prop_id}.png"
+            expected = base / prop_image_path(prop_id)
             if not expected.exists() or expected.stat().st_size < MIN_VALID_SIZE:
                 missing_props.append(prop_id)
 
@@ -5478,7 +5476,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     pending_jobs: list[tuple[int, str, str, dict]] = []
 
     for i, frame_id in enumerate(graph.frame_order, 1):
-        out_rel = f"frames/composed/{frame_id}_gen.png"
+        out_rel = frame_image_path(frame_id)
         out_path = PROJECT_DIR / out_rel
 
         if out_path.exists() and out_path.stat().st_size > 1000:
@@ -5965,7 +5963,7 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
                     f"Missing video prompt JSON for frame {fid}: {video_prompt_file}"
                 )
             prompt_data = json.loads(video_prompt_file.read_text(encoding="utf-8"))
-        image_rel = prompt_data.get("input_image_path", "") or f"frames/composed/{fid}_gen.png"
+        image_rel = prompt_data.get("input_image_path", "") or frame_image_path(fid)
         image_path = Path(image_rel)
         if not image_path.is_absolute():
             image_path = base / image_path

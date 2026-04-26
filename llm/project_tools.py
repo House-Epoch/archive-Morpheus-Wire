@@ -16,6 +16,7 @@ import httpx
 from graph.api import get_frame_context, query_graph
 from graph.prompt_assembler import assemble_image_prompt, assemble_video_prompt
 from graph.store import GraphStore
+from media_paths import frame_image_path, frame_video_path
 from workspace_api import create_graph_node, delete_graph_node, get_graph_node, mark_project_file_change, patch_graph_node
 from video_prompt_projection import build_video_request_projection
 
@@ -907,7 +908,7 @@ def make_project_tool_executor(
     def _regenerate_frame_image(frame_id: str, force: bool = False) -> str:
         graph = _load_graph_store()
         prompt_payload = assemble_image_prompt(graph, frame_id, project_dir=project_root)
-        output_rel = str(prompt_payload.get("out_path") or f"frames/composed/{frame_id}_gen.png")
+        output_rel = str(prompt_payload.get("out_path") or frame_image_path(frame_id))
         output_abs = _resolve_write_path(output_rel)
         prompt_path = project_root / "frames" / "prompts" / f"{frame_id}_image.json"
         _save_prompt_json(prompt_path, prompt_payload)
@@ -956,9 +957,9 @@ def make_project_tool_executor(
         prompt_path = project_root / "video" / "prompts" / f"{frame_id}_video.json"
         _save_prompt_json(prompt_path, prompt_payload)
         projected = build_video_request_projection(prompt_payload)
-        output_rel = f"video/clips/{frame_id}.mp4"
+        output_rel = frame_video_path(frame_id)
         output_abs = _resolve_write_path(output_rel)
-        input_image_path = str(projected.get("input_image_path") or f"frames/composed/{frame_id}_gen.png")
+        input_image_path = str(projected.get("input_image_path") or frame_image_path(frame_id))
         resolved_input_image = str(_resolve_read_path(input_image_path))
 
         if force and output_abs.exists():

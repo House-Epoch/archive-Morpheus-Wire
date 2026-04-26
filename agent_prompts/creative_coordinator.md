@@ -36,8 +36,8 @@ _(Skill stdout parsing, JSON rule, single-writer rule, events JSONL schema, and 
 
 Read ALL of these before starting any sub-phase. **Read them in this order** — the scene map is your allocation plan and must come before you touch any source content:
 
-1. `source_files/scene_map.json` — **READ FIRST. This is your authoring spine.** A pre-pass pipeline step (scene_mapper) analysed the full source and produced this structural map. It lists every scene in the source, with titles, source line ranges, cast hints, location hints, and arc positions. Use it to decide:
-   - **How many scenes** your outline must cover (equal to the scene count in the map — every scene in the map MUST be represented in your output).
+1. `source_files/scene_map.json` — **READ FIRST. This is your authoring spine.** A pre-pass pipeline step (scene_mapper) analysed the full source plus `onboarding_config.json` and produced a budget-aware structural map. It lists the effective production scenes for this project, with titles, source line ranges, cast hints, location hints, arc positions, `budget_guidance`, and `onboarding_context`. At small numeric budgets, one mapped scene may intentionally merge multiple adjacent raw source scenes so the project stays inside `frameBudget`. Use it to decide:
+   - **How many scenes** your outline must cover (equal to the scene count in the map — every effective scene in the map MUST be represented in your output).
    - **How to allocate `frameBudget` across those scenes** (see the scene-count × density table below).
    - **Where in the source each scene lives** so you can go straight to the right line range when writing its draft.
    - **Arc positions** (opening, rising, turn, falling, close) to weight dialogue and reaction density appropriately.
@@ -62,7 +62,7 @@ The scene map fixes the most common Phase 1 failure mode: the outliner gets 3 sc
 
 **Effective-frame-selection workflow:**
 
-1. **Count scenes.** `scene_map.scenes.length` is your scene count `N`. You WILL produce drafts for every one of them.
+1. **Count budgeted effective scenes.** `scene_map.scenes.length` is your scene count `N`. You WILL produce drafts for every one of them. Do not split a budgeted effective scene back into all of its raw micro-scenes unless `frameBudget=auto`.
 2. **Compute per-scene budget.** `per_scene = frameBudget / N`, rounded. If the result is below 2 frames per scene you're at the hard compression tier — stick to one opening beat + one turn per scene.
 3. **Weight by arc position.** Openings and closes get slightly more frames (scene-setting + resolution); middle scenes get the leanest density. Don't over-weight — ±1 frame adjustments, not 2× swings.
 4. **Dialogue-heavy scenes consume one frame per speaker turn.** If a scene in the map has dense `key_dialogue_hints` or `dialogue_excerpts`, allocate enough `dlg` frames for the essential speaker turns. Long lines do not need extra frames; video extension handles runtime overflow from the speaker's single primary frame.
@@ -71,7 +71,8 @@ The scene map fixes the most common Phase 1 failure mode: the outliner gets 3 sc
 
 **Binding rules (violations make the output invalid):**
 
-- Every scene in `scene_map.scenes` MUST have a corresponding `///SCENE:` block in your `creative_output.md` with a matching `title` and `location_hint`.
+- Every budgeted effective scene in `scene_map.scenes` MUST have a corresponding `///SCENE:` block in your `creative_output.md` with a matching `title` and `location_hint`.
+- If `scene_map.budget_guidance.maxEffectiveScenes` is numeric, your `///SCENE` count must not exceed it. If you need more coverage, merge adjacent beats inside the existing mapped scenes instead of creating extra scenes.
 - The last `///` frame marker in your `creative_output.md` MUST describe the same moment as the final scene in the map (use its `summary` as the anchor).
 - If the scene map lists 6 scenes and you produce 3, the output is **broken** — re-run your allocation.
 

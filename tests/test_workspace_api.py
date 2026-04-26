@@ -374,9 +374,9 @@ def test_pipeline_runtime_progress_error_job_emits_failure_tuple(tmp_path: Path)
     )
 
     assert result["activePhase"] == 2
-    # End of phase 2 band (45 + 13 = 58). Must NOT be 100 because that
+    # End of phase 2 band (30 + 12 = 42). Must NOT be 100 because that
     # would let the workspace read as "done" for a failed build.
-    assert result["progress"] == 58
+    assert result["progress"] == 42
     assert result["message"] == "pydantic_validation"
 
     sub = result["subProgress"]
@@ -485,7 +485,7 @@ def test_pipeline_runtime_progress_reports_phase_1_scene_checkpoint(tmp_path: Pa
     )
 
     assert details["activePhase"] == 1
-    assert details["progress"] > 30
+    assert 20 < details["progress"] < 30
     assert details["message"] == "Writing scene prose (2/4 scenes complete)..."
 
 
@@ -814,7 +814,7 @@ def test_workspace_snapshot_rejects_declared_reference_paths_without_storage_bac
 
     snapshot = build_workspace_snapshot(project_id, project_dir)
 
-    assert snapshot["project"]["status"] == "reference_review"
+    assert snapshot["project"]["status"] == "entity_review"
     assert [entity["imageUrl"] for entity in snapshot["entities"]] == [
         "/api/projects/proj_001/file/cast/composites/cast_001_ref.png",
         "/api/projects/proj_001/file/locations/primary/loc_001.png",

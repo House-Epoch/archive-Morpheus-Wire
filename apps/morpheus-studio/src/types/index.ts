@@ -5,6 +5,7 @@ export type ProjectStatus =
   | 'onboarding'
   | 'skeleton_review'
   | 'generating_assets'
+  | 'entity_review'
   | 'reference_review'
   | 'generating_frames'
   | 'timeline_review'

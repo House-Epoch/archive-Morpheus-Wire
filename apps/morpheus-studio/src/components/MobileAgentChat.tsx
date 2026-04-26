@@ -68,7 +68,7 @@ export function MobileAgentChat() {
   const activeCheckpointGate =
     currentProject?.status === 'skeleton_review'
       ? 'skeleton'
-      : currentProject?.status === 'reference_review'
+      : currentProject?.status === 'entity_review' || currentProject?.status === 'reference_review'
         ? 'references'
         : currentProject?.status === 'timeline_review'
           ? 'timeline'

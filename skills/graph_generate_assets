@@ -14,7 +14,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
-import re
 import sys
 from pathlib import Path
 
@@ -29,6 +28,7 @@ from graph.prompt_assembler import (
 )
 from graph.runtime_state import (
     mark_cast_asset,
+    mark_cast_variant_asset,
     mark_location_asset,
     mark_prop_asset,
     project_relative_path,
@@ -36,6 +36,7 @@ from graph.runtime_state import (
 )
 from graph.schema import CastStateVariant
 from graph.store import GraphStore
+from media_paths import cast_composite_path, cast_variant_path
 from telemetry import current_phase, current_run_id
 
 
@@ -321,11 +322,6 @@ def _humanize_tag(tag: str) -> str:
     return tag.replace("_", " ").strip().lower()
 
 
-def _safe_tag_for_path(tag: str) -> str:
-    safe = re.sub(r"[^A-Za-z0-9_-]+", "_", tag.strip())
-    return safe.strip("_") or "variant"
-
-
 def _cast_display_name(cast) -> str:
     return str(getattr(cast, "display_name", "") or getattr(cast, "name", "") or getattr(cast, "cast_id", "")).strip()
 
@@ -379,7 +375,7 @@ def _ensure_cast_state_variants_from_frames(graph) -> int:
 
 
 def _cast_base_reference_path(project_dir: Path, cast_id: str, cast) -> Path:
-    rel = str(cast.composite_path or "").strip() or f"cast/composites/{cast_id}_ref.png"
+    rel = str(cast.composite_path or "").strip() or cast_composite_path(cast_id)
     return project_dir / rel
 
 
@@ -398,7 +394,7 @@ def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: b
             if not tag or tag == "base":
                 continue
             variant.state_tag = tag
-            out_rel = f"cast/variants/{cast_id}_{_safe_tag_for_path(tag)}.png"
+            out_rel = cast_variant_path(cast_id, tag)
             out_abs = project_dir / out_rel
 
             existing_path = project_dir / variant.image_path if variant.image_path else out_abs
@@ -597,20 +593,6 @@ def _mark_graph_asset(graph, category: str, entity_id: str, rel_path: str, *, ru
         mark_prop_asset(graph, entity_id, rel_path, run_id=run_id, actor="graph_generate_assets", phase=phase)
 
 
-def _mark_cast_variant_asset(graph, cast_id: str, tag: str, rel_path: str) -> bool:
-    cast = graph.cast.get(cast_id)
-    if cast is None:
-        return False
-    variant = cast.state_variants.get(tag)
-    if variant is None:
-        variant = CastStateVariant(state_tag=tag, derived_from="base")
-        cast.state_variants[tag] = variant
-    variant.state_tag = tag
-    variant.derived_from = variant.derived_from or "base"
-    variant.image_path = rel_path
-    return True
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate all asset images from the canonical graph.")
     parser.add_argument("--project-dir", default=os.getcwd())
@@ -786,11 +768,14 @@ def main() -> None:
                     rel_path = project_relative_path(project_dir, result["path"])
                     if not rel_path:
                         continue
-                    if _mark_cast_variant_asset(
+                    if mark_cast_variant_asset(
                         graph,
                         str(result.get("entity_id") or ""),
                         str(result.get("variant_tag") or ""),
                         rel_path,
+                        run_id=run_id,
+                        actor="graph_generate_assets",
+                        phase=phase,
                     ):
                         graph_updates += 1
 

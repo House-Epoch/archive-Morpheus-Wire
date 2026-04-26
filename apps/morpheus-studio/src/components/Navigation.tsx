@@ -18,6 +18,7 @@ const PROJECT_STATUS_LABELS: Record<string, string> = {
   // "the system is still working".
   skeleton_review: 'Skeleton Review',
   generating_assets: 'Building Review Pack',
+  entity_review: 'Entity Review',
   reference_review: 'Reference Review',
   generating_frames: 'Generating Frames',
   timeline_review: 'Timeline Review',
@@ -29,7 +30,7 @@ function getContinueGate(status?: string | null): 'skeleton' | 'references' | 't
   if (status === 'skeleton_review') {
     return 'skeleton';
   }
-  if (status === 'reference_review') {
+  if (status === 'entity_review' || status === 'reference_review') {
     return 'references';
   }
   if (status === 'timeline_review') {

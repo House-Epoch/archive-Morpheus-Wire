@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+from media_paths import frame_video_path
 from media.ffmpeg_runner import run_ffprobe
 from .api import get_frame_cast_state_models
 from .schema import (
@@ -1455,7 +1456,7 @@ def adjust_dialogue_segments_from_real_durations(
             if frame_node is None:
                 real_durations = []
                 break
-            clip_rel = str(frame_node.video_path or f"video/clips/{frame_id}.mp4").strip()
+            clip_rel = str(frame_node.video_path or frame_video_path(frame_id)).strip()
             clip_path = Path(clip_rel)
             if not clip_path.is_absolute():
                 clip_path = project_path / clip_path

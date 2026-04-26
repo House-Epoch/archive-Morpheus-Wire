@@ -25,6 +25,7 @@ const PROJECT_STATUSES: readonly ProjectStatus[] = [
   'onboarding',
   'skeleton_review',
   'generating_assets',
+  'entity_review',
   'reference_review',
   'generating_frames',
   'timeline_review',
@@ -111,7 +112,12 @@ export function ProjectWorkspace() {
       },
       reference_review: {
         gate: 'references',
-        content: 'Reference checkpoint is ready. Review cast, location, and prop items, upload or adjust references if needed, then accept to continue.',
+        content: 'Generated references are ready. Review cast, location, and prop images, request changes, or accept them to begin frame generation.',
+        actions: ['edit', 'accept'],
+      },
+      entity_review: {
+        gate: 'references',
+        content: 'Entity plan is ready. Review cast, location, and prop items, upload references if needed, or accept to generate the reference pack.',
         actions: ['edit', 'accept'],
       },
       timeline_review: {

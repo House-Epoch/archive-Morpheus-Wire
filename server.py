@@ -46,6 +46,7 @@ from watchdog.observers import Observer
 from llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from llm.project_tools import build_project_tools, make_project_tool_executor
 from llm.xai_client import SyncXAIClient
+from media_paths import frame_image_path, frame_video_path
 from runtime_logging import configure_logging, log_event, log_exception
 from graph.api import (
     bind_correlation_id,
@@ -3623,8 +3624,8 @@ def _focus_target_context_summary(target: dict[str, Any]) -> str:
         return ""
 
     frame = context.get("frame") or {}
-    image_path = str(frame.get("composed_image_path") or f"frames/composed/{target_id}_gen.png")
-    video_path = str(frame.get("video_path") or f"video/clips/{target_id}.mp4")
+    image_path = str(frame.get("composed_image_path") or frame_image_path(target_id))
+    video_path = str(frame.get("video_path") or frame_video_path(target_id))
     scene_id = str(frame.get("scene_id") or "")
     dialogue_ids = ", ".join(str(item) for item in frame.get("dialogue_ids") or [] if str(item).strip()) or "none"
     action_summary = str(frame.get("action_summary") or frame.get("narrative_beat") or frame.get("source_text") or "").strip()
@@ -4969,7 +4970,7 @@ async def regenerate_project_timeline_frame(project_id: str, frame_id: str):
         raise HTTPException(status_code=404, detail=f"Prompt data for frame '{frame_id}' not found")
 
     prompt_text = expanded.get("prompt") if expanded else prompt_data.get("prompt")
-    output_rel = f"frames/composed/{frame_id}_gen.png"
+    output_rel = frame_image_path(frame_id)
     request = GenerateFrameRequest(
         prompt=prompt_text or prompt_data.get("prompt") or "",
         size=prompt_data.get("size") or "landscape_16_9",
@@ -5105,7 +5106,7 @@ async def edit_project_timeline_frame(project_id: str, frame_id: str, req: Timel
             f"Preserve continuity with the existing frame. Original frame intent:\n{base_prompt[:2000]}"
         )
 
-    output_rel = f"frames/composed/{frame_id}_gen.png"
+    output_rel = frame_image_path(frame_id)
     request = EditImageRequest(
         input_path=image_rel,
         prompt=edit_prompt,

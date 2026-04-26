@@ -2719,19 +2719,20 @@
   transition: width 140ms linear;
 }
 
-/* CONCURRENCY_ROADMAP F7 — segmented 7-phase bar. Widths come from
-   PHASE_WEIGHTS via flex-grow on each segment. A 2px gap between
+/* CONCURRENCY_ROADMAP F7 — segmented checkpoint-aligned bar. Widths come
+   from PHASE_SEGMENTS via flex-grow on each segment. A 2px gap between
    segments makes the phase boundaries visible without being loud.
    Unfilled segments carry a hairline background so the segmented
    structure is legible even at 0% progress. */
 .nav-worker-segments {
+  position: relative;
   display: flex;
   align-items: stretch;
   gap: 2px;
   width: 144px;
   height: 4px;
   border-radius: 999px;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .nav-worker-segment {
@@ -2749,6 +2750,18 @@
 .nav-worker-segment-fill {
   height: 100%;
   transition: width 180ms linear;
+}
+
+.nav-worker-checkpoint-marker {
+  position: absolute;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.62);
+  background: var(--bg-primary);
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.24);
 }
 
 /* F8 — stale-data banner. Subtle by default; fires only when the

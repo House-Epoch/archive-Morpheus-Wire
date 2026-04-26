@@ -99,7 +99,7 @@ def test_job_checkpoint_progress_treats_missing_frames_as_incomplete_phase_four(
     active_phase, progress = server._job_checkpoint_progress(4)
 
     assert active_phase == 4
-    assert progress == 76
+    assert progress == 68
 
 
 def test_job_progress_details_uses_phase_1_checkpoint_message(tmp_path: Path, monkeypatch) -> None:
@@ -140,7 +140,7 @@ def test_job_progress_details_uses_phase_1_checkpoint_message(tmp_path: Path, mo
     active_phase, progress, message = server._job_progress_details(3)
 
     assert active_phase == 1
-    assert progress > 30
+    assert 20 < progress < 30
     assert message == "Writing scene prose (3/6 scenes complete)..."
 
 

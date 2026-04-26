@@ -68,6 +68,62 @@ def frame_video_path(frame_id: str, suffix: str = ".mp4") -> str:
     return f"video/clips/{frame_id}{suffix}"
 
 
+def canonical_graph_media_path(
+    kind: str,
+    entity_id: str,
+    *,
+    state_tag: str = "",
+    suffix: str = ".png",
+) -> str:
+    """Return the canonical graph-stored media path for a generated asset."""
+    kind_norm = str(kind or "").strip().lower()
+    if kind_norm == "cast":
+        return cast_composite_path(entity_id, suffix)
+    if kind_norm == "cast_variant":
+        return cast_variant_path(entity_id, state_tag, suffix)
+    if kind_norm == "location":
+        return location_primary_path(entity_id, suffix)
+    if kind_norm == "prop":
+        return prop_image_path(entity_id, suffix)
+    if kind_norm == "frame_image":
+        return frame_image_path(entity_id, suffix)
+    if kind_norm == "frame_video":
+        return frame_video_path(entity_id, suffix)
+    raise ValueError(f"Unknown graph media kind: {kind!r}")
+
+
+def normalize_media_path_text(path_value: str | Path) -> str:
+    """Normalize path text for graph storage and validation."""
+    return str(path_value or "").replace("\\", "/").strip()
+
+
+def validate_graph_media_path(
+    kind: str,
+    entity_id: str,
+    path_value: str | Path,
+    *,
+    state_tag: str = "",
+) -> str:
+    """Validate and return a graph-storable media path.
+
+    Absolute paths are accepted only when they end with the canonical
+    project-relative path. This lets handlers pass concrete disk paths while
+    preventing graph nodes from storing arbitrary non-canonical locations.
+    """
+    normalized = normalize_media_path_text(path_value)
+    if not normalized:
+        raise ValueError(f"Missing {kind} media path for {entity_id}")
+    suffix = Path(normalized).suffix or (".mp4" if str(kind).strip().lower() == "frame_video" else ".png")
+    expected = canonical_graph_media_path(kind, entity_id, state_tag=state_tag, suffix=suffix)
+    if normalized == expected:
+        return expected
+    if normalized.endswith(f"/{expected}"):
+        return expected
+    raise ValueError(
+        f"Non-canonical {kind} media path for {entity_id}: expected {expected!r}, got {normalized!r}"
+    )
+
+
 def project_cover_path() -> str:
     return "reports/project_cover.png"
 

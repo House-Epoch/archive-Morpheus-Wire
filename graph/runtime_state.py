@@ -4,6 +4,7 @@ import logging
 from pathlib import Path
 from typing import Iterable
 
+from media_paths import validate_graph_media_path
 from telemetry import iso_now
 
 from .materializer import materialize_manifest
@@ -105,9 +106,38 @@ def mark_cast_asset(
     cast = graph.cast.get(cast_id)
     if cast is None:
         return
-    cast.composite_path = str(path_value)
+    cast.composite_path = validate_graph_media_path("cast", cast_id, path_value)
     cast.composite_status = "generated"
     touch_provenance(cast.provenance, run_id=run_id, actor=actor, phase=phase)
+
+
+def mark_cast_variant_asset(
+    graph: NarrativeGraph,
+    cast_id: str,
+    state_tag: str,
+    path_value: str | Path,
+    *,
+    run_id: str = "",
+    actor: str = "",
+    phase: str = "",
+) -> bool:
+    cast = graph.cast.get(cast_id)
+    if cast is None:
+        return False
+    tag = str(state_tag or "").strip()
+    if not tag:
+        raise ValueError(f"Missing cast variant state tag for {cast_id}")
+    variant = cast.state_variants.get(tag)
+    if variant is None:
+        from .schema import CastStateVariant
+
+        variant = CastStateVariant(state_tag=tag, derived_from="base")
+        cast.state_variants[tag] = variant
+    variant.state_tag = tag
+    variant.derived_from = variant.derived_from or "base"
+    variant.image_path = validate_graph_media_path("cast_variant", cast_id, path_value, state_tag=tag)
+    touch_provenance(cast.provenance, run_id=run_id, actor=actor, phase=phase)
+    return True
 
 
 def mark_location_asset(
@@ -122,7 +152,7 @@ def mark_location_asset(
     location = graph.locations.get(location_id)
     if location is None:
         return
-    location.primary_image_path = str(path_value)
+    location.primary_image_path = validate_graph_media_path("location", location_id, path_value)
     location.image_status = "generated"
     touch_provenance(location.provenance, run_id=run_id, actor=actor, phase=phase)
 
@@ -139,7 +169,7 @@ def mark_prop_asset(
     prop = graph.props.get(prop_id)
     if prop is None:
         return
-    prop.image_path = str(path_value)
+    prop.image_path = validate_graph_media_path("prop", prop_id, path_value)
     touch_provenance(prop.provenance, run_id=run_id, actor=actor, phase=phase)
 
 
@@ -180,7 +210,7 @@ def mark_frame_composed(
     if frame is None:
         logger.warning("mark_frame_composed_missing_frame", extra={"frame_id": frame_id})
         return
-    frame.composed_image_path = str(path_value)
+    frame.composed_image_path = validate_graph_media_path("frame_image", frame_id, path_value)
     if refs_used is not None:
         frame.refs_used = list(refs_used)
     frame.status = "image_composed"
@@ -200,7 +230,7 @@ def mark_frame_video(
     if frame is None:
         logger.warning("mark_frame_video_missing_frame", extra={"frame_id": frame_id})
         return
-    frame.video_path = str(path_value)
+    frame.video_path = validate_graph_media_path("frame_video", frame_id, path_value)
     frame.status = "video_complete"
     touch_provenance(frame.provenance, run_id=run_id, actor=actor, phase=phase)
 

@@ -364,12 +364,13 @@ function WorkerRetryButton({
   );
 }
 
-// Keep in 1:1 parity with `PHASE_WEIGHTS` in workspace_api.py so the
-// segmented bar matches the backend's progress bands exactly.
-const PHASE_WEIGHTS: readonly number[] = [24, 21, 13, 12, 10, 16, 4] as const;
+// Keep in 1:1 parity with `PHASE_SEGMENTS` in workspace_api.py so the
+// segmented bar matches the backend's checkpoint-aligned progress bands.
+const PHASE_WEIGHTS: readonly number[] = [5, 15, 10, 12, 16, 17, 20, 5] as const;
+const CHECKPOINT_MARKERS: readonly number[] = [20, 42, 58, 75] as const;
 
 /**
- * Segmented 7-phase bar. Each segment's width is its backend-declared
+ * Segmented checkpoint-aligned phase bar. Each segment's width is its backend-declared
  * progress band. Given an overall 0-100 progress number we walk the
  * weights cumulatively and paint:
  *   - earlier phases  -> fully filled (solid accent)
@@ -403,6 +404,14 @@ function SegmentedPhaseBar({ totalProgress, complete }: { totalProgress: number;
             }}
           />
         </div>
+      ))}
+      {CHECKPOINT_MARKERS.map((marker) => (
+        <span
+          key={marker}
+          className="nav-worker-checkpoint-marker"
+          style={{ left: `${marker}%` }}
+          aria-hidden="true"
+        />
       ))}
     </div>
   );

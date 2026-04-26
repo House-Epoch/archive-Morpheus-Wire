@@ -41,6 +41,7 @@ const PROJECT_STATUS_LABELS: Record<Project['status'], string> = {
   onboarding: 'Prompt setup',
   skeleton_review: 'Story blueprint ready',
   generating_assets: 'Building visual world',
+  entity_review: 'Entity plan ready',
   reference_review: 'Reference review',
   generating_frames: 'Painting frames',
   timeline_review: 'Timeline cut ready',

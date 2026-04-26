@@ -8,6 +8,7 @@ from pathlib import Path
 from PIL import Image
 
 from graph.reference_collector import ReferenceImageCollector
+from graph.runtime_state import mark_cast_variant_asset
 from graph.schema import CastStateVariant
 from tests.live_smoke_graph import build_live_smoke_graph
 
@@ -73,7 +74,7 @@ def test_graph_generate_assets_creates_cast_variant_work_from_active_state_tag(t
     assert client.calls[0]["json"]["output_path"] == str(tmp_path / "cast" / "variants" / "cast_nova_wet.png")
     assert client.calls[0]["json"]["size"] == "square"
 
-    assert module._mark_cast_variant_asset(graph, "cast_nova", "wet", "cast/variants/cast_nova_wet.png")
+    assert mark_cast_variant_asset(graph, "cast_nova", "wet", "cast/variants/cast_nova_wet.png")
     assert graph.cast["cast_nova"].state_variants["wet"].image_path == "cast/variants/cast_nova_wet.png"
 
 

@@ -170,7 +170,7 @@ export const generatingAssetsSnapshot = {
 };
 
 export const skeletonReviewSnapshot = {
-  ...baseSnapshot('skeleton_review', 42),
+  ...baseSnapshot('skeleton_review', 20),
   workflow: {
     approvals: {},
     changeRequests: [],

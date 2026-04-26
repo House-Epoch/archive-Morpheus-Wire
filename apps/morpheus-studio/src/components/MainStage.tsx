@@ -280,6 +280,7 @@ export function MainStage() {
     switch (status) {
       case 'skeleton_review':
         return renderSkeletonApproval();
+      case 'entity_review':
       case 'reference_review':
         return renderStoryboardApproval();
       case 'timeline_review':
