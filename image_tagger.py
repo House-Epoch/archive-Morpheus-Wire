@@ -18,6 +18,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from media_paths import cast_composites_dir, frame_composed_dir, location_primary_dir, prop_generated_dir
+
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
@@ -39,15 +41,15 @@ PANEL_BORDER = (255, 255, 255, 72)
 
 # Directories to watch — ONLY reference images get tagged
 TAGGED_DIRS = {
-    "cast/composites": "cast",
-    "locations/primary": "location",
-    "props/generated": "prop",
+    cast_composites_dir(): "cast",
+    location_primary_dir(): "location",
+    prop_generated_dir(): "prop",
     "assets/active/mood": "mood",
 }
 
 # Directories that must NEVER be tagged (scene frames, storyboards, etc.)
 NEVER_TAG_DIRS = {
-    "frames/composed",
+    frame_composed_dir(),
     "frames/storyboards",
     "frames/prompts",
     "video/prompts",

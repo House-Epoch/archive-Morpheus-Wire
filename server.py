@@ -1348,6 +1348,35 @@ def _resolve_output(output_path: str) -> Path:
     return p
 
 
+def _publish_handler_output(
+    generated_path: Path | None,
+    requested_output: Path,
+    *,
+    handler: str,
+    asset_id: str,
+) -> Path:
+    """Publish a handler-owned output path to the caller-requested path.
+
+    Canonical handlers write to paths derived from `media_paths.py`. Internal
+    CLI tools can still request an explicit output path; keeping the relocation
+    in one helper makes that compatibility bridge visible and auditable.
+    """
+    if generated_path is None:
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "error": f"{handler} succeeded without an output path",
+                "asset_id": asset_id,
+                "failure_type": "HANDLER_CONTRACT_ERROR",
+            },
+        )
+    generated = Path(generated_path)
+    if generated.resolve() != requested_output.resolve():
+        requested_output.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(generated), str(requested_output))
+    return requested_output
+
+
 def _assert_project(project_id: str) -> Path:
     normalized = _sanitize_project_id(project_id)
     project_dir = _current_project_dir()
@@ -5744,10 +5773,7 @@ async def generate_image(req: GenerateImageRequest):
         error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
         raise HTTPException(status_code=502, detail=error_detail)
 
-    # Move handler output to the requested location if different
-    if result.image_path and result.image_path.resolve() != output.resolve():
-        output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(result.image_path), str(output))
+    _publish_handler_output(result.image_path, output, handler="cast_image", asset_id=cast_id)
 
     emit_event(
         PROJECT_DIR,
@@ -6021,10 +6047,7 @@ async def generate_frame(req: GenerateFrameRequest):
         error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
         raise HTTPException(status_code=502, detail=error_detail)
 
-    # Move handler output to the requested location if different
-    if result.image_path and result.image_path.resolve() != output.resolve():
-        output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(result.image_path), str(output))
+    _publish_handler_output(result.image_path, output, handler="frame", asset_id=frame_id)
 
     emit_event(
         PROJECT_DIR,
@@ -6272,10 +6295,7 @@ async def generate_video(req: GenerateVideoRequest):
                 error_detail.setdefault("model", result.model_used)
         raise HTTPException(status_code=502, detail=error_detail)
 
-    # Move handler output to the requested location if different
-    if result.video_path and result.video_path.resolve() != output.resolve():
-        output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(result.video_path), str(output))
+    _publish_handler_output(result.video_path, output, handler="video_clip", asset_id=frame_id)
 
     emit_event(
         PROJECT_DIR,
@@ -6444,10 +6464,7 @@ async def generate_location_grid(req: GenerateLocationGridRequest):
         error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
         raise HTTPException(status_code=502, detail=error_detail)
 
-    # Move handler output to the requested location if different
-    if result.image_path and result.image_path.resolve() != output.resolve():
-        output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(result.image_path), str(output))
+    _publish_handler_output(result.image_path, output, handler="location_grid", asset_id=req.location_id)
 
     emit_event(
         PROJECT_DIR,
@@ -6540,10 +6557,7 @@ async def generate_storyboard(req: GenerateStoryboardRequest):
         error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
         raise HTTPException(status_code=502, detail=error_detail)
 
-    # Move composite to the requested location if different
-    if result.composite_path and result.composite_path.resolve() != output.resolve():
-        output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(result.composite_path), str(output))
+    _publish_handler_output(result.composite_path, output, handler="storyboard", asset_id=req.grid_id)
 
     emit_event(
         PROJECT_DIR,
@@ -6626,9 +6640,12 @@ async def batch_generate_image(req: BatchGenerateImageRequest):
         output = _resolve_output(item.output_path)
         entry: dict[str, Any] = {"success": result.success, "path": str(output)}
         if result.success:
-            if result.image_path and result.image_path.resolve() != output.resolve():
-                output.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(result.image_path), str(output))
+            _publish_handler_output(
+                result.image_path,
+                output,
+                handler="cast_image",
+                asset_id=item.cast_id or cast_id_from_composite_path(output),
+            )
             entry["model"] = result.model_used
             entry["upscaled"] = getattr(result, "upscaled", False)
         else:
@@ -6692,9 +6709,12 @@ async def batch_generate_frame(req: BatchGenerateFrameRequest):
         output = _resolve_output(item.output_path)
         entry: dict[str, Any] = {"success": result.success, "path": str(output)}
         if result.success:
-            if result.image_path and result.image_path.resolve() != output.resolve():
-                output.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(result.image_path), str(output))
+            _publish_handler_output(
+                result.image_path,
+                output,
+                handler="frame",
+                asset_id=item.frame_id or frame_id_from_frame_image_path(output),
+            )
             entry["model"] = result.model_used
             entry["downshifted"] = getattr(result, "downshifted", False)
         else:
@@ -6755,9 +6775,12 @@ async def batch_generate_video(req: BatchGenerateVideoRequest):
         output = _resolve_output(item.output_path)
         entry: dict[str, Any] = {"success": result.success, "path": str(output)}
         if result.success:
-            if result.video_path and result.video_path.resolve() != output.resolve():
-                output.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(result.video_path), str(output))
+            _publish_handler_output(
+                result.video_path,
+                output,
+                handler="video_clip",
+                asset_id=item.frame_id or frame_id_from_frame_video_path(output),
+            )
             entry["model"] = result.model_used
             entry["duration"] = getattr(result, "duration", 0)
         else:
@@ -6802,9 +6825,7 @@ async def batch_generate_location_grid(req: BatchGenerateLocationGridRequest):
         output = _resolve_output(item.output_path)
         entry: dict[str, Any] = {"success": result.success, "path": str(output)}
         if result.success:
-            if result.image_path and result.image_path.resolve() != output.resolve():
-                output.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(result.image_path), str(output))
+            _publish_handler_output(result.image_path, output, handler="location_grid", asset_id=item.location_id)
             entry["model"] = result.model_used
             entry["resolution"] = getattr(result, "resolution", "")
         else:
@@ -6858,9 +6879,7 @@ async def batch_generate_storyboard(req: BatchGenerateStoryboardRequest):
         output = _resolve_output(item.output_path)
         entry: dict[str, Any] = {"success": result.success}
         if result.success:
-            if result.composite_path and result.composite_path.resolve() != output.resolve():
-                output.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(result.composite_path), str(output))
+            _publish_handler_output(result.composite_path, output, handler="storyboard", asset_id=item.grid_id)
             entry["composite_path"] = str(output)
             entry["cell_paths"] = [str(p) for p in getattr(result, "cell_paths", [])]
             entry["grid_id"] = getattr(result, "grid_id", "")

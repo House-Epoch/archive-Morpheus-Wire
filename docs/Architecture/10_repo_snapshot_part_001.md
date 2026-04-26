@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-26T08:46:33.776928+00:00`
+- Generated at: `2026-04-26T08:55:24.624084+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `458`
 - Text files embedded: `423`
 - Binary files summarized: `35`
-- Total bytes scanned: `9220773`
+- Total bytes scanned: `9222363`
 
 ## `.agents/skills/testing-cloud-storage/SKILL.md`
 
@@ -61981,18 +61981,24 @@ export async function refreshApiAccessToken(): Promise<string | null> {
 
 type ResolvableMediaKind = 'covers' | 'cast' | 'locations' | 'props' | 'frames' | 'clips' | 'exports';
 
+const MEDIA_KIND_PREFIXES: Array<[string, ResolvableMediaKind]> = [
+  ['cast/', 'cast'],
+  ['locations/', 'locations'],
+  ['props/', 'props'],
+  ['frames/composed/', 'frames'],
+  ['video/clips/', 'clips'],
+  ['video/export/', 'exports'],
+];
+
 function isMirrorableMediaFilename(filename: string): boolean {
   return /\.(png|jpe?g|webp|gif|mp4|webm|mov)$/i.test(filename);
 }
 
 function assetKindForRelativePath(relPath: string): ResolvableMediaKind | null {
   const normalized = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
-  if (normalized.startsWith('cast/')) return 'cast';
-  if (normalized.startsWith('locations/')) return 'locations';
-  if (normalized.startsWith('props/')) return 'props';
-  if (normalized.startsWith('frames/composed/')) return 'frames';
-  if (normalized.startsWith('video/clips/')) return 'clips';
-  if (normalized.startsWith('video/export/')) return 'exports';
+  for (const [prefix, kind] of MEDIA_KIND_PREFIXES) {
+    if (normalized.startsWith(prefix)) return kind;
+  }
   return null;
 }
 
@@ -65894,6 +65900,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
+from media_paths import (
+    cast_composites_dir,
+    cast_variants_dir,
+    frame_composed_dir,
+    location_primary_dir,
+    prop_generated_dir,
+    video_clips_dir,
+)
+
 DEFAULT_OUTPUT_DIR = Path("docs/Architecture")
 DEFAULT_ARCHIVE_DIR = DEFAULT_OUTPUT_DIR / "0_archived"
 DEFAULT_COMPAT_REPORT_PATH = Path("docs/Architectural_Report.md")
@@ -65937,19 +65952,19 @@ EXCLUDED_FILE_NAMES = {
 }
 EXCLUDED_RELATIVE_PREFIXES = (
     "audio/",
-    "cast/composites/",
-    "cast/variants/",
+    f"{cast_composites_dir()}/",
+    f"{cast_variants_dir()}/",
     "dispatch/",
-    "frames/composed/",
+    f"{frame_composed_dir()}/",
     "frames/prompts/",
-    "locations/primary/",
+    f"{location_primary_dir()}/",
     "logs/",
     "projects/",
-    "props/generated/",
+    f"{prop_generated_dir()}/",
     "reports/",
     "storyboard/",
     "video/assembled/",
-    "video/clips/",
+    f"{video_clips_dir()}/",
     "video/export/",
     "video/prompts/",
 )
@@ -92137,6 +92152,7 @@ from __future__ import annotations
 
 import logging
 import time
+from contextlib import suppress
 from pathlib import Path
 
 from PIL import Image
@@ -92259,6 +92275,9 @@ class VideoClipHandler(BaseHandler):
                 error=f"Failed to upload video reference images: {exc}",
                 elapsed_s=time.monotonic() - t0,
             )
+        finally:
+            with suppress(OSError):
+                prepared_frame.unlink()
 
         pred_input: dict = {
             "prompt": full_prompt,
@@ -92829,6 +92848,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from media_paths import cast_composites_dir, frame_composed_dir, location_primary_dir, prop_generated_dir
+
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
@@ -92850,15 +92871,15 @@ PANEL_BORDER = (255, 255, 255, 72)
 
 # Directories to watch — ONLY reference images get tagged
 TAGGED_DIRS = {
-    "cast/composites": "cast",
-    "locations/primary": "location",
-    "props/generated": "prop",
+    cast_composites_dir(): "cast",
+    location_primary_dir(): "location",
+    prop_generated_dir(): "prop",
     "assets/active/mood": "mood",
 }
 
 # Directories that must NEVER be tagged (scene frames, storyboards, etc.)
 NEVER_TAG_DIRS = {
-    "frames/composed",
+    frame_composed_dir(),
     "frames/storyboards",
     "frames/prompts",
     "video/prompts",
@@ -109609,6 +109630,35 @@ def _resolve_output(output_path: str) -> Path:
     return p
 
 
+def _publish_handler_output(
+    generated_path: Path | None,
+    requested_output: Path,
+    *,
+    handler: str,
+    asset_id: str,
+) -> Path:
+    """Publish a handler-owned output path to the caller-requested path.
+
+    Canonical handlers write to paths derived from `media_paths.py`. Internal
+    CLI tools can still request an explicit output path; keeping the relocation
+    in one helper makes that compatibility bridge visible and auditable.
+    """
+    if generated_path is None:
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "error": f"{handler} succeeded without an output path",
+                "asset_id": asset_id,
+                "failure_type": "HANDLER_CONTRACT_ERROR",
+            },
+        )
+    generated = Path(generated_path)
+    if generated.resolve() != requested_output.resolve():
+        requested_output.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(generated), str(requested_output))
+    return requested_output
+
+
 def _assert_project(project_id: str) -> Path:
     normalized = _sanitize_project_id(project_id)
     project_dir = _current_project_dir()
@@ -114005,10 +114055,7 @@ async def generate_image(req: GenerateImageRequest):
         error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
         raise HTTPException(status_code=502, detail=error_detail)
 
-    # Move handler output to the requested location if different
-    if result.image_path and result.image_path.resolve() != output.resolve():
-        output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(result.image_path), str(output))
+    _publish_handler_output(result.image_path, output, handler="cast_image", asset_id=cast_id)
 
     emit_event(
         PROJECT_DIR,
@@ -114282,10 +114329,7 @@ async def generate_frame(req: GenerateFrameRequest):
         error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
         raise HTTPException(status_code=502, detail=error_detail)
 
-    # Move handler output to the requested location if different
-    if result.image_path and result.image_path.resolve() != output.resolve():
-        output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(result.image_path), str(output))
+    _publish_handler_output(result.image_path, output, handler="frame", asset_id=frame_id)
 
     emit_event(
         PROJECT_DIR,
@@ -114533,10 +114577,7 @@ async def generate_video(req: GenerateVideoRequest):
                 error_detail.setdefault("model", result.model_used)
         raise HTTPException(status_code=502, detail=error_detail)
 
-    # Move handler output to the requested location if different
-    if result.video_path and result.video_path.resolve() != output.resolve():
-        output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(result.video_path), str(output))
+    _publish_handler_output(result.video_path, output, handler="video_clip", asset_id=frame_id)
 
     emit_event(
         PROJECT_DIR,
@@ -114705,10 +114746,7 @@ async def generate_location_grid(req: GenerateLocationGridRequest):
         error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
         raise HTTPException(status_code=502, detail=error_detail)
 
-    # Move handler output to the requested location if different
-    if result.image_path and result.image_path.resolve() != output.resolve():
-        output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(result.image_path), str(output))
+    _publish_handler_output(result.image_path, output, handler="location_grid", asset_id=req.location_id)
 
     emit_event(
         PROJECT_DIR,
@@ -114801,10 +114839,7 @@ async def generate_storyboard(req: GenerateStoryboardRequest):
         error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
         raise HTTPException(status_code=502, detail=error_detail)
 
-    # Move composite to the requested location if different
-    if result.composite_path and result.composite_path.resolve() != output.resolve():
-        output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(result.composite_path), str(output))
+    _publish_handler_output(result.composite_path, output, handler="storyboard", asset_id=req.grid_id)
 
     emit_event(
         PROJECT_DIR,
@@ -114887,9 +114922,12 @@ async def batch_generate_image(req: BatchGenerateImageRequest):
         output = _resolve_output(item.output_path)
         entry: dict[str, Any] = {"success": result.success, "path": str(output)}
         if result.success:
-            if result.image_path and result.image_path.resolve() != output.resolve():
-                output.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(result.image_path), str(output))
+            _publish_handler_output(
+                result.image_path,
+                output,
+                handler="cast_image",
+                asset_id=item.cast_id or cast_id_from_composite_path(output),
+            )
             entry["model"] = result.model_used
             entry["upscaled"] = getattr(result, "upscaled", False)
         else:
@@ -114953,9 +114991,12 @@ async def batch_generate_frame(req: BatchGenerateFrameRequest):
         output = _resolve_output(item.output_path)
         entry: dict[str, Any] = {"success": result.success, "path": str(output)}
         if result.success:
-            if result.image_path and result.image_path.resolve() != output.resolve():
-                output.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(result.image_path), str(output))
+            _publish_handler_output(
+                result.image_path,
+                output,
+                handler="frame",
+                asset_id=item.frame_id or frame_id_from_frame_image_path(output),
+            )
             entry["model"] = result.model_used
             entry["downshifted"] = getattr(result, "downshifted", False)
         else:
@@ -115016,9 +115057,12 @@ async def batch_generate_video(req: BatchGenerateVideoRequest):
         output = _resolve_output(item.output_path)
         entry: dict[str, Any] = {"success": result.success, "path": str(output)}
         if result.success:
-            if result.video_path and result.video_path.resolve() != output.resolve():
-                output.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(result.video_path), str(output))
+            _publish_handler_output(
+                result.video_path,
+                output,
+                handler="video_clip",
+                asset_id=item.frame_id or frame_id_from_frame_video_path(output),
+            )
             entry["model"] = result.model_used
             entry["duration"] = getattr(result, "duration", 0)
         else:
@@ -115063,9 +115107,7 @@ async def batch_generate_location_grid(req: BatchGenerateLocationGridRequest):
         output = _resolve_output(item.output_path)
         entry: dict[str, Any] = {"success": result.success, "path": str(output)}
         if result.success:
-            if result.image_path and result.image_path.resolve() != output.resolve():
-                output.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(result.image_path), str(output))
+            _publish_handler_output(result.image_path, output, handler="location_grid", asset_id=item.location_id)
             entry["model"] = result.model_used
             entry["resolution"] = getattr(result, "resolution", "")
         else:
@@ -115119,9 +115161,7 @@ async def batch_generate_storyboard(req: BatchGenerateStoryboardRequest):
         output = _resolve_output(item.output_path)
         entry: dict[str, Any] = {"success": result.success}
         if result.success:
-            if result.composite_path and result.composite_path.resolve() != output.resolve():
-                output.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(result.composite_path), str(output))
+            _publish_handler_output(result.composite_path, output, handler="storyboard", asset_id=item.grid_id)
             entry["composite_path"] = str(output)
             entry["cell_paths"] = [str(p) for p in getattr(result, "cell_paths", [])]
             entry["grid_id"] = getattr(result, "grid_id", "")
@@ -136230,7 +136270,11 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
+from PIL import Image
+
 from handlers.base import BaseHandler
+from handlers.models import VideoClipInput
+from handlers.video_clip import VideoClipHandler
 
 
 class _Response:
@@ -136264,6 +136308,35 @@ def test_download_output_writes_via_temp_file(tmp_path: Path) -> None:
     assert output.read_bytes() == b"new-bytes"
     assert list(output.parent.glob("*.tmp")) == []
     assert list(output.parent.glob(".*.tmp")) == []
+
+
+class _FailingUploadVideoHandler(VideoClipHandler):
+    async def upload_many(self, paths: list[Path]) -> list[str]:
+        assert paths[0].exists()
+        raise RuntimeError("upload failed")
+
+
+def test_video_input_frame_is_cleaned_after_upload_failure(tmp_path: Path) -> None:
+    frame = tmp_path / "frames" / "composed" / "f_001_gen.png"
+    frame.parent.mkdir(parents=True)
+    Image.new("RGB", (32, 18), color=(20, 30, 40)).save(frame)
+    handler = _FailingUploadVideoHandler("token")
+
+    result = asyncio.run(
+        handler.generate(
+            VideoClipInput(
+                frame_id="f_001",
+                dialogue_text="",
+                motion_prompt="slow push",
+                frame_image_path=frame,
+                output_dir=tmp_path,
+            )
+        )
+    )
+
+    assert result.success is False
+    assert "Failed to upload video reference images" in (result.error or "")
+    assert not (tmp_path / "video" / "_inputs" / "f_001_video_input.jpg").exists()
 ```
 
 ## `tests/test_media_paths.py`

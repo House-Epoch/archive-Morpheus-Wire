@@ -21,6 +21,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
+from media_paths import (
+    cast_composites_dir,
+    cast_variants_dir,
+    frame_composed_dir,
+    location_primary_dir,
+    prop_generated_dir,
+    video_clips_dir,
+)
+
 DEFAULT_OUTPUT_DIR = Path("docs/Architecture")
 DEFAULT_ARCHIVE_DIR = DEFAULT_OUTPUT_DIR / "0_archived"
 DEFAULT_COMPAT_REPORT_PATH = Path("docs/Architectural_Report.md")
@@ -64,19 +73,19 @@ EXCLUDED_FILE_NAMES = {
 }
 EXCLUDED_RELATIVE_PREFIXES = (
     "audio/",
-    "cast/composites/",
-    "cast/variants/",
+    f"{cast_composites_dir()}/",
+    f"{cast_variants_dir()}/",
     "dispatch/",
-    "frames/composed/",
+    f"{frame_composed_dir()}/",
     "frames/prompts/",
-    "locations/primary/",
+    f"{location_primary_dir()}/",
     "logs/",
     "projects/",
-    "props/generated/",
+    f"{prop_generated_dir()}/",
     "reports/",
     "storyboard/",
     "video/assembled/",
-    "video/clips/",
+    f"{video_clips_dir()}/",
     "video/export/",
     "video/prompts/",
 )

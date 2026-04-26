@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import logging
 import time
+from contextlib import suppress
 from pathlib import Path
 
 from PIL import Image
@@ -141,6 +142,9 @@ class VideoClipHandler(BaseHandler):
                 error=f"Failed to upload video reference images: {exc}",
                 elapsed_s=time.monotonic() - t0,
             )
+        finally:
+            with suppress(OSError):
+                prepared_frame.unlink()
 
         pred_input: dict = {
             "prompt": full_prompt,

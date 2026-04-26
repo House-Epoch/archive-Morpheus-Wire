@@ -260,18 +260,24 @@ export async function refreshApiAccessToken(): Promise<string | null> {
 
 type ResolvableMediaKind = 'covers' | 'cast' | 'locations' | 'props' | 'frames' | 'clips' | 'exports';
 
+const MEDIA_KIND_PREFIXES: Array<[string, ResolvableMediaKind]> = [
+  ['cast/', 'cast'],
+  ['locations/', 'locations'],
+  ['props/', 'props'],
+  ['frames/composed/', 'frames'],
+  ['video/clips/', 'clips'],
+  ['video/export/', 'exports'],
+];
+
 function isMirrorableMediaFilename(filename: string): boolean {
   return /\.(png|jpe?g|webp|gif|mp4|webm|mov)$/i.test(filename);
 }
 
 function assetKindForRelativePath(relPath: string): ResolvableMediaKind | null {
   const normalized = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
-  if (normalized.startsWith('cast/')) return 'cast';
-  if (normalized.startsWith('locations/')) return 'locations';
-  if (normalized.startsWith('props/')) return 'props';
-  if (normalized.startsWith('frames/composed/')) return 'frames';
-  if (normalized.startsWith('video/clips/')) return 'clips';
-  if (normalized.startsWith('video/export/')) return 'exports';
+  for (const [prefix, kind] of MEDIA_KIND_PREFIXES) {
+    if (normalized.startsWith(prefix)) return kind;
+  }
   return null;
 }
 
