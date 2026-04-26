@@ -275,3 +275,83 @@ def test_sync_project_tree_reuploads_graph_after_unlink_storage_pointer_patch(tm
     assert not image_path.exists()
     assert graph["frames"]["f_001"]["storage_object_path"].endswith("frames/composed/f_001_gen.png")
     assert upsert_reasons == ["tree_sync", "tree_sync_storage_pointers"]
+
+
+def test_sync_project_tree_patches_entity_storage_paths_without_unlink(tmp_path: Path) -> None:
+    """Phase-3 references-loop regression. Cast/location/prop graph nodes
+    must end up carrying `storage_object_path` / `storage_bucket` after a
+    tree sync, regardless of whether the worker is in unlink-after-upload
+    mode. Local-dev workers and any failed-unlink path used to skip the
+    graph patch entirely, leaving the cloud graph snapshot without entity
+    pointers — which cascaded into `_completed_reference_entity_count`
+    returning 0 for locations/props and the references gate looping.
+    """
+    project_dir = tmp_path / "project_loop"
+    cast_path = project_dir / "cast" / "composites" / "cast_julie_ref.png"
+    loc_path = project_dir / "locations" / "primary" / "loc_field.png"
+    prop_path = project_dir / "props" / "generated" / "prop_football.png"
+    for path in (cast_path, loc_path, prop_path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 256)
+
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
+    graph_path.write_text(
+        json.dumps(
+            {
+                "cast": {"cast_julie": {"cast_id": "cast_julie", "composite_path": "cast/composites/cast_julie_ref.png"}},
+                "locations": {"loc_field": {"location_id": "loc_field", "primary_image_path": "locations/primary/loc_field.png"}},
+                "props": {"prop_football": {"prop_id": "prop_football", "image_path": "props/generated/prop_football.png"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    persistence = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+    upsert_reasons: list[str] = []
+
+    async def fake_ensure_project(_project_dir: Path, include_graph_snapshot: bool = False) -> dict:
+        return {"id": project_dir.name}
+
+    async def fake_ensure_asset_synced(_project_dir: Path, rel_path: str, *, local_path: Path) -> dict:
+        return {
+            "storage_bucket": "project-assets",
+            "storage_object_path": f"owner/project_loop/{rel_path}",
+        }
+
+    async def fake_upsert_graph_snapshot(_project_dir: Path, *, reason: str) -> dict:
+        upsert_reasons.append(reason)
+        return {"reason": reason}
+
+    persistence.ensure_project = fake_ensure_project  # type: ignore[method-assign]
+    persistence.ensure_asset_synced = fake_ensure_asset_synced  # type: ignore[method-assign]
+    persistence.upsert_graph_snapshot = fake_upsert_graph_snapshot  # type: ignore[method-assign]
+
+    asyncio.run(persistence.sync_project_tree(project_dir, unlink_uploaded=False, concurrency=1))
+
+    # Local files must still exist (no unlink) ...
+    assert cast_path.exists()
+    assert loc_path.exists()
+    assert prop_path.exists()
+
+    # ... and every entity node must now carry the canonical Storage pointers
+    # the workspace builder relies on for signed-URL redirects.
+    graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    assert graph["cast"]["cast_julie"]["storage_object_path"].endswith("cast/composites/cast_julie_ref.png")
+    assert graph["cast"]["cast_julie"]["storage_bucket"] == "project-assets"
+    assert graph["locations"]["loc_field"]["storage_object_path"].endswith("locations/primary/loc_field.png")
+    assert graph["locations"]["loc_field"]["storage_bucket"] == "project-assets"
+    assert graph["props"]["prop_football"]["storage_object_path"].endswith("props/generated/prop_football.png")
+    assert graph["props"]["prop_football"]["storage_bucket"] == "project-assets"
+
+    # The graph snapshot must be re-pushed AFTER the patches land so cloud
+    # hydration sees the same pointers the on-disk graph now carries.
+    assert upsert_reasons == ["tree_sync", "tree_sync_storage_pointers"]

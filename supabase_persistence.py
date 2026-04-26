@@ -1412,24 +1412,32 @@ class SupabasePersistence:
                 asset_kind = guess_asset_kind(rel)
                 local_unlinked = 0
                 local_freed = 0
+                # Patch storage pointers onto the local graph regardless of
+                # whether we're about to unlink the local file. Previously
+                # this ran only on the unlink path, which meant local-dev
+                # runs (no unlink) and any failed/skipped unlink left the
+                # graph nodes without `storage_object_path`. Web pods then
+                # rehydrating from the cloud snapshot saw missing pointers
+                # for locations/props and surfaced incorrect "pending"
+                # entity statuses, blocking the references gate.
+                if asset_kind in ("frame_image", "video_clip"):
+                    self._patch_frame_storage_path(
+                        project_dir, asset_kind, rel, asset_row
+                    )
+                elif asset_kind in (
+                    "cast_asset",
+                    "location_asset",
+                    "prop_asset",
+                ):
+                    self._patch_entity_storage_path(
+                        project_dir, asset_kind, rel, asset_row
+                    )
                 if unlink_uploaded and asset_kind in self._UNLINK_AFTER_SYNC_KINDS:
                     try:
                         size = path.stat().st_size
                         path.unlink(missing_ok=True)
                         local_unlinked = 1
                         local_freed = size
-                        if asset_kind in ("frame_image", "video_clip"):
-                            self._patch_frame_storage_path(
-                                project_dir, asset_kind, rel, asset_row
-                            )
-                        elif asset_kind in (
-                            "cast_asset",
-                            "location_asset",
-                            "prop_asset",
-                        ):
-                            self._patch_entity_storage_path(
-                                project_dir, asset_kind, rel, asset_row
-                            )
                     except OSError as exc:
                         log_event(
                             LOGGER,
@@ -1489,15 +1497,20 @@ class SupabasePersistence:
                 with suppress(Exception):
                     await hb_task
 
-        if unlink_uploaded and stats["unlinked"] > 0:
-            # Unlinking bulk media can patch storage pointers into the local
-            # graph after the initial tree_sync graph snapshot was uploaded.
-            # Push that updated graph so web hydration sees signable Storage
-            # pointers instead of stale local-only media paths.
-            await self.upsert_graph_snapshot(
-                project_dir,
-                reason="tree_sync_storage_pointers",
-            )
+        # Asset uploads patch `storage_object_path` / `storage_bucket` onto
+        # graph frame and entity nodes after the initial `tree_sync` graph
+        # snapshot was uploaded. Push the updated graph so web pods that
+        # rehydrate from Supabase see the canonical Storage pointers instead
+        # of stale local-only media paths. Previously this only ran when the
+        # unlink path fired (and only for unlinked-kind assets), which left
+        # any local-dev run or `unlink_uploaded=False` worker path with a
+        # cloud snapshot that disagreed with the on-disk graph — the root
+        # cause behind locations/props losing their `storage_object_path`
+        # while cast composites kept theirs.
+        await self.upsert_graph_snapshot(
+            project_dir,
+            reason="tree_sync_storage_pointers",
+        )
 
         return dict(stats)
 
