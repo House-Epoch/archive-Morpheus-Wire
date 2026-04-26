@@ -1462,6 +1462,25 @@ def _dialogue_coverage_lines(coverage: list[dict[str, object]], *, for_video: bo
     return lines
 
 
+def _dialogue_prompt_guard_lines(coverage: list[dict[str, object]]) -> list[str]:
+    """Compact dialogue guards that must stay in the text prompt.
+
+    The detailed dialogue coverage lives in prompt_sheet_video_text for R2V, but
+    the video model and prompt_pair_validator both need the restaging prohibition
+    in the primary motion prompt for guarded dialogue roles.
+    """
+    roles = {str(item.get("role") or "") for item in coverage}
+    if not roles.intersection({"speaker_sync", "listener_reaction", "bridge_coverage"}):
+        return []
+    return [
+        (
+            "Do not restage the room. Preserve cast positions, eyelines, prop "
+            "geography, and blocking; use only expression, breath, posture, "
+            "crop, angle, or a gentle push for dialogue motion."
+        )
+    ]
+
+
 def _motion_continuity_lines(frame: dict, packet) -> list[str]:
     lines: list[str] = []
     composition = frame.get("composition") if isinstance(frame, dict) else getattr(frame, "composition", None)
@@ -2313,6 +2332,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     video_location_lines = list(packet.location_invariants)
     video_background_lines = list(packet.background)
     dialogue_coverage_lines = _dialogue_coverage_lines(dialogue_coverage, for_video=True)
+    dialogue_guard_lines = _dialogue_prompt_guard_lines(dialogue_coverage)
     prompt_sheet_video_text = _build_prompt_sheet_video_text(
         graph,
         packet,
@@ -2347,6 +2367,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     sections = [
         "\n".join(_compact_text(line) for line in lead_lines if _compact_text(line)),
         _format_section("DIALOGUE", dialogue_lines),
+        _format_section("DIALOGUE COVERAGE", dialogue_guard_lines),
         special_handling,
         core["visual_anchors"] if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} else "",
         _format_section("ACTING", acting_lines),

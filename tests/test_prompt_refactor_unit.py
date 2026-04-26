@@ -17,6 +17,7 @@ from graph.prompt_assembler import (
     assemble_image_prompt,
     assemble_video_prompt,
 )
+from graph.prompt_pair_validator import PromptPairCategory, PromptPairValidator
 from graph.reference_collector import ReferenceImageCollector
 from graph.schema import (
     CastFrameRole,
@@ -562,9 +563,23 @@ def test_dialogue_span_roles_surface_in_prompt_metadata_and_sections(tmp_path: P
     assert speaker_prompt["dialogue_coverage_roles"] == ["speaker_sync"]
     assert reaction_prompt["dialogue_coverage_roles"] == ["listener_reaction"]
     assert "DIALOGUE COVERAGE:" not in prelap_prompt["prompt"]
+    assert "DIALOGUE COVERAGE:" in speaker_prompt["prompt"]
+    assert "Do not restage the room" in speaker_prompt["prompt"]
+    assert "Do not restage the room" in reaction_prompt["prompt"]
     assert "change only one visual axis" in speaker_prompt["prompt_sheet_video_text"]
     assert "DIALOGUE:" in speaker_prompt["prompt"]
     assert "listener reaction" in reaction_prompt["prompt_sheet_video_text"]
+
+    image_prompt = assemble_image_prompt(graph, "f_002", project_dir=tmp_path)
+    issues = PromptPairValidator().validate(
+        image_prompt,
+        speaker_prompt,
+        build_shot_packet(graph, "f_002"),
+    )
+    assert not [
+        issue for issue in issues
+        if issue.category == PromptPairCategory.RESTAGING_GUARD
+    ]
 
 
 def test_dialogue_span_duration_is_distributed_across_frames(tmp_path: Path) -> None:
