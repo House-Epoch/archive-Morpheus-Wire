@@ -6,9 +6,14 @@ This UI now has two separate automation lanes:
    Exercises deterministic renderer coverage with Playwright against a local preview build.
    Covers onboarding, preproduction build loading state, approval gates, timeline media toggles, and inline failure states.
 
-2. `npm run test:e2e:smoke`
+2. `npm run test:e2e:harness`
+   Exercises the reusable golden-path harness fixtures used for cross-flow UI coverage.
+
+3. `npm run test:e2e:smoke`
    Exercises the real Electron desktop path with the existing backend bootstrap.
    Covers new project creation, onboarding submission, backend start, workspace hydration, and worker settlement.
+
+The repo-wide harness entrypoint is `python scripts/test_harness.py --lane frontend`.
 
 ## One-time setup
 
@@ -23,6 +28,7 @@ npm run playwright:install
 
 ```bash
 npm run test:e2e:workflow
+npm run test:e2e:harness
 npm run test:e2e:smoke
 npm run test:e2e
 ```
