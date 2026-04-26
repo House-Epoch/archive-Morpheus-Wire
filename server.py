@@ -3936,8 +3936,31 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     elif normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets", "reference", "references"}:
         manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
         pre_asset_gate = normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets"}
-        if pre_asset_gate or not _phase_complete(manifest, 3):
-            approvals = dict(state.get("approvals") or {})
+        references_gate = normalized_gate in {"reference", "references"}
+        existing_approvals = state.get("approvals") or {}
+        # References gate (post-Phase-3 review): the user has reviewed the
+        # generated cast/locations/props and is approving them. Trust that
+        # explicit approval over the local artifact-completion check, which
+        # depends on `narrative_graph.json` carrying `storage_object_path` on
+        # every entity. The Phase 3 worker reliably writes that pointer for
+        # cast composites but not for location/prop primary images, so a
+        # graph-only completeness check returns False even when every asset
+        # is signable through `screenwire_project_assets`. Without this
+        # branch, approving the references gate re-spawns Phase 3 forever.
+        # Pre-asset gate (pre-Phase-3 entity review) keeps the legacy spawn
+        # behavior because that gate signals the *start* of asset gen, not
+        # its completion.
+        if references_gate and existing_approvals.get("preAssetsApprovedAt"):
+            approvals = _apply_gate_approval(state, gate)
+            await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
+            await _spawn_pipeline_phase_job(
+                "frame_generation",
+                4,
+                display_name="Frame Generation",
+                **_pipeline_spawn_kwargs("frame_generation", 4),
+            )
+        elif pre_asset_gate or not _phase_complete(manifest, 3):
+            approvals = dict(existing_approvals)
             approvals["preAssetsApprovedAt"] = datetime.now(timezone.utc).isoformat()
             state["approvals"] = approvals
             _save_workspace_state_file(state)

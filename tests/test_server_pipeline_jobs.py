@@ -247,6 +247,136 @@ def test_checkpoint_state_sync_patches_user_project_row(tmp_path: Path, monkeypa
     ]
 
 
+def test_continue_references_gate_advances_to_phase4_after_pre_asset_approval(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Regression: References-gate approval must advance to Phase 4 even when
+    `phase_completion_state(3)` reports incomplete due to a graph desync
+    (location/prop nodes missing storage_object_path while every reference
+    asset is signable through screenwire_project_assets). Without this
+    guarantee, approving the references gate re-spawned Phase 3 forever on
+    the live deploy."""
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Reference Loop",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "complete"},
+                    "phase_3": {"status": "ready"},
+                },
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    workspace_state = tmp_path / "logs" / "ui_workspace_state.json"
+    workspace_state.parent.mkdir(parents=True, exist_ok=True)
+    workspace_state.write_text(
+        json.dumps(
+            {
+                "approvals": {
+                    "skeletonApprovedAt": "2026-04-26T10:00:00Z",
+                    "preAssetsApprovedAt": "2026-04-26T11:25:12Z",
+                }
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    server = _load_server(monkeypatch, tmp_path)
+
+    spawn_calls: list[tuple[str, int]] = []
+
+    async def _fake_spawn(job_name: str, target_phase: int, **_kwargs):
+        spawn_calls.append((job_name, target_phase))
+        return {}
+
+    async def _fake_sync(*_args, **_kwargs):
+        return None
+
+    async def _fake_snapshot(_project_id: str):
+        return {}
+
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _fake_spawn)
+    monkeypatch.setattr(server, "_sync_checkpoint_state_to_supabase", _fake_sync)
+    monkeypatch.setattr(server, "_workspace_snapshot_async", _fake_snapshot)
+    # Force `_phase_complete(3) == False` so the legacy branch would have
+    # re-spawned Phase 3. The fix must short-circuit on `preAssetsApprovedAt`.
+    monkeypatch.setattr(server, "_phase_complete", lambda _manifest, _phase: False)
+
+    asyncio.run(server._continue_workflow_gate(tmp_path.name, "references"))
+
+    assert spawn_calls == [("frame_generation", 4)], (
+        "References-gate approval must advance to Phase 4 once entity-review "
+        "has been approved, not re-spawn Phase 3."
+    )
+
+    # The approval bookkeeping must record `referencesApprovedAt` (the gate
+    # the user clicked) — the legacy bug overwrote `preAssetsApprovedAt`
+    # instead, leaving `referencesApprovedAt` empty and trapping the loop.
+    saved_state = json.loads(workspace_state.read_text(encoding="utf-8"))
+    assert saved_state["approvals"].get("referencesApprovedAt"), (
+        "References-gate approval must stamp referencesApprovedAt."
+    )
+
+
+def test_continue_references_gate_without_pre_asset_approval_still_spawns_phase3(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Edge case: if a `references` gate fires before entity-review was ever
+    approved (no `preAssetsApprovedAt`), preserve the legacy guard that
+    spawns Phase 3 — that is the only safe fallback because Phase 3 has not
+    yet run."""
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Reference First Touch",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "complete"},
+                    "phase_3": {"status": "ready"},
+                },
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    workspace_state = tmp_path / "logs" / "ui_workspace_state.json"
+    workspace_state.parent.mkdir(parents=True, exist_ok=True)
+    workspace_state.write_text(
+        json.dumps({"approvals": {"skeletonApprovedAt": "2026-04-26T10:00:00Z"}}, indent=2),
+        encoding="utf-8",
+    )
+    server = _load_server(monkeypatch, tmp_path)
+
+    spawn_calls: list[tuple[str, int]] = []
+
+    async def _fake_spawn(job_name: str, target_phase: int, **_kwargs):
+        spawn_calls.append((job_name, target_phase))
+        return {}
+
+    async def _fake_sync(*_args, **_kwargs):
+        return None
+
+    async def _fake_snapshot(_project_id: str):
+        return {}
+
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _fake_spawn)
+    monkeypatch.setattr(server, "_sync_checkpoint_state_to_supabase", _fake_sync)
+    monkeypatch.setattr(server, "_workspace_snapshot_async", _fake_snapshot)
+    monkeypatch.setattr(server, "_phase_complete", lambda _manifest, _phase: False)
+
+    asyncio.run(server._continue_workflow_gate(tmp_path.name, "references"))
+
+    assert spawn_calls == [("preproduction_build", 3)], (
+        "Without prior entity-review approval the references gate must still "
+        "fall back to spawning Phase 3 (legacy behavior)."
+    )
+
+
 def test_pipeline_status_for_phase_splits_reference_generation(tmp_path: Path, monkeypatch) -> None:
     server = _load_server(monkeypatch, tmp_path)
 
