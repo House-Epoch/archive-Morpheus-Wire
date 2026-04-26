@@ -99,6 +99,8 @@ def mark_cast_asset(
     cast_id: str,
     path_value: str | Path,
     *,
+    storage_object_path: str | None = None,
+    storage_bucket: str | None = None,
     run_id: str = "",
     actor: str = "",
     phase: str = "",
@@ -108,6 +110,10 @@ def mark_cast_asset(
         return
     cast.composite_path = validate_graph_media_path("cast", cast_id, path_value)
     cast.composite_status = "generated"
+    if storage_object_path:
+        cast.storage_object_path = str(storage_object_path).strip()
+    if storage_bucket:
+        cast.storage_bucket = str(storage_bucket).strip()
     touch_provenance(cast.provenance, run_id=run_id, actor=actor, phase=phase)
 
 
@@ -145,6 +151,8 @@ def mark_location_asset(
     location_id: str,
     path_value: str | Path,
     *,
+    storage_object_path: str | None = None,
+    storage_bucket: str | None = None,
     run_id: str = "",
     actor: str = "",
     phase: str = "",
@@ -154,6 +162,10 @@ def mark_location_asset(
         return
     location.primary_image_path = validate_graph_media_path("location", location_id, path_value)
     location.image_status = "generated"
+    if storage_object_path:
+        location.storage_object_path = str(storage_object_path).strip()
+    if storage_bucket:
+        location.storage_bucket = str(storage_bucket).strip()
     touch_provenance(location.provenance, run_id=run_id, actor=actor, phase=phase)
 
 
@@ -162,6 +174,8 @@ def mark_prop_asset(
     prop_id: str,
     path_value: str | Path,
     *,
+    storage_object_path: str | None = None,
+    storage_bucket: str | None = None,
     run_id: str = "",
     actor: str = "",
     phase: str = "",
@@ -170,6 +184,11 @@ def mark_prop_asset(
     if prop is None:
         return
     prop.image_path = validate_graph_media_path("prop", prop_id, path_value)
+    prop.image_status = "generated"
+    if storage_object_path:
+        prop.storage_object_path = str(storage_object_path).strip()
+    if storage_bucket:
+        prop.storage_bucket = str(storage_bucket).strip()
     touch_provenance(prop.provenance, run_id=run_id, actor=actor, phase=phase)
 
 
@@ -202,6 +221,8 @@ def mark_frame_composed(
     path_value: str | Path,
     *,
     refs_used: list[str] | None = None,
+    storage_object_path: str | None = None,
+    storage_bucket: str | None = None,
     run_id: str = "",
     actor: str = "",
     phase: str = "",
@@ -214,6 +235,10 @@ def mark_frame_composed(
     if refs_used is not None:
         frame.refs_used = list(refs_used)
     frame.status = "image_composed"
+    if storage_object_path:
+        frame.storage_object_path = str(storage_object_path).strip()
+    if storage_bucket:
+        frame.storage_bucket = str(storage_bucket).strip()
     touch_provenance(frame.provenance, run_id=run_id, actor=actor, phase=phase)
 
 
@@ -222,6 +247,8 @@ def mark_frame_video(
     frame_id: str,
     path_value: str | Path,
     *,
+    storage_object_path: str | None = None,
+    storage_bucket: str | None = None,
     run_id: str = "",
     actor: str = "",
     phase: str = "",
@@ -232,6 +259,12 @@ def mark_frame_video(
         return
     frame.video_path = validate_graph_media_path("frame_video", frame_id, path_value)
     frame.status = "video_complete"
+    # Frame video patches `video_storage_*` (NOT `storage_*`) so it never
+    # collides with the image-composed pointer set by `mark_frame_composed`.
+    if storage_object_path:
+        frame.video_storage_object_path = str(storage_object_path).strip()
+    if storage_bucket:
+        frame.video_storage_bucket = str(storage_bucket).strip()
     touch_provenance(frame.provenance, run_id=run_id, actor=actor, phase=phase)
 
 

@@ -20,6 +20,7 @@ import httpx
 
 from media_paths import (
     cast_composites_dir,
+    entity_descriptor_from_relative_path,
     frame_composed_dir,
     frame_id_from_frame_image_path,
     frame_id_from_frame_video_path,
@@ -1201,12 +1202,14 @@ class SupabasePersistence:
         if not storage_object_path:
             return
 
+        descriptor = entity_descriptor_from_relative_path(rel)
+        if descriptor is None or descriptor[0] != asset_kind:
+            return
+        frame_id = descriptor[1]
         if asset_kind == "frame_image":
-            frame_id = frame_id_from_frame_image_path(rel)
             obj_key = "storage_object_path"
             bucket_key = "storage_bucket"
         elif asset_kind == "video_clip":
-            frame_id = frame_id_from_frame_video_path(rel)
             obj_key = "video_storage_object_path"
             bucket_key = "video_storage_bucket"
         else:
@@ -1265,22 +1268,24 @@ class SupabasePersistence:
         Only patches the canonical composite image — skips JSON metadata, prompts,
         and any files that don't land in the entity's primary image subfolder.
         """
-        _SUBFOLDER_GATES: dict[str, str] = {
-            "cast_asset": f"{cast_composites_dir()}/",
-            "location_asset": f"{location_primary_dir()}/",
-            "prop_asset": f"{prop_generated_dir()}/",
-        }
         _REGISTRY_KEYS: dict[str, str] = {
             "cast_asset": "cast",
             "location_asset": "locations",
             "prop_asset": "props",
         }
 
-        if asset_kind not in _SUBFOLDER_GATES:
+        if asset_kind not in _REGISTRY_KEYS:
             return
-        if not rel.startswith(_SUBFOLDER_GATES[asset_kind]):
+
+        # `entity_descriptor_from_relative_path` is the single source of
+        # truth for both subfolder-gating and entity_id extraction. The
+        # overlay layer in server.py uses the same helper, so the patcher
+        # and the recovery path can never disagree on the canonical id.
+        descriptor = entity_descriptor_from_relative_path(rel)
+        if descriptor is None or descriptor[0] != asset_kind:
             # Not the canonical image subfolder — skip JSON metadata, etc.
             return
+        _, entity_id = descriptor
 
         graph_path = project_dir / "graph" / "narrative_graph.json"
         if not graph_path.exists():
@@ -1290,11 +1295,6 @@ class SupabasePersistence:
         storage_bucket = str(asset_row.get("storage_bucket") or "").strip()
         if not storage_object_path:
             return
-
-        # Derive entity_id from the file stem.
-        entity_id = Path(rel).stem
-        if asset_kind == "cast_asset" and entity_id.endswith("_ref"):
-            entity_id = entity_id[:-4]
 
         registry_key = _REGISTRY_KEYS[asset_kind]
 

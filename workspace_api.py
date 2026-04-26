@@ -2728,7 +2728,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "description": graph_item.get("description") or graph_item.get("personality") or item.get("description") or "",
                 "storySummary": _entity_story_summary("cast", graph_item, item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
-                "status": item.get("compositeStatus") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "status": item.get("compositeStatus") or graph_item.get("composite_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
                 "metadata": graph_item,
             }
         )
@@ -2793,7 +2793,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "description": graph_item.get("description") or graph_item.get("atmosphere") or item.get("description") or "",
                 "storySummary": _entity_story_summary("location", graph_item, item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
-                "status": item.get("imageStatus") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "status": item.get("imageStatus") or graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
                 "metadata": graph_item,
             }
         )
@@ -2858,7 +2858,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "description": graph_item.get("description") or graph_item.get("narrative_significance") or item.get("description") or "",
                 "storySummary": _entity_story_summary("prop", graph_item, item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
-                "status": item.get("imageStatus") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "status": item.get("imageStatus") or graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
                 "metadata": graph_item,
             }
         )

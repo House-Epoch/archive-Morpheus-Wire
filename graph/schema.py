@@ -805,6 +805,7 @@ class PropNode(BaseModel):
 
     # Generation tracking
     image_path: Optional[str] = None
+    image_status: Optional[str] = None          # "generated" once mark_prop_asset runs (parity with LocationNode.image_status)
 
     # Storage (populated by supabase_persistence after unlink-after-sync)
     storage_object_path: Optional[str] = None  # e.g. "proj-abc/props/generated/prop_id.png"

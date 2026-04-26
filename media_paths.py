@@ -179,6 +179,78 @@ def cast_id_from_composite_path(path_value: str | Path) -> str:
     return Path(str(path_value or "")).stem.removesuffix("_ref")
 
 
+def location_id_from_primary_path(path_value: str | Path) -> str:
+    return Path(str(path_value or "")).stem
+
+
+def prop_id_from_generated_path(path_value: str | Path) -> str:
+    return Path(str(path_value or "")).stem
+
+
+# asset_kind values mirror `screenwire_project_assets.asset_kind`. Keep this
+# table aligned with `INDEXED_ASSET_KIND_BY_MEDIA_KIND` above and with the
+# graph collection names in `graph/schema.py`.
+_GRAPH_COLLECTION_BY_ASSET_KIND: dict[str, str] = {
+    "cast_asset": "cast",
+    "location_asset": "locations",
+    "prop_asset": "props",
+    "frame_image": "frames",
+    "video_clip": "frames",  # video clip patches video_* fields on the frame node
+}
+
+
+def graph_collection_for_asset_kind(asset_kind: str) -> str | None:
+    """Return the `narrative_graph.json` registry key for an asset_kind."""
+    return _GRAPH_COLLECTION_BY_ASSET_KIND.get(str(asset_kind or "").strip().lower())
+
+
+def entity_descriptor_from_relative_path(path_value: str | Path) -> tuple[str, str] | None:
+    """Parse a project-relative media path into (asset_kind, entity_id).
+
+    Returns the canonical `screenwire_project_assets.asset_kind` and the
+    graph-node id (with `_ref` / `_gen` decorations stripped). Returns
+    None for paths that do not map to a graph-bearing asset — source
+    files, creative_output drafts, exports, scaffold metadata, etc.
+
+    This is the single source of truth for both the
+    `_overlay_asset_index_onto_local_graph` server-side recovery layer
+    and the worker's `sync_project_tree` post-upload graph patcher.
+    Both used to maintain their own ad-hoc regexes against the directory
+    constants below.
+    """
+    rel = normalize_media_path_text(path_value).lstrip("/")
+    if not rel:
+        return None
+    if Path(rel).suffix.lower() not in MIRRORABLE_SUFFIXES:
+        return None
+    if rel.startswith(f"{frame_composed_dir()}/"):
+        frame_id = frame_id_from_frame_image_path(rel)
+        if not frame_id:
+            return None
+        return ("frame_image", frame_id)
+    if rel.startswith(f"{video_clips_dir()}/"):
+        frame_id = frame_id_from_frame_video_path(rel)
+        if not frame_id:
+            return None
+        return ("video_clip", frame_id)
+    if rel.startswith(f"{cast_composites_dir()}/"):
+        cast_id = cast_id_from_composite_path(rel)
+        if not cast_id:
+            return None
+        return ("cast_asset", cast_id)
+    if rel.startswith(f"{location_primary_dir()}/"):
+        location_id = location_id_from_primary_path(rel)
+        if not location_id:
+            return None
+        return ("location_asset", location_id)
+    if rel.startswith(f"{prop_generated_dir()}/"):
+        prop_id = prop_id_from_generated_path(rel)
+        if not prop_id:
+            return None
+        return ("prop_asset", prop_id)
+    return None
+
+
 def canonical_graph_media_path(
     kind: str,
     entity_id: str,

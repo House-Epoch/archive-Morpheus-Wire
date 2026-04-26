@@ -1446,3 +1446,83 @@ def test_clear_pipeline_invalidations_preserves_newer_dirty_state(tmp_path: Path
     invalidations = load_workspace_state(project_dir)["pipelineInvalidations"]
     assert "phase_4" in invalidations
     assert "phase_5" not in invalidations
+
+
+def test_entity_status_falls_back_to_graph_when_manifest_status_empty(tmp_path: Path) -> None:
+    """Live-bug regression: locations/props showed status="pending" on the
+    web pod even when the worker had stamped `image_status="generated"` on
+    the corresponding graph node. The cause was workspace_api reading
+    `item.get("imageStatus")` from the manifest only — the manifest writer
+    lags behind the graph writer, so the FE got a stale "pending" until a
+    manifest sync caught up. Falling through to graph_item's status field
+    gives the FE an authoritative reading without waiting for manifest
+    sync."""
+    project_id = "proj_status_fallthrough"
+    project_dir = tmp_path / project_id
+    _write(
+        project_dir / "project_manifest.json",
+        json.dumps(
+            {
+                "projectName": "Status Fallthrough",
+                "phases": {"phase_2": {"status": "complete"}},
+                # Manifest entries WITHOUT compositeStatus / imageStatus —
+                # this mirrors the live state where the manifest writer
+                # hasn't synced after the graph writer stamped the status.
+                "cast": [{"castId": "cast_julie", "name": "Julie", "compositePath": "cast/composites/cast_julie_ref.png"}],
+                "locations": [{"locationId": "loc_field", "name": "Field", "primaryImagePath": "locations/primary/loc_field.png"}],
+                "props": [{"propId": "prop_football", "name": "Football", "imagePath": "props/generated/prop_football.png"}],
+            },
+            indent=2,
+        ),
+    )
+    _write(
+        project_dir / "source_files" / "onboarding_config.json",
+        json.dumps({"projectName": "Status Fallthrough"}, indent=2),
+    )
+    _write(
+        project_dir / "graph" / "narrative_graph.json",
+        json.dumps(
+            {
+                "cast": {
+                    "cast_julie": {
+                        "cast_id": "cast_julie",
+                        "name": "Julie",
+                        "composite_path": "cast/composites/cast_julie_ref.png",
+                        "composite_status": "generated",
+                        "storage_object_path": "owner/proj/cast/composites/cast_julie_ref.png",
+                        "storage_bucket": "project-assets",
+                    }
+                },
+                "locations": {
+                    "loc_field": {
+                        "location_id": "loc_field",
+                        "name": "Field",
+                        "primary_image_path": "locations/primary/loc_field.png",
+                        "image_status": "generated",
+                        "storage_object_path": "owner/proj/locations/primary/loc_field.png",
+                        "storage_bucket": "project-assets",
+                    }
+                },
+                "props": {
+                    "prop_football": {
+                        "prop_id": "prop_football",
+                        "name": "Football",
+                        "image_path": "props/generated/prop_football.png",
+                        "image_status": "generated",
+                        "storage_object_path": "owner/proj/props/generated/prop_football.png",
+                        "storage_bucket": "project-assets",
+                    }
+                },
+            }
+        ),
+    )
+
+    snapshot = build_workspace_snapshot(project_id, project_dir)
+
+    by_id = {entity["id"]: entity for entity in snapshot["entities"]}
+    # All three entity types must surface the graph's writer-stamped status
+    # (or a stricter "complete") instead of falling all the way through to
+    # "pending".
+    assert by_id["cast_julie"]["status"] == "generated"
+    assert by_id["loc_field"]["status"] == "generated"
+    assert by_id["prop_football"]["status"] == "generated"

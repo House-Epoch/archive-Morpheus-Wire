@@ -48,6 +48,7 @@ from llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from media_paths import (
     cast_composites_dir,
     cast_id_from_composite_path,
+    entity_descriptor_from_relative_path,
     frame_composed_dir,
     frame_id_from_frame_image_path,
     frame_id_from_frame_video_path,
@@ -3238,26 +3239,25 @@ def _parse_logical_path_for_overlay(logical_path: str) -> tuple[str, str] | None
     """Parse a logical_path into (collection_name, node_id) for graph overlay.
 
     Returns a pseudo-collection `frames_video` for clip rows so the caller
-    can patch `video_storage_*` instead of the image storage fields.
+    can patch `video_storage_*` instead of the image storage fields. The
+    actual path parsing lives in `media_paths.entity_descriptor_from_relative_path`
+    so that the overlay layer and the worker's `sync_project_tree` patcher
+    cannot drift apart on subdirectory or suffix conventions.
     """
-    rel = logical_path.strip().replace("\\", "/").lstrip("/")
-    if not rel:
+    descriptor = entity_descriptor_from_relative_path(logical_path)
+    if descriptor is None:
         return None
-    m = re.match(rf"{re.escape(frame_composed_dir())}/([^/]+?)(?:_gen)?\.[a-zA-Z0-9]+$", rel)
-    if m:
-        return ("frames", m.group(1))
-    m = re.match(rf"{re.escape(video_clips_dir())}/([^/]+?)(?:_clip)?\.[a-zA-Z0-9]+$", rel)
-    if m:
-        return ("frames_video", m.group(1))
-    m = re.match(rf"{re.escape(cast_composites_dir())}/([^/]+?)(?:_ref)?\.[a-zA-Z0-9]+$", rel)
-    if m:
-        return ("cast", m.group(1))
-    m = re.match(rf"{re.escape(location_primary_dir())}/([^/]+?)\.[a-zA-Z0-9]+$", rel)
-    if m:
-        return ("locations", m.group(1))
-    m = re.match(rf"{re.escape(prop_generated_dir())}/([^/]+?)\.[a-zA-Z0-9]+$", rel)
-    if m:
-        return ("props", m.group(1))
+    asset_kind, entity_id = descriptor
+    if asset_kind == "frame_image":
+        return ("frames", entity_id)
+    if asset_kind == "video_clip":
+        return ("frames_video", entity_id)
+    if asset_kind == "cast_asset":
+        return ("cast", entity_id)
+    if asset_kind == "location_asset":
+        return ("locations", entity_id)
+    if asset_kind == "prop_asset":
+        return ("props", entity_id)
     return None
 
 
