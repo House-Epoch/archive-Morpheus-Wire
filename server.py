@@ -3411,9 +3411,16 @@ async def _overlay_asset_index_onto_local_graph(
         if not node.get("storage_bucket"):
             node["storage_bucket"] = bucket
             changed = True
+    # Iteration summary is emitted at WARNING only when something
+    # actually changed (or row_count is suspiciously zero) — otherwise
+    # at INFO so we don't flood `screenwire_pipeline_events` with
+    # idempotent no-op runs (which is the steady-state on a healthy
+    # project: catchup fires on every workspace GET, but the overlay
+    # is a no-op once pointers are populated).
+    summary_level = logging.WARNING if changed or len(rows) == 0 else logging.INFO
     log_event(
         logging.getLogger("AssetIndexOverlay"),
-        logging.WARNING,
+        summary_level,
         "asset_index_overlay_iteration_summary",
         project_id=project_id,
         row_count=len(rows),
@@ -3477,7 +3484,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         if now - last_at < 5.0 and last_signature == catchup_signature:
             log_event(
                 logging.getLogger("PipelineCatchup"),
-                logging.WARNING,
+                logging.INFO,
                 "catchup_debounced",
                 project_id=project_id,
                 seconds_since_last=round(now - last_at, 2),
@@ -3486,7 +3493,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     _catchup_last_run[project_id] = (now, catchup_signature)
     log_event(
         logging.getLogger("PipelineCatchup"),
-        logging.WARNING,
+        logging.INFO,
         "catchup_entered",
         project_id=project_id,
     )
@@ -3551,9 +3558,11 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     # change. Lets us confirm exactly which branch fires for a given run
     # without parsing Railway stdout. Reverted to INFO once Phase A+B+C
     # are observed working in production.
+    # Emit at INFO when no desync (steady-state) and at WARNING only
+    # when desync detected — that's the actionable signal.
     log_event(
         logging.getLogger("PipelineCatchup"),
-        logging.WARNING,
+        logging.WARNING if desynced_phases else logging.INFO,
         "asset_index_overlay_self_heal_check",
         project_id=project_id,
         desynced_phases=desynced_phases,
@@ -3585,9 +3594,12 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
                 expected_frames = int(artifact_progress.get("expectedFrameCount") or 0)
                 composed_frames = int(artifact_progress.get("composedFrameCount") or 0)
                 frames_incomplete = expected_frames > 0 and composed_frames < expected_frames
+                # Completion logged at INFO; the actionable WARNING came
+                # from the desync detection above. Failure path (in the
+                # except block below) stays at WARNING.
                 log_event(
                     logging.getLogger("PipelineCatchup"),
-                    logging.WARNING,
+                    logging.INFO,
                     "asset_index_overlay_self_heal_completed",
                     project_id=project_id,
                     desynced_phases=desynced_phases,
