@@ -113,6 +113,21 @@ def skip_step(report: HarnessReport, name: str, reason: str) -> None:
     )
 
 
+def pass_step(report: HarnessReport, name: str, reason: str) -> None:
+    print(f"[test-harness] {name}: {reason}", flush=True)
+    report.add(
+        StepResult(
+            name=name,
+            command=[],
+            cwd=str(REPO_ROOT),
+            status="passed",
+            returncode=0,
+            duration_seconds=0.0,
+            stdout_tail=reason,
+        )
+    )
+
+
 def write_report(report: HarnessReport) -> Path:
     ARTIFACT_ROOT.mkdir(parents=True, exist_ok=True)
     path = ARTIFACT_ROOT / f"{report.lane}.json"
@@ -195,6 +210,8 @@ def deploy_parity_lane(report: HarnessReport, *, allow_live: bool) -> None:
     missing = [name for name in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY") if not os.getenv(name)]
     if missing:
         skip_step(report, "supabase env validation", f"missing {', '.join(missing)}")
+    else:
+        pass_step(report, "supabase env validation", "environment variables present")
 
     if allow_live:
         run_step(
