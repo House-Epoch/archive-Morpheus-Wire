@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-27T02:44:43.430232+00:00`
+- Generated at: `2026-04-27T16:39:07.229536+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `447`
 - Text files embedded: `412`
 - Binary files summarized: `35`
-- Total bytes scanned: `9134800`
+- Total bytes scanned: `9137163`
 
 ## `.agents/skills/testing-cloud-storage/SKILL.md`
 
@@ -10302,6 +10302,76 @@ test('existing project selection hydrates the workspace, shows worker state, and
 
   const calls = await readBridgeCallLog(page);
   expect(calls.returnToProjects).toBe(1);
+});
+
+test('completed worker rows do not render a stalled-feed banner', async ({ page }) => {
+  const desktopProject = buildBridgeProject({
+    ...generatingAssetsSnapshot.project,
+    status: 'generating_video',
+    progress: 75,
+  });
+
+  await mockBridgeApi(page, {
+    projects: [desktopProject],
+  });
+  await mockWorkflowApi(page, {
+    initialSnapshot: {
+      ...generatingAssetsSnapshot,
+      project: {
+        ...generatingAssetsSnapshot.project,
+        status: 'generating_video',
+        progress: 75,
+      },
+    },
+    workers: [
+      {
+        id: 'video_generation',
+        name: 'Video Generation',
+        status: 'complete',
+        progress: 100,
+        message: 'Pipeline job completed',
+        statusAsOf: '2026-04-12T20:00:00.000Z',
+      },
+    ],
+  });
+
+  await page.goto('/');
+  await page.getByTestId(`featured-project-${fixtureProjectId}`).click();
+
+  await expect(page.getByTestId('project-workspace')).toBeVisible();
+  await expect(page.getByTestId('nav-worker-strip')).toBeVisible();
+  await expect(page.getByTestId('nav-worker-stale-banner')).toHaveCount(0);
+  await expect(page.getByText('feed stalled')).toHaveCount(0);
+  await expect(page.getByText('Pipeline job completed')).toBeVisible();
+});
+
+test('running worker rows with old heartbeats still show stalled-feed banner', async ({ page }) => {
+  const desktopProject = buildBridgeProject({
+    ...generatingAssetsSnapshot.project,
+  });
+
+  await mockBridgeApi(page, {
+    projects: [desktopProject],
+  });
+  await mockWorkflowApi(page, {
+    initialSnapshot: generatingAssetsSnapshot,
+    workers: [
+      {
+        id: 'preproduction_build',
+        name: 'Preproduction Build',
+        status: 'running',
+        progress: 41,
+        message: 'Generating cast references...',
+        statusAsOf: '2026-04-12T20:00:00.000Z',
+      },
+    ],
+  });
+
+  await page.goto('/');
+  await page.getByTestId(`featured-project-${fixtureProjectId}`).click();
+
+  await expect(page.getByTestId('project-workspace')).toBeVisible();
+  await expect(page.getByTestId('nav-worker-stale-banner')).toHaveText('feed stalled');
 });
 
 test('project selection surfaces backend start failures on the home screen', async ({ page }) => {
@@ -42843,7 +42913,10 @@ export function WorkerNavStrip() {
     _lastStatusTs != null && Number.isFinite(_lastStatusTs)
       ? Math.max(0, (now - _lastStatusTs) / 1000)
       : null;
+  const canReportStaleFeed =
+    primaryWorker?.status === 'running' || primaryWorker?.status === 'idle';
   const isStaleReviewGate =
+    canReportStaleFeed &&
     _lastMessageAgeSeconds !== null &&
     _lastMessageAgeSeconds > 60 &&
     /_review$/.test(currentProject?.status ?? '');
@@ -42952,13 +43025,13 @@ export function WorkerNavStrip() {
           >
             Investigating
           </span>
-        ) : staleBanner(primaryWorker?.statusAsOf, now) ? (
+        ) : staleBanner(primaryWorker?.statusAsOf, now, canReportStaleFeed) ? (
           <span
             className="nav-worker-stale-banner"
             data-testid="nav-worker-stale-banner"
             title={`Last update: ${primaryWorker?.statusAsOf}`}
           >
-            {staleBanner(primaryWorker?.statusAsOf, now)}
+            {staleBanner(primaryWorker?.statusAsOf, now, canReportStaleFeed)}
           </span>
         ) : null}
         <span className="nav-worker-strip-progress">{Math.round(targetProgress)}%</span>
@@ -43088,7 +43161,12 @@ function SegmentedPhaseBar({ totalProgress, complete }: { totalProgress: number;
  *  Returns null when the timestamp is fresh enough, otherwise "Xm ago"
  *  style copy. Hidden by default (null); becomes visible only when the
  *  user really needs to know the feed is stuck. */
-function staleBanner(statusAsOf: string | null | undefined, now: number): string | null {
+function staleBanner(
+  statusAsOf: string | null | undefined,
+  now: number,
+  canReportStaleFeed: boolean,
+): string | null {
+  if (!canReportStaleFeed) return null;
   if (!statusAsOf) return null;
   const ts = Date.parse(statusAsOf);
   if (!Number.isFinite(ts)) return null;
@@ -59380,10 +59458,10 @@ export interface WorkerStatus {
   // not enumerable or too early to project. Frontend formats via
   // Intl.RelativeTimeFormat.
   etaSeconds?: number | null;
-  // F8: ISO-8601 timestamp of when this row was computed on the
-  // backend. UI renders a "last updated Xm ago" banner when staleness
-  // exceeds a threshold (60s) so users can distinguish "nothing's
-  // running" from "the feed stalled".
+  // F8: ISO-8601 timestamp of the latest backend heartbeat for active
+  // worker rows. The UI only renders staleness copy for running/idle
+  // rows; terminal complete/error rows can be historical without
+  // meaning the live progress feed is stalled.
   statusAsOf?: string | null;
   // 1-based position in the global worker queue. 1 means "next up".
   // Populated only when status === 'queued'; null / undefined otherwise.
