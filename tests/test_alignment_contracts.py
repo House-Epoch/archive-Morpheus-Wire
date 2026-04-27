@@ -509,11 +509,16 @@ def test_staging_compliance_flags_facing_and_eye_direction_violations(tmp_path: 
 
 
 def test_eye_direction_is_required_by_continuity_validator() -> None:
-    required_fields = {
-        field_name for field_name, _getter in graph.continuity_validator._REQUIRED_CAST_STATE_FIELDS
+    # eye_direction is a focal-cast (SUBJECT/OBJECT) requirement. The
+    # 2026-04-27 split renamed the bundle to _REQUIRED_CAST_STATE_FIELDS_FOCAL
+    # so the validator can carry a smaller bundle for BACKGROUND/PARTIAL roles
+    # (which don't need gaze data to render). The field still appears in the
+    # focal bundle — that's the contract this test pins.
+    focal_fields = {
+        field_name for field_name, _getter in graph.continuity_validator._REQUIRED_CAST_STATE_FIELDS_FOCAL
     }
 
-    assert "eye_direction" in required_fields
+    assert "eye_direction" in focal_fields
 
 
 def test_shot_packet_blocking_renders_looking_at_and_non_forward_eyes(tmp_path: Path) -> None:
@@ -1678,11 +1683,27 @@ def test_phase_5_video_skips_refinement_without_xai_key(tmp_path: Path, monkeypa
     monkeypatch.setattr(run_pipeline, "save_phase_report", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(run_pipeline, "run_quality_gate", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(run_pipeline, "advance_phase", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(
-        run_pipeline,
-        "_generate_video_clip",
-        lambda _fid, _img, prompt, duration, _out, _dialogue, *_args, **_kwargs: recorded.append((prompt, duration)) or SimpleNamespace(returncode=0),
-    )
+
+    def _fake_generate_clip(
+        _fid: str,
+        _img: Path,
+        prompt: str,
+        duration: int,
+        out_path: Path,
+        _dialogue: str,
+        *_args,
+        **_kwargs,
+    ):
+        recorded.append((prompt, duration))
+        # Write a placeholder clip file so the Phase-5 video-completeness gate
+        # added 2026-04-27 (clips_dir.glob("*.mp4")) finds expected output and
+        # doesn't block_phase + sys.exit(43). The real handler writes a clip
+        # here on a successful Replicate generate; this mock mirrors that.
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(b"fake-mp4-bytes")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(run_pipeline, "_generate_video_clip", _fake_generate_clip)
     monkeypatch.delenv("XAI_API_KEY", raising=False)
 
     phase_5_video(False, {})
@@ -2538,3 +2559,171 @@ def test_phase1_agent_cache_key_is_stable_across_parallel_workers(tmp_path: Path
 
     assert creative_key == prose_key
     assert creative_key != frame_enricher_key
+
+
+# ── continuity_validator: BACKGROUND/PARTIAL field relaxation (2026-04-27) ────
+# Covers the firefly-skeleton false-positive that produced
+# EXIT_CODE_CONTINUITY_HALTED on a 5-scene project where cast_fireflies
+# (gender=neutral, age=timeless, skin=n/a) couldn't satisfy the focal-cast
+# field set. The fix in graph/continuity_validator splits required fields
+# into focal vs ambient bundles. These tests pin the new contract.
+
+def _validator_smoke_graph_with_role(tmp_path: Path, *, role: CastFrameRole, drop_field: str | None) -> "NarrativeGraph":
+    """Build the live smoke graph and override f_001's cast_state to use
+    `role` and optionally drop one of the focal fields. Returns the mutated
+    graph for direct hand-off to validate_continuity.
+    """
+    graph = build_live_smoke_graph(tmp_path)
+    state = graph.cast_frame_states["cast_nova@f_001"]
+    state.frame_role = role
+    if drop_field == "looking_at":
+        state.looking_at = ""
+    elif drop_field == "emotion":
+        state.emotion = ""
+    elif drop_field == "posture":
+        state.posture = None
+    elif drop_field == "facing_direction":
+        state.facing_direction = None
+    elif drop_field == "eye_direction":
+        state.eye_direction = None
+    elif drop_field == "screen_position":
+        state.screen_position = ""
+    return graph
+
+
+def test_continuity_validator_relaxes_data_completeness_for_background_cast(tmp_path: Path) -> None:
+    # BACKGROUND cast missing focal-only fields (looking_at, emotion, etc.)
+    # should not produce INCOMPLETE_CAST_STATE errors after the 2026-04-27
+    # split. Mirrors the live cast_fireflies scenario.
+    graph = _validator_smoke_graph_with_role(tmp_path, role=CastFrameRole.BACKGROUND, drop_field="looking_at")
+    issues = validate_continuity(graph, fix=False, project_dir=tmp_path)
+    incomplete_cast_state = [
+        issue for issue in issues
+        if issue["check_name"] == "INCOMPLETE_CAST_STATE"
+        and "cast_nova" in issue.get("message", "")
+        and "looking_at" in issue.get("message", "")
+    ]
+    assert incomplete_cast_state == [], (
+        f"BACKGROUND cast should not require looking_at; got: {incomplete_cast_state}"
+    )
+
+
+def test_continuity_validator_still_strict_for_subject_cast(tmp_path: Path) -> None:
+    # SUBJECT (focal) cast missing looking_at must still error — the prompt
+    # assembler depends on this field for focal characters and we don't want
+    # to weaken the contract.
+    graph = _validator_smoke_graph_with_role(tmp_path, role=CastFrameRole.SUBJECT, drop_field="looking_at")
+    issues = validate_continuity(graph, fix=False, project_dir=tmp_path)
+    incomplete_cast_state = [
+        issue for issue in issues
+        if issue["check_name"] == "INCOMPLETE_CAST_STATE"
+        and "looking_at" in issue.get("message", "")
+    ]
+    assert incomplete_cast_state, (
+        "SUBJECT cast missing looking_at should still produce INCOMPLETE_CAST_STATE"
+    )
+
+
+def test_continuity_validator_background_still_requires_screen_position(tmp_path: Path) -> None:
+    # The ambient field bundle keeps screen_position required — without it
+    # the prompt assembler can't place the cast in the frame at all.
+    graph = _validator_smoke_graph_with_role(tmp_path, role=CastFrameRole.BACKGROUND, drop_field="screen_position")
+    issues = validate_continuity(graph, fix=False, project_dir=tmp_path)
+    incomplete_cast_state = [
+        issue for issue in issues
+        if issue["check_name"] == "INCOMPLETE_CAST_STATE"
+        and "screen_position" in issue.get("message", "")
+    ]
+    assert incomplete_cast_state, (
+        "BACKGROUND cast still requires screen_position even after the relaxation"
+    )
+
+
+def test_continuity_validator_partial_role_uses_ambient_field_bundle(tmp_path: Path) -> None:
+    # PARTIAL frame_role (OTS, hand-only, etc.) should also use the ambient
+    # bundle. Same behaviour as BACKGROUND.
+    graph = _validator_smoke_graph_with_role(tmp_path, role=CastFrameRole.PARTIAL, drop_field="emotion")
+    issues = validate_continuity(graph, fix=False, project_dir=tmp_path)
+    incomplete_cast_state = [
+        issue for issue in issues
+        if issue["check_name"] == "INCOMPLETE_CAST_STATE"
+        and "emotion" in issue.get("message", "")
+    ]
+    assert incomplete_cast_state == [], (
+        f"PARTIAL cast should not require emotion; got: {incomplete_cast_state}"
+    )
+
+
+# ── quality_gate_phase_2: frame-budget overshoot warning (2026-04-27) ────────
+
+def test_quality_gate_phase_2_warns_on_frame_budget_overshoot(tmp_path: Path) -> None:
+    # frameBudget=10 but graph landed 16 frames (>1.5×). Should produce a
+    # warning string in the issues list. Non-blocking — run_quality_gate
+    # logs and proceeds — so the test only checks that the surface exists.
+    onboarding = tmp_path / "source_files" / "onboarding_config.json"
+    onboarding.parent.mkdir(parents=True, exist_ok=True)
+    onboarding.write_text(json.dumps({"frameBudget": 10}), encoding="utf-8")
+
+    manifest = tmp_path / "project_manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "frameBudget": 10,
+                "frames": [
+                    {"frameId": f"f_{i:03d}", "castIds": ["cast_nova"], "locationId": "loc_001"}
+                    for i in range(1, 17)
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    # Stub the rest of Phase 2 so quality_gate_phase_2 can run without a
+    # full graph artefact set. Only the budget-overshoot path is asserted.
+    (tmp_path / "dialogue.json").write_text(json.dumps({"lines": [{"text": "hi"}, {"text": "bye"}, {"text": "ok"}]}), encoding="utf-8")
+    (tmp_path / "cast").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "cast" / "cast_nova.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "cast" / "cast_other.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "locations").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "locations" / "loc_001.json").write_text("{}", encoding="utf-8")
+    graph_dir = tmp_path / "graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    (graph_dir / "narrative_graph.json").write_text("{}", encoding="utf-8")
+
+    issues = quality_gate_phase_2(tmp_path)
+    overshoots = [i for i in issues if "exceeds requested budget" in i and "10" in i]
+    assert overshoots, f"Expected frame-budget overshoot warning, got: {issues}"
+
+
+def test_quality_gate_phase_2_does_not_warn_within_15pct_overshoot(tmp_path: Path) -> None:
+    # 12 frames against a budget of 10 is within the 1.5× tolerance — no
+    # warning. Locks in the threshold so a future tightening is intentional.
+    onboarding = tmp_path / "source_files" / "onboarding_config.json"
+    onboarding.parent.mkdir(parents=True, exist_ok=True)
+    onboarding.write_text(json.dumps({"frameBudget": 10}), encoding="utf-8")
+
+    manifest = tmp_path / "project_manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "frameBudget": 10,
+                "frames": [
+                    {"frameId": f"f_{i:03d}", "castIds": ["cast_nova"], "locationId": "loc_001"}
+                    for i in range(1, 13)
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "dialogue.json").write_text(json.dumps({"lines": [{"text": "hi"}, {"text": "bye"}, {"text": "ok"}]}), encoding="utf-8")
+    (tmp_path / "cast").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "cast" / "cast_nova.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "cast" / "cast_other.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "locations").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "locations" / "loc_001.json").write_text("{}", encoding="utf-8")
+    graph_dir = tmp_path / "graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    (graph_dir / "narrative_graph.json").write_text("{}", encoding="utf-8")
+
+    issues = quality_gate_phase_2(tmp_path)
+    overshoots = [i for i in issues if "exceeds requested budget" in i]
+    assert overshoots == [], f"12 frames vs budget 10 should not warn; got: {issues}"

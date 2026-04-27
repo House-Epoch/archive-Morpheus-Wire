@@ -1,10 +1,10 @@
 # Architectural Report
 
-- Generated at: `2026-04-26T11:10:42.684668+00:00`
-- Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
+- Generated at: `2026-04-27T16:41:07.642806+00:00`
+- Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Canonical artifact directory: `docs/Architecture`
-- Files scanned: `456`
-- Text files embedded in snapshot: `421`
+- Files scanned: `447`
+- Text files embedded in snapshot: `412`
 - Binary files summarized in snapshot: `35`
 - Python modules indexed: `110`
 - Internal dependency edges: `289`

@@ -118,6 +118,9 @@ interface MorpheusState {
   };
   workflow: WorkflowState;
   setWorkflow: (workflow: WorkflowState) => void;
+  // Mirrors the backend's WorkspaceSnapshot.pipelineBlocked field — see
+  // workspace_api.derive_pipeline_blocked. Null when the pipeline isn't blocked.
+  pipelineBlocked: import('../types').PipelineBlockedRecord | null;
   hydrateWorkspace: (snapshot: {
     project: Project;
     creativeConcept: CreativeConcept;
@@ -130,6 +133,7 @@ interface MorpheusState {
     workers?: WorkerStatus[];
     messages?: AgentMessage[];
     workflow?: WorkflowState;
+    pipelineBlocked?: import('../types').PipelineBlockedRecord | null;
     reports?: {
       projectReport?: string | null;
       videoPromptProjection?: string | null;
@@ -422,6 +426,7 @@ export const useMorpheusStore = create<MorpheusState>()(
         })),
       workflow: { approvals: {}, changeRequests: [] },
       setWorkflow: (workflow) => set({ workflow }),
+      pipelineBlocked: null,
       reports: {},
       hydrateWorkspace: (snapshot) => {
         set((state) => ({
@@ -459,6 +464,14 @@ export const useMorpheusStore = create<MorpheusState>()(
               ]
             : state.messages,
           workflow: snapshot.workflow || { approvals: {}, changeRequests: [] },
+          // Allow snapshot to clear the banner by sending an explicit null —
+          // a partial WS update that omits the field shouldn't accidentally
+          // wipe a known block. Treat undefined as "no change", null/value as
+          // authoritative.
+          pipelineBlocked:
+            snapshot.pipelineBlocked === undefined
+              ? state.pipelineBlocked
+              : snapshot.pipelineBlocked,
           reports: snapshot.reports || {},
         }));
         // Fire a background preload pass for every entity/storyboard/timeline

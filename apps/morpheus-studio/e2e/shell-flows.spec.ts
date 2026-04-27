@@ -67,10 +67,10 @@ test('see-how-it-works modal opens, advances, and closes from the home screen', 
 
   await page.getByTestId('home-see-how-it-works').click();
   await expect(page.getByTestId('how-it-works-modal')).toBeVisible();
-  await expect(page.getByText('Upload Your Story')).toBeVisible();
+  await expect(page.getByText('Upload')).toBeVisible();
 
   await page.getByTestId('how-it-works-next').click();
-  await expect(page.getByText('AI Agent Analyzes')).toBeVisible();
+  await expect(page.getByText('Extract')).toBeVisible();
 
   await page.getByTestId('how-it-works-close').click();
   await expect(page.getByTestId('how-it-works-modal')).toHaveCount(0);
@@ -106,10 +106,80 @@ test('existing project selection hydrates the workspace, shows worker state, and
   await expect(page.getByText('Rendering storyboard passes...')).toBeVisible();
 
   await page.getByTestId('nav-back-to-projects').click();
-  await expect(page.getByText('Recent productions')).toBeVisible();
+  await expect(page.getByText('All film builds')).toBeVisible();
 
   const calls = await readBridgeCallLog(page);
   expect(calls.returnToProjects).toBe(1);
+});
+
+test('completed worker rows do not render a stalled-feed banner', async ({ page }) => {
+  const desktopProject = buildBridgeProject({
+    ...generatingAssetsSnapshot.project,
+    status: 'generating_video',
+    progress: 75,
+  });
+
+  await mockBridgeApi(page, {
+    projects: [desktopProject],
+  });
+  await mockWorkflowApi(page, {
+    initialSnapshot: {
+      ...generatingAssetsSnapshot,
+      project: {
+        ...generatingAssetsSnapshot.project,
+        status: 'generating_video',
+        progress: 75,
+      },
+    },
+    workers: [
+      {
+        id: 'video_generation',
+        name: 'Video Generation',
+        status: 'complete',
+        progress: 100,
+        message: 'Pipeline job completed',
+        statusAsOf: '2026-04-12T20:00:00.000Z',
+      },
+    ],
+  });
+
+  await page.goto('/');
+  await page.getByTestId(`featured-project-${fixtureProjectId}`).click();
+
+  await expect(page.getByTestId('project-workspace')).toBeVisible();
+  await expect(page.getByTestId('nav-worker-strip')).toBeVisible();
+  await expect(page.getByTestId('nav-worker-stale-banner')).toHaveCount(0);
+  await expect(page.getByText('feed stalled')).toHaveCount(0);
+  await expect(page.getByText('Pipeline job completed')).toBeVisible();
+});
+
+test('running worker rows with old heartbeats still show stalled-feed banner', async ({ page }) => {
+  const desktopProject = buildBridgeProject({
+    ...generatingAssetsSnapshot.project,
+  });
+
+  await mockBridgeApi(page, {
+    projects: [desktopProject],
+  });
+  await mockWorkflowApi(page, {
+    initialSnapshot: generatingAssetsSnapshot,
+    workers: [
+      {
+        id: 'preproduction_build',
+        name: 'Preproduction Build',
+        status: 'running',
+        progress: 41,
+        message: 'Generating cast references...',
+        statusAsOf: '2026-04-12T20:00:00.000Z',
+      },
+    ],
+  });
+
+  await page.goto('/');
+  await page.getByTestId(`featured-project-${fixtureProjectId}`).click();
+
+  await expect(page.getByTestId('project-workspace')).toBeVisible();
+  await expect(page.getByTestId('nav-worker-stale-banner')).toHaveText('feed stalled');
 });
 
 test('project selection surfaces backend start failures on the home screen', async ({ page }) => {

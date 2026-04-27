@@ -176,7 +176,10 @@ export function WorkerNavStrip() {
     _lastStatusTs != null && Number.isFinite(_lastStatusTs)
       ? Math.max(0, (now - _lastStatusTs) / 1000)
       : null;
+  const canReportStaleFeed =
+    primaryWorker?.status === 'running' || primaryWorker?.status === 'idle';
   const isStaleReviewGate =
+    canReportStaleFeed &&
     _lastMessageAgeSeconds !== null &&
     _lastMessageAgeSeconds > 60 &&
     /_review$/.test(currentProject?.status ?? '');
@@ -285,13 +288,13 @@ export function WorkerNavStrip() {
           >
             Investigating
           </span>
-        ) : staleBanner(primaryWorker?.statusAsOf, now) ? (
+        ) : staleBanner(primaryWorker?.statusAsOf, now, canReportStaleFeed) ? (
           <span
             className="nav-worker-stale-banner"
             data-testid="nav-worker-stale-banner"
             title={`Last update: ${primaryWorker?.statusAsOf}`}
           >
-            {staleBanner(primaryWorker?.statusAsOf, now)}
+            {staleBanner(primaryWorker?.statusAsOf, now, canReportStaleFeed)}
           </span>
         ) : null}
         <span className="nav-worker-strip-progress">{Math.round(targetProgress)}%</span>
@@ -421,7 +424,12 @@ function SegmentedPhaseBar({ totalProgress, complete }: { totalProgress: number;
  *  Returns null when the timestamp is fresh enough, otherwise "Xm ago"
  *  style copy. Hidden by default (null); becomes visible only when the
  *  user really needs to know the feed is stuck. */
-function staleBanner(statusAsOf: string | null | undefined, now: number): string | null {
+function staleBanner(
+  statusAsOf: string | null | undefined,
+  now: number,
+  canReportStaleFeed: boolean,
+): string | null {
+  if (!canReportStaleFeed) return null;
   if (!statusAsOf) return null;
   const ts = Date.parse(statusAsOf);
   if (!Number.isFinite(ts)) return null;

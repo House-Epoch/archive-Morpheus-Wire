@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-26T11:10:42.651741+00:00`
-- Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
+- Generated at: `2026-04-27T16:41:07.581982+00:00`
+- Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `456`
-- Text files embedded: `421`
+- Included files: `447`
+- Text files embedded: `412`
 - Binary files summarized: `35`
-- Total bytes scanned: `9069936`
+- Total bytes scanned: `9137163`
 
 ## `.agents/skills/testing-cloud-storage/SKILL.md`
 
@@ -124,18 +124,6 @@ python -m pytest tests/ -q
       "port": 8000
     }
   ]
-}
-```
-
-## `.devin/config.local.json`
-
-```json
-{
-  "permissions": {
-    "allow": [
-      "Exec(/home/nikoles16/.local/bin/railway version)"
-    ]
-  }
 }
 ```
 
@@ -277,7 +265,9 @@ docs/Architecture/*
 # Test artifacts
 tests/projects/
 .test-artifacts/
+.test_artifacts/
 .claude/scheduled_tasks.lock
+.claude/settings.local.json
 ```
 
 ## `.pre-commit-config.yaml`
@@ -9089,6 +9079,16 @@ export const skeletonReviewSnapshot = {
   },
 };
 
+export const entityReviewSnapshot = {
+  ...baseSnapshot('entity_review', 42),
+  workflow: {
+    approvals: {
+      skeleton: FIXTURE_TIMESTAMP,
+    },
+    changeRequests: [],
+  },
+};
+
 export const referenceReviewSnapshot = {
   ...baseSnapshot('reference_review', 58),
   workflow: {
@@ -9141,6 +9141,291 @@ export const completeSnapshot = {
 };
 
 export const fixtureProjectId = FIXTURE_PROJECT_ID;
+```
+
+## `apps/morpheus-studio/e2e/generation-flow.spec.ts`
+
+```typescript
+import { expect, test } from '@playwright/test';
+import {
+  completeSnapshot,
+  entityReviewSnapshot,
+  fixtureProjectId,
+  generatingAssetsSnapshot,
+  generatingFramesSnapshot,
+  generatingVideoSnapshot,
+  onboardingProject,
+  referenceReviewSnapshot,
+  skeletonReviewSnapshot,
+  timelineReviewSnapshot,
+} from './fixtures/workflow-fixtures';
+import { mockAuthenticatedStudio } from './helpers/auth';
+import { buildBridgeProject, mockBridgeApi } from './helpers/bridge';
+import {
+  installWorkflowWebSocketMock,
+  mockWorkflowApi,
+  readWorkflowCallLog,
+  setWorkflowSnapshot,
+  type Gate,
+  type WorkflowSnapshot,
+} from './helpers/morpheus';
+
+const generationIdea = 'A storm-lit clocktower chase where Mara carries the analog key through neon rain.';
+const finalVideoUrl = 'data:video/mp4;base64,AAAA';
+
+const gateSnapshots: Array<{ gate: Gate; review: WorkflowSnapshot; next: WorkflowSnapshot }> = [
+  { gate: 'skeleton', review: skeletonReviewSnapshot, next: entityReviewSnapshot },
+  { gate: 'entity_review', review: entityReviewSnapshot, next: referenceReviewSnapshot },
+  { gate: 'references', review: referenceReviewSnapshot, next: generatingFramesSnapshot },
+  { gate: 'timeline', review: timelineReviewSnapshot, next: generatingVideoSnapshot },
+];
+
+function mergeProject(base: WorkflowSnapshot, status: string, progress: number): WorkflowSnapshot {
+  return {
+    ...base,
+    project: {
+      ...base.project,
+      status,
+      progress,
+    },
+  };
+}
+
+test.beforeEach(async ({ page }) => {
+  await mockAuthenticatedStudio(page);
+});
+
+test('generation pipeline hydrates gates, graph context, graph patches, and final video end to end', async ({ page }) => {
+  const selectedTimelineFrame = timelineReviewSnapshot.timelineFrames[0];
+  const finalSnapshot: WorkflowSnapshot = {
+    ...completeSnapshot,
+    timelineFrames: completeSnapshot.timelineFrames.map((frame, index) => (
+      index === 0 ? { ...frame, videoUrl: finalVideoUrl, status: 'complete' } : frame
+    )),
+    reports: {
+      ...completeSnapshot.reports,
+      finalExport: finalVideoUrl,
+    },
+  };
+  const patchedTimelineSnapshot: WorkflowSnapshot = {
+    ...timelineReviewSnapshot,
+    timelineFrames: timelineReviewSnapshot.timelineFrames.map((frame) => (
+      frame.id === selectedTimelineFrame.id
+        ? {
+            ...frame,
+            prompt: 'Mara cuts across the plaza toward the clock core while rain strobes across the lens.',
+          }
+        : frame
+    )),
+  };
+  let pushWorkflowUpdate: ((snapshot: WorkflowSnapshot) => void) | null = null;
+
+  await mockBridgeApi(page, {
+    projects: [buildBridgeProject(onboardingProject)],
+    selectProjectResult: {
+      projectId: fixtureProjectId,
+      apiBaseUrl: 'http://127.0.0.1:8000',
+    },
+  });
+  await mockWorkflowApi(page, {
+    initialSnapshot: mergeProject(generatingAssetsSnapshot, 'onboarding', 0),
+    frameContextResponses: {
+      [selectedTimelineFrame.id]: {
+        frame: {
+          scene_id: 'scene-1',
+          narrative_beat: 'Mara cuts across the plaza toward the tower.',
+          source_text: 'Mara cuts across the plaza toward the tower.',
+          action_summary: 'Mara runs through rain toward the clock core.',
+          background: {
+            camera_facing: 'north toward the clock face',
+          },
+          composition: {
+            shot: 'wide tracking shot',
+            angle: 'low angle',
+            blocking: 'Mara crosses foreground left to right.',
+          },
+          directing: {
+            movement_path: 'left-to-right sprint',
+            reaction_target: 'tower beacon',
+          },
+        },
+        scene: {
+          scene_heading: 'Clocktower approach',
+          title: 'Clocktower approach',
+        },
+        dialogue: [
+          {
+            id: 'dialogue-1',
+            character: 'MARA',
+            text: 'Keep the tower alive.',
+          },
+        ],
+        castStates: [
+          {
+            cast_id: 'cast-mara',
+            frame_id: selectedTimelineFrame.id,
+            screen_position: 'foreground left',
+            looking_at: 'tower beacon',
+            facing_direction: 'north',
+            eye_direction: 'up',
+            spatial_position: 'plaza entrance',
+            emotion: 'urgent',
+            action: 'sprinting',
+          },
+        ],
+        propStates: [
+          {
+            prop_id: 'prop-key',
+            frame_id: selectedTimelineFrame.id,
+            condition: 'dry under coat',
+            condition_detail: 'brass teeth visible',
+            holder_cast_id: 'cast-mara',
+            spatial_position: 'right hand',
+            visibility: 'partial',
+            frame_role: 'hero prop',
+          },
+        ],
+        locationStates: [
+          {
+            location_id: 'location-clocktower',
+            frame_id: selectedTimelineFrame.id,
+            condition_modifiers: ['storm-lit', 'neon reflections'],
+            atmosphere_override: 'electric rain',
+            lighting_override: 'blue strobe',
+            damage_level: 'minor flooding',
+          },
+        ],
+      },
+    },
+    graphUpdateResponses: {
+      [`frame/${selectedTimelineFrame.id}`]: patchedTimelineSnapshot,
+      [`cast_frame_state/cast-mara@${selectedTimelineFrame.id}`]: patchedTimelineSnapshot,
+      [`prop_frame_state/prop-key@${selectedTimelineFrame.id}`]: patchedTimelineSnapshot,
+      [`location_frame_state/location-clocktower@${selectedTimelineFrame.id}`]: patchedTimelineSnapshot,
+    },
+    approvalResponses: {
+      skeleton: entityReviewSnapshot,
+      entity_review: referenceReviewSnapshot,
+      references: generatingFramesSnapshot,
+      timeline: generatingVideoSnapshot,
+    },
+  });
+  await installWorkflowWebSocketMock(page, (send) => {
+    pushWorkflowUpdate = (snapshot) => send('workspace_update', snapshot);
+  });
+
+  await page.goto('/');
+  await expect(page.locator('.home-splash')).toHaveCount(0);
+  await page.getByTestId(`featured-project-${fixtureProjectId}`).click();
+
+  await expect(page.getByTestId('onboarding-wizard')).toBeVisible();
+  await page.getByTestId('onboarding-idea').fill(generationIdea);
+  await page.getByTestId('onboarding-next').click();
+  await expect(page.getByText('How should Morpheus dream with you?')).toBeVisible();
+  await page.getByRole('button', { name: 'Build Visual Plan' }).click();
+
+  await expect(page.getByTestId('project-workspace')).toBeVisible();
+  await expect(page.getByTestId('nav-worker-strip')).toBeVisible();
+  await expect(page.getByTestId('workflow-continue-button')).toHaveCount(0);
+
+  const pushUpdate = async (snapshot: WorkflowSnapshot) => {
+    expect(pushWorkflowUpdate).not.toBeNull();
+    pushWorkflowUpdate?.(snapshot);
+    await setWorkflowSnapshot(page, snapshot);
+    await expect(page.getByText(snapshot.project.name)).toBeVisible();
+  };
+
+  await pushUpdate(skeletonReviewSnapshot);
+  await expect(page.locator('.nav-runtime-pill').getByText('Skeleton Review')).toBeVisible();
+  await expect(page.getByText('Clocktower approach')).toBeVisible();
+
+  for (const { gate, review, next } of gateSnapshots) {
+    await expect(page.locator('.nav-runtime-pill').getByText(review.project.status.split('_').map((part) => part[0].toUpperCase() + part.slice(1)).join(' '))).toBeVisible();
+    await page.getByTestId('workflow-continue-button').click();
+    const calls = await readWorkflowCallLog(page);
+    expect(calls.approvals).toContain(gate);
+    if (next.project.status === 'generating_frames') {
+      await expect(page.getByTestId('nav-worker-strip')).toBeVisible();
+      await pushUpdate(timelineReviewSnapshot);
+      await expect(page.getByTestId('timeline-bar')).toBeVisible();
+    } else if (next.project.status === 'generating_video') {
+      await expect(page.getByTestId('nav-worker-strip')).toBeVisible();
+    } else {
+      await expect(page.getByTestId('workflow-continue-button')).toBeVisible();
+    }
+  }
+
+  await expect(page.locator(`[data-frame-id="${selectedTimelineFrame.id}"] .timeline-frame-thumb`)).toBeVisible();
+  await page.locator(`[data-frame-id="${selectedTimelineFrame.id}"] .timeline-frame-thumb`).click({ modifiers: ['Shift'] });
+  await expect(page.getByPlaceholder('Narrative beat / source text')).toHaveValue('Mara cuts across the plaza toward the tower.');
+  await page.getByPlaceholder('Narrative beat / source text').fill('Mara cuts across the plaza toward the clock core.');
+  await page.getByPlaceholder('Action summary').fill('Mara sprints with the key while lightning silhouettes the tower.');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
+
+  await pushUpdate(mergeProject(generatingFramesSnapshot, 'generating_frames', 86));
+  await pushUpdate(mergeProject(generatingVideoSnapshot, 'generating_video', 94));
+  await pushUpdate(finalSnapshot);
+
+  await expect(page.locator('.nav-runtime-pill').getByText('Complete')).toBeVisible();
+  await page.getByTestId('detail-panel').getByRole('button', { name: 'Video' }).click();
+  await expect(page.getByTestId('workflow-continue-button')).toHaveText('Export');
+
+  const calls = await readWorkflowCallLog(page);
+  expect(calls.conceptSet).toHaveLength(1);
+  expect(calls.conceptSet[0]).toMatchObject({
+    sourceText: generationIdea,
+    mediaStyle: 'live_clear',
+    frameCount: 'auto',
+  });
+  expect(calls.skeletonGenerate).toBe(1);
+  expect(calls.approvals).toEqual(['skeleton', 'entity_review', 'references', 'timeline']);
+  expect(calls.frameContext).toContain(selectedTimelineFrame.id);
+  expect(calls.graphUpdates.map((update) => `${update.nodeType}/${update.nodeId}`)).toEqual([
+    `frame/${selectedTimelineFrame.id}`,
+    `cast_frame_state/cast-mara@${selectedTimelineFrame.id}`,
+    `prop_frame_state/prop-key@${selectedTimelineFrame.id}`,
+    `location_frame_state/location-clocktower@${selectedTimelineFrame.id}`,
+  ]);
+  expect(calls.graphUpdates[0]?.updates).toMatchObject({
+    narrative_beat: 'Mara cuts across the plaza toward the clock core.',
+    source_text: 'Mara cuts across the plaza toward the clock core.',
+    action_summary: 'Mara sprints with the key while lightning silhouettes the tower.',
+    background: {
+      camera_facing: 'north toward the clock face',
+    },
+    composition: {
+      shot: 'wide tracking shot',
+      angle: 'low angle',
+      blocking: 'Mara crosses foreground left to right.',
+    },
+    directing: {
+      movement_path: 'left-to-right sprint',
+      reaction_target: 'tower beacon',
+    },
+  });
+  expect(calls.graphUpdates[1]?.updates).toMatchObject({
+    screen_position: 'foreground left',
+    looking_at: 'tower beacon',
+    facing_direction: 'north',
+    eye_direction: 'up',
+    spatial_position: 'plaza entrance',
+  });
+  expect(calls.graphUpdates[2]?.updates).toMatchObject({
+    condition: 'dry under coat',
+    condition_detail: 'brass teeth visible',
+    holder_cast_id: 'cast-mara',
+    spatial_position: 'right hand',
+    visibility: 'partial',
+    frame_role: 'hero prop',
+  });
+  expect(calls.graphUpdates[3]?.updates).toMatchObject({
+    condition_modifiers: ['storm-lit', 'neon reflections'],
+    atmosphere_override: 'electric rain',
+    lighting_override: 'blue strobe',
+    damage_level: 'minor flooding',
+  });
+});
 ```
 
 ## `apps/morpheus-studio/e2e/harness/golden-path.spec.ts`
@@ -9506,11 +9791,14 @@ export async function readBridgeCallLog(page: Page): Promise<BridgeCallLog> {
 ```typescript
 import type { Page, Route } from '@playwright/test';
 
-type Gate = 'skeleton' | 'references' | 'timeline' | 'video';
+export type Gate = 'skeleton' | 'entity_review' | 'references' | 'timeline' | 'video';
 
-type WorkflowSnapshot = {
+export type WorkflowSnapshot = {
   project: {
     id: string;
+    name?: string;
+    status?: string;
+    progress?: number;
     creativityLevel: string;
     generationMode: string;
   };
@@ -9521,6 +9809,8 @@ type WorkflowSnapshot = {
   storyboardFrames: unknown[];
   timelineFrames: unknown[];
   dialogueBlocks: unknown[];
+  workers?: unknown[];
+  messages?: unknown[];
   workflow: {
     approvals: Record<string, string>;
     changeRequests: Array<{
@@ -9564,10 +9854,29 @@ type ErrorResponse = {
 export type WorkflowApiScenario = {
   initialSnapshot: WorkflowSnapshot;
   workers?: unknown[];
+  conceptResponse?: unknown;
+  skeletonGenerateResponse?: { jobId: string; status: string; message: string };
+  frameContextResponses?: Record<string, unknown>;
+  graphUpdateResponses?: Record<string, WorkflowSnapshot>;
   approvalResponses?: Partial<Record<Gate, WorkflowSnapshot | ErrorResponse>>;
   changeRequestResponses?: Partial<Record<Gate, { status?: number; message?: string }>>;
 };
 
+export type WorkflowCallLog = {
+  conceptSet: unknown[];
+  skeletonGenerate: number;
+  approvals: Gate[];
+  frameContext: string[];
+  graphUpdates: Array<{ nodeType: string; nodeId: string; updates: unknown }>;
+};
+
+declare global {
+  interface Window {
+    __workflowCalls?: WorkflowCallLog;
+  }
+}
+
+const callLogs = new WeakMap<Page, WorkflowCallLog>();
 const STORAGE_KEY = 'morpheus-storage';
 const FIXTURE_TIMESTAMP = '2026-04-12T20:00:00.000Z';
 
@@ -9628,6 +9937,7 @@ export function buildPersistedStateFromSnapshot(snapshot: WorkflowSnapshot): Per
   });
 }
 
+
 export async function seedPersistedState(page: Page, state: PersistedState): Promise<void> {
   const persisted = {
     state,
@@ -9646,22 +9956,105 @@ export async function mockWorkflowApi(page: Page, scenario: WorkflowApiScenario)
   let currentSnapshot = clone(scenario.initialSnapshot);
   const workers = clone(scenario.workers || []);
   const projectId = currentSnapshot.project.id;
+  const calls: WorkflowCallLog = {
+    conceptSet: [],
+    skeletonGenerate: 0,
+    approvals: [],
+    frameContext: [],
+    graphUpdates: [],
+  };
+  callLogs.set(page, calls);
+
+  await page.addInitScript(() => {
+    window.__workflowCalls = {
+      conceptSet: [],
+      skeletonGenerate: 0,
+      approvals: [],
+      frameContext: [],
+      graphUpdates: [],
+    };
+  });
 
   await page.route('**/api/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    const method = request.method();
 
-    if (url.pathname === `/api/projects/${projectId}/workspace` && request.method() === 'GET') {
+    if (url.pathname === `/api/projects/${projectId}/workspace` && method === 'GET') {
       return fulfillJson(route, currentSnapshot);
     }
 
-    if (url.pathname === `/api/projects/${projectId}/workers` && request.method() === 'GET') {
+    if (url.pathname === `/api/projects/${projectId}/__e2e/snapshot` && method === 'POST') {
+      currentSnapshot = clone(JSON.parse(request.postData() || '{}'));
+      return fulfillJson(route, { ok: true });
+    }
+
+    if (url.pathname === `/api/projects/${projectId}/workers` && method === 'GET') {
       return fulfillJson(route, workers);
     }
 
-    if (url.pathname === `/api/projects/${projectId}/approve` && request.method() === 'POST') {
+    if (url.pathname === `/api/projects/${projectId}/concept` && method === 'POST') {
+      const body = JSON.parse(request.postData() || '{}') as unknown;
+      calls.conceptSet.push(body);
+      const conceptResponse = scenario.conceptResponse || currentSnapshot.creativeConcept;
+      if (conceptResponse) {
+        currentSnapshot = {
+          ...currentSnapshot,
+          creativeConcept: conceptResponse,
+        };
+      }
+      return fulfillJson(route, conceptResponse);
+    }
+
+    if (url.pathname === `/api/projects/${projectId}/skeleton/generate` && method === 'POST') {
+      calls.skeletonGenerate += 1;
+      currentSnapshot = {
+        ...currentSnapshot,
+        project: {
+          ...currentSnapshot.project,
+          status: 'generating_assets',
+          progress: Math.max(currentSnapshot.project.progress || 0, 5),
+        },
+      };
+      return fulfillJson(route, scenario.skeletonGenerateResponse || {
+        jobId: 'preproduction-build',
+        status: 'running',
+        message: 'Wiring your idea into a visual production plan...',
+      });
+    }
+
+    const frameContextMatch = url.pathname.match(new RegExp(`^/api/projects/${projectId}/graph/frame/([^/]+)/context$`));
+    if (frameContextMatch && method === 'GET') {
+      const frameId = decodeURIComponent(frameContextMatch[1]);
+      calls.frameContext.push(frameId);
+      const response = scenario.frameContextResponses?.[frameId];
+      return fulfillJson(route, response || {
+        frame: {},
+        scene: null,
+        dialogue: [],
+        castStates: [],
+        propStates: [],
+        locationStates: [],
+      });
+    }
+
+    const graphUpdateMatch = url.pathname.match(new RegExp(`^/api/projects/${projectId}/graph/([^/]+)/([^/]+)$`));
+    if (graphUpdateMatch && method === 'PATCH') {
+      const nodeType = decodeURIComponent(graphUpdateMatch[1]);
+      const nodeId = decodeURIComponent(graphUpdateMatch[2]);
+      const body = JSON.parse(request.postData() || '{}') as { updates?: unknown };
+      calls.graphUpdates.push({ nodeType, nodeId, updates: body.updates });
+      const response = scenario.graphUpdateResponses?.[`${nodeType}/${nodeId}`] || currentSnapshot;
+      currentSnapshot = clone(response);
+      return fulfillJson(route, currentSnapshot);
+    }
+
+    if (url.pathname === `/api/projects/${projectId}/approve` && method === 'POST') {
       const body = JSON.parse(request.postData() || '{}') as { gate?: Gate };
       const gate = body.gate as Gate | undefined;
+      if (gate) {
+        calls.approvals.push(gate);
+      }
       const response = gate ? scenario.approvalResponses?.[gate] : undefined;
 
       if (response && 'status' in response && typeof response.status === 'number') {
@@ -9675,7 +10068,7 @@ export async function mockWorkflowApi(page: Page, scenario: WorkflowApiScenario)
       return fulfillJson(route, currentSnapshot);
     }
 
-    if (url.pathname === `/api/projects/${projectId}/request-changes` && request.method() === 'POST') {
+    if (url.pathname === `/api/projects/${projectId}/request-changes` && method === 'POST') {
       const body = JSON.parse(request.postData() || '{}') as { gate?: Gate; feedback?: string };
       const gate = body.gate as Gate | undefined;
       const response = gate ? scenario.changeRequestResponses?.[gate] : undefined;
@@ -9709,6 +10102,44 @@ export async function mockWorkflowApi(page: Page, scenario: WorkflowApiScenario)
 
     return fulfillJson(route, {});
   });
+}
+
+
+
+export async function setWorkflowSnapshot(page: Page, snapshot: WorkflowSnapshot): Promise<void> {
+  await page.evaluate(async (nextSnapshot) => {
+    await window.fetch(`/api/projects/${nextSnapshot.project.id}/__e2e/snapshot`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(nextSnapshot),
+    });
+  }, snapshot);
+}
+
+export async function installWorkflowWebSocketMock(
+  page: Page,
+  onConnect?: (send: (type: string, data: unknown, seq?: number) => void) => void,
+): Promise<void> {
+  await page.routeWebSocket(/\/ws\/projects\//, (ws) => {
+    let seq = 1;
+    const send = (type: string, data: unknown, explicitSeq?: number) => {
+      const payload = explicitSeq === undefined ? { type, data } : { type, data, seq: explicitSeq };
+      ws.send(JSON.stringify(payload));
+    };
+    send('connected', {});
+    onConnect?.((type, data, explicitSeq) => {
+      if (explicitSeq === undefined && type === 'workspace_update') {
+        send(type, data, seq);
+        seq += 1;
+        return;
+      }
+      send(type, data, explicitSeq);
+    });
+  });
+}
+
+export async function readWorkflowCallLog(page: Page): Promise<WorkflowCallLog> {
+  return callLogs.get(page) || page.evaluate(() => window.__workflowCalls as WorkflowCallLog);
 }
 ```
 
@@ -9751,7 +10182,7 @@ test('onboarding step 1 gates progression until story input exists', async ({ pa
 
   await nextButton.click();
 
-  await expect(page.getByText('How much creative freedom?')).toBeVisible();
+  await expect(page.getByText('How should Morpheus dream with you?')).toBeVisible();
   await expect(page.getByTestId('onboarding-submit')).toBeVisible();
 });
 ```
@@ -9828,10 +10259,10 @@ test('see-how-it-works modal opens, advances, and closes from the home screen', 
 
   await page.getByTestId('home-see-how-it-works').click();
   await expect(page.getByTestId('how-it-works-modal')).toBeVisible();
-  await expect(page.getByText('Upload Your Story')).toBeVisible();
+  await expect(page.getByText('Upload')).toBeVisible();
 
   await page.getByTestId('how-it-works-next').click();
-  await expect(page.getByText('AI Agent Analyzes')).toBeVisible();
+  await expect(page.getByText('Extract')).toBeVisible();
 
   await page.getByTestId('how-it-works-close').click();
   await expect(page.getByTestId('how-it-works-modal')).toHaveCount(0);
@@ -9867,10 +10298,80 @@ test('existing project selection hydrates the workspace, shows worker state, and
   await expect(page.getByText('Rendering storyboard passes...')).toBeVisible();
 
   await page.getByTestId('nav-back-to-projects').click();
-  await expect(page.getByText('Recent productions')).toBeVisible();
+  await expect(page.getByText('All film builds')).toBeVisible();
 
   const calls = await readBridgeCallLog(page);
   expect(calls.returnToProjects).toBe(1);
+});
+
+test('completed worker rows do not render a stalled-feed banner', async ({ page }) => {
+  const desktopProject = buildBridgeProject({
+    ...generatingAssetsSnapshot.project,
+    status: 'generating_video',
+    progress: 75,
+  });
+
+  await mockBridgeApi(page, {
+    projects: [desktopProject],
+  });
+  await mockWorkflowApi(page, {
+    initialSnapshot: {
+      ...generatingAssetsSnapshot,
+      project: {
+        ...generatingAssetsSnapshot.project,
+        status: 'generating_video',
+        progress: 75,
+      },
+    },
+    workers: [
+      {
+        id: 'video_generation',
+        name: 'Video Generation',
+        status: 'complete',
+        progress: 100,
+        message: 'Pipeline job completed',
+        statusAsOf: '2026-04-12T20:00:00.000Z',
+      },
+    ],
+  });
+
+  await page.goto('/');
+  await page.getByTestId(`featured-project-${fixtureProjectId}`).click();
+
+  await expect(page.getByTestId('project-workspace')).toBeVisible();
+  await expect(page.getByTestId('nav-worker-strip')).toBeVisible();
+  await expect(page.getByTestId('nav-worker-stale-banner')).toHaveCount(0);
+  await expect(page.getByText('feed stalled')).toHaveCount(0);
+  await expect(page.getByText('Pipeline job completed')).toBeVisible();
+});
+
+test('running worker rows with old heartbeats still show stalled-feed banner', async ({ page }) => {
+  const desktopProject = buildBridgeProject({
+    ...generatingAssetsSnapshot.project,
+  });
+
+  await mockBridgeApi(page, {
+    projects: [desktopProject],
+  });
+  await mockWorkflowApi(page, {
+    initialSnapshot: generatingAssetsSnapshot,
+    workers: [
+      {
+        id: 'preproduction_build',
+        name: 'Preproduction Build',
+        status: 'running',
+        progress: 41,
+        message: 'Generating cast references...',
+        statusAsOf: '2026-04-12T20:00:00.000Z',
+      },
+    ],
+  });
+
+  await page.goto('/');
+  await page.getByTestId(`featured-project-${fixtureProjectId}`).click();
+
+  await expect(page.getByTestId('project-workspace')).toBeVisible();
+  await expect(page.getByTestId('nav-worker-stale-banner')).toHaveText('feed stalled');
 });
 
 test('project selection surfaces backend start failures on the home screen', async ({ page }) => {
@@ -19604,7 +20105,7 @@ Place in `public/` directory:
     "build:web": "tsc -b && vite build",
     "playwright:install": "playwright install chromium",
     "preview:e2e": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
-    "test:e2e:workflow": "npm run build:web && playwright test e2e/error-handling.spec.ts e2e/onboarding.spec.ts e2e/shell-flows.spec.ts e2e/viewport-layout.spec.ts e2e/workflow-gates.spec.ts",
+    "test:e2e:workflow": "npm run build:web && playwright test e2e/error-handling.spec.ts e2e/generation-flow.spec.ts e2e/onboarding.spec.ts e2e/shell-flows.spec.ts e2e/viewport-layout.spec.ts e2e/workflow-gates.spec.ts",
     "test:e2e:harness": "npm run build:web && playwright test e2e/harness",
     "test:e2e": "npm run test:e2e:workflow && npm run test:e2e:harness",
     "lint": "eslint .",
@@ -23742,6 +24243,13 @@ if __name__ == "__main__":
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+.directory-stats-actions,
+.directory-empty-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .directory-stats-grid {
@@ -33696,14 +34204,24 @@ export function HomeScreen() {
                   <span>average clarity</span>
                 </div>
               </div>
-              <button
-                type="button"
-                className="directory-folder-link"
-                onClick={() => void handleProjectClick(featuredProject)}
-              >
-                <ArrowRight size={15} />
-                Jump back into the last visual build
-              </button>
+              <div className="directory-stats-actions">
+                <button
+                  type="button"
+                  className="directory-folder-link"
+                  data-testid="home-see-how-it-works"
+                  onClick={() => setShowHowItWorks(true)}
+                >
+                  See how it works
+                </button>
+                <button
+                  type="button"
+                  className="directory-folder-link"
+                  onClick={() => void handleProjectClick(featuredProject)}
+                >
+                  <ArrowRight size={15} />
+                  Jump back into the last visual build
+                </button>
+              </div>
             </aside>
           </div>
         ) : (
@@ -33711,10 +34229,15 @@ export function HomeScreen() {
             <span className="workspace-empty-kicker">Dream queue empty</span>
             <h2>Start with an idea.</h2>
             <p>Share a prompt, script, or reference images. Morpheus Wire will build the first visual workspace from there.</p>
-            <button type="button" className="btn-accent" onClick={openCreateProjectModal}>
-              <Plus size={15} />
-              Start the first film build
-            </button>
+            <div className="directory-empty-actions">
+              <button type="button" className="btn-secondary" data-testid="home-see-how-it-works" onClick={() => setShowHowItWorks(true)}>
+                See how it works
+              </button>
+              <button type="button" className="btn-accent" onClick={openCreateProjectModal}>
+                <Plus size={15} />
+                Start the first film build
+              </button>
+            </div>
           </div>
         )}
 
@@ -37479,6 +38002,8 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
           {!showProjectChrome || !currentProject ? (
             <button
               className="btn-accent nav-create-btn"
+              type="button"
+              data-testid="home-start-creating"
               aria-label="Create new film build"
               title="Create new film build"
               onClick={handleStartCreating}
@@ -37506,9 +38031,11 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
                         ? `Continue from ${
                             continueGate === 'skeleton'
                               ? 'skeleton review'
-                              : continueGate === 'references'
-                                ? 'reference review'
-                                : 'timeline review'
+                              : continueGate === 'entity_review'
+                                ? 'entity review'
+                                : continueGate === 'references'
+                                  ? 'reference review'
+                                  : 'timeline review'
                           }`
                         : 'Continue becomes available when the next review gate is ready'
                   }
@@ -42386,7 +42913,10 @@ export function WorkerNavStrip() {
     _lastStatusTs != null && Number.isFinite(_lastStatusTs)
       ? Math.max(0, (now - _lastStatusTs) / 1000)
       : null;
+  const canReportStaleFeed =
+    primaryWorker?.status === 'running' || primaryWorker?.status === 'idle';
   const isStaleReviewGate =
+    canReportStaleFeed &&
     _lastMessageAgeSeconds !== null &&
     _lastMessageAgeSeconds > 60 &&
     /_review$/.test(currentProject?.status ?? '');
@@ -42495,13 +43025,13 @@ export function WorkerNavStrip() {
           >
             Investigating
           </span>
-        ) : staleBanner(primaryWorker?.statusAsOf, now) ? (
+        ) : staleBanner(primaryWorker?.statusAsOf, now, canReportStaleFeed) ? (
           <span
             className="nav-worker-stale-banner"
             data-testid="nav-worker-stale-banner"
             title={`Last update: ${primaryWorker?.statusAsOf}`}
           >
-            {staleBanner(primaryWorker?.statusAsOf, now)}
+            {staleBanner(primaryWorker?.statusAsOf, now, canReportStaleFeed)}
           </span>
         ) : null}
         <span className="nav-worker-strip-progress">{Math.round(targetProgress)}%</span>
@@ -42631,7 +43161,12 @@ function SegmentedPhaseBar({ totalProgress, complete }: { totalProgress: number;
  *  Returns null when the timestamp is fresh enough, otherwise "Xm ago"
  *  style copy. Hidden by default (null); becomes visible only when the
  *  user really needs to know the feed is stuck. */
-function staleBanner(statusAsOf: string | null | undefined, now: number): string | null {
+function staleBanner(
+  statusAsOf: string | null | undefined,
+  now: number,
+  canReportStaleFeed: boolean,
+): string | null {
+  if (!canReportStaleFeed) return null;
   if (!statusAsOf) return null;
   const ts = Date.parse(statusAsOf);
   if (!Number.isFinite(ts)) return null;
@@ -58923,10 +59458,10 @@ export interface WorkerStatus {
   // not enumerable or too early to project. Frontend formats via
   // Intl.RelativeTimeFormat.
   etaSeconds?: number | null;
-  // F8: ISO-8601 timestamp of when this row was computed on the
-  // backend. UI renders a "last updated Xm ago" banner when staleness
-  // exceeds a threshold (60s) so users can distinguish "nothing's
-  // running" from "the feed stalled".
+  // F8: ISO-8601 timestamp of the latest backend heartbeat for active
+  // worker rows. The UI only renders staleness copy for running/idle
+  // rows; terminal complete/error rows can be historical without
+  // meaning the live progress feed is stalled.
   statusAsOf?: string | null;
   // 1-based position in the global worker queue. 1 means "next up".
   // Populated only when status === 'queued'; null / undefined otherwise.
@@ -59387,7 +59922,53 @@ if [[ -f .env.local ]]; then
   set +a
 fi
 
-DATA_DIR="${SCREENWIRE_LOCAL_DATA_DIR:-/data}"
+# Pick a Python interpreter at runtime. On Windows the App-Store stub at
+# `python3` returns "Python was not found; run without arguments to install
+# from the Microsoft Store" without ever launching the interpreter, so this
+# script's `python3 server.py &` would silently fail and only `[local-dev]
+# Shutting down child processes` would be visible. Detect it once here.
+if [[ -n "${PYTHON:-}" ]]; then
+  PY="${PYTHON}"
+elif command -v python3 >/dev/null 2>&1 && python3 -V >/dev/null 2>&1; then
+  PY=python3
+else
+  PY=python
+fi
+echo "[local-dev] Python interpreter: ${PY} ($(${PY} -V 2>&1))"
+
+# Force utf-8 on Windows. Without this, Python's stdin/stdout/stderr default
+# to cp1252 and the very first `print()` of a log header that contains a →
+# (or any non-ASCII glyph) crashes the subprocess with `UnicodeEncodeError`,
+# so e.g. `phase_2_morpheus()` exits 1 the moment it logs its banner. Linux
+# / Railway already default to utf-8 so this is a no-op on those platforms.
+export PYTHONUTF8="${PYTHONUTF8:-1}"
+export PYTHONIOENCODING="${PYTHONIOENCODING:-utf-8}"
+
+# Default the data dir to a Windows-friendly path on Windows. `cygpath -w`
+# converts `/c/Users/<u>/.morpheuse-local-data` -> `C:\Users\<u>\.morpheuse-local-data`
+# so Python's `Path(...).resolve()` on the worker subprocess doesn't
+# concatenate `/data/...` (the Railway prod path baked into `.env`) onto
+# the wrong drive. If `cygpath` isn't on PATH (rare outside Git Bash) fall
+# back to a sed translation; if neither path applies (Linux / macOS dev),
+# keep the existing `/data` default for parity with Railway.
+if [[ -z "${SCREENWIRE_LOCAL_DATA_DIR:-}" ]]; then
+  case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*)
+      _local_data_posix="${HOME}/.morpheuse-local-data"
+      mkdir -p "${_local_data_posix}/projects" "${_local_data_posix}/logs" "${_local_data_posix}/tmp"
+      if command -v cygpath >/dev/null 2>&1; then
+        SCREENWIRE_LOCAL_DATA_DIR="$(cygpath -w "${_local_data_posix}")"
+      else
+        SCREENWIRE_LOCAL_DATA_DIR="$(echo "${_local_data_posix}" | sed 's|^/c/|C:/|; s|^/d/|D:/|; s|^/e/|E:/|')"
+      fi
+      ;;
+    *)
+      SCREENWIRE_LOCAL_DATA_DIR="/data"
+      ;;
+  esac
+fi
+
+DATA_DIR="${SCREENWIRE_LOCAL_DATA_DIR}"
 
 export PYTHONUNBUFFERED=1
 export PYTHONDONTWRITEBYTECODE=1
@@ -59401,7 +59982,13 @@ export WEB_PORT="${WEB_PORT:-3000}"
 export SW_SERVER_URL="${SW_SERVER_URL:-http://127.0.0.1:${SW_PORT}}"
 export SCREENWIRE_EXECUTION_MODE="${SCREENWIRE_EXECUTION_MODE:-queue}"
 export SCREENWIRE_LOCAL_DEV=1
-export SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS="${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS:-1}"
+# Default OFF so a developer's laptop does not race the production worker
+# pool for live customer jobs. Earlier sessions saw a local worker pull a
+# prod project's `frame_generation` job and then 502/exit-1 it 9× in a row
+# — the production worker was idle the whole time because the local one
+# had won the claim. Opt in explicitly when you actually want queue parity:
+#   SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 bin/local-dev.sh
+export SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS="${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS:-0}"
 export SCREENWIRE_WORKER_ORIGIN="${SCREENWIRE_WORKER_ORIGIN:-local-dev}"
 export SCREENWIRE_WORKER_NAME="${SCREENWIRE_WORKER_NAME:-local-${USER:-user}-${HOSTNAME:-host}-$$}"
 export SCREENWIRE_WORKER_HEALTH_PORT="${SCREENWIRE_WORKER_HEALTH_PORT:-8001}"
@@ -59472,7 +60059,7 @@ require_supabase_env_for_mode() {
 
 spawn_sidecar() {
   echo "[local-dev] Starting server.py sidecar on :${SW_PORT} (SCREENWIRE_SERVICE_ROLE=web)"
-  SCREENWIRE_SERVICE_ROLE=web python3 server.py &
+  SCREENWIRE_SERVICE_ROLE=web "${PY}" server.py &
   SIDECAR_PID=$!
 }
 
@@ -59482,13 +60069,13 @@ spawn_worker() {
   # the sidecar has already been started by this script. When running
   # `bin/local-dev.sh worker` standalone we assume the dev is pointing
   # SW_SERVER_URL at another running sidecar.
-  SCREENWIRE_SERVICE_ROLE=worker python3 workers/supabase_pipeline_worker.py &
+  SCREENWIRE_SERVICE_ROLE=worker "${PY}" workers/supabase_pipeline_worker.py &
   WORKER_PID=$!
 }
 
 spawn_gateway() {
   echo "[local-dev] Starting web_gateway.py on :${WEB_PORT}"
-  PORT="${WEB_PORT}" python3 web_gateway.py &
+  PORT="${WEB_PORT}" "${PY}" web_gateway.py &
   GATEWAY_PID=$!
 }
 
@@ -80353,6 +80940,8 @@ def mark_cast_asset(
     cast_id: str,
     path_value: str | Path,
     *,
+    storage_object_path: str | None = None,
+    storage_bucket: str | None = None,
     run_id: str = "",
     actor: str = "",
     phase: str = "",
@@ -80362,6 +80951,10 @@ def mark_cast_asset(
         return
     cast.composite_path = validate_graph_media_path("cast", cast_id, path_value)
     cast.composite_status = "generated"
+    if storage_object_path:
+        cast.storage_object_path = str(storage_object_path).strip()
+    if storage_bucket:
+        cast.storage_bucket = str(storage_bucket).strip()
     touch_provenance(cast.provenance, run_id=run_id, actor=actor, phase=phase)
 
 
@@ -80399,6 +80992,8 @@ def mark_location_asset(
     location_id: str,
     path_value: str | Path,
     *,
+    storage_object_path: str | None = None,
+    storage_bucket: str | None = None,
     run_id: str = "",
     actor: str = "",
     phase: str = "",
@@ -80408,6 +81003,10 @@ def mark_location_asset(
         return
     location.primary_image_path = validate_graph_media_path("location", location_id, path_value)
     location.image_status = "generated"
+    if storage_object_path:
+        location.storage_object_path = str(storage_object_path).strip()
+    if storage_bucket:
+        location.storage_bucket = str(storage_bucket).strip()
     touch_provenance(location.provenance, run_id=run_id, actor=actor, phase=phase)
 
 
@@ -80416,6 +81015,8 @@ def mark_prop_asset(
     prop_id: str,
     path_value: str | Path,
     *,
+    storage_object_path: str | None = None,
+    storage_bucket: str | None = None,
     run_id: str = "",
     actor: str = "",
     phase: str = "",
@@ -80424,6 +81025,11 @@ def mark_prop_asset(
     if prop is None:
         return
     prop.image_path = validate_graph_media_path("prop", prop_id, path_value)
+    prop.image_status = "generated"
+    if storage_object_path:
+        prop.storage_object_path = str(storage_object_path).strip()
+    if storage_bucket:
+        prop.storage_bucket = str(storage_bucket).strip()
     touch_provenance(prop.provenance, run_id=run_id, actor=actor, phase=phase)
 
 
@@ -80456,6 +81062,8 @@ def mark_frame_composed(
     path_value: str | Path,
     *,
     refs_used: list[str] | None = None,
+    storage_object_path: str | None = None,
+    storage_bucket: str | None = None,
     run_id: str = "",
     actor: str = "",
     phase: str = "",
@@ -80468,6 +81076,10 @@ def mark_frame_composed(
     if refs_used is not None:
         frame.refs_used = list(refs_used)
     frame.status = "image_composed"
+    if storage_object_path:
+        frame.storage_object_path = str(storage_object_path).strip()
+    if storage_bucket:
+        frame.storage_bucket = str(storage_bucket).strip()
     touch_provenance(frame.provenance, run_id=run_id, actor=actor, phase=phase)
 
 
@@ -80476,6 +81088,8 @@ def mark_frame_video(
     frame_id: str,
     path_value: str | Path,
     *,
+    storage_object_path: str | None = None,
+    storage_bucket: str | None = None,
     run_id: str = "",
     actor: str = "",
     phase: str = "",
@@ -80486,6 +81100,12 @@ def mark_frame_video(
         return
     frame.video_path = validate_graph_media_path("frame_video", frame_id, path_value)
     frame.status = "video_complete"
+    # Frame video patches `video_storage_*` (NOT `storage_*`) so it never
+    # collides with the image-composed pointer set by `mark_frame_composed`.
+    if storage_object_path:
+        frame.video_storage_object_path = str(storage_object_path).strip()
+    if storage_bucket:
+        frame.video_storage_bucket = str(storage_bucket).strip()
     touch_provenance(frame.provenance, run_id=run_id, actor=actor, phase=phase)
 
 
@@ -81731,6 +82351,7 @@ class PropNode(BaseModel):
 
     # Generation tracking
     image_path: Optional[str] = None
+    image_status: Optional[str] = None          # "generated" once mark_prop_asset runs (parity with LocationNode.image_status)
 
     # Storage (populated by supabase_persistence after unlink-after-sync)
     storage_object_path: Optional[str] = None  # e.g. "proj-abc/props/generated/prop_id.png"
@@ -87205,9 +87826,25 @@ def tag_image(
         else:
             img.save(tmp_path, "PNG")
         os.replace(tmp_path, image_path)
+    except FileNotFoundError as exc:
+        # The tagger races with `sync_project_tree(unlink_uploaded=True)`:
+        # the worker may unlink the source image (and its parent dir) AFTER
+        # we read it but BEFORE the os.replace lands the tagged copy. Treat
+        # this as a benign skip — the file the tagger was about to overwrite
+        # is gone anyway, and crashing the watchdog observer thread (which
+        # is what an unhandled exception here does) breaks tagging for every
+        # subsequent file in this run.
+        print(
+            f"[ImageTagger] Skipped tag (source removed mid-write): {image_path.name} ({exc})",
+            file=sys.stderr,
+        )
+        return False
     finally:
         if tmp_path.exists():
-            tmp_path.unlink()
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
 
     print(f"[ImageTagger] Tagged: {image_path.name} → \"{label}\"")
 
@@ -91329,6 +91966,78 @@ def frame_id_from_frame_video_path(path_value: str | Path) -> str:
 
 def cast_id_from_composite_path(path_value: str | Path) -> str:
     return Path(str(path_value or "")).stem.removesuffix("_ref")
+
+
+def location_id_from_primary_path(path_value: str | Path) -> str:
+    return Path(str(path_value or "")).stem
+
+
+def prop_id_from_generated_path(path_value: str | Path) -> str:
+    return Path(str(path_value or "")).stem
+
+
+# asset_kind values mirror `screenwire_project_assets.asset_kind`. Keep this
+# table aligned with `INDEXED_ASSET_KIND_BY_MEDIA_KIND` above and with the
+# graph collection names in `graph/schema.py`.
+_GRAPH_COLLECTION_BY_ASSET_KIND: dict[str, str] = {
+    "cast_asset": "cast",
+    "location_asset": "locations",
+    "prop_asset": "props",
+    "frame_image": "frames",
+    "video_clip": "frames",  # video clip patches video_* fields on the frame node
+}
+
+
+def graph_collection_for_asset_kind(asset_kind: str) -> str | None:
+    """Return the `narrative_graph.json` registry key for an asset_kind."""
+    return _GRAPH_COLLECTION_BY_ASSET_KIND.get(str(asset_kind or "").strip().lower())
+
+
+def entity_descriptor_from_relative_path(path_value: str | Path) -> tuple[str, str] | None:
+    """Parse a project-relative media path into (asset_kind, entity_id).
+
+    Returns the canonical `screenwire_project_assets.asset_kind` and the
+    graph-node id (with `_ref` / `_gen` decorations stripped). Returns
+    None for paths that do not map to a graph-bearing asset — source
+    files, creative_output drafts, exports, scaffold metadata, etc.
+
+    This is the single source of truth for both the
+    `_overlay_asset_index_onto_local_graph` server-side recovery layer
+    and the worker's `sync_project_tree` post-upload graph patcher.
+    Both used to maintain their own ad-hoc regexes against the directory
+    constants below.
+    """
+    rel = normalize_media_path_text(path_value).lstrip("/")
+    if not rel:
+        return None
+    if Path(rel).suffix.lower() not in MIRRORABLE_SUFFIXES:
+        return None
+    if rel.startswith(f"{frame_composed_dir()}/"):
+        frame_id = frame_id_from_frame_image_path(rel)
+        if not frame_id:
+            return None
+        return ("frame_image", frame_id)
+    if rel.startswith(f"{video_clips_dir()}/"):
+        frame_id = frame_id_from_frame_video_path(rel)
+        if not frame_id:
+            return None
+        return ("video_clip", frame_id)
+    if rel.startswith(f"{cast_composites_dir()}/"):
+        cast_id = cast_id_from_composite_path(rel)
+        if not cast_id:
+            return None
+        return ("cast_asset", cast_id)
+    if rel.startswith(f"{location_primary_dir()}/"):
+        location_id = location_id_from_primary_path(rel)
+        if not location_id:
+            return None
+        return ("location_asset", location_id)
+    if rel.startswith(f"{prop_generated_dir()}/"):
+        prop_id = prop_id_from_generated_path(rel)
+        if not prop_id:
+            return None
+        return ("prop_asset", prop_id)
+    return None
 
 
 def canonical_graph_media_path(
@@ -102507,6 +103216,7 @@ from llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from media_paths import (
     cast_composites_dir,
     cast_id_from_composite_path,
+    entity_descriptor_from_relative_path,
     frame_composed_dir,
     frame_id_from_frame_image_path,
     frame_id_from_frame_video_path,
@@ -102554,6 +103264,7 @@ from workspace_api import (
     attach_entity_image,
     patch_graph_node,
     is_phase_artifact_complete,
+    phase_completion_state,
     save_timeline_overrides,
     save_workspace_state,
     write_ui_phase_report,
@@ -105697,26 +106408,25 @@ def _parse_logical_path_for_overlay(logical_path: str) -> tuple[str, str] | None
     """Parse a logical_path into (collection_name, node_id) for graph overlay.
 
     Returns a pseudo-collection `frames_video` for clip rows so the caller
-    can patch `video_storage_*` instead of the image storage fields.
+    can patch `video_storage_*` instead of the image storage fields. The
+    actual path parsing lives in `media_paths.entity_descriptor_from_relative_path`
+    so that the overlay layer and the worker's `sync_project_tree` patcher
+    cannot drift apart on subdirectory or suffix conventions.
     """
-    rel = logical_path.strip().replace("\\", "/").lstrip("/")
-    if not rel:
+    descriptor = entity_descriptor_from_relative_path(logical_path)
+    if descriptor is None:
         return None
-    m = re.match(rf"{re.escape(frame_composed_dir())}/([^/]+?)(?:_gen)?\.[a-zA-Z0-9]+$", rel)
-    if m:
-        return ("frames", m.group(1))
-    m = re.match(rf"{re.escape(video_clips_dir())}/([^/]+?)(?:_clip)?\.[a-zA-Z0-9]+$", rel)
-    if m:
-        return ("frames_video", m.group(1))
-    m = re.match(rf"{re.escape(cast_composites_dir())}/([^/]+?)(?:_ref)?\.[a-zA-Z0-9]+$", rel)
-    if m:
-        return ("cast", m.group(1))
-    m = re.match(rf"{re.escape(location_primary_dir())}/([^/]+?)\.[a-zA-Z0-9]+$", rel)
-    if m:
-        return ("locations", m.group(1))
-    m = re.match(rf"{re.escape(prop_generated_dir())}/([^/]+?)\.[a-zA-Z0-9]+$", rel)
-    if m:
-        return ("props", m.group(1))
+    asset_kind, entity_id = descriptor
+    if asset_kind == "frame_image":
+        return ("frames", entity_id)
+    if asset_kind == "video_clip":
+        return ("frames_video", entity_id)
+    if asset_kind == "cast_asset":
+        return ("cast", entity_id)
+    if asset_kind == "location_asset":
+        return ("locations", entity_id)
+    if asset_kind == "prop_asset":
+        return ("props", entity_id)
     return None
 
 
@@ -105749,14 +106459,66 @@ async def _overlay_asset_index_onto_local_graph(
         asset_kinds=list(_ASSET_KINDS_FOR_GRAPH_OVERLAY),
     )
     if not rows:
+        log_event(
+            logging.getLogger("AssetIndexOverlay"),
+            logging.WARNING,
+            "asset_index_overlay_no_rows",
+            project_id=project_id,
+        )
         return
     project_dir = projects_root / project_id
     graph_path = project_dir / "graph" / "narrative_graph.json"
     if not graph_path.exists():
-        return
+        # Self-hydrate the graph from `screenwire_project_graph_snapshots`
+        # before bailing. Catchup runs BEFORE scaffold-refresh hydrates
+        # files, so on a cold web pod (or any request that hits a freshly-
+        # spun replica) the graph file isn't on disk yet — bailing here
+        # meant the overlay never patched anything for the lifetime of
+        # that replica. Fetching the snapshot row directly bypasses the
+        # scaffold-refresh ordering issue.
+        try:
+            snapshot = await persistence.fetch_graph_snapshot(project_id)
+        except Exception as exc:
+            log_event(
+                logging.getLogger("AssetIndexOverlay"),
+                logging.WARNING,
+                "asset_index_overlay_graph_fetch_failed",
+                project_id=project_id,
+                error_type=type(exc).__name__,
+            )
+            return
+        snapshot_graph = (snapshot or {}).get("graph") if isinstance(snapshot, dict) else None
+        if not isinstance(snapshot_graph, dict):
+            log_event(
+                logging.getLogger("AssetIndexOverlay"),
+                logging.WARNING,
+                "asset_index_overlay_graph_missing",
+                project_id=project_id,
+                graph_path=str(graph_path),
+                snapshot_returned=bool(snapshot),
+            )
+            return
+        graph_path.parent.mkdir(parents=True, exist_ok=True)
+        graph_path.write_text(
+            json.dumps(snapshot_graph, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        log_event(
+            logging.getLogger("AssetIndexOverlay"),
+            logging.WARNING,
+            "asset_index_overlay_graph_hydrated_from_snapshot",
+            project_id=project_id,
+        )
     try:
         graph = json.loads(graph_path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception as exc:
+        log_event(
+            logging.getLogger("AssetIndexOverlay"),
+            logging.WARNING,
+            "asset_index_overlay_graph_parse_failed",
+            project_id=project_id,
+            error_type=type(exc).__name__,
+        )
         return
     if not isinstance(graph, dict):
         return
@@ -105769,41 +106531,70 @@ async def _overlay_asset_index_onto_local_graph(
     }
 
     changed = False
+    decisions: list[str] = []
     for row in rows:
-        parsed = _parse_logical_path_for_overlay(str(row.get("logical_path") or ""))
+        logical = str(row.get("logical_path") or "")
+        parsed = _parse_logical_path_for_overlay(logical)
         if parsed is None:
+            decisions.append(f"skip_unparsed:{logical}")
             continue
         collection_name, node_id = parsed
         bucket = str(row.get("storage_bucket") or "").strip()
         object_path = str(row.get("storage_object_path") or "").strip()
         if not bucket or not object_path:
+            decisions.append(f"skip_no_bucket_or_path:{logical}")
             continue
         if collection_name == "frames_video":
             frames = collections.get("frames")
             if not isinstance(frames, dict):
+                decisions.append(f"skip_no_frames_coll:{logical}")
                 continue
             node = frames.get(node_id)
             if not isinstance(node, dict):
+                decisions.append(f"skip_frame_node_missing:{node_id}")
                 continue
             if not node.get("video_storage_object_path"):
                 node["video_storage_object_path"] = object_path
                 changed = True
+                decisions.append(f"patched_vsop:{node_id}")
             if not node.get("video_storage_bucket"):
                 node["video_storage_bucket"] = bucket
                 changed = True
             continue
         coll = collections.get(collection_name)
         if not isinstance(coll, dict):
+            decisions.append(f"skip_no_coll:{collection_name}/{node_id}")
             continue
         node = coll.get(node_id)
         if not isinstance(node, dict):
+            decisions.append(f"skip_node_missing:{collection_name}/{node_id}")
             continue
-        if not node.get("storage_object_path"):
+        existing_sop = node.get("storage_object_path")
+        if not existing_sop:
             node["storage_object_path"] = object_path
             changed = True
+            decisions.append(f"patched_sop:{collection_name}/{node_id}")
+        else:
+            decisions.append(f"already_set:{collection_name}/{node_id}")
         if not node.get("storage_bucket"):
             node["storage_bucket"] = bucket
             changed = True
+    # Iteration summary is emitted at WARNING only when something
+    # actually changed (or row_count is suspiciously zero) — otherwise
+    # at INFO so we don't flood `screenwire_pipeline_events` with
+    # idempotent no-op runs (which is the steady-state on a healthy
+    # project: catchup fires on every workspace GET, but the overlay
+    # is a no-op once pointers are populated).
+    summary_level = logging.WARNING if changed or len(rows) == 0 else logging.INFO
+    log_event(
+        logging.getLogger("AssetIndexOverlay"),
+        summary_level,
+        "asset_index_overlay_iteration_summary",
+        project_id=project_id,
+        row_count=len(rows),
+        changed=changed,
+        decisions=decisions[:30],  # cap to keep payload small
+    )
 
     if changed:
         graph_path.write_text(
@@ -105818,6 +106609,25 @@ async def _overlay_asset_index_onto_local_graph(
                 project_id,
                 exc,
                 extra={"event": "asset_index_graph_snapshot_sync_failed", "project_id": project_id},
+            )
+        # Also re-upload the raw `narrative_graph.json` storage object so
+        # `screenwire_project_assets` matches the snapshot table we just
+        # pushed. Workers hydrate from the storage object, not the
+        # snapshot table; without this resync the next worker reads a
+        # pre-patch graph and (on its next ensure_project) clobbers the
+        # snapshot back to the stale state we just self-healed.
+        try:
+            await persistence.ensure_asset_synced(
+                project_dir,
+                "graph/narrative_graph.json",
+                local_path=graph_path,
+            )
+        except Exception as exc:
+            logging.getLogger("ScaffoldRefresh").warning(
+                "Asset-index graph object resync failed for %s: %s",
+                project_id,
+                exc,
+                extra={"event": "asset_index_graph_object_resync_failed", "project_id": project_id},
             )
 
 
@@ -105840,8 +106650,21 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     if last_catchup is not None:
         last_at, last_signature = last_catchup
         if now - last_at < 5.0 and last_signature == catchup_signature:
+            log_event(
+                logging.getLogger("PipelineCatchup"),
+                logging.INFO,
+                "catchup_debounced",
+                project_id=project_id,
+                seconds_since_last=round(now - last_at, 2),
+            )
             return
     _catchup_last_run[project_id] = (now, catchup_signature)
+    log_event(
+        logging.getLogger("PipelineCatchup"),
+        logging.INFO,
+        "catchup_entered",
+        project_id=project_id,
+    )
 
     artifact_progress = pipeline_artifact_progress(PROJECT_DIR, manifest)
     dirty_phases = {
@@ -105878,6 +106701,86 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         if preflight_error:
             await _spawn_video_preflight_repair_job()
             return
+
+    # Storage-pointer self-heal. The most common cause of "manifest says
+    # phase N is complete but `_phase_complete(N)` disagrees" is the graph
+    # missing `storage_object_path` on entity / frame / clip nodes — which
+    # was the root cause of the references-gate loop. Phase A (worker side)
+    # patches storage pointers on every fresh sync, but existing live
+    # projects whose worker ran before that fix shipped still need a
+    # back-fill pass. The asset-index overlay reconciles the on-disk graph
+    # from `screenwire_project_assets`; running it here means a stale web
+    # pod no longer needs a phase rerun or scaffold-refresh hit to recover.
+    # Cheap when the graph is fresh (overlay only patches missing fields).
+    phase_status_map = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
+    completion_state = phase_completion_state(PROJECT_DIR, manifest)
+    desynced_phases = sorted(
+        n
+        for n in (3, 4, 5)
+        if str((phase_status_map.get(f"phase_{n}") or {}).get("status") or "").strip().lower() == "complete"
+        and not completion_state.get(n, False)
+    )
+    # Persist self-heal entry/exit at WARNING so it lands in
+    # `screenwire_pipeline_events` (`runtime_logging.log_event` only writes
+    # to the persistent sink at WARNING+). Telemetry-only — no behavior
+    # change. Lets us confirm exactly which branch fires for a given run
+    # without parsing Railway stdout. Reverted to INFO once Phase A+B+C
+    # are observed working in production.
+    # Emit at INFO when no desync (steady-state) and at WARNING only
+    # when desync detected — that's the actionable signal.
+    log_event(
+        logging.getLogger("PipelineCatchup"),
+        logging.WARNING if desynced_phases else logging.INFO,
+        "asset_index_overlay_self_heal_check",
+        project_id=project_id,
+        desynced_phases=desynced_phases,
+        manifest_phase_3_status=str((phase_status_map.get("phase_3") or {}).get("status") or ""),
+        completion_state_phase_3=bool(completion_state.get(3, False)),
+    )
+    if desynced_phases:
+        persistence = get_supabase_persistence(http_client)
+        if persistence is None:
+            log_event(
+                logging.getLogger("PipelineCatchup"),
+                logging.WARNING,
+                "asset_index_overlay_self_heal_no_persistence",
+                project_id=project_id,
+                desynced_phases=desynced_phases,
+            )
+        else:
+            try:
+                await _overlay_asset_index_onto_local_graph(
+                    project_id,
+                    persistence,
+                    PROJECTS_ROOT,
+                )
+                # Re-load both manifest and artifact_progress after the
+                # overlay runs — graph nodes may now carry the storage
+                # pointers that flip `phase_completion_state(N)` to True.
+                manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+                artifact_progress = pipeline_artifact_progress(PROJECT_DIR, manifest)
+                expected_frames = int(artifact_progress.get("expectedFrameCount") or 0)
+                composed_frames = int(artifact_progress.get("composedFrameCount") or 0)
+                frames_incomplete = expected_frames > 0 and composed_frames < expected_frames
+                # Completion logged at INFO; the actionable WARNING came
+                # from the desync detection above. Failure path (in the
+                # except block below) stays at WARNING.
+                log_event(
+                    logging.getLogger("PipelineCatchup"),
+                    logging.INFO,
+                    "asset_index_overlay_self_heal_completed",
+                    project_id=project_id,
+                    desynced_phases=desynced_phases,
+                )
+            except Exception as exc:
+                log_exception_with_context(
+                    "PipelineCatchup",
+                    "asset_index_overlay_self_heal_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    desynced_phases=desynced_phases,
+                )
 
     next_target = _next_pipeline_target(manifest, approvals, artifact_progress, invalidations)
     if next_target is None:
@@ -106395,8 +107298,37 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     elif normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets", "reference", "references"}:
         manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
         pre_asset_gate = normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets"}
-        if pre_asset_gate or not _phase_complete(manifest, 3):
-            approvals = dict(state.get("approvals") or {})
+        references_gate = normalized_gate in {"reference", "references"}
+        existing_approvals = state.get("approvals") or {}
+        # References gate (post-Phase-3 review): the user has reviewed the
+        # generated cast/locations/props and is approving them. Trust that
+        # explicit approval over the local artifact-completion check.
+        #
+        # The graph desync that originally motivated this branch (Phase 3
+        # worker writing `storage_object_path` for cast composites but not
+        # for location/prop primary images) is fixed at two layers now:
+        #   - sync_project_tree always patches every entity's storage
+        #     pointer post-upload (supabase_persistence Phase A).
+        #   - _ensure_pipeline_catchup runs the asset-index overlay as a
+        #     self-heal whenever phase_3 manifest-complete diverges from
+        #     phase_completion_state(3) (catchup Phase C1).
+        # This branch is retained as belt-and-suspenders for the residual
+        # race where the user POSTs the references gate inside the catchup
+        # debounce window before the self-heal lands, AND for any future
+        # desync class we haven't anticipated. Cost: 8 lines + two unit
+        # tests. Pre-asset gate keeps the legacy spawn behavior because
+        # that gate signals the *start* of asset gen, not its completion.
+        if references_gate and existing_approvals.get("preAssetsApprovedAt"):
+            approvals = _apply_gate_approval(state, gate)
+            await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
+            await _spawn_pipeline_phase_job(
+                "frame_generation",
+                4,
+                display_name="Frame Generation",
+                **_pipeline_spawn_kwargs("frame_generation", 4),
+            )
+        elif pre_asset_gate or not _phase_complete(manifest, 3):
+            approvals = dict(existing_approvals)
             approvals["preAssetsApprovedAt"] = datetime.now(timezone.utc).isoformat()
             state["approvals"] = approvals
             _save_workspace_state_file(state)
@@ -118574,60 +119506,6 @@ export interface AdminSnapshot {
 .env.*.local
 ```
 
-## `supabase/.temp/cli-latest`
-
-```
-v2.90.0
-```
-
-## `supabase/.temp/gotrue-version`
-
-```
-v2.188.1
-```
-
-## `supabase/.temp/linked-project.json`
-
-```json
-{"ref":"ecemhjaqlfzbirxwtudc","name":"morpheus-wire","organization_id":"ysyxdfipqrnzncvvqqhk","organization_slug":"ysyxdfipqrnzncvvqqhk"}
-```
-
-## `supabase/.temp/pooler-url`
-
-```
-postgresql://postgres.ecemhjaqlfzbirxwtudc@aws-1-us-east-1.pooler.supabase.com:5432/postgres
-```
-
-## `supabase/.temp/postgres-version`
-
-```
-17.6.1.104
-```
-
-## `supabase/.temp/project-ref`
-
-```
-ecemhjaqlfzbirxwtudc
-```
-
-## `supabase/.temp/rest-version`
-
-```
-v14.5
-```
-
-## `supabase/.temp/storage-migration`
-
-```
-operation-ergonomics
-```
-
-## `supabase/.temp/storage-version`
-
-```
-v1.54.0
-```
-
 ## `supabase/AUTH_EMAIL_ROLLOUT.md`
 
 ```md
@@ -122659,6 +123537,7 @@ import httpx
 
 from media_paths import (
     cast_composites_dir,
+    entity_descriptor_from_relative_path,
     frame_composed_dir,
     frame_id_from_frame_image_path,
     frame_id_from_frame_video_path,
@@ -123840,12 +124719,14 @@ class SupabasePersistence:
         if not storage_object_path:
             return
 
+        descriptor = entity_descriptor_from_relative_path(rel)
+        if descriptor is None or descriptor[0] != asset_kind:
+            return
+        frame_id = descriptor[1]
         if asset_kind == "frame_image":
-            frame_id = frame_id_from_frame_image_path(rel)
             obj_key = "storage_object_path"
             bucket_key = "storage_bucket"
         elif asset_kind == "video_clip":
-            frame_id = frame_id_from_frame_video_path(rel)
             obj_key = "video_storage_object_path"
             bucket_key = "video_storage_bucket"
         else:
@@ -123904,22 +124785,24 @@ class SupabasePersistence:
         Only patches the canonical composite image — skips JSON metadata, prompts,
         and any files that don't land in the entity's primary image subfolder.
         """
-        _SUBFOLDER_GATES: dict[str, str] = {
-            "cast_asset": f"{cast_composites_dir()}/",
-            "location_asset": f"{location_primary_dir()}/",
-            "prop_asset": f"{prop_generated_dir()}/",
-        }
         _REGISTRY_KEYS: dict[str, str] = {
             "cast_asset": "cast",
             "location_asset": "locations",
             "prop_asset": "props",
         }
 
-        if asset_kind not in _SUBFOLDER_GATES:
+        if asset_kind not in _REGISTRY_KEYS:
             return
-        if not rel.startswith(_SUBFOLDER_GATES[asset_kind]):
+
+        # `entity_descriptor_from_relative_path` is the single source of
+        # truth for both subfolder-gating and entity_id extraction. The
+        # overlay layer in server.py uses the same helper, so the patcher
+        # and the recovery path can never disagree on the canonical id.
+        descriptor = entity_descriptor_from_relative_path(rel)
+        if descriptor is None or descriptor[0] != asset_kind:
             # Not the canonical image subfolder — skip JSON metadata, etc.
             return
+        _, entity_id = descriptor
 
         graph_path = project_dir / "graph" / "narrative_graph.json"
         if not graph_path.exists():
@@ -123929,11 +124812,6 @@ class SupabasePersistence:
         storage_bucket = str(asset_row.get("storage_bucket") or "").strip()
         if not storage_object_path:
             return
-
-        # Derive entity_id from the file stem.
-        entity_id = Path(rel).stem
-        if asset_kind == "cast_asset" and entity_id.endswith("_ref"):
-            entity_id = entity_id[:-4]
 
         registry_key = _REGISTRY_KEYS[asset_kind]
 
@@ -124051,24 +124929,32 @@ class SupabasePersistence:
                 asset_kind = guess_asset_kind(rel)
                 local_unlinked = 0
                 local_freed = 0
+                # Patch storage pointers onto the local graph regardless of
+                # whether we're about to unlink the local file. Previously
+                # this ran only on the unlink path, which meant local-dev
+                # runs (no unlink) and any failed/skipped unlink left the
+                # graph nodes without `storage_object_path`. Web pods then
+                # rehydrating from the cloud snapshot saw missing pointers
+                # for locations/props and surfaced incorrect "pending"
+                # entity statuses, blocking the references gate.
+                if asset_kind in ("frame_image", "video_clip"):
+                    self._patch_frame_storage_path(
+                        project_dir, asset_kind, rel, asset_row
+                    )
+                elif asset_kind in (
+                    "cast_asset",
+                    "location_asset",
+                    "prop_asset",
+                ):
+                    self._patch_entity_storage_path(
+                        project_dir, asset_kind, rel, asset_row
+                    )
                 if unlink_uploaded and asset_kind in self._UNLINK_AFTER_SYNC_KINDS:
                     try:
                         size = path.stat().st_size
                         path.unlink(missing_ok=True)
                         local_unlinked = 1
                         local_freed = size
-                        if asset_kind in ("frame_image", "video_clip"):
-                            self._patch_frame_storage_path(
-                                project_dir, asset_kind, rel, asset_row
-                            )
-                        elif asset_kind in (
-                            "cast_asset",
-                            "location_asset",
-                            "prop_asset",
-                        ):
-                            self._patch_entity_storage_path(
-                                project_dir, asset_kind, rel, asset_row
-                            )
                     except OSError as exc:
                         log_event(
                             LOGGER,
@@ -124128,15 +125014,51 @@ class SupabasePersistence:
                 with suppress(Exception):
                     await hb_task
 
-        if unlink_uploaded and stats["unlinked"] > 0:
-            # Unlinking bulk media can patch storage pointers into the local
-            # graph after the initial tree_sync graph snapshot was uploaded.
-            # Push that updated graph so web hydration sees signable Storage
-            # pointers instead of stale local-only media paths.
-            await self.upsert_graph_snapshot(
-                project_dir,
-                reason="tree_sync_storage_pointers",
-            )
+        # Asset uploads patch `storage_object_path` / `storage_bucket` onto
+        # graph frame and entity nodes after the initial `tree_sync` graph
+        # snapshot was uploaded. Push the updated graph so web pods that
+        # rehydrate from Supabase see the canonical Storage pointers instead
+        # of stale local-only media paths. Previously this only ran when the
+        # unlink path fired (and only for unlinked-kind assets), which left
+        # any local-dev run or `unlink_uploaded=False` worker path with a
+        # cloud snapshot that disagreed with the on-disk graph — the root
+        # cause behind locations/props losing their `storage_object_path`
+        # while cast composites kept theirs.
+        await self.upsert_graph_snapshot(
+            project_dir,
+            reason="tree_sync_storage_pointers",
+        )
+
+        # Re-upload `graph/narrative_graph.json` as a storage object so the
+        # raw file in `screenwire_project_assets` matches the snapshot table
+        # we just pushed. The fan-out above uploaded the file alongside other
+        # assets — but with `concurrency=16` ordering is non-deterministic,
+        # so the storage-object copy may have been uploaded BEFORE the
+        # per-entity patches landed in memory. The next worker (e.g. Phase
+        # 4 frame_generation) hydrates from the storage object, not from
+        # the snapshot table, so it would otherwise start with a graph that
+        # is missing every entity / frame storage_object_path. When that
+        # worker finishes (success or failure) it calls
+        # `ensure_project(include_graph_snapshot=True)`, which clobbers the
+        # snapshot table back to the pre-patch state. Re-uploading the
+        # storage object here closes that race.
+        graph_path = project_dir / "graph" / "narrative_graph.json"
+        if graph_path.exists() and graph_path.is_file():
+            try:
+                await self.ensure_asset_synced(
+                    project_dir,
+                    "graph/narrative_graph.json",
+                    local_path=graph_path,
+                )
+            except Exception as exc:
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "tree_sync_graph_object_resync_failed",
+                    project_id=project_dir.name,
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:200],
+                )
 
         return dict(stats)
 
@@ -130805,11 +131727,13 @@ import media_mirror
 from media_paths import (
     cast_composite_candidates,
     cast_variant_path,
+    entity_descriptor_from_relative_path,
     entity_image_candidates,
     frame_id_from_frame_image_path,
     frame_image_candidates,
     frame_video_candidates,
     frame_video_path_for_storage,
+    graph_collection_for_asset_kind,
     reference_category_for_path,
     relative_media_path_candidates,
     storage_kind_for_relative_path,
@@ -130890,6 +131814,47 @@ def test_entity_candidates_and_frame_id_parsing_are_registry_backed() -> None:
 def test_reference_category_classifies_cast_variants() -> None:
     assert reference_category_for_path("/tmp/project/cast/variants/cast_nova_wet.png") == "cast"
     assert reference_category_for_path("/tmp/project/frames/composed/f_001_gen.png") == "previous"
+
+
+def test_entity_descriptor_returns_canonical_asset_kind_and_id() -> None:
+    """Single source of truth for graph-write parsing. Used by both
+    `_overlay_asset_index_onto_local_graph` (server.py) and
+    `_patch_*_storage_path` (supabase_persistence.py) — drift between
+    those two regex sets was the original cause of the Phase 3
+    references-loop, so this test pins the contract."""
+    assert entity_descriptor_from_relative_path("cast/composites/cast_julie_ref.png") == ("cast_asset", "cast_julie")
+    # Cast composites without the `_ref` decoration still resolve.
+    assert entity_descriptor_from_relative_path("cast/composites/cast_julie.png") == ("cast_asset", "cast_julie")
+    assert entity_descriptor_from_relative_path("locations/primary/loc_field.png") == ("location_asset", "loc_field")
+    assert entity_descriptor_from_relative_path("props/generated/prop_football.png") == ("prop_asset", "prop_football")
+    assert entity_descriptor_from_relative_path("frames/composed/f_001_gen.png") == ("frame_image", "f_001")
+    # Frame images without the `_gen` decoration still resolve.
+    assert entity_descriptor_from_relative_path("frames/composed/f_001.png") == ("frame_image", "f_001")
+    assert entity_descriptor_from_relative_path("video/clips/f_001.mp4") == ("video_clip", "f_001")
+    # Mirrorable suffix gate keeps non-media paths out.
+    assert entity_descriptor_from_relative_path("cast/composites/cast_julie.json") is None
+    # Non-asset paths resolve to None.
+    assert entity_descriptor_from_relative_path("source_files/pitch.md") is None
+    assert entity_descriptor_from_relative_path("graph/narrative_graph.json") is None
+    assert entity_descriptor_from_relative_path("video/export/project_final.mp4") is None
+    # Empty / malformed input.
+    assert entity_descriptor_from_relative_path("") is None
+    assert entity_descriptor_from_relative_path("   ") is None
+
+
+def test_graph_collection_for_asset_kind_covers_indexed_kinds() -> None:
+    assert graph_collection_for_asset_kind("cast_asset") == "cast"
+    assert graph_collection_for_asset_kind("location_asset") == "locations"
+    assert graph_collection_for_asset_kind("prop_asset") == "props"
+    assert graph_collection_for_asset_kind("frame_image") == "frames"
+    # Video clip patches the SAME frame node — the caller switches to
+    # `video_storage_*` fields based on the asset_kind, not a separate
+    # graph collection.
+    assert graph_collection_for_asset_kind("video_clip") == "frames"
+    # Asset kinds without graph nodes return None (covers, exports, etc.)
+    assert graph_collection_for_asset_kind("video_export") is None
+    assert graph_collection_for_asset_kind("report_artifact") is None
+    assert graph_collection_for_asset_kind("") is None
 ```
 
 ## `tests/test_morpheus_agent.py`
@@ -134348,6 +135313,136 @@ def test_checkpoint_state_sync_patches_user_project_row(tmp_path: Path, monkeypa
     ]
 
 
+def test_continue_references_gate_advances_to_phase4_after_pre_asset_approval(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Regression: References-gate approval must advance to Phase 4 even when
+    `phase_completion_state(3)` reports incomplete due to a graph desync
+    (location/prop nodes missing storage_object_path while every reference
+    asset is signable through screenwire_project_assets). Without this
+    guarantee, approving the references gate re-spawned Phase 3 forever on
+    the live deploy."""
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Reference Loop",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "complete"},
+                    "phase_3": {"status": "ready"},
+                },
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    workspace_state = tmp_path / "logs" / "ui_workspace_state.json"
+    workspace_state.parent.mkdir(parents=True, exist_ok=True)
+    workspace_state.write_text(
+        json.dumps(
+            {
+                "approvals": {
+                    "skeletonApprovedAt": "2026-04-26T10:00:00Z",
+                    "preAssetsApprovedAt": "2026-04-26T11:25:12Z",
+                }
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    server = _load_server(monkeypatch, tmp_path)
+
+    spawn_calls: list[tuple[str, int]] = []
+
+    async def _fake_spawn(job_name: str, target_phase: int, **_kwargs):
+        spawn_calls.append((job_name, target_phase))
+        return {}
+
+    async def _fake_sync(*_args, **_kwargs):
+        return None
+
+    async def _fake_snapshot(_project_id: str):
+        return {}
+
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _fake_spawn)
+    monkeypatch.setattr(server, "_sync_checkpoint_state_to_supabase", _fake_sync)
+    monkeypatch.setattr(server, "_workspace_snapshot_async", _fake_snapshot)
+    # Force `_phase_complete(3) == False` so the legacy branch would have
+    # re-spawned Phase 3. The fix must short-circuit on `preAssetsApprovedAt`.
+    monkeypatch.setattr(server, "_phase_complete", lambda _manifest, _phase: False)
+
+    asyncio.run(server._continue_workflow_gate(tmp_path.name, "references"))
+
+    assert spawn_calls == [("frame_generation", 4)], (
+        "References-gate approval must advance to Phase 4 once entity-review "
+        "has been approved, not re-spawn Phase 3."
+    )
+
+    # The approval bookkeeping must record `referencesApprovedAt` (the gate
+    # the user clicked) — the legacy bug overwrote `preAssetsApprovedAt`
+    # instead, leaving `referencesApprovedAt` empty and trapping the loop.
+    saved_state = json.loads(workspace_state.read_text(encoding="utf-8"))
+    assert saved_state["approvals"].get("referencesApprovedAt"), (
+        "References-gate approval must stamp referencesApprovedAt."
+    )
+
+
+def test_continue_references_gate_without_pre_asset_approval_still_spawns_phase3(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Edge case: if a `references` gate fires before entity-review was ever
+    approved (no `preAssetsApprovedAt`), preserve the legacy guard that
+    spawns Phase 3 — that is the only safe fallback because Phase 3 has not
+    yet run."""
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Reference First Touch",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "complete"},
+                    "phase_3": {"status": "ready"},
+                },
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    workspace_state = tmp_path / "logs" / "ui_workspace_state.json"
+    workspace_state.parent.mkdir(parents=True, exist_ok=True)
+    workspace_state.write_text(
+        json.dumps({"approvals": {"skeletonApprovedAt": "2026-04-26T10:00:00Z"}}, indent=2),
+        encoding="utf-8",
+    )
+    server = _load_server(monkeypatch, tmp_path)
+
+    spawn_calls: list[tuple[str, int]] = []
+
+    async def _fake_spawn(job_name: str, target_phase: int, **_kwargs):
+        spawn_calls.append((job_name, target_phase))
+        return {}
+
+    async def _fake_sync(*_args, **_kwargs):
+        return None
+
+    async def _fake_snapshot(_project_id: str):
+        return {}
+
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _fake_spawn)
+    monkeypatch.setattr(server, "_sync_checkpoint_state_to_supabase", _fake_sync)
+    monkeypatch.setattr(server, "_workspace_snapshot_async", _fake_snapshot)
+    monkeypatch.setattr(server, "_phase_complete", lambda _manifest, _phase: False)
+
+    asyncio.run(server._continue_workflow_gate(tmp_path.name, "references"))
+
+    assert spawn_calls == [("preproduction_build", 3)], (
+        "Without prior entity-review approval the references gate must still "
+        "fall back to spawning Phase 3 (legacy behavior)."
+    )
+
+
 def test_pipeline_status_for_phase_splits_reference_generation(tmp_path: Path, monkeypatch) -> None:
     server = _load_server(monkeypatch, tmp_path)
 
@@ -134689,6 +135784,141 @@ def test_ensure_pipeline_catchup_respawns_frame_generation_when_artifacts_are_pa
     assert calls
     assert calls[0][0:2] == ("frame_generation", 4)
     assert calls[0][2]["prelaunch_message"] == "Applying review updates before frame generation..."
+
+
+def test_ensure_pipeline_catchup_runs_overlay_self_heal_when_phase3_storage_pointers_are_missing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Phase C1 regression: existing live projects whose worker uploaded
+    entity assets *before* the graph storage-pointer fix shipped have
+    `screenwire_project_assets` rows but no graph `storage_object_path`.
+    Catchup must run `_overlay_asset_index_onto_local_graph` to back-fill
+    the graph from the DB; without this self-heal the manifest claims
+    phase_3 complete while `phase_completion_state(3)` keeps returning
+    False and `_next_pipeline_target` re-queues Phase 3 forever."""
+    # `_overlay_asset_index_onto_local_graph` looks the graph up at
+    # `PROJECTS_ROOT / project_id`. Point the projects-root env var at
+    # `tmp_path.parent` so that resolution lands inside the test's tmpdir.
+    monkeypatch.setenv("SCREENWIRE_PROJECTS_ROOT", str(tmp_path.parent))
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Cold Pod Heal",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "complete"},
+                    "phase_3": {"status": "complete"},
+                },
+                "cast": [{"castId": "cast_julie", "compositePath": "cast/composites/cast_julie_ref.png"}],
+                "locations": [{"locationId": "loc_field", "primaryImagePath": "locations/primary/loc_field.png"}],
+                "props": [{"propId": "prop_football", "imagePath": "props/generated/prop_football.png"}],
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    workspace_state = tmp_path / "logs" / "ui_workspace_state.json"
+    workspace_state.parent.mkdir(parents=True, exist_ok=True)
+    workspace_state.write_text(
+        json.dumps({"approvals": {"preAssetsApprovedAt": "2026-04-26T11:25:12Z"}}, indent=2),
+        encoding="utf-8",
+    )
+
+    # Graph with cast/location/prop nodes but no storage_object_path on
+    # any of them — the exact live-bug shape. Cinematic tags satisfy the
+    # phase_2-enrichment check so it's only phase_3 that mismatches.
+    graph_path = tmp_path / "graph" / "narrative_graph.json"
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
+    graph_path.write_text(
+        json.dumps(
+            {
+                "cast": {
+                    "cast_julie": {
+                        "cast_id": "cast_julie",
+                        "composite_path": "cast/composites/cast_julie_ref.png",
+                    }
+                },
+                "locations": {
+                    "loc_field": {
+                        "location_id": "loc_field",
+                        "primary_image_path": "locations/primary/loc_field.png",
+                    }
+                },
+                "props": {
+                    "prop_football": {
+                        "prop_id": "prop_football",
+                        "image_path": "props/generated/prop_football.png",
+                    }
+                },
+                "frames": {
+                    "f_001": {
+                        "frame_id": "f_001",
+                        "cinematic_tag": {"tag": "establishing"},
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    server = _load_server(monkeypatch, tmp_path)
+
+    overlay_calls: list[str] = []
+    spawn_calls: list[tuple[str, int]] = []
+
+    class _FakePersistence:
+        async def list_project_assets(self, project_id: str, *, asset_kinds=None):
+            overlay_calls.append(project_id)
+            return [
+                {
+                    "logical_path": "cast/composites/cast_julie_ref.png",
+                    "storage_bucket": "project-assets",
+                    "storage_object_path": "owner/proj/cast/composites/cast_julie_ref.png",
+                },
+                {
+                    "logical_path": "locations/primary/loc_field.png",
+                    "storage_bucket": "project-assets",
+                    "storage_object_path": "owner/proj/locations/primary/loc_field.png",
+                },
+                {
+                    "logical_path": "props/generated/prop_football.png",
+                    "storage_bucket": "project-assets",
+                    "storage_object_path": "owner/proj/props/generated/prop_football.png",
+                },
+            ]
+
+        async def upsert_graph_snapshot(self, _project_dir, *, reason: str):
+            return {"reason": reason}
+
+    async def _fake_spawn(job_name: str, target_phase: int, **_kwargs):
+        spawn_calls.append((job_name, target_phase))
+        return {}
+
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda *_args, **_kwargs: _FakePersistence())
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _fake_spawn)
+    # Force the local-execution branch so `_active_queue_jobs` isn't consulted.
+    monkeypatch.setattr(server, "_queue_execution_enabled", lambda: False)
+    server.ui_pipeline_jobs.clear()
+
+    asyncio.run(server._ensure_pipeline_catchup(tmp_path.name))
+
+    # Overlay must have been invoked exactly once for this project.
+    assert overlay_calls == [tmp_path.name]
+
+    # The graph file is now patched with storage pointers for every entity
+    # whose `screenwire_project_assets` row was returned.
+    patched_graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    assert patched_graph["cast"]["cast_julie"]["storage_object_path"].endswith("cast_julie_ref.png")
+    assert patched_graph["locations"]["loc_field"]["storage_object_path"].endswith("loc_field.png")
+    assert patched_graph["props"]["prop_football"]["storage_object_path"].endswith("prop_football.png")
+
+    # With the graph back-filled, `_next_pipeline_target` advances past
+    # Phase 3 instead of re-queueing it. (No phase 4 spawn either because
+    # `referencesApprovedAt` is not set in this fixture; the user still
+    # has to approve the references gate. The non-spawn is the test:
+    # before C1 the catchup spawned `preproduction_build, 3` here.)
+    assert ("preproduction_build", 3) not in spawn_calls
 
 
 def test_project_scoped_file_route_serves_assets_for_active_project(tmp_path: Path, monkeypatch) -> None:
@@ -136754,6 +137984,162 @@ def test_sync_project_tree_reuploads_graph_after_unlink_storage_pointer_patch(tm
     assert result["unlinked"] == 1
     assert not image_path.exists()
     assert graph["frames"]["f_001"]["storage_object_path"].endswith("frames/composed/f_001_gen.png")
+    assert upsert_reasons == ["tree_sync", "tree_sync_storage_pointers"]
+
+
+def test_sync_project_tree_patches_entity_storage_paths_without_unlink(tmp_path: Path) -> None:
+    """Phase-3 references-loop regression. Cast/location/prop graph nodes
+    must end up carrying `storage_object_path` / `storage_bucket` after a
+    tree sync, regardless of whether the worker is in unlink-after-upload
+    mode. Local-dev workers and any failed-unlink path used to skip the
+    graph patch entirely, leaving the cloud graph snapshot without entity
+    pointers — which cascaded into `_completed_reference_entity_count`
+    returning 0 for locations/props and the references gate looping.
+    """
+    project_dir = tmp_path / "project_loop"
+    cast_path = project_dir / "cast" / "composites" / "cast_julie_ref.png"
+    loc_path = project_dir / "locations" / "primary" / "loc_field.png"
+    prop_path = project_dir / "props" / "generated" / "prop_football.png"
+    for path in (cast_path, loc_path, prop_path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 256)
+
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
+    graph_path.write_text(
+        json.dumps(
+            {
+                "cast": {"cast_julie": {"cast_id": "cast_julie", "composite_path": "cast/composites/cast_julie_ref.png"}},
+                "locations": {"loc_field": {"location_id": "loc_field", "primary_image_path": "locations/primary/loc_field.png"}},
+                "props": {"prop_football": {"prop_id": "prop_football", "image_path": "props/generated/prop_football.png"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    persistence = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+    upsert_reasons: list[str] = []
+
+    async def fake_ensure_project(_project_dir: Path, include_graph_snapshot: bool = False) -> dict:
+        return {"id": project_dir.name}
+
+    async def fake_ensure_asset_synced(_project_dir: Path, rel_path: str, *, local_path: Path) -> dict:
+        return {
+            "storage_bucket": "project-assets",
+            "storage_object_path": f"owner/project_loop/{rel_path}",
+        }
+
+    async def fake_upsert_graph_snapshot(_project_dir: Path, *, reason: str) -> dict:
+        upsert_reasons.append(reason)
+        return {"reason": reason}
+
+    persistence.ensure_project = fake_ensure_project  # type: ignore[method-assign]
+    persistence.ensure_asset_synced = fake_ensure_asset_synced  # type: ignore[method-assign]
+    persistence.upsert_graph_snapshot = fake_upsert_graph_snapshot  # type: ignore[method-assign]
+
+    asyncio.run(persistence.sync_project_tree(project_dir, unlink_uploaded=False, concurrency=1))
+
+    # Local files must still exist (no unlink) ...
+    assert cast_path.exists()
+    assert loc_path.exists()
+    assert prop_path.exists()
+
+    # ... and every entity node must now carry the canonical Storage pointers
+    # the workspace builder relies on for signed-URL redirects.
+    graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    assert graph["cast"]["cast_julie"]["storage_object_path"].endswith("cast/composites/cast_julie_ref.png")
+    assert graph["cast"]["cast_julie"]["storage_bucket"] == "project-assets"
+    assert graph["locations"]["loc_field"]["storage_object_path"].endswith("locations/primary/loc_field.png")
+    assert graph["locations"]["loc_field"]["storage_bucket"] == "project-assets"
+    assert graph["props"]["prop_football"]["storage_object_path"].endswith("props/generated/prop_football.png")
+    assert graph["props"]["prop_football"]["storage_bucket"] == "project-assets"
+
+    # The graph snapshot must be re-pushed AFTER the patches land so cloud
+    # hydration sees the same pointers the on-disk graph now carries.
+    assert upsert_reasons == ["tree_sync", "tree_sync_storage_pointers"]
+
+
+def test_sync_project_tree_reuploads_graph_storage_object_after_patches(tmp_path: Path) -> None:
+    """The fan-out's per-asset upload may push the raw `narrative_graph.json`
+    storage object BEFORE the per-entity storage_object_path patches land
+    (concurrency=16, ordering non-deterministic). The next pipeline that
+    hydrates from `screenwire_project_assets` reads the storage object,
+    not the snapshot table, so without a post-patch resync it would start
+    with a graph missing every entity pointer — and on completion clobber
+    the snapshot table back to that pre-patch state via
+    `ensure_project(include_graph_snapshot=True)`. This test pins the
+    resync.
+    """
+    project_dir = tmp_path / "project_resync"
+    cast_path = project_dir / "cast" / "composites" / "cast_a_ref.png"
+    cast_path.parent.mkdir(parents=True, exist_ok=True)
+    cast_path.write_bytes(b"\x89PNG\r\n\x1a\n")
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
+    graph_path.write_text(
+        json.dumps({"cast": {"cast_a": {"cast_id": "cast_a", "composite_path": "cast/composites/cast_a_ref.png"}}}),
+        encoding="utf-8",
+    )
+
+    persistence = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+
+    upsert_reasons: list[str] = []
+    asset_sync_calls: list[str] = []
+
+    async def fake_ensure_project(_project_dir, include_graph_snapshot: bool = False):
+        return {"id": project_dir.name}
+
+    async def fake_ensure_asset_synced(_project_dir, rel_path, *, local_path):
+        asset_sync_calls.append(rel_path)
+        return {"storage_bucket": "project-assets", "storage_object_path": f"owner/{rel_path}"}
+
+    async def fake_upsert_graph_snapshot(_project_dir, *, reason):
+        upsert_reasons.append(reason)
+        return {"reason": reason}
+
+    persistence.ensure_project = fake_ensure_project  # type: ignore[method-assign]
+    persistence.ensure_asset_synced = fake_ensure_asset_synced  # type: ignore[method-assign]
+    persistence.upsert_graph_snapshot = fake_upsert_graph_snapshot  # type: ignore[method-assign]
+
+    asyncio.run(persistence.sync_project_tree(project_dir, unlink_uploaded=False, concurrency=1))
+
+    # `narrative_graph.json` must appear in `asset_sync_calls` AFTER the
+    # cast asset was patched. We use a count-based assertion: it should
+    # be present at least twice (once during the fan-out, once during
+    # the post-patch resync).
+    graph_resync_count = asset_sync_calls.count("graph/narrative_graph.json")
+    assert graph_resync_count >= 2, (
+        f"Expected graph/narrative_graph.json to be uploaded at least twice "
+        f"(fan-out + post-patch resync); got {graph_resync_count}. "
+        f"All sync calls: {asset_sync_calls}"
+    )
+    # And the LAST graph upload must come after the last cast upload, so
+    # the storage object reflects the patched in-memory graph.
+    cast_idx = max(i for i, p in enumerate(asset_sync_calls) if p.startswith("cast/"))
+    last_graph_idx = max(i for i, p in enumerate(asset_sync_calls) if p == "graph/narrative_graph.json")
+    assert last_graph_idx > cast_idx, (
+        f"Expected the post-patch graph resync to come AFTER all entity "
+        f"asset uploads. cast_idx={cast_idx}, last_graph_idx={last_graph_idx}. "
+        f"Sequence: {asset_sync_calls}"
+    )
+
+    # Snapshot push order is unchanged.
     assert upsert_reasons == ["tree_sync", "tree_sync_storage_pointers"]
 ```
 
@@ -139537,6 +140923,86 @@ def test_clear_pipeline_invalidations_preserves_newer_dirty_state(tmp_path: Path
     invalidations = load_workspace_state(project_dir)["pipelineInvalidations"]
     assert "phase_4" in invalidations
     assert "phase_5" not in invalidations
+
+
+def test_entity_status_falls_back_to_graph_when_manifest_status_empty(tmp_path: Path) -> None:
+    """Live-bug regression: locations/props showed status="pending" on the
+    web pod even when the worker had stamped `image_status="generated"` on
+    the corresponding graph node. The cause was workspace_api reading
+    `item.get("imageStatus")` from the manifest only — the manifest writer
+    lags behind the graph writer, so the FE got a stale "pending" until a
+    manifest sync caught up. Falling through to graph_item's status field
+    gives the FE an authoritative reading without waiting for manifest
+    sync."""
+    project_id = "proj_status_fallthrough"
+    project_dir = tmp_path / project_id
+    _write(
+        project_dir / "project_manifest.json",
+        json.dumps(
+            {
+                "projectName": "Status Fallthrough",
+                "phases": {"phase_2": {"status": "complete"}},
+                # Manifest entries WITHOUT compositeStatus / imageStatus —
+                # this mirrors the live state where the manifest writer
+                # hasn't synced after the graph writer stamped the status.
+                "cast": [{"castId": "cast_julie", "name": "Julie", "compositePath": "cast/composites/cast_julie_ref.png"}],
+                "locations": [{"locationId": "loc_field", "name": "Field", "primaryImagePath": "locations/primary/loc_field.png"}],
+                "props": [{"propId": "prop_football", "name": "Football", "imagePath": "props/generated/prop_football.png"}],
+            },
+            indent=2,
+        ),
+    )
+    _write(
+        project_dir / "source_files" / "onboarding_config.json",
+        json.dumps({"projectName": "Status Fallthrough"}, indent=2),
+    )
+    _write(
+        project_dir / "graph" / "narrative_graph.json",
+        json.dumps(
+            {
+                "cast": {
+                    "cast_julie": {
+                        "cast_id": "cast_julie",
+                        "name": "Julie",
+                        "composite_path": "cast/composites/cast_julie_ref.png",
+                        "composite_status": "generated",
+                        "storage_object_path": "owner/proj/cast/composites/cast_julie_ref.png",
+                        "storage_bucket": "project-assets",
+                    }
+                },
+                "locations": {
+                    "loc_field": {
+                        "location_id": "loc_field",
+                        "name": "Field",
+                        "primary_image_path": "locations/primary/loc_field.png",
+                        "image_status": "generated",
+                        "storage_object_path": "owner/proj/locations/primary/loc_field.png",
+                        "storage_bucket": "project-assets",
+                    }
+                },
+                "props": {
+                    "prop_football": {
+                        "prop_id": "prop_football",
+                        "name": "Football",
+                        "image_path": "props/generated/prop_football.png",
+                        "image_status": "generated",
+                        "storage_object_path": "owner/proj/props/generated/prop_football.png",
+                        "storage_bucket": "project-assets",
+                    }
+                },
+            }
+        ),
+    )
+
+    snapshot = build_workspace_snapshot(project_id, project_dir)
+
+    by_id = {entity["id"]: entity for entity in snapshot["entities"]}
+    # All three entity types must surface the graph's writer-stamped status
+    # (or a stricter "complete") instead of falling all the way through to
+    # "pending".
+    assert by_id["cast_julie"]["status"] == "generated"
+    assert by_id["loc_field"]["status"] == "generated"
+    assert by_id["prop_football"]["status"] == "generated"
 ```
 
 ## `tests/test_xai_client.py`
@@ -147428,6 +148894,15 @@ async def _run_claimed_job_body(
     env = dict(os.environ)
     env["SCREENWIRE_APP_ROOT"] = str(APP_DIR)
     env["SCREENWIRE_PROJECTS_ROOT"] = str(PROJECTS_DIR)
+    # Windows-only: pin the subprocess's stdin/stdout/stderr to utf-8 so
+    # `print()` of pipeline log headers ("PHASE 2 -- Parser → Frame
+    # Enricher → Grok → Validator") doesn't crash with `UnicodeEncodeError`
+    # on cp1252. Linux/Railway default to utf-8 so this is a no-op there.
+    # Defense in depth — start-local.sh also exports these, but baking
+    # them into the subprocess env means a fresh `python run_pipeline.py`
+    # spawn from any worker (queued or local-dev) is utf-8-safe by default.
+    env.setdefault("PYTHONUTF8", "1")
+    env.setdefault("PYTHONIOENCODING", "utf-8")
     # Forward attribution into the subprocess so xAI / Replicate calls
     # fired from run_pipeline.py (and its spawned skills) end up with
     # project / user / team stamped on every screenwire_token_usage row.
@@ -151018,7 +152493,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "description": graph_item.get("description") or graph_item.get("personality") or item.get("description") or "",
                 "storySummary": _entity_story_summary("cast", graph_item, item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
-                "status": item.get("compositeStatus") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "status": item.get("compositeStatus") or graph_item.get("composite_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
                 "metadata": graph_item,
             }
         )
@@ -151083,7 +152558,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "description": graph_item.get("description") or graph_item.get("atmosphere") or item.get("description") or "",
                 "storySummary": _entity_story_summary("location", graph_item, item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
-                "status": item.get("imageStatus") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "status": item.get("imageStatus") or graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
                 "metadata": graph_item,
             }
         )
@@ -151148,7 +152623,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "description": graph_item.get("description") or graph_item.get("narrative_significance") or item.get("description") or "",
                 "storySummary": _entity_story_summary("prop", graph_item, item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
-                "status": item.get("imageStatus") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "status": item.get("imageStatus") or graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
                 "metadata": graph_item,
             }
         )

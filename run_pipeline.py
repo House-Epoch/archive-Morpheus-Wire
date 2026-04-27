@@ -2584,6 +2584,23 @@ def quality_gate_phase_2(base: Path) -> list[str]:
     if len(frames) < 10:
         issues.append(f"Only {len(frames)} frames in manifest — expected 10+ for this story size")
 
+    # Frame-budget overshoot soft warning. The CC's frame-allocation contract
+    # in agent_prompts/creative_coordinator.md is "approximately N", not an
+    # exact cap, and the Phase 2a parser counts the prose markers it actually
+    # finds. So a `frameBudget=10` skeleton can land 12-15 frames if the CC
+    # weighs the opening or close more heavily. That's normally fine, but a
+    # 50%+ overshoot is a strong signal the budget got ignored — costs the
+    # user 1.5×–2× on Phase 5 video generation. Surface as a quality-gate
+    # warning (logged, non-blocking) so operators can spot the drift in
+    # screenwire_pipeline_events without auto-failing legitimate runs.
+    requested_budget = _project_frame_budget(base, manifest)
+    if requested_budget and len(frames) > int(requested_budget * 1.5):
+        issues.append(
+            f"Frame count {len(frames)} exceeds requested budget "
+            f"{requested_budget} by >50% — CC over-allocated; review the "
+            f"per-scene beat distribution in outline_skeleton.md"
+        )
+
     # Check frame entity tags
     missing_tags = 0
     for f in frames:
@@ -6248,6 +6265,59 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
 
         if not run_quality_gate(5, base):
             log_warn("Phase 5 quality gate has warnings — proceeding")
+
+    # Video-clip completeness gate — block phase advance if zero clips landed.
+    # Mirrors the Phase-3 partial-checkpoint pattern (block_phase + sys.exit(43)).
+    # Without this, a Phase-5 sweep where every Replicate job fails still falls
+    # through to advance_phase(5, 6) and Phase 6 / project-status derivation;
+    # workspace_api.allClipsReady stays False forever and the UI parks on
+    # "RENDERING VIDEO 75%" with no actionable banner (the FEED STALLED surface
+    # only fires after the worker row hasn't been refreshed for 5 min). The
+    # exit code is mapped in workers/supabase_pipeline_worker._classify_failure_cause
+    # to `phase_5_video_blocked` so the failure surface is uniform with phase_3.
+    if not dry_run:
+        try:
+            _expected_clip_count = len(frame_ids)
+            _produced_clip_count = len(list(clips_dir.glob("*.mp4")))
+            if _expected_clip_count > 0 and _produced_clip_count == 0:
+                blocked_details = {
+                    "expected_clips": _expected_clip_count,
+                    "produced_clips": _produced_clip_count,
+                    "gen_failed": int(stats.get("gen_failed", 0) or 0),
+                    "refine_failed": int(stats.get("refine_failed", 0) or 0),
+                    "extension_failed": int(stats.get("extension_failed", 0) or 0),
+                }
+                emit_event(
+                    PROJECT_DIR,
+                    event="worker_phase_blocked",
+                    level="ERROR",
+                    run_id=PIPELINE_RUN_ID,
+                    phase="phase_5",
+                    details={
+                        "reason": "video_clips_incomplete",
+                        **blocked_details,
+                    },
+                )
+                block_phase(
+                    5,
+                    "video_clips_incomplete",
+                    blocked_details,
+                    dry_run,
+                )
+                log_warn(
+                    f"Phase 5 checkpointed as blocked: "
+                    f"{_produced_clip_count}/{_expected_clip_count} clips generated. "
+                    "Operator must heal video generation and retry; "
+                    "pipeline will NOT auto-advance to Phase 6."
+                )
+                # Exit 43 — worker maps this into
+                # failure_cause=phase_5_video_blocked so the UI surfaces an
+                # actionable banner instead of the silent generating_video stall.
+                sys.exit(43)
+        except SystemExit:
+            raise
+        except Exception as _gate_err:
+            log_warn(f"Video-clip gate check failed unexpectedly: {_gate_err}")
 
     advance_phase(5, 6, dry_run)
     log_ok(f"Phase 5 complete in {timer.elapsed_str()}")

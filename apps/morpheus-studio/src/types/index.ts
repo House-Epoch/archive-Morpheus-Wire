@@ -385,10 +385,10 @@ export interface WorkerStatus {
   // not enumerable or too early to project. Frontend formats via
   // Intl.RelativeTimeFormat.
   etaSeconds?: number | null;
-  // F8: ISO-8601 timestamp of when this row was computed on the
-  // backend. UI renders a "last updated Xm ago" banner when staleness
-  // exceeds a threshold (60s) so users can distinguish "nothing's
-  // running" from "the feed stalled".
+  // F8: ISO-8601 timestamp of the latest backend heartbeat for active
+  // worker rows. The UI only renders staleness copy for running/idle
+  // rows; terminal complete/error rows can be historical without
+  // meaning the live progress feed is stalled.
   statusAsOf?: string | null;
   // 1-based position in the global worker queue. 1 means "next up".
   // Populated only when status === 'queued'; null / undefined otherwise.
@@ -445,6 +445,27 @@ export interface WorkflowState {
   }>;
 }
 
+// Surfaced by workspace_api.derive_pipeline_blocked when a phase exits with
+// `manifest.phases.phase_N.status === "blocked"` (explicit block_phase) OR
+// when phase_N is "complete" but the artifact floor (allClipsReady /
+// allComposedFramesReady) is unmet (older projects that ran before the
+// explicit guards landed). Lets the UI render an actionable
+// "Phase X blocked: <reason>" banner instead of parking on a stale RENDERING
+// pill — the symptom behind the live "FEED STALLED" report on Frame Budget
+// Test (2026-04-27, 192 video clips failed but project status held at
+// generating_video).
+export interface PipelineBlockedRecord {
+  phase: number;
+  phaseLabel: string;
+  reason: string;
+  blockedAt?: string | null;
+  details?: Record<string, unknown> | null;
+  // "manifest" — block_phase wrote phase_N.status='blocked' explicitly.
+  // "inferred_from_artifacts" — phase=complete + artifacts missing; older
+  // projects that pre-date the explicit guards.
+  source?: 'manifest' | 'inferred_from_artifacts';
+}
+
 export interface WorkspaceSnapshot {
   project: Project;
   creativeConcept: CreativeConcept;
@@ -457,6 +478,7 @@ export interface WorkspaceSnapshot {
   workers: WorkerStatus[];
   messages: AgentMessage[];
   workflow?: WorkflowState;
+  pipelineBlocked?: PipelineBlockedRecord | null;
   reports?: WorkspaceReports;
 }
 
