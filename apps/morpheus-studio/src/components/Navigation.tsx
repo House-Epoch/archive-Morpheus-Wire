@@ -204,6 +204,8 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
           {!showProjectChrome || !currentProject ? (
             <button
               className="btn-accent nav-create-btn"
+              type="button"
+              data-testid="home-start-creating"
               aria-label="Create new film build"
               title="Create new film build"
               onClick={handleStartCreating}
@@ -231,9 +233,11 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
                         ? `Continue from ${
                             continueGate === 'skeleton'
                               ? 'skeleton review'
-                              : continueGate === 'references'
-                                ? 'reference review'
-                                : 'timeline review'
+                              : continueGate === 'entity_review'
+                                ? 'entity review'
+                                : continueGate === 'references'
+                                  ? 'reference review'
+                                  : 'timeline review'
                           }`
                         : 'Continue becomes available when the next review gate is ready'
                   }

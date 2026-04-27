@@ -34,6 +34,6 @@ test('onboarding step 1 gates progression until story input exists', async ({ pa
 
   await nextButton.click();
 
-  await expect(page.getByText('How much creative freedom?')).toBeVisible();
+  await expect(page.getByText('How should Morpheus dream with you?')).toBeVisible();
   await expect(page.getByTestId('onboarding-submit')).toBeVisible();
 });

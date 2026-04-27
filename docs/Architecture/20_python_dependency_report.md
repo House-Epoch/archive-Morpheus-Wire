@@ -1,7 +1,7 @@
 # Python Dependency Report
 
-- Generated at: `2026-04-26T11:10:42.679991+00:00`
-- Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
+- Generated at: `2026-04-27T02:44:43.483868+00:00`
+- Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Python modules indexed: `110`
 - Internal dependency edges: `289`
 - Standard-library modules referenced: `50`
@@ -22,15 +22,15 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.prompt_assembler` -> `7` internal imports
 - `tests.test_pipeline_smoke_e2e` -> `7` internal imports
 - `handlers` -> `7` internal imports
-- `graph.frame_enricher` -> `6` internal imports
 - `tests.test_prompt_refactor_unit` -> `6` internal imports
-- `llm.project_tools` -> `6` internal imports
 - `graph.reference_collector` -> `6` internal imports
-- `graph.continuity_validator` -> `5` internal imports
-- `graph.cc_parser` -> `5` internal imports
+- `graph.frame_enricher` -> `6` internal imports
+- `llm.project_tools` -> `6` internal imports
 - `handlers.frame` -> `5` internal imports
 - `graph.runtime_state` -> `5` internal imports
 - `workspace_api` -> `5` internal imports
+- `graph.cc_parser` -> `5` internal imports
+- `graph.continuity_validator` -> `5` internal imports
 - `graph.grok_tagger` -> `5` internal imports
 - `graph.materializer` -> `4` internal imports
 
@@ -40,22 +40,22 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.store` <- `19` internal dependents
 - `graph.api` <- `19` internal dependents
 - `media_paths` <- `18` internal dependents
-- `supabase_persistence` <- `13` internal dependents
 - `llm.xai_client` <- `13` internal dependents
+- `supabase_persistence` <- `13` internal dependents
 - `usage_tracking` <- `9` internal dependents
 - `handlers.models` <- `9` internal dependents
-- `graph.reference_collector` <- `8` internal dependents
 - `handlers.base` <- `8` internal dependents
-- `telemetry` <- `7` internal dependents
+- `graph.reference_collector` <- `8` internal dependents
 - `tests.live_smoke_graph` <- `7` internal dependents
+- `telemetry` <- `7` internal dependents
 - `graph.prompt_assembler` <- `7` internal dependents
-- `graph.runtime_state` <- `6` internal dependents
 - `workspace_api` <- `6` internal dependents
+- `graph.runtime_state` <- `6` internal dependents
 - `runtime_logging` <- `6` internal dependents
-- `circuit_breaker` <- `5` internal dependents
 - `graph.frame_enricher` <- `5` internal dependents
-- `handlers.reference_pack` <- `5` internal dependents
 - `screenwire_contracts` <- `5` internal dependents
+- `handlers.reference_pack` <- `5` internal dependents
+- `run_pipeline` <- `5` internal dependents
 
 ## Standard Library Modules
 

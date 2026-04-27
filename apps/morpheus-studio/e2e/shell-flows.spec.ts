@@ -67,10 +67,10 @@ test('see-how-it-works modal opens, advances, and closes from the home screen', 
 
   await page.getByTestId('home-see-how-it-works').click();
   await expect(page.getByTestId('how-it-works-modal')).toBeVisible();
-  await expect(page.getByText('Upload Your Story')).toBeVisible();
+  await expect(page.getByText('Upload')).toBeVisible();
 
   await page.getByTestId('how-it-works-next').click();
-  await expect(page.getByText('AI Agent Analyzes')).toBeVisible();
+  await expect(page.getByText('Extract')).toBeVisible();
 
   await page.getByTestId('how-it-works-close').click();
   await expect(page.getByTestId('how-it-works-modal')).toHaveCount(0);
@@ -106,7 +106,7 @@ test('existing project selection hydrates the workspace, shows worker state, and
   await expect(page.getByText('Rendering storyboard passes...')).toBeVisible();
 
   await page.getByTestId('nav-back-to-projects').click();
-  await expect(page.getByText('Recent productions')).toBeVisible();
+  await expect(page.getByText('All film builds')).toBeVisible();
 
   const calls = await readBridgeCallLog(page);
   expect(calls.returnToProjects).toBe(1);

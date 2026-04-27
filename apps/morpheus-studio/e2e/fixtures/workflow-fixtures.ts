@@ -177,6 +177,16 @@ export const skeletonReviewSnapshot = {
   },
 };
 
+export const entityReviewSnapshot = {
+  ...baseSnapshot('entity_review', 42),
+  workflow: {
+    approvals: {
+      skeleton: FIXTURE_TIMESTAMP,
+    },
+    changeRequests: [],
+  },
+};
+
 export const referenceReviewSnapshot = {
   ...baseSnapshot('reference_review', 58),
   workflow: {

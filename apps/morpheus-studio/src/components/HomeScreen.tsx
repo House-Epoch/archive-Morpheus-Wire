@@ -548,14 +548,24 @@ export function HomeScreen() {
                   <span>average clarity</span>
                 </div>
               </div>
-              <button
-                type="button"
-                className="directory-folder-link"
-                onClick={() => void handleProjectClick(featuredProject)}
-              >
-                <ArrowRight size={15} />
-                Jump back into the last visual build
-              </button>
+              <div className="directory-stats-actions">
+                <button
+                  type="button"
+                  className="directory-folder-link"
+                  data-testid="home-see-how-it-works"
+                  onClick={() => setShowHowItWorks(true)}
+                >
+                  See how it works
+                </button>
+                <button
+                  type="button"
+                  className="directory-folder-link"
+                  onClick={() => void handleProjectClick(featuredProject)}
+                >
+                  <ArrowRight size={15} />
+                  Jump back into the last visual build
+                </button>
+              </div>
             </aside>
           </div>
         ) : (
@@ -563,10 +573,15 @@ export function HomeScreen() {
             <span className="workspace-empty-kicker">Dream queue empty</span>
             <h2>Start with an idea.</h2>
             <p>Share a prompt, script, or reference images. Morpheus Wire will build the first visual workspace from there.</p>
-            <button type="button" className="btn-accent" onClick={openCreateProjectModal}>
-              <Plus size={15} />
-              Start the first film build
-            </button>
+            <div className="directory-empty-actions">
+              <button type="button" className="btn-secondary" data-testid="home-see-how-it-works" onClick={() => setShowHowItWorks(true)}>
+                See how it works
+              </button>
+              <button type="button" className="btn-accent" onClick={openCreateProjectModal}>
+                <Plus size={15} />
+                Start the first film build
+              </button>
+            </div>
           </div>
         )}
 
