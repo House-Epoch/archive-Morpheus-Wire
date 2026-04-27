@@ -48,7 +48,53 @@ if [[ -f .env.local ]]; then
   set +a
 fi
 
-DATA_DIR="${SCREENWIRE_LOCAL_DATA_DIR:-/data}"
+# Pick a Python interpreter at runtime. On Windows the App-Store stub at
+# `python3` returns "Python was not found; run without arguments to install
+# from the Microsoft Store" without ever launching the interpreter, so this
+# script's `python3 server.py &` would silently fail and only `[local-dev]
+# Shutting down child processes` would be visible. Detect it once here.
+if [[ -n "${PYTHON:-}" ]]; then
+  PY="${PYTHON}"
+elif command -v python3 >/dev/null 2>&1 && python3 -V >/dev/null 2>&1; then
+  PY=python3
+else
+  PY=python
+fi
+echo "[local-dev] Python interpreter: ${PY} ($(${PY} -V 2>&1))"
+
+# Force utf-8 on Windows. Without this, Python's stdin/stdout/stderr default
+# to cp1252 and the very first `print()` of a log header that contains a →
+# (or any non-ASCII glyph) crashes the subprocess with `UnicodeEncodeError`,
+# so e.g. `phase_2_morpheus()` exits 1 the moment it logs its banner. Linux
+# / Railway already default to utf-8 so this is a no-op on those platforms.
+export PYTHONUTF8="${PYTHONUTF8:-1}"
+export PYTHONIOENCODING="${PYTHONIOENCODING:-utf-8}"
+
+# Default the data dir to a Windows-friendly path on Windows. `cygpath -w`
+# converts `/c/Users/<u>/.morpheuse-local-data` -> `C:\Users\<u>\.morpheuse-local-data`
+# so Python's `Path(...).resolve()` on the worker subprocess doesn't
+# concatenate `/data/...` (the Railway prod path baked into `.env`) onto
+# the wrong drive. If `cygpath` isn't on PATH (rare outside Git Bash) fall
+# back to a sed translation; if neither path applies (Linux / macOS dev),
+# keep the existing `/data` default for parity with Railway.
+if [[ -z "${SCREENWIRE_LOCAL_DATA_DIR:-}" ]]; then
+  case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*)
+      _local_data_posix="${HOME}/.morpheuse-local-data"
+      mkdir -p "${_local_data_posix}/projects" "${_local_data_posix}/logs" "${_local_data_posix}/tmp"
+      if command -v cygpath >/dev/null 2>&1; then
+        SCREENWIRE_LOCAL_DATA_DIR="$(cygpath -w "${_local_data_posix}")"
+      else
+        SCREENWIRE_LOCAL_DATA_DIR="$(echo "${_local_data_posix}" | sed 's|^/c/|C:/|; s|^/d/|D:/|; s|^/e/|E:/|')"
+      fi
+      ;;
+    *)
+      SCREENWIRE_LOCAL_DATA_DIR="/data"
+      ;;
+  esac
+fi
+
+DATA_DIR="${SCREENWIRE_LOCAL_DATA_DIR}"
 
 export PYTHONUNBUFFERED=1
 export PYTHONDONTWRITEBYTECODE=1
@@ -62,7 +108,13 @@ export WEB_PORT="${WEB_PORT:-3000}"
 export SW_SERVER_URL="${SW_SERVER_URL:-http://127.0.0.1:${SW_PORT}}"
 export SCREENWIRE_EXECUTION_MODE="${SCREENWIRE_EXECUTION_MODE:-queue}"
 export SCREENWIRE_LOCAL_DEV=1
-export SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS="${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS:-1}"
+# Default OFF so a developer's laptop does not race the production worker
+# pool for live customer jobs. Earlier sessions saw a local worker pull a
+# prod project's `frame_generation` job and then 502/exit-1 it 9× in a row
+# — the production worker was idle the whole time because the local one
+# had won the claim. Opt in explicitly when you actually want queue parity:
+#   SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 bin/local-dev.sh
+export SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS="${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS:-0}"
 export SCREENWIRE_WORKER_ORIGIN="${SCREENWIRE_WORKER_ORIGIN:-local-dev}"
 export SCREENWIRE_WORKER_NAME="${SCREENWIRE_WORKER_NAME:-local-${USER:-user}-${HOSTNAME:-host}-$$}"
 export SCREENWIRE_WORKER_HEALTH_PORT="${SCREENWIRE_WORKER_HEALTH_PORT:-8001}"
@@ -133,7 +185,7 @@ require_supabase_env_for_mode() {
 
 spawn_sidecar() {
   echo "[local-dev] Starting server.py sidecar on :${SW_PORT} (SCREENWIRE_SERVICE_ROLE=web)"
-  SCREENWIRE_SERVICE_ROLE=web python3 server.py &
+  SCREENWIRE_SERVICE_ROLE=web "${PY}" server.py &
   SIDECAR_PID=$!
 }
 
@@ -143,13 +195,13 @@ spawn_worker() {
   # the sidecar has already been started by this script. When running
   # `bin/local-dev.sh worker` standalone we assume the dev is pointing
   # SW_SERVER_URL at another running sidecar.
-  SCREENWIRE_SERVICE_ROLE=worker python3 workers/supabase_pipeline_worker.py &
+  SCREENWIRE_SERVICE_ROLE=worker "${PY}" workers/supabase_pipeline_worker.py &
   WORKER_PID=$!
 }
 
 spawn_gateway() {
   echo "[local-dev] Starting web_gateway.py on :${WEB_PORT}"
-  PORT="${WEB_PORT}" python3 web_gateway.py &
+  PORT="${WEB_PORT}" "${PY}" web_gateway.py &
   GATEWAY_PID=$!
 }
 

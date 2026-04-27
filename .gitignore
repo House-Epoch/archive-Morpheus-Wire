@@ -51,4 +51,6 @@ docs/Architecture/*
 # Test artifacts
 tests/projects/
 .test-artifacts/
+.test_artifacts/
 .claude/scheduled_tasks.lock
+.claude/settings.local.json
