@@ -785,13 +785,18 @@ _PYDANTIC_TYPE_SUFFIX_RE = re.compile(r"\s*\[type=[^\]]*\]\s*$")
 # explicit clear-failure + retry rather than the previous infinite
 # catch-up loop.
 _PHASE_3_REFERENCES_BLOCKED_EXIT_CODE = 42
+# Phase-5 video block: every clip generation failed (typically a Replicate
+# outage / API key revocation). Same shape as the phase-3 partial checkpoint —
+# manifest is stamped phase_5.status='blocked' before the deterministic exit.
+_PHASE_5_VIDEO_BLOCKED_EXIT_CODE = 43
 
 
 def _classify_failure_cause(stderr_tail: list[str], return_code: int) -> str:
     """Classify a subprocess failure into a closed failure-bucket vocabulary.
 
-    Returns one of ``phase_3_references_blocked`` | ``pydantic_validation``
-    | ``replicate_api`` | ``xai_api`` | ``oom`` | ``disk_full`` |
+    Returns one of ``phase_3_references_blocked`` |
+    ``phase_5_video_blocked`` | ``pydantic_validation`` |
+    ``replicate_api`` | ``xai_api`` | ``oom`` | ``disk_full`` |
     ``supabase_timeout`` | ``unknown``.
 
     ``stderr_tail`` is the last N stderr lines captured by
@@ -800,12 +805,14 @@ def _classify_failure_cause(stderr_tail: list[str], return_code: int) -> str:
     cause of death. The match is case-insensitive substring on the joined
     tail. Precedence is the declaration order above.
     """
-    # The phase-3 blocked exit happens via sys.exit(42) in run_pipeline.py
-    # right after block_phase() writes the manifest. It's deterministic,
-    # not a subprocess crash — classify first so pydantic/replicate regex
-    # markers on the preceding stderr can't hijack it.
+    # The phase-N blocked exits happen via sys.exit(42 | 43) in run_pipeline.py
+    # right after block_phase() writes the manifest. They're deterministic,
+    # not subprocess crashes — classify first so pydantic/replicate regex
+    # markers on the preceding stderr can't hijack the bucket.
     if return_code == _PHASE_3_REFERENCES_BLOCKED_EXIT_CODE:
         return "phase_3_references_blocked"
+    if return_code == _PHASE_5_VIDEO_BLOCKED_EXIT_CODE:
+        return "phase_5_video_blocked"
 
     tail = list(stderr_tail[-40:]) if stderr_tail else []
     non_empty = [line for line in tail if line.strip()]

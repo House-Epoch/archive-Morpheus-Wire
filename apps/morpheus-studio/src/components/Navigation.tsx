@@ -48,6 +48,26 @@ interface NavigationProps {
   onOpenTeamConsole?(): void;
 }
 
+function formatBlockedReason(reason: string): string {
+  // Map machine-readable failure_cause values onto human copy. Centralising
+  // keeps the same vocabulary used by run_pipeline.block_phase + the worker's
+  // _classify_failure_cause mapping. Unknown reasons fall back to a sentence-
+  // cased version so a new code shipped on the backend without a UI release
+  // still renders something readable.
+  const mapping: Record<string, string> = {
+    reference_assets_incomplete: 'Reference assets did not finish — some cast, location, or prop images failed to render',
+    video_clips_incomplete: 'Video clip generation finished but produced no clips — the model API likely rejected every frame',
+    composed_frames_incomplete: 'Frame composition finished but produced no images — the model API likely rejected every frame',
+    unknown: 'Pipeline blocked — see the activity feed for details',
+  };
+  if (mapping[reason]) {
+    return mapping[reason];
+  }
+  return reason
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
   const {
     currentView,
@@ -60,6 +80,7 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
     timelineFrames,
     selectedFrameId,
     reports,
+    pipelineBlocked,
   } = useMorpheusStore();
   const [isContinuing, setIsContinuing] = useState(false);
   // handleBackToProjects is now synchronous (no awaited backend), so
@@ -266,6 +287,20 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
             aria-live="polite"
           >
             {continueErrorLabel}
+          </div>
+        ) : null}
+        {showProjectChrome && pipelineBlocked ? (
+          <div
+            className="nav-inline-error nav-pipeline-blocked"
+            data-testid="pipeline-blocked-banner"
+            data-pipeline-blocked-phase={pipelineBlocked.phase}
+            data-pipeline-blocked-source={pipelineBlocked.source ?? 'manifest'}
+            title={`${pipelineBlocked.phaseLabel} blocked: ${pipelineBlocked.reason}${
+              pipelineBlocked.blockedAt ? ` (at ${pipelineBlocked.blockedAt})` : ''
+            }`}
+            aria-live="polite"
+          >
+            {pipelineBlocked.phaseLabel} blocked — {formatBlockedReason(pipelineBlocked.reason)}
           </div>
         ) : null}
       </div>

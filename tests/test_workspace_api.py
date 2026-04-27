@@ -16,6 +16,7 @@ from workspace_api import (
     clear_pipeline_invalidations,
     create_graph_node,
     delete_graph_node,
+    derive_pipeline_blocked,
     load_pipeline_invalidations,
     load_workspace_state,
     mark_project_file_change,
@@ -1526,3 +1527,155 @@ def test_entity_status_falls_back_to_graph_when_manifest_status_empty(tmp_path: 
     assert by_id["cast_julie"]["status"] == "generated"
     assert by_id["loc_field"]["status"] == "generated"
     assert by_id["prop_football"]["status"] == "generated"
+
+
+# -- derive_pipeline_blocked ---------------------------------------------------
+# Covers both surfacing paths added 2026-04-27 to fix the live "FEED STALLED"
+# behavior on Frame Budget Test (phase 5 worker reported complete with
+# failedCount=192, completedCount=0, project stuck at generating_video for ~16h).
+
+def test_derive_pipeline_blocked_returns_none_when_no_phase_blocked() -> None:
+    manifest = {
+        "phases": {
+            "phase_0": {"status": "complete"},
+            "phase_5": {"status": "running"},
+        }
+    }
+    assert derive_pipeline_blocked(manifest) is None
+
+
+def test_derive_pipeline_blocked_explicit_phase_status() -> None:
+    manifest = {
+        "phases": {
+            "phase_3": {
+                "status": "blocked",
+                "blockedReason": "reference_assets_incomplete",
+                "blockedAt": "2026-04-26T11:25:43+00:00",
+                "blockedDetails": {"cast_ready": 1, "cast_expected": 5},
+            }
+        }
+    }
+    blocked = derive_pipeline_blocked(manifest)
+    assert blocked is not None
+    assert blocked["phase"] == 3
+    assert blocked["phaseLabel"] == "References"
+    assert blocked["reason"] == "reference_assets_incomplete"
+    assert blocked["blockedAt"] == "2026-04-26T11:25:43+00:00"
+    assert blocked["details"] == {"cast_ready": 1, "cast_expected": 5}
+    assert blocked["source"] == "manifest"
+
+
+def test_derive_pipeline_blocked_picks_latest_explicit_block() -> None:
+    # Multiple blocks shouldn't be possible in practice (the pipeline halts on
+    # the first one), but the highest-numbered phase is the most recent
+    # operator-actionable signal — assert the tie-break behaviour explicitly.
+    manifest = {
+        "phases": {
+            "phase_3": {
+                "status": "blocked",
+                "blockedReason": "reference_assets_incomplete",
+            },
+            "phase_5": {
+                "status": "blocked",
+                "blockedReason": "video_clips_incomplete",
+            },
+        }
+    }
+    blocked = derive_pipeline_blocked(manifest)
+    assert blocked is not None
+    assert blocked["phase"] == 5
+    assert blocked["reason"] == "video_clips_incomplete"
+
+
+def test_derive_pipeline_blocked_infers_phase5_from_artifacts() -> None:
+    # The exact shape behind the live Frame Budget Test stall: manifest claims
+    # phase_5 complete (worker subprocess returned 0), but allClipsReady is
+    # False because every Replicate call in the sweep failed. derive_pipeline_blocked
+    # must infer the block so the UI surfaces "Video blocked" instead of parking
+    # on a stale "RENDERING VIDEO 75%" pill.
+    manifest = {
+        "phases": {
+            "phase_4": {"status": "complete"},
+            "phase_5": {"status": "complete"},
+        }
+    }
+    artifact_progress = {
+        "expectedFrameCount": 64,
+        "composedFrameCount": 64,
+        "clipCount": 0,
+        "allComposedFramesReady": True,
+        "allClipsReady": False,
+    }
+    blocked = derive_pipeline_blocked(manifest, artifact_progress)
+    assert blocked is not None
+    assert blocked["phase"] == 5
+    assert blocked["reason"] == "video_clips_incomplete"
+    assert blocked["details"] == {"expected_clips": 64, "produced_clips": 0}
+    assert blocked["source"] == "inferred_from_artifacts"
+
+
+def test_derive_pipeline_blocked_infers_phase4_from_artifacts() -> None:
+    manifest = {"phases": {"phase_4": {"status": "complete"}}}
+    artifact_progress = {
+        "expectedFrameCount": 20,
+        "composedFrameCount": 0,
+        "clipCount": 0,
+        "allComposedFramesReady": False,
+        "allClipsReady": False,
+    }
+    blocked = derive_pipeline_blocked(manifest, artifact_progress)
+    assert blocked is not None
+    assert blocked["phase"] == 4
+    assert blocked["reason"] == "composed_frames_incomplete"
+    assert blocked["details"] == {"expected_frames": 20, "produced_frames": 0}
+    assert blocked["source"] == "inferred_from_artifacts"
+
+
+def test_derive_pipeline_blocked_no_inference_without_artifact_progress() -> None:
+    # Without artifact_progress, only explicit manifest blocks count. A phase
+    # marked complete with no artifacts argument must NOT be treated as blocked
+    # — we don't have enough info to know whether the artifacts are missing.
+    manifest = {"phases": {"phase_5": {"status": "complete"}}}
+    assert derive_pipeline_blocked(manifest) is None
+
+
+def test_derive_pipeline_blocked_no_inference_when_expected_count_zero() -> None:
+    # An empty graph (no frames yet) shouldn't trigger an inferred block —
+    # there's nothing to compose / generate clips from in the first place.
+    manifest = {"phases": {"phase_5": {"status": "complete"}}}
+    artifact_progress = {
+        "expectedFrameCount": 0,
+        "composedFrameCount": 0,
+        "clipCount": 0,
+        "allComposedFramesReady": False,
+        "allClipsReady": False,
+    }
+    assert derive_pipeline_blocked(manifest, artifact_progress) is None
+
+
+def test_derive_pipeline_blocked_explicit_wins_over_inference() -> None:
+    # If a phase is explicitly blocked (operator has actionable detail), surface
+    # that record even when artifact-floor inference would also fire — the
+    # explicit reason carries the failure_cause + counts the operator needs.
+    manifest = {
+        "phases": {
+            "phase_3": {
+                "status": "blocked",
+                "blockedReason": "reference_assets_incomplete",
+                "blockedDetails": {"cast_ready": 1},
+            },
+            "phase_5": {"status": "complete"},
+        }
+    }
+    artifact_progress = {
+        "expectedFrameCount": 10,
+        "composedFrameCount": 10,
+        "clipCount": 0,
+        "allComposedFramesReady": True,
+        "allClipsReady": False,
+    }
+    blocked = derive_pipeline_blocked(manifest, artifact_progress)
+    assert blocked is not None
+    assert blocked["phase"] == 3
+    assert blocked["source"] == "manifest"
+    assert blocked["reason"] == "reference_assets_incomplete"

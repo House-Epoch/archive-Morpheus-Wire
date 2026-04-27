@@ -431,3 +431,90 @@ def test_sync_project_tree_reuploads_graph_storage_object_after_patches(tmp_path
 
     # Snapshot push order is unchanged.
     assert upsert_reasons == ["tree_sync", "tree_sync_storage_pointers"]
+
+
+# ── _upload_storage_object: PUT semantics for idempotent upsert (2026-04-27) ──
+# Pins the fix that resolved the live "Worker error: Supabase request failed:
+# POST /storage/v1/object/project-assets/.../graph/narrative_graph.json -> 400"
+# stall on Phase 2 first runs. Supabase's POST endpoint is "create-only"; the
+# edge gateway returns an opaque HTML 400 on subsequent POSTs to the same path
+# even when x-upsert: true is set. PUT collapses both create and update into a
+# single idempotent path so the worker doesn't crash on re-attempts.
+
+def test_upload_storage_object_uses_put_with_upsert_header(tmp_path: Path) -> None:
+    persistence = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+    captured: dict[str, object] = {}
+
+    async def fake_request(method: str, path: str, *, headers: dict | None = None, content: bytes | None = None, **_kwargs):
+        captured["method"] = method
+        captured["path"] = path
+        captured["headers"] = dict(headers or {})
+        captured["content_len"] = len(content or b"")
+        return None
+
+    persistence._request = fake_request  # type: ignore[method-assign]
+
+    asyncio.run(
+        persistence._upload_storage_object(
+            "project-assets",
+            "verify_10frame_fix_1777308579317/graph/narrative_graph.json",
+            b'{"frames": {}}',
+            content_type="application/json",
+        )
+    )
+
+    assert captured["method"] == "PUT", (
+        f"Expected PUT for idempotent upsert; got {captured['method']!r}. "
+        "POST returns an opaque edge-level HTML 400 on subsequent uploads to "
+        "the same path even with x-upsert: true."
+    )
+    assert "/storage/v1/object/project-assets/" in str(captured["path"])
+    assert captured["headers"].get("x-upsert") == "true"
+    assert captured["content_len"] == len(b'{"frames": {}}')
+
+
+def test_upload_storage_object_rejects_empty_content(tmp_path: Path) -> None:
+    # Empty payloads were the second observed failure mode — Supabase / its
+    # WAF rejects 0-byte bodies before reaching the Storage handler, surfacing
+    # as another opaque HTML 400. The fast-fail check converts that into a
+    # clear ValueError so the caller knows what's happening.
+    persistence = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+    requests_made: list[str] = []
+
+    async def fake_request(method: str, path: str, **_kwargs):
+        requests_made.append(method)
+        return None
+
+    persistence._request = fake_request  # type: ignore[method-assign]
+
+    try:
+        asyncio.run(
+            persistence._upload_storage_object(
+                "project-assets",
+                "p/graph/narrative_graph.json",
+                b"",
+                content_type="application/json",
+            )
+        )
+    except ValueError as exc:
+        assert "empty content" in str(exc)
+    else:
+        raise AssertionError("Expected ValueError on empty payload")
+
+    assert requests_made == [], "No HTTP request should have been issued for empty content"

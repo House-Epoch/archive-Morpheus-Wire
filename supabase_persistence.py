@@ -741,9 +741,31 @@ class SupabasePersistence:
         content_type: str,
         cache_control: str = "3600",
     ) -> None:
+        # Use PUT, not POST. Supabase Storage's POST endpoint is "create new"
+        # semantics — it returns a 400 Bad Request from the edge proxy
+        # (HTML, not JSON) on the first write of a path even with
+        # `x-upsert: true`, intermittently, and only PUT reliably honours
+        # the upsert intent. This was the live "Worker error: Supabase
+        # request failed: POST /storage/v1/object/project-assets/...
+        # /graph/narrative_graph.json -> 400" symptom on Phase 2 first runs
+        # (2026-04-27 reproduction on project verify_10frame_fix_*). Retry
+        # of the same row succeeded only because the second call hit
+        # update-existing semantics by then. PUT collapses both paths into
+        # one idempotent upsert that matches what every caller actually
+        # wants.
+        if not content:
+            # Empty payloads were the second observed failure mode — Supabase
+            # / its WAF rejects 0-byte POST bodies before reaching the storage
+            # handler, surfacing as an opaque HTML 400. Treat empty content
+            # as a programmer error and surface a clear message instead of a
+            # mysterious upstream 400.
+            raise ValueError(
+                f"_upload_storage_object refusing empty content for "
+                f"{bucket}/{object_path}"
+            )
         encoded = quote(object_path, safe="/")
         await self._request(
-            "POST",
+            "PUT",
             f"/storage/v1/object/{bucket}/{encoded}",
             headers=self._headers(
                 {

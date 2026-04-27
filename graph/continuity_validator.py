@@ -470,7 +470,11 @@ _REQUIRED_FRAME_FIELDS = [
     ("background.camera_facing", lambda f: f.background.camera_facing),
 ]
 
-_REQUIRED_CAST_STATE_FIELDS = [
+# Full enrichment required for cast members the camera is grammatically
+# focused on (SUBJECT) or that the action is directed at (OBJECT). The
+# downstream prompt assembler reads every one of these to compose the
+# image; missing values produce hallucinated or contradictory frames.
+_REQUIRED_CAST_STATE_FIELDS_FOCAL = [
     ("screen_position",  lambda cs: cs.screen_position),
     ("looking_at",       lambda cs: cs.looking_at),
     ("emotion",          lambda cs: cs.emotion),
@@ -478,6 +482,36 @@ _REQUIRED_CAST_STATE_FIELDS = [
     ("facing_direction", lambda cs: cs.facing_direction),
     ("eye_direction",    lambda cs: cs.eye_direction),
 ]
+
+# Minimum viable fields for cast members who are visible but not focal —
+# BACKGROUND (ambient presence) and PARTIAL (over-the-shoulder, hand only,
+# off-screen-but-implied). Demanding the full focal set on these caused
+# false-positive Phase-2C hard halts on legitimate skeletons:
+#   - Swarm / abstract entities (e.g. cast_fireflies in the 2026-04-27
+#     firefly skeleton: gender=neutral, age=timeless, skin=n/a) where
+#     posture / facing_direction / eye_direction don't have meaningful
+#     values, and Haiku enrichment correctly returns nothing.
+#   - Crowd / extras whose detailed staging is intentionally left to the
+#     image model rather than authored beat-by-beat.
+# screen_position is still required because the prompt assembler needs at
+# least a position hint to place them in the frame.
+_REQUIRED_CAST_STATE_FIELDS_AMBIENT = [
+    ("screen_position",  lambda cs: cs.screen_position),
+]
+
+
+def _required_cast_state_fields(frame_role: CastFrameRole) -> list:
+    """Pick the field bundle for a cast member's frame role.
+
+    REFERENCED is filtered out by the caller (the cast isn't physically
+    present, so no staging applies). The split between focal and ambient
+    matches the prompt assembler's ladder: focal cast carry the full
+    composition; ambient cast just need a position so they don't fall out
+    of frame.
+    """
+    if frame_role in (CastFrameRole.BACKGROUND, CastFrameRole.PARTIAL):
+        return _REQUIRED_CAST_STATE_FIELDS_AMBIENT
+    return _REQUIRED_CAST_STATE_FIELDS_FOCAL
 
 
 def _check_data_completeness(graph: NarrativeGraph) -> list[dict]:
@@ -498,7 +532,7 @@ def _check_data_completeness(graph: NarrativeGraph) -> list[dict]:
             if cs.frame_role == CastFrameRole.REFERENCED:
                 continue
             label = _cast_label(graph, cs.cast_id)
-            for field_name, getter in _REQUIRED_CAST_STATE_FIELDS:
+            for field_name, getter in _required_cast_state_fields(cs.frame_role):
                 if not getter(cs):
                     issues.append(_issue(
                         "ERROR",

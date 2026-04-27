@@ -1935,6 +1935,119 @@ def _status_from_phase_files(
     return "onboarding", progress
 
 
+_PIPELINE_BLOCKED_PHASE_LABELS = {
+    1: "Narrative",
+    2: "Graph",
+    3: "References",
+    4: "Frames",
+    5: "Video",
+    6: "Export",
+}
+
+
+def derive_pipeline_blocked(
+    manifest: dict[str, Any],
+    artifact_progress: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Surface a "phase N blocked" record from the manifest, or ``None``.
+
+    Two paths feed this surface:
+
+    1. **Explicit block** — ``run_pipeline.block_phase`` writes
+       ``manifest.phases.phase_N.status = "blocked"`` plus ``blockedReason`` /
+       ``blockedDetails`` / ``blockedAt`` when a phase ran to its natural end
+       without producing the expected artifacts (zero references uploaded,
+       zero video clips generated, etc.). This is the new Phase-5 guard added
+       2026-04-27 mirroring the existing Phase-3 partial-checkpoint pattern.
+
+    2. **Implicit block** — older projects that ran before the explicit guards
+       landed can sit at ``phase_N.status = "complete"`` in the manifest
+       while ``allComposedFramesReady`` / ``allClipsReady`` are still ``False``.
+       The status-derivation logic correctly holds them at
+       ``generating_frames`` / ``generating_video`` because the artifact floor
+       is unmet, but the UI parks on a "RENDERING …" pill forever (see the
+       live "FEED STALLED" report on the Frame Budget Test project — phase 5
+       worker reported complete with ``failedCount=192, completedCount=0``,
+       leaving the project stuck for ~16 h before the staleness banner kicked
+       in). When ``artifact_progress`` is passed, infer the block from the
+       phase=complete + artifacts-missing combination so the UI surfaces the
+       correct error without waiting for a manifest backfill.
+
+    Pick the highest-numbered blocked phase (the one closest to the export
+    side of the pipeline) so the surfaced reason matches what the user was
+    most recently trying to do. Returns ``None`` when nothing is blocked.
+
+    Pure / read-only — no side effects, no I/O. Safe to call inside the
+    workspace snapshot cache hot path.
+    """
+    phases = manifest.get("phases") if isinstance(manifest, dict) else None
+    if not isinstance(phases, dict):
+        return None
+
+    # 1. Explicit block first — operator-actionable record wins over inference.
+    for phase_number in range(6, -1, -1):
+        phase = phases.get(f"phase_{phase_number}")
+        if not isinstance(phase, dict):
+            continue
+        status = str(phase.get("status") or "").strip().lower()
+        if status != "blocked":
+            continue
+        details = phase.get("blockedDetails")
+        if not isinstance(details, dict):
+            details = None
+        return {
+            "phase": phase_number,
+            "phaseLabel": _PIPELINE_BLOCKED_PHASE_LABELS.get(phase_number, f"Phase {phase_number}"),
+            "reason": str(phase.get("blockedReason") or "").strip() or "unknown",
+            "blockedAt": phase.get("blockedAt") or None,
+            "details": details,
+            "source": "manifest",
+        }
+
+    # 2. Implicit block — phase says complete, artifacts say not.
+    if not isinstance(artifact_progress, dict):
+        return None
+    expected_frames = int(artifact_progress.get("expectedFrameCount") or 0)
+    if expected_frames <= 0:
+        return None
+
+    def _phase_complete(num: int) -> bool:
+        phase = phases.get(f"phase_{num}")
+        if not isinstance(phase, dict):
+            return False
+        return str(phase.get("status") or "").strip().lower() == "complete"
+
+    # Phase 5 inferred: video phase claims complete, no clips on disk.
+    if _phase_complete(5) and not artifact_progress.get("allClipsReady"):
+        clip_count = int(artifact_progress.get("clipCount") or 0)
+        return {
+            "phase": 5,
+            "phaseLabel": _PIPELINE_BLOCKED_PHASE_LABELS[5],
+            "reason": "video_clips_incomplete",
+            "blockedAt": None,
+            "details": {
+                "expected_clips": expected_frames,
+                "produced_clips": clip_count,
+            },
+            "source": "inferred_from_artifacts",
+        }
+    # Phase 4 inferred: frame phase claims complete, no composed frames on disk.
+    if _phase_complete(4) and not artifact_progress.get("allComposedFramesReady"):
+        composed = int(artifact_progress.get("composedFrameCount") or 0)
+        return {
+            "phase": 4,
+            "phaseLabel": _PIPELINE_BLOCKED_PHASE_LABELS[4],
+            "reason": "composed_frames_incomplete",
+            "blockedAt": None,
+            "details": {
+                "expected_frames": expected_frames,
+                "produced_frames": composed,
+            },
+            "source": "inferred_from_artifacts",
+        }
+    return None
+
+
 def classify_ui_gate(path: str) -> str:
     text = str(path or "").lower()
     if "/concept" in text:
@@ -3355,6 +3468,8 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
         manifest = load_json(project_dir / "project_manifest.json", {})
         onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
         completion_state = phase_completion_state(project_dir, manifest)
+        graph_for_artifacts = _graph_data(project_dir)
+        artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph_for_artifacts)
         project = _build_project_summary(project_id, project_dir, manifest, onboarding, completion_state=completion_state)
         creative_concept = _build_creative_concept(project_dir, manifest, onboarding)
         skeleton_plan = _build_skeleton_plan(project_dir)
@@ -3395,6 +3510,12 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "workers": [],
             "messages": _build_chat_history(project_dir),
             "workflow": workspace_state,
+            # Surface manifest.phase_N.status='blocked' as a top-level field so
+            # the UI can render an actionable "Phase X blocked: <reason>" banner
+            # instead of parking on a stale RENDERING pill. Centralised in
+            # derive_pipeline_blocked so the gateway, sidecar, and any future
+            # consumer agree on the shape — see also CONCURRENCY_ROADMAP B3.
+            "pipelineBlocked": derive_pipeline_blocked(manifest, artifact_progress),
             "reports": {
                 "projectReport": _project_file_url(project_dir, report_path.relative_to(project_dir)) if report_path.exists() else None,
                 "videoPromptProjection": _project_file_url(project_dir, video_projection.relative_to(project_dir)) if video_projection.exists() else None,
@@ -3424,6 +3545,7 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "workers": [],
             "messages": [],
             "workflow": None,
+            "pipelineBlocked": None,
             "reports": {
                 "projectReport": None,
                 "videoPromptProjection": None,

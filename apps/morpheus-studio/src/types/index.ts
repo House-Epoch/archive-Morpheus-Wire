@@ -445,6 +445,27 @@ export interface WorkflowState {
   }>;
 }
 
+// Surfaced by workspace_api.derive_pipeline_blocked when a phase exits with
+// `manifest.phases.phase_N.status === "blocked"` (explicit block_phase) OR
+// when phase_N is "complete" but the artifact floor (allClipsReady /
+// allComposedFramesReady) is unmet (older projects that ran before the
+// explicit guards landed). Lets the UI render an actionable
+// "Phase X blocked: <reason>" banner instead of parking on a stale RENDERING
+// pill — the symptom behind the live "FEED STALLED" report on Frame Budget
+// Test (2026-04-27, 192 video clips failed but project status held at
+// generating_video).
+export interface PipelineBlockedRecord {
+  phase: number;
+  phaseLabel: string;
+  reason: string;
+  blockedAt?: string | null;
+  details?: Record<string, unknown> | null;
+  // "manifest" — block_phase wrote phase_N.status='blocked' explicitly.
+  // "inferred_from_artifacts" — phase=complete + artifacts missing; older
+  // projects that pre-date the explicit guards.
+  source?: 'manifest' | 'inferred_from_artifacts';
+}
+
 export interface WorkspaceSnapshot {
   project: Project;
   creativeConcept: CreativeConcept;
@@ -457,6 +478,7 @@ export interface WorkspaceSnapshot {
   workers: WorkerStatus[];
   messages: AgentMessage[];
   workflow?: WorkflowState;
+  pipelineBlocked?: PipelineBlockedRecord | null;
   reports?: WorkspaceReports;
 }
 
