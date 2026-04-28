@@ -27,6 +27,19 @@ def test_should_persist_rel_path_skips_cache_and_queue() -> None:
     assert should_persist_rel_path("dispatch/manifest_queue/update.json") is False
 
 
+def test_should_persist_rel_path_skips_gitkeep_placeholders() -> None:
+    """`.gitkeep` files are git directory placeholders (zero-byte sentinels);
+    sending them through `_upload_storage_object` trips the empty-content
+    guard added in dce94c1 and crashes `_spawn_pipeline_phase_job` with a
+    503 on every fresh project's first skeleton-generate. They must be
+    filtered upstream."""
+    assert should_persist_rel_path("creative_output/scenes/.gitkeep") is False
+    assert should_persist_rel_path("frames/composed/.gitkeep") is False
+    assert should_persist_rel_path(".gitkeep") is False
+    # A real file inside the same directory still persists.
+    assert should_persist_rel_path("creative_output/scenes/scene_01.json") is True
+
+
 def test_project_metadata_from_dir_reads_manifest_and_onboarding(tmp_path: Path) -> None:
     (tmp_path / "source_files").mkdir(parents=True, exist_ok=True)
     (tmp_path / "project_manifest.json").write_text(

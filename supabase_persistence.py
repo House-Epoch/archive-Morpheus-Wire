@@ -273,6 +273,26 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
         return False
     if rel.startswith("graph/assembly_queue/"):
         return False
+    # `.gitkeep` is a git directory-placeholder convention — a zero-byte
+    # file whose only job is to make an otherwise-empty directory
+    # appear in `git ls-files`. The project scaffolder writes them
+    # under `creative_output/scenes/`, `frames/composed/`, etc. so the
+    # tree exists before the pipeline starts dropping artifacts. They
+    # are never meaningful payloads and uploading them collides with
+    # the empty-content guard in `_upload_storage_object` (added in
+    # dce94c1), causing `_spawn_pipeline_phase_job` to 503 on every
+    # fresh project's first skeleton-generate (live symptom on
+    # `interknotted_1777348101659`, 2026-04-28). Skipping them upstream
+    # fixes the spawn AND avoids polluting `screenwire_project_assets`
+    # with rows for files that never carry data.
+    #
+    # Note on the `gitkeep` (no leading dot) case: `_normalize_rel_path`
+    # uses `lstrip("./")` which strips leading `.` characters one-by-one,
+    # so a top-level `.gitkeep` arrives here as `gitkeep`. Both forms
+    # are checked so a stray scaffolder write can't slip through.
+    basename = rel.rsplit("/", 1)[-1]
+    if basename in {".gitkeep", "gitkeep"}:
+        return False
     return True
 
 
