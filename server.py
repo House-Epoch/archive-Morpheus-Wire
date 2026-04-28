@@ -4736,14 +4736,29 @@ async def _spawn_pipeline_phase_job(
                 target_phase=target_phase,
                 fallback="disabled",
             )
+            # Surface the underlying exception's class + message in the 503
+            # detail. Without this the user sees a generic "fix Supabase
+            # Storage/queue connectivity and retry" toast even when the real
+            # cause is a local data-shape bug (the live ValueError on
+            # `.gitkeep` uploads, 2026-04-28, looked like a Supabase outage
+            # in the UI). The frontend's `fetchApi` already extracts
+            # `detail.message` and surfaces it via `error.message`, which the
+            # OnboardingWizard / Navigation / toast.error consumers display
+            # verbatim — so enriching the message is enough to flow the real
+            # diagnostic all the way to the browser.
+            error_type = type(exc).__name__
+            error_text = str(exc)[:300] or error_type
             raise HTTPException(
                 status_code=503,
                 detail={
                     "error": "queue_enqueue_failed",
+                    "errorType": error_type,
+                    "errorMessage": error_text,
                     "message": (
-                        "Pipeline queue handoff failed. Queue-mode execution "
-                        "does not fall back to local subprocesses; fix Supabase "
-                        "Storage/queue connectivity and retry."
+                        f"Pipeline queue handoff failed ({error_type}): {error_text}. "
+                        "If the underlying error mentions Supabase or Storage, "
+                        "check connectivity and retry; otherwise it's a server-side "
+                        "bug — capture the project_id and check pipeline_events."
                     ),
                     "jobKey": job_name,
                     "targetPhase": target_phase,

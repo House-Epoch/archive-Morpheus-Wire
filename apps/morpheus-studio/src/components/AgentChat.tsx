@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API, { wsService } from '../services/api';
 import { Check, Focus, Pencil, RefreshCw, SendHorizontal } from 'lucide-react';
@@ -123,10 +124,13 @@ export function AgentChat() {
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to send Morpheus message:', error);
+      const message =
+        error instanceof Error ? error.message : 'Unknown error sending message.';
       addMessage({
         role: 'agent',
-        content: 'I could not reach the Morpheus runtime. Check the deployment logs and try again.',
+        content: `I could not reach the Morpheus runtime: ${message}`,
       });
+      toast.error('Message not sent', { description: message });
     } finally {
       setIsSending(false);
     }

@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
+import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import { useWindowSize } from '../hooks/useWindowSize';
 import API from '../services/api';
@@ -280,7 +281,14 @@ export function OnboardingWizard() {
         setCurrentView('project');
       } catch (error) {
         console.error('Failed to submit onboarding:', error);
-        setSubmitError(error instanceof Error ? error.message : 'Failed to submit onboarding.');
+        const message =
+          error instanceof Error ? error.message : 'Failed to submit onboarding.';
+        setSubmitError(message);
+        // Toast in addition to the inline banner because the wizard's
+        // banner sits below the fold on small screens and the user is
+        // commonly already scrolled to the submit button. The toast is
+        // the only surface that's visible from any scroll position.
+        toast.error('Could not start the build', { description: message });
       } finally {
         setIsSubmitting(false);
       }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
 import { bridgeService } from '../services';
@@ -158,7 +159,10 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error(`Failed to continue ${continueGate}:`, error);
-      setContinueError(error instanceof Error ? error.message : 'Failed to continue the pipeline.');
+      const message =
+        error instanceof Error ? error.message : 'Failed to continue the pipeline.';
+      setContinueError(message);
+      toast.error(`Could not continue from ${continueGate}`, { description: message });
     } finally {
       setIsContinuing(false);
     }

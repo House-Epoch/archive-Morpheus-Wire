@@ -791,6 +791,49 @@ _PHASE_3_REFERENCES_BLOCKED_EXIT_CODE = 42
 _PHASE_5_VIDEO_BLOCKED_EXIT_CODE = 43
 
 
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_LOG_PREFIX_RE = re.compile(r"^\s*\[\d{2}:\d{2}:\d{2}\]\s*")
+
+
+def _last_stderr_line_summary(stderr_tail: list[str]) -> str:
+    """Pick the most diagnostic line from the subprocess's tail of stderr.
+
+    Heuristic: walk the tail in reverse and return the first non-empty
+    line that isn't an ANSI escape, an httpx debug ping, or a stack-trace
+    "File ..." frame. The intent is to surface the human-actionable
+    sentence ("FAIL: Prerequisite not met...", "PaymentError: ...",
+    "ValueError: ...") instead of structural noise.
+
+    Strips ANSI color codes and the run_pipeline.py timestamp prefix
+    (`[19:11:45]`) so the message reads cleanly when surfaced into the
+    worker activity strip and the toast.error popup. Capped at 240 chars
+    so it stays readable in a one-line UI surface — full context still
+    lives in `payload.stderr_tail_summary` and the events table.
+    """
+    if not stderr_tail:
+        return ""
+    skip_prefixes = ("File \"", "  File \"", "Traceback", "  ")
+    skip_substrings = ("HTTP/1.1\" 200", "HTTP/1.1\" 201", "DEBUG ", "asyncio")
+    for raw in reversed(stderr_tail[-40:]):
+        line = _ANSI_ESCAPE_RE.sub("", raw or "").rstrip()
+        line = _LOG_PREFIX_RE.sub("", line)
+        if not line.strip():
+            continue
+        if any(line.startswith(p) for p in skip_prefixes):
+            continue
+        if any(s in line for s in skip_substrings):
+            continue
+        return line[:240]
+    # Fall back to the last non-empty line if nothing matched the
+    # filters — better to show stack-trace noise than nothing.
+    for raw in reversed(stderr_tail[-40:]):
+        line = _ANSI_ESCAPE_RE.sub("", raw or "").rstrip()
+        line = _LOG_PREFIX_RE.sub("", line)
+        if line.strip():
+            return line[:240]
+    return ""
+
+
 def _classify_failure_cause(stderr_tail: list[str], return_code: int) -> str:
     """Classify a subprocess failure into a closed failure-bucket vocabulary.
 
@@ -2141,12 +2184,27 @@ async def _run_claimed_job_body(
             failure_payload["failure_cause"] = failure_cause
             if failure_detail is not None:
                 failure_payload["failure_detail"] = failure_detail
+            # The last meaningful line of stderr is the operator's first
+            # diagnostic ("FAIL: Prerequisite not met...", "Replicate
+            # PaymentError: insufficient credit", etc.). Keep it short
+            # enough to fit on the worker activity strip but long enough
+            # to actually identify the failure. Without this, the user
+            # only sees "Pipeline job failed with exit 1" and has to dig
+            # into Supabase to find out what broke.
+            stderr_summary = _last_stderr_line_summary(stderr_tail)
+            stderr_tail_snippet = "\n".join(stderr_tail[-5:]) if stderr_tail else ""
+            failure_payload["stderr_tail_summary"] = stderr_tail_snippet[:2000] or None
+            failure_message = (
+                f"Pipeline job failed (exit {proc.returncode}, {failure_cause})"
+            )
+            if stderr_summary:
+                failure_message = f"{failure_message}: {stderr_summary}"
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_key,
                 status="error",
                 progress=100,
-                message=f"Pipeline job failed with exit {proc.returncode}",
+                message=failure_message[:500],
                 active_phase=target_phase,
                 target_phase=target_phase,
                 payload=failure_payload,
@@ -2192,13 +2250,11 @@ async def _run_claimed_job_body(
                     level="error",
                     job_key=job_key,
                     error_type=failure_cause,
-                    message=(
-                        f"Pipeline job failed with exit {proc.returncode} "
-                        f"(failure_cause={failure_cause})"
-                    ),
+                    message=failure_message[:1000],
                     details={
                         "return_code": int(proc.returncode or 0),
                         "stderr_signature": new_signature,
+                        "stderr_tail_summary": stderr_tail_snippet[:2000] or None,
                         "failure_cause": failure_cause,
                         "failure_detail": failure_detail,
                         "circuit_breaker": breaker_state,
