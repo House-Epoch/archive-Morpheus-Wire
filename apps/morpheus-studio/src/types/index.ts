@@ -104,6 +104,27 @@ export interface Scene {
   stagingPlan?: Record<string, StagingBeatData> | null;
 }
 
+export interface CastStateVariant {
+  /** State tag (e.g. "wonderstruck", "wet", "wounded"). Never "base"; the
+   * base composite is the cast member's primary `imageUrl`. */
+  tag: string;
+  description?: string | null;
+  /** Resolved URL to the rendered variant image, or null when still
+   * pending / skipped. */
+  imageUrl?: string | null;
+  /** UI status:
+   *   - `ready`   image generated and available
+   *   - `pending` variant declared, waiting on generation (base composite
+   *               IS available)
+   *   - `skipped` base composite missing — variant can't generate
+   *               (Phase 3 cast generation failed or hasn't run) */
+  status: 'ready' | 'pending' | 'skipped';
+  /** Frame ID that first triggered this variant (the frame whose
+   * `active_state_tag` matched). Optional — only set if the CC parser
+   * or `_ensure_cast_state_variants_from_frames` populated it. */
+  triggerFrame?: string | null;
+}
+
 export interface Entity {
   id: string;
   type: EntityType;
@@ -113,6 +134,11 @@ export interface Entity {
   imageUrl?: string;
   thumbnailUrl?: string;
   status: 'pending' | 'generating' | 'complete' | 'error';
+  /** Cast-only: declared state variants (wet / wounded / etc.) the
+   * pipeline plans to render via image-edit on top of the base
+   * composite. Surfaced so the UI can show placeholder cards before
+   * generation and a "skipped" badge if the base never landed. */
+  stateVariants?: CastStateVariant[];
   metadata?: Record<string, unknown>;
 }
 

@@ -849,6 +849,102 @@ export function DetailPanel() {
             <p className="entity-card-story-summary">{summaryText}</p>
           </div>
         ) : null}
+        {/* Cast state variants strip — rendered as deterministic placeholder
+            cards even before generation lands so the user sees the planned
+            outputs (wonderstruck / wet / wounded / etc.) instead of a blank
+            entity that LOOKS like total failure. Per-card status mirrors the
+            backend `_build_cast_state_variants`:
+              ready   = image generated + URL resolved
+              pending = waiting on generation; base composite is available
+              skipped = base composite missing — Phase 3 generator can't run
+                        the variant edit; surface so the user understands
+                        WHY nothing rendered. */}
+        {entity.type === 'cast' && entity.stateVariants && entity.stateVariants.length > 0 ? (
+          <div
+            className="entity-card-state-variants"
+            data-testid={`entity-card-state-variants-${entity.id}`}
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '6px',
+              padding: '8px 10px 10px',
+              borderTop: '1px solid var(--border-subtle)',
+            }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            {entity.stateVariants.map((variant) => {
+              const statusColor =
+                variant.status === 'ready'
+                  ? 'var(--success)'
+                  : variant.status === 'skipped'
+                    ? 'var(--warning, #f59e0b)'
+                    : 'var(--text-muted, #9ca3af)';
+              const statusLabel =
+                variant.status === 'ready'
+                  ? 'Ready'
+                  : variant.status === 'skipped'
+                    ? 'Skipped — base missing'
+                    : 'Pending';
+              return (
+                <div
+                  key={`${entity.id}:${variant.tag}`}
+                  data-testid={`entity-state-variant-${entity.id}-${variant.tag}`}
+                  data-variant-status={variant.status}
+                  title={
+                    variant.description
+                      ? `${variant.tag} — ${variant.description} (${statusLabel})`
+                      : `${variant.tag} (${statusLabel})`
+                  }
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '4px 8px',
+                    borderRadius: '999px',
+                    border: `1px solid ${statusColor}`,
+                    background: 'rgba(255, 255, 255, 0.02)',
+                    fontSize: '11px',
+                    fontWeight: 500,
+                    color: 'var(--text-primary, #e5e7eb)',
+                    maxWidth: '100%',
+                  }}
+                >
+                  <span
+                    aria-hidden
+                    style={{
+                      width: '6px',
+                      height: '6px',
+                      borderRadius: '50%',
+                      background: statusColor,
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span
+                    style={{
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      maxWidth: '120px',
+                    }}
+                  >
+                    {variant.tag.replace(/_/g, ' ')}
+                  </span>
+                  {variant.imageUrl ? (
+                    <span
+                      aria-label={`${variant.tag} variant ready`}
+                      style={{
+                        fontSize: '10px',
+                        opacity: 0.7,
+                      }}
+                    >
+                      ✓
+                    </span>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
       </div>
     );
   };

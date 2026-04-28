@@ -2872,6 +2872,75 @@ def _completed_reference_entity_count(project_dir: Path, manifest: dict[str, Any
     )
 
 
+def _build_cast_state_variants(
+    project_dir: Path,
+    cast_id: str,
+    graph_item: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Build the per-variant payload the frontend renders as placeholder
+    cards next to a cast member.
+
+    Without this, the frontend has no awareness that variants exist —
+    when generation fails or hasn't run yet the user just sees a missing
+    image and assumes the whole entity broke. Surfacing the variant's
+    `tag`, `status`, and (if generated) `imageUrl` lets the UI render
+    deterministic placeholder cards before generation, "ready" cards
+    after, and a clear "skipped" badge when the base composite never
+    landed (skips emitted by `skills/graph_generate_assets` carry the
+    same semantic).
+
+    Status mapping:
+      * `ready`   — variant image exists locally OR has a storage path
+      * `pending` — variant declared, base composite is available, but
+        no variant image yet (generation queued or in flight)
+      * `skipped` — variant declared but the cast base composite is
+        missing too. The variant generator's `_build_cast_variant_work_items`
+        skips this case at runtime; surfacing it here makes the
+        "why nothing rendered" answer obvious in the UI.
+    """
+    state_variants = graph_item.get("state_variants") or {}
+    if not isinstance(state_variants, dict):
+        return []
+    base_composite_path = (
+        graph_item.get("composite_path")
+        or graph_item.get("storage_object_path")
+        or ""
+    )
+    base_available = _asset_available(
+        project_dir,
+        graph_item.get("composite_path"),
+        graph_item.get("storage_object_path"),
+    )
+    variants: list[dict[str, Any]] = []
+    for tag, raw in sorted(state_variants.items()):
+        tag_clean = str(tag or "").strip()
+        if not tag_clean or tag_clean == "base":
+            continue
+        if not isinstance(raw, dict):
+            continue
+        variant_image_path = raw.get("image_path") or None
+        ready = _asset_available(project_dir, variant_image_path, None)
+        if ready:
+            status = "ready"
+        elif not base_available and not base_composite_path:
+            # No base composite path AT ALL means Phase 3 cast
+            # generation never ran or the graph row hasn't been
+            # back-filled yet. Variants can't generate without it.
+            status = "skipped"
+        else:
+            status = "pending"
+        variants.append(
+            {
+                "tag": tag_clean,
+                "description": (str(raw.get("description") or "").strip() or None),
+                "imageUrl": _project_file_url(project_dir, variant_image_path) if variant_image_path else None,
+                "status": status,
+                "triggerFrame": raw.get("trigger_frame") or None,
+            }
+        )
+    return variants
+
+
 def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
     graph = _graph_data(project_dir)
     entities: list[dict[str, Any]] = []
@@ -2907,6 +2976,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "storySummary": _entity_story_summary("cast", graph_item, item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": item.get("compositeStatus") or graph_item.get("composite_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "stateVariants": _build_cast_state_variants(project_dir, cast_id, graph_item),
                 "metadata": graph_item,
             }
         )
@@ -2938,6 +3008,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "storySummary": _entity_story_summary("cast", graph_item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": graph_item.get("composite_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "stateVariants": _build_cast_state_variants(project_dir, cast_id, graph_item),
                 "metadata": graph_item,
             }
         )
