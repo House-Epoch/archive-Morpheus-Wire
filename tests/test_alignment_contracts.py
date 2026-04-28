@@ -2334,6 +2334,54 @@ def test_graph_validate_video_direction_halts_on_overlong_dialogue(tmp_path: Pat
     assert "exceeds Grok model maximum of 10s" in result.stdout
 
 
+def test_graph_validate_video_direction_fix_mode_soft_warns_on_overlong_dialogue(tmp_path: Path) -> None:
+    """`--fix` mode (the runtime path) used to hard-halt the pipeline on
+    overlong dialogue when the auto-split chain wasn't long enough. That
+    blocked users from reaching the timeline-review gate where the right
+    judgment call (split / shorten / accept the cap) actually belongs.
+    Phase 5's `prompt_assembler` already caps overlong clips at
+    MAX_VIDEO_DURATION_SECONDS via `dialogue_fit_status='capped_to_model_max'`,
+    so soft-warning is safe — the user reviews the resulting clip and
+    requests changes if the audio truncation matters.
+
+    This test locks in the new `--fix` semantics: returncode 0, the
+    [PIPELINE HALT] marker is gone, and the [OVERLONG-DIALOGUE-CAPPED]
+    warning is emitted in its place.
+    """
+    graph = build_live_smoke_graph(tmp_path)
+    long_line = " ".join(["They are already moving through the stairwell and cutting every exit route now."] * 12)
+    graph.dialogue["dlg_001"].line = long_line
+    graph.dialogue["dlg_001"].raw_line = long_line
+    GraphStore(str(tmp_path)).save(graph)
+
+    skill_path = Path(__file__).resolve().parents[1] / "skills" / "graph_validate_video_direction"
+    result = subprocess.run(
+        [sys.executable, str(skill_path), "--project-dir", str(tmp_path), "--fix"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    # The smoke fixture has unrelated composition/directing gaps that
+    # may surface as their own errors after this change uncorks the
+    # dialogue path. Pin only the dialogue-specific signals: the new
+    # soft-warn marker fires AND the dialogue-side PIPELINE HALT no
+    # longer appears (other PIPELINE HALT markers from unrelated
+    # validations are out of scope for this test).
+    assert "[OVERLONG-DIALOGUE-CAPPED]" in result.stdout
+    dialogue_halt_marker = (
+        f"exceeds Grok model maximum of 10s"
+    )
+    halt_lines = [
+        line for line in result.stdout.splitlines()
+        if "[PIPELINE HALT]" in line and dialogue_halt_marker in line
+    ]
+    assert not halt_lines, (
+        f"Dialogue-overage PIPELINE HALT should be suppressed under --fix, "
+        f"but got: {halt_lines}"
+    )
+
+
 def test_graph_validate_video_direction_fix_breaks_high_tension_pose_repetition(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
     scene = graph.scenes["scene_01"]

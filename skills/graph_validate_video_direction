@@ -526,21 +526,45 @@ def main():
                         f"({frame_id} → {span_end})"
                     )
                 else:
-                    errors.append(
-                        "[PIPELINE HALT] "
-                        f"Node ID: {did} — Calculated duration "
-                        f"{rec_dur}s exceeds Grok model maximum of "
-                        f"{MAX_VIDEO_DURATION_SECONDS}s by {overage}s. Only {len(chain)} of "
-                        f"{frames_needed} required frames available in scene. "
-                        "Manual split or Phase 1 rewrite required before Phase 4 execution."
+                    # Auto-split failed (not enough adjacent frames in this
+                    # scene to absorb the overage). Previously this hard-
+                    # halted the pipeline, forcing an operator rewrite —
+                    # but `graph/prompt_assembler.py::_resolve_video_duration`
+                    # ALREADY caps overlong dialogue at
+                    # MAX_VIDEO_DURATION_SECONDS and tags the frame with
+                    # `dialogue_fit_status = "capped_to_model_max"` so
+                    # Phase 5 generates a clip whose AUDIO (not the visual)
+                    # may be truncated. The user reviews the result in the
+                    # timeline-review gate and can request changes if the
+                    # truncation matters. Hard-halting here only blocks
+                    # the user from REACHING that review surface — which
+                    # is the correct place for a human judgment call about
+                    # whether 17s of script needs to be split, shortened,
+                    # or accepted as a 10s cap.
+                    warnings.append(
+                        f"[OVERLONG-DIALOGUE-CAPPED] {did} — Calculated "
+                        f"duration {rec_dur}s exceeds Grok model maximum "
+                        f"of {MAX_VIDEO_DURATION_SECONDS}s by {overage}s. "
+                        f"Only {len(chain)} of {frames_needed} required "
+                        f"frames available in scene; Phase 5 will generate "
+                        f"a {MAX_VIDEO_DURATION_SECONDS}s clip with audio "
+                        "potentially truncated. Review the resulting clip "
+                        "in the timeline gate; if the truncation is wrong, "
+                        "request changes to split the dialogue line."
                     )
             else:
+                # Non-fix mode (validation dry-run, used by tests + ad-hoc
+                # operator runs). Surface as an ERROR so the operator
+                # explicitly sees the issue without the pipeline auto-
+                # advancing past it. The pipeline runtime always passes
+                # `--fix` so production users get the soft-warn path above.
                 errors.append(
                     "[PIPELINE HALT] "
                     f"Node ID: {did} — Calculated duration "
                     f"{rec_dur}s exceeds Grok model maximum of "
-                    f"{MAX_VIDEO_DURATION_SECONDS}s by {overage}s. Manual split or Phase 1 rewrite "
-                    "required before Phase 4 execution."
+                    f"{MAX_VIDEO_DURATION_SECONDS}s by {overage}s. Re-run "
+                    "with --fix to allow Phase 5 to cap the clip, or "
+                    "split the dialogue line manually."
                 )
 
         # Check action_summary. When --fix is set and we have a
