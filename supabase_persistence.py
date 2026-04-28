@@ -37,6 +37,10 @@ _HYDRATE_LOCKS_TTL_SECONDS = 120.0  # Prune idle, unlocked entries after 2 minut
 
 SCREENWIRE_PROJECTS_TABLE = "screenwire_projects"
 USER_PROJECTS_TABLE = "user_projects"
+# Sentinel project_id for system-scoped events (boot failures, auth errors,
+# gateway-wide issues) so they remain queryable in screenwire_pipeline_events
+# instead of being silently dropped by the sink drain.
+SYSTEM_SCOPE_PROJECT_ID = "__system__"
 SCREENWIRE_PROJECT_MEMBERSHIPS_TABLE = "screenwire_project_memberships"
 SCREENWIRE_PROJECT_ASSETS_TABLE = "screenwire_project_assets"
 SCREENWIRE_PROJECT_EXPORTS_TABLE = "screenwire_project_exports"
@@ -2208,9 +2212,14 @@ async def _event_sink_drain(persistence: SupabasePersistence, queue: asyncio.Que
                 fields = {"value": fields}
             project_id = payload.get("project_id") or fields.get("project_id") or ""
             if not project_id:
-                # No project context means nothing useful to scope by. Skip.
-                queue.task_done()
-                continue
+                # System-scoped events (boot failures, auth errors, config
+                # problems, gateway-wide issues) carry no project_id. Persist
+                # them under a sentinel so they remain queryable from the
+                # `screenwire_pipeline_events` table — operators can filter
+                # via `WHERE project_id = '__system__'`. The previous behavior
+                # silently dropped them, leaving Railway stdout as the only
+                # surface (no SQL search, no Worker Overlay deep-link).
+                project_id = SYSTEM_SCOPE_PROJECT_ID
             details = {k: v for k, v in fields.items() if k not in {"message", "project_id"}}
             await persistence.append_pipeline_event(
                 project_id=str(project_id),
@@ -2236,13 +2245,20 @@ async def _event_sink_drain(persistence: SupabasePersistence, queue: asyncio.Que
 
 class suppress_exception:
     """Tiny re-implementation of contextlib.suppress(Exception) so we don't
-    import contextlib just for one use in the event-sink drain."""
+    import contextlib just for one use in the event-sink drain.
+
+    Suppresses Exception subclasses only — KeyboardInterrupt and SystemExit
+    inherit from BaseException directly and must propagate so a Ctrl-C or
+    `sys.exit()` from a nested context still terminates the process. The
+    previous `return True` swallowed *everything*, including operator
+    interrupts, which made the worker hang on shutdown.
+    """
 
     def __enter__(self) -> None:
         return None
 
     def __exit__(self, exc_type, exc, tb) -> bool:
-        return True
+        return exc_type is not None and issubclass(exc_type, Exception)
 
 
 def install_pipeline_event_sink(

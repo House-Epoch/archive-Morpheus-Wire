@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import tempfile
 import time
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -648,7 +649,25 @@ def save_workspace_state(project_dir: Path, state: dict[str, Any]) -> None:
         "reviewEntityChanges": list(state.get("reviewEntityChanges") or []),
         "pipelineInvalidations": _normalize_pipeline_invalidations(state.get("pipelineInvalidations")),
     }
-    workspace_state_path(project_dir).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    target = workspace_state_path(project_dir)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Atomic write: temp file + os.replace, mirroring `graph/store.py::save`.
+    # A crash mid-write would otherwise leave an empty / partially-written
+    # workspace_state.json — and the loader's defensive `load_json(default={})`
+    # silently swallows that as "no approvals", causing the user to lose every
+    # gate approval on the next workspace fetch. The temp file lives in the
+    # same directory so `os.replace` stays atomic on Windows + POSIX.
+    fd, tmp_path = tempfile.mkstemp(dir=str(target.parent), suffix=".tmp", prefix=f"{target.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(payload, indent=2) + "\n")
+        os.replace(tmp_path, str(target))
+    except Exception:
+        try:
+            Path(tmp_path).unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
     invalidate_workspace_snapshot_cache(project_dir)
 
 

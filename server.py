@@ -18,6 +18,7 @@ import re
 import shutil
 import signal
 import sys
+import tempfile
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -1549,7 +1550,22 @@ def _chat_focus_path() -> Path:
 
 
 def _save_chat_focus(focus: dict[str, Any] | None) -> None:
-    _chat_focus_path().write_text(json.dumps({"focus": focus}, indent=2) + "\n", encoding="utf-8")
+    target = _chat_focus_path()
+    # Atomic write: temp file + os.replace, mirroring `graph/store.py::save`
+    # and `workspace_api.save_workspace_state`. A crash mid-write would leave
+    # an empty / partially-written ui_chat_focus.json — and the loader treats
+    # that as "no focus", silently losing the user's selection on next read.
+    fd, tmp_path = tempfile.mkstemp(dir=str(target.parent), suffix=".tmp", prefix=f"{target.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"focus": focus}, indent=2) + "\n")
+        os.replace(tmp_path, str(target))
+    except Exception:
+        try:
+            Path(tmp_path).unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def _workspace_state() -> dict[str, Any]:

@@ -217,12 +217,22 @@ export function ProjectWorkspace() {
         if (isInitialLoadForProject) {
           setLoadAttempt(attempt + 1);
         }
+        // Hoist the timer ref so we can clear it in `finally` after the race
+        // settles. Previously the timer was only cleared on abort — on the
+        // happy path (fetch wins the race) the setTimeout kept running for
+        // the full ATTEMPT_TIMEOUT_MS and eventually fired `reject()` into
+        // the void on an already-settled promise, leaking the timer + its
+        // closure scope for every successful workspace load.
+        let deadlineTimer: number | undefined;
         const attemptDeadline = new Promise<never>((_, reject) => {
-          const timer = window.setTimeout(() => {
+          deadlineTimer = window.setTimeout(() => {
             reject(new Error(`Workspace fetch timed out after ${ATTEMPT_TIMEOUT_MS / 1000}s`));
           }, ATTEMPT_TIMEOUT_MS);
           controller.signal.addEventListener('abort', () => {
-            window.clearTimeout(timer);
+            if (deadlineTimer !== undefined) {
+              window.clearTimeout(deadlineTimer);
+              deadlineTimer = undefined;
+            }
           }, { once: true });
         });
         try {
@@ -271,6 +281,14 @@ export function ProjectWorkspace() {
           }).catch(() => {
             // Swallow AbortError — controlled retry cancel, not a failure.
           });
+        } finally {
+          // Clear the deadline timer on every exit path (success, retry, or
+          // hard error) so the setTimeout doesn't keep firing for the full
+          // ATTEMPT_TIMEOUT_MS after the race already settled.
+          if (deadlineTimer !== undefined) {
+            window.clearTimeout(deadlineTimer);
+            deadlineTimer = undefined;
+          }
         }
       }
 
