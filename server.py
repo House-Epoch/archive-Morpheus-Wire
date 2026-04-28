@@ -76,7 +76,6 @@ from workspace_api import (
     clear_review_entity_changes,
     create_graph_node,
     delete_graph_node,
-    derive_pipeline_blocked,
     dirty_pipeline_phases,
     entity_upload_path,
     frame_upload_path,
@@ -3587,24 +3586,38 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     phase_status_map = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
     completion_state = phase_completion_state(PROJECT_DIR, manifest)
     # Skip phases that are terminally stuck — manifest says complete but the
-    # missing artifacts will never materialize via overlay (e.g. Phase-5 with
-    # 0 clips ever produced; see `derive_pipeline_blocked` "inferred" branch).
-    # The UI already surfaces this via `WorkspaceSnapshot.pipelineBlocked`, so
-    # re-running the asset-index overlay every poll just wastes a Supabase
-    # round-trip and fires a WARNING into `screenwire_pipeline_events` once
-    # per minute for the lifetime of the stuck project.
-    inferred_blocked_record = derive_pipeline_blocked(manifest, artifact_progress)
-    inferred_blocked_phase = (
-        int(inferred_blocked_record["phase"])
-        if inferred_blocked_record and inferred_blocked_record.get("source") == "inferred_from_artifacts"
-        else None
-    )
+    # missing artifacts will never materialize via overlay (e.g. Phase-4 with
+    # 0 composed frames or Phase-5 with 0 clips). The UI already surfaces
+    # this via `WorkspaceSnapshot.pipelineBlocked`, so re-running the
+    # asset-index overlay every poll just wastes a Supabase round-trip and
+    # fires a WARNING into `screenwire_pipeline_events` once per minute for
+    # the lifetime of the stuck project.
+    #
+    # `derive_pipeline_blocked` returns only the *highest* inferred-blocked
+    # phase (so the UI banner picks the most-recent failure point), but for
+    # noise suppression we need to filter *every* inferred-blocked phase —
+    # otherwise a project with both Phase-4 and Phase-5 stuck still trips
+    # the WARNING on whichever one `derive_pipeline_blocked` didn't return.
+    # Use the same predicate `derive_pipeline_blocked` uses for the inferred
+    # branch so the two stay in lockstep.
+    inferred_blocked_phases: set[int] = set()
+    if int(artifact_progress.get("expectedFrameCount") or 0) > 0:
+        if (
+            str((phase_status_map.get("phase_5") or {}).get("status") or "").strip().lower() == "complete"
+            and not artifact_progress.get("allClipsReady")
+        ):
+            inferred_blocked_phases.add(5)
+        if (
+            str((phase_status_map.get("phase_4") or {}).get("status") or "").strip().lower() == "complete"
+            and not artifact_progress.get("allComposedFramesReady")
+        ):
+            inferred_blocked_phases.add(4)
     desynced_phases = sorted(
         n
         for n in (3, 4, 5)
         if str((phase_status_map.get(f"phase_{n}") or {}).get("status") or "").strip().lower() == "complete"
         and not completion_state.get(n, False)
-        and n != inferred_blocked_phase
+        and n not in inferred_blocked_phases
     )
     # Persist self-heal entry/exit at WARNING so it lands in
     # `screenwire_pipeline_events` (`runtime_logging.log_event` only writes
