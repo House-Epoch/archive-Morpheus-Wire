@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
+import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
 import { MediaImage } from './MediaImage';
@@ -670,6 +671,12 @@ export function DetailPanel() {
       uploadEntityImage(entityId, result.imageUrl);
     } catch (error) {
       console.error('Failed to upload entity image:', error);
+      toast.error('Entity image upload failed', {
+        description:
+          error instanceof Error
+            ? `${error.message} — using a local preview until you retry.`
+            : 'Using a local preview until you retry.',
+      });
       uploadEntityImage(entityId, URL.createObjectURL(file));
     }
   };
@@ -1269,6 +1276,9 @@ export function DetailPanel() {
       }
     } catch (error) {
       console.error('Failed to save graph selection:', error);
+      toast.error('Save failed', {
+        description: error instanceof Error ? error.message : 'The graph edit could not be persisted.',
+      });
     } finally {
       setIsSavingSelection(false);
     }

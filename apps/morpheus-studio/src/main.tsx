@@ -2,9 +2,60 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
+import { ErrorBoundary, reportClientError } from './components/ErrorBoundary'
+import { Toaster } from './components/ui/sonner'
+
+// Global handlers for the two classes of error that previously
+// disappeared into the browser console with no user feedback and no
+// server-side trace:
+//
+//   1. window.onerror — uncaught synchronous throws + script load
+//      failures
+//   2. unhandledrejection — fire-and-forget Promise rejections
+//      (`void fetch(...).catch(...)` patterns that forget the catch)
+//
+// Both forward to the same `/auth/telemetry` endpoint the React
+// ErrorBoundary uses, so every uncaught client error lands in
+// `screenwire_pipeline_events` for SQL queryability. The handlers are
+// installed before React mounts so we catch errors during the initial
+// render phase too.
+if (typeof window !== 'undefined') {
+  window.addEventListener('error', (event) => {
+    const error = event.error instanceof Error ? event.error : null;
+    void reportClientError({
+      kind: 'window_error',
+      message: error?.message ?? event.message ?? 'Unknown window error',
+      stack: error?.stack ?? null,
+      source: event.filename ?? null,
+      lineno: event.lineno ?? null,
+      colno: event.colno ?? null,
+    });
+  });
+  window.addEventListener('unhandledrejection', (event) => {
+    const reason = event.reason;
+    const message =
+      reason instanceof Error
+        ? reason.message
+        : typeof reason === 'string'
+          ? reason
+          : 'Unhandled promise rejection';
+    const stack = reason instanceof Error ? reason.stack : null;
+    void reportClientError({
+      kind: 'unhandled_rejection',
+      message,
+      stack: stack ?? null,
+    });
+  });
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+      {/* Toaster is mounted at the root so toast.error/.success calls
+          from any component bubble up regardless of whether the
+          component is inside an auth gate, modal, or workspace. */}
+      <Toaster position="top-right" richColors closeButton />
+    </ErrorBoundary>
   </StrictMode>,
 )

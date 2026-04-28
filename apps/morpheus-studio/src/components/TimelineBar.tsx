@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
+import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
 import { useWindowSize } from '../hooks/useWindowSize';
@@ -678,6 +679,9 @@ export function TimelineBar() {
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to persist frame timing:', error);
+      toast.error('Could not save frame timing', {
+        description: error instanceof Error ? error.message : undefined,
+      });
     }
   }, [currentProject, hydrateWorkspace, updateFrameDuration]);
 
@@ -757,6 +761,9 @@ export function TimelineBar() {
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to upload frame image:', error);
+      toast.error('Frame upload failed', {
+        description: error instanceof Error ? error.message : undefined,
+      });
     }
   };
 
@@ -773,6 +780,9 @@ export function TimelineBar() {
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to regenerate frame:', error);
+      toast.error('Frame regeneration failed', {
+        description: error instanceof Error ? error.message : undefined,
+      });
     } finally {
       setPendingFrameAction(null);
     }
@@ -794,6 +804,9 @@ export function TimelineBar() {
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to edit frame:', error);
+      toast.error('Frame edit failed', {
+        description: error instanceof Error ? error.message : undefined,
+      });
     } finally {
       setPendingFrameAction(null);
     }
@@ -812,6 +825,9 @@ export function TimelineBar() {
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to remove frame:', error);
+      toast.error('Could not remove frame', {
+        description: error instanceof Error ? error.message : undefined,
+      });
     } finally {
       setPendingFrameAction(null);
     }
@@ -830,6 +846,9 @@ export function TimelineBar() {
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to expand frame:', error);
+      toast.error('Could not expand frame', {
+        description: error instanceof Error ? error.message : undefined,
+      });
     } finally {
       setPendingFrameAction(null);
     }
