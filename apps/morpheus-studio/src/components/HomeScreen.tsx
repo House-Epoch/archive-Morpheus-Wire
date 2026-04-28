@@ -561,6 +561,7 @@ export function HomeScreen() {
                   type="button"
                   className="directory-folder-link"
                   onClick={() => void handleProjectClick(featuredProject)}
+                  disabled={Boolean(openingProjectId)}
                 >
                   <ArrowRight size={15} />
                   Jump back into the last visual build

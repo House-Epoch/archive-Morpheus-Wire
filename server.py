@@ -76,6 +76,7 @@ from workspace_api import (
     clear_review_entity_changes,
     create_graph_node,
     delete_graph_node,
+    derive_pipeline_blocked,
     dirty_pipeline_phases,
     entity_upload_path,
     frame_upload_path,
@@ -3465,6 +3466,45 @@ async def _overlay_asset_index_onto_local_graph(
 
 async def _ensure_pipeline_catchup(project_id: str) -> None:
     _assert_project(project_id)
+    # Hydrate gate approvals from the durable user_projects DB row before
+    # any local-file derivation runs. The local ui_workspace_state.json
+    # can lag the DB after a fresh hydrate-from-Storage (scaffold-only A4)
+    # because the snapshot doesn't include the most recent checkpoint
+    # writes. Without this overlay, _status_from_phase_files returns a
+    # status one or two phases behind what the gateway derives from the
+    # same project_id, surfacing as a HomeScreen card → ProjectWorkspace
+    # status disagreement (e.g. "Rendering Film" vs "Generating References"
+    # observed live on `frame_budget_test_1777170848233`, 2026-04-28).
+    # Append-only: only fills in keys missing locally — never overwrites a
+    # local approval the sidecar may have written but not yet flushed.
+    persistence = get_supabase_persistence(http_client)
+    if persistence is not None:
+        try:
+            db_approvals = await persistence.fetch_user_project_approvals(project_id)
+        except Exception as exc:
+            log_event(
+                logging.getLogger("PipelineCatchup"),
+                logging.WARNING,
+                "fetch_user_project_approvals_failed",
+                project_id=project_id,
+                error=str(exc)[:300],
+            )
+            db_approvals = None
+        if db_approvals:
+            local_state = load_workspace_state(PROJECT_DIR)
+            local_approvals = dict(local_state.get("approvals") or {})
+            missing = {k: v for k, v in db_approvals.items() if not local_approvals.get(k)}
+            if missing:
+                local_approvals.update(missing)
+                local_state["approvals"] = local_approvals
+                save_workspace_state(PROJECT_DIR, local_state)
+                log_event(
+                    logging.getLogger("PipelineCatchup"),
+                    logging.INFO,
+                    "approvals_hydrated_from_db",
+                    project_id=project_id,
+                    keys_added=sorted(missing.keys()),
+                )
     manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
     workspace_state = _workspace_state()
     approvals = dict((workspace_state.get("approvals") or {}))
@@ -3546,11 +3586,25 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     # Cheap when the graph is fresh (overlay only patches missing fields).
     phase_status_map = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
     completion_state = phase_completion_state(PROJECT_DIR, manifest)
+    # Skip phases that are terminally stuck — manifest says complete but the
+    # missing artifacts will never materialize via overlay (e.g. Phase-5 with
+    # 0 clips ever produced; see `derive_pipeline_blocked` "inferred" branch).
+    # The UI already surfaces this via `WorkspaceSnapshot.pipelineBlocked`, so
+    # re-running the asset-index overlay every poll just wastes a Supabase
+    # round-trip and fires a WARNING into `screenwire_pipeline_events` once
+    # per minute for the lifetime of the stuck project.
+    inferred_blocked_record = derive_pipeline_blocked(manifest, artifact_progress)
+    inferred_blocked_phase = (
+        int(inferred_blocked_record["phase"])
+        if inferred_blocked_record and inferred_blocked_record.get("source") == "inferred_from_artifacts"
+        else None
+    )
     desynced_phases = sorted(
         n
         for n in (3, 4, 5)
         if str((phase_status_map.get(f"phase_{n}") or {}).get("status") or "").strip().lower() == "complete"
         and not completion_state.get(n, False)
+        and n != inferred_blocked_phase
     )
     # Persist self-heal entry/exit at WARNING so it lands in
     # `screenwire_pipeline_events` (`runtime_logging.log_event` only writes
@@ -4059,6 +4113,41 @@ def _current_gate_for_approval_gate(gate: str) -> str | None:
         "references": "references",
         "timeline": "timeline",
         "video": "video",
+    }
+    return mapping.get(normalized)
+
+
+def _target_phase_threshold_for_gate_revoke(gate: str) -> int | None:
+    """Lowest ``target_phase`` whose work is invalidated when ``gate``'s
+    approval is revoked via ``/request-changes``. In-flight queue jobs at
+    or above the threshold should be cancelled so the worker stops
+    burning compute (and Replicate spend) on a phase whose authorising
+    approval no longer exists.
+
+    Approval → spawned phase → invalidation threshold:
+
+      ============  ==========================  ==============
+      Gate          ``_continue_workflow_gate``  Cancel target_phase >=
+      ============  ==========================  ==============
+      skeleton      preproduction_build / 2     2
+      entity (pre)  preproduction_build / 3     3
+      references    frame_generation / 4        4
+      timeline      video_generation / 5        5
+      ============  ==========================  ==============
+
+    Returns ``None`` for unknown gates so the caller can no-op rather
+    than 400.
+    """
+    normalized = str(gate or "").strip().lower()
+    mapping = {
+        "skeleton": 2,
+        "entity": 3,
+        "entity_review": 3,
+        "pre_asset": 3,
+        "pre_assets": 3,
+        "reference": 4,
+        "references": 4,
+        "timeline": 5,
     }
     return mapping.get(normalized)
 
@@ -5166,7 +5255,7 @@ async def approve_project_gate(project_id: str, req: UIApprovalRequest):
 
 
 @app.post("/api/projects/{project_id}/request-changes")
-async def request_project_changes(project_id: str, req: UIChangeRequest):
+async def request_project_changes(project_id: str, req: UIChangeRequest, request: Request):
     _assert_project(project_id)
     state = _workspace_state()
     requests = list(state.get("changeRequests") or [])
@@ -5187,6 +5276,67 @@ async def request_project_changes(project_id: str, req: UIChangeRequest):
         approvals,
         current_gate=_current_gate_for_approval_gate(req.gate),
     )
+    # Cancel in-flight queue jobs whose target_phase is at or above the
+    # one authorised by the now-revoked approval. Without this, a worker
+    # that already claimed (or was about to claim) the job continues
+    # composing frames / generating clips against a gate the user has
+    # explicitly retracted — burning Replicate spend and writing to a
+    # graph state that will be invalidated the moment the run finishes.
+    # The worker honours `cancel_requested` mid-execution
+    # (`workers/supabase_pipeline_worker.py::run_claimed_job`) and runs
+    # a partial sync so anything finished before the cancel is preserved
+    # in the dirty-state surfaced by `_status_from_phase_files` and the
+    # subsequent re-approval flow. Best-effort: cancel failures degrade
+    # to "approval revoked but work continues" rather than 5xx-ing the
+    # whole request-changes flow.
+    if _queue_execution_enabled():
+        threshold = _target_phase_threshold_for_gate_revoke(req.gate)
+        if threshold is not None:
+            try:
+                active_jobs = await _active_queue_jobs(project_id) or []
+            except Exception as exc:
+                log_exception_with_context(
+                    "Queue",
+                    "request_changes_active_jobs_lookup_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    gate=str(req.gate),
+                )
+                active_jobs = []
+            cancelled_keys: list[str] = []
+            for job in active_jobs:
+                target_phase = int(job.get("target_phase") or 0)
+                if target_phase < threshold:
+                    continue
+                try:
+                    await _cancel_queue_job(
+                        job,
+                        reason=f"Approval revoked: {str(req.gate).strip().lower()}",
+                        request=request,
+                    )
+                    cancelled_keys.append(str(job.get("job_key") or ""))
+                except Exception as exc:
+                    log_exception_with_context(
+                        "Queue",
+                        "request_changes_cancel_failed",
+                        exc,
+                        level=logging.WARNING,
+                        project_id=project_id,
+                        gate=str(req.gate),
+                        job_key=str(job.get("job_key") or ""),
+                        target_phase=target_phase,
+                    )
+            if cancelled_keys:
+                log_event(
+                    logging.getLogger("Queue"),
+                    logging.INFO,
+                    "request_changes_jobs_cancelled",
+                    project_id=project_id,
+                    gate=str(req.gate).strip().lower(),
+                    threshold_target_phase=threshold,
+                    cancelled_job_keys=cancelled_keys,
+                )
     # I2 fix: return the full workspace snapshot here (parity with
     # /approve). The previous `{ok, changeRequests}` payload forced the
     # frontend to make a follow-up GET /workspace to refresh approvals,

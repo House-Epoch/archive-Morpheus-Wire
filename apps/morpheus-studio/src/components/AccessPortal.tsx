@@ -383,6 +383,7 @@ export function AccessPortal({
                     className={`access-tab ${credentialTab === 'sign_in' ? 'is-active' : ''}`.trim()}
                     type="button"
                     onClick={() => setCredentialTab('sign_in')}
+                    disabled={busy}
                   >
                     Sign in
                   </button>
@@ -390,6 +391,7 @@ export function AccessPortal({
                     className={`access-tab ${credentialTab === 'sign_up' ? 'is-active' : ''}`.trim()}
                     type="button"
                     onClick={() => setCredentialTab('sign_up')}
+                    disabled={busy}
                   >
                     Create account
                   </button>
@@ -450,10 +452,16 @@ export function AccessPortal({
                     className="btn-secondary access-reset"
                     type="button"
                     onClick={() => onCredentialModeChange('forgot_password')}
+                    disabled={busy}
                   >
                     Forgot password
                   </button>
-                  <button className="btn-secondary access-reset" type="button" onClick={onReset}>
+                  <button
+                    className="btn-secondary access-reset"
+                    type="button"
+                    onClick={onReset}
+                    disabled={busy}
+                  >
                     Use a different email
                   </button>
                 </div>
@@ -479,6 +487,7 @@ export function AccessPortal({
                   className="btn-secondary access-reset"
                   type="button"
                   onClick={() => onCredentialModeChange('credentials')}
+                  disabled={busy}
                 >
                   Back to sign in
                 </button>

@@ -582,6 +582,42 @@ class SupabasePersistence:
         )
         return rows[0] if rows else None
 
+    async def fetch_user_project_approvals(self, project_id: str) -> dict[str, str] | None:
+        """Read durable gate approvals from `user_projects` and return them
+        in the same key shape as `logs/ui_workspace_state.json::approvals`.
+
+        The web gateway already overlays this data via
+        `workspace_state_with_user_project_row` when running
+        `derive_workflow_status`. The sidecar doesn't do that overlay, so a
+        project hydrated from Storage scaffold-only (A4) without a fresh
+        `ui_workspace_state.json` snapshot reports a status one or two
+        phases behind what the DB says — surfacing as a HomeScreen vs
+        ProjectWorkspace status disagreement (e.g. "Rendering Film" on the
+        card vs "Generating References" inside the project). The catchup
+        path on the sidecar uses this to back-fill the local cache.
+
+        Returns ``None`` when the row is missing or the table is unreachable
+        so callers can leave the local file untouched.
+        """
+        project_id_clean = str(project_id or "").strip()
+        if not project_id_clean:
+            return None
+        columns = ",".join(USER_PROJECT_APPROVAL_COLUMNS.values())
+        rows = await self.select_rows(
+            USER_PROJECTS_TABLE,
+            filters={"id": f"eq.{project_id_clean}", "limit": "1"},
+            columns=columns,
+        )
+        if not rows:
+            return None
+        row = rows[0]
+        approvals: dict[str, str] = {}
+        for key, column in USER_PROJECT_APPROVAL_COLUMNS.items():
+            value = row.get(column)
+            if value:
+                approvals[key] = str(value)
+        return approvals
+
     async def update_user_project_checkpoint_state(
         self,
         project_id: str,

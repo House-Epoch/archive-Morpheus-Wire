@@ -1865,6 +1865,66 @@ def resolve_dirty_phase_status(
     return None
 
 
+def resolve_clean_phase_status(
+    approvals: dict[str, Any],
+    artifact_progress: dict[str, Any],
+    *,
+    has_skeleton: bool,
+    has_reference_assets: bool,
+    phase_2_complete: bool,
+    phase_3_complete: bool,
+    pre_assets_approved: bool,
+    has_submitted_concept: bool = False,
+    phase_1_started: bool = False,
+) -> str:
+    """Status string when no pipeline phase is dirty.
+
+    Companion to ``resolve_dirty_phase_status`` (audit finding I1). Both
+    `_status_from_phase_files` (sidecar) and `web_gateway.derive_workflow_status`
+    (gateway HTTP) call this helper so the home-screen card and the
+    in-project navbar always derive the same status from the same inputs.
+
+    Without the shared helper the gateway returned ``"generating_video"``
+    whenever ``timelineApprovedAt`` was set, even if the composed frames
+    weren't on disk yet — observed live on ``frame_budget_test_*`` where
+    the home card said "Rendering Film" but the project workspace
+    correctly read "Generating Frames" because the sidecar rolled back
+    when ``allComposedFramesReady`` was false. Routing both surfaces
+    through this function eliminates that drift.
+
+    The two optional kwargs (``has_submitted_concept`` / ``phase_1_started``)
+    are gateway-only signals used to surface a nascent project as
+    ``"generating_assets"`` before any artifacts land. The sidecar leaves
+    them at the False default and falls through to ``"onboarding"`` for
+    the same case, which matches its previous behaviour.
+    """
+    if artifact_progress.get("allClipsReady"):
+        return "complete"
+    if approvals.get("timelineApprovedAt"):
+        if not artifact_progress.get("allComposedFramesReady"):
+            return "generating_frames"
+        return "generating_video"
+    if artifact_progress.get("hasAnyClips"):
+        return "generating_video"
+    if artifact_progress.get("allComposedFramesReady"):
+        return "timeline_review"
+    if approvals.get("referencesApprovedAt") or artifact_progress.get("hasAnyComposedFrames"):
+        return "generating_frames"
+    if has_reference_assets:
+        return "reference_review"
+    if approvals.get("skeletonApprovedAt"):
+        if phase_2_complete and not phase_3_complete and not pre_assets_approved:
+            return "entity_review"
+        if phase_2_complete and not phase_3_complete and pre_assets_approved:
+            return "generating_references"
+        return "generating_assets"
+    if has_skeleton:
+        return "skeleton_review"
+    if has_submitted_concept or phase_1_started:
+        return "generating_assets"
+    return "onboarding"
+
+
 def _status_from_phase_files(
     project_dir: Path,
     manifest: dict[str, Any],
@@ -1910,29 +1970,15 @@ def _status_from_phase_files(
     if dirty_status is not None:
         return dirty_status, progress
 
-    if artifact_progress["allClipsReady"]:
-        return "complete", progress
-    if approvals.get("timelineApprovedAt"):
-        if not artifact_progress["allComposedFramesReady"]:
-            return "generating_frames", progress
-        return "generating_video", progress
-    if artifact_progress["hasAnyClips"]:
-        return "generating_video", progress
-    if artifact_progress["allComposedFramesReady"]:
-        return "timeline_review", progress
-    if approvals.get("referencesApprovedAt") or artifact_progress["hasAnyComposedFrames"]:
-        return "generating_frames", progress
-    if has_reference_assets:
-        return "reference_review", progress
-    if approvals.get("skeletonApprovedAt"):
-        if phase_2_complete and not phase_3_complete and not pre_assets_approved:
-            return "entity_review", progress
-        if phase_2_complete and not phase_3_complete and pre_assets_approved:
-            return "generating_references", progress
-        return "generating_assets", progress
-    if has_skeleton:
-        return "skeleton_review", progress
-    return "onboarding", progress
+    return resolve_clean_phase_status(
+        approvals,
+        artifact_progress,
+        has_skeleton=has_skeleton,
+        has_reference_assets=has_reference_assets,
+        phase_2_complete=phase_2_complete,
+        phase_3_complete=phase_3_complete,
+        pre_assets_approved=pre_assets_approved,
+    ), progress
 
 
 _PIPELINE_BLOCKED_PHASE_LABELS = {

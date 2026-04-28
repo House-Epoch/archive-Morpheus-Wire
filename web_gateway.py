@@ -60,6 +60,7 @@ from workspace_api import (
     phase_completion_state,
     pipeline_artifact_progress,
     pipeline_runtime_progress,
+    resolve_clean_phase_status,
     resolve_dirty_phase_status,
 )
 
@@ -965,12 +966,6 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
     approvals = workspace_state.get("approvals") or {}
     creative_output = project_dir / "creative_output" / "creative_output.md"
     skeleton = project_dir / "creative_output" / "outline_skeleton.md"
-    composed_dir = project_dir / "frames" / "composed"
-    clips_dir = project_dir / "video" / "clips"
-    clip_files = [item.name for item in clips_dir.iterdir()] if clips_dir.exists() else []
-    composed_files = [item.name for item in composed_dir.iterdir()] if composed_dir.exists() else []
-    has_clips = any(name.endswith(".mp4") for name in clip_files)
-    has_composed_frames = any("_gen." in name for name in composed_files)
     has_skeleton = skeleton.exists() or creative_output.exists()
     reference_expected = expected_reference_entity_count(manifest, graph)
     reference_ready = count_completed_reference_assets(manifest, graph)
@@ -1022,8 +1017,8 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
     # on disk. The shared helper `resolve_dirty_phase_status` is the
     # single source of truth.
     invalidations = _normalize_pipeline_invalidations(workspace_state.get("pipelineInvalidations"))
+    artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph)
     if invalidations:
-        artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph)
         dirty_status = resolve_dirty_phase_status(
             approvals,
             invalidations,
@@ -1037,32 +1032,28 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
         if dirty_status is not None:
             return {"status": dirty_status, "progress": progress}
 
-    # Status string is determined purely by approval + artifact state —
-    # NOT by the progress number. The old `max(floor, progress)` pins
-    # have been dropped; with weighted progress the number is honest
-    # on its own, and clamping it up to a floor would re-introduce the
-    # drift vs the sidecar workspace snapshot.
-    if has_clips:
-        return {"status": "complete", "progress": progress}
-    if approvals.get("timelineApprovedAt"):
-        return {"status": "generating_video", "progress": progress}
-    if has_composed_frames:
-        return {"status": "timeline_review", "progress": progress}
-    if approvals.get("referencesApprovedAt"):
-        return {"status": "generating_frames", "progress": progress}
-    if has_reference_assets:
-        return {"status": "reference_review", "progress": progress}
-    if approvals.get("skeletonApprovedAt") and phase_2_complete and not phase_3_complete and not pre_assets_approved:
-        return {"status": "entity_review", "progress": progress}
-    if approvals.get("skeletonApprovedAt") and phase_2_complete and not phase_3_complete and pre_assets_approved:
-        return {"status": "generating_references", "progress": progress}
-    if approvals.get("skeletonApprovedAt"):
-        return {"status": "generating_assets", "progress": progress}
-    if has_skeleton:
-        return {"status": "skeleton_review", "progress": progress}
-    if has_submitted_concept or phase_1_started:
-        return {"status": "generating_assets", "progress": progress}
-    return {"status": "onboarding", "progress": progress}
+    # Clean-state resolution is also delegated to a shared helper. The
+    # gateway used to use ad-hoc disk checks (`has_clips`, `has_composed_frames`)
+    # and a flatter fall-through that returned "generating_video" the
+    # moment `timelineApprovedAt` was set, even when the composed frames
+    # weren't fully on disk yet. The sidecar correctly rolled back to
+    # "generating_frames" in that case using the richer `artifact_progress`
+    # signals — which produced the live drift observed on
+    # `frame_budget_test_*` (home card "Rendering Film", project view
+    # "Generating Frames"). Routing both paths through
+    # `resolve_clean_phase_status` keeps them aligned.
+    clean_status = resolve_clean_phase_status(
+        approvals,
+        artifact_progress,
+        has_skeleton=has_skeleton,
+        has_reference_assets=has_reference_assets,
+        phase_2_complete=phase_2_complete,
+        phase_3_complete=phase_3_complete,
+        pre_assets_approved=pre_assets_approved,
+        has_submitted_concept=has_submitted_concept,
+        phase_1_started=phase_1_started,
+    )
+    return {"status": clean_status, "progress": progress}
 
 
 def current_gate_for_status(status: str) -> str | None:

@@ -1691,6 +1691,64 @@ async def _run_claimed_job_body(
         target_phase,
         skeleton_only=bool(payload.get("skeletonOnly") or payload.get("skeleton_only")),
     )
+    # Pre-spawn cancel check. The mid-execution loop below polls
+    # `cancel_requested` every iteration, but a cancel that lands between
+    # `claim_pipeline_job` (outside this function) and the
+    # `create_subprocess_exec` below would otherwise spawn a subprocess
+    # that runs for several seconds before the loop's first poll catches
+    # it. The user-visible symptom is "I revoked the approval but the
+    # worker still ran" — visible on the activity feed because the
+    # `worker_pipeline_spawn` event lands AFTER the cancel write. One
+    # extra DB round-trip per spawn closes that window. The same
+    # cancel-acknowledgement bookkeeping that the mid-execution branch
+    # uses (status=error + cancel_requested=True + partial sync) is
+    # repeated here so the surface is uniform regardless of which side
+    # of the spawn the cancel lands on.
+    pre_spawn_state = await _current_job_row(persistence, project_id, job_key)
+    if pre_spawn_state and bool(pre_spawn_state.get("cancel_requested")):
+        try:
+            await persistence.sync_project_tree(project_dir)
+        except Exception as sync_exc:
+            log_exception(
+                LOGGER,
+                "worker_partial_sync_failed",
+                sync_exc,
+                project_id=project_id,
+                job_key=job_key,
+                phase="pre_spawn_cancel",
+            )
+        cancel_payload = JobProgressState(target_phase=target_phase).snapshot_payload(
+            target_phase=target_phase, cancel_requested=True
+        )
+        await persistence.update_pipeline_job(
+            project_id=project_id,
+            job_key=job_key,
+            status="error",
+            progress=0,
+            message="Cancelled before subprocess spawn",
+            active_phase=target_phase,
+            target_phase=target_phase,
+            cancel_requested=True,
+            payload=cancel_payload,
+            worker_name=WORKER_NAME,
+        )
+        if usage_handle is not None and tracker is not None:
+            try:
+                await tracker.complete_job(
+                    usage_handle,
+                    status="canceled",
+                    metadata={"reason": "cancel_requested_pre_spawn"},
+                )
+            except Exception:
+                pass
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_job_cancelled_pre_spawn",
+            project_id=project_id,
+            job_key=job_key,
+        )
+        return
     log_event(
         LOGGER,
         logging.INFO,

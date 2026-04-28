@@ -576,9 +576,10 @@ export function OnboardingWizard() {
         <div className="wizard-actions">
           <button
             type="button"
-            className="btn-secondary" 
+            className="btn-secondary"
             data-testid="onboarding-back"
             onClick={() => void handleBack()}
+            disabled={isSubmitting}
           >
             {step === 1 ? 'Back to Projects' : 'Back'}
           </button>

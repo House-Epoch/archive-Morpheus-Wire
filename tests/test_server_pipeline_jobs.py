@@ -1186,6 +1186,124 @@ def test_cancel_project_workers_route_stops_running_video_generation(tmp_path: P
     assert "timelineApprovedAt" not in state["approvals"]
 
 
+def test_request_changes_cancels_in_flight_queue_job_above_revoke_threshold(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Revoking a gate via /request-changes must cancel any in-flight queue
+    job whose target_phase the now-revoked approval authorised. Without
+    this the worker keeps composing/rendering against a gate the user has
+    explicitly retracted, burning Replicate spend on output that will be
+    invalidated the moment the run finishes.
+
+    Threshold: timeline → cancel target_phase >= 5. The phase-3 job in
+    this fixture is below the threshold and must be left alone.
+    """
+    monkeypatch.setenv("SCREENWIRE_EXECUTION_MODE", "queue")
+    workspace_state = tmp_path / "logs" / "ui_workspace_state.json"
+    workspace_state.parent.mkdir(parents=True, exist_ok=True)
+    workspace_state.write_text(
+        json.dumps(
+            {
+                "approvals": {
+                    "skeletonApprovedAt": "2026-04-13T07:00:00Z",
+                    "preAssetsApprovedAt": "2026-04-13T07:01:00Z",
+                    "referencesApprovedAt": "2026-04-13T07:02:00Z",
+                    "timelineApprovedAt": "2026-04-13T07:05:00Z",
+                }
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps({"projectName": "Revoke Cancels", "phases": {}, "frames": []}, indent=2),
+        encoding="utf-8",
+    )
+
+    server = _load_server(monkeypatch, tmp_path)
+
+    update_calls: list[dict[str, object]] = []
+
+    class _FakePersistence:
+        async def list_pipeline_jobs(self, _project_id: str, *, include_terminal: bool = True):
+            return [
+                {
+                    "job_key": "video_generation",
+                    "project_id": tmp_path.name,
+                    "status": "running",
+                    "target_phase": 5,
+                    "active_phase": 5,
+                    "progress": 30,
+                    "payload": {},
+                    "result": {},
+                    "worker_name": "fake-worker",
+                },
+                {
+                    "job_key": "preproduction_build",
+                    "project_id": tmp_path.name,
+                    "status": "queued",
+                    "target_phase": 3,
+                    "active_phase": 3,
+                    "progress": 0,
+                    "payload": {},
+                    "result": {},
+                    "worker_name": "",
+                },
+            ]
+
+        async def update_pipeline_job(self, **kwargs):
+            update_calls.append(kwargs)
+            return kwargs
+
+        async def update_user_project_checkpoint_state(self, *_args, **_kwargs):
+            return None
+
+        async def sync_project_tree(self, _dir: Path):
+            return {"synced": 0}
+
+    persistence = _FakePersistence()
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda *_a, **_k: persistence)
+
+    async def _fake_snapshot(project_id: str):
+        return {"project": {"id": project_id, "status": "reference_review", "progress": 50}}
+
+    monkeypatch.setattr(server, "_workspace_snapshot_async", _fake_snapshot)
+
+    client = TestClient(server.app)
+    response = client.post(
+        f"/api/projects/{tmp_path.name}/request-changes",
+        json={"gate": "timeline", "feedback": "needs more cinematic timing"},
+    )
+
+    assert response.status_code == 200, response.text
+
+    cancel_invocations = [c for c in update_calls if c.get("status") == "cancel_requested"]
+    assert len(cancel_invocations) == 1, cancel_invocations
+    assert cancel_invocations[0]["cancel_requested"] is True
+    assert cancel_invocations[0]["target_phase"] == 5
+    assert cancel_invocations[0]["job_key"] == "video_generation"
+    # Phase-3 job is below the threshold for a timeline revoke and must
+    # not be cancelled — that work is still authorised by the upstream
+    # references approval which was not revoked by this request.
+    assert all(c.get("job_key") != "preproduction_build" for c in cancel_invocations)
+
+    state = json.loads(workspace_state.read_text(encoding="utf-8"))
+    assert "timelineApprovedAt" not in state["approvals"]
+    assert state["approvals"]["referencesApprovedAt"] == "2026-04-13T07:02:00Z"
+
+
+def test_target_phase_threshold_for_gate_revoke_maps_each_gate(tmp_path: Path, monkeypatch) -> None:
+    """Pure mapping check — keeps the gate→phase contract documented and
+    catches accidental regressions in the helper."""
+    server = _load_server(monkeypatch, tmp_path)
+    assert server._target_phase_threshold_for_gate_revoke("skeleton") == 2
+    assert server._target_phase_threshold_for_gate_revoke("entity_review") == 3
+    assert server._target_phase_threshold_for_gate_revoke("pre_assets") == 3
+    assert server._target_phase_threshold_for_gate_revoke("references") == 4
+    assert server._target_phase_threshold_for_gate_revoke("timeline") == 5
+    assert server._target_phase_threshold_for_gate_revoke("unknown") is None
+
+
 def test_spawn_pipeline_job_queues_remote_work_when_execution_mode_is_queue(
     tmp_path: Path, monkeypatch
 ) -> None:
