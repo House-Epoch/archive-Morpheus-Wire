@@ -473,6 +473,22 @@ def main():
             if not raw_line:
                 continue
 
+            # Architectural shortcut (REMEMBER.md "Dialogue Is a Single
+            # Speaker Frame", 2026-04-26): when the CC parser has tagged
+            # the dialogue node with `video_extension_required=True`, the
+            # primary clip is intentionally short and Phase 5's
+            # `xai/grok-imagine-video-extension` path stitches the
+            # continuation. The "exceeds Grok model maximum" check is for
+            # the OLD multi-frame-spread model and is a false positive
+            # under the new one — the extension mechanism is already on
+            # the hook for the duration. Skip the check entirely so the
+            # validator doesn't spend pipeline time trying to auto-split
+            # (or hard-halt) a node that the runtime is already designed
+            # to handle. Legacy snapshots without this flag still flow
+            # into the auto-split / soft-warn / hard-halt branches below.
+            if dnode_dict.get("video_extension_required"):
+                continue
+
             node_timing = _estimate_dialogue_timing(
                 [raw_line],
                 tempo=dnode_dict.get("performance_direction", ""),

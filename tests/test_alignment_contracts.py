@@ -2334,6 +2334,44 @@ def test_graph_validate_video_direction_halts_on_overlong_dialogue(tmp_path: Pat
     assert "exceeds Grok model maximum of 10s" in result.stdout
 
 
+def test_graph_validate_video_direction_skips_check_when_video_extension_required(tmp_path: Path) -> None:
+    """Per `REMEMBER.md` "Dialogue Is a Single Speaker Frame" (2026-04-26),
+    long dialogue lines stay on a single frame; Phase 5's
+    `xai/grok-imagine-video-extension` stitches the continuation. When the
+    CC parser tags `DialogueNode.video_extension_required = True`, the
+    overlong-dialogue check is a false positive — the extension mechanism
+    is already responsible for the duration. Validator must skip the
+    check entirely so the validator doesn't emit OVERLONG-DIALOGUE-CAPPED
+    warnings or a PIPELINE HALT for what is now expected operation.
+    """
+    graph = build_live_smoke_graph(tmp_path)
+    long_line = " ".join(["They are already moving through the stairwell and cutting every exit route now."] * 12)
+    graph.dialogue["dlg_001"].line = long_line
+    graph.dialogue["dlg_001"].raw_line = long_line
+    # Mark the node as extension-managed (the runtime parser would set
+    # this; the legacy test fixture does not).
+    graph.dialogue["dlg_001"].video_extension_required = True
+    GraphStore(str(tmp_path)).save(graph)
+
+    skill_path = Path(__file__).resolve().parents[1] / "skills" / "graph_validate_video_direction"
+    result = subprocess.run(
+        [sys.executable, str(skill_path), "--project-dir", str(tmp_path), "--fix"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert "[OVERLONG-DIALOGUE-CAPPED]" not in result.stdout, (
+        f"Validator should skip overlong-dialogue checks when "
+        f"video_extension_required=True; got OVERLONG-DIALOGUE-CAPPED. "
+        f"stdout: {result.stdout[-500:]}"
+    )
+    assert "exceeds Grok model maximum of 10s" not in result.stdout, (
+        f"No model-max diagnostics should fire when extension is enabled; "
+        f"stdout: {result.stdout[-500:]}"
+    )
+
+
 def test_graph_validate_video_direction_fix_mode_soft_warns_on_overlong_dialogue(tmp_path: Path) -> None:
     """`--fix` mode (the runtime path) used to hard-halt the pipeline on
     overlong dialogue when the auto-split chain wasn't long enough. That
