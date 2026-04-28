@@ -1033,7 +1033,7 @@ def main() -> None:
         print(json.dumps([i.to_dict() for i in issues], indent=2))
     else:
         if not issues:
-            print("✓ No prompt pair issues found.")
+            print("[OK] No prompt pair issues found.")
         else:
             col_w = 30
             for issue in issues:
@@ -1046,7 +1046,7 @@ def main() -> None:
 
         print(
             f"\nSummary: {len(errors)} error(s), {len(warns)} warning(s) "
-            f"— {len(issues)} total"
+            f"-- {len(issues)} total"
         )
 
     if errors:

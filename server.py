@@ -5302,54 +5302,64 @@ async def request_project_changes(project_id: str, req: UIChangeRequest, request
     # subsequent re-approval flow. Best-effort: cancel failures degrade
     # to "approval revoked but work continues" rather than 5xx-ing the
     # whole request-changes flow.
-    if _queue_execution_enabled():
-        threshold = _target_phase_threshold_for_gate_revoke(req.gate)
-        if threshold is not None:
+    # The execution-mode gate (`_queue_execution_enabled`) is intentionally
+    # NOT consulted here. In production both the gateway and per-project
+    # sidecar boot with `SCREENWIRE_EXECUTION_MODE=queue`, but locally the
+    # gateway spawns sidecars with `mode=local` so the per-project subprocess
+    # runner can drive UI test runs without a worker pod. The queue table is
+    # still populated by the worker (or by tests against the live Supabase),
+    # and a queue job we just orphaned by revoking its authorising approval
+    # needs to die regardless of which mode the sidecar happens to think it's
+    # in. `_active_queue_jobs` returns `None` (treated as `[]` here) when
+    # persistence is unavailable, so the lookup is a cheap no-op when there
+    # is genuinely nothing in the queue.
+    threshold = _target_phase_threshold_for_gate_revoke(req.gate)
+    if threshold is not None:
+        try:
+            active_jobs = await _active_queue_jobs(project_id) or []
+        except Exception as exc:
+            log_exception_with_context(
+                "Queue",
+                "request_changes_active_jobs_lookup_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_id,
+                gate=str(req.gate),
+            )
+            active_jobs = []
+        cancelled_keys: list[str] = []
+        for job in active_jobs:
+            target_phase = int(job.get("target_phase") or 0)
+            if target_phase < threshold:
+                continue
             try:
-                active_jobs = await _active_queue_jobs(project_id) or []
+                await _cancel_queue_job(
+                    job,
+                    reason=f"Approval revoked: {str(req.gate).strip().lower()}",
+                    request=request,
+                )
+                cancelled_keys.append(str(job.get("job_key") or ""))
             except Exception as exc:
                 log_exception_with_context(
                     "Queue",
-                    "request_changes_active_jobs_lookup_failed",
+                    "request_changes_cancel_failed",
                     exc,
                     level=logging.WARNING,
                     project_id=project_id,
                     gate=str(req.gate),
+                    job_key=str(job.get("job_key") or ""),
+                    target_phase=target_phase,
                 )
-                active_jobs = []
-            cancelled_keys: list[str] = []
-            for job in active_jobs:
-                target_phase = int(job.get("target_phase") or 0)
-                if target_phase < threshold:
-                    continue
-                try:
-                    await _cancel_queue_job(
-                        job,
-                        reason=f"Approval revoked: {str(req.gate).strip().lower()}",
-                        request=request,
-                    )
-                    cancelled_keys.append(str(job.get("job_key") or ""))
-                except Exception as exc:
-                    log_exception_with_context(
-                        "Queue",
-                        "request_changes_cancel_failed",
-                        exc,
-                        level=logging.WARNING,
-                        project_id=project_id,
-                        gate=str(req.gate),
-                        job_key=str(job.get("job_key") or ""),
-                        target_phase=target_phase,
-                    )
-            if cancelled_keys:
-                log_event(
-                    logging.getLogger("Queue"),
-                    logging.INFO,
-                    "request_changes_jobs_cancelled",
-                    project_id=project_id,
-                    gate=str(req.gate).strip().lower(),
-                    threshold_target_phase=threshold,
-                    cancelled_job_keys=cancelled_keys,
-                )
+        if cancelled_keys:
+            log_event(
+                logging.getLogger("Queue"),
+                logging.WARNING,
+                "request_changes_jobs_cancelled",
+                project_id=project_id,
+                gate=str(req.gate).strip().lower(),
+                threshold_target_phase=threshold,
+                cancelled_job_keys=cancelled_keys,
+            )
     # I2 fix: return the full workspace snapshot here (parity with
     # /approve). The previous `{ok, changeRequests}` payload forced the
     # frontend to make a follow-up GET /workspace to refresh approvals,

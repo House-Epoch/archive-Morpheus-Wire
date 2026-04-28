@@ -1171,7 +1171,7 @@ def main() -> None:
         print(json.dumps(issues, indent=2))
     else:
         if not issues:
-            print("✓ No continuity issues found.")
+            print("[OK] No continuity issues found.")
         else:
             col_w = 36
             for issue in issues:
@@ -1182,7 +1182,7 @@ def main() -> None:
                 tag   = "ERROR" if sev == "ERROR" else " WARN"
                 print(f"[{tag}] {fid:>8} | {check:<{col_w}} | {msg}")
 
-        print(f"\nSummary: {len(errors)} error(s), {len(warns)} warning(s) — {len(issues)} total")
+        print(f"\nSummary: {len(errors)} error(s), {len(warns)} warning(s) -- {len(issues)} total")
 
     if errors:
         sys.exit(1)
