@@ -386,7 +386,44 @@ def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: b
     for cast_id, cast in sorted(graph.cast.items()):
         base_path = _cast_base_reference_path(project_dir, cast_id, cast)
         if not base_path.exists():
-            print(f"  SKIP: cast variants for {cast_id} — missing base composite {base_path}")
+            # Variants depend on the base composite as the image-edit
+            # input. If the base never landed (Replicate 502, model
+            # rejection, prompt error, etc.), every variant for this
+            # cast member is silently dropped — which is the live
+            # symptom we surfaced 2026-04-28: a project's graph
+            # has `cast_X.state_variants = {wonderstruck, contemplative}`
+            # but `screenwire_project_assets` has neither the base
+            # `_ref.png` nor any `<tag>_ref.png` rows. The user sees
+            # "no variants exist" with no telemetry to explain why.
+            #
+            # Emit a CHECKPOINT marker per skipped variant so the UI's
+            # Recent Failures strip + the events table both surface
+            # the cause. Use status="skipped" so circuit-breaker /
+            # retry logic doesn't treat this as a generation failure
+            # — the variant didn't fail, it never ran.
+            skipped_tags = sorted(
+                tag for tag, variant in cast.state_variants.items()
+                if str(tag or variant.state_tag or "").strip() not in ("", "base")
+            )
+            if skipped_tags:
+                print(
+                    f"  SKIP: {len(skipped_tags)} cast variant(s) for {cast_id} — "
+                    f"missing base composite {base_path}. Tags: {skipped_tags}"
+                )
+                for tag in skipped_tags:
+                    _emit_marker(
+                        "CHECKPOINT",
+                        kind="cast_variant",
+                        id=f"{cast_id}:{tag}",
+                        status="skipped",
+                        reason="base_composite_missing",
+                        base_path=str(base_path),
+                        duration_ms=0,
+                    )
+            else:
+                # No variants requested for this cast member — nothing
+                # to skip and no need to clutter logs.
+                pass
             continue
 
         for tag, variant in sorted(cast.state_variants.items()):

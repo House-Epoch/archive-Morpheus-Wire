@@ -78,6 +78,46 @@ def test_graph_generate_assets_creates_cast_variant_work_from_active_state_tag(t
     assert graph.cast["cast_nova"].state_variants["wet"].image_path == "cast/variants/cast_nova_wet.png"
 
 
+def test_build_cast_variant_work_items_emits_skip_telemetry_when_base_missing(
+    tmp_path: Path, capsys
+) -> None:
+    """When the cast base composite hasn't landed (Replicate 502, model
+    rejection, prompt error), every variant gets silently dropped because
+    the variant generator uses image-edit with the base as input. The
+    legacy `print(SKIP: ...)` was the only signal — invisible to UI and
+    SQL — so users saw "no variants exist" with no telemetry to explain
+    why. This test locks in the new CHECKPOINT marker emit so the skip
+    surfaces in `screenwire_pipeline_events` (via the worker's marker
+    scraper) and the UI's Recent Failures strip.
+    """
+    module = _load_graph_generate_assets()
+    graph = build_live_smoke_graph(tmp_path)
+    graph.cast_frame_states["cast_nova@f_002"].active_state_tag = "wet"
+    # Deliberately do NOT create the base composite file — simulate
+    # the live failure mode where Phase 3's cast generation failed
+    # before reaching the variants step.
+
+    module._ensure_cast_state_variants_from_frames(graph)
+    work_items, projected = module._build_cast_variant_work_items(
+        graph, tmp_path, skip_existing=False
+    )
+
+    assert work_items == [], "Variants must not be queued when base is missing"
+    assert projected == [], "Nothing to project when base is missing"
+
+    captured = capsys.readouterr()
+    assert "SKIP: 1 cast variant(s) for cast_nova" in captured.out
+    assert "missing base composite" in captured.out
+    # The CHECKPOINT marker must land in stdout where the worker's
+    # marker scraper picks it up. Format mirrors the existing per-asset
+    # checkpoints emitted by `_emit_marker`.
+    assert "[CHECKPOINT]" in captured.out
+    assert "kind=cast_variant" in captured.out
+    assert "id=cast_nova:wet" in captured.out
+    assert "status=skipped" in captured.out
+    assert "reason=base_composite_missing" in captured.out
+
+
 def test_reference_collector_uses_cast_state_variant_image_for_active_tag(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
     graph.cast["cast_nova"].state_variants["wet"] = CastStateVariant(
