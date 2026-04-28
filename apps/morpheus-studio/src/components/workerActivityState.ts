@@ -91,10 +91,20 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
     primaryWorker.status === 'queued' &&
     !displayWorkers.some((worker) => worker.status === 'running');
 
-  // Queued jobs report progress=0 from the backend, but if we included
-  // them in derivedProgress averaging we'd drag a running job's % down.
-  // Only average the ones that can make real progress.
-  const progressWorkers = displayWorkers.filter((worker) => worker.status !== 'queued');
+  // Queued jobs report progress=0 from the backend; including them
+  // would drag a running job's % down. Error jobs report progress=100
+  // (a worker-side "this row is finalized" sentinel set by
+  // `update_pipeline_job(status='error', progress=100)`); including
+  // them in the average makes a single-failed-job project render the
+  // bar at 100% next to a "Failed" badge — visually contradictory and
+  // the source of the user-reported "progress bar shows a failure
+  // when there isn't one" complaint (2026-04-28). Exclude both so the
+  // bar reflects only workers that can still make real forward
+  // progress. The Failed badge already communicates the error state
+  // separately via `subProgress.kind === 'failure'`.
+  const progressWorkers = displayWorkers.filter(
+    (worker) => worker.status !== 'queued' && worker.status !== 'error',
+  );
   const derivedProgress =
     progressWorkers.length === 0
       ? 0
