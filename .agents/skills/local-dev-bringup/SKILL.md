@@ -1,0 +1,66 @@
+# Local Dev Bring-up (sidecar + gateway + studio)
+
+## When to use
+You need to run Morpheus Wire against prod Supabase on a Devin-style VM so you can drive the studio UI or test pipeline changes against a real project.
+
+## Devin Secrets Needed
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `VITE_SUPABASE_ANON_KEY`
+- `XAI_API_KEY` / `GROK_API_KEY` (for any phase that actually calls LLMs)
+- `REPLICATE_API_TOKEN` (Phase 3/4)
+- `MORPHEUSWIRE_TEST_EMAIL` / `MORPHEUSWIRE_TEST_PASSWORD` (the studio test user)
+
+## Steps
+
+1. Write `.env.local` from your environment — do NOT hardcode secrets in the repo. From `repos/morpheuse-wire`:
+   ```bash
+   cat > .env.local <<EOF
+   SUPABASE_URL=$SUPABASE_URL
+   SUPABASE_SERVICE_ROLE_KEY=$SUPABASE_SERVICE_ROLE_KEY
+   VITE_SUPABASE_ANON_KEY=$VITE_SUPABASE_ANON_KEY
+   XAI_API_KEY=$XAI_API_KEY
+   GROK_API_KEY=$GROK_API_KEY
+   REPLICATE_API_TOKEN=$REPLICATE_API_TOKEN
+   EOF
+   ```
+
+2. **Override the log dir before starting anything.** The default `bin/local-dev.sh` tries to write to `${SCREENWIRE_LOG_DIR}` which is root-owned on fresh Devin VMs and causes `PermissionError: [Errno 13] Permission denied: '/data'` on the very first `import`. Always export:
+   ```bash
+   export SCREENWIRE_LOG_DIR=/home/ubuntu/.morpheuse-local-data/logs
+   export SCREENWIRE_PROJECTS_ROOT=/home/ubuntu/.morpheuse-local-data/projects
+   export TMPDIR=/home/ubuntu/.morpheuse-local-data/tmp
+   mkdir -p $SCREENWIRE_LOG_DIR $SCREENWIRE_PROJECTS_ROOT $TMPDIR
+   ```
+
+3. Build the studio bundle once so the gateway can serve it:
+   ```bash
+   cd apps/morpheus-studio && npm ci && npm run build && cd -
+   ```
+
+4. Start sidecar (port 8000) and gateway (port 3000) as foreground processes in separate shells (easier to see logs than backgrounded):
+   ```bash
+   source venv/bin/activate && source .env.local && python server.py            # sidecar
+   source venv/bin/activate && source .env.local && python web_gateway.py       # gateway
+   ```
+
+5. Sanity-check health:
+   ```bash
+   curl -s http://localhost:3000/api/health
+   curl -s http://localhost:8000/health
+   ```
+
+## Gotchas
+
+- **Do not run `bin/local-dev.sh` without the env overrides above.** The `${SCREENWIRE_LOG_DIR}` failure surfaces as a hard-to-debug `ImportError` inside `supabase_persistence.py` because `configure_logging` runs at import time.
+- If you need user/project IDs, the Supabase tables are `user_projects` (cols: `id`, `owner_user_id`, `status`, `updated_at`) and `screenwire_project_graph_snapshots` (cols: `project_id`, `created_at`, `graph`). Use REST with the service-role key:
+  ```bash
+  curl -s -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+    "$SUPABASE_URL/rest/v1/user_projects?owner_user_id=eq.<uid>&select=id,status,updated_at&order=updated_at.desc"
+  ```
+- Studio login page is gated behind `/` → click "Request access" → AccessPortal credentials form. If the username/password field loses focus mid-type, click directly at the input area (around y=420 for password) rather than tabbing, and consider using `xdotool type --delay 30 -- "$PASSWORD"` for reliable entry.
+- `pipeline_events.phase` may be `None` on older projects. Don't rely on that column to prove a specific phase ran; sidecar logs or graph-snapshot diffs are the authoritative signal.
+
+## Known UI pitfall
+
+Empty timeline frame placeholders in the studio ("Click to upload") trigger a native Open-File dialog. On headless/remote desktops this dialog can become "sticky" — it re-appears after being dismissed and intercepts every subsequent click, including the Chrome DevTools console bridge. If this happens, `xdotool search --name "Open File" | head -1 | xargs -I {} xdotool windowkill {}` usually clears it. Prefer shift-clicking scene outline items or using direct graph-snapshot inspection (see the `parser-and-graph-validation` skill) when this blocks you.
