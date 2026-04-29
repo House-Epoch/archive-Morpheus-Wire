@@ -254,13 +254,11 @@ async def _pgrest_rpc(
 async def _ensure_team_member(team_id: str, token: str) -> dict[str, Any]:
     """Verify the viewer is a member of `team_id` and return the team row.
 
-    RLS already gates reads to team members, so a zero-row response here
-    means either the team doesn't exist or the viewer isn't on it. Either
-    way the correct answer is 404 rather than leaking which case it is.
+    Uses service-role read to avoid RLS stack-depth issues on
+    screenwire_teams, then verifies membership via screenwire_team_members.
     """
-    rows = await _pgrest_get(
+    rows = await _pgrest_service_get(
         "screenwire_teams",
-        token=token,
         params={"id": f"eq.{team_id}", "select": "id,slug,name,tier,owner_user_id,metadata,created_at"},
     )
     if not rows:
@@ -275,14 +273,22 @@ async def _ensure_team_member(team_id: str, token: str) -> dict[str, Any]:
 @router.get("/teams")
 async def list_teams(request: Request) -> JSONResponse:
     viewer = await _fetch_viewer(request)
-    rows = await _pgrest_get(
-        "screenwire_teams",
-        token=viewer["token"],
-        params={
-            "select": "id,slug,name,tier,owner_user_id,billing_email,created_at,updated_at",
-            "order": "created_at.asc",
-        },
-    )
+    params: dict[str, Any] = {
+        "select": "id,slug,name,tier,owner_user_id,billing_email,created_at,updated_at",
+        "order": "created_at.asc",
+    }
+    # Use service-role read to avoid RLS stack-depth issues on
+    # screenwire_teams.  Non-admin viewers are filtered to their own teams.
+    from web_gateway import normalize_email, SUPER_ADMIN_EMAILS, fetch_access_grants, ROLE_PRIORITY
+    email = normalize_email(str(viewer["user"].get("email") or ""))
+    is_admin = email in SUPER_ADMIN_EMAILS
+    if not is_admin:
+        grants = await fetch_access_grants(email)
+        role = grants[0].get("role", "locked") if grants else "locked"
+        is_admin = ROLE_PRIORITY.get(role, 0) >= ROLE_PRIORITY.get("admin", 6)
+    if not is_admin:
+        params["owner_user_id"] = f"eq.{viewer['user_id']}"
+    rows = await _pgrest_service_get("screenwire_teams", params=params)
     return JSONResponse({"teams": rows})
 
 
