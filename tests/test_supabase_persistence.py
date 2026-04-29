@@ -370,6 +370,78 @@ def test_sync_project_tree_patches_entity_storage_paths_without_unlink(tmp_path:
     assert upsert_reasons == ["tree_sync", "tree_sync_storage_pointers"]
 
 
+def test_sync_project_tree_tolerates_file_vanishing_mid_walk(tmp_path: Path) -> None:
+    """Regression for `worker_mid_phase_sync_failed` Phase 2 crash. The
+    pipeline subprocess writes agent system-prompt scratch files under
+    `project_dir` and unlinks them in its `finally` block. The worker's
+    mid-phase sync walks the tree concurrently; when the unlink lands
+    between `rglob` enumeration and `ensure_asset_synced.read_bytes`,
+    the resulting `FileNotFoundError` used to propagate out of
+    `asyncio.gather(return_exceptions=False)` and abort the whole
+    sync — which the worker surfaces as `worker_mid_phase_sync_failed`
+    and terminates the job, never getting to the schema-REP loop.
+    `upload_one` must now catch `FileNotFoundError` and treat the
+    vanished file as skipped.
+    """
+    project_dir = tmp_path / "project_vanish"
+    good_path = project_dir / "creative_output" / "scene_01.md"
+    good_path.parent.mkdir(parents=True, exist_ok=True)
+    good_path.write_text("scene content", encoding="utf-8")
+    # This is the ephemeral file that will be "unlinked" mid-walk — we
+    # create it on disk so `rglob` picks it up, then the fake
+    # `ensure_asset_synced` will raise FileNotFoundError for it (as
+    # would happen in real life if the pipeline subprocess unlinks it
+    # between rglob and read_bytes).
+    vanished_path = project_dir / "prompt_prose_worker_scene_02_abc.md"
+    vanished_path.write_text("ephemeral", encoding="utf-8")
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
+    graph_path.write_text(json.dumps({"frames": {}}), encoding="utf-8")
+
+    persistence = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+    synced_rels: list[str] = []
+
+    async def fake_ensure_project(_project_dir, include_graph_snapshot: bool = False):
+        return {"id": project_dir.name}
+
+    async def fake_ensure_asset_synced(_project_dir, rel_path, *, local_path):
+        if rel_path.startswith("prompt_prose_worker_"):
+            raise FileNotFoundError(
+                f"Local asset not found and no remote row exists for {rel_path}"
+            )
+        synced_rels.append(rel_path)
+        return {"storage_bucket": "project-assets", "storage_object_path": f"owner/{rel_path}"}
+
+    async def fake_upsert_graph_snapshot(_project_dir, *, reason):
+        return {"reason": reason}
+
+    persistence.ensure_project = fake_ensure_project  # type: ignore[method-assign]
+    persistence.ensure_asset_synced = fake_ensure_asset_synced  # type: ignore[method-assign]
+    persistence.upsert_graph_snapshot = fake_upsert_graph_snapshot  # type: ignore[method-assign]
+
+    # Must NOT raise. Previously this call raised FileNotFoundError out
+    # through `gather`, which the worker then logged as
+    # `worker_mid_phase_sync_failed` and aborted Phase 2.
+    result = asyncio.run(
+        persistence.sync_project_tree(project_dir, unlink_uploaded=False, concurrency=1)
+    )
+
+    # The good file must still get synced; the vanished file must be
+    # accounted for in the skipped count rather than crashing the call.
+    assert "creative_output/scene_01.md" in synced_rels
+    assert "graph/narrative_graph.json" in synced_rels
+    assert result["synced"] >= 2  # scene_01 + graph fan-out + post-patch resync
+    assert result["skipped"] >= 1  # the vanished prompt tempfile
+
+
 def test_sync_project_tree_reuploads_graph_storage_object_after_patches(tmp_path: Path) -> None:
     """The fan-out's per-asset upload may push the raw `narrative_graph.json`
     storage object BEFORE the per-entity storage_object_path patches land

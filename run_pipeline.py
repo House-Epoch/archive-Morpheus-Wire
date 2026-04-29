@@ -1673,11 +1673,18 @@ def run_agent(
         trigger_msg=trigger_msg,
     )
 
-    # Write full system prompt to a temp file (Windows cmd line limit is ~32K chars)
+    # Write full system prompt to a temp file (Windows cmd line limit is ~32K chars).
+    # Park it under `.cache/agent_prompts/` so the worker's mid-phase sync walk
+    # (which rglob()'s project_dir) doesn't race against the post-run `os.unlink`
+    # below and crash Phase 2 with `worker_mid_phase_sync_failed`. `.cache/` is
+    # excluded from `should_persist_rel_path`, so these transient scratch files
+    # never enter `paths_to_sync` in the first place.
     import tempfile as _tempfile
+    prompt_cache_dir = project_dir / ".cache" / "agent_prompts"
+    prompt_cache_dir.mkdir(parents=True, exist_ok=True)
     prompt_tmpfile = _tempfile.NamedTemporaryFile(
         mode="w", suffix=".md", prefix=f"prompt_{agent_id}_",
-        dir=str(project_dir), delete=False, encoding="utf-8",
+        dir=str(prompt_cache_dir), delete=False, encoding="utf-8",
     )
     prompt_tmpfile.write(system_prompt)
     prompt_tmpfile.close()
@@ -2302,11 +2309,15 @@ def _run_frame_enricher_cli_worker(input_dict: dict, *, dry_run: bool = False) -
     worker_timer = Timer()
     live_log(f"  [FrameEnricher] starting {frame_id}")
 
+    # Park in `.cache/agent_prompts/` so the worker mid-phase sync can't race
+    # against the temp file lifecycle (see corresponding comment in run_agent).
+    _enricher_prompt_cache = PROJECT_DIR / ".cache" / "agent_prompts"
+    _enricher_prompt_cache.mkdir(parents=True, exist_ok=True)
     prompt_file = tempfile.NamedTemporaryFile(
         mode="w",
         suffix=".md",
         prefix=f"{worker_id}_",
-        dir=str(PROJECT_DIR),
+        dir=str(_enricher_prompt_cache),
         delete=False,
         encoding="utf-8",
     )
