@@ -1894,6 +1894,16 @@ async def _fetch_stalled_running_jobs(threshold_minutes: int) -> list[dict[str, 
         datetime.now(timezone.utc) - timedelta(minutes=max(1, int(threshold_minutes)))
     ).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
+        # NOTE: ``correlation_id`` and ``failure_cause`` are not columns on
+        # ``screenwire_pipeline_jobs`` (see migration
+        # 20260415180000_screenwire_persistence.sql — no migration has ever
+        # added them, and ``update_pipeline_job`` never writes them). The
+        # worker identity column is ``worker_name``, not ``worker_id``.
+        # Requesting any of those three columns made PostgREST return
+        # ``42703 column ... does not exist`` every sweep pass, so this loop
+        # never fired an alert. Selecting only real columns here; the
+        # downstream alert builder falls back to ``None`` / ``"unknown"``
+        # for correlation_id and failure_cause.
         return await persistence.select_rows(
             SCREENWIRE_PIPELINE_JOBS_TABLE,
             filters={
@@ -1903,8 +1913,7 @@ async def _fetch_stalled_running_jobs(threshold_minutes: int) -> list[dict[str, 
                 "limit": "100",
             },
             columns=(
-                "id,project_id,job_key,status,updated_at,created_at,"
-                "correlation_id,failure_cause,worker_id"
+                "id,project_id,job_key,status,updated_at,created_at,worker_name"
             ),
         )
     except Exception as exc:  # pragma: no cover - best-effort
@@ -1997,7 +2006,7 @@ async def _run_stalled_project_sweep_once() -> int:
                 job_key=job_key,
                 failure_cause=failure_cause,
                 last_event_age_minutes=last_age,
-                worker_id=job.get("worker_id"),
+                worker_id=job.get("worker_name"),
                 last_event=str(latest_event.get("event") or ""),
                 message=(
                     f"Project {project_id} job={job_key} running >"

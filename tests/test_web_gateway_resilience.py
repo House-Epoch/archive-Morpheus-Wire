@@ -325,3 +325,110 @@ def test_write_lease_blocks_second_session_until_forced_claim(monkeypatch) -> No
     )
     assert forced is not None
     assert forced.owner_user_id == "user_b"
+
+
+# ---------------------------------------------------------------------------
+# Stalled-project sweep — regression guard for the schema mismatch discovered
+# on 2026-04-29. The sweep SELECT referenced three columns that do not exist
+# on ``screenwire_pipeline_jobs`` (``correlation_id``, ``failure_cause``,
+# ``worker_id``), so PostgREST returned 42703 every pass and the alert loop
+# never fired. These tests pin the column set to the real schema and verify
+# the worker identity is read from the correct column (``worker_name``).
+# ---------------------------------------------------------------------------
+
+
+def test_fetch_stalled_running_jobs_selects_only_real_columns(monkeypatch) -> None:
+    """The SELECT must not reference ``correlation_id``, ``failure_cause``,
+    or ``worker_id`` — none of those columns exist on
+    ``screenwire_pipeline_jobs``. If any future edit re-introduces one of
+    them, this test fires before the change ships to prod."""
+    gateway = _load_gateway(monkeypatch)
+
+    captured: dict[str, object] = {}
+
+    class _FakePersistence:
+        async def select_rows(self, table, *, filters, columns):
+            captured["table"] = table
+            captured["filters"] = filters
+            captured["columns"] = columns
+            return []
+
+    monkeypatch.setattr(
+        gateway, "get_supabase_persistence", lambda _arg: _FakePersistence()
+    )
+
+    rows = asyncio.run(gateway._fetch_stalled_running_jobs(10))
+    assert rows == []
+
+    cols = str(captured.get("columns") or "")
+    assert "correlation_id" not in cols, (
+        "SELECT requested ``correlation_id`` but that column is not in the "
+        "screenwire_pipeline_jobs schema (see migration "
+        "20260415180000_screenwire_persistence.sql). PostgREST returns 42703."
+    )
+    assert "failure_cause" not in cols, (
+        "SELECT requested ``failure_cause`` but that column is not in the "
+        "screenwire_pipeline_jobs schema. update_pipeline_job never writes it."
+    )
+    assert "worker_id" not in cols, (
+        "SELECT requested ``worker_id`` but the worker identity column on "
+        "screenwire_pipeline_jobs is ``worker_name``."
+    )
+    # Sanity-check the columns we DO need are still present.
+    for required in ("id", "project_id", "job_key", "status", "updated_at", "worker_name"):
+        assert required in cols, f"SELECT missing required column ``{required}``: {cols}"
+
+
+def test_run_stalled_project_sweep_once_reads_worker_from_worker_name(monkeypatch) -> None:
+    """The sweep hands ``worker_id`` to ``dispatch_alert`` for operator
+    attribution. It has to read from ``worker_name`` (the real column)
+    rather than ``worker_id`` (the non-existent column) so the alert
+    payload isn't silently always-``None``."""
+    gateway = _load_gateway(monkeypatch)
+
+    job_row = {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "project_id": "proj_stalled",
+        "job_key": "phase_2_graph_generation",
+        "status": "running",
+        "updated_at": "2020-01-01T00:00:00Z",
+        "created_at": "2020-01-01T00:00:00Z",
+        "worker_name": "worker-cognition-007",
+    }
+
+    async def _fake_fetch(_threshold):
+        return [job_row]
+
+    async def _fake_latest_event(_project_id):
+        return {
+            "level": "error",
+            "event": "phase_2_failed_hard",
+            "message": "schema rep gave up",
+            "created_at": "2020-01-01T00:00:00Z",
+        }
+
+    captured: dict[str, object] = {}
+
+    async def _fake_dispatch(*_args, **kwargs):
+        captured.update(kwargs)
+        return True
+
+    monkeypatch.setattr(gateway, "_fetch_stalled_running_jobs", _fake_fetch)
+    monkeypatch.setattr(
+        gateway, "_latest_error_event_for_project", _fake_latest_event
+    )
+    monkeypatch.setattr(gateway, "dispatch_alert", _fake_dispatch)
+
+    fired = asyncio.run(gateway._run_stalled_project_sweep_once())
+
+    assert fired == 1
+    assert captured.get("worker_id") == "worker-cognition-007", (
+        "dispatch_alert received worker_id="
+        f"{captured.get('worker_id')!r}, but the stalled job row has "
+        "worker_name='worker-cognition-007'. The sweep is reading the "
+        "wrong field on the row dict."
+    )
+    # ``failure_cause`` falls back to the latest event's ``event`` string
+    # (since the column doesn't exist and ``job.get('failure_cause')`` is
+    # always None/''). Lock that behaviour in.
+    assert captured.get("failure_cause") == "phase_2_failed_hard"
