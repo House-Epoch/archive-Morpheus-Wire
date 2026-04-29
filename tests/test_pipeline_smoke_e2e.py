@@ -13,7 +13,6 @@ It intentionally exercises the current graph-driven path:
 from __future__ import annotations
 
 import json
-import os
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -537,8 +536,6 @@ def _write_summary(
 class PipelineSmokeE2ETest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        if os.getenv("SCREENWIRE_LIVE_SMOKE") != "1":
-            raise unittest.SkipTest("Set SCREENWIRE_LIVE_SMOKE=1 to run the live server smoke test.")
         if not _server_available():
             raise unittest.SkipTest(f"Live smoke requires a running server at {SERVER_URL}")
 

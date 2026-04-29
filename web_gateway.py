@@ -573,7 +573,7 @@ async def supabase_rest_write(
 
 async def supabase_rest_select(table: str, params: dict[str, str]) -> list[dict[str, Any]]:
     if not auth_enabled():
-        return []
+        raise HTTPException(status_code=503, detail="auth_not_configured")
 
     url = f"{SUPABASE_URL}/rest/v1/{table}"
     headers = {
@@ -736,7 +736,7 @@ async def supabase_admin_has_user(email: str) -> bool:
     table ever grows past 1k rows.
     """
     if not auth_enabled():
-        return False
+        raise HTTPException(status_code=503, detail="auth_not_configured")
     normalized = normalize_email(email)
     if not normalized:
         return False
@@ -1226,9 +1226,6 @@ def user_project_dir(owner_user_id: str, project_id: str) -> Path:
 
 
 async def resolve_authorized_project_dir(owner_user_id: str, project_id: str) -> Path:
-    if not auth_enabled():
-        return resolve_project_dir(project_id, owner_user_id)
-
     try:
         row = await fetch_user_project_row(owner_user_id, project_id)
     except HTTPException as exc:
@@ -1405,9 +1402,8 @@ async def delete_user_project_row(owner_user_id: str, project_id: str) -> None:
 async def require_authenticated_user(request: Request | WebSocket) -> dict[str, Any]:
     """FastAPI dependency: resolves the Supabase user from the bearer token.
 
-    Raises 401 when auth is configured but the caller is anonymous. In local
-    dev (SUPABASE_URL unset), falls back to a synthetic user so /bridge/*
-    still works without Supabase.
+    Raises 401 when the caller is anonymous. Raises 503 when auth is not
+    configured. Web-only usage requires Supabase auth for all environments.
 
     Caches the resolved user on ``request.state.auth_user`` for the lifetime
     of the single request. Before this, a handler that called this
@@ -1421,32 +1417,29 @@ async def require_authenticated_user(request: Request | WebSocket) -> dict[str, 
     if isinstance(cached, dict) and cached.get("id"):
         return cached
 
-    if not auth_enabled():
-        resolved: dict[str, Any] = {"id": "local-dev", "email": "dev@local"}
-    else:
-        token = bearer_token_from_request(request)
-        try:
-            user = await fetch_supabase_user(token)
-        except SupabaseAuthTransientError as exc:
-            # Supabase GoTrue is temporarily unreachable (5xx/timeout).
-            # Returning 401 here would force the client to treat a
-            # backend outage as a bad-token event — which, on 2026‑04‑23,
-            # surfaced as a 95% 401 rate on /bridge/* while Supabase was
-            # Cloudflare-502'ing. 503 with Retry-After keeps the session
-            # state intact and lets the client poll through the blip.
-            gateway_log(
-                logging.WARNING,
-                "supabase_auth_transient",
-                error=str(exc),
-            )
-            raise HTTPException(
-                status_code=503,
-                detail="Authentication backend temporarily unavailable. Please retry.",
-                headers={"Retry-After": "2"},
-            ) from exc
-        if not user or not user.get("id"):
-            raise HTTPException(status_code=401, detail="Authentication required.")
-        resolved = user
+    token = bearer_token_from_request(request)
+    try:
+        user = await fetch_supabase_user(token)
+    except SupabaseAuthTransientError as exc:
+        # Supabase GoTrue is temporarily unreachable (5xx/timeout).
+        # Returning 401 here would force the client to treat a
+        # backend outage as a bad-token event — which, on 2026‑04‑23,
+        # surfaced as a 95% 401 rate on /bridge/* while Supabase was
+        # Cloudflare-502'ing. 503 with Retry-After keeps the session
+        # state intact and lets the client poll through the blip.
+        gateway_log(
+            logging.WARNING,
+            "supabase_auth_transient",
+            error=str(exc),
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Authentication backend temporarily unavailable. Please retry.",
+            headers={"Retry-After": "2"},
+        ) from exc
+    if not user or not user.get("id"):
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    resolved = user
 
     state = getattr(request, "state", None)
     if state is not None:
@@ -2454,7 +2447,7 @@ async def auth_bootstrap(request: Request) -> dict[str, Any]:
     if not auth_enabled():
         return {
             "authenticated": False,
-            "viewer": build_locked_viewer(locked_reason="awaiting_whitelist"),
+            "viewer": build_locked_viewer(locked_reason="auth_misconfigured"),
             "supportEmail": SUPPORT_EMAIL,
         }
 
@@ -3275,7 +3268,7 @@ async def _cancel_and_drain_project_jobs(
     succeeded, and how long it took.
     """
     if not auth_enabled():
-        return {"flagged": 0, "drained": True, "elapsed_ms": 0}
+        raise HTTPException(status_code=503, detail="auth_not_configured")
 
     # Queued rows have no worker subprocess attached, so they transition
     # straight to the terminal "cancel_requested" status. Running rows
