@@ -27,6 +27,7 @@ from __future__ import annotations
 import csv
 import io
 import logging
+import re as _re_module
 import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -39,6 +40,14 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 logger = logging.getLogger("team_console.api")
 
 router = APIRouter(prefix="/api/team", tags=["team-console"])
+
+# Valid roles for access_grants (from schema.sql app_role enum).
+_VALID_GRANT_ROLES = {"super_admin", "admin", "premium", "basic", "member", "beta_user", "trial"}
+# Valid permission IDs that can be assigned to a grant.
+_VALID_PERMISSIONS = {
+    "view_directory", "view_beta_news", "manage_members",
+    "front_house", "manage_projects", "review_requests", "advertising_trials",
+}
 
 # ---------------------------------------------------------------------------
 # Lightweight in-memory TTL cache for the operations snapshot endpoint.
@@ -87,6 +96,30 @@ async def _fetch_viewer(request: Request) -> dict[str, Any]:
     return {"token": token, "user": user, "user_id": str(user.get("id") or "")}
 
 
+async def _require_admin_viewer(request: Request) -> dict[str, Any]:
+    """Fetch viewer and verify they hold an admin or super_admin role."""
+    viewer = await _fetch_viewer(request)
+    from web_gateway import (
+        fetch_access_grants,
+        normalize_email,
+        ROLE_PRIORITY,
+        SUPER_ADMIN_EMAILS,
+    )
+
+    email = normalize_email(str(viewer["user"].get("email") or ""))
+    if email in SUPER_ADMIN_EMAILS:
+        viewer["role"] = "super_admin"
+        viewer["email"] = email
+        return viewer
+    grants = await fetch_access_grants(email)
+    role = grants[0].get("role", "locked") if grants else "locked"
+    if ROLE_PRIORITY.get(role, 0) < ROLE_PRIORITY.get("admin", 6):
+        raise HTTPException(status_code=403, detail="admin_required")
+    viewer["role"] = role
+    viewer["email"] = email
+    return viewer
+
+
 def _supabase_config() -> tuple[str, str]:
     from web_gateway import SUPABASE_URL, SUPABASE_ANON_KEY
 
@@ -95,12 +128,86 @@ def _supabase_config() -> tuple[str, str]:
     return SUPABASE_URL, SUPABASE_ANON_KEY
 
 
+def _service_role_config() -> tuple[str, str]:
+    from web_gateway import SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+
+    if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
+        raise HTTPException(status_code=503, detail="supabase_not_configured")
+    return SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+
+
 def _auth_headers(token: str) -> dict[str, str]:
     _, anon = _supabase_config()
     return {
         "apikey": anon,
         "Authorization": f"Bearer {token}",
     }
+
+
+def _service_headers() -> dict[str, str]:
+    _, key = _service_role_config()
+    return {
+        "apikey": key,
+        "Authorization": f"Bearer {key}",
+    }
+
+
+async def _pgrest_write(
+    method: str,
+    path: str,
+    *,
+    body: dict[str, Any] | list[dict[str, Any]] | None = None,
+    params: dict[str, Any] | None = None,
+    prefer: str = "return=representation",
+) -> Any:
+    """Issue a PostgREST write using the service-role key (bypasses RLS)."""
+    url_base, _ = _service_role_config()
+    headers = {
+        **_service_headers(),
+        "Content-Type": "application/json",
+        "Prefer": prefer,
+    }
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        response = await client.request(
+            method,
+            f"{url_base}/rest/v1/{path.lstrip('/')}",
+            headers=headers,
+            params=params or {},
+            json=body,
+        )
+    if response.status_code >= 400:
+        logger.warning(
+            "team_console_pgrest_write_failed method=%s path=%s status=%s body=%s",
+            method, path, response.status_code, response.text[:400],
+        )
+        raise HTTPException(status_code=response.status_code, detail="supabase_write_failed")
+    try:
+        return response.json()
+    except Exception:
+        return []
+
+
+async def _pgrest_service_get(
+    path: str,
+    *,
+    params: dict[str, Any] | None = None,
+) -> Any:
+    """Issue a PostgREST read using the service-role key (bypasses RLS)."""
+    url_base, _ = _service_role_config()
+    headers = {**_service_headers(), "Accept": "application/json"}
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        response = await client.get(
+            f"{url_base}/rest/v1/{path.lstrip('/')}",
+            headers=headers,
+            params=params or {},
+        )
+    if response.status_code >= 400:
+        logger.warning(
+            "team_console_pgrest_service_get_failed path=%s status=%s body=%s",
+            path, response.status_code, response.text[:400],
+        )
+        raise HTTPException(status_code=response.status_code, detail="supabase_read_failed")
+    return response.json()
 
 
 async def _pgrest_get(
@@ -919,3 +1026,393 @@ async def download_pipeline_report(
         media_type="application/pdf",
         filename=filename,
     )
+
+
+# ---------------------------------------------------------------------------
+# Member Management — whitelist grants CRUD
+# ---------------------------------------------------------------------------
+
+@router.get("/{team_id}/members")
+async def list_members(
+    team_id: str,
+    request: Request,
+    limit: int = Query(200, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    role_filter: str | None = Query(None, alias="role"),
+) -> JSONResponse:
+    """List all access_grants visible to the admin viewer."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    params: dict[str, Any] = {
+        "select": "id,email,role,permissions,expires_at,granted_by_email,note,revoked_at,created_at,updated_at",
+        "order": "created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if role_filter and role_filter in _VALID_GRANT_ROLES:
+        params["role"] = f"eq.{role_filter}"
+
+    rows = await _pgrest_service_get("access_grants", params=params)
+    return JSONResponse({"members": rows, "limit": limit, "offset": offset})
+
+
+@router.post("/{team_id}/members")
+async def add_member(team_id: str, request: Request) -> JSONResponse:
+    """Upsert an access_grant row — whitelist an email with a role + permissions."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    email = str((body or {}).get("email") or "").strip().lower()
+    if not email or "@" not in email:
+        raise HTTPException(status_code=400, detail="valid_email_required")
+
+    role = str((body or {}).get("role") or "member").strip().lower()
+    if role not in _VALID_GRANT_ROLES:
+        raise HTTPException(status_code=400, detail=f"invalid_role: must be one of {sorted(_VALID_GRANT_ROLES)}")
+
+    raw_permissions = (body or {}).get("permissions")
+    if isinstance(raw_permissions, list):
+        permissions = sorted({p for p in raw_permissions if p in _VALID_PERMISSIONS})
+    else:
+        from web_gateway import ROLE_PERMISSIONS
+        permissions = list(ROLE_PERMISSIONS.get(role, []))
+
+    expires_at = (body or {}).get("expires_at") or None
+    note = str((body or {}).get("note") or "").strip() or None
+    granted_by = viewer.get("email") or "console@morpheuswire.local"
+
+    payload = {
+        "email": email,
+        "role": role,
+        "permissions": permissions,
+        "expires_at": expires_at,
+        "granted_by_email": granted_by,
+        "note": note,
+        "revoked_at": None,
+    }
+
+    rows = await _pgrest_write(
+        "POST",
+        "access_grants",
+        body=payload,
+        params={"on_conflict": "email,role"},
+        prefer="return=representation,resolution=merge-duplicates",
+    )
+    if not rows:
+        raise HTTPException(status_code=500, detail="grant_upsert_returned_no_rows")
+    result = rows[0] if isinstance(rows, list) else rows
+    return JSONResponse({"member": result}, status_code=201)
+
+
+@router.patch("/{team_id}/members/{grant_id}")
+async def update_member(team_id: str, grant_id: str, request: Request) -> JSONResponse:
+    """Update role, permissions, or note on an existing access_grant."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    patch: dict[str, Any] = {}
+    if "role" in (body or {}):
+        role = str(body["role"]).strip().lower()
+        if role not in _VALID_GRANT_ROLES:
+            raise HTTPException(status_code=400, detail="invalid_role")
+        patch["role"] = role
+
+    if "permissions" in (body or {}):
+        raw = body["permissions"]
+        if isinstance(raw, list):
+            patch["permissions"] = sorted({p for p in raw if p in _VALID_PERMISSIONS})
+
+    if "note" in (body or {}):
+        patch["note"] = str(body["note"] or "").strip() or None
+
+    if "expires_at" in (body or {}):
+        patch["expires_at"] = body["expires_at"] or None
+
+    if not patch:
+        raise HTTPException(status_code=400, detail="no_fields_to_update")
+
+    rows = await _pgrest_write(
+        "PATCH",
+        "access_grants",
+        body=patch,
+        params={"id": f"eq.{grant_id}"},
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="grant_not_found")
+    result = rows[0] if isinstance(rows, list) else rows
+    return JSONResponse({"member": result})
+
+
+@router.delete("/{team_id}/members/{grant_id}")
+async def revoke_member(team_id: str, grant_id: str, request: Request) -> JSONResponse:
+    """Soft-revoke an access_grant by setting revoked_at."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    rows = await _pgrest_write(
+        "PATCH",
+        "access_grants",
+        body={"revoked_at": datetime.now(timezone.utc).isoformat()},
+        params={"id": f"eq.{grant_id}"},
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="grant_not_found")
+    result = rows[0] if isinstance(rows, list) else rows
+    return JSONResponse({"member": result})
+
+
+# ---------------------------------------------------------------------------
+# Project Admin — directory curation for team projects
+# ---------------------------------------------------------------------------
+
+@router.get("/{team_id}/admin/projects")
+async def list_admin_projects(
+    team_id: str,
+    request: Request,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """List projects visible to team members for admin curation."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    rows = await _pgrest_service_get(
+        "projects",
+        params={
+            "select": "id,slug,title,tagline,summary,cover_path,owner_email,project_kind,demo_token,featured_rank,status,created_at,updated_at",
+            "order": "featured_rank.asc,created_at.desc",
+            "limit": str(limit),
+            "offset": str(offset),
+        },
+    )
+    return JSONResponse({"projects": rows, "limit": limit, "offset": offset})
+
+
+@router.patch("/{team_id}/admin/projects/{project_id}")
+async def update_admin_project(
+    team_id: str,
+    project_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Update project metadata — title, tagline, summary, featured_rank, status."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    allowed_fields = {"title", "tagline", "summary", "featured_rank", "status", "project_kind"}
+    patch: dict[str, Any] = {}
+    for field in allowed_fields:
+        if field in (body or {}):
+            patch[field] = body[field]
+
+    if not patch:
+        raise HTTPException(status_code=400, detail="no_fields_to_update")
+
+    rows = await _pgrest_write(
+        "PATCH",
+        "projects",
+        body=patch,
+        params={"id": f"eq.{project_id}"},
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="project_not_found")
+    result = rows[0] if isinstance(rows, list) else rows
+    return JSONResponse({"project": result})
+
+
+# ---------------------------------------------------------------------------
+# Requests — contact_requests + beta_signups review queue
+# ---------------------------------------------------------------------------
+
+@router.get("/{team_id}/requests")
+async def list_requests(
+    team_id: str,
+    request: Request,
+    status_filter: str | None = Query(None, alias="status"),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """Return combined contact_requests and beta_signups for admin review."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    contact_params: dict[str, Any] = {
+        "select": "id,requester_email,name,company,message,viewer_role,status,created_at",
+        "order": "created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if status_filter:
+        contact_params["status"] = f"eq.{status_filter}"
+
+    beta_params: dict[str, Any] = {
+        "select": "id,requester_email,name,company,interest,source_role,status,created_at",
+        "order": "created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if status_filter:
+        beta_params["status"] = f"eq.{status_filter}"
+
+    contacts = await _pgrest_service_get("contact_requests", params=contact_params)
+    betas = await _pgrest_service_get("beta_signups", params=beta_params)
+
+    enriched_contacts = [
+        {**c, "request_type": "contact"} for c in (contacts if isinstance(contacts, list) else [])
+    ]
+    enriched_betas = [
+        {**b, "request_type": "beta", "message": b.get("interest", "")} for b in (betas if isinstance(betas, list) else [])
+    ]
+
+    combined = sorted(
+        enriched_contacts + enriched_betas,
+        key=lambda r: r.get("created_at", ""),
+        reverse=True,
+    )[:limit]
+
+    return JSONResponse({"requests": combined, "limit": limit, "offset": offset})
+
+
+@router.post("/{team_id}/requests/{request_id}/resolve")
+async def resolve_request(
+    team_id: str,
+    request_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Mark a contact_request or beta_signup as resolved/reviewed."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    new_status = str((body or {}).get("status") or "reviewed").strip().lower()
+    request_type = str((body or {}).get("request_type") or "contact").strip().lower()
+
+    table = "beta_signups" if request_type == "beta" else "contact_requests"
+    rows = await _pgrest_write(
+        "PATCH",
+        table,
+        body={"status": new_status},
+        params={"id": f"eq.{request_id}"},
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="request_not_found")
+    result = rows[0] if isinstance(rows, list) else rows
+    return JSONResponse({"request": result})
+
+
+# ---------------------------------------------------------------------------
+# Trials — grant / revoke time-boxed trial access
+# ---------------------------------------------------------------------------
+
+@router.get("/{team_id}/trials")
+async def list_trials(
+    team_id: str,
+    request: Request,
+    include_expired: bool = Query(False),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """List access_grants with role='trial'."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    params: dict[str, Any] = {
+        "role": "eq.trial",
+        "select": "id,email,role,permissions,expires_at,granted_by_email,note,revoked_at,created_at,updated_at",
+        "order": "created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if not include_expired:
+        params["revoked_at"] = "is.null"
+
+    rows = await _pgrest_service_get("access_grants", params=params)
+    return JSONResponse({"trials": rows, "limit": limit, "offset": offset})
+
+
+@router.post("/{team_id}/trials")
+async def grant_trial(team_id: str, request: Request) -> JSONResponse:
+    """Grant time-boxed trial access to an email."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    email = str((body or {}).get("email") or "").strip().lower()
+    if not email or "@" not in email:
+        raise HTTPException(status_code=400, detail="valid_email_required")
+
+    hours = int((body or {}).get("hours") or 24)
+    if hours < 1:
+        hours = 1
+    if hours > 720:
+        hours = 720
+
+    expires_at = (datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat()
+    note = str((body or {}).get("note") or "").strip() or f"Trial granted via console for {hours}h"
+    granted_by = viewer.get("email") or "console@morpheuswire.local"
+
+    from web_gateway import ROLE_PERMISSIONS
+    permissions = list(ROLE_PERMISSIONS.get("trial", []))
+
+    payload = {
+        "email": email,
+        "role": "trial",
+        "permissions": permissions,
+        "expires_at": expires_at,
+        "granted_by_email": granted_by,
+        "note": note,
+        "revoked_at": None,
+    }
+
+    rows = await _pgrest_write(
+        "POST",
+        "access_grants",
+        body=payload,
+        params={"on_conflict": "email,role"},
+        prefer="return=representation,resolution=merge-duplicates",
+    )
+    if not rows:
+        raise HTTPException(status_code=500, detail="trial_grant_failed")
+    result = rows[0] if isinstance(rows, list) else rows
+    return JSONResponse({"trial": result}, status_code=201)
+
+
+@router.delete("/{team_id}/trials/{grant_id}")
+async def revoke_trial(team_id: str, grant_id: str, request: Request) -> JSONResponse:
+    """Revoke a trial access grant."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    rows = await _pgrest_write(
+        "PATCH",
+        "access_grants",
+        body={"revoked_at": datetime.now(timezone.utc).isoformat()},
+        params={"id": f"eq.{grant_id}", "role": "eq.trial"},
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="trial_grant_not_found")
+    result = rows[0] if isinstance(rows, list) else rows
+    return JSONResponse({"trial": result})

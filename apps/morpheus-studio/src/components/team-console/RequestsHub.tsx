@@ -1,0 +1,273 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Inbox,
+  Info,
+  Mail,
+  RefreshCw,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import {
+  fetchRequests,
+  listTeams,
+  resolveRequest,
+  type InboundRequest,
+} from '../../lib/teamConsoleApi';
+
+interface RequestsHubProps {
+  accessToken: string | null;
+}
+
+function typeColor(type: 'contact' | 'beta') {
+  return type === 'contact'
+    ? { bg: 'rgba(14,165,233,0.12)', fg: '#0369a1' }
+    : { bg: 'rgba(139,92,246,0.12)', fg: '#7c3aed' };
+}
+
+function statusBadge(status: string) {
+  if (status === 'new') return { bg: 'rgba(14,165,233,0.12)', fg: '#0369a1', label: 'New' };
+  if (status === 'reviewed') return { bg: 'rgba(34,197,94,0.12)', fg: '#15803d', label: 'Reviewed' };
+  if (status === 'approved') return { bg: 'rgba(34,197,94,0.12)', fg: '#15803d', label: 'Approved' };
+  if (status === 'declined') return { bg: 'rgba(239,68,68,0.12)', fg: '#b91c1c', label: 'Declined' };
+  return { bg: 'rgba(100,116,139,0.12)', fg: '#475569', label: status };
+}
+
+export function RequestsHub({ accessToken }: RequestsHubProps) {
+  const [teamId, setTeamId] = useState<string | null>(null);
+  const [requests, setRequests] = useState<InboundRequest[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<string>('');
+  const [resolving, setResolving] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!accessToken) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const list = await listTeams({ accessToken });
+        if (cancelled) return;
+        if (list.length > 0) setTeamId(list[0].id);
+      } catch (err) {
+        if (!cancelled) setError((err as Error).message);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [accessToken]);
+
+  const loadRequests = useCallback(async () => {
+    if (!accessToken || !teamId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await fetchRequests(teamId, {
+        accessToken,
+        status: statusFilter || undefined,
+        limit: 100,
+      });
+      setRequests(result.requests);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [accessToken, teamId, statusFilter]);
+
+  useEffect(() => {
+    if (teamId) void loadRequests();
+  }, [teamId, loadRequests]);
+
+  const handleResolve = useCallback(async (id: string, requestType: 'contact' | 'beta', status: string) => {
+    if (!accessToken || !teamId) return;
+    setResolving(id);
+    try {
+      await resolveRequest(teamId, id, { status, request_type: requestType }, { accessToken });
+      await loadRequests();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setResolving(null);
+    }
+  }, [accessToken, teamId, loadRequests]);
+
+  if (!accessToken) {
+    return (
+      <div className="team-console-usage-empty">
+        <Info size={20} />
+        <p>Sign in to review requests.</p>
+      </div>
+    );
+  }
+
+  const newRequests = requests.filter((r) => r.status === 'new');
+  const processedRequests = requests.filter((r) => r.status !== 'new');
+
+  return (
+    <div className="team-console-usage-hub">
+      <div className="team-console-usage-header">
+        <div>
+          <p className="team-console-eyebrow">Review queue</p>
+          <h3>Inbound Requests</h3>
+          <p>Contact form submissions and beta access interest from visitors.</p>
+        </div>
+        <div className="team-console-usage-header-controls">
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)', fontSize: 13 }}
+          >
+            <option value="">All statuses</option>
+            <option value="new">New</option>
+            <option value="reviewed">Reviewed</option>
+            <option value="approved">Approved</option>
+            <option value="declined">Declined</option>
+          </select>
+          <button
+            className="team-console-usage-refresh"
+            onClick={loadRequests}
+            disabled={loading}
+          >
+            <RefreshCw size={14} className={loading ? 'is-spinning' : ''} />
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="team-console-usage-error">
+          <AlertTriangle size={16} />
+          <span>{error}</span>
+          <button onClick={() => setError(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {newRequests.length > 0 && (
+        <section className="team-console-card" style={{ marginBottom: 16 }}>
+          <div className="team-console-section-heading">
+            <div>
+              <p className="team-console-eyebrow">Pending review</p>
+              <h3>{newRequests.length} new request{newRequests.length !== 1 ? 's' : ''}</h3>
+            </div>
+          </div>
+          <div className="team-console-permission-table">
+            {newRequests.map((req) => {
+              const tc = typeColor(req.request_type);
+              return (
+                <div className="team-console-permission-row" key={`${req.request_type}-${req.id}`}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                      {req.request_type === 'contact' ? <Mail size={14} /> : <Sparkles size={14} />}
+                      <strong>{req.name}</strong>
+                      <span style={{
+                        fontSize: 10, padding: '1px 6px', borderRadius: 4,
+                        background: tc.bg, color: tc.fg,
+                      }}>
+                        {req.request_type === 'contact' ? 'Contact' : 'Beta interest'}
+                      </span>
+                    </div>
+                    <span className="block text-sm text-gray-500">
+                      {req.requester_email}
+                      {req.company && <> · {req.company}</>}
+                      {' · '}
+                      {new Date(req.created_at).toLocaleDateString()}
+                    </span>
+                    <p style={{ fontSize: 13, color: '#334155', marginTop: 6, lineHeight: 1.5 }}>
+                      {req.message}
+                    </p>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', flexShrink: 0 }}>
+                    <button
+                      onClick={() => handleResolve(req.id, req.request_type, 'approved')}
+                      disabled={resolving === req.id}
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: 4,
+                        padding: '6px 12px', borderRadius: 6, border: 'none',
+                        background: 'rgba(34,197,94,0.12)', color: '#15803d',
+                        fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                      }}
+                    >
+                      <CheckCircle2 size={12} />
+                      Approve
+                    </button>
+                    <button
+                      onClick={() => handleResolve(req.id, req.request_type, 'reviewed')}
+                      disabled={resolving === req.id}
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: 4,
+                        padding: '6px 12px', borderRadius: 6, border: 'none',
+                        background: 'rgba(100,116,139,0.12)', color: '#475569',
+                        fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                      }}
+                    >
+                      <Clock size={12} />
+                      Review
+                    </button>
+                    <button
+                      onClick={() => handleResolve(req.id, req.request_type, 'declined')}
+                      disabled={resolving === req.id}
+                      style={{
+                        padding: '6px 12px', borderRadius: 6, border: 'none',
+                        background: 'rgba(239,68,68,0.08)', color: '#b91c1c',
+                        fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                      }}
+                    >
+                      Decline
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      <section className="team-console-card">
+        <div className="team-console-section-heading">
+          <div>
+            <p className="team-console-eyebrow">All requests</p>
+            <h3>{processedRequests.length > 0 ? `${processedRequests.length} processed` : 'Request history'}</h3>
+          </div>
+        </div>
+        {requests.length === 0 && !loading ? (
+          <div className="team-console-usage-empty">
+            <Inbox size={20} />
+            <p>No inbound requests yet. Contact form and beta signups will appear here.</p>
+          </div>
+        ) : (
+          <div className="team-console-permission-table">
+            {processedRequests.map((req) => {
+              const tc = typeColor(req.request_type);
+              const sb = statusBadge(req.status);
+              return (
+                <div className="team-console-permission-row" key={`${req.request_type}-${req.id}`}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <strong>{req.name}</strong>
+                      <span style={{
+                        fontSize: 10, padding: '1px 6px', borderRadius: 4,
+                        background: tc.bg, color: tc.fg,
+                      }}>
+                        {req.request_type === 'contact' ? 'Contact' : 'Beta'}
+                      </span>
+                    </div>
+                    <span className="block text-sm text-gray-500">
+                      {req.requester_email} · {new Date(req.created_at).toLocaleDateString()}
+                    </span>
+                  </div>
+                  <span className="team-console-badge" style={{ background: sb.bg, color: sb.fg }}>
+                    {sb.label}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

@@ -371,3 +371,200 @@ export async function fetchOperationsSnapshot(
   const query = params.toString() ? `?${params.toString()}` : '';
   return request(`/api/team/${encodeURIComponent(teamId)}/operations/snapshot${query}`, opts);
 }
+
+// ---------------------------------------------------------------------------
+// Member Management
+// ---------------------------------------------------------------------------
+
+export interface MemberGrant {
+  id: string;
+  email: string;
+  role: string;
+  permissions: string[];
+  expires_at: string | null;
+  granted_by_email: string;
+  note: string | null;
+  revoked_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function fetchMembers(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { limit?: number; offset?: number; role?: string },
+): Promise<{ members: MemberGrant[]; limit: number; offset: number }> {
+  const params = new URLSearchParams();
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  if (opts.role) params.set('role', opts.role);
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/members${query}`, opts);
+}
+
+export async function addMember(
+  teamId: string,
+  payload: { email: string; role: string; permissions?: string[]; note?: string; expires_at?: string | null },
+  opts: TeamConsoleApiOptions,
+): Promise<{ member: MemberGrant }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/members`, opts, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateMember(
+  teamId: string,
+  grantId: string,
+  payload: { role?: string; permissions?: string[]; note?: string; expires_at?: string | null },
+  opts: TeamConsoleApiOptions,
+): Promise<{ member: MemberGrant }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/members/${encodeURIComponent(grantId)}`, opts, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function revokeMember(
+  teamId: string,
+  grantId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<{ member: MemberGrant }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/members/${encodeURIComponent(grantId)}`, opts, {
+    method: 'DELETE',
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Project Admin
+// ---------------------------------------------------------------------------
+
+export interface AdminProject {
+  id: string;
+  slug: string;
+  title: string;
+  tagline: string | null;
+  summary: string | null;
+  cover_path: string | null;
+  owner_email: string | null;
+  project_kind: string;
+  demo_token: string | null;
+  featured_rank: number;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function fetchAdminProjects(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { limit?: number; offset?: number },
+): Promise<{ projects: AdminProject[]; limit: number; offset: number }> {
+  const params = new URLSearchParams();
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/projects${query}`, opts);
+}
+
+export async function updateAdminProject(
+  teamId: string,
+  projectId: string,
+  payload: { title?: string; tagline?: string; summary?: string; featured_rank?: number; status?: string },
+  opts: TeamConsoleApiOptions,
+): Promise<{ project: AdminProject }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/projects/${encodeURIComponent(projectId)}`, opts, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Requests — contact + beta signup review queue
+// ---------------------------------------------------------------------------
+
+export interface InboundRequest {
+  id: string;
+  requester_email: string;
+  name: string;
+  company: string | null;
+  message: string;
+  viewer_role?: string | null;
+  source_role?: string | null;
+  interest?: string | null;
+  status: string;
+  request_type: 'contact' | 'beta';
+  created_at: string;
+}
+
+export async function fetchRequests(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { status?: string; limit?: number; offset?: number },
+): Promise<{ requests: InboundRequest[]; limit: number; offset: number }> {
+  const params = new URLSearchParams();
+  if (opts.status) params.set('status', opts.status);
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/requests${query}`, opts);
+}
+
+export async function resolveRequest(
+  teamId: string,
+  requestId: string,
+  payload: { status: string; request_type: 'contact' | 'beta' },
+  opts: TeamConsoleApiOptions,
+): Promise<{ request: InboundRequest }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/requests/${encodeURIComponent(requestId)}/resolve`, opts, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Trials
+// ---------------------------------------------------------------------------
+
+export interface TrialGrant {
+  id: string;
+  email: string;
+  role: string;
+  permissions: string[];
+  expires_at: string | null;
+  granted_by_email: string;
+  note: string | null;
+  revoked_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function fetchTrials(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { includeExpired?: boolean; limit?: number; offset?: number },
+): Promise<{ trials: TrialGrant[]; limit: number; offset: number }> {
+  const params = new URLSearchParams();
+  if (opts.includeExpired) params.set('include_expired', 'true');
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/trials${query}`, opts);
+}
+
+export async function grantTrial(
+  teamId: string,
+  payload: { email: string; hours?: number; note?: string },
+  opts: TeamConsoleApiOptions,
+): Promise<{ trial: TrialGrant }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/trials`, opts, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function revokeTrial(
+  teamId: string,
+  grantId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<{ trial: TrialGrant }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/trials/${encodeURIComponent(grantId)}`, opts, {
+    method: 'DELETE',
+  });
+}
