@@ -106,7 +106,9 @@ from supabase_persistence import (
     SCREENWIRE_PIPELINE_EVENTS_TABLE,
     SCREENWIRE_PIPELINE_JOBS_TABLE,
     get_supabase_persistence,
+    prefer_remote_graph_source,
     should_persist_rel_path,
+    sync_graph_snapshot_to_local,
 )
 
 from handlers import (
@@ -1178,6 +1180,15 @@ async def lifespan(app: FastAPI):
         try:
             bootstrap_dir = _default_project_dir()
             if bootstrap_dir is not None and bootstrap_dir.exists():
+                # Pull before push. In hosted per-user mode, the worker
+                # writes authoritative graph updates to Supabase during
+                # Phase N runs while this sidecar holds a potentially-
+                # stale copy on disk. `ensure_project(include_graph_snapshot=True)`
+                # would otherwise upload our stale local copy and clobber
+                # the worker's fresh one — surfacing as composed frames
+                # disappearing from the UI right after a sidecar restart.
+                if prefer_remote_graph_source():
+                    sync_graph_snapshot_to_local(bootstrap_dir, force=True)
                 await persistence.ensure_project(bootstrap_dir, include_graph_snapshot=True)
                 log("Engine", "Supabase persistence bootstrap succeeded", project_id=bootstrap_dir.name)
             else:
@@ -3239,11 +3250,31 @@ async def _refresh_project_scaffold(project_id: str) -> None:
     Failures are logged but swallowed: a stale snapshot is a better
     fallback than a 500 on the workspace read.
     """
-    if SINGLE_PROJECT_DIR is not None:
+    # Legacy single-project local dev (PROJECT_DIR set, no owner_user
+    # id) has no worker pushing snapshots via Supabase — the local
+    # filesystem IS the authoritative graph, so re-hydrating from
+    # Supabase would wipe unflushed edits. Skip in that mode.
+    #
+    # Hosted per-user sidecar (PROJECT_DIR set AND SCREENWIRE_OWNER_USER_ID
+    # set by gateway on spawn) DOES need this refresh: the worker writes
+    # updated graph snapshots to Supabase for Phase N output but lives
+    # on a separate filesystem (or flat layout on the same VM in local
+    # dev). Without the refresh, frames compose in Supabase but stay
+    # "Click to upload" in the studio timeline UI forever.
+    if SINGLE_PROJECT_DIR is not None and not _SPAWN_OWNER_USER_ID:
         return
     persistence = get_supabase_persistence(http_client)
     if persistence is None:
         return
+    # When a per-project sidecar is spawned with PROJECT_DIR pointing
+    # at the per-user subtree (PROJECTS_ROOT/{owner_user_id}/{project_id}/),
+    # the effective projects_root for hydrate/overlay is the parent of
+    # PROJECT_DIR — not the flat PROJECTS_ROOT constant. Hydrating into
+    # the flat path writes to a directory the sidecar never reads.
+    if SINGLE_PROJECT_DIR is not None:
+        effective_projects_root = SINGLE_PROJECT_DIR.parent
+    else:
+        effective_projects_root = PROJECTS_ROOT
     now = time.monotonic()
     async with _scaffold_refresh_locks_guard:
         lock = _scaffold_refresh_locks.get(project_id)
@@ -3264,7 +3295,7 @@ async def _refresh_project_scaffold(project_id: str) -> None:
     try:
         await persistence.hydrate_project_tree(
             project_id,
-            PROJECTS_ROOT,
+            effective_projects_root,
             scaffold_only=True,
             force_refresh=True,
         )
@@ -3282,7 +3313,7 @@ async def _refresh_project_scaffold(project_id: str) -> None:
         await _overlay_asset_index_onto_local_graph(
             project_id,
             persistence,
-            PROJECTS_ROOT,
+            effective_projects_root,
         )
     except Exception as exc:
         logging.getLogger("ScaffoldRefresh").warning(

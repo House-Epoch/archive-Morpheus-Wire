@@ -8,6 +8,7 @@ from supabase_persistence import (
     SupabasePersistence,
     SupabaseSettings,
     guess_asset_kind,
+    prefer_remote_graph_source,
     project_metadata_from_dir,
     should_persist_rel_path,
     stable_project_slug,
@@ -642,3 +643,80 @@ def test_claim_pipeline_job_passes_worker_origin_to_rpc() -> None:
         "claim_screenwire_pipeline_job",
         {"target_worker": "railway:42", "p_worker_origin": "deploy"},
     )
+
+
+class TestPreferRemoteGraphSource:
+    """Covers the decision tree that controls whether a running process
+    pulls the graph from the `screenwire_project_graph_snapshots` table
+    or from the local `graph/narrative_graph.json` file on disk.
+
+    The tricky case is the hosted per-user sidecar: PROJECT_DIR is set
+    (so the sidecar can resolve its working tree) AND
+    SCREENWIRE_OWNER_USER_ID is set (gateway stamped it on spawn). In
+    that mode the remote snapshot IS the authoritative source — the
+    worker writes there while the sidecar holds a potentially-stale
+    copy on disk. Without that branch, composed frames compose
+    successfully in Supabase but never surface in the studio timeline
+    UI because the sidecar keeps serving the frozen on-disk graph.
+    """
+
+    def _apply_env(self, monkeypatch) -> None:
+        # All four branches need SupabaseSettings to resolve, else the
+        # short-circuit at the top of the function returns False before
+        # we ever reach the per-user branch under test.
+        monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+        monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "service-role")
+
+    def test_explicit_local_override_forces_false(self, monkeypatch) -> None:
+        self._apply_env(monkeypatch)
+        monkeypatch.setenv("SCREENWIRE_GRAPH_SOURCE", "local")
+        monkeypatch.setenv("PROJECT_DIR", "/tmp/proj")
+        monkeypatch.setenv("SCREENWIRE_OWNER_USER_ID", "user-123")
+        assert prefer_remote_graph_source() is False
+
+    def test_explicit_remote_override_forces_true(self, monkeypatch) -> None:
+        self._apply_env(monkeypatch)
+        monkeypatch.setenv("SCREENWIRE_GRAPH_SOURCE", "remote")
+        monkeypatch.delenv("PROJECT_DIR", raising=False)
+        monkeypatch.delenv("SCREENWIRE_OWNER_USER_ID", raising=False)
+        assert prefer_remote_graph_source() is True
+
+    def test_hosted_per_user_sidecar_prefers_remote(self, monkeypatch) -> None:
+        """PROJECT_DIR set AND owner_user_id set → hosted per-user
+        sidecar mode. Without this branch returning True, the sidecar
+        never re-pulls the graph from Supabase, so worker Phase N
+        output is invisible to the UI."""
+        self._apply_env(monkeypatch)
+        monkeypatch.delenv("SCREENWIRE_GRAPH_SOURCE", raising=False)
+        monkeypatch.setenv("PROJECT_DIR", "/tmp/projects/user-123/proj_abc")
+        monkeypatch.setenv("SCREENWIRE_OWNER_USER_ID", "user-123")
+        assert prefer_remote_graph_source() is True
+
+    def test_legacy_single_project_dev_prefers_local(self, monkeypatch) -> None:
+        """PROJECT_DIR set but NO owner_user_id → legacy single-project
+        local dev. The worker doesn't push snapshots via Supabase in
+        this mode, so the on-disk graph IS the authoritative source —
+        hydrating from remote would wipe unflushed edits."""
+        self._apply_env(monkeypatch)
+        monkeypatch.delenv("SCREENWIRE_GRAPH_SOURCE", raising=False)
+        monkeypatch.setenv("PROJECT_DIR", "/tmp/legacy_project")
+        monkeypatch.delenv("SCREENWIRE_OWNER_USER_ID", raising=False)
+        assert prefer_remote_graph_source() is False
+
+    def test_no_project_dir_prefers_remote(self, monkeypatch) -> None:
+        """No PROJECT_DIR → web gateway / worker subprocess that walks
+        projects by id. Remote snapshot is authoritative."""
+        self._apply_env(monkeypatch)
+        monkeypatch.delenv("SCREENWIRE_GRAPH_SOURCE", raising=False)
+        monkeypatch.delenv("PROJECT_DIR", raising=False)
+        monkeypatch.delenv("SCREENWIRE_OWNER_USER_ID", raising=False)
+        assert prefer_remote_graph_source() is True
+
+    def test_no_supabase_settings_prefers_local(self, monkeypatch) -> None:
+        """If Supabase isn't configured, there is no remote to prefer."""
+        monkeypatch.delenv("SUPABASE_URL", raising=False)
+        monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
+        monkeypatch.delenv("SCREENWIRE_GRAPH_SOURCE", raising=False)
+        monkeypatch.setenv("PROJECT_DIR", "/tmp/proj")
+        monkeypatch.setenv("SCREENWIRE_OWNER_USER_ID", "user-123")
+        assert prefer_remote_graph_source() is False
