@@ -117,10 +117,14 @@ A failed signal re-runs only the affected scene writers with schema context in
 the same REP chunk. Phase 2 advances only when the assembled text has no hard
 counterwave issues.
 
-`MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS=unlimited` (or `0`) removes the fixed
-round cap for the graph-rule counterwave. In that mode Phase 2 keeps rerunning
-affected scene writers until the assembled text is clean, unless the issue set
-is unchanged for `MORPHEUSWIRE_PROSE_SCHEMA_REP_NO_PROGRESS_LIMIT` rounds.
+`MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS` defaults to `7`; each wave feeds the
+graph-rule counterwave signals back into the affected scene writers so
+successive rounds correct toward the schema until the assembled text is
+graph-ready or the cap is hit. `MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS=unlimited`
+(or `0`) removes the fixed round cap entirely. In unbounded mode Phase 2 keeps
+rerunning affected scene writers until the assembled text is clean, unless the
+issue set is unchanged for `MORPHEUSWIRE_PROSE_SCHEMA_REP_NO_PROGRESS_LIMIT`
+rounds.
 
 ## Implementation
 

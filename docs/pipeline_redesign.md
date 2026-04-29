@@ -275,6 +275,8 @@ Phase 2 graph-rule counterwave:
   coordination variables in the same scene chunks as creative neighbor REP;
   do not run schema repair as a separate post-writing agent phase.
 - [ ] Keep looping until `creative_output.md` is graph-ready, or fail Phase 2.
+- [ ] Default `MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS=7` so each wave can
+  keep correcting toward the schema without the old 3-round early cap.
 - [ ] Support unbounded resolution runs with
   `MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS=unlimited` or `0`; these have no
   fixed round cap, but stop on convergence or the configured unchanged-issue

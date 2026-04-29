@@ -3624,7 +3624,7 @@ def _recover_scene_draft_from_worker_output(
 
 
 def _parse_schema_rep_round_limit(raw_value: str | None) -> int | None:
-    value = (raw_value or "3").strip().lower()
+    value = (raw_value or "7").strip().lower()
     if value in {"0", "none", "no_limit", "unlimited", "until_clean"}:
         return None
     try:
@@ -3632,9 +3632,9 @@ def _parse_schema_rep_round_limit(raw_value: str | None) -> int | None:
     except ValueError:
         log_warn(
             "Invalid MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS="
-            f"{raw_value!r}; using default 3"
+            f"{raw_value!r}; using default 7"
         )
-        return 3
+        return 7
 
 
 def _schema_rep_round_label(round_number: int, round_limit: int | None) -> str:
@@ -4316,7 +4316,7 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
         counter_signals_to_issues,
     )
 
-    schema_round_limit = _parse_schema_rep_round_limit(os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS", "3"))
+    schema_round_limit = _parse_schema_rep_round_limit(os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS", "7"))
     min_integrated_rounds = max(1, max_rounds)
     integrated_round_limit = (
         None if schema_round_limit is None else max(int(schema_round_limit), min_integrated_rounds)
