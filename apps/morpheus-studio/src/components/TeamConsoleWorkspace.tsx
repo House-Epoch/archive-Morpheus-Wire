@@ -19,6 +19,10 @@ import { formatRoleLabel, permissionCatalog } from '../lib/permissions';
 import type { AuthViewerState } from '../types/auth';
 import { UsageHub } from './team-console/UsageHub';
 import { OperationsHub } from './team-console/OperationsHub';
+import { MembersHub } from './team-console/MembersHub';
+import { ProjectsHub } from './team-console/ProjectsHub';
+import { RequestsHub } from './team-console/RequestsHub';
+import { TrialsHub } from './team-console/TrialsHub';
 
 type ConsoleCapability =
   | 'canManageMembers'
@@ -276,95 +280,19 @@ export function TeamConsoleWorkspace({
           {activeTab === 'reports' ? <OperationsHub accessToken={accessToken} /> : null}
 
           {activeTab === 'members' ? (
-            <div className="team-console-card-grid">
-              <article className="team-console-card">
-                <p className="team-console-eyebrow">Member controls</p>
-                <h3>Whitelist lanes</h3>
-                <ul className="team-console-list">
-                  <li>Approve or refresh member access by email.</li>
-                  <li>Route operator tiers through front-house permissions.</li>
-                  <li>Keep beta, basic, premium, and trial lanes distinct.</li>
-                </ul>
-              </article>
-              <article className="team-console-card">
-                <p className="team-console-eyebrow">Operator notes</p>
-                <h3>Admin workflow</h3>
-                <ul className="team-console-list">
-                  <li>Use member grants for internal teams and demo operators.</li>
-                  <li>Keep expired trial paths separate from permanent member access.</li>
-                  <li>Expose the permission checklist only to super admins.</li>
-                </ul>
-              </article>
-            </div>
+            <MembersHub accessToken={accessToken} isSuperAdmin={viewer.isSuperAdmin} />
           ) : null}
 
           {activeTab === 'projects' ? (
-            <div className="team-console-card-grid">
-              <article className="team-console-card">
-                <p className="team-console-eyebrow">Project curation</p>
-                <h3>Directory controls</h3>
-                <ul className="team-console-list">
-                  <li>Manage project card ordering, copy, and cover discipline.</li>
-                  <li>Keep public-facing directory summaries consistent with current studio state.</li>
-                  <li>Separate project metadata operations from creative workspace execution.</li>
-                </ul>
-              </article>
-              <article className="team-console-card">
-                <p className="team-console-eyebrow">Publishing posture</p>
-                <h3>Static admin shell</h3>
-                <ul className="team-console-list">
-                  <li>This console surface is intentionally static and safe to expose internally on web.</li>
-                  <li>Operational project actions stay permission-gated by backend capability booleans.</li>
-                  <li>Google-admin-style layout keeps curation tasks distinct from production work.</li>
-                </ul>
-              </article>
-            </div>
+            <ProjectsHub accessToken={accessToken} isSuperAdmin={viewer.isSuperAdmin} />
           ) : null}
 
           {activeTab === 'requests' ? (
-            <div className="team-console-card-grid">
-              <article className="team-console-card">
-                <p className="team-console-eyebrow">Review queue</p>
-                <h3>Inbound requests</h3>
-                <ul className="team-console-list">
-                  <li>Access requests, beta interest, and contact follow-up can live in one review lane.</li>
-                  <li>Surface only to viewers with request-review capability.</li>
-                  <li>Keep approvals separate from direct role-edit tools.</li>
-                </ul>
-              </article>
-              <article className="team-console-card">
-                <p className="team-console-eyebrow">Exposure notes</p>
-                <h3>Operator handoff</h3>
-                <ul className="team-console-list">
-                  <li>Public visitors should never see this queue.</li>
-                  <li>Support escalation remains routed through {supportEmail}.</li>
-                  <li>Invite-only traffic should resolve through the static invitation page instead.</li>
-                </ul>
-              </article>
-            </div>
+            <RequestsHub accessToken={accessToken} />
           ) : null}
 
           {activeTab === 'trials' ? (
-            <div className="team-console-card-grid">
-              <article className="team-console-card">
-                <p className="team-console-eyebrow">Promotional access</p>
-                <h3>Trial lane</h3>
-                <ul className="team-console-list">
-                  <li>Use this lane for time-boxed demos and external previews.</li>
-                  <li>Keep trial access capped and separate from member tiers.</li>
-                  <li>Advertising trial permission should not imply broader admin control.</li>
-                </ul>
-              </article>
-              <article className="team-console-card">
-                <p className="team-console-eyebrow">Guardrails</p>
-                <h3>Expiration discipline</h3>
-                <ul className="team-console-list">
-                  <li>Expired trial users should fall back to locked or invitation-only handling.</li>
-                  <li>Permanent access should always use the member or admin lanes instead.</li>
-                  <li>Keep every trial traceable to a responsible operator note.</li>
-                </ul>
-              </article>
-            </div>
+            <TrialsHub accessToken={accessToken} />
           ) : null}
 
           {activeTab === 'permissions' ? (
