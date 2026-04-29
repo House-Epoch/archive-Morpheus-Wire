@@ -1,6 +1,6 @@
 # Architecture Summary
 
-- Generated at: `2026-04-29T05:07:06.038301+00:00`
+- Generated at: `2026-04-29T17:42:15.988510+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
@@ -14,8 +14,8 @@
 
 - `.test-artifacts`: `1155` files, `2034923` bytes
 - `apps`: `191` files, `4661364` bytes
-- `.`: `45` files, `1511951` bytes
-- `tests`: `45` files, `630838` bytes
+- `.`: `45` files, `1514533` bytes
+- `tests`: `45` files, `635061` bytes
 - `supabase`: `33` files, `163805` bytes
 - `skills`: `31` files, `172089` bytes
 - `graph`: `26` files, `934048` bytes
@@ -26,7 +26,7 @@
 - `templates`: `7` files, `19846` bytes
 - `llm`: `5` files, `102190` bytes
 - `public`: `5` files, `361706` bytes
-- `.agents`: `3` files, `13187` bytes
+- `.agents`: `3` files, `14621` bytes
 - `agent_prompts`: `3` files, `105860` bytes
 - `scripts`: `3` files, `27478` bytes
 - `bin`: `2` files, `19086` bytes
@@ -41,7 +41,7 @@
 - `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-6/test_reference_pack_splits_lon0/packed/prompt_sheet.png`: `382709` bytes
 - `run_pipeline.py`: `336643` bytes
 - `apps/morpheus-studio/package-lock.json`: `331927` bytes
-- `server.py`: `329437` bytes
+- `server.py`: `331406` bytes
 - `apps/morpheus-studio/public/media-styles/live_retro_grain.jpg`: `272179` bytes
 - `apps/morpheus-studio/public/media-styles/live_soft_light.jpg`: `228708` bytes
 - `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-6/test_frame_handler_retries_lon0/frames/ref_packs/f_099_prompt_image/prompt_sheet.png`: `224911` bytes
@@ -61,11 +61,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260429T050659Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260429T050659Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260429T050659Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260429T050659Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260429T050659Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260429T174210Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260429T174210Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260429T174210Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260429T174210Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260429T174210Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 

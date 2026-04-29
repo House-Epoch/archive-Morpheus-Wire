@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-29T05:07:05.966164+00:00`
+- Generated at: `2026-04-29T17:42:15.901679+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `1608`
 - Text files embedded: `1400`
 - Binary files summarized: `208`
-- Total bytes scanned: `11464319`
+- Total bytes scanned: `11472558`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -47,18 +47,29 @@ You need to run Morpheus Wire against prod Supabase on a Devin-style VM so you c
    mkdir -p $SCREENWIRE_LOG_DIR $SCREENWIRE_PROJECTS_ROOT $TMPDIR
    ```
 
-3. Build the studio bundle once so the gateway can serve it:
+3. **Set the worker-origin env on ALL THREE roles (sidecar, gateway, worker).** PR #32 (claim RPC `worker_origin` filter) requires each process to stamp its origin so Railway prod workers don't drain the local-dev ${SCREENWIRE_EXECUTION_MODE}. The gateway is the easy one to forget — it spawns per-project child sidecars via `subprocess.Popen`, and children inherit the gateway's env. If the gateway is missing these, `_resolve_worker_origin()` defaults to `"deploy"` and prod claims your jobs.
+   ```bash
+   export SCREENWIRE_LOCAL_DEV=1
+   export SCREENWIRE_WORKER_ORIGIN=local-dev
+   export SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1   # worker only — permits the local worker to claim ${SCREENWIRE_EXECUTION_MODE} rows
+   ```
+   Verify with:
+   ```bash
+   cat /proc/<gateway_pid>/environ | tr '\0' '\n' | grep SCREENWIRE_LOCAL_DEV
+   ```
+
+4. Build the studio bundle once so the gateway can serve it:
    ```bash
    cd apps/morpheus-studio && npm ci && npm run build && cd -
    ```
 
-4. Start sidecar (port 8000) and gateway (port 3000) as foreground processes in separate shells (easier to see logs than backgrounded):
+5. Start sidecar (port 8000) and gateway (port 3000) as foreground processes in separate shells (easier to see logs than backgrounded):
    ```bash
    source venv/bin/activate && source .env.local && python server.py            # sidecar
    source venv/bin/activate && source .env.local && python web_gateway.py       # gateway
    ```
 
-5. Sanity-check health:
+6. Sanity-check health:
    ```bash
    curl -s http://localhost:3000/api/health
    curl -s http://localhost:8000/health
@@ -67,6 +78,7 @@ You need to run Morpheus Wire against prod Supabase on a Devin-style VM so you c
 ## Gotchas
 
 - **Do not run `bin/local-dev.sh` without the env overrides above.** The `${SCREENWIRE_LOG_DIR}` failure surfaces as a hard-to-debug `ImportError` inside `supabase_persistence.py` because `configure_logging` runs at import time.
+- **Queue contention between local-dev and Railway prod.** Symptoms: your ${SCREENWIRE_EXECUTION_MODE}d row's `worker_name` flips to `worker` (Railway's default name) and the pipeline subprocess exits immediately with empty stderr because it can't see the project_dir on Railway's filesystem. Root cause: the gateway was started without `SCREENWIRE_LOCAL_DEV=1`, so child sidecars inherit no flag and stamp `payload.worker_origin="deploy"`. Fix by relaunching the gateway with the env from step 3. Verify `payload.workerOrigin="local-dev"` on new rows in `screenwire_pipeline_jobs` via REST.
 - If you need user/project IDs, the Supabase tables are `user_projects` (cols: `id`, `owner_user_id`, `status`, `updated_at`) and `screenwire_project_graph_snapshots` (cols: `project_id`, `created_at`, `graph`). Use REST with the service-role key:
   ```bash
   curl -s -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
@@ -139629,7 +139641,9 @@ from supabase_persistence import (
     SCREENWIRE_PIPELINE_EVENTS_TABLE,
     SCREENWIRE_PIPELINE_JOBS_TABLE,
     get_supabase_persistence,
+    prefer_remote_graph_source,
     should_persist_rel_path,
+    sync_graph_snapshot_to_local,
 )
 
 from handlers import (
@@ -140701,6 +140715,15 @@ async def lifespan(app: FastAPI):
         try:
             bootstrap_dir = _default_project_dir()
             if bootstrap_dir is not None and bootstrap_dir.exists():
+                # Pull before push. In hosted per-user mode, the worker
+                # writes authoritative graph updates to Supabase during
+                # Phase N runs while this sidecar holds a potentially-
+                # stale copy on disk. `ensure_project(include_graph_snapshot=True)`
+                # would otherwise upload our stale local copy and clobber
+                # the worker's fresh one — surfacing as composed frames
+                # disappearing from the UI right after a sidecar restart.
+                if prefer_remote_graph_source():
+                    sync_graph_snapshot_to_local(bootstrap_dir, force=True)
                 await persistence.ensure_project(bootstrap_dir, include_graph_snapshot=True)
                 log("Engine", "Supabase persistence bootstrap succeeded", project_id=bootstrap_dir.name)
             else:
@@ -142762,11 +142785,31 @@ async def _refresh_project_scaffold(project_id: str) -> None:
     Failures are logged but swallowed: a stale snapshot is a better
     fallback than a 500 on the workspace read.
     """
-    if SINGLE_PROJECT_DIR is not None:
+    # Legacy single-project local dev (PROJECT_DIR set, no owner_user
+    # id) has no worker pushing snapshots via Supabase — the local
+    # filesystem IS the authoritative graph, so re-hydrating from
+    # Supabase would wipe unflushed edits. Skip in that mode.
+    #
+    # Hosted per-user sidecar (PROJECT_DIR set AND SCREENWIRE_OWNER_USER_ID
+    # set by gateway on spawn) DOES need this refresh: the worker writes
+    # updated graph snapshots to Supabase for Phase N output but lives
+    # on a separate filesystem (or flat layout on the same VM in local
+    # dev). Without the refresh, frames compose in Supabase but stay
+    # "Click to upload" in the studio timeline UI forever.
+    if SINGLE_PROJECT_DIR is not None and not _SPAWN_OWNER_USER_ID:
         return
     persistence = get_supabase_persistence(http_client)
     if persistence is None:
         return
+    # When a per-project sidecar is spawned with PROJECT_DIR pointing
+    # at the per-user subtree (PROJECTS_ROOT/{owner_user_id}/{project_id}/),
+    # the effective projects_root for hydrate/overlay is the parent of
+    # PROJECT_DIR — not the flat PROJECTS_ROOT constant. Hydrating into
+    # the flat path writes to a directory the sidecar never reads.
+    if SINGLE_PROJECT_DIR is not None:
+        effective_projects_root = SINGLE_PROJECT_DIR.parent
+    else:
+        effective_projects_root = PROJECTS_ROOT
     now = time.monotonic()
     async with _scaffold_refresh_locks_guard:
         lock = _scaffold_refresh_locks.get(project_id)
@@ -142787,7 +142830,7 @@ async def _refresh_project_scaffold(project_id: str) -> None:
     try:
         await persistence.hydrate_project_tree(
             project_id,
-            PROJECTS_ROOT,
+            effective_projects_root,
             scaffold_only=True,
             force_refresh=True,
         )
@@ -142805,7 +142848,7 @@ async def _refresh_project_scaffold(project_id: str) -> None:
         await _overlay_asset_index_onto_local_graph(
             project_id,
             persistence,
-            PROJECTS_ROOT,
+            effective_projects_root,
         )
     except Exception as exc:
         logging.getLogger("ScaffoldRefresh").warning(
@@ -160607,7 +160650,19 @@ def prefer_remote_graph_source() -> bool:
         return False
     if mode in {"remote", "supabase", "sql"}:
         return True
-    return SupabaseSettings.from_env() is not None and not str(os.getenv("PROJECT_DIR") or "").strip()
+    if SupabaseSettings.from_env() is None:
+        return False
+    if not str(os.getenv("PROJECT_DIR") or "").strip():
+        return True
+    # Hosted per-user sidecar mode: PROJECT_DIR is set (per-project
+    # sidecar) AND the gateway stamped SCREENWIRE_OWNER_USER_ID on
+    # spawn. The worker writes the authoritative graph to its own
+    # flat layout + pushes to Supabase Storage; the sidecar lives at
+    # a per-user path and would otherwise serve a frozen local graph
+    # that never reflects worker Phase N output (the UI symptom:
+    # frames compose successfully in Supabase but stay "Click to
+    # upload" on the timeline).
+    return bool(str(os.getenv("SCREENWIRE_OWNER_USER_ID") or "").strip())
 
 
 def _request_debug_fields(kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -176291,6 +176346,7 @@ from supabase_persistence import (
     SupabasePersistence,
     SupabaseSettings,
     guess_asset_kind,
+    prefer_remote_graph_source,
     project_metadata_from_dir,
     should_persist_rel_path,
     stable_project_slug,
@@ -176925,6 +176981,83 @@ def test_claim_pipeline_job_passes_worker_origin_to_rpc() -> None:
         "claim_screenwire_pipeline_job",
         {"target_worker": "railway:42", "p_worker_origin": "deploy"},
     )
+
+
+class TestPreferRemoteGraphSource:
+    """Covers the decision tree that controls whether a running process
+    pulls the graph from the `screenwire_project_graph_snapshots` table
+    or from the local `graph/narrative_graph.json` file on disk.
+
+    The tricky case is the hosted per-user sidecar: PROJECT_DIR is set
+    (so the sidecar can resolve its working tree) AND
+    SCREENWIRE_OWNER_USER_ID is set (gateway stamped it on spawn). In
+    that mode the remote snapshot IS the authoritative source — the
+    worker writes there while the sidecar holds a potentially-stale
+    copy on disk. Without that branch, composed frames compose
+    successfully in Supabase but never surface in the studio timeline
+    UI because the sidecar keeps serving the frozen on-disk graph.
+    """
+
+    def _apply_env(self, monkeypatch) -> None:
+        # All four branches need SupabaseSettings to resolve, else the
+        # short-circuit at the top of the function returns False before
+        # we ever reach the per-user branch under test.
+        monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+        monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "service-role")
+
+    def test_explicit_local_override_forces_false(self, monkeypatch) -> None:
+        self._apply_env(monkeypatch)
+        monkeypatch.setenv("SCREENWIRE_GRAPH_SOURCE", "local")
+        monkeypatch.setenv("PROJECT_DIR", "/tmp/proj")
+        monkeypatch.setenv("SCREENWIRE_OWNER_USER_ID", "user-123")
+        assert prefer_remote_graph_source() is False
+
+    def test_explicit_remote_override_forces_true(self, monkeypatch) -> None:
+        self._apply_env(monkeypatch)
+        monkeypatch.setenv("SCREENWIRE_GRAPH_SOURCE", "remote")
+        monkeypatch.delenv("PROJECT_DIR", raising=False)
+        monkeypatch.delenv("SCREENWIRE_OWNER_USER_ID", raising=False)
+        assert prefer_remote_graph_source() is True
+
+    def test_hosted_per_user_sidecar_prefers_remote(self, monkeypatch) -> None:
+        """PROJECT_DIR set AND owner_user_id set → hosted per-user
+        sidecar mode. Without this branch returning True, the sidecar
+        never re-pulls the graph from Supabase, so worker Phase N
+        output is invisible to the UI."""
+        self._apply_env(monkeypatch)
+        monkeypatch.delenv("SCREENWIRE_GRAPH_SOURCE", raising=False)
+        monkeypatch.setenv("PROJECT_DIR", "/tmp/projects/user-123/proj_abc")
+        monkeypatch.setenv("SCREENWIRE_OWNER_USER_ID", "user-123")
+        assert prefer_remote_graph_source() is True
+
+    def test_legacy_single_project_dev_prefers_local(self, monkeypatch) -> None:
+        """PROJECT_DIR set but NO owner_user_id → legacy single-project
+        local dev. The worker doesn't push snapshots via Supabase in
+        this mode, so the on-disk graph IS the authoritative source —
+        hydrating from remote would wipe unflushed edits."""
+        self._apply_env(monkeypatch)
+        monkeypatch.delenv("SCREENWIRE_GRAPH_SOURCE", raising=False)
+        monkeypatch.setenv("PROJECT_DIR", "/tmp/legacy_project")
+        monkeypatch.delenv("SCREENWIRE_OWNER_USER_ID", raising=False)
+        assert prefer_remote_graph_source() is False
+
+    def test_no_project_dir_prefers_remote(self, monkeypatch) -> None:
+        """No PROJECT_DIR → web gateway / worker subprocess that walks
+        projects by id. Remote snapshot is authoritative."""
+        self._apply_env(monkeypatch)
+        monkeypatch.delenv("SCREENWIRE_GRAPH_SOURCE", raising=False)
+        monkeypatch.delenv("PROJECT_DIR", raising=False)
+        monkeypatch.delenv("SCREENWIRE_OWNER_USER_ID", raising=False)
+        assert prefer_remote_graph_source() is True
+
+    def test_no_supabase_settings_prefers_local(self, monkeypatch) -> None:
+        """If Supabase isn't configured, there is no remote to prefer."""
+        monkeypatch.delenv("SUPABASE_URL", raising=False)
+        monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
+        monkeypatch.delenv("SCREENWIRE_GRAPH_SOURCE", raising=False)
+        monkeypatch.setenv("PROJECT_DIR", "/tmp/proj")
+        monkeypatch.setenv("SCREENWIRE_OWNER_USER_ID", "user-123")
+        assert prefer_remote_graph_source() is False
 ```
 
 ## `tests/test_test_harness.py`

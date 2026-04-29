@@ -1,6 +1,6 @@
 # Architectural Report
 
-- Generated at: `2026-04-29T05:07:06.051262+00:00`
+- Generated at: `2026-04-29T17:42:16.006035+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Canonical artifact directory: `docs/Architecture`
 - Files scanned: `1608`
