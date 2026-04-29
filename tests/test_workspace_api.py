@@ -1602,7 +1602,7 @@ def test_derive_pipeline_blocked_explicit_phase_status() -> None:
     blocked = derive_pipeline_blocked(manifest)
     assert blocked is not None
     assert blocked["phase"] == 4
-    assert blocked["phaseLabel"] == "References"
+    assert blocked["phaseLabel"] == "Reference Image Populate"
     assert blocked["reason"] == "reference_assets_incomplete"
     assert blocked["blockedAt"] == "2026-04-26T11:25:43+00:00"
     assert blocked["details"] == {"cast_ready": 1, "cast_expected": 5}

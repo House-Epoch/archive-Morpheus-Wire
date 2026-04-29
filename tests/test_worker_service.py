@@ -95,7 +95,10 @@ def test_local_dev_checks_backend_supabase_env_names() -> None:
     assert "SCREENWIRE_SUPABASE_URL SCREENWIRE_SUPABASE_ANON_KEY" not in script
     assert 'export SCREENWIRE_EXECUTION_MODE="${SCREENWIRE_EXECUTION_MODE:-queue}"' in script
     assert "MORPHEUSWIRE_DOTENV_LOADED=1" in script
-    assert 'SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS="${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS:-1}"' in script
+    # Default flipped to 0 in commit 4ad4756 ("safer queue defaults") so a
+    # developer's local worker does not race the production worker pool for
+    # live customer jobs. Opt-in is explicit via SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1.
+    assert 'SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS="${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS:-0}"' in script
     assert 'SCREENWIRE_WORKER_ORIGIN="${SCREENWIRE_WORKER_ORIGIN:-local-dev}"' in script
     assert 'SCREENWIRE_WORKER_NAME="${SCREENWIRE_WORKER_NAME:-local-' in script
 

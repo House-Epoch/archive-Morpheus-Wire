@@ -59,6 +59,7 @@ def _make_phase1_project(
         "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1\n"
         "| action_summary: Hero stands in the room.\n"
         "| video_optimized_prompt_block: Hero stands in the room in soft ambient light.\n"
+        "| suggested_duration: 3\n"
         "| visual_flow_element: establishment\n"
         "| emotional_arc: static\n"
         "| composition.shot: medium\n"
@@ -67,9 +68,18 @@ def _make_phase1_project(
         "| composition.focus: character\n"
         "| environment.lighting.direction: ambient\n"
         "| environment.lighting.quality: soft\n"
+        "| environment.atmosphere.ambient_motion: dust motes drift quietly.\n"
+        "| background.visible_description: plain wooden room with a single lattice window.\n"
+        "| background.background_action: curtains stir in a faint breeze.\n"
+        "| background.depth_layers: foreground floor, middle Hero, background window.\n"
         "| directing.dramatic_purpose: establish\n"
         "| directing.beat_turn: Hero is established.\n"
         "| directing.pov_owner: audience\n"
+        "| directing.viewer_knowledge_delta: locates Hero for the audience.\n"
+        "| directing.tension_source: quiet anticipation.\n"
+        "| directing.camera_motivation: frame Hero's composure against the room.\n"
+        "| directing.movement_motivation: static hold preserves the mood.\n"
+        "| dialogue.coverage: none\n"
     )
     filler = "x" * max(0, co_size - len(marker_text))
     (co_dir / "creative_output.md").write_text(marker_text + filler)
