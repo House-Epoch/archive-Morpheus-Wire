@@ -55,9 +55,11 @@ graph TD
     project_report["project_report"]
     rep_health_coordinator["rep_health_coordinator"]
     run_pipeline["run_pipeline"]
+    runtime_trace_cache["runtime.trace_cache"]
     runtime_logging["runtime_logging"]
     screenwire_contracts["screenwire_contracts"]
     scripts_backfill_graph_storage["scripts.backfill_graph_storage"]
+    scripts_generate_operational_risk_audit["scripts.generate_operational_risk_audit"]
     scripts_generate_phase_comparison_report["scripts.generate_phase_comparison_report"]
     scripts_sync_projects_to_supabase["scripts.sync_projects_to_supabase"]
     scripts_test_harness["scripts.test_harness"]
@@ -92,6 +94,7 @@ graph TD
     graph_cc_parser --> media_ffmpeg_runner
     graph_cc_parser --> media_paths
     graph_continuity_validator --> graph_api
+    graph_continuity_validator --> graph_errors
     graph_continuity_validator --> graph_progress_markers
     graph_continuity_validator --> graph_reference_collector
     graph_continuity_validator --> graph_schema
