@@ -194,7 +194,19 @@ def prefer_remote_graph_source() -> bool:
         return False
     if mode in {"remote", "supabase", "sql"}:
         return True
-    return SupabaseSettings.from_env() is not None and not str(os.getenv("PROJECT_DIR") or "").strip()
+    if SupabaseSettings.from_env() is None:
+        return False
+    if not str(os.getenv("PROJECT_DIR") or "").strip():
+        return True
+    # Hosted per-user sidecar mode: PROJECT_DIR is set (per-project
+    # sidecar) AND the gateway stamped SCREENWIRE_OWNER_USER_ID on
+    # spawn. The worker writes the authoritative graph to its own
+    # flat layout + pushes to Supabase Storage; the sidecar lives at
+    # a per-user path and would otherwise serve a frozen local graph
+    # that never reflects worker Phase N output (the UI symptom:
+    # frames compose successfully in Supabase but stay "Click to
+    # upload" on the timeline).
+    return bool(str(os.getenv("SCREENWIRE_OWNER_USER_ID") or "").strip())
 
 
 def _request_debug_fields(kwargs: dict[str, Any]) -> dict[str, Any]:
