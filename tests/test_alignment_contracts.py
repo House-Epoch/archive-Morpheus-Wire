@@ -1315,6 +1315,7 @@ def test_quality_gate_phase_2_allows_single_scene_short_project(tmp_path: Path) 
         + "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1\n"
         "| action_summary: Mei looks toward the window.\n"
         "| video_optimized_prompt_block: Mei stands in the room looking toward the window.\n"
+        "| suggested_duration: 3\n"
         "| visual_flow_element: establishment\n"
         "| emotional_arc: static\n"
         "| composition.shot: medium\n"
@@ -1323,9 +1324,18 @@ def test_quality_gate_phase_2_allows_single_scene_short_project(tmp_path: Path) 
         "| composition.focus: character\n"
         "| environment.lighting.direction: ambient\n"
         "| environment.lighting.quality: soft\n"
+        "| environment.atmosphere.ambient_motion: dust motes drifting in the light.\n"
+        "| background.visible_description: plain wooden room with a lattice window.\n"
+        "| background.background_action: curtains stir in a faint breeze.\n"
+        "| background.depth_layers: foreground floor, middle character, background window.\n"
         "| directing.dramatic_purpose: establish\n"
         "| directing.beat_turn: Mei is established.\n"
-        "| directing.pov_owner: audience\n",
+        "| directing.pov_owner: audience\n"
+        "| directing.viewer_knowledge_delta: establishes Mei's vantage point.\n"
+        "| directing.tension_source: quiet anticipation.\n"
+        "| directing.camera_motivation: frame Mei's composure against the window.\n"
+        "| directing.movement_motivation: static hold preserves the mood.\n"
+        "| dialogue.coverage: none\n",
         encoding="utf-8",
     )
     (creative_dir / "outline_skeleton.md").write_text("# Outline\n", encoding="utf-8")

@@ -38,5 +38,5 @@ def test_stage_context_summary_includes_manifest_phase_and_approval(tmp_path: Pa
     assert "Phase 0 (Onboard): complete." in summary
     assert "Phase 3 (Graphing): complete." in summary
     assert "Phase 4" not in summary
-    assert "Skeleton approved at 2026-04-26T05:00:00Z." in summary
+    assert "Creative outline approved at 2026-04-26T05:00:00Z." in summary
     assert "Latest review change request: references at 2026-04-26T05:10:00Z." in summary
