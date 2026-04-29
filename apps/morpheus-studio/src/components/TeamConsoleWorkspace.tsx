@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BriefcaseBusiness,
+  FileText,
   Gauge,
   Globe2,
   Inbox,
@@ -17,6 +18,7 @@ import {
 import { formatRoleLabel, permissionCatalog } from '../lib/permissions';
 import type { AuthViewerState } from '../types/auth';
 import { UsageHub } from './team-console/UsageHub';
+import { ReportsHub } from './team-console/ReportsHub';
 
 type ConsoleCapability =
   | 'canManageMembers'
@@ -28,6 +30,7 @@ type ConsoleCapability =
 type TeamConsoleTabId =
   | 'overview'
   | 'usage'
+  | 'reports'
   | 'members'
   | 'projects'
   | 'requests'
@@ -64,6 +67,12 @@ const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
     label: 'Usage & cost',
     description: 'Jobs, tokens, estimated spend, and tier quotas for every project.',
     icon: Gauge,
+  },
+  {
+    id: 'reports',
+    label: 'Reports',
+    description: 'Pipeline completion audit reports and phase translation fidelity.',
+    icon: FileText,
   },
   {
     id: 'members',
@@ -263,6 +272,8 @@ export function TeamConsoleWorkspace({
           ) : null}
 
           {activeTab === 'usage' ? <UsageHub accessToken={accessToken} /> : null}
+
+          {activeTab === 'reports' ? <ReportsHub accessToken={accessToken} /> : null}
 
           {activeTab === 'members' ? (
             <div className="team-console-card-grid">

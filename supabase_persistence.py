@@ -2102,6 +2102,37 @@ class SupabasePersistence:
         rows = await self.upsert_rows(SCREENWIRE_PIPELINE_JOBS_TABLE, row, on_conflict="project_id,job_key")
         return rows[0] if rows else row
 
+    async def insert_pipeline_report(
+        self,
+        *,
+        project_id: str,
+        job_key: str,
+        phase_completed: int | None,
+        report_path: str,
+        report_kind: str = "phase_translation_audit",
+        findings_summary: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        """Insert a pipeline completion audit report record."""
+        row: dict[str, Any] = {
+            "project_id": project_id,
+            "job_key": job_key,
+            "report_path": report_path,
+            "report_kind": report_kind,
+            "findings_summary": findings_summary or {},
+        }
+        if phase_completed is not None:
+            row["phase_completed"] = phase_completed
+        try:
+            rows = await self.upsert_rows(
+                "screenwire_pipeline_reports",
+                row,
+                on_conflict="project_id,job_key",
+            )
+            return rows[0] if rows else row
+        except Exception:
+            # Reports are best-effort; never let report insertion break the pipeline.
+            return None
+
     # ------------------------------------------------------------------
     # Structured pipeline event log. Append-only table that doubles as a
     # queryable ops surface for "why did this project fail?" and an

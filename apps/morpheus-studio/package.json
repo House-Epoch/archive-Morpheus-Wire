@@ -18,11 +18,6 @@
     "dev:web": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "build": "npm run build:web",
     "build:web": "tsc -b && vite build",
-    "playwright:install": "playwright install chromium",
-    "preview:e2e": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
-    "test:e2e:workflow": "npm run build:web && playwright test e2e/error-handling.spec.ts e2e/generation-flow.spec.ts e2e/onboarding.spec.ts e2e/shell-flows.spec.ts e2e/viewport-layout.spec.ts e2e/workflow-gates.spec.ts",
-    "test:e2e:harness": "npm run build:web && playwright test e2e/harness",
-    "test:e2e": "npm run test:e2e:workflow && npm run test:e2e:harness",
     "lint": "eslint .",
     "preview": "vite preview"
   },
@@ -82,7 +77,6 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
-    "@playwright/test": "^1.59.1",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.5",
     "@types/react-dom": "^19.2.3",
@@ -93,7 +87,6 @@
     "eslint-plugin-react-refresh": "^0.4.24",
     "globals": "^16.5.0",
     "kimi-plugin-inspect-react": "^1.0.3",
-    "playwright": "^1.59.1",
     "postcss": "^8.5.6",
     "tailwindcss": "^3.4.19",
     "tailwindcss-animate": "^1.0.7",

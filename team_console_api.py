@@ -31,8 +31,9 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import httpx
+from pathlib import Path
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 logger = logging.getLogger("team_console.api")
 
@@ -639,4 +640,114 @@ async def team_export_csv(
         content=body,
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Pipeline Reports
+# ---------------------------------------------------------------------------
+
+@router.get("/{team_id}/reports")
+async def team_pipeline_reports(
+    team_id: str,
+    request: Request,
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """List generated pipeline audit reports for projects belonging to this team."""
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    # Fetch reports scoped to this team's projects via RLS.
+    reports = await _pgrest_get(
+        "screenwire_pipeline_reports",
+        token=viewer["token"],
+        params={
+            "select": "id,project_id,job_key,phase_completed,report_path,report_kind,findings_summary,created_at",
+            "order": "created_at.desc",
+            "limit": str(limit),
+            "offset": str(offset),
+        },
+    )
+
+    # Enrich with project titles from screenwire_projects (also RLS-gated).
+    project_ids = list({r["project_id"] for r in reports if r.get("project_id")})
+    project_map: dict[str, str] = {}
+    if project_ids:
+        # PostgREST in filter: id=in.(a,b,c)
+        id_filter = "in.(" + ",".join(project_ids) + ")"
+        projects = await _pgrest_get(
+            "screenwire_projects",
+            token=viewer["token"],
+            params={
+                "id": id_filter,
+                "select": "id,title",
+            },
+        )
+        project_map = {p["id"]: (p.get("title") or p["id"]) for p in projects}
+
+    enriched = []
+    for r in reports:
+        enriched.append({
+            "id": r.get("id"),
+            "project_id": r.get("project_id"),
+            "project_title": project_map.get(r.get("project_id", ""), r.get("project_id", "")),
+            "job_key": r.get("job_key"),
+            "phase_completed": r.get("phase_completed"),
+            "report_path": r.get("report_path"),
+            "report_kind": r.get("report_kind"),
+            "findings_summary": r.get("findings_summary") or {},
+            "created_at": r.get("created_at"),
+        })
+
+    return JSONResponse({"reports": enriched, "limit": limit, "offset": offset})
+
+
+@router.get("/{team_id}/reports/{report_id}/download")
+async def download_pipeline_report(
+    team_id: str,
+    report_id: str,
+    request: Request,
+) -> FileResponse:
+    """Download a pipeline audit report PDF."""
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    rows = await _pgrest_get(
+        "screenwire_pipeline_reports",
+        token=viewer["token"],
+        params={
+            "id": f"eq.{report_id}",
+            "select": "project_id,report_path,report_kind",
+            "limit": "1",
+        },
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="report_not_found")
+
+    report = rows[0]
+    project_id = report.get("project_id", "")
+    rel_path = report.get("report_path", "")
+
+    # Resolve project directory.  Standard layout: projects/<slug>/
+    projects_root = Path(__file__).resolve().parent / "projects"
+    candidates = list(projects_root.glob(f"{project_id}*"))
+    if not candidates:
+        raise HTTPException(status_code=404, detail="project_dir_not_found")
+    project_dir = candidates[0]
+
+    pdf_path = project_dir / rel_path
+    pdf_path = pdf_path.resolve()
+    # Security: ensure resolved path stays inside project_dir
+    if not str(pdf_path).startswith(str(project_dir.resolve())):
+        raise HTTPException(status_code=400, detail="invalid_report_path")
+
+    if not pdf_path.exists():
+        raise HTTPException(status_code=404, detail="pdf_not_found")
+
+    filename = pdf_path.name
+    return FileResponse(
+        path=str(pdf_path),
+        media_type="application/pdf",
+        filename=filename,
     )

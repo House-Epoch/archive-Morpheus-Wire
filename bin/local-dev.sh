@@ -169,18 +169,10 @@ check_supabase_env() {
 }
 
 require_supabase_env_for_mode() {
-  case "${MODE}" in
-    all|worker|gateway|"")
-      if ! check_supabase_env; then
-        echo "[local-dev] ERROR: ${MODE:-all} mode mirrors Railway queue execution and requires Supabase credentials." >&2
-        echo "[local-dev] Use 'bin/local-dev.sh web' for sidecar-only debugging without Supabase." >&2
-        exit 64
-      fi
-      ;;
-    web|sidecar)
-      check_supabase_env || true
-      ;;
-  esac
+  if ! check_supabase_env; then
+    echo "[local-dev] ERROR: ${MODE:-all} mode requires Supabase credentials." >&2
+    exit 64
+  fi
 }
 
 spawn_sidecar() {

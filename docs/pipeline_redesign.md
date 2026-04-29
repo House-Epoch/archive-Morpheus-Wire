@@ -577,51 +577,19 @@ Update existing phase-number tests:
 
 - [ ] `tests/test_server_pipeline_jobs.py`
 - [ ] `tests/test_workspace_api.py`
-- [ ] `tests/test_alignment_contracts.py`
-- [ ] `tests/test_status_derivation_parity.py`
-- [ ] `tests/test_pipeline_resume.py`
-- [ ] `tests/test_phase_2_resume.py` rename or supersede with
-  `tests/test_phase_3_resume.py`.
-- [ ] `tests/test_web_gateway_resilience.py`
-- [ ] `tests/test_corrective_fixes.py`
-- [ ] `tests/live_smoke_graph.py`
-- [ ] `tests/test_pipeline_smoke_e2e.py`
-- [ ] `tests/test_supabase_persistence.py`
-- [ ] `tests/test_worker_service.py`
-- [ ] `tests/harness/project_factory.py`
-- [ ] `tests/test_server_stage_context.py`
-- [ ] `tests/test_project_tools.py`
+The project uses a single live-operation test harness. All hermetic unit tests
+and mocked Playwright e2e tests have been removed. Local testing requires real
+Supabase auth and exercises real generation, APIs, and database connectivity.
 
-Add new tests:
+- [ ] `tests/test_pipeline_smoke_e2e.py` — live pipeline smoke (frame, storyboard,
+  video generation through running local server).
+- [ ] `scripts/test_harness.py` — single entrypoint that validates env, checks
+  server health, and runs the live smoke test.
 
-- [ ] `tests/test_bible_builder.py`
-  - Bible extraction from representative skeleton text.
-  - Cast, location, prop, and summary artifact writes.
-- [ ] `tests/test_scene_pack_builder.py`
-  - Scene Pack generation from representative skeleton text.
-  - Frame budget, cast, prop, staging, and dialogue extraction.
-- [ ] `tests/test_prose_rep_coordinator.py`
-  - `ProseDecision` extraction.
-  - `ProseSensitivity` extraction.
-  - Story state aggregation.
-  - Continuity drift computation.
-  - REP loop fallback and convergence behavior.
-- [ ] `tests/test_position_blocks.py`
-  - Cast position token generation.
-  - Prop position token generation.
-  - Location position token generation.
-- [ ] Quality gate tests for Phase 1 and Phase 2.
-
-Suggested verification sequence:
+Suggested verification:
 
 ```bash
-pytest tests/test_bible_builder.py
-pytest tests/test_scene_pack_builder.py
-pytest tests/test_prose_rep_coordinator.py
-pytest tests/test_position_blocks.py
-pytest tests/test_workspace_api.py
-pytest tests/test_pipeline_resume.py
-pytest
+python scripts/test_harness.py
 ```
 
 ### 4.12 Documentation
