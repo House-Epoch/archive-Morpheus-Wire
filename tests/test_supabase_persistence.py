@@ -603,3 +603,42 @@ def test_upload_storage_object_rejects_empty_content(tmp_path: Path) -> None:
         raise AssertionError("Expected ValueError on empty payload")
 
     assert requests_made == [], "No HTTP request should have been issued for empty content"
+
+
+def test_claim_pipeline_job_passes_worker_origin_to_rpc() -> None:
+    """The claim helper must forward `worker_origin` to the RPC as
+    `p_worker_origin` so the filter added in migration
+    20260429030000_claim_rpc_worker_origin_filter.sql can route rows to
+    the right worker class. Omitting the kwarg must keep the legacy
+    single-arg call shape so old callers stay green while the migration
+    rolls forward."""
+    persistence = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+    rpc_calls: list[tuple[str, dict]] = []
+
+    async def fake_rpc(name: str, args: dict):
+        rpc_calls.append((name, args))
+        return []
+
+    persistence.rpc = fake_rpc  # type: ignore[method-assign]
+
+    asyncio.run(persistence.claim_pipeline_job("devin-box:1"))
+    asyncio.run(persistence.claim_pipeline_job("devin-box:1", worker_origin="local-dev"))
+    asyncio.run(persistence.claim_pipeline_job("railway:42", worker_origin="deploy"))
+
+    assert rpc_calls[0] == ("claim_screenwire_pipeline_job", {"target_worker": "devin-box:1"})
+    assert rpc_calls[1] == (
+        "claim_screenwire_pipeline_job",
+        {"target_worker": "devin-box:1", "p_worker_origin": "local-dev"},
+    )
+    assert rpc_calls[2] == (
+        "claim_screenwire_pipeline_job",
+        {"target_worker": "railway:42", "p_worker_origin": "deploy"},
+    )

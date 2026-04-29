@@ -2518,7 +2518,16 @@ async def main() -> None:
                 continue
             await slot_sem.acquire()
             try:
-                job = await persistence.claim_pipeline_job(WORKER_NAME)
+                # Pass WORKER_ORIGIN to the claim RPC so the filter added in
+                # migration 20260429030000_claim_rpc_worker_origin_filter.sql
+                # keeps local-dev workers from stealing deploy jobs (and vice
+                # versa). Rows without a `worker_origin` payload tag default
+                # to `"deploy"` on the server side, preserving the pre-filter
+                # behaviour for historical queue entries.
+                job = await persistence.claim_pipeline_job(
+                    WORKER_NAME,
+                    worker_origin=WORKER_ORIGIN,
+                )
             except Exception:
                 slot_sem.release()
                 raise

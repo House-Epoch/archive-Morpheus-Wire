@@ -165,6 +165,29 @@ def test_job_progress_details_uses_phase_2_checkpoint_message(tmp_path: Path, mo
     assert message == "Writing scene prose (3/6 scenes complete)..."
 
 
+def test_resolve_worker_origin_picks_local_dev_when_flagged(tmp_path: Path, monkeypatch) -> None:
+    """`_resolve_worker_origin()` stamps the claim-filter tag onto freshly
+    queued rows. The explicit `SCREENWIRE_WORKER_ORIGIN` wins over every
+    signal; absent that, `SCREENWIRE_LOCAL_DEV=1` flips the default to
+    `local-dev`; otherwise the default is `deploy` so historical rows
+    (pre-migration 20260429030000) remain claimable by Railway."""
+    for name in ("SCREENWIRE_WORKER_ORIGIN", "SCREENWIRE_LOCAL_DEV"):
+        monkeypatch.delenv(name, raising=False)
+    server = _load_server(monkeypatch, tmp_path)
+
+    assert server._resolve_worker_origin() == "deploy"
+
+    monkeypatch.setenv("SCREENWIRE_LOCAL_DEV", "1")
+    assert server._resolve_worker_origin() == "local-dev"
+
+    monkeypatch.setenv("SCREENWIRE_WORKER_ORIGIN", "ci-smoke")
+    assert server._resolve_worker_origin() == "ci-smoke"
+
+    monkeypatch.delenv("SCREENWIRE_WORKER_ORIGIN", raising=False)
+    monkeypatch.setenv("SCREENWIRE_LOCAL_DEV", "0")
+    assert server._resolve_worker_origin() == "deploy"
+
+
 def test_supabase_worker_payload_exposes_worker_origin(tmp_path: Path, monkeypatch) -> None:
     server = _load_server(monkeypatch, tmp_path)
 
