@@ -254,6 +254,29 @@ export async function fetchPricing(
   return request(`/api/team/${encodeURIComponent(teamId)}/pricing`, opts);
 }
 
+export interface PipelineReport {
+  id: string;
+  project_id: string;
+  project_title: string;
+  job_key: string;
+  phase_completed: number | null;
+  report_path: string;
+  report_kind: string;
+  findings_summary: Record<string, unknown>;
+  created_at: string;
+}
+
+export async function fetchTeamReports(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { limit?: number; offset?: number },
+): Promise<{ reports: PipelineReport[]; limit: number; offset: number }> {
+  const params = new URLSearchParams();
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/reports${query}`, opts);
+}
+
 export function teamExportCsvUrl(teamId: string, days: number): string {
   return `/api/team/${encodeURIComponent(teamId)}/export.csv?days=${days}`;
 }

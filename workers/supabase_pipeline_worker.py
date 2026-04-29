@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import socket
+import subprocess
 import sys
 import time
 from contextlib import suppress
@@ -2096,6 +2097,69 @@ async def _run_claimed_job_body(
                 payload=final_payload,
                 worker_name=WORKER_NAME,
             )
+
+            # Generate Phase Translation Audit PDF report
+            try:
+                report_filename = f"phase_translation_audit_{job_key}_{_utc_iso()}.pdf"
+                report_dir = project_dir / "reports"
+                report_dir.mkdir(parents=True, exist_ok=True)
+                report_path = report_dir / report_filename
+
+                pdf_cmd = [
+                    sys.executable,
+                    str(APP_DIR / "scripts" / "generate_phase_comparison_report.py"),
+                    "--project", str(project_dir),
+                    "--output", str(report_path),
+                ]
+                proc_pdf = subprocess.run(
+                    pdf_cmd,
+                    capture_output=True,
+                    text=True,
+                    timeout=300,
+                )
+                if proc_pdf.returncode == 0 and report_path.exists():
+                    findings_summary: dict[str, Any] = {}
+                    # Try to parse the summary from stderr (our script logs findings counts)
+                    for line in proc_pdf.stderr.splitlines():
+                        if "Findings:" in line:
+                            # e.g. "Findings: 13 total (1 ERROR, 0 WARN, 12 INFO)"
+                            findings_summary["raw"] = line.strip()
+                            break
+                    await persistence.insert_pipeline_report(
+                        project_id=project_id,
+                        job_key=job_key,
+                        phase_completed=target_phase,
+                        report_path=str(report_path.relative_to(project_dir)),
+                        report_kind="phase_translation_audit",
+                        findings_summary=findings_summary,
+                    )
+                    log_event(
+                        LOGGER,
+                        logging.INFO,
+                        "worker_pdf_report_generated",
+                        project_id=project_id,
+                        job_key=job_key,
+                        report_path=str(report_path),
+                    )
+                else:
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "worker_pdf_report_failed",
+                        project_id=project_id,
+                        job_key=job_key,
+                        stderr=proc_pdf.stderr[-500:] if proc_pdf.stderr else None,
+                    )
+            except Exception as _pdf_exc:
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "worker_pdf_report_exception",
+                    project_id=project_id,
+                    job_key=job_key,
+                    error=str(_pdf_exc),
+                )
+
             if usage_handle is not None and tracker is not None:
                 try:
                     await tracker.complete_job(
