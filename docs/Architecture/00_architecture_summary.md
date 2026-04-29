@@ -1,10 +1,10 @@
 # Architecture Summary
 
-- Generated at: `2026-04-29T21:27:43.668799+00:00`
+- Generated at: `2026-04-29T22:48:44.387868+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
-- Files scanned: `408`
+- Files scanned: `409`
 - Python modules indexed: `80`
 - Internal dependency edges: `217`
 - Repo snapshot parts: `1`
@@ -14,7 +14,7 @@
 
 - `apps`: `183` files, `4679694` bytes
 - `.`: `45` files, `1547791` bytes
-- `supabase`: `35` files, `166181` bytes
+- `supabase`: `36` files, `173199` bytes
 - `skills`: `31` files, `172089` bytes
 - `graph`: `26` files, `936041` bytes
 - `AGENT_READ_HERE_FIRST`: `17` files, `250026` bytes
@@ -61,11 +61,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260429T212742Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260429T212742Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260429T212742Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260429T212742Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260429T212742Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260429T224842Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260429T224842Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260429T224842Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260429T224842Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260429T224842Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 

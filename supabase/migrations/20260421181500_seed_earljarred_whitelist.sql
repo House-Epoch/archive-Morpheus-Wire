@@ -9,11 +9,19 @@ insert into public.access_grants (
 )
 values (
   'earljarred@gmail.com',
-  'basic',
-  array['view_directory', 'view_beta_news'],
+  'admin',
+  array[
+    'view_directory',
+    'view_beta_news',
+    'manage_members',
+    'front_house',
+    'manage_projects',
+    'review_requests',
+    'advertising_trials'
+  ],
   null,
   'system@morpheuswire.local',
-  'Repository-managed whitelist grant',
+  'direct grant via admin',
   null
 )
 on conflict (email, role) do update
