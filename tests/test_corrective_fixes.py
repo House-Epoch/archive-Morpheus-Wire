@@ -20,6 +20,7 @@ from run_pipeline import (
     quality_gate_phase_3,
     _resolve_regen_image_size,
     _refine_status_kind,
+    _parse_schema_rep_round_limit,
 )
 from graph.prompt_assembler import _serialize_video_prompt_sections
 
@@ -245,6 +246,34 @@ class TestRefineStatusKind:
     def test_case_insensitive(self):
         assert _refine_status_kind("SKIPPED:foo") == "skipped"
         assert _refine_status_kind("FAILED:bar") == "failed"
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Phase 2 schema-counterwave round cap
+# ─────────────────────────────────────────────────────────────────────────────
+
+class TestSchemaRepRoundLimit:
+    def test_default_is_seven_passes(self):
+        """Phase 2 should loop up to 7 schema-correction waves by default."""
+        assert _parse_schema_rep_round_limit(None) == 7
+        assert _parse_schema_rep_round_limit("") == 7
+
+    def test_explicit_numeric_override(self):
+        assert _parse_schema_rep_round_limit("4") == 4
+        assert _parse_schema_rep_round_limit("10") == 10
+
+    def test_minimum_is_one(self):
+        assert _parse_schema_rep_round_limit("-1") == 1
+        assert _parse_schema_rep_round_limit("1") == 1
+
+    def test_unlimited_sentinels_return_none(self):
+        for raw in ("0", "unlimited", "none", "no_limit", "until_clean"):
+            assert _parse_schema_rep_round_limit(raw) is None, raw
+
+    def test_invalid_falls_back_to_default(self, capfd):
+        assert _parse_schema_rep_round_limit("not-a-number") == 7
+        captured = capfd.readouterr()
+        assert "using default 7" in captured.out + captured.err
 
 
 # ─────────────────────────────────────────────────────────────────────────────
