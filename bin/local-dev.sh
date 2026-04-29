@@ -29,9 +29,9 @@
 #   SCREENWIRE_LOCAL_DATA_DIR (default: /data)
 #   SW_PORT    (default: 8000 — server.py sidecar)
 #   WEB_PORT   (default: 3000 — web_gateway.py)
-#   SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS (default: 1) lets the local worker
+#   SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS (default: 0) lets the local worker
 #     claim jobs from the configured Supabase queue for live deploy parity.
-#     Set to 0 for observe-only health/status mode.
+#     Set to 1 only when intentionally testing live deploy-parity claims.
 # ---------------------------------------------------------------------------
 set -euo pipefail
 

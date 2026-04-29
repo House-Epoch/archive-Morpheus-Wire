@@ -1,7 +1,7 @@
-"""Tests for Phase 2a resume guard (Mission B / Fix 2).
+"""Tests for Phase 3a resume guard (Mission B / Fix 2).
 
-These tests exercise `_phase_2a_build_or_resume_graph` — the refactored
-Step 2a entry point in run_pipeline. Before this guard existed, Phase 2a
+These tests exercise `_phase_3a_build_or_resume_graph` — the refactored
+Step 2a entry point in run_pipeline. Before this guard existed, Phase 3a
 unconditionally re-ran the CC parser and called store.save(), clobbering
 any previously-enriched graph on disk. See
 `docs/inspections/graph_state_persistence_2026-04-23.md` §3/M1 for the
@@ -113,7 +113,7 @@ def _install_reference_collector_stub(monkeypatch: pytest.MonkeyPatch) -> None:
 # ─── Tests ──────────────────────────────────────────────────────────────────
 
 
-def test_phase_2a_uses_enriched_graph_when_present(
+def test_phase_3a_uses_enriched_graph_when_present(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """If graph/narrative_graph.json exists AND loads, parser must NOT run."""
@@ -133,7 +133,7 @@ def test_phase_2a_uses_enriched_graph_when_present(
     # parse_cc_output MUST NOT be invoked — test fails loudly if it is.
     _install_parser(monkeypatch, should_call=False)
 
-    graph, returned_store, origin = run_pipeline._phase_2a_build_or_resume_graph(
+    graph, returned_store, origin = run_pipeline._phase_3a_build_or_resume_graph(
         tmp_path, rebuild_forced=False, run_id="test_run"
     )
 
@@ -146,7 +146,7 @@ def test_phase_2a_uses_enriched_graph_when_present(
     assert "parser-seed-marker-ABC" in seed_on_disk.get("build_log", [])
 
 
-def test_phase_2a_rebuilds_when_flag_set(
+def test_phase_3a_rebuilds_when_flag_set(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """--rebuild-graph (rebuild_forced=True) must overwrite the existing graph."""
@@ -163,7 +163,7 @@ def test_phase_2a_rebuilds_when_flag_set(
     )
     _install_reference_collector_stub(monkeypatch)
 
-    graph, returned_store, origin = run_pipeline._phase_2a_build_or_resume_graph(
+    graph, returned_store, origin = run_pipeline._phase_3a_build_or_resume_graph(
         tmp_path, rebuild_forced=True, run_id="test_run"
     )
 
@@ -180,7 +180,7 @@ def test_phase_2a_rebuilds_when_flag_set(
     assert (returned_store.graph_dir / PARSER_SEED_NAME).exists()
 
 
-def test_phase_2a_rebuilds_when_load_raises(
+def test_phase_3a_rebuilds_when_load_raises(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Corrupt/unparseable graph → parser fallback runs; both files written."""
@@ -198,7 +198,7 @@ def test_phase_2a_rebuilds_when_load_raises(
     )
     _install_reference_collector_stub(monkeypatch)
 
-    graph, returned_store, origin = run_pipeline._phase_2a_build_or_resume_graph(
+    graph, returned_store, origin = run_pipeline._phase_3a_build_or_resume_graph(
         tmp_path, rebuild_forced=False, run_id="test_run"
     )
 
@@ -217,7 +217,7 @@ def test_phase_2a_rebuilds_when_load_raises(
     assert "fallback-parser-marker" in seed_on_disk.get("build_log", [])
 
 
-def test_phase_2a_parses_when_file_missing(
+def test_phase_3a_parses_when_file_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """No existing graph file → parser runs (current behavior preserved) and
@@ -235,7 +235,7 @@ def test_phase_2a_parses_when_file_missing(
     )
     _install_reference_collector_stub(monkeypatch)
 
-    graph, returned_store, origin = run_pipeline._phase_2a_build_or_resume_graph(
+    graph, returned_store, origin = run_pipeline._phase_3a_build_or_resume_graph(
         tmp_path, rebuild_forced=False, run_id="test_run"
     )
 
@@ -246,7 +246,7 @@ def test_phase_2a_parses_when_file_missing(
     seed_path = returned_store.graph_dir / PARSER_SEED_NAME
     assert seed_path.exists()
     # Sibling must contain the SAME payload as the main file on a fresh parse —
-    # the enriched divergence only shows up after Phase 2b/c/d runs.
+    # the enriched divergence only shows up after Phase 3b/c/d runs.
     main_on_disk = json.loads(returned_store.graph_path.read_text(encoding="utf-8"))
     seed_on_disk = json.loads(seed_path.read_text(encoding="utf-8"))
     assert main_on_disk["build_log"] == seed_on_disk["build_log"]

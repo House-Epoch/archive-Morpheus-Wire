@@ -289,8 +289,8 @@ architectural notes live in `AGENT_READ_HERE_FIRST/REMEMBER.md`.
 - **Status:** SHIPPED — fully implemented and live in production
 - **Spec:** `build_specs/cc_first_deterministic_spec.md` (1072 lines)
 - **Note:** All 10 implementation steps complete. The pipeline runs through
-  Phase 2a (cc_parser) → 2b (frame_enricher) → 2b.5 (grok_tagger) → 2c
-  (validators) → 2d (prompt_assembler/materializer) on every project run.
+  Phase 3a (cc_parser) → 3b (frame_enricher) → 3b.5 (deterministic cinematic tags) → 3c
+  (validators) → 3d (prompt_assembler/materializer) on every project run.
   Refer to `REMEMBER.md` "ARCHITECTURAL DECISION: CC-First" for the
   current architecture overview.
 

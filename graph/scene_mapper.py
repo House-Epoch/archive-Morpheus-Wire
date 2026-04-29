@@ -34,13 +34,13 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from llm.xai_client import XAIClient, build_prompt_cache_key
+from llm.xai_client import DEFAULT_STAGE1_REASONING_MODEL, XAIClient, build_prompt_cache_key
 from screenwire_contracts import normalize_frame_budget
 
 logger = logging.getLogger(__name__)
 
 
-SCENE_MAPPER_MODEL = "grok-4-1-fast-reasoning"
+SCENE_MAPPER_MODEL = DEFAULT_STAGE1_REASONING_MODEL
 SCENE_MAPPER_TEMPERATURE = 0.2
 SCENE_MAPPER_MAX_TOKENS = 4096
 

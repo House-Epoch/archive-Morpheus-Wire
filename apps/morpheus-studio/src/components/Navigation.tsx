@@ -7,28 +7,15 @@ import { ChevronLeft, Loader2, Plus } from 'lucide-react';
 import { WorkerNavStrip } from './WorkerActivity';
 import { Wordmark } from './MorpheusLogo';
 import type { AuthViewerState } from '../types/auth';
+import {
+  GENERATING_PROJECT_STATUSES,
+  PROJECT_STATUS_LABELS,
+  checkpointLabelForGate,
+  continueTitleForGate,
+  type WorkflowGate,
+} from '../lib/pipelineDisplay';
 
-const PROJECT_STATUS_LABELS: Record<string, string> = {
-  draft: 'Draft',
-  onboarding: 'Setup',
-  // CONCURRENCY_ROADMAP F4 — split the two states that used to collapse
-  // to "Building Review Pack". `skeleton_review` is the user-facing
-  // approval gate (the skeleton is ready, waiting for a click);
-  // `generating_assets` is the sidecar actively running phase 1/2.
-  // Keeping them distinct lets the user tell "my input is needed" from
-  // "the system is still working".
-  skeleton_review: 'Skeleton Review',
-  generating_assets: 'Building Review Pack',
-  entity_review: 'Entity Review',
-  generating_references: 'Generating References',
-  reference_review: 'Reference Review',
-  generating_frames: 'Generating Frames',
-  timeline_review: 'Timeline Review',
-  generating_video: 'Rendering Video',
-  complete: 'Complete',
-};
-
-function getContinueGate(status?: string | null): 'skeleton' | 'entity_review' | 'references' | 'timeline' | null {
+function getContinueGate(status?: string | null): Extract<WorkflowGate, 'skeleton' | 'entity_review' | 'references' | 'timeline'> | null {
   if (status === 'skeleton_review') {
     return 'skeleton';
   }
@@ -105,8 +92,8 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
   const continueDisabled = showExportAction
     ? !exportUrl
     : !showProjectChrome || !currentProject || !continueGate || isContinuing;
-  // Hide the Continue button entirely while the pipeline is generating
-  // (assets / frames / video). It's non-actionable during that window —
+  // Hide the Continue button entirely while the pipeline is generating.
+  // It's non-actionable during that window —
   // the worker strip already communicates "work in flight", and showing
   // a disabled-but-visible Continue confused users who thought it was
   // the thing to click to proceed. We keep it visible (disabled) only
@@ -116,9 +103,7 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
     showExportAction ||
     (showProjectChrome && continueGate !== null) ||
     (showProjectChrome &&
-      !['generating_assets', 'generating_references', 'generating_frames', 'generating_video'].includes(
-        currentProject?.status ?? '',
-      ));
+      !GENERATING_PROJECT_STATUSES.includes(currentProject?.status ?? 'draft'));
   const continueErrorLabel =
     continueError && continueError.length > 96 ? `${continueError.slice(0, 93)}...` : continueError;
 
@@ -162,7 +147,7 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
       const message =
         error instanceof Error ? error.message : 'Failed to continue the pipeline.';
       setContinueError(message);
-      toast.error(`Could not continue from ${continueGate}`, { description: message });
+      toast.error(`Could not continue from ${checkpointLabelForGate(continueGate)}`, { description: message });
     } finally {
       setIsContinuing(false);
     }
@@ -255,15 +240,7 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
                         ? 'Export the current film output'
                         : 'Export becomes available once the render is ready'
                       : continueGate
-                        ? `Continue from ${
-                            continueGate === 'skeleton'
-                              ? 'skeleton review'
-                              : continueGate === 'entity_review'
-                                ? 'entity review'
-                                : continueGate === 'references'
-                                  ? 'reference review'
-                                  : 'timeline review'
-                          }`
+                        ? continueTitleForGate(continueGate)
                         : 'Continue becomes available when the next review gate is ready'
                   }
                   onClick={showExportAction ? handleExport : () => void handleContinue()}

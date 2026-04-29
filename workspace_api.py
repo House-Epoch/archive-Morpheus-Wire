@@ -735,12 +735,12 @@ def mark_pipeline_invalidation(
     subject_id: str | None = None,
     clear_approvals: tuple[str, ...] = (),
 ) -> dict[str, dict[str, Any]]:
-    normalized_start = max(0, min(6, int(start_phase)))
+    normalized_start = max(0, min(7, int(start_phase)))
     state = load_workspace_state(project_dir)
     invalidations = _normalize_pipeline_invalidations(state.get("pipelineInvalidations"))
     timestamp = datetime.now(timezone.utc).isoformat()
 
-    for phase_number in range(normalized_start, 7):
+    for phase_number in range(normalized_start, 8):
         phase_key = f"phase_{phase_number}"
         invalidations[phase_key] = {
             "phase": phase_number,
@@ -796,7 +796,7 @@ def rewind_manifest_phases(
     *,
     source: str = "ui",
 ) -> dict[str, Any]:
-    normalized_start = max(1, min(6, int(start_phase)))
+    normalized_start = max(1, min(7, int(start_phase)))
     manifest_path = project_dir / "project_manifest.json"
     manifest = load_json(manifest_path, {})
     if not isinstance(manifest, dict):
@@ -807,7 +807,7 @@ def rewind_manifest_phases(
     if not isinstance(phases, dict):
         phases = {}
 
-    for phase_number in range(normalized_start, 7):
+    for phase_number in range(normalized_start, 8):
         phase_key = f"phase_{phase_number}"
         phase_payload = phases.get(phase_key)
         if not isinstance(phase_payload, dict):
@@ -854,106 +854,106 @@ def mark_project_file_change(
         reason = "creative_output_updated"
         mark_pipeline_invalidation(
             project_dir,
-            2,
+            3,
             reason,
             source=source,
             subject_type="file",
             subject_id=normalized,
             clear_approvals=("skeletonApprovedAt", "preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
         )
-        rewind_manifest_phases(project_dir, 2, reason, source=source)
-        return {"startPhase": 2, "reason": reason}
+        rewind_manifest_phases(project_dir, 3, reason, source=source)
+        return {"startPhase": 3, "reason": reason}
 
     if normalized.startswith("graph/"):
         reason = "graph_artifact_updated"
         mark_pipeline_invalidation(
             project_dir,
-            4,
+            5,
             reason,
             source=source,
             subject_type="file",
             subject_id=normalized,
             clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
         )
-        return {"startPhase": 4, "reason": reason}
+        return {"startPhase": 5, "reason": reason}
 
     if normalized.startswith(("cast/", "locations/", "props/")):
         reason = "reference_asset_updated"
         mark_pipeline_invalidation(
             project_dir,
-            4,
+            5,
             reason,
             source=source,
             subject_type="file",
             subject_id=normalized,
             clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
         )
-        return {"startPhase": 4, "reason": reason}
+        return {"startPhase": 5, "reason": reason}
 
     if normalized.startswith("frames/prompts/"):
         reason = "frame_prompt_updated"
         mark_pipeline_invalidation(
             project_dir,
-            4,
+            5,
             reason,
             source=source,
             subject_type="file",
             subject_id=normalized,
             clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
         )
-        return {"startPhase": 4, "reason": reason}
+        return {"startPhase": 5, "reason": reason}
 
     if normalized.startswith("video/prompts/"):
         reason = "video_prompt_updated"
         mark_pipeline_invalidation(
             project_dir,
-            5,
+            6,
             reason,
             source=source,
             subject_type="file",
             subject_id=normalized,
             clear_approvals=("videoApprovedAt",),
         )
-        return {"startPhase": 5, "reason": reason}
+        return {"startPhase": 6, "reason": reason}
 
     if normalized.startswith(f"{frame_composed_dir()}/"):
         reason = "frame_asset_updated"
         mark_pipeline_invalidation(
             project_dir,
-            5,
+            6,
             reason,
             source=source,
             subject_type="file",
             subject_id=normalized,
             clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
         )
-        return {"startPhase": 5, "reason": reason}
+        return {"startPhase": 6, "reason": reason}
 
     if normalized.startswith(f"{video_clips_dir()}/"):
         reason = "video_clip_updated"
         mark_pipeline_invalidation(
             project_dir,
-            6,
+            7,
             reason,
             source=source,
             subject_type="file",
             subject_id=normalized,
             clear_approvals=("videoApprovedAt",),
         )
-        return {"startPhase": 6, "reason": reason}
+        return {"startPhase": 7, "reason": reason}
 
     if normalized.startswith("video/export/"):
         reason = "video_export_updated"
         mark_pipeline_invalidation(
             project_dir,
-            6,
+            7,
             reason,
             source=source,
             subject_type="file",
             subject_id=normalized,
             clear_approvals=("videoApprovedAt",),
         )
-        return {"startPhase": 6, "reason": reason}
+        return {"startPhase": 7, "reason": reason}
 
     return None
 
@@ -1142,27 +1142,27 @@ def _safe_ratio(numerator: int, denominator: int) -> float:
 
 # User-facing progress bands. These are aligned to approval checkpoints,
 # not raw wall-clock minutes:
-# phase 0   scaffold       ->  0-5%
-# phase 1a  skeleton       ->  5-20%   (skeleton_review parks here)
-# phase 1b  prose/assembly -> 20-30%
-# phase 2   graph          -> 30-42%   (entity_review parks here)
-# phase 3   references     -> 42-58%   (reference_review parks here)
-# phase 4   frames         -> 58-75%   (timeline_review parks here)
-# phase 5   video clips    -> 75-95%
-# phase 6   export         -> 95-100%
+# phase 0   onboard        ->  0-5%
+# phase 1   creative outline ->  5-20%   (creative outline review parks here)
+# phase 2   REP writing      -> 20-30%
+# phase 3   graphing         -> 30-42%   (graph review parks here)
+# phase 4   references       -> 42-58%   (reference image review parks here)
+# phase 5   frames           -> 58-75%   (frame review parks here)
+# phase 6   video clips      -> 75-95%
+# phase 7   export           -> 95-100%
 PHASE_SEGMENTS: tuple[dict[str, Any], ...] = (
     {"key": "0", "phase": 0, "weight": 5},
-    {"key": "1a", "phase": 1, "weight": 15},
-    {"key": "1b", "phase": 1, "weight": 10},
-    {"key": "2", "phase": 2, "weight": 12},
-    {"key": "3", "phase": 3, "weight": 16},
-    {"key": "4", "phase": 4, "weight": 17},
-    {"key": "5", "phase": 5, "weight": 20},
-    {"key": "6", "phase": 6, "weight": 5},
+    {"key": "1", "phase": 1, "weight": 15},
+    {"key": "2", "phase": 2, "weight": 10},
+    {"key": "3", "phase": 3, "weight": 12},
+    {"key": "4", "phase": 4, "weight": 16},
+    {"key": "5", "phase": 5, "weight": 17},
+    {"key": "6", "phase": 6, "weight": 20},
+    {"key": "7", "phase": 7, "weight": 5},
 )
 PHASE_WEIGHTS: dict[int, int] = {
     phase: sum(int(segment["weight"]) for segment in PHASE_SEGMENTS if int(segment["phase"]) == phase)
-    for phase in range(7)
+    for phase in range(8)
 }
 CHECKPOINT_PROGRESS = {
     "skeleton_review": 20,
@@ -1179,7 +1179,7 @@ def _phase_weight_cumulative(phase_number: int) -> tuple[int, int]:
     low = sum of weights of all phases strictly before this one
     high = low + this phase's weight
 
-    Phase 1 spans both the 1a skeleton and 1b prose segments.
+    Each phase has one segment in the 8-phase pipeline.
     """
     phase = int(phase_number)
     matching_indexes = [
@@ -1193,7 +1193,7 @@ def _phase_weight_cumulative(phase_number: int) -> tuple[int, int]:
 
 
 def _phase_1_progress_value(subprogress: float) -> int:
-    """Phase 1 is split into skeleton (5-20) and prose/assembly (20-30)."""
+    """Legacy helper for the prose band, now Phase 2 (20-30)."""
     clamped = max(0.0, min(1.0, float(subprogress)))
     return int(round(CHECKPOINT_PROGRESS["skeleton_review"] + (10 * clamped)))
 
@@ -1211,11 +1211,11 @@ def _phase_progress_value(phase_number: int, subprogress: float) -> int:
 # to the bar without string-parsing the `message` field. Kinds map 1:1
 # to the artifact counters in _active_phase_detail.
 _SUB_PROGRESS_KIND_BY_PHASE: dict[int, str] = {
-    1: "scenes_written",
-    2: "frames_enriched",
-    3: "reference_entities",
-    4: "frames_composed",
-    5: "clips_rendered",
+    2: "scenes_written",
+    3: "frame_contracts",
+    4: "reference_entities",
+    5: "frames_composed",
+    6: "clips_rendered",
 }
 
 
@@ -1312,7 +1312,7 @@ def _frame_has_core_enrichment(frame: dict[str, Any]) -> bool:
 def _sub_progress(phase_number: int, done: int, expected: int) -> dict[str, Any] | None:
     """Return the structured sub-progress dict for an enumerable phase.
 
-    None when the phase isn't enumerable (phase 0 verify, phase 6 export
+    None when the phase isn't enumerable (phase 0 verify, phase 7 export
     without per-item subdivision) or when `expected <= 0` (kicks before
     we know the target count). Frontend uses this to render "17/26
     frames" next to the bar — no more string-parsing the message.
@@ -1452,46 +1452,60 @@ def _compute_active_phase_detail(
     if active_phase == 1:
         checkpoint = load_phase_checkpoint(project_dir, 1)
         stage = str(checkpoint.get("stage") or "").strip().lower()
+        skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
+        skeleton_exists = skeleton_path.exists() and skeleton_path.stat().st_size > 0
+        bible_ready = all(
+            (project_dir / "bible" / name).exists()
+            for name in ("bible_cast.json", "bible_locations.json", "bible_props.json", "bible_summary.json")
+        )
+        scene_packs_ready = (project_dir / "scene_packs" / "manifest.json").exists()
+        if skeleton_exists and bible_ready and scene_packs_ready:
+            return _phase_progress_value(1, 0.98), "Creative outline ready for review.", None
+        if skeleton_exists or stage == "skeleton_complete":
+            return _phase_progress_value(1, 0.75), "Extracting Bible and Scene Packs...", None
+        if stage == "phase_1_start":
+            return _phase_progress_value(1, 0.08), "Building creative outline...", None
+        return _phase_progress_value(1, 0.15), "Building creative outline...", None
+
+    if active_phase == 2:
+        checkpoint = load_phase_checkpoint(project_dir, 2) or load_phase_checkpoint(project_dir, 1)
+        stage = str(checkpoint.get("stage") or "").strip().lower()
         expected_scene_count, completed_scene_count, skeleton_exists, creative_output_exists = _phase_1_scene_state(
             project_dir,
             checkpoint,
         )
         ratio = _safe_ratio(completed_scene_count, expected_scene_count)
-        sub = _sub_progress(1, completed_scene_count, expected_scene_count)
+        sub = _sub_progress(2, completed_scene_count, expected_scene_count)
 
-        if stage == "skeleton_complete" and not creative_output_exists and completed_scene_count <= 0:
-            return CHECKPOINT_PROGRESS["skeleton_review"], "Outline skeleton ready for review.", sub
         if stage in {"assembly_complete", "assembly_rebuilt"} or (
             creative_output_exists and expected_scene_count > 0 and completed_scene_count >= expected_scene_count
         ):
-            return _phase_1_progress_value(0.95), "Assembling creative output...", sub
+            return _phase_progress_value(2, 0.95), "Assembling creative output...", sub
         if skeleton_exists and expected_scene_count > 0:
             if completed_scene_count < expected_scene_count:
                 return (
-                    _phase_1_progress_value(ratio),
+                    _phase_progress_value(2, ratio),
                     f"Writing scene prose ({completed_scene_count}/{expected_scene_count} scenes complete)...",
                     sub,
                 )
-            return _phase_1_progress_value(0.9), "Assembling creative output...", sub
-        if stage == "phase_1_start":
-            return _phase_progress_value(1, 0.08), "Writing outline skeleton...", sub
-        return _phase_progress_value(1, 0.15), "Writing outline skeleton...", sub
+            return _phase_progress_value(2, 0.9), "Assembling creative output...", sub
+        return _phase_progress_value(2, 0.12), "Writing scene prose with REP coordination...", sub
 
-    if active_phase == 2:
+    if active_phase == 3:
         frames = graph_data.get("frames") if isinstance(graph_data.get("frames"), dict) else {}
         frame_count = len(frames)
         enriched_count = sum(1 for frame in frames.values() if isinstance(frame, dict) and _frame_has_core_enrichment(frame))
-        sub = _sub_progress(2, enriched_count, frame_count)
+        sub = _sub_progress(3, enriched_count, frame_count)
         if frame_count > 0:
             ratio = _safe_ratio(enriched_count, frame_count)
             if enriched_count < frame_count:
                 return (
-                    _phase_progress_value(2, 0.2 + (0.65 * ratio)),
-                    f"Enriching narrative frames ({enriched_count}/{frame_count})...",
+                    _phase_progress_value(3, 0.2 + (0.65 * ratio)),
+                    f"Resolving frame contracts ({enriched_count}/{frame_count})...",
                     sub,
                 )
-            # All frames carry core enrichment — we're past Step 2b. The
-            # remaining steps (2b.5 tagging, 2c continuity, 2d post-proc)
+            # All frames carry core writer/schema contract fields. The
+            # remaining graphing steps (tagging, continuity, prompt materialization)
             # used to share one "Finalizing..." label and go silent for
             # 35-80s; fan them out from filesystem + graph signals so the
             # UI can narrate which sub-step is running.
@@ -1507,65 +1521,65 @@ def _compute_active_phase_detail(
             prompts_ready = prompts_dir.is_dir() and any(prompts_dir.glob("*_image.json"))
             if tagged_count < frame_count:
                 return (
-                    _phase_progress_value(2, 0.86),
+                    _phase_progress_value(3, 0.86),
                     f"Tagging cinematic frames ({tagged_count}/{frame_count})...",
                     sub,
                 )
             if not dialogue_ready:
-                return _phase_progress_value(2, 0.9), "Validating continuity...", sub
+                return _phase_progress_value(3, 0.9), "Validating continuity...", sub
             if not prompts_ready:
-                return _phase_progress_value(2, 0.94), "Assembling prompts and materializing graph...", sub
-            return _phase_progress_value(2, 0.97), "Assembling prompts and materializing graph...", sub
+                return _phase_progress_value(3, 0.94), "Assembling prompts and materializing graph...", sub
+            return _phase_progress_value(3, 0.97), "Assembling prompts and materializing graph...", sub
         # No frames yet — scene count is not a progress signal during
-        # Phase 2 (scenes were mapped in Phase 1); don't imply it is.
-        return _phase_progress_value(2, 0.12), "Building narrative graph...", None
+        # Phase 3 (scenes were written in Phase 2); don't imply it is.
+        return _phase_progress_value(3, 0.12), "Building narrative graph...", None
 
-    if active_phase == 3:
+    if active_phase == 4:
         reference_expected = _expected_reference_entity_count(project_dir, manifest, graph_data)
         reference_ready = _completed_reference_entity_count(project_dir, manifest, graph_data)
-        sub = _sub_progress(3, reference_ready, reference_expected)
+        sub = _sub_progress(4, reference_ready, reference_expected)
         if reference_expected > 0:
             ratio = _safe_ratio(reference_ready, reference_expected)
             return (
-                _phase_progress_value(3, ratio),
-                f"Generating entity references ({reference_ready}/{reference_expected} complete)...",
+                _phase_progress_value(4, ratio),
+                f"Populating reference images ({reference_ready}/{reference_expected} complete)...",
                 sub,
             )
-        return _phase_progress_value(3, 0.6), "Generating entity references...", None
+        return _phase_progress_value(4, 0.6), "Populating reference images...", None
 
     artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph_data)
     expected_frame_count = _safe_int(artifact_progress.get("expectedFrameCount"), 0)
 
-    if active_phase == 4:
+    if active_phase == 5:
         composed_frame_count = _safe_int(artifact_progress.get("composedFrameCount"), 0)
-        sub = _sub_progress(4, composed_frame_count, expected_frame_count)
+        sub = _sub_progress(5, composed_frame_count, expected_frame_count)
         if expected_frame_count > 0:
             ratio = _safe_ratio(composed_frame_count, expected_frame_count)
-            phase_four = ((manifest.get("phases") or {}).get("phase_4") or {})
-            phase_four_complete = str(phase_four.get("status") or "").strip().lower() == "complete"
-            if phase_four_complete and composed_frame_count < expected_frame_count:
-                # Phase 4 was already approved/advanced once and we're healing
+            phase_five = ((manifest.get("phases") or {}).get("phase_5") or {})
+            phase_five_complete = str(phase_five.get("status") or "").strip().lower() == "complete"
+            if phase_five_complete and composed_frame_count < expected_frame_count:
+                # Phase 5 was already approved/advanced once and we're healing
                 # partial artifacts. Keep the progress bar in the late-phase
                 # band instead of snapping back to the start of frame compose.
                 ratio = 0.6 + (0.4 * ratio)
             return (
-                _phase_progress_value(4, ratio),
+                _phase_progress_value(5, ratio),
                 f"Generating approved frames ({composed_frame_count}/{expected_frame_count} complete)...",
                 sub,
             )
-        return _phase_progress_value(4, 0.4), "Generating approved frames...", None
+        return _phase_progress_value(5, 0.4), "Generating approved frames...", None
 
-    if active_phase == 5:
+    if active_phase == 6:
         clip_count = _safe_int(artifact_progress.get("clipCount"), 0)
-        sub = _sub_progress(5, clip_count, expected_frame_count)
+        sub = _sub_progress(6, clip_count, expected_frame_count)
         if expected_frame_count > 0:
             ratio = _safe_ratio(clip_count, expected_frame_count)
             return (
-                _phase_progress_value(5, ratio),
+                _phase_progress_value(6, ratio),
                 f"Generating approved video clips ({clip_count}/{expected_frame_count} complete)...",
                 sub,
             )
-        return _phase_progress_value(5, 0.4), "Generating approved video clips...", None
+        return _phase_progress_value(6, 0.4), "Generating approved video clips...", None
 
     final_export = _resolve_existing_rel_path(
         project_dir,
@@ -1580,8 +1594,8 @@ def _compute_active_phase_detail(
         manifest.get("exportPath"),
     )
     if final_export:
-        return _phase_progress_value(6, 1.0), "Final export completed.", None
-    return _phase_progress_value(6, 0.55), "Exporting final sequence...", None
+        return _phase_progress_value(7, 1.0), "Final export completed.", None
+    return _phase_progress_value(7, 0.55), "Exporting final sequence...", None
 
 
 def pipeline_runtime_progress(
@@ -1631,7 +1645,7 @@ def pipeline_runtime_progress(
             active_phase,
             pipeline_job_status=pipeline_job_status,
         )
-        if int(target_phase) >= 6:
+        if int(target_phase) >= 7:
             # Pipeline's done end-to-end; expose a clean 100%.
             progress = 100
             message = message or "Pipeline complete."
@@ -1693,29 +1707,47 @@ def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[
     # A phase is considered complete if either is true. Implicit-complete
     # phases (0/1 proven by Phase 2 artifacts existing; 2 proven by the
     # graph being non-empty) mirror the pipeline's own resume logic
-    # (run_pipeline.py Phase 2a uses the same "graph has content" signal
+    # (run_pipeline.py Phase 3a uses the same "graph has content" signal
     # to skip the parser).
     has_graph_content = bool(
         (graph.get("frames") if isinstance(graph, dict) else None)
         or (graph.get("cast") if isinstance(graph, dict) else None)
         or (graph.get("locations") if isinstance(graph, dict) else None)
     )
-    # Phase-2 completion tightening (2026-04-24): "graph has frames"
+    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
+    creative_output_path = project_dir / "creative_output" / "creative_output.md"
+    bible_complete_via_artifacts = all(
+        (project_dir / "bible" / name).exists()
+        for name in ("bible_cast.json", "bible_locations.json", "bible_props.json", "bible_summary.json")
+    )
+    scene_packs_complete_via_artifacts = (project_dir / "scene_packs" / "manifest.json").exists()
+    phase1_outline_via_artifacts = (
+        skeleton_path.exists()
+        and skeleton_path.stat().st_size > 0
+        and bible_complete_via_artifacts
+        and scene_packs_complete_via_artifacts
+    )
+    phase2_prose_via_artifacts = (
+        creative_output_path.exists()
+        and creative_output_path.stat().st_size > 1000
+    )
+
+    # Phase-3 completion tightening (2026-04-24): "graph has frames"
     # alone is too loose — the Phase-2 parser writes frames into the
-    # graph BEFORE the cinematic-tag enrichment pass (Phase 2d) fills
+    # graph BEFORE the cinematic-tag enrichment pass (Phase 3d) fills
     # in `cinematic_tag.tag`. The old heuristic flipped phase_2 to
-    # complete as soon as Phase 2a landed, so UI/worker leapt to
-    # Phase 3 against unenriched frames and compounded the Phase-3
-    # loop. True Phase-2 completion requires every frame to carry a
-    # non-empty `cinematic_tag.tag` — the same gate Phase 2d writes
-    # before advance_phase(2, 3). Matches existing tests in
+    # complete as soon as Phase 3a landed, so UI/worker leapt to
+    # Phase 4 against unenriched frames and compounded the reference
+    # loop. True Phase-3 completion requires every frame to carry a
+    # non-empty `cinematic_tag.tag` — the same gate Phase 3d writes
+    # before advance_phase(3, 4). Matches existing tests in
     # tests/test_workspace_api.py (graph_state_persistence 2026-04-23
-    # Fix 1 fixture expects activePhase=2 when frames are unenriched).
-    phase2_enriched_via_graph = False
+    # Fix 1 fixture now expects activePhase=3 when frames are unenriched).
+    phase3_enriched_via_graph = False
     if isinstance(graph, dict):
         frames_dict = graph.get("frames")
         if isinstance(frames_dict, dict) and frames_dict:
-            phase2_enriched_via_graph = all(
+            phase3_enriched_via_graph = all(
                 bool(
                     isinstance(frame, dict)
                     and isinstance(frame.get("cinematic_tag"), dict)
@@ -1736,25 +1768,22 @@ def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[
     )
 
     state: dict[int, bool] = {}
-    for phase_number in range(7):
+    for phase_number in range(8):
         phase = phases.get(f"phase_{phase_number}", {}) or {}
         manifest_complete = str(phase.get("status") or "").strip().lower() == "complete"
 
         if phase_number == 0:
             state[phase_number] = manifest_complete or has_graph_content
         elif phase_number == 1:
-            # Phase 1 produces outline_skeleton + creative_output; if the
-            # graph already has structure, Phase 1 inputs have been
-            # consumed and the phase must have completed.
-            state[phase_number] = manifest_complete or has_graph_content
+            # Phase 1 produces the outline skeleton plus Bible and Scene Packs.
+            state[phase_number] = manifest_complete or phase1_outline_via_artifacts or has_graph_content
         elif phase_number == 2:
-            # Phase 2 fills the graph with frames/cast/locations/props,
-            # but only the enrichment pass (2d) stamps `cinematic_tag`
-            # on every frame. Consider the phase complete only when the
-            # manifest explicitly says so OR every frame in the graph
-            # carries a non-empty `cinematic_tag.tag`.
-            state[phase_number] = manifest_complete or phase2_enriched_via_graph
+            # Phase 2 writes the scene drafts and assembled creative output.
+            state[phase_number] = manifest_complete or phase2_prose_via_artifacts or has_graph_content
         elif phase_number == 3:
+            # Phase 3 fills and enriches the graph.
+            state[phase_number] = manifest_complete or phase3_enriched_via_graph
+        elif phase_number == 4:
             if reference_expected <= 0:
                 # Nothing to produce — whatever the manifest says wins.
                 state[phase_number] = manifest_complete
@@ -1762,21 +1791,21 @@ def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[
                 state[phase_number] = (
                     manifest_complete and reference_ready >= reference_expected
                 ) or refs_complete_via_artifacts
-        elif phase_number == 4:
+        elif phase_number == 5:
             if int(artifact_progress["expectedFrameCount"] or 0) <= 0:
                 state[phase_number] = manifest_complete
             else:
                 state[phase_number] = (
                     manifest_complete and artifact_progress["allComposedFramesReady"]
                 ) or frames_complete_via_artifacts
-        elif phase_number == 5:
+        elif phase_number == 6:
             if int(artifact_progress["expectedFrameCount"] or 0) <= 0:
                 state[phase_number] = manifest_complete
             else:
                 state[phase_number] = (
                     manifest_complete and artifact_progress["allClipsReady"]
                 ) or clips_complete_via_artifacts
-        elif phase_number == 6:
+        elif phase_number == 7:
             state[phase_number] = manifest_complete or bool(final_export)
         else:
             state[phase_number] = manifest_complete
@@ -1810,7 +1839,7 @@ def resolve_dirty_phase_status(
     is wrong (audit finding B3).
 
     `dirty_phases` accepts any iterable yielding phase keys
-    ("phase_1".."phase_6"); typically a normalized invalidations dict.
+    ("phase_1".."phase_7"); typically a normalized invalidations dict.
 
     Returns the status string, or None if no dirty phase applies (the
     caller should then run its normal non-dirty status logic).
@@ -1823,19 +1852,20 @@ def resolve_dirty_phase_status(
     dirty_preproduction = any(key in dirty_keys for key in ("phase_1", "phase_2", "phase_3"))
     dirty_phase_4 = "phase_4" in dirty_keys
     dirty_phase_5 = "phase_5" in dirty_keys
+    dirty_phase_6 = "phase_6" in dirty_keys
 
     if dirty_preproduction:
         if approvals.get("skeletonApprovedAt"):
-            if phase_2_complete and not phase_3_complete and not pre_assets_approved:
+            if phase_3_complete and not pre_assets_approved:
                 return "entity_review"
-            if phase_2_complete and not phase_3_complete and pre_assets_approved:
+            if phase_3_complete and pre_assets_approved:
                 return "generating_references"
             return "generating_assets"
         if has_skeleton:
             return "skeleton_review"
         return "onboarding"
 
-    if dirty_phase_5:
+    if dirty_phase_6:
         if approvals.get("timelineApprovedAt"):
             return "generating_video"
         if artifact_progress.get("allComposedFramesReady"):
@@ -1855,14 +1885,14 @@ def resolve_dirty_phase_status(
         if has_reference_assets:
             return "reference_review"
         if approvals.get("skeletonApprovedAt"):
-            if phase_2_complete and not phase_3_complete and not pre_assets_approved:
+            if phase_3_complete and not pre_assets_approved:
                 return "entity_review"
-            if phase_2_complete and not phase_3_complete and pre_assets_approved:
+            if phase_3_complete and pre_assets_approved:
                 return "generating_references"
             return "generating_assets"
         return "skeleton_review" if has_skeleton else "onboarding"
 
-    if dirty_phase_4:
+    if dirty_phase_5:
         if approvals.get("referencesApprovedAt"):
             return "generating_frames"
         if has_reference_assets:
@@ -1872,14 +1902,27 @@ def resolve_dirty_phase_status(
         # assets means we're back at asset generation/review — not at
         # any later stage even if stale frames/clips are on disk.
         if approvals.get("skeletonApprovedAt"):
-            if phase_2_complete and not phase_3_complete and not pre_assets_approved:
+            if phase_3_complete and not pre_assets_approved:
                 return "entity_review"
-            if phase_2_complete and not phase_3_complete and pre_assets_approved:
+            if phase_3_complete and pre_assets_approved:
                 return "generating_references"
             return "generating_assets"
         return "skeleton_review" if has_skeleton else "onboarding"
 
-    # phase_6 (export) or other dirty phases: no specialized handling
+    if dirty_phase_4:
+        if has_reference_assets:
+            return "reference_review"
+        if pre_assets_approved or approvals.get("referencesApprovedAt"):
+            return "generating_references"
+        if approvals.get("skeletonApprovedAt"):
+            if phase_3_complete and not pre_assets_approved:
+                return "entity_review"
+            if phase_3_complete and pre_assets_approved:
+                return "generating_references"
+            return "generating_assets"
+        return "skeleton_review" if has_skeleton else "onboarding"
+
+    # phase_7 (export) or other dirty phases: no specialized handling
     # yet — let the caller's normal logic decide.
     return None
 
@@ -1932,9 +1975,9 @@ def resolve_clean_phase_status(
     if has_reference_assets:
         return "reference_review"
     if approvals.get("skeletonApprovedAt"):
-        if phase_2_complete and not phase_3_complete and not pre_assets_approved:
+        if phase_3_complete and not pre_assets_approved:
             return "entity_review"
-        if phase_2_complete and not phase_3_complete and pre_assets_approved:
+        if phase_3_complete and pre_assets_approved:
             return "generating_references"
         return "generating_assets"
     if has_skeleton:
@@ -1951,11 +1994,11 @@ def _status_from_phase_files(
 ) -> tuple[str, int]:
     completion_state = completion_state or phase_completion_state(project_dir, manifest)
     try:
-        runtime = pipeline_runtime_progress(project_dir, manifest, 6, completion_state=completion_state)
+        runtime = pipeline_runtime_progress(project_dir, manifest, 7, completion_state=completion_state)
         progress = int(runtime.get("progress") or 0)
     except Exception:
-        completed = sum(1 for idx in range(7) if completion_state.get(idx))
-        progress = round((completed / 7) * 100)
+        completed = sum(1 for idx in range(8) if completion_state.get(idx))
+        progress = round((completed / 8) * 100)
 
     creative_output = project_dir / "creative_output" / "creative_output.md"
     skeleton = project_dir / "creative_output" / "outline_skeleton.md"
@@ -2001,12 +2044,13 @@ def _status_from_phase_files(
 
 
 _PIPELINE_BLOCKED_PHASE_LABELS = {
-    1: "Narrative",
-    2: "Graph",
-    3: "References",
-    4: "Frames",
-    5: "Video",
-    6: "Export",
+    1: "Creative Outline",
+    2: "Creative Writer Parallel (REP)",
+    3: "Graphing",
+    4: "Reference Image Populate",
+    5: "Frame Generation",
+    6: "Video Generation",
+    7: "Video Export",
 }
 
 
@@ -2050,7 +2094,7 @@ def derive_pipeline_blocked(
         return None
 
     # 1. Explicit block first — operator-actionable record wins over inference.
-    for phase_number in range(6, -1, -1):
+    for phase_number in range(7, -1, -1):
         phase = phases.get(f"phase_{phase_number}")
         if not isinstance(phase, dict):
             continue
@@ -2082,12 +2126,12 @@ def derive_pipeline_blocked(
             return False
         return str(phase.get("status") or "").strip().lower() == "complete"
 
-    # Phase 5 inferred: video phase claims complete, no clips on disk.
-    if _phase_complete(5) and not artifact_progress.get("allClipsReady"):
+    # Phase 6 inferred: video phase claims complete, no clips on disk.
+    if _phase_complete(6) and not artifact_progress.get("allClipsReady"):
         clip_count = int(artifact_progress.get("clipCount") or 0)
         return {
-            "phase": 5,
-            "phaseLabel": _PIPELINE_BLOCKED_PHASE_LABELS[5],
+            "phase": 6,
+            "phaseLabel": _PIPELINE_BLOCKED_PHASE_LABELS[6],
             "reason": "video_clips_incomplete",
             "blockedAt": None,
             "details": {
@@ -2096,12 +2140,12 @@ def derive_pipeline_blocked(
             },
             "source": "inferred_from_artifacts",
         }
-    # Phase 4 inferred: frame phase claims complete, no composed frames on disk.
-    if _phase_complete(4) and not artifact_progress.get("allComposedFramesReady"):
+    # Phase 5 inferred: frame phase claims complete, no composed frames on disk.
+    if _phase_complete(5) and not artifact_progress.get("allComposedFramesReady"):
         composed = int(artifact_progress.get("composedFrameCount") or 0)
         return {
-            "phase": 4,
-            "phaseLabel": _PIPELINE_BLOCKED_PHASE_LABELS[4],
+            "phase": 5,
+            "phaseLabel": _PIPELINE_BLOCKED_PHASE_LABELS[5],
             "reason": "composed_frames_incomplete",
             "blockedAt": None,
             "details": {
@@ -2923,7 +2967,7 @@ def _build_cast_state_variants(
         if ready:
             status = "ready"
         elif not base_available and not base_composite_path:
-            # No base composite path AT ALL means Phase 3 cast
+            # No base composite path AT ALL means Phase 4 cast
             # generation never ran or the graph row hasn't been
             # back-filled yet. Variants can't generate without it.
             status = "skipped"

@@ -2,7 +2,7 @@
 Frame Enricher — Parallel per-frame enrichment via Grok reasoning
 =================================================================
 
-Step 2b of the CC-First pipeline. Receives the base NarrativeGraph
+Step 3b of the CC-First pipeline. Receives the base NarrativeGraph
 (already seeded by cc_parser.py) and dispatches parallel frame-enricher
 API calls to fill in:
 
@@ -33,6 +33,7 @@ from llm.xai_client import XAIClient, build_prompt_cache_key
 
 from .schema import (
     CastFrameState,
+    CinematicTag,
     EmotionalArc,
     FrameAtmosphere,
     FrameBackground,
@@ -52,6 +53,169 @@ logger = logging.getLogger(__name__)
 FRAME_ENRICHER_MODEL = "grok-4-1-fast-reasoning"
 FRAME_ENRICHER_TEMPERATURE = 0.3
 FRAME_ENRICHER_MAX_TOKENS = 1500
+
+
+_DEFAULT_CINEMATIC_TAGS: dict[str, CinematicTag] = {
+    "D": CinematicTag(
+        tag="D01.det",
+        full_tag="D01.det",
+        family="D",
+        definition="Deterministic dialogue coverage with readable speaker/listener geography.",
+        editorial_function="Dialogue or reaction coverage.",
+        ai_prompt_language="Dialogue-focused cinematic coverage with clear eyelines, readable expression, and stable speaker/listener blocking.",
+        lens_guidance="Natural portrait lens, medium to close framing.",
+        dof_guidance="Moderate shallow depth of field while keeping the active speaker readable.",
+    ),
+    "E": CinematicTag(
+        tag="E01.det",
+        full_tag="E01.det",
+        family="E",
+        definition="Deterministic environmental or establishing coverage.",
+        editorial_function="Location, transition, or environmental story context.",
+        ai_prompt_language="Environmental establishing composition that clearly presents the location, lighting, and spatial context before character detail.",
+        lens_guidance="Wider cinematic lens with stable perspective.",
+        dof_guidance="Deep enough depth of field to keep key location features readable.",
+    ),
+    "R": CinematicTag(
+        tag="R01.det",
+        full_tag="R01.det",
+        family="R",
+        definition="Deterministic reaction coverage anchored on a character response.",
+        editorial_function="Emotional reaction or internal beat.",
+        ai_prompt_language="Reaction-focused cinematic frame emphasizing facial expression, posture change, and emotional consequence.",
+        lens_guidance="Portrait lens with restrained camera distance.",
+        dof_guidance="Shallow depth of field focused on the reacting subject.",
+    ),
+    "A": CinematicTag(
+        tag="A01.det",
+        full_tag="A01.det",
+        family="A",
+        definition="Deterministic action coverage for visible movement or physical task.",
+        editorial_function="Action, blocking change, or tactile activity.",
+        ai_prompt_language="Action-oriented cinematic frame that makes the physical movement, body direction, and prop interaction legible.",
+        lens_guidance="Medium lens with enough room for motion.",
+        dof_guidance="Balanced depth of field to preserve action readability.",
+    ),
+    "C": CinematicTag(
+        tag="C01.det",
+        full_tag="C01.det",
+        family="C",
+        definition="Deterministic continuity coverage for a standard story beat.",
+        editorial_function="General continuity, connective coverage, or neutral story progression.",
+        ai_prompt_language="Continuity-focused cinematic frame with clear subject placement, stable geography, and readable dramatic intent.",
+        lens_guidance="Natural cinematic lens matching the scene continuity.",
+        dof_guidance="Balanced depth of field.",
+    ),
+}
+
+
+def _has_visible_cast_for_frame(graph: NarrativeGraph, frame_id: str) -> bool:
+    for state in graph.cast_frame_states.values():
+        if getattr(state, "frame_id", "") != frame_id:
+            continue
+        role = getattr(getattr(state, "frame_role", None), "value", getattr(state, "frame_role", ""))
+        if str(role or "").lower() != "referenced":
+            return True
+    frame = graph.frames.get(frame_id)
+    return bool(getattr(frame, "cast_ids", []) or getattr(frame, "cast_states", []))
+
+
+def _select_default_cinematic_family(graph: NarrativeGraph, frame_id: str) -> str:
+    frame = graph.frames.get(frame_id)
+    if frame is None:
+        return "C"
+    if getattr(frame, "is_dialogue", False) or getattr(frame, "dialogue_ids", None):
+        return "D"
+
+    flow = str(getattr(frame, "visual_flow_element", "") or "").strip().lower()
+    if flow in {"establishment", "transition", "location", "weight"}:
+        return "E"
+    if flow in {"reaction", "aftermath", "beat_turn"}:
+        return "R"
+
+    action_text = " ".join(
+        str(value or "")
+        for value in (
+            getattr(frame, "action_summary", ""),
+            getattr(frame, "narrative_beat", ""),
+            getattr(frame, "source_text", ""),
+            getattr(getattr(frame, "composition", None), "movement", ""),
+        )
+    ).lower()
+    if any(token in action_text for token in ("run", "rush", "cross", "grab", "strike", "fall", "turn", "push", "pull", "reach")):
+        return "A"
+    if not _has_visible_cast_for_frame(graph, frame_id):
+        return "E"
+    return "C"
+
+
+def assign_deterministic_cinematic_tags(
+    graph: NarrativeGraph,
+    *,
+    force: bool = False,
+) -> int:
+    """Fill missing cinematic tags without calling a model.
+
+    The retired cinematic tagger was a second LLM pass after frame enrichment. The
+    pipeline now keeps that contract deterministic: prompts still receive a
+    non-empty cinematic tag, but the tag is derived from graph state instead of
+    a separate agent process.
+    """
+    assigned = 0
+    for frame_id in graph.frame_order or sorted(graph.frames):
+        frame = graph.frames.get(frame_id)
+        if frame is None:
+            continue
+        existing_tag = str(getattr(getattr(frame, "cinematic_tag", None), "tag", "") or "").strip()
+        if existing_tag and not force:
+            continue
+        family = _select_default_cinematic_family(graph, frame_id)
+        frame.cinematic_tag = _DEFAULT_CINEMATIC_TAGS.get(family, _DEFAULT_CINEMATIC_TAGS["C"]).model_copy(deep=True)
+        assigned += 1
+    return assigned
+
+
+def apply_position_block_tokens(graph: NarrativeGraph, frame_id: str) -> None:
+    """Generate deterministic position block tokens for a frame's entity states."""
+    frame = graph.frames.get(frame_id)
+    if frame is None:
+        return
+    try:
+        from .position_blocks import CastPositionBlock, LocationPositionBlock, PropPositionBlock
+        from .schema import LocationFrameState
+    except Exception as exc:  # pragma: no cover - defensive import guard
+        logger.debug("Position block generation unavailable for %s: %s", frame_id, exc)
+        return
+
+    for state_key, cast_state in list(graph.cast_frame_states.items()):
+        if getattr(cast_state, "frame_id", "") != frame_id:
+            continue
+        cast_node = graph.cast.get(getattr(cast_state, "cast_id", ""))
+        if cast_node is None:
+            continue
+        cast_state.position_block_token = CastPositionBlock.build_token(cast_node, cast_state)
+
+    for state_key, prop_state in list(graph.prop_frame_states.items()):
+        if getattr(prop_state, "frame_id", "") != frame_id:
+            continue
+        prop_node = graph.props.get(getattr(prop_state, "prop_id", ""))
+        if prop_node is None:
+            continue
+        prop_state.position_block_token = PropPositionBlock.build_token(prop_node, prop_state)
+
+    location_id = getattr(frame, "location_id", None)
+    if location_id and location_id in graph.locations:
+        key = f"{location_id}@{frame_id}"
+        location_state = graph.location_frame_states.get(key)
+        if location_state is None:
+            location_state = LocationFrameState(location_id=location_id, frame_id=frame_id)
+            graph.location_frame_states[key] = location_state
+        camera_facing = getattr(getattr(frame, "background", None), "camera_facing", None)
+        location_state.position_block_token = LocationPositionBlock.build_token(
+            graph.locations[location_id],
+            location_state,
+            camera_facing,
+        )
 
 
 def _coerce_text_scalar(value: object) -> Optional[str]:
@@ -537,7 +701,7 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
             "additionalProperties": False,
             "properties": {
                 # shot/angle/movement are required by graph.continuity_validator
-                # _REQUIRED_FRAME_FIELDS. Keep these non-nullable so Phase 2c
+                # _REQUIRED_FRAME_FIELDS. Keep these non-nullable so Phase 3c
                 # never sees an empty composition coming out of the enricher.
                 "shot": _required_string_schema(),
                 "angle": _required_string_schema(),
@@ -1276,7 +1440,7 @@ def _get_xai_client(api_key: str) -> XAIClient:
 # Required-string paths on the enricher response. If any of these come back
 # empty after a successful schema decode, we run a single targeted retry
 # prompt asking Grok to fill them — much cheaper than letting the frame
-# arrive at Phase 2c as INCOMPLETE_FRAME_DATA and trigger a full re-enrich.
+# arrive at Phase 3c as INCOMPLETE_FRAME_DATA and trigger a full re-enrich.
 _REQUIRED_FRAME_PATHS: tuple[tuple[str, ...], ...] = (
     ("action_summary",),
     ("video_optimized_prompt_block",),
@@ -1857,6 +2021,8 @@ def apply_frame_enrichment(graph: NarrativeGraph, result: dict) -> None:
             if existing.interacting_cast.get(cast_id) != relation:
                 existing.interacting_cast[cast_id] = str(relation)
 
+    apply_position_block_tokens(graph, frame_id)
+
 
 # ─── Staging Smoothing Pass ──────────────────────────────────────────────────
 # Runs AFTER every parallel frame-enricher worker returns and
@@ -2020,7 +2186,7 @@ def smooth_scene_staging(graph: NarrativeGraph) -> dict[str, int]:
             "lighting_corrected": L,
         }
 
-    which Phase 2b logs so we can tell whether the LLM did good work on
+    which Phase 3b logs so we can tell whether the LLM did good work on
     its own or whether the smoother is shouldering most of the consistency
     load (signal for tuning the prompt).
     """
@@ -2315,7 +2481,7 @@ async def re_enrich_frames(
 # ─── Phase Runner ─────────────────────────────────────────────────────────────
 
 
-def run_phase_2b(graph: NarrativeGraph, project_dir: Path, api_key: str) -> NarrativeGraph:
+def run_phase_3b(graph: NarrativeGraph, project_dir: Path, api_key: str) -> NarrativeGraph:
     """Dispatch parallel frame enricher workers for per-frame enrichment and save."""
     inputs = build_frame_enricher_inputs(graph)
     logger.info("Dispatching %d frame enricher workers (max_concurrent=20)...", len(inputs))
@@ -2332,6 +2498,10 @@ def run_phase_2b(graph: NarrativeGraph, project_dir: Path, api_key: str) -> Narr
             successes += 1
 
     logger.info("Frame enrichment complete: %d succeeded, %d failed", successes, failures)
+
+    assigned_tags = assign_deterministic_cinematic_tags(graph)
+    if assigned_tags:
+        logger.info("Assigned %d deterministic cinematic tag(s)", assigned_tags)
 
     store = GraphStore(project_dir)
     store.save(graph)
@@ -2351,7 +2521,7 @@ def main() -> None:
     )
 
     parser = argparse.ArgumentParser(
-        description="Run frame-enricher per-frame enrichment (Step 2b) on an existing NarrativeGraph."
+        description="Run frame-enricher per-frame enrichment (Step 3b) on an existing NarrativeGraph."
     )
     parser.add_argument(
         "--project-dir",
@@ -2413,6 +2583,10 @@ def main() -> None:
             successes += 1
 
     logger.info("Enrichment complete: %d/%d frames succeeded", successes, len(inputs))
+
+    assigned_tags = assign_deterministic_cinematic_tags(graph)
+    if assigned_tags:
+        logger.info("Assigned %d deterministic cinematic tag(s)", assigned_tags)
 
     saved_path = store.save(graph)
     logger.info("Graph saved → %s", saved_path)

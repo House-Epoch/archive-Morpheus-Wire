@@ -1,4 +1,5 @@
 import type { Project, WorkerStatus } from '../types';
+import { GENERATING_PROJECT_STATUSES, PIPELINE_WORKER_NAMES } from '../lib/pipelineDisplay';
 
 function clampProgress(value: number): number {
   return Math.max(0, Math.min(100, value));
@@ -12,17 +13,17 @@ export function fallbackWorkers(status: string | undefined, progress: number): W
   const workerMap: Record<string, WorkerStatus> = {
     generating_assets: {
       id: 'phase-assets',
-      name: 'Preproduction Build',
+      name: PIPELINE_WORKER_NAMES.creativeBuild,
       status: 'running',
       progress,
-      message: 'Initializing project build...',
+      message: 'Writing scenes with REP coordination and graphing the result...',
     },
     generating_references: {
       id: 'phase-references',
-      name: 'Reference Build',
+      name: PIPELINE_WORKER_NAMES.referencePopulate,
       status: 'running',
       progress,
-      message: 'Generating cast, location, and prop references...',
+      message: 'Populating cast, location, and prop reference images...',
     },
     generating_frames: {
       id: 'phase-frames',
@@ -160,7 +161,7 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
   const showAsActive =
     activeWorkers.length > 0 ||
     errorWorkers.length > 0 ||
-    ['generating_assets', 'generating_references', 'generating_frames', 'generating_video'].includes(currentProject?.status ?? '');
+    GENERATING_PROJECT_STATUSES.includes(currentProject?.status ?? 'draft');
 
   return {
     displayWorkers,

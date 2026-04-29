@@ -69,7 +69,7 @@ def test_build_pipeline_job_command_supports_skeleton_only_checkpoint(tmp_path: 
 def test_build_pipeline_job_command_runs_frame_generation_phase_directly(tmp_path: Path, monkeypatch) -> None:
     server = _load_server(monkeypatch, tmp_path)
 
-    command = server._build_pipeline_job_command(4)
+    command = server._build_pipeline_job_command(5)
 
     assert command[0] == sys.executable
     assert command[1].endswith("run_pipeline.py")
@@ -77,7 +77,7 @@ def test_build_pipeline_job_command_runs_frame_generation_phase_directly(tmp_pat
         "--project",
         tmp_path.name,
         "--phase",
-        "4",
+        "5",
         "--live",
     ]
 
@@ -103,7 +103,7 @@ def test_batch_publish_missing_output_marks_item_failed(tmp_path: Path, monkeypa
     assert response["failed"] == 1
 
 
-def test_job_checkpoint_progress_treats_missing_frames_as_incomplete_phase_four(tmp_path: Path, monkeypatch) -> None:
+def test_job_checkpoint_progress_treats_missing_frames_as_incomplete_phase_five(tmp_path: Path, monkeypatch) -> None:
     (tmp_path / "project_manifest.json").write_text(
         json.dumps(
             {
@@ -117,21 +117,21 @@ def test_job_checkpoint_progress_treats_missing_frames_as_incomplete_phase_four(
     )
     server = _load_server(monkeypatch, tmp_path)
 
-    active_phase, progress = server._job_checkpoint_progress(4)
+    active_phase, progress = server._job_checkpoint_progress(5)
 
-    assert active_phase == 4
-    assert progress == 68
+    assert active_phase == 5
+    assert progress == 58
 
 
-def test_job_progress_details_uses_phase_1_checkpoint_message(tmp_path: Path, monkeypatch) -> None:
+def test_job_progress_details_uses_phase_2_checkpoint_message(tmp_path: Path, monkeypatch) -> None:
     (tmp_path / "project_manifest.json").write_text(
         json.dumps(
             {
                 "projectName": "Checkpoint Detail",
                 "phases": {
                     "phase_0": {"status": "complete"},
-                    "phase_1": {"status": "running"},
-                    "phase_2": {"status": "ready"},
+                        "phase_1": {"status": "complete"},
+                        "phase_2": {"status": "running"},
                     "phase_3": {"status": "ready"},
                 },
             },
@@ -139,12 +139,12 @@ def test_job_progress_details_uses_phase_1_checkpoint_message(tmp_path: Path, mo
         ),
         encoding="utf-8",
     )
-    checkpoint_path = tmp_path / "logs" / "pipeline" / "phase_1_checkpoint.json"
+    checkpoint_path = tmp_path / "logs" / "pipeline" / "phase_2_checkpoint.json"
     checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
     checkpoint_path.write_text(
         json.dumps(
             {
-                "phase": 1,
+                    "phase": 2,
                 "stage": "skeleton_complete",
                 "expected_scene_count": 6,
                 "completed_scene_count": 3,
@@ -160,7 +160,7 @@ def test_job_progress_details_uses_phase_1_checkpoint_message(tmp_path: Path, mo
 
     active_phase, progress, message = server._job_progress_details(3)
 
-    assert active_phase == 1
+    assert active_phase == 2
     assert 20 < progress < 30
     assert message == "Writing scene prose (3/6 scenes complete)..."
 
@@ -308,9 +308,9 @@ def test_continue_references_gate_advances_to_phase4_after_pre_asset_approval(
 
     asyncio.run(server._continue_workflow_gate(tmp_path.name, "references"))
 
-    assert spawn_calls == [("frame_generation", 4)], (
-        "References-gate approval must advance to Phase 4 once entity-review "
-        "has been approved, not re-spawn Phase 3."
+    assert spawn_calls == [("frame_generation", 5)], (
+        "References-gate approval must advance to Phase 5 once reference "
+        "assets have been approved, not re-spawn Phase 3."
     )
 
     # The approval bookkeeping must record `referencesApprovedAt` (the gate
@@ -322,13 +322,12 @@ def test_continue_references_gate_advances_to_phase4_after_pre_asset_approval(
     )
 
 
-def test_continue_references_gate_without_pre_asset_approval_still_spawns_phase3(
+def test_continue_references_gate_without_pre_asset_approval_still_spawns_reference_build(
     tmp_path: Path, monkeypatch
 ) -> None:
     """Edge case: if a `references` gate fires before entity-review was ever
-    approved (no `preAssetsApprovedAt`), preserve the legacy guard that
-    spawns Phase 3 — that is the only safe fallback because Phase 3 has not
-    yet run."""
+    approved (no `preAssetsApprovedAt`), treat it as the reference-build
+    authorization so Phase 4 can populate references before frame generation."""
     (tmp_path / "project_manifest.json").write_text(
         json.dumps(
             {
@@ -371,9 +370,9 @@ def test_continue_references_gate_without_pre_asset_approval_still_spawns_phase3
 
     asyncio.run(server._continue_workflow_gate(tmp_path.name, "references"))
 
-    assert spawn_calls == [("preproduction_build", 3)], (
+    assert spawn_calls == [("reference_build", 4)], (
         "Without prior entity-review approval the references gate must still "
-        "fall back to spawning Phase 3 (legacy behavior)."
+        "build Phase 4 references before frame generation."
     )
 
 
@@ -381,8 +380,9 @@ def test_pipeline_status_for_phase_splits_reference_generation(tmp_path: Path, m
     server = _load_server(monkeypatch, tmp_path)
 
     assert server._pipeline_status_for_phase(2) == "generating_assets"
-    assert server._pipeline_status_for_phase(3) == "generating_references"
-    assert server._pipeline_status_for_phase(4) == "generating_frames"
+    assert server._pipeline_status_for_phase(3) == "generating_assets"
+    assert server._pipeline_status_for_phase(4) == "generating_references"
+    assert server._pipeline_status_for_phase(5) == "generating_frames"
 
 
 def test_next_pipeline_target_starts_skeleton_generation_when_outline_missing(
@@ -437,7 +437,7 @@ def test_next_pipeline_target_resumes_preproduction_after_skeleton_approval(
 
     assert server._next_pipeline_target(manifest, {"skeletonApprovedAt": "2026-04-13T06:00:00Z"}) == (
         "preproduction_build",
-        2,
+        3,
     )
 
 
@@ -457,12 +457,16 @@ def test_next_pipeline_target_uses_approvals_for_later_resume_jobs(tmp_path: Pat
 
     assert server._next_pipeline_target(manifest, {"referencesApprovedAt": "2026-04-13T07:00:00Z"}) == (
         "frame_generation",
-        4,
+        5,
     )
     assert server._next_pipeline_target(
-        manifest | {"phases": manifest["phases"] | {"phase_4": {"status": "complete"}}},
+        manifest
+        | {
+            "phases": manifest["phases"]
+            | {"phase_4": {"status": "complete"}, "phase_5": {"status": "complete"}}
+        },
         {"referencesApprovedAt": "2026-04-13T07:00:00Z", "timelineApprovedAt": "2026-04-13T07:05:00Z"},
-    ) == ("video_generation", 5)
+    ) == ("video_generation", 6)
 
 
 def test_next_pipeline_target_repairs_incomplete_frames_before_video(tmp_path: Path, monkeypatch) -> None:
@@ -483,7 +487,7 @@ def test_next_pipeline_target_repairs_incomplete_frames_before_video(tmp_path: P
         manifest,
         {"referencesApprovedAt": "2026-04-13T07:00:00Z", "timelineApprovedAt": "2026-04-13T07:05:00Z"},
         {"expectedFrameCount": 4, "composedFrameCount": 3, "clipCount": 0},
-    ) == ("frame_generation", 4)
+    ) == ("frame_generation", 5)
 
 
 def test_next_pipeline_target_repairs_incomplete_clips_even_after_phase_complete(tmp_path: Path, monkeypatch) -> None:
@@ -504,7 +508,7 @@ def test_next_pipeline_target_repairs_incomplete_clips_even_after_phase_complete
         manifest,
         {"referencesApprovedAt": "2026-04-13T07:00:00Z", "timelineApprovedAt": "2026-04-13T07:05:00Z"},
         {"expectedFrameCount": 4, "composedFrameCount": 4, "clipCount": 3},
-    ) == ("video_generation", 5)
+    ) == ("video_generation", 6)
 
 
 def test_next_pipeline_target_replays_dirty_frame_phase_even_when_artifacts_exist(tmp_path: Path, monkeypatch) -> None:
@@ -525,8 +529,8 @@ def test_next_pipeline_target_replays_dirty_frame_phase_even_when_artifacts_exis
         manifest,
         {"referencesApprovedAt": "2026-04-13T07:00:00Z"},
         {"expectedFrameCount": 4, "composedFrameCount": 4, "clipCount": 4},
-        {"phase_4": {"phase": 4}},
-    ) == ("frame_generation", 4)
+        {"phase_5": {"phase": 5}},
+    ) == ("frame_generation", 5)
 
 
 def test_next_pipeline_target_replays_dirty_graph_phase_after_skeleton_approval(
@@ -549,8 +553,8 @@ def test_next_pipeline_target_replays_dirty_graph_phase_after_skeleton_approval(
         manifest,
         {"skeletonApprovedAt": "2026-04-13T06:00:00Z"},
         {"expectedFrameCount": 4, "composedFrameCount": 4, "clipCount": 4},
-        {"phase_2": {"phase": 2}, "phase_3": {"phase": 3}},
-    ) == ("preproduction_build", 2)
+        {"phase_3": {"phase": 3}},
+    ) == ("preproduction_build", 3)
 
 
 def test_next_pipeline_target_replays_dirty_asset_phase_after_pre_assets_approval(
@@ -626,8 +630,8 @@ def test_next_pipeline_target_replays_dirty_video_phase_even_when_clips_exist(tm
         manifest,
         {"referencesApprovedAt": "2026-04-13T07:00:00Z", "timelineApprovedAt": "2026-04-13T07:05:00Z"},
         {"expectedFrameCount": 4, "composedFrameCount": 4, "clipCount": 4},
-        {"phase_5": {"phase": 5}},
-    ) == ("video_generation", 5)
+        {"phase_6": {"phase": 6}},
+    ) == ("video_generation", 6)
 
 
 def test_storyboard_and_timeline_compat_routes_delegate_to_gate_approval(tmp_path: Path, monkeypatch) -> None:
@@ -716,7 +720,7 @@ def test_ensure_pipeline_catchup_respawns_frame_generation_when_artifacts_are_pa
     asyncio.run(server._ensure_pipeline_catchup(tmp_path.name))
 
     assert calls
-    assert calls[0][0:2] == ("frame_generation", 4)
+    assert calls[0][0:2] == ("frame_generation", 5)
     assert calls[0][2]["prelaunch_message"] == "Applying review updates before frame generation..."
 
 
@@ -743,6 +747,7 @@ def test_ensure_pipeline_catchup_runs_overlay_self_heal_when_phase3_storage_poin
                     "phase_1": {"status": "complete"},
                     "phase_2": {"status": "complete"},
                     "phase_3": {"status": "complete"},
+                    "phase_4": {"status": "complete"},
                 },
                 "cast": [{"castId": "cast_julie", "compositePath": "cast/composites/cast_julie_ref.png"}],
                 "locations": [{"locationId": "loc_field", "primaryImagePath": "locations/primary/loc_field.png"}],
@@ -761,7 +766,7 @@ def test_ensure_pipeline_catchup_runs_overlay_self_heal_when_phase3_storage_poin
 
     # Graph with cast/location/prop nodes but no storage_object_path on
     # any of them — the exact live-bug shape. Cinematic tags satisfy the
-    # phase_2-enrichment check so it's only phase_3 that mismatches.
+    # phase_3 graphing check so it's only phase_4 reference population that mismatches.
     graph_path = tmp_path / "graph" / "narrative_graph.json"
     graph_path.parent.mkdir(parents=True, exist_ok=True)
     graph_path.write_text(
@@ -848,11 +853,12 @@ def test_ensure_pipeline_catchup_runs_overlay_self_heal_when_phase3_storage_poin
     assert patched_graph["props"]["prop_football"]["storage_object_path"].endswith("prop_football.png")
 
     # With the graph back-filled, `_next_pipeline_target` advances past
-    # Phase 3 instead of re-queueing it. (No phase 4 spawn either because
+    # Phase 4 instead of re-queueing it. (No phase 5 spawn either because
     # `referencesApprovedAt` is not set in this fixture; the user still
     # has to approve the references gate. The non-spawn is the test:
-    # before C1 the catchup spawned `preproduction_build, 3` here.)
+    # before C1 the catchup spawned `reference_build, 4` here.)
     assert ("preproduction_build", 3) not in spawn_calls
+    assert ("reference_build", 4) not in spawn_calls
 
 
 def test_project_scoped_file_route_serves_assets_for_active_project(tmp_path: Path, monkeypatch) -> None:
@@ -1063,8 +1069,8 @@ def test_clear_invalid_video_generation_state_can_preserve_timeline_approval(
 
     state = json.loads(workspace_state.read_text(encoding="utf-8"))
     assert state["approvals"]["timelineApprovedAt"] == "2026-04-13T07:05:00Z"
-    assert state["pipelineInvalidations"]["phase_5"]["reason"] == "video_generation_preflight_failed"
-    assert state["pipelineInvalidations"]["phase_5"]["source"] == "video_preflight_repair"
+    assert state["pipelineInvalidations"]["phase_6"]["reason"] == "video_generation_preflight_failed"
+    assert state["pipelineInvalidations"]["phase_6"]["source"] == "video_preflight_repair"
 
 
 def test_workspace_snapshot_reports_video_generation_when_preflight_repair_is_running(
@@ -1079,9 +1085,9 @@ def test_workspace_snapshot_reports_video_generation_when_preflight_repair_is_ru
         "progress": 12,
         "message": "Repairing timeline direction on 35 frame(s)...",
         "process": None,
-        "phaseNumbers": [5],
-        "activePhase": 5,
-        "targetPhase": 5,
+        "phaseNumbers": [6],
+        "activePhase": 6,
+        "targetPhase": 6,
     }
 
     monkeypatch.setattr(
@@ -1195,7 +1201,7 @@ def test_request_changes_cancels_in_flight_queue_job_above_revoke_threshold(
     explicitly retracted, burning Replicate spend on output that will be
     invalidated the moment the run finishes.
 
-    Threshold: timeline → cancel target_phase >= 5. The phase-3 job in
+    Threshold: timeline → cancel target_phase >= 6. The phase-3 job in
     this fixture is below the threshold and must be left alone.
     """
     monkeypatch.setenv("SCREENWIRE_EXECUTION_MODE", "queue")
@@ -1228,11 +1234,11 @@ def test_request_changes_cancels_in_flight_queue_job_above_revoke_threshold(
         async def list_pipeline_jobs(self, _project_id: str, *, include_terminal: bool = True):
             return [
                 {
-                    "job_key": "video_generation",
-                    "project_id": tmp_path.name,
-                    "status": "running",
-                    "target_phase": 5,
-                    "active_phase": 5,
+                        "job_key": "video_generation",
+                        "project_id": tmp_path.name,
+                        "status": "running",
+                        "target_phase": 6,
+                        "active_phase": 6,
                     "progress": 30,
                     "payload": {},
                     "result": {},
@@ -1280,7 +1286,7 @@ def test_request_changes_cancels_in_flight_queue_job_above_revoke_threshold(
     cancel_invocations = [c for c in update_calls if c.get("status") == "cancel_requested"]
     assert len(cancel_invocations) == 1, cancel_invocations
     assert cancel_invocations[0]["cancel_requested"] is True
-    assert cancel_invocations[0]["target_phase"] == 5
+    assert cancel_invocations[0]["target_phase"] == 6
     assert cancel_invocations[0]["job_key"] == "video_generation"
     # Phase-3 job is below the threshold for a timeline revoke and must
     # not be cancelled — that work is still authorised by the upstream
@@ -1297,10 +1303,10 @@ def test_target_phase_threshold_for_gate_revoke_maps_each_gate(tmp_path: Path, m
     catches accidental regressions in the helper."""
     server = _load_server(monkeypatch, tmp_path)
     assert server._target_phase_threshold_for_gate_revoke("skeleton") == 2
-    assert server._target_phase_threshold_for_gate_revoke("entity_review") == 3
-    assert server._target_phase_threshold_for_gate_revoke("pre_assets") == 3
-    assert server._target_phase_threshold_for_gate_revoke("references") == 4
-    assert server._target_phase_threshold_for_gate_revoke("timeline") == 5
+    assert server._target_phase_threshold_for_gate_revoke("entity_review") == 4
+    assert server._target_phase_threshold_for_gate_revoke("pre_assets") == 4
+    assert server._target_phase_threshold_for_gate_revoke("references") == 5
+    assert server._target_phase_threshold_for_gate_revoke("timeline") == 6
     assert server._target_phase_threshold_for_gate_revoke("unknown") is None
 
 
@@ -1756,7 +1762,7 @@ def test_timeline_approval_spawns_video_generation_when_preflight_clean(
 ) -> None:
     """B1 regression guard: the timeline gate must spawn video_generation
     directly in the happy path. Earlier the elif branch that called
-    `_spawn_pipeline_phase_job("video_generation", 5, ...)` was unreachable
+    `_spawn_pipeline_phase_job("video_generation", 6, ...)` was unreachable
     because the first `if normalized_gate == "timeline":` block fell through
     without short-circuiting the rest of the chain."""
     (tmp_path / "project_manifest.json").write_text(
@@ -1804,7 +1810,7 @@ def test_timeline_approval_spawns_video_generation_when_preflight_clean(
     assert len(phase_calls) == 1
     job_name, target_phase, _kwargs = phase_calls[0]
     assert job_name == "video_generation"
-    assert target_phase == 5
+    assert target_phase == 6
 
 
 def test_ui_route_audit_failures_do_not_break_chat_focus_route(tmp_path: Path, monkeypatch) -> None:

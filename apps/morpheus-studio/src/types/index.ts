@@ -117,7 +117,7 @@ export interface CastStateVariant {
    *   - `pending` variant declared, waiting on generation (base composite
    *               IS available)
    *   - `skipped` base composite missing — variant can't generate
-   *               (Phase 3 cast generation failed or hasn't run) */
+   *               (Phase 4 cast generation failed or hasn't run) */
   status: 'ready' | 'pending' | 'skipped';
   /** Frame ID that first triggered this variant (the frame whose
    * `active_state_tag` matched). Optional — only set if the CC parser
@@ -199,6 +199,7 @@ export interface GraphCastFrameState {
   spatial_position?: string | null;
   emotion?: string | null;
   action?: string | null;
+  position_block_token?: string | null;
 }
 
 export interface GraphPropFrameState {
@@ -210,6 +211,7 @@ export interface GraphPropFrameState {
   spatial_position?: string | null;
   visibility?: string | null;
   frame_role?: string | null;
+  position_block_token?: string | null;
 }
 
 export interface GraphLocationFrameState {
@@ -219,6 +221,7 @@ export interface GraphLocationFrameState {
   atmosphere_override?: string | null;
   lighting_override?: string | null;
   damage_level?: string | null;
+  position_block_token?: string | null;
 }
 
 export interface SceneGraphNode {
@@ -366,7 +369,7 @@ export interface WorkerLastCompleted {
 export interface WorkerSubProgress {
   kind:
     | 'scenes_written'
-    | 'frames_enriched'
+    | 'frame_contracts'
     | 'reference_entities'
     | 'frames_composed'
     | 'clips_rendered'

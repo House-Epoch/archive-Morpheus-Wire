@@ -74,11 +74,12 @@ bin/local-dev.sh gateway      # web_gateway.py only (:3000)
 `/data` scaffolding is created automatically, with a `$HOME`-based
 fallback if `/data` is root-owned. Supabase credentials are loaded from
 `.env.local` if present. Local-dev sets `SCREENWIRE_EXECUTION_MODE=queue`
-and consumes the configured Supabase queue by default for live deploy-parity
-comparison. Local claims are stamped with `SCREENWIRE_WORKER_NAME=local-...`
+but does not claim configured Supabase queue jobs unless explicitly enabled.
+When enabled, local claims are stamped with `SCREENWIRE_WORKER_NAME=local-...`
 and `SCREENWIRE_WORKER_ORIGIN=local-dev` so operators can separate local and
-deployed workers in job rows/logs. Set `SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=0`
-for observe-only mode. See `bin/local-dev.sh` for the full contract.
+deployed workers in job rows/logs. Set `SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1`
+only when you intentionally want live deploy-parity claims. See
+`bin/local-dev.sh` for the full contract.
 
 Do not reintroduce cloud-to-local permissive fallbacks on authenticated
 project routes. If Supabase project ownership lookup, project row listing, or
@@ -95,22 +96,27 @@ must upload explicitly, then serve through Supabase rows/signed URLs.
 ## Active Pipeline (high level)
 
 ```
-Phase 0  verify              run_pipeline.phase_0_verify
-Phase 1  scene mapper        graph/scene_mapper.py  →  source_files/scene_map.json
-         creative_coordinator agent (uses scene_map as authoring spine)
-Phase 2  graph build:
-         2a  cc_parser       deterministic Python — entities, frames, dialogue, edges
-         2b  frame_enricher  parallel Grok per-frame — cast + prop blocking
-         2b.5 grok_tagger    Grok cinematic tag per frame
-         2c  validators      continuity_validator, video_direction_validator
-         2d  prompt_assembler + materializer
-Phase 3  Replicate assets    cast composites, location grids, props, storyboards
-Phase 4  frame composition   per-frame nano-banana-pro
-Phase 5  video clips         per-frame grok-imagine-video
-Phase 6  export              ffmpeg stitch  →  video/export/*_final.mp4
+Phase 0  Onboard                         run_pipeline.phase_0_verify
+Phase 1  Creative Outline                Grok 4.2 outline pass + bible/ + scene_packs/
+Phase 2  Creative Writer Parallel (REP)  grok-4-1-fast scene drafts + frame/prose contract/sensitivity blocks
+Phase 3  Graphing                        cc_parser → resolved writer frame contracts → deterministic tokens/tags → validators → prompt_assembler
+Phase 4  Reference Image Populate        cast composites, location grids, props, storyboards, cover art
+Phase 5  Frame Generation                per-frame nano-banana-pro composition
+Phase 6  Video Generation                per-frame grok-imagine-video clips and extensions
+Phase 7  Video Export                    ffmpeg stitch  →  video/export/*_final.mp4
 ```
 
 REMEMBER.md notes the architecture decisions behind each phase.
+
+All normal-path LLM interpretation happens before Phase 3 graph construction;
+Phase 2 must resolve the parsable frame outcome before graphing, and the legacy
+frame enricher is opt-in only. Creative/narrative edits are text-first.
+Morpheus Agent QA is the existing
+`intent == "chat"` tier; Morpheus Agent Action is the existing
+`intent == "execute"` tier. Action tools edit `creative_output/` text
+documents, reassemble `creative_output.md`, and mark Phase 3+ dirty so the
+graph rehydrates deterministically from text. Do not mutate graph JSON directly
+for story changes.
 
 ## Replicate Model References
 
@@ -127,7 +133,7 @@ These fragment files are the source inputs for the generated repo-root
 | [replicate_grok-imagine-video.md](replicate_grok-imagine-video.md) | xAI Grok Imagine Video | Image-to-video | See doc |
 
 ## External APIs
-- **xAI (Grok)** — Creative Coordinator reasoning, parallel prose workers, frame enrichment, cinematic frame tagging, and vision refinement
+- **xAI (Grok)** — Creative Coordinator reasoning, REP parallel prose workers, optional repair-only frame enrichment, and vision refinement
 - **Replicate** — Image generation (p-image, nano-banana), video generation (grok-imagine-video)
 
 Historical note: older docs may still mention legacy Phase 1 or frame-enrichment providers. That is not the active runtime path.

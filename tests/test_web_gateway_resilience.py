@@ -188,10 +188,11 @@ def test_build_project_summary_uses_db_checkpoint_approvals(monkeypatch, tmp_pat
             {
                 "projectName": "Project One",
                 "phases": {
-                    "phase_0": {"status": "complete"},
-                    "phase_1": {"status": "complete"},
-                    "phase_2": {"status": "complete"},
-                    "phase_3": {"status": "ready"},
+                        "phase_0": {"status": "complete"},
+                        "phase_1": {"status": "complete"},
+                        "phase_2": {"status": "complete"},
+                        "phase_3": {"status": "complete"},
+                        "phase_4": {"status": "ready"},
                 },
             }
         ),
@@ -228,10 +229,11 @@ def test_build_project_summary_reports_reference_generation_from_db_gate(monkeyp
             {
                 "projectName": "Project One",
                 "phases": {
-                    "phase_0": {"status": "complete"},
-                    "phase_1": {"status": "complete"},
-                    "phase_2": {"status": "complete"},
-                    "phase_3": {"status": "ready"},
+                        "phase_0": {"status": "complete"},
+                        "phase_1": {"status": "complete"},
+                        "phase_2": {"status": "complete"},
+                        "phase_3": {"status": "complete"},
+                        "phase_4": {"status": "ready"},
                 },
                 "cast": [{"castId": "cast_001"}],
             }

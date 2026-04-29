@@ -23,6 +23,7 @@ class MorpheusIntent:
     intent: str
     reasoning: str = ""
     execute_task: str | None = None
+    task_steps: list[str] | None = None
 
 
 def extract_visual_references(text: str) -> tuple[str, list[dict[str, str]]]:
@@ -74,6 +75,11 @@ Morpheus personality and operating rules:
             "intent": {"type": "string", "enum": ["chat", "execute"]},
             "reasoning": {"type": "string"},
             "execute_task": {"type": ["string", "null"]},
+            "task_steps": {
+                "type": ["array", "null"],
+                "items": {"type": "string"},
+                "description": "Ordered concrete steps the Action tier should follow.",
+            },
         },
         "required": ["intent", "reasoning", "execute_task"],
     }
@@ -125,7 +131,16 @@ Morpheus personality and operating rules:
         execute_prompt = (
             f"User request:\n{prompt}\n\n"
             f"Execute task summary:\n{intent.execute_task or prompt}\n\n"
-            "Use tools for concrete project inspection or mutation. Return a concise factual execution report."
+        )
+        if intent.task_steps:
+            execute_prompt += "Task plan:\n" + "\n".join(
+                f"{idx + 1}. {step}" for idx, step in enumerate(intent.task_steps)
+            ) + "\n\n"
+        execute_prompt += (
+            "Execute this plan by editing the project's creative text documents when the request is narrative or continuity related. "
+            "Use edit_skeleton_section and edit_scene_draft for text changes, then reassemble_creative_output and mark_text_dirty "
+            "to trigger Phase 3 graph rehydration. Use graph tools for inspection, and media tools for frame/image/video regeneration. "
+            "Return a concise factual execution report."
         )
         with activate_usage_context(tier="execute", handler="morpheus_execute"):
             execute_result = self.client.generate_text_with_tools(
@@ -166,12 +181,18 @@ Morpheus personality and operating rules:
         cache_key: str,
     ) -> MorpheusIntent:
         if mode in {"apply", "regenerate"}:
-            return MorpheusIntent(intent="execute", reasoning=f"Mode {mode} requests concrete project action.", execute_task=content)
+            return MorpheusIntent(
+                intent="execute",
+                reasoning=f"Mode {mode} requests concrete project action.",
+                execute_task=content,
+                task_steps=[content] if content else None,
+            )
 
         classifier_prompt = (
             "Classify this Morpheus user request.\n"
             "Return chat for questions, explanation, creative feedback, status, or planning.\n"
             "Return execute for graph edits, file writes, image/video generation, regeneration, uploads, approvals, or pipeline actions.\n\n"
+            "When returning execute, include task_steps as a short ordered implementation plan.\n\n"
             f"Request:\n{content}"
         )
         try:
@@ -193,8 +214,11 @@ Morpheus personality and operating rules:
         if intent not in {"chat", "execute"}:
             intent = "chat"
         execute_task = data.get("execute_task")
+        raw_steps = data.get("task_steps")
+        task_steps = [str(step).strip() for step in raw_steps if str(step).strip()] if isinstance(raw_steps, list) else None
         return MorpheusIntent(
             intent=intent,
             reasoning=str(data.get("reasoning") or ""),
             execute_task=str(execute_task).strip() if execute_task else None,
+            task_steps=task_steps,
         )

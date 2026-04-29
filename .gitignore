@@ -31,8 +31,9 @@ dispatch/
 # Prompt verifier outputs (runtime generated)
 prompt_composition_verifier_*.md
 
-# Docs: only the current architecture snapshot/report set is tracked.
+# Docs: track the current architecture snapshot/report set and approved planning docs.
 docs/*
+!docs/pipeline_redesign.md
 !docs/Architectural_Report.md
 !docs/Architecture/
 docs/Architecture/*

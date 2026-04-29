@@ -4,7 +4,7 @@
 > spec and does not spawn a Voice Director or external audio-generation stage.
 
 ## Task
-Build a Python script that drives the full pipeline from Phase 0→6 without any human input. This is the test harness that proves the pipeline works end-to-end.
+Build a Python script that drives the full pipeline from Phase 0→7 without any human input. This is the test harness that proves the pipeline works end-to-end.
 
 ## Location
 $APP_DIR/run_pipeline.py
@@ -14,11 +14,11 @@ $APP_DIR/run_pipeline.py
 The runner is a sequential Python script that:
 1. Starts the FastAPI server as a subprocess
 2. Waits for server to be ready (poll /health)
-3. Runs through each phase, spawning Claude CLI agents with the right system prompts
+3. Runs through each phase, using deterministic modules and the active creative prompts
 4. Auto-approves all gates
 5. Monitors agent completion by polling state files
 6. Advances phases
-7. Runs Phase 6 (export) programmatically via ffmpeg
+7. Runs Phase 7 (export) programmatically via ffmpeg
 8. Reports results
 
 ## Dependencies
@@ -49,47 +49,44 @@ SERVER_URL = "http://localhost:8000"
 #### Phase 0 — Already Complete
 The scaffold agent already created onboarding_config.json and set phase_0 to complete. Runner just verifies.
 
-#### Phase 1 — Narrative (Creative Writing)
-1. Read director.md prompt, spawn Director Claude CLI session
-   - Director reads source material, writes project_brief.md
-   - Director auto-approves (MVP)
-2. Read creative_coordinator.md prompt, spawn CC Claude CLI session
-   - CC writes skeleton, scene outlines, scene drafts, creative_output.md
-   - CC updates state to "awaiting_review" after each sub-phase
-3. Runner polls CC state.json — when "awaiting_review", write a proceed directive to CC's directive.json and signal it
-4. After CC completes all 3 sub-phases and writes creative_output.md:
-   - Update manifest: phase_1 complete, phase_2 ready
-   - Kill CC session
+#### Phase 1 — Creative Outline
+1. Run scene mapper pre-pass
+2. Run Creative Coordinator skeleton generation
+3. Build deterministic Bible and Scene Packs
+4. Update manifest: phase_1 complete, phase_2 ready
 
-For MVP simplification: Don't actually use Director to review CC's work. Just let CC run through all 3 sub-phases autonomously, then advance. The Director prompt review step can be done by reading the output after the fact.
+#### Phase 2 — Creative Writer Parallel (REP)
+1. Run REP-aware scene draft workers
+2. Assemble creative_output.md from scene drafts
+3. Run graph-rule/schema counterwave against the assembled text
+4. Re-run affected scene workers until the parsable frame outcome is resolved
+5. Verify scene contract, frame contract, and sensitivity blocks
+6. Update manifest: phase_2 complete, phase_3 ready
 
-SIMPLER APPROACH: Spawn CC with a prompt that tells it to do all 3 sub-phases in one go without waiting for review. This avoids the polling/directive complexity.
+#### Phase 3 — Graphing
+1. Run cc_parser over the resolved Phase 2 text, then deterministic token/tag passes, continuity validator, prompt assembler
+2. Verify outputs exist: dialogue.json, cast/*.json, locations/*.json, props/*.json, manifest has frames[]
+3. Update manifest: phase_3 complete, phase_4 ready
 
-#### Phase 2 — Staging (Decomposition)
-1. Spawn Decomposer with its prompt
-2. Wait for completion (poll state.json or wait for process exit)
-3. Verify outputs exist: dialogue.json, cast/*.json, locations/*.json, props/*.json, manifest has frames[]
-4. Update manifest: phase_2 complete, phase_3 ready
-
-#### Phase 3 — Visual Assets
+#### Phase 4 — Reference Image Populate
 1. Generate visual reference assets programmatically
 2. Wait for generation and validation to complete
 3. Verify: all cast have composites, all locations have primaries, all props have images
-5. Update manifest: phase_3 complete, phase_4 ready
-
-#### Phase 4 — Production Coordination
-1. Spawn Production Coordinator
-2. Wait for completion
-3. Verify: all frames have composed images
 4. Update manifest: phase_4 complete, phase_5 ready
 
-#### Phase 5 — Video Generation
-1. Spawn Video Agent
-2. Wait for completion (this is the longest phase — could take 20-60 mins)
-3. Verify: all frames have video clips
+#### Phase 5 — Frame Generation
+1. Generate frame images from assembled prompts
+2. Wait for generation and validation to complete
+3. Verify: all frames have composed images
 4. Update manifest: phase_5 complete, phase_6 ready
 
-#### Phase 6 — Export (Programmatic, No Agent)
+#### Phase 6 — Video Generation
+1. Generate video clips from frame prompts and images
+2. Wait for completion (this is the longest phase — could take 20-60 mins)
+3. Verify: all frames have video clips
+4. Update manifest: phase_6 complete, phase_7 ready
+
+#### Phase 7 — Export (Programmatic, No Agent)
 1. Read manifest frames in sequenceIndex order
 2. Normalize all clips via ffmpeg (libx264, 24fps, 1280x720, aac 48khz stereo)
 3. Write concat_list.txt
@@ -98,9 +95,11 @@ SIMPLER APPROACH: Spawn CC with a prompt that tells it to do all 3 sub-phases in
 6. ffprobe verification
 7. Update manifest: project complete
 
-### Agent Spawning
+### Legacy Agent Spawning
 
-For MVP, spawn agents as simple subprocess calls:
+This section documents the early MVP harness and is not the active runtime.
+The active runner uses deterministic modules and the remaining creative prompts
+instead of the retired director/decomposer/verifier prompts.
 
 ```python
 import subprocess

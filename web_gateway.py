@@ -976,11 +976,11 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
     pre_assets_approved = bool(approvals.get("preAssetsApprovedAt") or approvals.get("referencesApprovedAt"))
 
     # Weighted progress from the canonical pipeline_runtime_progress
-    # function. target_phase=6 (the final phase) so we get the full
+    # function. target_phase=7 (the final phase) so we get the full
     # 0-100 range; subProgress + activePhase are discarded here since
     # callers of this function only use status + progress.
     try:
-        runtime = pipeline_runtime_progress(project_dir, manifest, target_phase=6)
+        runtime = pipeline_runtime_progress(project_dir, manifest, target_phase=7)
         progress = int(runtime.get("progress") or 0)
     except Exception as exc:
         # Defensive fallback: if anything blows up inside the runtime
@@ -993,8 +993,8 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
             project_dir=str(project_dir),
             error=str(exc)[:300],
         )
-        completed = sum(1 for idx in range(7) if completion.get(idx))
-        progress = round((completed / 7) * 100)
+        completed = sum(1 for idx in range(8) if completion.get(idx))
+        progress = round((completed / 8) * 100)
 
     # An onboarding config with `conceptSubmittedAt` means the user reached the
     # end of the OnboardingWizard and clicked Create Project. We need an

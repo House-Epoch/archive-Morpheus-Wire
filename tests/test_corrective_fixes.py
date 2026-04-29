@@ -16,8 +16,8 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from run_pipeline import (
-    quality_gate_phase_1,
     quality_gate_phase_2,
+    quality_gate_phase_3,
     _resolve_regen_image_size,
     _refine_status_kind,
 )
@@ -51,7 +51,27 @@ def _make_phase1_project(
     base = _make_project(tmp_path, output_size=output_size)
     co_dir = base / "creative_output"
     co_dir.mkdir(parents=True)
-    (co_dir / "creative_output.md").write_text("x" * co_size)
+    marker_text = (
+        "///SCENE: id=scene_01 | title=One | location=loc_room | cast=cast_hero\n\n"
+        "/// cast:Hero | cam:north | looking_at:Hero=room | facing_towards:Hero=toward_camera | eye_direction:Hero=forward\n"
+        "Hero stands in the room.\n"
+        "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1\n"
+        "| action_summary: Hero stands in the room.\n"
+        "| video_optimized_prompt_block: Hero stands in the room in soft ambient light.\n"
+        "| visual_flow_element: establishment\n"
+        "| emotional_arc: static\n"
+        "| composition.shot: medium\n"
+        "| composition.angle: eye_level\n"
+        "| composition.movement: static\n"
+        "| composition.focus: character\n"
+        "| environment.lighting.direction: ambient\n"
+        "| environment.lighting.quality: soft\n"
+        "| directing.dramatic_purpose: establish\n"
+        "| directing.beat_turn: Hero is established.\n"
+        "| directing.pov_owner: audience\n"
+    )
+    filler = "x" * max(0, co_size - len(marker_text))
+    (co_dir / "creative_output.md").write_text(marker_text + filler)
     (co_dir / "outline_skeleton.md").write_text("skeleton")
     scenes = co_dir / "scenes"
     scenes.mkdir()
@@ -106,17 +126,17 @@ def _make_phase2_manifest(
 # Task 1 — Dynamic gates
 # ─────────────────────────────────────────────────────────────────────────────
 
-class TestDynamicGatePhase1:
+class TestDynamicGatePhase2:
     def test_short_accepts_single_scene(self, tmp_path):
         """A 'short' project with exactly one scene draft must pass the gate."""
         base = _make_phase1_project(tmp_path, output_size="short", num_scenes=1)
-        issues = quality_gate_phase_1(base)
+        issues = quality_gate_phase_2(base)
         assert issues == [], f"Unexpected gate failures: {issues}"
 
     def test_medium_requires_two_scenes(self, tmp_path):
         """A 'medium' project with only one scene draft must fail the gate."""
         base = _make_phase1_project(tmp_path, output_size="medium", num_scenes=1)
-        issues = quality_gate_phase_1(base)
+        issues = quality_gate_phase_2(base)
         assert any("scene draft" in i for i in issues), (
             f"Expected scene-draft failure for medium project, got: {issues}"
         )
@@ -124,11 +144,11 @@ class TestDynamicGatePhase1:
     def test_medium_passes_with_two_scenes(self, tmp_path):
         """A 'medium' project with two scene drafts must pass the scene check."""
         base = _make_phase1_project(tmp_path, output_size="medium", num_scenes=2)
-        scene_issues = [i for i in quality_gate_phase_1(base) if "scene draft" in i]
+        scene_issues = [i for i in quality_gate_phase_2(base) if "scene draft" in i]
         assert scene_issues == [], f"Unexpected scene issues: {scene_issues}"
 
 
-class TestDynamicGatePhase2:
+class TestDynamicGatePhase3:
     def test_short_single_protagonist_accepts_one_cast(self, tmp_path):
         """short + single protagonist: one cast profile should satisfy the gate."""
         base = _make_phase2_manifest(
@@ -138,7 +158,7 @@ class TestDynamicGatePhase2:
             num_cast=1,
             protagonist_role="protagonist",
         )
-        issues = quality_gate_phase_2(base)
+        issues = quality_gate_phase_3(base)
         cast_issues = [i for i in issues if "cast profile" in i]
         assert cast_issues == [], f"Unexpected cast issues: {cast_issues}"
 
@@ -151,7 +171,7 @@ class TestDynamicGatePhase2:
             num_cast=1,
             protagonist_role="protagonist",
         )
-        issues = quality_gate_phase_2(base)
+        issues = quality_gate_phase_3(base)
         cast_issues = [i for i in issues if "cast profile" in i]
         assert cast_issues, (
             "Expected cast-profile failure for medium project with 1 cast, got none"

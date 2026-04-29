@@ -254,6 +254,11 @@ export function DetailPanel() {
         ? currentProject?.name || 'Final export'
         : 'Render output pending';
   const playableTimelineFrames = timelineFrames.filter((frame) => Boolean(frame.videoUrl));
+  const framePositionBlockTokens = [
+    ...frameCastStates.map((state) => state.position_block_token),
+    ...framePropStates.map((state) => state.position_block_token),
+    ...frameLocationStates.map((state) => state.position_block_token),
+  ].filter((token): token is string => Boolean(token && token.trim()));
   const selectedFrameIds = new Set(
     selectedItems
       .filter((item) => item.type === 'frame' || item.type === 'storyboard')
@@ -856,7 +861,7 @@ export function DetailPanel() {
             backend `_build_cast_state_variants`:
               ready   = image generated + URL resolved
               pending = waiting on generation; base composite is available
-              skipped = base composite missing — Phase 3 generator can't run
+              skipped = base composite missing — Phase 4 generator can't run
                         the variant edit; surface so the user understands
                         WHY nothing rendered. */}
         {entity.type === 'cast' && entity.stateVariants && entity.stateVariants.length > 0 ? (
@@ -1901,6 +1906,7 @@ export function DetailPanel() {
                     propsPresent={selectedScene.propsPresent}
                     locationName={editorLocation || selectedScene.location}
                     entityNames={entityNameMap}
+                    positionBlockTokens={framePositionBlockTokens}
                   />
                 </div>
               )}

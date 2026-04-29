@@ -14,7 +14,7 @@ def _write_json(path: Path, payload: dict) -> None:
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
-def test_detect_resume_phase_reruns_phase_4_when_manifest_complete_but_artifacts_incomplete(
+def test_detect_resume_phase_reruns_phase_5_when_manifest_complete_but_artifacts_incomplete(
     tmp_path: Path, monkeypatch
 ) -> None:
     _write_json(
@@ -26,7 +26,8 @@ def test_detect_resume_phase_reruns_phase_4_when_manifest_complete_but_artifacts
                 "phase_2": {"status": "complete"},
                 "phase_3": {"status": "complete"},
                 "phase_4": {"status": "complete"},
-                "phase_5": {"status": "ready"},
+                "phase_5": {"status": "complete"},
+                "phase_6": {"status": "ready"},
             }
         },
     )
@@ -36,13 +37,13 @@ def test_detect_resume_phase_reruns_phase_4_when_manifest_complete_but_artifacts
     monkeypatch.setattr(
         run_pipeline,
         "_phase_reuse_status",
-        lambda phase_num, _project_dir: (False, ["Only 0/1 frames composed"]) if phase_num == 4 else (True, []),
+        lambda phase_num, _project_dir: (False, ["Only 0/1 frames composed"]) if phase_num == 5 else (True, []),
     )
 
-    assert run_pipeline.detect_resume_phase() == 4
+    assert run_pipeline.detect_resume_phase() == 5
 
 
-def test_phase_4_production_does_not_advance_after_frame_generation_failures(monkeypatch) -> None:
+def test_phase_5_frame_generation_does_not_advance_after_frame_generation_failures(monkeypatch) -> None:
     advanced: list[tuple[int, int, bool]] = []
 
     monkeypatch.setattr(run_pipeline, "_generate_final_frames", lambda _dry_run: (0, 0, 2))
@@ -53,12 +54,12 @@ def test_phase_4_production_does_not_advance_after_frame_generation_failures(mon
     monkeypatch.setattr(run_pipeline, "advance_phase", lambda *args: advanced.append(args))
 
     with pytest.raises(RuntimeError, match="not advancing to video generation"):
-        run_pipeline.phase_4_production(True, {})
+        run_pipeline.phase_5_frame_generation(True, {})
 
     assert advanced == []
 
 
-def test_phase_5_video_skips_existing_clips_before_refinement(tmp_path: Path, monkeypatch) -> None:
+def test_phase_6_video_generation_skips_existing_clips_before_refinement(tmp_path: Path, monkeypatch) -> None:
     _write_json(tmp_path / "project_manifest.json", {"frames": [{"frameId": "f_001"}]})
     image_path = tmp_path / "frames" / "composed" / "f_001_gen.png"
     image_path.parent.mkdir(parents=True, exist_ok=True)
@@ -98,6 +99,6 @@ def test_phase_5_video_skips_existing_clips_before_refinement(tmp_path: Path, mo
     monkeypatch.setenv("XAI_API_KEY", "present")
     monkeypatch.setattr("graph.frame_prompt_refiner.refine_video_prompt", _fail_refine)
 
-    run_pipeline.phase_5_video(False, {})
+    run_pipeline.phase_6_video_generation(False, {})
 
     assert calls == []

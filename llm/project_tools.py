@@ -288,6 +288,78 @@ def build_project_tools() -> list[dict[str, Any]]:
         },
         {
             "type": "function",
+            "name": "edit_skeleton_section",
+            "description": (
+                "Replace one tagged section in creative_output/outline_skeleton.md. "
+                "Use this for narrative source-of-truth edits to CAST, LOCATION, PROP, SCENE, STAGING, or STORY_FOUNDATION blocks."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "section_type": {
+                        "type": "string",
+                        "enum": ["cast", "location", "prop", "scene_spec", "staging", "story_foundation"],
+                    },
+                    "entity_id": {
+                        "type": "string",
+                        "description": "ID or scene number to find, e.g. cast_mei, loc_library, prop_book, scene_03, or 3.",
+                    },
+                    "new_content": {"type": "string"},
+                },
+                "required": ["section_type", "entity_id", "new_content"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "edit_scene_draft",
+            "description": (
+                "Edit creative_output/scenes/scene_NN_draft.md. Provide new_content for the fully edited draft. "
+                "If new_content is omitted, the edit instructions are appended as a structured Morpheus edit note."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "scene_number": {"type": "integer", "minimum": 1},
+                    "edit_instructions": {"type": "string"},
+                    "target_section": {
+                        "type": "string",
+                        "enum": ["full", "opening", "dialogue", "staging", "closing"],
+                    },
+                    "new_content": {"type": "string"},
+                },
+                "required": ["scene_number", "edit_instructions"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "reassemble_creative_output",
+            "description": (
+                "Rebuild creative_output/creative_output.md from sorted creative_output/scenes/scene_NN_draft.md files."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {},
+            },
+        },
+        {
+            "type": "function",
+            "name": "mark_text_dirty",
+            "description": (
+                "Mark a creative text path dirty so Phase 3+ is invalidated and the graph rehydrates from the changed text."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "rel_path": {
+                        "type": "string",
+                        "description": "Project-relative text path, e.g. creative_output/outline_skeleton.md.",
+                    },
+                },
+                "required": ["rel_path"],
+            },
+        },
+        {
+            "type": "function",
             "name": "run_shell_command",
             "description": (
                 "Run a safe read-oriented shell command inside the project directory. "
@@ -671,6 +743,188 @@ def make_project_tool_executor(
         mark_project_file_change(project_root, rel_path, source="morpheus_append_file")
         return f"APPENDED {target} ({len(content)} chars)"
 
+    def _scene_draft_path(scene_number: int) -> Path:
+        if int(scene_number) <= 0:
+            raise ValueError("scene_number must be >= 1")
+        return project_root / "creative_output" / "scenes" / f"scene_{int(scene_number):02d}_draft.md"
+
+    def _skeleton_tags_for_section(section_type: str) -> set[str]:
+        mapping = {
+            "cast": {"CAST"},
+            "location": {"LOCATION", "LOCATION_DIR"},
+            "prop": {"PROP"},
+            "scene_spec": {"SCENE"},
+            "staging": {"SCENE_STAGING"},
+            "story_foundation": {"STORY_FOUNDATION", "FOUNDATION", "THEME", "THEMATIC"},
+        }
+        normalized = str(section_type or "").strip().lower()
+        if normalized not in mapping:
+            raise ValueError(f"unsupported section_type: {section_type}")
+        return mapping[normalized]
+
+    def _skeleton_match_needles(entity_id: str) -> set[str]:
+        raw = str(entity_id or "").strip()
+        lowered = raw.lower()
+        needles = {lowered} if lowered else set()
+        scene_match = re.search(r"(\d+)", lowered)
+        if scene_match:
+            scene_num = int(scene_match.group(1))
+            needles.update(
+                {
+                    str(scene_num),
+                    f"{scene_num:02d}",
+                    f"scene_{scene_num:02d}",
+                    f"scene {scene_num}",
+                    f"scene {scene_num:02d}",
+                }
+            )
+        return {needle for needle in needles if needle}
+
+    def _edit_skeleton_section(section_type: str, entity_id: str, new_content: str) -> str:
+        skeleton_path = project_root / "creative_output" / "outline_skeleton.md"
+        if not skeleton_path.exists():
+            raise FileNotFoundError("creative_output/outline_skeleton.md not found")
+        tags = _skeleton_tags_for_section(section_type)
+        needles = _skeleton_match_needles(entity_id)
+        text = skeleton_path.read_text(encoding="utf-8", errors="replace")
+        lines = text.splitlines()
+        tag_re = re.compile(r"^\s*///([A-Z0-9_]+)\s*:", re.IGNORECASE)
+        starts: list[tuple[int, str]] = []
+        for idx, line in enumerate(lines):
+            match = tag_re.match(line)
+            if match:
+                starts.append((idx, match.group(1).upper()))
+        starts.append((len(lines), ""))
+
+        target_start: int | None = None
+        target_end: int | None = None
+        for pos, (start, tag) in enumerate(starts[:-1]):
+            if tag not in tags:
+                continue
+            end = starts[pos + 1][0]
+            block_text = "\n".join(lines[start:end]).lower()
+            if not needles or any(needle in block_text for needle in needles):
+                target_start = start
+                target_end = end
+                break
+        if target_start is None or target_end is None:
+            raise ValueError(f"no matching {section_type} section found for {entity_id!r}")
+
+        replacement = str(new_content or "").strip("\n")
+        if not replacement:
+            raise ValueError("new_content is required")
+        new_lines = lines[:target_start] + replacement.splitlines() + lines[target_end:]
+        skeleton_path.write_text("\n".join(new_lines).rstrip() + "\n", encoding="utf-8")
+        mark_project_file_change(project_root, "creative_output/outline_skeleton.md", source="morpheus_action")
+        return json.dumps(
+            {
+                "path": "creative_output/outline_skeleton.md",
+                "section_type": section_type,
+                "entity_id": entity_id,
+                "line_start": target_start + 1,
+                "old_line_count": target_end - target_start,
+                "new_line_count": len(replacement.splitlines()),
+                "invalidation": "Phase 3+ dirty; graph will rehydrate from text",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _edit_scene_draft(
+        scene_number: int,
+        edit_instructions: str,
+        target_section: str | None = None,
+        new_content: str | None = None,
+    ) -> str:
+        draft_path = _scene_draft_path(scene_number)
+        if not draft_path.exists():
+            raise FileNotFoundError(f"scene draft not found: {draft_path.relative_to(project_root).as_posix()}")
+        original = draft_path.read_text(encoding="utf-8", errors="replace")
+        if new_content is not None and str(new_content).strip():
+            updated = str(new_content).strip("\n") + "\n"
+            operation = "replaced_full_draft"
+        else:
+            timestamp = datetime.now(timezone.utc).isoformat()
+            section = str(target_section or "full").strip() or "full"
+            instructions = str(edit_instructions or "").strip()
+            if not instructions:
+                raise ValueError("edit_instructions is required when new_content is omitted")
+            note = (
+                "\n\n"
+                f"///MORPHEUS_EDIT: scene_number={int(scene_number):02d}\n"
+                f"| target_section: {section}\n"
+                f"| edited_at: {timestamp}\n"
+                f"| instructions: {instructions}\n"
+            )
+            updated = original.rstrip() + note
+            operation = "appended_edit_note"
+        draft_path.write_text(updated, encoding="utf-8")
+        rel_path = draft_path.relative_to(project_root).as_posix()
+        mark_project_file_change(project_root, rel_path, source="morpheus_action")
+        return json.dumps(
+            {
+                "path": rel_path,
+                "scene_number": int(scene_number),
+                "operation": operation,
+                "target_section": target_section or "full",
+                "old_chars": len(original),
+                "new_chars": len(updated),
+                "invalidation": "Phase 3+ dirty; call reassemble_creative_output if scene drafts changed",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _reassemble_creative_output() -> str:
+        creative_dir = project_root / "creative_output"
+        scenes_dir = creative_dir / "scenes"
+        output_path = creative_dir / "creative_output.md"
+        if not scenes_dir.exists():
+            raise FileNotFoundError("creative_output/scenes directory not found")
+
+        def _scene_sort_key(path: Path) -> int:
+            match = re.search(r"scene_(\d+)_draft\.md$", path.name)
+            return int(match.group(1)) if match else 10**9
+
+        draft_paths = sorted(scenes_dir.glob("scene_*_draft.md"), key=_scene_sort_key)
+        parts: list[str] = []
+        for draft_path in draft_paths:
+            text = draft_path.read_text(encoding="utf-8", errors="replace").strip()
+            if text:
+                parts.append(text)
+        if not parts:
+            raise ValueError("no scene draft content found")
+        creative_dir.mkdir(parents=True, exist_ok=True)
+        assembled_text = "\n\n".join(parts).strip() + "\n"
+        output_path.write_text(assembled_text, encoding="utf-8")
+        mark_project_file_change(project_root, "creative_output/creative_output.md", source="morpheus_action")
+        return json.dumps(
+            {
+                "path": "creative_output/creative_output.md",
+                "scene_count": len(parts),
+                "chars": len(assembled_text),
+                "invalidation": "Phase 3+ dirty; graph will rehydrate from assembled text",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _mark_text_dirty(rel_path: str) -> str:
+        normalized = Path(str(rel_path or "")).as_posix().lstrip("./")
+        if not normalized:
+            raise ValueError("rel_path is required")
+        if not normalized.startswith("creative_output/"):
+            raise ValueError("mark_text_dirty only accepts creative_output/ paths")
+        result = mark_project_file_change(project_root, normalized, source="morpheus_action")
+        return json.dumps(
+            {
+                "path": normalized,
+                "result": result,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
     def _run_shell_command(command: str, cwd: str | None = None) -> str:
         normalized = f" {command.strip()} "
         lowered = normalized.lower()
@@ -1052,6 +1306,19 @@ def make_project_tool_executor(
         ),
         "write_file": lambda **kwargs: _write_file(kwargs["path"], kwargs["content"]),
         "append_file": lambda **kwargs: _append_file(kwargs["path"], kwargs["content"]),
+        "edit_skeleton_section": lambda **kwargs: _edit_skeleton_section(
+            kwargs["section_type"],
+            kwargs["entity_id"],
+            kwargs["new_content"],
+        ),
+        "edit_scene_draft": lambda **kwargs: _edit_scene_draft(
+            int(kwargs["scene_number"]),
+            kwargs["edit_instructions"],
+            target_section=kwargs.get("target_section"),
+            new_content=kwargs.get("new_content"),
+        ),
+        "reassemble_creative_output": lambda **kwargs: _reassemble_creative_output(),
+        "mark_text_dirty": lambda **kwargs: _mark_text_dirty(kwargs["rel_path"]),
         "run_shell_command": lambda **kwargs: _run_shell_command(
             kwargs["command"],
             cwd=kwargs.get("cwd"),

@@ -5418,6 +5418,32 @@
   font-size: 8px;
 }
 
+.staging-position-token-strip {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 44px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.staging-position-token-strip code {
+  max-width: 100%;
+  padding: 3px 5px;
+  border: 1px solid rgba(125, 211, 252, 0.2);
+  border-radius: 6px;
+  background: rgba(2, 8, 15, 0.78);
+  color: rgba(224, 242, 254, 0.86);
+  font-size: 8px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
 .video-panel-shell {
   display: flex;
   flex-direction: column;

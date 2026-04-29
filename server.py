@@ -2208,7 +2208,7 @@ def _supabase_job_to_worker_payload(
         "cancellable": bool(status == "running" and target_phase >= 4 and not bool(row.get("cancel_requested"))),
         # Rich progress fields parsed from the pipeline's [SUBSTAGE]/[ACTIVITY]/
         # [CHECKPOINT] markers by the worker. The UI reads these directly to
-        # render "Phase 3 \u2192 Cast composites" + "Currently calling Replicate
+        # render "Phase 4 \u2192 Cast composites" + "Currently calling Replicate
         # for cast_lyron" + "Last completed cast_morgan (4.2s)".
         "subStage": sub_stage if isinstance(sub_stage, dict) else None,
         "currentActivity": current_activity if isinstance(current_activity, dict) else None,
@@ -2382,53 +2382,59 @@ def _schedule_job_sync(job: dict[str, Any]) -> None:
 
 
 def _pipeline_status_for_phase(phase_number: int) -> str:
-    if phase_number <= 2:
+    if phase_number <= 3:
         return "generating_assets"
-    if phase_number == 3:
-        return "generating_references"
     if phase_number == 4:
+        return "generating_references"
+    if phase_number == 5:
         return "generating_frames"
     return "generating_video"
 
 
 def _default_job_name(job_name: str, target_phase: int) -> str:
     if job_name == "skeleton_generation":
-        return "Outline Build"
+        return "Creative Outline"
     if job_name == "preproduction_build" or target_phase == 3:
-        return "Preproduction Build"
-    if job_name == "frame_generation" or target_phase == 4:
+        return "Creative Writing + Graphing"
+    if job_name == "reference_build" or target_phase == 4:
+        return "Reference Image Populate"
+    if job_name == "frame_generation" or target_phase == 5:
         return "Frame Generation"
-    if job_name == "video_generation" or target_phase == 5:
+    if job_name == "video_generation" or target_phase == 6:
         return "Video Generation"
     return job_name.replace("_", " ").title()
 
 
 def _default_job_running_message(job_name: str, target_phase: int, active_phase: int) -> str:
     if job_name == "skeleton_generation":
-        return "Writing outline skeleton..."
+        return "Building creative outline..."
     if job_name == "preproduction_build" or target_phase == 3:
         if active_phase <= 0:
-            return "Initializing project build..."
+            return "Initializing creative build..."
         if active_phase == 1:
-            return "Writing outline and creative output..."
+            return "Building creative outline..."
         if active_phase == 2:
-            return "Constructing graph, enrichment, and shot tags..."
-        return "Generating entity references..."
-    if job_name == "frame_generation" or target_phase == 4:
+            return "Writing scenes with REP coordination..."
+        return "Graphing writer-authored frame contracts..."
+    if job_name == "reference_build" or target_phase == 4:
+        return "Populating reference images..."
+    if job_name == "frame_generation" or target_phase == 5:
         return "Generating approved frames..."
-    if job_name == "video_generation" or target_phase == 5:
+    if job_name == "video_generation" or target_phase == 6:
         return "Generating approved video clips..."
     return f"Running pipeline phase {active_phase}"
 
 
 def _default_job_complete_message(job_name: str, target_phase: int) -> str:
     if job_name == "skeleton_generation":
-        return "Outline skeleton completed"
+        return "Creative outline completed"
     if job_name == "preproduction_build" or target_phase == 3:
-        return "Preproduction build completed"
-    if job_name == "frame_generation" or target_phase == 4:
+        return "Creative writing + graphing completed"
+    if job_name == "reference_build" or target_phase == 4:
+        return "Reference image populate completed"
+    if job_name == "frame_generation" or target_phase == 5:
         return "Frame generation completed"
-    if job_name == "video_generation" or target_phase == 5:
+    if job_name == "video_generation" or target_phase == 6:
         return "Video generation completed"
     if target_phase >= 0:
         return f"Phase {target_phase} completed"
@@ -2438,12 +2444,12 @@ def _default_job_complete_message(job_name: str, target_phase: int) -> str:
 def _pipeline_spawn_kwargs(job_name: str, target_phase: int) -> dict[str, Any]:
     if job_name == "skeleton_generation":
         return {"skeleton_only": True}
-    if job_name == "frame_generation" or target_phase == 4:
+    if job_name == "frame_generation" or target_phase == 5:
         return {
             "prelaunch": _finalize_review_and_resume_phase4,
             "prelaunch_message": "Applying review updates before frame generation...",
         }
-    if job_name == "video_generation" or target_phase == 5:
+    if job_name == "video_generation" or target_phase == 6:
         return {
             "prelaunch": _finalize_entity_edits_before_phase5,
             "prelaunch_message": "Refreshing video direction before clip generation...",
@@ -2485,7 +2491,7 @@ def _next_pipeline_target(
     # from re-queueing preproduction_build every request, which was the
     # outer-loop symptom on `interknotted_*` / `e2e_test_*`. The operator
     # path back to runnable is: heal references → /clear-failure → /retry.
-    for _blocked_phase in range(7):
+    for _blocked_phase in range(8):
         if _phase_blocked(manifest, _blocked_phase):
             return None
 
@@ -2497,24 +2503,50 @@ def _next_pipeline_target(
     skeleton_path = PROJECT_DIR / "creative_output" / "outline_skeleton.md"
     has_skeleton = skeleton_path.exists()
 
+    skeleton_gate_approved = (
+        approvals.get("skeletonApprovedAt")
+        or approvals.get("preAssetsApprovedAt")
+        or approvals.get("referencesApprovedAt")
+        or approvals.get("timelineApprovedAt")
+        or approvals.get("videoApprovedAt")
+    )
+    pre_assets_gate_approved = (
+        approvals.get("preAssetsApprovedAt")
+        or approvals.get("referencesApprovedAt")
+        or approvals.get("timelineApprovedAt")
+        or approvals.get("videoApprovedAt")
+    )
+    references_gate_approved = (
+        approvals.get("referencesApprovedAt")
+        or approvals.get("timelineApprovedAt")
+        or approvals.get("videoApprovedAt")
+    )
+    timeline_gate_approved = approvals.get("timelineApprovedAt") or approvals.get("videoApprovedAt")
+
     if not _phase_complete(manifest, 1) or 1 in dirty_phases:
-        if has_skeleton and not approvals.get("skeletonApprovedAt"):
+        if has_skeleton and not skeleton_gate_approved:
             return None
         if not has_skeleton:
             return ("skeleton_generation", 1)
-        if approvals.get("skeletonApprovedAt"):
-            return ("preproduction_build", 2)
+        if skeleton_gate_approved:
+            return ("preproduction_build", 3)
         return None
 
     if not _phase_complete(manifest, 2) or 2 in dirty_phases:
-        if approvals.get("skeletonApprovedAt"):
-            return ("preproduction_build", 2)
+        if skeleton_gate_approved:
+            return ("preproduction_build", 3)
         return None
 
-    pre_assets_gate_approved = approvals.get("preAssetsApprovedAt") or approvals.get("referencesApprovedAt")
     if not _phase_complete(manifest, 3) or 3 in dirty_phases:
-        if pre_assets_gate_approved:
+        if skeleton_gate_approved:
             return ("preproduction_build", 3)
+        return None
+
+    if not _phase_complete(manifest, 4) or 4 in dirty_phases:
+        if references_gate_approved:
+            return ("frame_generation", 5)
+        if pre_assets_gate_approved:
+            return ("reference_build", 4)
         return None
 
     # artifact_progress is the disk/storage-derived count of composed
@@ -2531,14 +2563,14 @@ def _next_pipeline_target(
     frames_incomplete = expected_frames > 0 and composed_frames < expected_frames
     clips_incomplete = expected_frames > 0 and clip_count < expected_frames
 
-    if approvals.get("referencesApprovedAt") and (
-        4 in dirty_phases or not _phases_complete_through(manifest, 4) or frames_incomplete
+    if references_gate_approved and (
+        5 in dirty_phases or not _phases_complete_through(manifest, 5) or frames_incomplete
     ):
-        return ("frame_generation", 4)
-    if approvals.get("timelineApprovedAt") and (
-        5 in dirty_phases or not _phases_complete_through(manifest, 5) or clips_incomplete
+        return ("frame_generation", 5)
+    if timeline_gate_approved and (
+        6 in dirty_phases or not _phases_complete_through(manifest, 6) or clips_incomplete
     ):
-        return ("video_generation", 5)
+        return ("video_generation", 6)
     return None
 
 
@@ -2553,7 +2585,7 @@ def _build_pipeline_job_command(target_phase: int, *, skeleton_only: bool = Fals
     # than rewinding earlier "complete" phases based on reuse warnings.
     if skeleton_only:
         cmd.extend(["--resume", "--through-phase", "1", "--skeleton-only"])
-    elif target_phase >= 4:
+    elif target_phase >= 5:
         cmd.extend(["--phase", str(target_phase)])
     else:
         cmd.extend(["--resume", "--through-phase", str(target_phase)])
@@ -2562,7 +2594,7 @@ def _build_pipeline_job_command(target_phase: int, *, skeleton_only: bool = Fals
 
 
 def _dirty_preproduction_start_phase(target_phase: int) -> int | None:
-    if target_phase > 3:
+    if target_phase > 4:
         return None
     dirty = [phase for phase in dirty_pipeline_phases(PROJECT_DIR) if 1 <= phase <= target_phase]
     return min(dirty) if dirty else None
@@ -2685,7 +2717,7 @@ async def _clear_invalid_video_generation_state(
     if preserve_approval:
         mark_pipeline_invalidation(
             PROJECT_DIR,
-            5,
+            6,
             "video_generation_preflight_failed",
             source=source,
             subject_type="timeline",
@@ -2714,10 +2746,10 @@ async def _clear_invalid_video_generation_state(
 
 def _job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, ...]] | None:
     target_phase = int(job.get("targetPhase") or 0)
-    if target_phase >= 5:
-        return 5, ("timelineApprovedAt", "videoApprovedAt")
-    if target_phase == 4:
-        return 4, ("referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt")
+    if target_phase >= 6:
+        return 6, ("timelineApprovedAt", "videoApprovedAt")
+    if target_phase == 5:
+        return 5, ("referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt")
     return None
 
 
@@ -2932,10 +2964,10 @@ async def _clear_queue_invalidations_covered_by_completion(
 
 def _queue_job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, ...]] | None:
     target_phase = int(job.get("target_phase") or 0)
-    if target_phase >= 5:
-        return 5, ("timelineApprovedAt", "videoApprovedAt")
-    if target_phase == 4:
-        return 4, ("referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt")
+    if target_phase >= 6:
+        return 6, ("timelineApprovedAt", "videoApprovedAt")
+    if target_phase == 5:
+        return 5, ("referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt")
     return None
 
 
@@ -3012,40 +3044,32 @@ async def _repair_video_preflight_blockers(job: dict[str, Any] | None = None) ->
             )
         )
     ]
-    missing_tags = [
-        frame_id
-        for frame_id in frame_ids
-        if not str(getattr(getattr(graph.frames.get(frame_id), "cinematic_tag", None), "tag", "") or "").strip()
-    ]
-
     if job is not None:
         job["progress"] = max(int(job.get("progress") or 0), 12)
         job["message"] = (
             f"Repairing video direction on {len(missing_direction) or len(frame_ids)} frame(s)..."
         )
 
-    await _run_project_script(
-        "-m",
-        "graph.frame_enricher",
-        "--project-dir",
-        str(PROJECT_DIR),
-        label="video_preflight_frame_enricher",
-        job=job,
-    )
+    if missing_direction:
+        await _run_project_script(
+            "-m",
+            "graph.frame_enricher",
+            "--project-dir",
+            str(PROJECT_DIR),
+            label="video_preflight_frame_enricher",
+            job=job,
+        )
 
     if job is not None:
         job["progress"] = max(int(job.get("progress") or 0), 42)
         job["message"] = "Refreshing cinematic tags and motion guidance..."
 
-    if missing_tags:
-        await _run_project_script(
-            "-m",
-            "graph.grok_tagger",
-            "--project-dir",
-            str(PROJECT_DIR),
-            label="video_preflight_grok_tagger",
-            job=job,
-        )
+    graph = store.load()
+    from graph.frame_enricher import assign_deterministic_cinematic_tags
+
+    assigned_tags = assign_deterministic_cinematic_tags(graph)
+    if assigned_tags:
+        store.save(graph)
 
     await _run_project_script(
         str(APP_DIR / "skills" / "graph_validate_video_direction"),
@@ -3111,9 +3135,9 @@ async def _spawn_video_preflight_repair_job() -> dict[str, Any]:
         "process": None,
         "task": None,
         "cancelRequested": False,
-        "phaseNumbers": [5],
-        "activePhase": 5,
-        "targetPhase": 5,
+        "phaseNumbers": [6],
+        "activePhase": 6,
+        "targetPhase": 6,
         "startedAt": datetime.now(timezone.utc).isoformat(),
     }
     ui_pipeline_jobs[job_name] = job
@@ -3126,7 +3150,7 @@ async def _spawn_video_preflight_repair_job() -> dict[str, Any]:
                 return
             job["status"] = "complete"
             job["progress"] = 100
-            job["activePhase"] = 5
+            job["activePhase"] = 6
             job["message"] = "Video prep repaired. Resuming clip generation..."
             _schedule_job_sync(job)
             await _ensure_pipeline_catchup(project_id)
@@ -3488,7 +3512,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     # writes. Without this overlay, _status_from_phase_files returns a
     # status one or two phases behind what the gateway derives from the
     # same project_id, surfacing as a HomeScreen card → ProjectWorkspace
-    # status disagreement (e.g. "Rendering Film" vs "Generating References"
+    # status disagreement (e.g. "Video Generation" vs "Reference Image Populate"
     # observed live on `frame_budget_test_1777170848233`, 2026-04-28).
     # Append-only: only fills in keys missing locally — never overwrites a
     # local approval the sidecar may have written but not yet flushed.
@@ -3583,7 +3607,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         log("PipelineCatchup", "Skipped catch-up because active jobs are already running", project_id=project_id, active_job_count=len(active_jobs))
         return
 
-    if approvals.get("timelineApprovedAt") and not frames_incomplete and 4 not in dirty_phases:
+    if approvals.get("timelineApprovedAt") and not frames_incomplete and 5 not in dirty_phases:
         preflight_error = _video_generation_preflight_error()
         if preflight_error:
             await _spawn_video_preflight_repair_job()
@@ -3602,8 +3626,8 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     phase_status_map = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
     completion_state = phase_completion_state(PROJECT_DIR, manifest)
     # Skip phases that are terminally stuck — manifest says complete but the
-    # missing artifacts will never materialize via overlay (e.g. Phase-4 with
-    # 0 composed frames or Phase-5 with 0 clips). The UI already surfaces
+    # missing artifacts will never materialize via overlay (e.g. Phase-5 with
+    # 0 composed frames or Phase-6 with 0 clips). The UI already surfaces
     # this via `WorkspaceSnapshot.pipelineBlocked`, so re-running the
     # asset-index overlay every poll just wastes a Supabase round-trip and
     # fires a WARNING into `screenwire_pipeline_events` once per minute for
@@ -3619,18 +3643,18 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     inferred_blocked_phases: set[int] = set()
     if int(artifact_progress.get("expectedFrameCount") or 0) > 0:
         if (
-            str((phase_status_map.get("phase_5") or {}).get("status") or "").strip().lower() == "complete"
+            str((phase_status_map.get("phase_6") or {}).get("status") or "").strip().lower() == "complete"
             and not artifact_progress.get("allClipsReady")
         ):
-            inferred_blocked_phases.add(5)
+            inferred_blocked_phases.add(6)
         if (
-            str((phase_status_map.get("phase_4") or {}).get("status") or "").strip().lower() == "complete"
+            str((phase_status_map.get("phase_5") or {}).get("status") or "").strip().lower() == "complete"
             and not artifact_progress.get("allComposedFramesReady")
         ):
-            inferred_blocked_phases.add(4)
+            inferred_blocked_phases.add(5)
     desynced_phases = sorted(
         n
-        for n in (3, 4, 5)
+        for n in (4, 5, 6)
         if str((phase_status_map.get(f"phase_{n}") or {}).get("status") or "").strip().lower() == "complete"
         and not completion_state.get(n, False)
         and n not in inferred_blocked_phases
@@ -3649,8 +3673,8 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         "asset_index_overlay_self_heal_check",
         project_id=project_id,
         desynced_phases=desynced_phases,
-        manifest_phase_3_status=str((phase_status_map.get("phase_3") or {}).get("status") or ""),
-        completion_state_phase_3=bool(completion_state.get(3, False)),
+        manifest_phase_4_status=str((phase_status_map.get("phase_4") or {}).get("status") or ""),
+        completion_state_phase_4=bool(completion_state.get(4, False)),
     )
     if desynced_phases:
         persistence = get_supabase_persistence(http_client)
@@ -3748,7 +3772,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
 def _mark_timeline_video_dirty(reason: str, *, source: str, subject_id: str | None = None) -> None:
     mark_pipeline_invalidation(
         PROJECT_DIR,
-        5,
+        6,
         reason,
         source=source,
         subject_type="timeline",
@@ -3760,7 +3784,7 @@ def _mark_timeline_video_dirty(reason: str, *, source: str, subject_id: str | No
 def _mark_frame_regeneration_dirty(reason: str, *, source: str, subject_id: str | None = None) -> None:
     mark_pipeline_invalidation(
         PROJECT_DIR,
-        4,
+        5,
         reason,
         source=source,
         subject_type="frame",
@@ -4158,10 +4182,10 @@ def _target_phase_threshold_for_gate_revoke(gate: str) -> int | None:
       ============  ==========================  ==============
       Gate          ``_continue_workflow_gate``  Cancel target_phase >=
       ============  ==========================  ==============
-      skeleton      preproduction_build / 2     2
-      entity (pre)  preproduction_build / 3     3
-      references    frame_generation / 4        4
-      timeline      video_generation / 5        5
+      skeleton      preproduction_build / 3     2
+      entity (pre)  reference_build / 4         4
+      references    frame_generation / 5        5
+      timeline      video_generation / 6        6
       ============  ==========================  ==============
 
     Returns ``None`` for unknown gates so the caller can no-op rather
@@ -4170,13 +4194,13 @@ def _target_phase_threshold_for_gate_revoke(gate: str) -> int | None:
     normalized = str(gate or "").strip().lower()
     mapping = {
         "skeleton": 2,
-        "entity": 3,
-        "entity_review": 3,
-        "pre_asset": 3,
-        "pre_assets": 3,
-        "reference": 4,
-        "references": 4,
-        "timeline": 5,
+        "entity": 4,
+        "entity_review": 4,
+        "pre_asset": 4,
+        "pre_assets": 4,
+        "reference": 5,
+        "references": 5,
+        "timeline": 6,
     }
     return mapping.get(normalized)
 
@@ -4231,9 +4255,9 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             return await _workspace_snapshot_async(project_id)
         await _spawn_pipeline_phase_job(
             "video_generation",
-            5,
+            6,
             display_name="Video Generation",
-            **_pipeline_spawn_kwargs("video_generation", 5),
+            **_pipeline_spawn_kwargs("video_generation", 6),
         )
         return await _workspace_snapshot_async(project_id)
 
@@ -4242,26 +4266,26 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
         await _spawn_pipeline_phase_job(
             "preproduction_build",
-            2,
-            display_name="Preproduction Build",
+            3,
+            display_name="Creative Writing + Graphing",
         )
     elif normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets", "reference", "references"}:
         manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
         pre_asset_gate = normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets"}
         references_gate = normalized_gate in {"reference", "references"}
         existing_approvals = state.get("approvals") or {}
-        # References gate (post-Phase-3 review): the user has reviewed the
+        # References gate (post-Phase-4 review): the user has reviewed the
         # generated cast/locations/props and is approving them. Trust that
         # explicit approval over the local artifact-completion check.
         #
-        # The graph desync that originally motivated this branch (Phase 3
+        # The graph desync that originally motivated this branch (Phase 4
         # worker writing `storage_object_path` for cast composites but not
         # for location/prop primary images) is fixed at two layers now:
         #   - sync_project_tree always patches every entity's storage
         #     pointer post-upload (supabase_persistence Phase A).
         #   - _ensure_pipeline_catchup runs the asset-index overlay as a
-        #     self-heal whenever phase_3 manifest-complete diverges from
-        #     phase_completion_state(3) (catchup Phase C1).
+        #     self-heal whenever phase_4 manifest-complete diverges from
+        #     phase_completion_state(4) (catchup Phase C1).
         # This branch is retained as belt-and-suspenders for the residual
         # race where the user POSTs the references gate inside the catchup
         # debounce window before the self-heal lands, AND for any future
@@ -4273,29 +4297,29 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
             await _spawn_pipeline_phase_job(
                 "frame_generation",
-                4,
+                5,
                 display_name="Frame Generation",
-                **_pipeline_spawn_kwargs("frame_generation", 4),
+                **_pipeline_spawn_kwargs("frame_generation", 5),
             )
-        elif pre_asset_gate or not _phase_complete(manifest, 3):
+        elif pre_asset_gate or not _phase_complete(manifest, 4):
             approvals = dict(existing_approvals)
             approvals["preAssetsApprovedAt"] = datetime.now(timezone.utc).isoformat()
             state["approvals"] = approvals
             _save_workspace_state_file(state)
             await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
             await _spawn_pipeline_phase_job(
-                "preproduction_build",
-                3,
-                display_name="Reference Build",
+                "reference_build",
+                4,
+                display_name="Reference Image Populate",
             )
         else:
             approvals = _apply_gate_approval(state, gate)
             await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
             await _spawn_pipeline_phase_job(
                 "frame_generation",
-                4,
+                5,
                 display_name="Frame Generation",
-                **_pipeline_spawn_kwargs("frame_generation", 4),
+                **_pipeline_spawn_kwargs("frame_generation", 5),
             )
     else:
         _approval_key(gate)
@@ -4304,13 +4328,14 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
 
 
 _PHASE_NAMES = {
-    0: "Project Scaffold",
-    1: "Narrative Contracts + Parallel Prose",
-    2: "Graph Construction",
-    3: "Asset Generation + Storyboards + Quality Gate",
-    4: "Frame Composition",
-    5: "Video Generation",
-    6: "Final Export",
+    0: "Onboard",
+    1: "Creative Outline",
+    2: "Creative Writer Parallel (REP)",
+    3: "Graphing",
+    4: "Reference Image Populate",
+    5: "Frame Generation",
+    6: "Video Generation",
+    7: "Video Export",
 }
 _USER_FACING_PROJECT_STATUSES = {
     "draft",
@@ -4348,7 +4373,7 @@ def _stage_context_summary() -> str:
         if derived_progress is not None:
             status_line = f"Current project pipeline status: {derived_status} ({derived_progress}% complete)."
     lines = ["", "", status_line]
-    for phase_num in range(7):
+    for phase_num in range(8):
         phase = phases.get(f"phase_{phase_num}") if isinstance(phases, dict) else None
         if not isinstance(phase, dict):
             continue
@@ -4359,10 +4384,10 @@ def _stage_context_summary() -> str:
 
     approvals = state.get("approvals") if isinstance(state.get("approvals"), dict) else {}
     approval_labels = {
-        "skeletonApprovedAt": "Skeleton",
-        "preAssetsApprovedAt": "Reference asset generation",
-        "referencesApprovedAt": "References",
-        "timelineApprovedAt": "Timeline",
+        "skeletonApprovedAt": "Creative outline",
+        "preAssetsApprovedAt": "Graph review",
+        "referencesApprovedAt": "Reference images",
+        "timelineApprovedAt": "Frames",
         "videoApprovedAt": "Video",
     }
     for key, label in approval_labels.items():
@@ -4403,14 +4428,19 @@ def _run_morpheus_chat(
         "You are Morpheus, the ScreenWire creative assistant. "
         "You help the user understand, edit, and regenerate the currently selected project. "
         "Use the provided tools to inspect the project files, Greenlight reports, graph, prompts, and assets. "
-        "Prefer structured graph edits and targeted media actions over loose freeform rewrites. "
+        "Prefer authoritative creative text edits and targeted media actions over loose freeform rewrites. "
         "Do not edit source code outside the project. Be direct, practical, and concise."
     )
     if mode_normalized == "apply":
         system_prompt += (
-            " The user wants you to apply changes directly when it is safe to do so. "
-            "Prefer update_graph_node, query_graph_database, and targeted image/video actions. "
-            "Only write project files when a graph edit is not sufficient, then summarize exactly what changed."
+            " The user wants you to apply changes to the project's creative text documents. "
+            "The authoritative source of truth is creative_output/outline_skeleton.md and "
+            "creative_output/scenes/scene_NN_draft.md. The graph is a derived artifact that "
+            "rehydrates automatically when text documents change. To make narrative changes: "
+            "1) edit the relevant text section with edit_skeleton_section or edit_scene_draft, "
+            "2) call reassemble_creative_output to rebuild creative_output.md from drafts, "
+            "3) call mark_text_dirty to invalidate Phase 3+ so the graph rehydrates. "
+            "Do not edit the graph directly for creative/narrative changes."
         )
     elif mode_normalized == "regenerate":
         system_prompt += (
@@ -4426,8 +4456,9 @@ def _run_morpheus_chat(
         "but keep your own role focused on assisting the user's creative and operational intent."
     )
     system_prompt += (
-        " To modify the graph, always use create_graph_node, update_graph_node, delete_graph_node, "
-        "get_graph_node, query_graph_database, or query_graph_relations instead of inventing your own schema writes."
+        " For creative/narrative changes, edit the source text documents rather than the graph directly. "
+        "Use graph tools such as get_graph_node, query_graph_database, query_graph_relations, and "
+        "get_full_graph_snapshot for inspection and answering questions; route mutations through text document edits."
         " To inspect a whole graph, use get_full_graph_snapshot only when targeted graph queries are insufficient."
         " For frame image changes, prefer regenerate_frame_image or edit_image_with_nanobanana."
         " For frame video changes, prefer regenerate_video_clip, generate_video_with_grok, or extend_video_with_grok."
@@ -4900,6 +4931,8 @@ async def _spawn_pipeline_phase_job(
             job["process"] = None
             if target_phase <= 3:
                 clear_pipeline_invalidations(PROJECT_DIR, 1, 2, 3, not_after=started_at)
+            elif target_phase == 4:
+                clear_pipeline_invalidations(PROJECT_DIR, 1, 2, 3, 4, not_after=started_at)
             else:
                 clear_pipeline_invalidations(PROJECT_DIR, target_phase, not_after=started_at)
             job["status"] = "complete"
@@ -5277,7 +5310,7 @@ async def generate_project_skeleton(project_id: str):
     job = await _spawn_pipeline_phase_job(
         "skeleton_generation",
         1,
-        display_name="Outline Build",
+        display_name="Creative Outline",
         skeleton_only=True,
     )
     return {

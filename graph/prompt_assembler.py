@@ -1600,10 +1600,32 @@ def _pose_lock_lines(snapshot: dict | None, *, include_history: bool = True) -> 
     return lines
 
 
+def _position_block_lines(graph: NarrativeGraph, frame_id: str) -> list[str]:
+    """Return deterministic position block tokens for prompt anchoring."""
+    lines: list[str] = []
+    for state in get_frame_cast_state_models(graph, frame_id):
+        token = _compact_text(getattr(state, "position_block_token", "") or "")
+        if token:
+            lines.append(token)
+    for state in get_frame_prop_state_models(graph, frame_id):
+        token = _compact_text(getattr(state, "position_block_token", "") or "")
+        if token:
+            lines.append(token)
+    frame = graph.frames.get(frame_id)
+    location_id = getattr(frame, "location_id", "") if frame is not None else ""
+    if location_id:
+        state = graph.location_frame_states.get(f"{location_id}@{frame_id}")
+        token = _compact_text(getattr(state, "position_block_token", "") or "") if state else ""
+        if token:
+            lines.append(token)
+    return lines
+
+
 def _build_core_sections(
     packet,
     frame_node,
     graph: "NarrativeGraph",
+    frame_id: str = "",
     refs: dict | None = None,
     pose_snapshot: dict | None = None,
     include_pose_history: bool = True,
@@ -1634,6 +1656,7 @@ def _build_core_sections(
     continuity = _format_section("CONTINUITY", _continuity_lines(packet))
 
     pose_lock = _format_section("POSE LOCK", _pose_lock_lines(pose_snapshot, include_history=include_pose_history))
+    position_blocks = _format_section("POSITION BLOCKS", _position_block_lines(graph, frame_id) if frame_id else [])
 
     # VISUAL ANCHORS — reference images listed with their role labels
     visual_anchors = ""
@@ -1670,6 +1693,7 @@ def _build_core_sections(
         "shot_intent": shot_intent,
         "continuity": continuity,
         "pose_lock": pose_lock,
+        "position_blocks": position_blocks,
         "visual_anchors": visual_anchors,
         "audio_context": audio_context,
     }
@@ -2079,6 +2103,7 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
         packet,
         frame,
         graph,
+        frame_id=frame_id,
         refs=refs,
         pose_snapshot=pose_snapshot,
         include_pose_history=False,
@@ -2117,6 +2142,7 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
         "\n".join(_compact_text(line) for line in lead_lines if _compact_text(line)),
         special_handling,
         core["shot_intent"],
+        core["position_blocks"] if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} else "",
         _format_section(
             "CONTINUITY",
             _image_continuity_lines(
@@ -2154,6 +2180,7 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
         "reference_images": reference_images,
         "reference_manifest": reference_manifest,
         "cast_bible_snapshot": cast_bible_snapshot,
+        "position_block_tokens": _position_block_lines(graph, frame_id),
         "size": size,  # canonical schema key — do not use legacy 'image_size'
         "out_path": frame_image_path(frame_id),
         "cinematic_tag": _ct_field(_ct_img, "tag"),
@@ -2328,7 +2355,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     # Shared core is still built for pose/visual-anchor extraction, but R2V
     # keeps bulky entity state in prompt_sheet_video_text and uses a lean
     # dialogue-first textual prompt.
-    core = _build_core_sections(packet, frame, graph, refs=refs, pose_snapshot=cast_bible_snapshot)
+    core = _build_core_sections(packet, frame, graph, frame_id=frame_id, refs=refs, pose_snapshot=cast_bible_snapshot)
     video_location_lines = list(packet.location_invariants)
     video_background_lines = list(packet.background)
     dialogue_coverage_lines = _dialogue_coverage_lines(dialogue_coverage, for_video=True)
@@ -2370,6 +2397,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         _format_section("DIALOGUE COVERAGE", dialogue_guard_lines),
         special_handling,
         core["visual_anchors"] if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} else "",
+        core["position_blocks"] if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} else "",
         _format_section("ACTING", acting_lines),
         _format_section("CAMERA", camera_lines),
         _format_section("MOTION", motion_lines),
@@ -2405,6 +2433,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "action_summary": frame.get("action_summary", "") if isinstance(frame, dict) else getattr(frame, "action_summary", ""),
         "video_optimized_prompt_block": packet.video_optimized_prompt_block,
         "cast_bible_snapshot": cast_bible_snapshot,
+        "position_block_tokens": _position_block_lines(graph, frame_id),
         "cinematic_tag": tag,
         "shot_type": packet.shot_intent.shot or shot_type,
         "camera_motion": camera_movement,

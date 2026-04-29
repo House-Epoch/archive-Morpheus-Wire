@@ -40,14 +40,14 @@ export function MainStage() {
           }}
         >
           <span style={{ fontSize: '13px', color: 'var(--accent)' }}>
-            Agent has generated a skeleton plan
+            Creative outline is ready
           </span>
         </div>
         <h2 style={{ fontSize: '28px', fontWeight: 600, marginBottom: '8px' }}>
           Review Your Story Structure
         </h2>
         <p style={{ color: 'var(--text-secondary)' }}>
-          This is the blueprint for your production while Morpheus builds the review pack.
+          This is the Phase 1 outline that guides REP scene writing and graphing.
         </p>
       </div>
 
@@ -62,7 +62,7 @@ export function MainStage() {
               <span /><span /><span />
             </div>
             <p style={{ color: 'var(--text-secondary)' }}>
-              Generating skeleton plan...
+              Generating creative outline...
             </p>
           </div>
         )}

@@ -41,6 +41,9 @@ from .schema import (
     CastStateVariant,
     CastFrameState,
     CastFrameRole,
+    PropFrameState,
+    PropFrameRole,
+    LocationFrameState,
     LocationNode,
     LocationDirections,
     LocationDirectionView,
@@ -49,6 +52,10 @@ from .schema import (
     StagingBeat,
     FrameNode,
     FrameBackground,
+    LightingDirection,
+    LightingQuality,
+    EmotionalArc,
+    Posture,
     DialogueNode,
     DialogueFrameSegment,
     GraphEdge,
@@ -1069,17 +1076,17 @@ def extract_frame_markers(
                 if missing_looking:
                     warnings.append(
                         f"WARN: frame {frame_id} has visible cast without looking_at data "
-                        f"({', '.join(missing_looking)}) — enricher will invent eyelines without CC guidance"
+                        f"({', '.join(missing_looking)}) — Phase 2 should provide eyeline guidance"
                     )
                 if missing_facing:
                     warnings.append(
                         f"WARN: frame {frame_id} has visible cast without facing_towards data "
-                        f"({', '.join(missing_facing)}) — enricher will invent facing without CC guidance"
+                        f"({', '.join(missing_facing)}) — Phase 2 should provide facing guidance"
                     )
                 if missing_eyes:
                     warnings.append(
                         f"WARN: frame {frame_id} has visible cast without eye_direction data "
-                        f"({', '.join(missing_eyes)}) — enricher will invent rendered gaze without CC guidance"
+                        f"({', '.join(missing_eyes)}) — Phase 2 should provide rendered gaze guidance"
                     )
 
             # Build base CastFrameState per cast member
@@ -1155,6 +1162,376 @@ def extract_frame_markers(
             )
 
     return frames, all_cast_states
+
+
+def _parse_contract_value_list(value: str) -> list[str]:
+    return [part.strip() for part in re.split(r"[,;]", value or "") if part.strip()]
+
+
+def _apply_frame_contracts(
+    creative_text: str,
+    frames: list[FrameNode],
+    cast_states: list[CastFrameState],
+    name_map: dict[str, str],
+    warnings: list[str],
+) -> tuple[list[PropFrameState], list[LocationFrameState]]:
+    """Apply Phase 2 authored ///FRAME_CONTRACT blocks to parsed frames.
+
+    This is the no-LLM replacement for Phase 3 frame enrichment. Writers emit
+    graph-ready frame metadata before graph construction; the parser only
+    normalizes it into schema fields.
+    """
+    frame_by_id = {frame.frame_id: frame for frame in frames}
+    scene_local_lookup: dict[tuple[str, int], str] = {}
+    scene_counts: dict[str, int] = {}
+    for frame in frames:
+        scene_counts[frame.scene_id] = scene_counts.get(frame.scene_id, 0) + 1
+        scene_local_lookup[(frame.scene_id, scene_counts[frame.scene_id])] = frame.frame_id
+
+    cast_state_by_key = {f"{state.cast_id}@{state.frame_id}": state for state in cast_states}
+    prop_states: dict[str, PropFrameState] = {}
+    location_states: dict[str, LocationFrameState] = {}
+
+    lines = creative_text.splitlines()
+    idx = 0
+    while idx < len(lines):
+        line = lines[idx].strip()
+        if not line.startswith("///FRAME_CONTRACT:"):
+            idx += 1
+            continue
+
+        raw_header = line[len("///FRAME_CONTRACT:"):].strip()
+        header_fields = _parse_tag_fields(raw_header)
+        block_lines: list[str] = []
+        idx += 1
+        while idx < len(lines):
+            stripped = lines[idx].strip()
+            if stripped.startswith("///"):
+                break
+            if stripped.startswith("|"):
+                block_lines.append(stripped[1:].strip())
+            elif stripped:
+                # Allow plain continuation text, but do not let it become a key.
+                pass
+            idx += 1
+
+        frame_id = header_fields.get("frame_id", "").strip()
+        if not frame_id:
+            scene_id = header_fields.get("scene_id", "").strip()
+            local_raw = (
+                header_fields.get("local_frame")
+                or header_fields.get("frame")
+                or header_fields.get("frame_number")
+                or ""
+            )
+            try:
+                local_frame = int(str(local_raw).strip())
+            except ValueError:
+                local_frame = 0
+            if scene_id and local_frame:
+                frame_id = scene_local_lookup.get((scene_id, local_frame), "")
+
+        frame = frame_by_id.get(frame_id)
+        if frame is None:
+            warnings.append(f"WARN: FRAME_CONTRACT references unknown frame ({raw_header})")
+            continue
+
+        provenance_text = "\n".join([line, *block_lines]).strip()
+
+        def _set_frame_text(attr: str, value: str) -> None:
+            cleaned = value.strip()
+            if cleaned:
+                setattr(frame, attr, cleaned)
+
+        def _set_enum(obj: object, attr: str, enum_cls: object, value: str) -> None:
+            cleaned = value.strip()
+            if not cleaned:
+                return
+            try:
+                setattr(obj, attr, enum_cls(cleaned))
+            except Exception:
+                warnings.append(
+                    f"WARN: frame {frame.frame_id}: invalid {attr} value '{cleaned}' in FRAME_CONTRACT"
+                )
+
+        def _resolve_contract_cast_id(token: str) -> str:
+            token = token.strip()
+            if token.startswith("cast_"):
+                return token
+            return _resolve_cast_id(token, name_map, warnings)
+
+        for entry in block_lines:
+            if ":" not in entry:
+                continue
+            key, _, value = entry.partition(":")
+            key = key.strip()
+            value = value.strip()
+            if not key:
+                continue
+
+            if key in {"action_summary", "video_optimized_prompt_block", "visual_flow_element"}:
+                _set_frame_text(key, value)
+                continue
+            if key == "suggested_duration":
+                try:
+                    frame.suggested_duration = int(value)
+                except ValueError:
+                    warnings.append(f"WARN: frame {frame.frame_id}: invalid suggested_duration '{value}'")
+                continue
+            if key == "tension_delta":
+                try:
+                    frame.tension_delta = float(value)
+                except ValueError:
+                    warnings.append(f"WARN: frame {frame.frame_id}: invalid tension_delta '{value}'")
+                continue
+            if key == "emotional_arc":
+                _set_enum(frame, "emotional_arc", EmotionalArc, value)
+                continue
+
+            if key.startswith("composition."):
+                field = key.split(".", 1)[1]
+                if hasattr(frame.composition, field):
+                    setattr(frame.composition, field, value)
+                continue
+
+            if key.startswith("environment.lighting."):
+                field = key.split(".", 2)[2]
+                if field == "direction":
+                    _set_enum(frame.environment.lighting, "direction", LightingDirection, value)
+                elif field == "quality":
+                    _set_enum(frame.environment.lighting, "quality", LightingQuality, value)
+                elif hasattr(frame.environment.lighting, field):
+                    setattr(frame.environment.lighting, field, value)
+                continue
+
+            if key.startswith("environment.atmosphere."):
+                field = key.split(".", 2)[2]
+                if hasattr(frame.environment.atmosphere, field):
+                    setattr(frame.environment.atmosphere, field, value)
+                continue
+
+            if key in {"environment.materials_present", "environment.foreground_objects"}:
+                setattr(frame.environment, key.split(".", 1)[1], _parse_contract_value_list(value))
+                continue
+            if key in {"environment.midground_detail", "environment.background_depth"}:
+                setattr(frame.environment, key.split(".", 1)[1], value)
+                continue
+
+            if key.startswith("background."):
+                field = key.split(".", 1)[1]
+                if field == "depth_layers":
+                    frame.background.depth_layers = _parse_contract_value_list(value)
+                elif hasattr(frame.background, field):
+                    setattr(frame.background, field, value)
+                continue
+
+            if key.startswith("directing."):
+                field = key.split(".", 1)[1]
+                if hasattr(frame.directing, field):
+                    setattr(frame.directing, field, value)
+                continue
+
+            if key.startswith("cast."):
+                parts = key.split(".")
+                if len(parts) < 3:
+                    continue
+                cast_id = _resolve_contract_cast_id(parts[1])
+                field = ".".join(parts[2:])
+                state_key = f"{cast_id}@{frame.frame_id}"
+                state = cast_state_by_key.get(state_key)
+                if state is None:
+                    state = CastFrameState(
+                        cast_id=cast_id,
+                        frame_id=frame.frame_id,
+                        provenance=_make_provenance(provenance_text),
+                    )
+                    cast_state_by_key[state_key] = state
+                    cast_states.append(state)
+                if field == "posture":
+                    _set_enum(state, "posture", Posture, value)
+                elif field == "frame_role":
+                    _set_enum(state, "frame_role", CastFrameRole, value)
+                elif field == "emotion_intensity":
+                    try:
+                        state.emotion_intensity = float(value)
+                    except ValueError:
+                        warnings.append(f"WARN: frame {frame.frame_id}: invalid emotion_intensity '{value}'")
+                elif field in {"props_held", "props_interacted", "clothing_current", "delta_fields"}:
+                    setattr(state, field, _parse_contract_value_list(value))
+                elif field == "prop_relations":
+                    relations: dict[str, str] = {}
+                    for item in _parse_contract_value_list(value):
+                        if "=" in item:
+                            prop_id, _, relation = item.partition("=")
+                            relations[prop_id.strip()] = relation.strip()
+                    state.prop_relations = relations
+                elif hasattr(state, field):
+                    setattr(state, field, value)
+                continue
+
+            if key.startswith("prop."):
+                parts = key.split(".")
+                if len(parts) < 3:
+                    continue
+                prop_id = parts[1].strip()
+                field = ".".join(parts[2:])
+                state_key = f"{prop_id}@{frame.frame_id}"
+                state = prop_states.get(state_key)
+                if state is None:
+                    state = PropFrameState(
+                        prop_id=prop_id,
+                        frame_id=frame.frame_id,
+                        provenance=_make_provenance(provenance_text),
+                    )
+                    prop_states[state_key] = state
+                if field == "frame_role":
+                    _set_enum(state, "frame_role", PropFrameRole, value)
+                elif field == "interacting_cast":
+                    relations: dict[str, str] = {}
+                    for item in _parse_contract_value_list(value):
+                        if "=" in item:
+                            cast_id, _, relation = item.partition("=")
+                            relations[_resolve_contract_cast_id(cast_id)] = relation.strip()
+                    state.interacting_cast = relations
+                elif field == "delta_fields":
+                    state.delta_fields = _parse_contract_value_list(value)
+                elif hasattr(state, field):
+                    setattr(state, field, value)
+                continue
+
+            if key.startswith("location."):
+                parts = key.split(".")
+                if len(parts) < 3:
+                    continue
+                location_id = parts[1].strip()
+                field = ".".join(parts[2:])
+                state_key = f"{location_id}@{frame.frame_id}"
+                state = location_states.get(state_key)
+                if state is None:
+                    state = LocationFrameState(
+                        location_id=location_id,
+                        frame_id=frame.frame_id,
+                        provenance=_make_provenance(provenance_text),
+                    )
+                    location_states[state_key] = state
+                if field in {"condition_modifiers", "delta_fields"}:
+                    setattr(state, field, _parse_contract_value_list(value))
+                elif hasattr(state, field):
+                    setattr(state, field, value)
+                continue
+
+    return list(prop_states.values()), list(location_states.values())
+
+
+def _apply_dialogue_coverage_contracts(
+    creative_text: str,
+    frames: list[FrameNode],
+    dialogue_nodes: list[DialogueNode],
+    warnings: list[str],
+) -> None:
+    """Apply Phase 2-authored dialogue reaction coverage after dialogue exists."""
+    if not frames or not dialogue_nodes:
+        return
+
+    scene_local_lookup: dict[tuple[str, int], str] = {}
+    scene_counts: dict[str, int] = {}
+    for frame in frames:
+        scene_counts[frame.scene_id] = scene_counts.get(frame.scene_id, 0) + 1
+        scene_local_lookup[(frame.scene_id, scene_counts[frame.scene_id])] = frame.frame_id
+
+    frame_by_id = {frame.frame_id: frame for frame in frames}
+    dialogue_by_id = {node.dialogue_id: node for node in dialogue_nodes}
+    dialogue_by_scene: dict[str, list[DialogueNode]] = {}
+    frame_index = {frame.frame_id: index for index, frame in enumerate(frames)}
+    for node in dialogue_nodes:
+        dialogue_by_scene.setdefault(node.scene_id, []).append(node)
+
+    def _resolve_frame_id(raw_header: str) -> str:
+        header_fields = _parse_tag_fields(raw_header)
+        frame_id = header_fields.get("frame_id", "").strip()
+        if frame_id:
+            return frame_id
+        scene_id = header_fields.get("scene_id", "").strip()
+        local_raw = (
+            header_fields.get("local_frame")
+            or header_fields.get("frame")
+            or header_fields.get("frame_number")
+            or ""
+        )
+        try:
+            local_frame = int(str(local_raw).strip())
+        except ValueError:
+            local_frame = 0
+        if scene_id and local_frame:
+            return scene_local_lookup.get((scene_id, local_frame), "")
+        return ""
+
+    def _nearest_dialogue(frame: FrameNode, anchor: str) -> DialogueNode | None:
+        scene_dialogue = dialogue_by_scene.get(frame.scene_id, [])
+        if not scene_dialogue:
+            return None
+        normalized = (anchor or "nearest").strip().lower()
+        if normalized in dialogue_by_id:
+            return dialogue_by_id[normalized]
+        current_index = frame_index.get(frame.frame_id, -1)
+        candidates = [
+            node
+            for node in scene_dialogue
+            if node.primary_visual_frame in frame_index
+        ]
+        if not candidates:
+            return None
+        if normalized == "previous":
+            previous = [
+                node for node in candidates
+                if frame_index.get(node.primary_visual_frame, -1) < current_index
+            ]
+            return previous[-1] if previous else min(candidates, key=lambda node: abs(frame_index[node.primary_visual_frame] - current_index))
+        if normalized == "next":
+            following = [
+                node for node in candidates
+                if frame_index.get(node.primary_visual_frame, -1) > current_index
+            ]
+            return following[0] if following else min(candidates, key=lambda node: abs(frame_index[node.primary_visual_frame] - current_index))
+        return min(candidates, key=lambda node: abs(frame_index[node.primary_visual_frame] - current_index))
+
+    lines = creative_text.splitlines()
+    idx = 0
+    while idx < len(lines):
+        line = lines[idx].strip()
+        if not line.startswith("///FRAME_CONTRACT:"):
+            idx += 1
+            continue
+        raw_header = line[len("///FRAME_CONTRACT:"):].strip()
+        key_values: dict[str, str] = {}
+        idx += 1
+        while idx < len(lines):
+            stripped = lines[idx].strip()
+            if stripped.startswith("///"):
+                break
+            if stripped.startswith("|") and ":" in stripped:
+                key, _, value = stripped[1:].strip().partition(":")
+                key_values[key.strip()] = value.strip()
+            idx += 1
+
+        coverage = (key_values.get("dialogue.coverage") or "").strip().lower()
+        if coverage not in {"reaction", "listener", "under_dialogue"}:
+            continue
+        frame_id = _resolve_frame_id(raw_header)
+        frame = frame_by_id.get(frame_id)
+        if frame is None:
+            continue
+        anchor = key_values.get("dialogue.coverage_anchor", "nearest")
+        node = _nearest_dialogue(frame, anchor)
+        if node is None:
+            warnings.append(
+                f"WARN: frame {frame_id}: dialogue.coverage={coverage} but no same-scene dialogue anchor was found"
+            )
+            continue
+        if node.dialogue_id not in frame.dialogue_ids:
+            frame.dialogue_ids.append(node.dialogue_id)
+        if frame.frame_id not in node.reaction_frame_ids:
+            node.reaction_frame_ids.append(frame.frame_id)
 
 
 # ── Dialogue extraction ───────────────────────────────────────────────────────
@@ -1909,14 +2286,26 @@ def parse_creative_output(
     # Frame extraction (creative output)
     frames, cast_states = extract_frame_markers(creative_text, scenes, name_map, warnings)
 
+    # Phase 2 authored frame enrichment contracts (creative output)
+    prop_states, location_states = _apply_frame_contracts(
+        creative_text,
+        frames,
+        cast_states,
+        name_map,
+        warnings,
+    )
+
     # Dialogue extraction (DLG tags in skeleton, text in creative output)
     dialogue_nodes = extract_dialogue(skeleton_text, creative_text, frames, name_map, warnings)
+    _apply_dialogue_coverage_contracts(creative_text, frames, dialogue_nodes, warnings)
 
     return {
         'scenes':       scenes,
         'scene_order':  scene_order,
         'frames':       frames,
         'cast_states':  cast_states,
+        'prop_states':  prop_states,
+        'location_states': location_states,
         'dialogue':     dialogue_nodes,
     }
 
@@ -2150,6 +2539,14 @@ def wire_edges(graph: NarrativeGraph, warnings: list[str]) -> list[GraphEdge]:
                     add_edge(_make_edge(dlg.dialogue_id, EdgeType.DIALOGUE_SPANS, fid))
                 if fid == dlg.end_frame:
                     break
+        for reaction_frame_id in getattr(dlg, "reaction_frame_ids", []) or []:
+            if reaction_frame_id in graph.frames:
+                add_edge(_make_edge(
+                    dlg.dialogue_id,
+                    EdgeType.DIALOGUE_SPANS,
+                    reaction_frame_id,
+                    evidence=["phase2_dialogue_reaction_coverage"],
+                ))
 
     return edges
 
@@ -2300,6 +2697,8 @@ def parse_cc_output(
     scene_order:    list[str]                = co_data['scene_order']
     frames:         list[FrameNode]          = co_data['frames']
     cast_states:    list[CastFrameState]     = co_data['cast_states']
+    prop_states:    list[PropFrameState]     = co_data.get('prop_states', [])
+    location_states: list[LocationFrameState] = co_data.get('location_states', [])
     dialogue_nodes: list[DialogueNode]       = co_data['dialogue']
 
     _reconcile_cast_entities_and_scene_presence(
@@ -2362,6 +2761,14 @@ def parse_cc_output(
         f"{cs.cast_id}@{cs.frame_id}": cs
         for cs in cast_states
     }
+    prop_frame_states_dict: dict[str, PropFrameState] = {
+        f"{ps.prop_id}@{ps.frame_id}": ps
+        for ps in prop_states
+    }
+    location_frame_states_dict: dict[str, LocationFrameState] = {
+        f"{ls.location_id}@{ls.frame_id}": ls
+        for ls in location_states
+    }
 
     # ── Assemble graph ────────────────────────────────────────────────────────
     graph = NarrativeGraph(
@@ -2373,6 +2780,8 @@ def parse_cc_output(
         frames={f.frame_id: f for f in frames},
         dialogue={d.dialogue_id: d for d in dialogue_nodes},
         cast_frame_states=cast_frame_states_dict,
+        prop_frame_states=prop_frame_states_dict,
+        location_frame_states=location_frame_states_dict,
         frame_order=frame_order,
         scene_order=scene_order,
         dialogue_order=dialogue_order,
@@ -2388,7 +2797,41 @@ def parse_cc_output(
         'frames':           bool(frames),
         'dialogue':         bool(dialogue_nodes),
         'cast_frame_states': bool(cast_states),
+        'prop_frame_states': bool(prop_states),
+        'location_frame_states': bool(location_states),
     })
+
+    # Position block tokens are deterministic projections of writer-authored
+    # frame contracts. Generate them during parse so prompt assembly can consume
+    # them without an LLM frame-enrichment pass.
+    try:
+        from .position_blocks import CastPositionBlock, LocationPositionBlock, PropPositionBlock
+
+        for state in graph.cast_frame_states.values():
+            cast_node = graph.cast.get(state.cast_id)
+            if cast_node is not None:
+                state.position_block_token = CastPositionBlock.build_token(cast_node, state)
+        for state in graph.prop_frame_states.values():
+            prop_node = graph.props.get(state.prop_id)
+            if prop_node is not None:
+                state.position_block_token = PropPositionBlock.build_token(prop_node, state)
+        for frame in graph.frames.values():
+            if not frame.location_id or frame.location_id not in graph.locations:
+                continue
+            key = f"{frame.location_id}@{frame.frame_id}"
+            location_state = graph.location_frame_states.get(key)
+            if location_state is None:
+                location_state = LocationFrameState(location_id=frame.location_id, frame_id=frame.frame_id)
+                graph.location_frame_states[key] = location_state
+            location_state.position_block_token = LocationPositionBlock.build_token(
+                graph.locations[frame.location_id],
+                location_state,
+                frame.background.camera_facing,
+            )
+        graph.seeded_domains["location_frame_states"] = bool(graph.location_frame_states)
+        graph.seeded_domains["prop_frame_states"] = bool(graph.prop_frame_states)
+    except Exception as exc:
+        warnings.append(f"WARN: position block generation skipped during parse: {type(exc).__name__}: {exc}")
 
     # ── Step 3: Wire edges ────────────────────────────────────────────────────
     graph.edges = wire_edges(graph, warnings)

@@ -13,6 +13,7 @@ import { workerStatusUnavailable } from './workerActivityState';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import type { ProjectStatus, WorkspaceSnapshot, WorkerStatus } from '../types';
+import type { WorkflowGate } from '../lib/pipelineDisplay';
 
 type WorkspaceLoadState = 'initial' | 'loading' | 'ready' | 'error';
 
@@ -113,28 +114,28 @@ export function ProjectWorkspace() {
       injectedCheckpointKeysRef.current.delete(`${projectId}:${previous}`);
     }
     const checkpointByStatus: Partial<Record<ProjectStatus, {
-      gate: 'skeleton' | 'entity_review' | 'references' | 'timeline';
+      gate: Extract<WorkflowGate, 'skeleton' | 'entity_review' | 'references' | 'timeline'>;
       content: string;
       actions: Array<'new_seed' | 'edit' | 'accept'>;
     }>> = {
       skeleton_review: {
         gate: 'skeleton',
-        content: 'Outline is complete. Review the scene plan here, request changes, generate a new seed, or accept it to start reference generation.',
+        content: 'Creative outline is complete. Review the scene plan, request changes, generate a new seed, or accept it to start REP writing and graphing.',
         actions: ['new_seed', 'edit', 'accept'],
       },
       reference_review: {
         gate: 'references',
-        content: 'Generated references are ready. Review cast, location, and prop images, request changes, or accept them to begin frame generation.',
+        content: 'Reference images are ready. Review cast, location, and prop images, request changes, or accept them to begin frame generation.',
         actions: ['edit', 'accept'],
       },
       entity_review: {
         gate: 'entity_review',
-        content: 'Entity plan is ready. Review cast, location, and prop items, upload references if needed, or accept to generate the reference pack.',
+        content: 'Graph review is ready. Review cast, location, prop, and frame structure, upload references if needed, or accept to populate reference images.',
         actions: ['edit', 'accept'],
       },
       timeline_review: {
         gate: 'timeline',
-        content: 'Timeline frames are ready. Review the cut, request changes, or accept it to begin video generation.',
+        content: 'Generated frames are ready. Review the frame pass, request changes, or accept it to begin video generation.',
         actions: ['edit', 'accept'],
       },
     };

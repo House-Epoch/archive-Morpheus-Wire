@@ -264,7 +264,7 @@ def test_tool_executor_marks_pipeline_dirty_for_project_writes(tmp_path: Path) -
         json.dumps(
             {
                 "projectName": "Dirty Project",
-                "phases": {f"phase_{idx}": {"status": "complete"} for idx in range(7)},
+                "phases": {f"phase_{idx}": {"status": "complete"} for idx in range(8)},
             },
             indent=2,
         ),
@@ -299,6 +299,6 @@ def test_tool_executor_marks_pipeline_dirty_for_project_writes(tmp_path: Path) -
     state = json.loads((project_root / "logs" / "ui_workspace_state.json").read_text(encoding="utf-8"))
     manifest = json.loads((project_root / "project_manifest.json").read_text(encoding="utf-8"))
 
-    assert set(state["pipelineInvalidations"]) >= {"phase_2", "phase_3", "phase_4", "phase_5"}
+    assert set(state["pipelineInvalidations"]) >= {"phase_3", "phase_4", "phase_5", "phase_6", "phase_7"}
     assert "timelineApprovedAt" not in state["approvals"]
-    assert manifest["phases"]["phase_2"]["status"] == "ready"
+    assert manifest["phases"]["phase_3"]["status"] == "ready"

@@ -176,6 +176,12 @@ class TimeOfDay(str, Enum):
     NIGHT = "night"
 
 
+class FramingTier(str, Enum):
+    BEGINNING = "beginning"
+    MID = "mid"
+    END = "end"
+
+
 class Posture(str, Enum):
     STANDING = "standing"
     SITTING = "sitting"
@@ -583,6 +589,7 @@ class CastFrameState(BaseModel):
     eye_direction: Optional[str] = None     # "forward", "glancing_left", "glancing_right", "downward", "upward", "closed"
     screen_position: Optional[str] = None       # "frame_left", "frame_center", "frame_right", "frame_left_third", "frame_right_third"
     looking_at: Optional[str] = None            # cast_id, prop_id, location feature, "camera", or "distance"
+    position_block_token: str = ""
 
     # Emotional state at this moment
     emotion: Optional[str] = None           # "contemplative", "fearful", "controlled_fury"
@@ -652,6 +659,7 @@ class PropFrameState(BaseModel):
                                             # Without this, the image model has no positional
                                             # anchor for the prop and can place it anywhere on
                                             # re-draw, breaking continuity.
+    position_block_token: str = ""
     visibility: str = "visible"             # "visible", "partially_hidden", "concealed", "off_frame"
     size_hint: Optional[str] = None         # "small" / "medium" / "large" — rough screen footprint
 
@@ -703,6 +711,7 @@ class LocationFrameState(BaseModel):
 
     # Destruction/damage level
     damage_level: str = "none"              # "none", "minor", "moderate", "severe", "destroyed"
+    position_block_token: str = ""
 
     # What changed
     delta_fields: list[str] = Field(default_factory=list)
@@ -997,6 +1006,7 @@ class FrameNode(BaseModel):
     # Time of day — explicit per frame for consistency
     # Inherited from scene by default, but overridable for time-passage sequences
     time_of_day: Optional[TimeOfDay] = None
+    framing_tier: Optional[FramingTier] = None
 
     # Dialogue — which dialogue nodes are AUDIBLE during this frame
     # (not 1:1 — a dialogue line may span multiple frames via J/L cuts)

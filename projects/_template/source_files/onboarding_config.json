@@ -7,24 +7,12 @@
   "dialoguePolicy": "Minor re-phrasing for natural delivery only. No new lines. No added reactions. Changes must preserve exact meaning and intent.",
   "dialogueWorkflow": {
     "enabled": true,
-    "version": "grok-4.2-recovery-universal",
+    "version": "deterministic-dialogue-validation-v1",
     "agents": [
       {
-        "name": "extraction_recovery",
-        "promptFile": "agent_prompts/dialogue_extraction_recovery.md",
-        "runsOn": "skeleton_load",
-        "alwaysRun": true
-      },
-      {
-        "name": "mapping_assignment",
-        "promptFile": "agent_prompts/dialogue_mapping_assignment.md",
-        "runsOn": "after_extraction",
-        "usesCreativeFreedomTier": true
-      },
-      {
-        "name": "confirmation_validation",
-        "promptFile": "agent_prompts/dialogue_confirmation_validation.md",
-        "runsOn": "before_prompt_generation",
+        "name": "deterministic_dialogue_validator",
+        "runsOn": "phase_3_prompt_generation",
+        "alwaysRun": true,
         "enforcesCreativeFreedomTier": true
       }
     ],

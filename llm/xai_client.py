@@ -215,7 +215,6 @@ def _track_xai_usage(
 
 _STAGE1_HINTS = (
     "creative_coordinator",
-    "prose_worker",
     "director",
 )
 _MULTI_AGENT_HINTS = (

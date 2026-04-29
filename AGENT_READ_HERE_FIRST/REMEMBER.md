@@ -8,40 +8,93 @@
 
 ---
 
+## ARCHITECTURAL DECISION: 8-Phase Pipeline + REP Prose Coordination (2026-04-28)
+
+**Status:** APPROVED — Implementation ACTIVE. Consolidated plan:
+`docs/pipeline_redesign.md`. REP protocol spec:
+`build_specs/rep_prose_coordination_spec.md`.
+
+**Decision:** Split the old narrative phase into two first-class phases and
+renumber the pipeline to `0-7`:
+
+```
+0 Onboard
+1 Creative Outline
+2 Creative Writer Parallel (REP)
+3 Graphing
+4 Reference Image Populate
+5 Frame Generation
+6 Video Generation
+7 Video Export
+```
+
+Phase 1 now uses the Stage 1 Grok 4.2 reasoning model
+(`grok-4.20-reasoning`) for the scene mapper and Creative Coordinator outline
+pass, then produces `creative_output/outline_skeleton.md`, deterministic Bible
+artifacts under `bible/`, and per-scene Scene Packs under `scene_packs/`.
+Phase 2 writes scene drafts through a prose REP loop using
+`grok-4-1-fast-reasoning` workers and assembles `creative_output/creative_output.md`.
+Phase 2 also runs the graph-rule/schema counterwave against the assembled text
+and re-runs affected writers until frame contracts, canonical IDs, controlled
+enums, and visible-cast contract bundles are resolved. Phase 3 is the
+deterministic graph projection from that already-parsable text: parser,
+deterministic token/tag passes, validators, prompt assembly, and materialization.
+
+**Morpheus Agent rule:** the graph is a derived artifact. The existing
+MorpheusAgent QA tier is `intent == "chat"` and the Action tier is
+`intent == "execute"`. Action tools edit Phase 2 text documents
+(`outline_skeleton.md`, `creative_output/scenes/scene_NN_draft.md`,
+`creative_output.md`), reassemble if needed, and call dirty marking so Phase 3+
+rehydrates. Do not edit `graph/narrative_graph.json` directly for creative or
+narrative changes.
+
+**Position blocks:** deterministic graph projection emits
+`position_block_token` fields from writer-provided cast, prop, and location
+frame states. Prompt assembly includes those tokens so image/video prompts
+receive stable blocking anchors.
+
+**Database note:** phase columns were already unconstrained integers. Migration
+`20260428000000_pipeline_8_phases.sql` adds the Phase 1 creative-outline
+approval timestamp and the `rep_coordination_stall` alert kind.
+
+---
+
 ## ARCHITECTURAL DECISION: CC-First Deterministic Graph Construction (2026-04-11)
 
-**Status:** APPROVED — Implementation ACTIVE. Full spec at `build_specs/cc_first_deterministic_spec.md` (1072 lines).
+**Status:** APPROVED — superseded by the 2026-04-28 Phase 2 REP counterwave
+where it previously assigned LLM frame enrichment to graphing. Full spec at
+`build_specs/cc_first_deterministic_spec.md`.
 
-**Decision:** Eliminate LLM-based entity seeding, frame parsing, dialogue wiring, and composition. Replace with deterministic Python parsers + frame enrichment + Grok cinematic tagging.
+**Decision:** Eliminate LLM-based entity seeding, frame parsing, dialogue
+wiring, and graph-time composition. Phase 2 writers now author the frame
+contract fields directly; Phase 3 deterministically parses and validates them.
 
 ### Architecture
 ```
 CC (Grok reasoning) → outline_skeleton.md  (///CAST, ///LOCATION, ///PROP, ///SCENE, ///SCENE_STAGING, ///DLG)
-                     → creative_output.md   (/// frame markers — cast, cam, dlg, cast_states, looking_at, facing_towards, eye_direction)
+REP prose writers   → creative_output.md   (/// frame markers + ///FRAME_CONTRACT + ///CONTRACT + ///SENSITIVITY)
                  ↓
-Step 2a: Python parser (graph/cc_parser.py) — deterministic, <5 seconds
+Step 3a: Python parser (graph/cc_parser.py) — deterministic, <5 seconds
   → CastNodes, LocationNodes, PropNodes, SceneNodes (with staging_plan)
   → FrameNodes with sequence linking + base cast states
   → DialogueNodes via ///DLG excerpt pointers (verbatim source text, never copied)
   → All edges (FOLLOWS, APPEARS_IN, AT_LOCATION, DIALOGUE_SPANS, etc.)
                  ↓
-Step 2b: Parallel frame enricher workers (graph/frame_enricher.py)
-  → CastFrameState: screen_position, looking_at, emotion, posture, facing_direction, action
-    (anchored by ///SCENE_STAGING start/mid/end beats from CC)
-  → FrameComposition: shot, angle, movement, focus (from prose context)
-  → FrameEnvironment: lighting, atmosphere, materials
-  → FrameDirecting: dramatic_purpose, beat_turn, pov_owner, camera_motivation
+Step 3b: Apply writer frame contracts + deterministic position tokens
+  → CastFrameState, PropFrameState, LocationFrameState from Phase 2 text
+  → FrameComposition, FrameEnvironment, FrameDirecting from ///FRAME_CONTRACT
+  → Optional legacy frame enricher only when MORPHEUSWIRE_FRAME_ENRICHER_ENABLE=1
                  ↓
-Step 2b.5: Grok cinematic tagger (graph/grok_tagger.py) — per-frame tag assignment
+Step 3b.5: Deterministic cinematic tag assignment (graph/frame_enricher.py) — per-frame tag assignment
   → Reads complete frame node data (cast states, composition, environment, directing)
-  → System prompt: cinematic-frame-tag-taxonomy.md (D/E/R/A/C/T/S/M families, ~60 tags)
-  → Assigns single tag per frame (e.g. D01.a +push, E01.c +tilt, R01.b +static)
+  → Selects a stable D/E/R/A/C tag family from graph state without a model call
+  → Assigns a single deterministic tag per frame (e.g. D01.det, E01.det, R01.det)
   → Tag DEFINITION text injected into generation prompts (replaces old F01-F18 shot descriptions)
                  ↓
-Step 2c: Continuity validator (graph/continuity_validator.py) — audit-only
+Step 3c: Continuity validator (graph/continuity_validator.py) — audit-only
   → Spatial consistency, staging plan compliance, cast state deltas, dialogue coverage
                  ↓
-Step 2d: Prompt assembly + materialization (existing code, unchanged)
+Step 3d: Prompt assembly + materialization (existing code, unchanged)
 ```
 
 ### Key Design Decisions
@@ -49,8 +102,8 @@ Step 2d: Prompt assembly + materialization (existing code, unchanged)
 - **Dialogue** uses `///DLG` excerpt pointers (src_start/src_end/src_lines) — parser extracts verbatim from creative_output.md, CC never copies text
 - **Scene staging** uses `///SCENE_STAGING` with start/mid/end beats defining `screen_position`, `looking_at`, `facing_direction`, and `eye_direction` per character. Body facing is torso orientation, looking_at is the semantic attention target, and eye_direction is the rendered gaze relative to the face.
 - **Frame markers** are lean: `cast`, `cam`, `dlg`, `cast_states`, `looking_at`, `facing_towards`, `eye_direction` — NO tag, shot, angle, movement, or duration. `looking_at`, `facing_towards`, and `eye_direction` are REQUIRED whenever cast are visible.
-- **Cinematic tags** assigned POST-GRAPH by Grok tagger, not by the CC or legacy enrichment design. Tag definitions are textual composition directives injected into prompts
-- **visible_description REMOVED** from frame-enricher output — redundant with location.directions[camera_facing] (api.py fallback handles it)
+- **Cinematic tags** assigned by deterministic graph logic, not by a separate LLM tagger agent. Tag definitions are textual composition directives injected into prompts
+- **visible_description REMOVED** from legacy frame-enricher output — redundant with location.directions[camera_facing] (api.py fallback handles it)
 - **Duration** computed downstream by prompt_assembler from tag characteristics + dialogue timing
 - **FormulaTag enum (F01-F18) REPLACED** by CinematicTag model with full taxonomy fields
 
@@ -60,19 +113,19 @@ Step 2d: Prompt assembly + materialization (existing code, unchanged)
 | Agent 1 (Entity Seeder) | Python parser | $0 |
 | Agent 2 (Frame Parser) | Python parser | $0 |
 | Agent 3 (Dialogue Wirer) | Python parser | $0 |
-| Agent 4 (Compositor) | frame enricher workers | runtime-model-dependent |
+| Agent 4 (Compositor) | Phase 2 writer frame contracts + schema counterwave | normal path $0 after writing |
 | Agent 5 (Continuity) | Python validator | $0 |
-| F01-F18 formula tags | Grok cinematic tagger (60+ tags) | ~$0.01/100 frames |
+| F01-F18 formula tags | Deterministic cinematic tag assignment | $0 |
 
 ### Implementation Order
 1. `graph/schema.py` — Add StagingBeat, CinematicTag; replace FormulaTag enum
 2. `graph/cc_parser.py` — Python parser (new)
-3. `graph/frame_enricher.py` — frame enricher dispatch (new)
-4. `graph/grok_tagger.py` — Grok cinematic frame tagger (new)
+3. `graph/prose_schema_counterwave.py` — Phase 2 schema repair signals
+4. `graph/frame_enricher.py` — deterministic contract application, position blocks, and cinematic tag assignment
 5. `graph/continuity_validator.py` — Rule-based validation (new)
 6. `graph/prompt_assembler.py` — Replace FORMULA_SHOT/FORMULA_VIDEO with CinematicTag.ai_prompt_language
 7. `agent_prompts/creative_coordinator.md` — Add ///TAG format spec, remove dur/tag/shot fields
-8. `run_pipeline.py` — Phase 2 rewritten as Steps 2a → 2b → 2b.5 → 2c → 2d
+8. `run_pipeline.py` — Graphing runs as Steps 3a → 3b → 3b.5 → 3c → 3d
 9. Archive Morpheus Agent 1-4 prompts
 
 ---
@@ -204,9 +257,9 @@ When `payload["mediaStyle"]` (the slug) changes, `onboarding["mediaStylePrefix"]
 
 **File:** `llm/xai_client.py::build_prompt_cache_key(namespace, *parts) -> str`.
 
-All Grok calls that benefit from prompt cache reuse (scene mapper, frame enricher, grok tagger, project tools) share this helper for `x-grok-conv-id` header generation. Conventions:
+All Grok calls that benefit from prompt cache reuse (scene mapper, frame enricher, project tools) share this helper for `x-grok-conv-id` header generation. Conventions:
 
-- First arg is a stable namespace string (`"scene-mapper"`, `"frame-enricher"`, `"grok-tagger"`).
+- First arg is a stable namespace string (`"scene-mapper"`, `"frame-enricher"`, `"project-tools"`).
 - Subsequent args are stable inputs (project_id, content hash, taxonomy text). The output is `sha256(namespace + parts).hexdigest()[:32]`.
 - Same inputs ⇒ same cache key ⇒ Grok prompt cache hit. Use sparingly for per-frame variants (the cache key should bucket calls that genuinely share long prompt prefixes).
 

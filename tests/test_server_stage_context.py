@@ -35,8 +35,8 @@ def test_stage_context_summary_includes_manifest_phase_and_approval(tmp_path: Pa
     summary = server._stage_context_summary()
 
     assert "Current project pipeline status: reference_review." in summary
-    assert "Phase 0 (Project Scaffold): complete." in summary
-    assert "Phase 3 (Asset Generation + Storyboards + Quality Gate): complete." in summary
+    assert "Phase 0 (Onboard): complete." in summary
+    assert "Phase 3 (Graphing): complete." in summary
     assert "Phase 4" not in summary
     assert "Skeleton approved at 2026-04-26T05:00:00Z." in summary
     assert "Latest review change request: references at 2026-04-26T05:10:00Z." in summary

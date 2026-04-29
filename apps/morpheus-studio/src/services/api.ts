@@ -979,7 +979,7 @@ export const CreativeConceptAPI = {
 // ============================================================================
 
 export const SkeletonAPI = {
-  // GET /api/projects/:id/skeleton - Get skeleton plan
+  // GET /api/projects/:id/skeleton - Get creative outline plan
   get: (projectId: string): Promise<SkeletonPlan> =>
     fetchApi(`/api/projects/${projectId}/skeleton`),
 

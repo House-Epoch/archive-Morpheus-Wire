@@ -432,7 +432,7 @@ def _build_pipeline_command(project_id: str, target_phase: int, *, skeleton_only
     cmd = [sys.executable, str(APP_DIR / "run_pipeline.py"), "--project", project_id]
     if skeleton_only:
         cmd.extend(["--resume", "--through-phase", "1", "--skeleton-only"])
-    elif target_phase >= 4:
+    elif target_phase >= 5:
         cmd.extend(["--phase", str(target_phase)])
     else:
         cmd.extend(["--resume", "--through-phase", str(target_phase)])
@@ -777,18 +777,18 @@ _PYDANTIC_HEADER_RE = re.compile(
 _PYDANTIC_TYPE_SUFFIX_RE = re.compile(r"\s*\[type=[^\]]*\]\s*$")
 
 
-# Phase-3 partial checkpoint (2026-04-24): run_pipeline.py exits 42 when
-# Phase 3's reference-asset gate detects a partial checkpoint and writes
-# `manifest.phase_3.status='blocked'` via block_phase(). The worker MUST
+# Phase-4 partial checkpoint (2026-04-24): run_pipeline.py exits 42 when
+# Phase 4's reference-asset gate detects a partial checkpoint and writes
+# `manifest.phase_4.status='blocked'` via block_phase(). The worker MUST
 # treat this as a terminal, classified failure (not "unknown") so the UI
 # surfaces an actionable banner and the retry behavior matches an
 # explicit clear-failure + retry rather than the previous infinite
 # catch-up loop.
-_PHASE_3_REFERENCES_BLOCKED_EXIT_CODE = 42
-# Phase-5 video block: every clip generation failed (typically a Replicate
-# outage / API key revocation). Same shape as the phase-3 partial checkpoint —
-# manifest is stamped phase_5.status='blocked' before the deterministic exit.
-_PHASE_5_VIDEO_BLOCKED_EXIT_CODE = 43
+_PHASE_4_REFERENCES_BLOCKED_EXIT_CODE = 42
+# Phase-6 video block: every clip generation failed (typically a Replicate
+# outage / API key revocation). Same shape as the phase-4 partial checkpoint —
+# manifest is stamped phase_6.status='blocked' before the deterministic exit.
+_PHASE_6_VIDEO_BLOCKED_EXIT_CODE = 43
 
 
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -837,8 +837,8 @@ def _last_stderr_line_summary(stderr_tail: list[str]) -> str:
 def _classify_failure_cause(stderr_tail: list[str], return_code: int) -> str:
     """Classify a subprocess failure into a closed failure-bucket vocabulary.
 
-    Returns one of ``phase_3_references_blocked`` |
-    ``phase_5_video_blocked`` | ``pydantic_validation`` |
+    Returns one of ``phase_4_references_blocked`` |
+    ``phase_6_video_generation_blocked`` | ``pydantic_validation`` |
     ``replicate_api`` | ``xai_api`` | ``oom`` | ``disk_full`` |
     ``supabase_timeout`` | ``unknown``.
 
@@ -852,10 +852,10 @@ def _classify_failure_cause(stderr_tail: list[str], return_code: int) -> str:
     # right after block_phase() writes the manifest. They're deterministic,
     # not subprocess crashes — classify first so pydantic/replicate regex
     # markers on the preceding stderr can't hijack the bucket.
-    if return_code == _PHASE_3_REFERENCES_BLOCKED_EXIT_CODE:
-        return "phase_3_references_blocked"
-    if return_code == _PHASE_5_VIDEO_BLOCKED_EXIT_CODE:
-        return "phase_5_video_blocked"
+    if return_code == _PHASE_4_REFERENCES_BLOCKED_EXIT_CODE:
+        return "phase_4_references_blocked"
+    if return_code == _PHASE_6_VIDEO_BLOCKED_EXIT_CODE:
+        return "phase_6_video_generation_blocked"
 
     tail = list(stderr_tail[-40:]) if stderr_tail else []
     non_empty = [line for line in tail if line.strip()]
@@ -1108,6 +1108,8 @@ def _job_started_at(job: dict[str, Any]) -> datetime:
 def _clear_successful_job_invalidations(project_dir: Path, target_phase: int, started_at: datetime) -> None:
     if target_phase <= 3:
         clear_pipeline_invalidations(project_dir, 1, 2, 3, not_after=started_at)
+    elif target_phase == 4:
+        clear_pipeline_invalidations(project_dir, 1, 2, 3, 4, not_after=started_at)
     else:
         clear_pipeline_invalidations(project_dir, target_phase, not_after=started_at)
 
@@ -1581,7 +1583,7 @@ async def _run_claimed_job_body(
     # `screenwire_project_graph_snapshots` row before the subprocess starts.
     # Fails open: if Supabase is unreachable or no snapshot exists yet, the
     # pipeline falls back to whatever the asset-row hydrate produced (or
-    # rebuilds from parser in Phase 2a).
+    # rebuilds from parser in Phase 3a).
     with suppress(Exception):
         await sync_graph_snapshot_to_local(
             persistence,

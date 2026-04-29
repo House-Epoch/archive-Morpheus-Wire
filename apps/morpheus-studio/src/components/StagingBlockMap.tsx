@@ -222,6 +222,7 @@ interface StagingBlockMapProps {
   propsPresent?: string[];
   locationName?: string;
   entityNames?: Record<string, string>;
+  positionBlockTokens?: string[];
   compact?: boolean;
 }
 
@@ -231,6 +232,7 @@ export function StagingBlockMap({
   propsPresent = [],
   locationName,
   entityNames,
+  positionBlockTokens = [],
   compact = false,
 }: StagingBlockMapProps) {
   const beats = useMemo(
@@ -275,6 +277,7 @@ export function StagingBlockMap({
   const castById = Object.fromEntries(castLayout.map((point) => [point.id, point]));
   const propById = Object.fromEntries(propLayout.map((point) => [point.id, point]));
   const gazeRelations = castGazeEntries(beat, visibleCast, visibleProps);
+  const visiblePositionTokens = [...new Set(positionBlockTokens.map((token) => token.trim()).filter(Boolean))].slice(0, 8);
 
   return (
     <div className={`staging-block-map ${compact ? 'is-compact' : ''}`}>
@@ -399,6 +402,13 @@ export function StagingBlockMap({
           </div>
         ))}
       </div>
+      {!compact && visiblePositionTokens.length > 0 && (
+        <div className="staging-position-token-strip" aria-label="Position block tokens">
+          {visiblePositionTokens.map((token) => (
+            <code key={token}>{token}</code>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

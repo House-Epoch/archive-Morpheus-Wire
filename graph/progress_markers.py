@@ -17,7 +17,7 @@ existing `"` get demoted to `'` so the key-value regex in the worker stays
 simple.
 
 Why a dedicated module: run_pipeline.py has its own `emit_substage()` but
-the graph/* modules (frame_enricher, grok_tagger, continuity_validator,
+the graph/* modules (frame_enricher, continuity_validator,
 qa_agent) run either inline in the subprocess OR imported by scripts that
 don't see run_pipeline's helpers. A shared module keeps the wire format
 in one place so the worker regex and the producers never drift.

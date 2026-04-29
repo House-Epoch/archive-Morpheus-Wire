@@ -308,9 +308,9 @@ def test_workspace_snapshot_reports_skeleton_review_after_initial_cc_completion(
     assert snapshot["project"]["status"] == "skeleton_review"
 
 
-def _pipeline_runtime_progress_phase_2_fixture(tmp_path: Path) -> dict[str, Any]:
+def _pipeline_runtime_progress_phase_3_fixture(tmp_path: Path) -> dict[str, Any]:
     """Shared fixture for the graph_state_persistence 2026-04-23 Fix 1 tests:
-    a project whose manifest has phases 0 + 1 complete and phase 2 pending,
+    a project whose manifest has phases 0-2 complete and phase 3 pending,
     with a 3-frame graph where no frame carries enrichment. That produces
     a stable "Building narrative graph..." / ~48% baseline on the main
     runtime-progress path — exactly the state the stalled-pipeline_jobs
@@ -325,8 +325,9 @@ def _pipeline_runtime_progress_phase_2_fixture(tmp_path: Path) -> dict[str, Any]
                 "phases": {
                     "phase_0": {"status": "complete"},
                     "phase_1": {"status": "complete"},
-                    "phase_2": {"status": "ready"},
-                    "phase_3": {"status": "ready"},
+                    "phase_2": {"status": "complete"},
+                    "phase_3": {"status": "complete"},
+                    "phase_4": {"status": "ready"},
                 },
             },
             indent=2,
@@ -356,7 +357,7 @@ def test_pipeline_runtime_progress_running_job_preserves_existing_progress(tmp_p
     pass through the existing on-disk progress verbatim. This guards
     against regressions when the new `pipeline_job_status` parameter is
     wired in everywhere."""
-    manifest = _pipeline_runtime_progress_phase_2_fixture(tmp_path)
+    manifest = _pipeline_runtime_progress_phase_3_fixture(tmp_path)
 
     baseline = pipeline_runtime_progress(tmp_path, manifest, 3)
 
@@ -370,7 +371,7 @@ def test_pipeline_runtime_progress_running_job_preserves_existing_progress(tmp_p
         tmp_path, manifest, 3, pipeline_job_status=running_status
     )
 
-    assert decorated["activePhase"] == baseline["activePhase"] == 2
+    assert decorated["activePhase"] == baseline["activePhase"] == 3
     assert decorated["progress"] == baseline["progress"]
     assert decorated["message"] == baseline["message"]
     # The enrichment sub-progress shape (or None) must pass through
@@ -385,7 +386,7 @@ def test_pipeline_runtime_progress_error_job_emits_failure_tuple(tmp_path: Path)
     100%!) so the segmented bar lands at a stable, recognizable
     position. `retryable` defaults to True so the UI shows the Retry CTA.
     """
-    manifest = _pipeline_runtime_progress_phase_2_fixture(tmp_path)
+    manifest = _pipeline_runtime_progress_phase_3_fixture(tmp_path)
 
     error_status = {
         "status": "error",
@@ -400,8 +401,8 @@ def test_pipeline_runtime_progress_error_job_emits_failure_tuple(tmp_path: Path)
         tmp_path, manifest, 3, pipeline_job_status=error_status
     )
 
-    assert result["activePhase"] == 2
-    # End of phase 2 band (30 + 12 = 42). Must NOT be 100 because that
+    assert result["activePhase"] == 3
+    # End of phase 3 band (30 + 12 = 42). Must NOT be 100 because that
     # would let the workspace read as "done" for a failed build.
     assert result["progress"] == 42
     assert result["message"] == "pydantic_validation"
@@ -420,7 +421,7 @@ def test_pipeline_runtime_progress_error_job_without_failure_cause_falls_back(
     by the generic-exit handler before Fix 3 lands), the surfaced message
     falls back to the literal "Build failed" copy so the UI still
     surfaces *something* actionable."""
-    manifest = _pipeline_runtime_progress_phase_2_fixture(tmp_path)
+    manifest = _pipeline_runtime_progress_phase_3_fixture(tmp_path)
 
     error_status = {
         "status": "error",
@@ -446,7 +447,7 @@ def test_pipeline_runtime_progress_stale_running_job_emits_stalled_tuple(
     of freezing on a "Building..." string that will never advance. The
     underlying progress number is preserved so the segmented bar does
     not visually reset when the stall detector fires."""
-    manifest = _pipeline_runtime_progress_phase_2_fixture(tmp_path)
+    manifest = _pipeline_runtime_progress_phase_3_fixture(tmp_path)
     baseline = pipeline_runtime_progress(tmp_path, manifest, 3)
 
     stale_ts = (datetime.now(timezone.utc)).timestamp() - 120  # 2 min old
@@ -464,7 +465,7 @@ def test_pipeline_runtime_progress_stale_running_job_emits_stalled_tuple(
         tmp_path, manifest, 3, pipeline_job_status=running_stale_status
     )
 
-    assert result["activePhase"] == 2
+    assert result["activePhase"] == 3
     assert result["progress"] == baseline["progress"]
     assert result["message"] == "Build appears stalled — investigating..."
     sub = result["subProgress"]
@@ -481,9 +482,9 @@ def test_pipeline_runtime_progress_reports_phase_1_scene_checkpoint(tmp_path: Pa
                 "projectName": "Checkpoint Project",
                 "phases": {
                     "phase_0": {"status": "complete"},
-                    "phase_1": {"status": "running"},
-                    "phase_2": {"status": "ready"},
-                    "phase_3": {"status": "ready"},
+                        "phase_1": {"status": "complete"},
+                        "phase_2": {"status": "running"},
+                        "phase_3": {"status": "ready"},
                 },
             },
             indent=2,
@@ -491,11 +492,11 @@ def test_pipeline_runtime_progress_reports_phase_1_scene_checkpoint(tmp_path: Pa
     )
     _write(tmp_path / "creative_output" / "outline_skeleton.md", "# Scene 1\n# Scene 2\n# Scene 3\n# Scene 4\n")
     _write(
-        tmp_path / "logs" / "pipeline" / "phase_1_checkpoint.json",
+        tmp_path / "logs" / "pipeline" / "phase_2_checkpoint.json",
         json.dumps(
             {
-                "phase": 1,
-                "stage": "skeleton_complete",
+                "phase": 2,
+                "stage": "prose_running",
                 "expected_scene_count": 4,
                 "completed_scene_count": 2,
                 "missing_scene_count": 2,
@@ -511,7 +512,7 @@ def test_pipeline_runtime_progress_reports_phase_1_scene_checkpoint(tmp_path: Pa
         3,
     )
 
-    assert details["activePhase"] == 1
+    assert details["activePhase"] == 2
     assert 20 < details["progress"] < 30
     assert details["message"] == "Writing scene prose (2/4 scenes complete)..."
 
@@ -860,7 +861,8 @@ def test_workspace_snapshot_reports_reference_generation_after_entity_gate(tmp_p
                     "phase_0": {"status": "complete"},
                     "phase_1": {"status": "complete"},
                     "phase_2": {"status": "complete"},
-                    "phase_3": {"status": "ready"},
+                    "phase_3": {"status": "complete"},
+                    "phase_4": {"status": "ready"},
                 },
                 "cast": [{"castId": "cast_001", "compositePath": "cast/composites/cast_001_ref.png"}],
                 "frames": [{"frameId": "f_001"}],
@@ -883,7 +885,7 @@ def test_workspace_snapshot_reports_reference_generation_after_entity_gate(tmp_p
     )
 
     snapshot = build_workspace_snapshot(project_id, project_dir)
-    runtime = pipeline_runtime_progress(project_dir, json.loads((project_dir / "project_manifest.json").read_text()), 6)
+    runtime = pipeline_runtime_progress(project_dir, json.loads((project_dir / "project_manifest.json").read_text()), 7)
 
     assert snapshot["project"]["status"] == "generating_references"
     assert snapshot["project"]["progress"] == runtime["progress"] == 42
@@ -1082,7 +1084,7 @@ def test_workspace_snapshot_treats_dirty_frames_as_generating_even_when_files_ex
         json.dumps(
             {
                 "approvals": {"referencesApprovedAt": "2026-04-13T07:00:00Z"},
-                "pipelineInvalidations": {"phase_4": {"phase": 4, "dirtyAt": "2026-04-13T07:01:00Z"}},
+                "pipelineInvalidations": {"phase_5": {"phase": 5, "dirtyAt": "2026-04-13T07:01:00Z"}},
             },
             indent=2,
         ),
@@ -1225,7 +1227,7 @@ def test_rewind_manifest_phases_marks_requested_phase_ready(tmp_path: Path) -> N
         json.dumps(
             {
                 "projectName": "Project One",
-                "phases": {f"phase_{idx}": {"status": "complete"} for idx in range(7)},
+                    "phases": {f"phase_{idx}": {"status": "complete"} for idx in range(8)},
             },
             indent=2,
         ),
@@ -1278,9 +1280,9 @@ def test_mark_project_file_change_rewinds_preproduction_for_creative_output_upda
     assert "referencesApprovedAt" not in state["approvals"]
     assert "timelineApprovedAt" not in state["approvals"]
     assert "videoApprovedAt" not in state["approvals"]
-    assert set(state["pipelineInvalidations"]) >= {"phase_2", "phase_3", "phase_4", "phase_5"}
-    assert manifest["phases"]["phase_2"]["status"] == "ready"
-    assert manifest["phases"]["phase_3"]["status"] == "pending"
+    assert set(state["pipelineInvalidations"]) >= {"phase_3", "phase_4", "phase_5", "phase_6", "phase_7"}
+    assert manifest["phases"]["phase_3"]["status"] == "ready"
+    assert manifest["phases"]["phase_4"]["status"] == "pending"
     assert snapshot["project"]["status"] == "skeleton_review"
 
 
@@ -1306,7 +1308,7 @@ def test_mark_project_file_change_for_graph_artifacts_only_invalidates_downstrea
     assert state["approvals"]["referencesApprovedAt"] == "2026-04-13T07:05:00Z"
     assert "timelineApprovedAt" not in state["approvals"]
     assert "videoApprovedAt" not in state["approvals"]
-    assert set(state["pipelineInvalidations"]) >= {"phase_4", "phase_5"}
+    assert set(state["pipelineInvalidations"]) >= {"phase_5", "phase_6", "phase_7"}
 
 
 def test_workspace_snapshot_prefers_dirty_preproduction_over_existing_complete_artifacts(tmp_path: Path) -> None:
@@ -1547,7 +1549,7 @@ def test_derive_pipeline_blocked_returns_none_when_no_phase_blocked() -> None:
 def test_derive_pipeline_blocked_explicit_phase_status() -> None:
     manifest = {
         "phases": {
-            "phase_3": {
+            "phase_4": {
                 "status": "blocked",
                 "blockedReason": "reference_assets_incomplete",
                 "blockedAt": "2026-04-26T11:25:43+00:00",
@@ -1557,7 +1559,7 @@ def test_derive_pipeline_blocked_explicit_phase_status() -> None:
     }
     blocked = derive_pipeline_blocked(manifest)
     assert blocked is not None
-    assert blocked["phase"] == 3
+    assert blocked["phase"] == 4
     assert blocked["phaseLabel"] == "References"
     assert blocked["reason"] == "reference_assets_incomplete"
     assert blocked["blockedAt"] == "2026-04-26T11:25:43+00:00"
@@ -1571,11 +1573,11 @@ def test_derive_pipeline_blocked_picks_latest_explicit_block() -> None:
     # operator-actionable signal — assert the tie-break behaviour explicitly.
     manifest = {
         "phases": {
-            "phase_3": {
+            "phase_4": {
                 "status": "blocked",
                 "blockedReason": "reference_assets_incomplete",
             },
-            "phase_5": {
+            "phase_6": {
                 "status": "blocked",
                 "blockedReason": "video_clips_incomplete",
             },
@@ -1583,20 +1585,20 @@ def test_derive_pipeline_blocked_picks_latest_explicit_block() -> None:
     }
     blocked = derive_pipeline_blocked(manifest)
     assert blocked is not None
-    assert blocked["phase"] == 5
+    assert blocked["phase"] == 6
     assert blocked["reason"] == "video_clips_incomplete"
 
 
-def test_derive_pipeline_blocked_infers_phase5_from_artifacts() -> None:
+def test_derive_pipeline_blocked_infers_phase6_from_artifacts() -> None:
     # The exact shape behind the live Frame Budget Test stall: manifest claims
-    # phase_5 complete (worker subprocess returned 0), but allClipsReady is
+    # phase_6 complete (worker subprocess returned 0), but allClipsReady is
     # False because every Replicate call in the sweep failed. derive_pipeline_blocked
     # must infer the block so the UI surfaces "Video blocked" instead of parking
     # on a stale "RENDERING VIDEO 75%" pill.
     manifest = {
         "phases": {
-            "phase_4": {"status": "complete"},
             "phase_5": {"status": "complete"},
+            "phase_6": {"status": "complete"},
         }
     }
     artifact_progress = {
@@ -1608,14 +1610,14 @@ def test_derive_pipeline_blocked_infers_phase5_from_artifacts() -> None:
     }
     blocked = derive_pipeline_blocked(manifest, artifact_progress)
     assert blocked is not None
-    assert blocked["phase"] == 5
+    assert blocked["phase"] == 6
     assert blocked["reason"] == "video_clips_incomplete"
     assert blocked["details"] == {"expected_clips": 64, "produced_clips": 0}
     assert blocked["source"] == "inferred_from_artifacts"
 
 
-def test_derive_pipeline_blocked_infers_phase4_from_artifacts() -> None:
-    manifest = {"phases": {"phase_4": {"status": "complete"}}}
+def test_derive_pipeline_blocked_infers_phase5_from_artifacts() -> None:
+    manifest = {"phases": {"phase_5": {"status": "complete"}}}
     artifact_progress = {
         "expectedFrameCount": 20,
         "composedFrameCount": 0,
@@ -1625,7 +1627,7 @@ def test_derive_pipeline_blocked_infers_phase4_from_artifacts() -> None:
     }
     blocked = derive_pipeline_blocked(manifest, artifact_progress)
     assert blocked is not None
-    assert blocked["phase"] == 4
+    assert blocked["phase"] == 5
     assert blocked["reason"] == "composed_frames_incomplete"
     assert blocked["details"] == {"expected_frames": 20, "produced_frames": 0}
     assert blocked["source"] == "inferred_from_artifacts"

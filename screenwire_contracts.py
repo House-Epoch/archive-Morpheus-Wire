@@ -75,24 +75,12 @@ DEFAULT_FRAME_BUDGET: int | None = None
 
 DEFAULT_DIALOGUE_WORKFLOW: dict = {
     "enabled": True,
-    "version": "grok-4.2-recovery-universal",
+    "version": "deterministic-dialogue-validation-v1",
     "agents": [
         {
-            "name": "extraction_recovery",
-            "promptFile": "agent_prompts/dialogue_extraction_recovery.md",
-            "runsOn": "skeleton_load",
+            "name": "deterministic_dialogue_validator",
+            "runsOn": "phase_3_prompt_generation",
             "alwaysRun": True,
-        },
-        {
-            "name": "mapping_assignment",
-            "promptFile": "agent_prompts/dialogue_mapping_assignment.md",
-            "runsOn": "after_extraction",
-            "usesCreativeFreedomTier": True,
-        },
-        {
-            "name": "confirmation_validation",
-            "promptFile": "agent_prompts/dialogue_confirmation_validation.md",
-            "runsOn": "before_prompt_generation",
             "enforcesCreativeFreedomTier": True,
         },
     ],

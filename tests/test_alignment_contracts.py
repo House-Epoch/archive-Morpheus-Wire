@@ -4,6 +4,7 @@ import asyncio
 import base64
 import importlib
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -42,13 +43,15 @@ import run_pipeline
 from run_pipeline import (
     _frame_prompt_requires_sensitive_context,
     _agent_prompt_cache_key,
-    _run_phase_2_postprocessing,
+    _run_phase_3_postprocessing,
     _resolve_regen_image_size,
-    phase_5_video,
+    phase_6_video_generation,
     quality_gate_phase_1,
     quality_gate_phase_2,
+    quality_gate_phase_3,
     quality_gate_phase_4,
     quality_gate_phase_5,
+    quality_gate_phase_6,
 )
 from tests.live_smoke_graph import build_live_smoke_graph
 
@@ -108,7 +111,7 @@ def test_materialize_manifest_preserves_runtime_frame_fields(tmp_path: Path) -> 
     assert "stickinessLevel" not in manifest
 
 
-def test_rehydrate_phase_2_from_manifest_assigns_provenance_to_new_cast_states(tmp_path: Path) -> None:
+def test_rehydrate_phase_3_from_manifest_assigns_provenance_to_new_cast_states(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
     graph.cast["cast_ally"] = CastNode(
         cast_id="cast_ally",
@@ -145,16 +148,16 @@ def test_rehydrate_phase_2_from_manifest_assigns_provenance_to_new_cast_states(t
     ]
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
-    restored = run_pipeline._rehydrate_phase_2_from_manifest(tmp_path, graph)
+    restored = run_pipeline._rehydrate_phase_3_from_manifest(tmp_path, graph)
 
     assert restored >= 1
     state = graph.cast_frame_states["cast_ally@f_002"]
     assert state.emotion == "focused"
     assert state.provenance.source_prose_chunk == graph.frames["f_002"].source_text
-    assert state.provenance.generated_by == "phase_2_manifest_rehydrate"
+    assert state.provenance.generated_by == "phase_3_manifest_rehydrate"
 
 
-def test_verify_prerequisites_allows_phase_four_with_completed_manifest_despite_reuse_warnings(
+def test_verify_prerequisites_allows_phase_five_with_completed_manifest_despite_reuse_warnings(
     tmp_path: Path, monkeypatch
 ) -> None:
     manifest_path = tmp_path / "project_manifest.json"
@@ -163,9 +166,10 @@ def test_verify_prerequisites_allows_phase_four_with_completed_manifest_despite_
             {
                 "phases": {
                     "phase_0": {"status": "complete"},
-                    "phase_1": {"status": "complete"},
-                    "phase_2": {"status": "complete"},
-                    "phase_3": {"status": "complete"},
+                        "phase_1": {"status": "complete"},
+                        "phase_2": {"status": "complete"},
+                        "phase_3": {"status": "complete"},
+                        "phase_4": {"status": "complete"},
                 }
             },
             indent=2,
@@ -180,7 +184,7 @@ def test_verify_prerequisites_allows_phase_four_with_completed_manifest_despite_
         lambda phase_num, _project_dir: (False, [f"phase_{phase_num} artifacts incomplete"]),
     )
 
-    run_pipeline.verify_prerequisites(4)
+    run_pipeline.verify_prerequisites(5)
 
 
 def test_build_context_seed_surfaces_creative_freedom_and_dialogue_workflow(tmp_path: Path) -> None:
@@ -199,8 +203,8 @@ def test_build_context_seed_surfaces_creative_freedom_and_dialogue_workflow(tmp_
             "dialoguePolicy": "Dialogue policy sentence.",
             "dialogueWorkflow": {
                 "enabled": True,
-                "version": "grok-4.2-recovery-universal",
-                "agents": [{"name": "extraction_recovery", "runsOn": "skeleton_load"}],
+                "version": "deterministic-dialogue-validation-v1",
+                "agents": [{"name": "deterministic_dialogue_validator", "runsOn": "phase_3_prompt_generation"}],
             },
         },
     )
@@ -212,8 +216,8 @@ def test_build_context_seed_surfaces_creative_freedom_and_dialogue_workflow(tmp_
     assert "Permission sentence." in seed
     assert "Failure mode sentence." in seed
     assert "## Dialogue Workflow (Extracted)" in seed
-    assert "grok-4.2-recovery-universal" in seed
-    assert "`extraction_recovery`" in seed
+    assert "deterministic-dialogue-validation-v1" in seed
+    assert "`deterministic_dialogue_validator`" in seed
 
 
 def test_cc_parser_extracts_per_frame_eyeline_and_facing_overrides() -> None:
@@ -648,7 +652,7 @@ def test_dialogue_validator_strict_flags_rewritten_line(tmp_path: Path) -> None:
             "creativeFreedomPermission": "Strict permission.",
             "creativeFreedomFailureModes": "No drift.",
             "dialoguePolicy": "Word for word only.",
-            "dialogueWorkflow": {"enabled": True, "version": "grok-4.2-recovery-universal"},
+            "dialogueWorkflow": {"enabled": True, "version": "deterministic-dialogue-validation-v1"},
         },
     )
     _write_json(
@@ -1191,6 +1195,74 @@ def test_parse_cc_output_recovers_inline_dialogue_from_untagged_frames(tmp_path:
     assert parsed_graph.frames["f_002"].is_dialogue is True
 
 
+def test_parse_cc_output_applies_writer_frame_contracts(tmp_path: Path) -> None:
+    creative_dir = tmp_path / "creative_output"
+    creative_dir.mkdir(parents=True, exist_ok=True)
+    skeleton_text = """
+///CAST: id=cast_mei | name=Mei
+///LOCATION: id=loc_room | name=Room
+///LOCATION_DIR: id=loc_room | north=window wall | south=door wall
+///PROP: id=prop_letter | name=Letter
+///SCENE: id=scene_01 | title=Letter | location=loc_room | time_of_day=night | int_ext=INT | cast=cast_mei | props=prop_letter
+""".strip()
+    creative_text = """
+///SCENE: id=scene_01 | title=Letter | location=loc_room | time_of_day=night | int_ext=INT | cast=cast_mei | props=prop_letter
+/// cast:Mei | cam:north | looking_at:Mei=prop_letter | facing_towards:Mei=profile_left | eye_direction:Mei=downward
+Mei opens the letter beside the window.
+///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1
+| action_summary: Mei opens the letter beside the window.
+| video_optimized_prompt_block: Mei stands beside the window and opens the letter in soft ambient light.
+| visual_flow_element: action
+| emotional_arc: rising
+| composition.shot: medium
+| composition.angle: eye_level
+| composition.movement: slow_push
+| composition.focus: prop
+| environment.lighting.direction: ambient
+| environment.lighting.quality: soft
+| environment.lighting.color_temp: cool_blue
+| environment.atmosphere.weather: rain
+| background.depth_layers: window, Mei, dark room
+| directing.dramatic_purpose: reveal
+| directing.beat_turn: Mei discovers the message.
+| directing.pov_owner: cast_mei
+| cast.cast_mei.screen_position: frame_left
+| cast.cast_mei.emotion: anxious_focus
+| cast.cast_mei.posture: standing
+| prop.prop_letter.condition: opened
+| prop.prop_letter.holder_cast_id: cast_mei
+| prop.prop_letter.screen_position: frame_center
+| prop.prop_letter.frame_role: active_focal
+| location.loc_room.atmosphere_override: rain-muted quiet
+| location.loc_room.lighting_override: cool window light
+""".strip()
+    (creative_dir / "outline_skeleton.md").write_text(skeleton_text, encoding="utf-8")
+    (creative_dir / "creative_output.md").write_text(creative_text, encoding="utf-8")
+
+    parsed_graph = parse_cc_output(
+        tmp_path,
+        ProjectNode(project_id="sw_test_frame_contracts", title="Frame Contracts"),
+    )
+
+    frame = parsed_graph.frames["f_001"]
+    assert frame.action_summary == "Mei opens the letter beside the window."
+    assert frame.visual_flow_element == "action"
+    assert frame.composition.movement == "slow_push"
+    assert frame.environment.lighting.quality == LightingQuality.SOFT
+    assert frame.directing.dramatic_purpose == "reveal"
+    cast_state = parsed_graph.cast_frame_states["cast_mei@f_001"]
+    assert cast_state.screen_position == "frame_left"
+    assert cast_state.emotion == "anxious_focus"
+    assert cast_state.position_block_token
+    prop_state = parsed_graph.prop_frame_states["prop_letter@f_001"]
+    assert prop_state.condition == "opened"
+    assert prop_state.frame_role.value == "active_focal"
+    assert prop_state.position_block_token
+    location_state = parsed_graph.location_frame_states["loc_room@f_001"]
+    assert location_state.atmosphere_override == "rain-muted quiet"
+    assert location_state.position_block_token
+
+
 def test_validate_continuity_uses_registry_backed_cast_states(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
     GraphStore(tmp_path).save(graph)
@@ -1218,7 +1290,7 @@ def test_frame_context_returns_registry_state_for_all_entities(tmp_path: Path) -
     assert context["location_state"]["lighting_override"] == "registry-location"
 
 
-def test_quality_gate_phase_5_flags_missing_video_prompt_json(tmp_path: Path) -> None:
+def test_quality_gate_phase_6_flags_missing_video_prompt_json(tmp_path: Path) -> None:
     _write_json(
         tmp_path / "project_manifest.json",
         {"frames": [{"frameId": "f_001"}]},
@@ -1227,24 +1299,145 @@ def test_quality_gate_phase_5_flags_missing_video_prompt_json(tmp_path: Path) ->
     clip_path.parent.mkdir(parents=True, exist_ok=True)
     clip_path.write_bytes(b"0" * 12000)
 
-    issues = quality_gate_phase_5(tmp_path)
+    issues = quality_gate_phase_6(tmp_path)
 
     assert any("missing video prompt JSON" in issue for issue in issues)
 
 
-def test_quality_gate_phase_1_allows_single_scene_short_project(tmp_path: Path) -> None:
+def test_quality_gate_phase_2_allows_single_scene_short_project(tmp_path: Path) -> None:
     _write_json(tmp_path / "source_files" / "onboarding_config.json", {"frameBudget": 20})
     creative_dir = tmp_path / "creative_output"
     creative_dir.mkdir(parents=True, exist_ok=True)
-    (creative_dir / "creative_output.md").write_text("x" * 6000, encoding="utf-8")
+    (creative_dir / "creative_output.md").write_text(
+        "///SCENE: id=scene_01 | title=One | location=loc_room | cast=cast_mei\n\n"
+        "/// cast:Mei | cam:north | looking_at:Mei=window | facing_towards:Mei=profile_left | eye_direction:Mei=forward\n"
+        + ("One scene prose.\n" * 500)
+        + "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1\n"
+        "| action_summary: Mei looks toward the window.\n"
+        "| video_optimized_prompt_block: Mei stands in the room looking toward the window.\n"
+        "| visual_flow_element: establishment\n"
+        "| emotional_arc: static\n"
+        "| composition.shot: medium\n"
+        "| composition.angle: eye_level\n"
+        "| composition.movement: static\n"
+        "| composition.focus: character\n"
+        "| environment.lighting.direction: ambient\n"
+        "| environment.lighting.quality: soft\n"
+        "| directing.dramatic_purpose: establish\n"
+        "| directing.beat_turn: Mei is established.\n"
+        "| directing.pov_owner: audience\n",
+        encoding="utf-8",
+    )
     (creative_dir / "outline_skeleton.md").write_text("# Outline\n", encoding="utf-8")
     scenes_dir = creative_dir / "scenes"
     scenes_dir.mkdir(parents=True, exist_ok=True)
     (scenes_dir / "scene_01.md").write_text("One scene.\n", encoding="utf-8")
 
-    issues = quality_gate_phase_1(tmp_path)
+    issues = quality_gate_phase_2(tmp_path)
 
     assert not issues
+
+
+def test_quality_gate_phase_2_rejects_prose_without_parser_frame_markers(tmp_path: Path) -> None:
+    _write_json(tmp_path / "source_files" / "onboarding_config.json", {"frameBudget": 20})
+    creative_dir = tmp_path / "creative_output"
+    creative_dir.mkdir(parents=True, exist_ok=True)
+    (creative_dir / "creative_output.md").write_text(
+        "///SCENE: id=scene_01 | title=One | location=loc_room | cast=cast_mei\n\n"
+        + ("1. [CAMERA NORTH] Numbered prose is not a parser frame marker.\n" * 120),
+        encoding="utf-8",
+    )
+    (creative_dir / "outline_skeleton.md").write_text("# Outline\n", encoding="utf-8")
+    scenes_dir = creative_dir / "scenes"
+    scenes_dir.mkdir(parents=True, exist_ok=True)
+    (scenes_dir / "scene_01.md").write_text("One scene.\n", encoding="utf-8")
+
+    issues = quality_gate_phase_2(tmp_path)
+
+    assert any("no parser frame markers" in issue for issue in issues)
+
+
+def test_quality_gate_phase_2_rejects_invalid_frame_contract_enum(tmp_path: Path) -> None:
+    _write_json(tmp_path / "source_files" / "onboarding_config.json", {"frameBudget": 20})
+    creative_dir = tmp_path / "creative_output"
+    creative_dir.mkdir(parents=True, exist_ok=True)
+    (creative_dir / "creative_output.md").write_text(
+        "///SCENE: id=scene_01 | title=One | location=loc_room | cast=cast_mei\n\n"
+        "/// cast:Mei | cam:north | looking_at:Mei=window | facing_towards:Mei=profile_left | eye_direction:Mei=forward\n"
+        + ("Mei looks toward the window.\n" * 500)
+        + "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1\n"
+        "| action_summary: Mei looks toward the window.\n"
+        "| video_optimized_prompt_block: Mei stands in the room looking toward the window.\n"
+        "| visual_flow_element: establishment\n"
+        "| emotional_arc: static\n"
+        "| composition.shot: medium\n"
+        "| composition.angle: eye_level\n"
+        "| composition.movement: static\n"
+        "| composition.focus: character\n"
+        "| environment.lighting.direction: ambient\n"
+        "| environment.lighting.quality: soft\n"
+        "| directing.dramatic_purpose: establish\n"
+        "| directing.beat_turn: Mei is established.\n"
+        "| directing.pov_owner: audience\n"
+        "| cast.cast_mei.screen_position: frame_center\n"
+        "| cast.cast_mei.looking_at: window\n"
+        "| cast.cast_mei.facing_direction: profile_left\n"
+        "| cast.cast_mei.eye_direction: forward\n"
+        "| cast.cast_mei.emotion: restless\n"
+        "| cast.cast_mei.posture: lounging\n",
+        encoding="utf-8",
+    )
+    (creative_dir / "outline_skeleton.md").write_text("# Outline\n", encoding="utf-8")
+    scenes_dir = creative_dir / "scenes"
+    scenes_dir.mkdir(parents=True, exist_ok=True)
+    (scenes_dir / "scene_01.md").write_text("One scene.\n", encoding="utf-8")
+
+    issues = quality_gate_phase_2(tmp_path)
+
+    assert any("cast.cast_mei.posture" in issue and "lounging" in issue for issue in issues)
+
+
+def test_assemble_creative_output_repairs_missing_scene_headers_and_escaped_newlines(tmp_path: Path) -> None:
+    creative_dir = tmp_path / "creative_output"
+    scenes_dir = creative_dir / "scenes"
+    scenes_dir.mkdir(parents=True)
+    (creative_dir / "outline_skeleton.md").write_text(
+        "///SCENE: id=scene_01 | title=One | location=loc_room | cast=cast_mei\n"
+        "///SCENE: id=scene_02 | title=Two | location=loc_room | cast=cast_mei\n",
+        encoding="utf-8",
+    )
+    (scenes_dir / "scene_01_draft.md").write_text(
+        "///SCENE: id=scene_01 | title=One | location=loc_room | cast=cast_mei\n\n"
+        "/// cast:Mei | cam:north\n"
+        "One.\n",
+        encoding="utf-8",
+    )
+    (scenes_dir / "scene_02_draft.md").write_text(
+        "/// cast:Mei | cam:south&#10;Two.&#10;"
+        "///FRAME_CONTRACT: scene_id=scene_02 | local_frame=1&#10;"
+        "| action_summary: Mei turns south.&#10;"
+        "| video_optimized_prompt_block: Mei turns south in the room.&#10;"
+        "| visual_flow_element: action&#10;"
+        "| emotional_arc: static&#10;"
+        "| composition.shot: medium&#10;"
+        "| composition.angle: eye_level&#10;"
+        "| composition.movement: static&#10;"
+        "| composition.focus: character&#10;"
+        "| environment.lighting.direction: ambient&#10;"
+        "| environment.lighting.quality: soft&#10;"
+        "| directing.dramatic_purpose: continuity&#10;"
+        "| directing.beat_turn: Mei changes direction.&#10;"
+        "| directing.pov_owner: audience&#10;"
+        "///CONTRACT: scene_number=2\n| frame_count: 1\n",
+        encoding="utf-8",
+    )
+
+    output_path = run_pipeline._assemble_creative_output_from_drafts(tmp_path, [1, 2])
+    assembled = output_path.read_text(encoding="utf-8")
+
+    assert "&#10;" not in assembled
+    assert "///SCENE: id=scene_02 | title=Two" in assembled
+    assert len(list(re.finditer(r"^///SCENE:\s", assembled, flags=re.MULTILINE))) == 2
 
 
 def test_phase_1_resume_skips_agents_when_scene_drafts_already_exist(
@@ -1410,7 +1603,7 @@ def test_frame_enricher_cli_worker_uses_unlimited_agent_timeout(tmp_path: Path, 
     assert stream_output_seen == [False]
 
 
-def test_quality_gate_phase_2_allows_single_protagonist_short_project(
+def test_quality_gate_phase_3_allows_single_protagonist_short_project(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
@@ -1438,12 +1631,12 @@ def test_quality_gate_phase_2_allows_single_protagonist_short_project(
     monkeypatch.setattr(graph.store, "GraphStore", FakeStore)
     monkeypatch.setattr(graph.api, "get_frame_cast_state_models", lambda *_args, **_kwargs: [])
 
-    issues = quality_gate_phase_2(tmp_path)
+    issues = quality_gate_phase_3(tmp_path)
 
     assert not any("cast profile" in issue for issue in issues)
 
 
-def test_quality_gate_phase_2_flags_low_dialogue_density(
+def test_quality_gate_phase_3_flags_low_dialogue_density(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
@@ -1492,12 +1685,12 @@ def test_quality_gate_phase_2_flags_low_dialogue_density(
         lambda *_args, **_kwargs: [SimpleNamespace(cast_id="cast_001", frame_role="subject")],
     )
 
-    issues = quality_gate_phase_2(tmp_path)
+    issues = quality_gate_phase_3(tmp_path)
 
     assert any("Dialogue density too low" in issue for issue in issues)
 
 
-def test_quality_gate_phase_2_flags_dialogue_frame_coverage_mismatch(
+def test_quality_gate_phase_3_flags_dialogue_frame_coverage_mismatch(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
@@ -1555,12 +1748,12 @@ def test_quality_gate_phase_2_flags_dialogue_frame_coverage_mismatch(
         lambda *_args, **_kwargs: [SimpleNamespace(cast_id="cast_001", frame_role="subject")],
     )
 
-    issues = quality_gate_phase_2(tmp_path)
+    issues = quality_gate_phase_3(tmp_path)
 
     assert any("Dialogue coverage mismatch" in issue for issue in issues)
 
 
-def test_quality_gate_phase_2_exempts_voice_over_primary_speaker_visibility(
+def test_quality_gate_phase_3_exempts_voice_over_primary_speaker_visibility(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
@@ -1616,7 +1809,7 @@ def test_quality_gate_phase_2_exempts_voice_over_primary_speaker_visibility(
         lambda *_args, **_kwargs: SimpleNamespace(visible_cast_ids=[]),
     )
 
-    issues = quality_gate_phase_2(tmp_path)
+    issues = quality_gate_phase_3(tmp_path)
 
     assert not any("omit the speaker from visible cast" in issue for issue in issues)
 
@@ -1658,7 +1851,7 @@ def test_resolve_regen_image_size_prefers_current_key_and_rejects_conflicts(tmp_
         raise AssertionError("Expected conflicting size keys to raise ValueError")
 
 
-def test_phase_5_video_skips_refinement_without_xai_key(tmp_path: Path, monkeypatch) -> None:
+def test_phase_6_video_generation_skips_refinement_without_xai_key(tmp_path: Path, monkeypatch) -> None:
     _write_json(tmp_path / "project_manifest.json", {"frames": [{"frameId": "f_001"}]})
     image_path = tmp_path / "frames" / "composed" / "f_001_gen.png"
     image_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1706,7 +1899,7 @@ def test_phase_5_video_skips_refinement_without_xai_key(tmp_path: Path, monkeypa
     monkeypatch.setattr(run_pipeline, "_generate_video_clip", _fake_generate_clip)
     monkeypatch.delenv("XAI_API_KEY", raising=False)
 
-    phase_5_video(False, {})
+    phase_6_video_generation(False, {})
 
     assert recorded == [("graph prompt", 3)]
     prompt_data = json.loads(prompt_path.read_text(encoding="utf-8"))
@@ -1920,7 +2113,7 @@ def test_prompt_size_migration_skill_audits_and_applies(tmp_path: Path) -> None:
     assert json.loads(conflict.read_text(encoding="utf-8"))["image_size"] == "landscape_16_9"
 
 
-def test_run_phase_2_postprocessing_halts_on_validator_failure(tmp_path: Path, monkeypatch) -> None:
+def test_run_phase_3_postprocessing_halts_on_validator_failure(tmp_path: Path, monkeypatch) -> None:
     calls: list[str] = []
 
     def fake_stream(cmd, **_kwargs):
@@ -1935,7 +2128,7 @@ def test_run_phase_2_postprocessing_halts_on_validator_failure(tmp_path: Path, m
     monkeypatch.setattr(run_pipeline, "_reconcile_scene_cast_presence", lambda _project_dir: None)
 
     try:
-        _run_phase_2_postprocessing(tmp_path)
+        _run_phase_3_postprocessing(tmp_path)
     except RuntimeError as exc:
         assert "video-direction validation failed" in str(exc)
     else:
@@ -2023,22 +2216,27 @@ def test_main_resume_stops_after_requested_through_phase(tmp_path: Path, monkeyp
     monkeypatch.setattr(run_pipeline, "start_server", lambda _dry_run: None)
     monkeypatch.setattr(run_pipeline, "wait_for_server", lambda _dry_run: None)
     monkeypatch.setattr(run_pipeline, "stop_server", lambda: None)
-    monkeypatch.setattr(run_pipeline, "phase_2_morpheus", lambda _dry_run, _timers: called.append(2))
-    monkeypatch.setattr(run_pipeline, "phase_3_assets", lambda _dry_run, _timers: called.append(3))
+    monkeypatch.setattr(run_pipeline, "phase_2_creative_writer_rep", lambda _dry_run, _timers: called.append(2))
+    monkeypatch.setattr(run_pipeline, "phase_3_graphing", lambda _dry_run, _timers: called.append(3))
     monkeypatch.setattr(
         run_pipeline,
-        "phase_4_production",
+        "phase_4_reference_image_populate",
         lambda _dry_run, _timers: (_ for _ in ()).throw(AssertionError("phase 4 should not run")),
     )
     monkeypatch.setattr(
         run_pipeline,
-        "phase_5_video",
+        "phase_5_frame_generation",
         lambda _dry_run, _timers: (_ for _ in ()).throw(AssertionError("phase 5 should not run")),
     )
     monkeypatch.setattr(
         run_pipeline,
-        "phase_6_export",
+        "phase_6_video_generation",
         lambda _dry_run, _timers: (_ for _ in ()).throw(AssertionError("phase 6 should not run")),
+    )
+    monkeypatch.setattr(
+        run_pipeline,
+        "phase_7_video_export",
+        lambda _dry_run, _timers: (_ for _ in ()).throw(AssertionError("phase 7 should not run")),
     )
 
     run_pipeline.main()
@@ -2243,7 +2441,7 @@ def test_build_shot_packet_expands_single_explicit_state_for_collective_named_be
     assert shot_packet.visible_cast_ids[:3] == ["cast_nova", "cast_orin", "cast_blaire"]
 
 
-def test_quality_gate_phase_4_flags_prompt_subject_count_contradictions(tmp_path: Path) -> None:
+def test_quality_gate_phase_5_flags_prompt_subject_count_contradictions(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
     graph.frames["f_001"].narrative_beat = "The group of nine tightens together in the room."
     graph.frames["f_001"].action_summary = "The group of nine tightens together in the room."
@@ -2292,7 +2490,7 @@ def test_quality_gate_phase_4_flags_prompt_subject_count_contradictions(tmp_path
         },
     )
 
-    issues = quality_gate_phase_4(tmp_path)
+    issues = quality_gate_phase_5(tmp_path)
 
     assert any("prompt subject-count contradiction" in issue for issue in issues)
 
@@ -2620,7 +2818,7 @@ def test_server_project_api_reads_manifest_from_disk(tmp_path: Path, monkeypatch
     assert len(data["frames"]) == 1
 
 
-def test_phase1_agent_cache_key_is_stable_across_parallel_workers(tmp_path: Path) -> None:
+def test_phase_agent_cache_key_separates_outline_prose_and_frame_workers(tmp_path: Path) -> None:
     creative_key = _agent_prompt_cache_key(
         agent_id="creative_coordinator",
         project_dir=tmp_path,
@@ -2631,7 +2829,14 @@ def test_phase1_agent_cache_key_is_stable_across_parallel_workers(tmp_path: Path
     prose_key = _agent_prompt_cache_key(
         agent_id="prose_worker_scene_07",
         project_dir=tmp_path,
-        model="grok-4.20-reasoning",
+        model="grok-4-1-fast-reasoning",
+        cacheable_system_prompt="base prompt body",
+        trigger_msg="Execute the CRITICAL OVERRIDE at the end of your system prompt. Follow ONLY those instructions. Do not stop or wait for input.",
+    )
+    prose_key_2 = _agent_prompt_cache_key(
+        agent_id="prose_worker_scene_08",
+        project_dir=tmp_path,
+        model="grok-4-1-fast-reasoning",
         cacheable_system_prompt="base prompt body",
         trigger_msg="Execute the CRITICAL OVERRIDE at the end of your system prompt. Follow ONLY those instructions. Do not stop or wait for input.",
     )
@@ -2643,7 +2848,8 @@ def test_phase1_agent_cache_key_is_stable_across_parallel_workers(tmp_path: Path
         trigger_msg="Execute your instructions now. Work autonomously through all steps in your system prompt. Do not stop or wait for input.",
     )
 
-    assert creative_key == prose_key
+    assert prose_key == prose_key_2
+    assert creative_key != prose_key
     assert creative_key != frame_enricher_key
 
 
@@ -2740,9 +2946,9 @@ def test_continuity_validator_partial_role_uses_ambient_field_bundle(tmp_path: P
     )
 
 
-# ── quality_gate_phase_2: frame-budget overshoot warning (2026-04-27) ────────
+# ── quality_gate_phase_3: frame-budget overshoot warning (2026-04-27) ────────
 
-def test_quality_gate_phase_2_warns_on_frame_budget_overshoot(tmp_path: Path) -> None:
+def test_quality_gate_phase_3_warns_on_frame_budget_overshoot(tmp_path: Path) -> None:
     # frameBudget=10 but graph landed 16 frames (>1.5×). Should produce a
     # warning string in the issues list. Non-blocking — run_quality_gate
     # logs and proceeds — so the test only checks that the surface exists.
@@ -2763,7 +2969,7 @@ def test_quality_gate_phase_2_warns_on_frame_budget_overshoot(tmp_path: Path) ->
         ),
         encoding="utf-8",
     )
-    # Stub the rest of Phase 2 so quality_gate_phase_2 can run without a
+    # Stub the rest of Phase 3 so quality_gate_phase_3 can run without a
     # full graph artefact set. Only the budget-overshoot path is asserted.
     (tmp_path / "dialogue.json").write_text(json.dumps({"lines": [{"text": "hi"}, {"text": "bye"}, {"text": "ok"}]}), encoding="utf-8")
     (tmp_path / "cast").mkdir(parents=True, exist_ok=True)
@@ -2775,12 +2981,12 @@ def test_quality_gate_phase_2_warns_on_frame_budget_overshoot(tmp_path: Path) ->
     graph_dir.mkdir(parents=True, exist_ok=True)
     (graph_dir / "narrative_graph.json").write_text("{}", encoding="utf-8")
 
-    issues = quality_gate_phase_2(tmp_path)
+    issues = quality_gate_phase_3(tmp_path)
     overshoots = [i for i in issues if "exceeds requested budget" in i and "10" in i]
     assert overshoots, f"Expected frame-budget overshoot warning, got: {issues}"
 
 
-def test_quality_gate_phase_2_does_not_warn_within_15pct_overshoot(tmp_path: Path) -> None:
+def test_quality_gate_phase_3_does_not_warn_within_15pct_overshoot(tmp_path: Path) -> None:
     # 12 frames against a budget of 10 is within the 1.5× tolerance — no
     # warning. Locks in the threshold so a future tightening is intentional.
     onboarding = tmp_path / "source_files" / "onboarding_config.json"
@@ -2810,6 +3016,6 @@ def test_quality_gate_phase_2_does_not_warn_within_15pct_overshoot(tmp_path: Pat
     graph_dir.mkdir(parents=True, exist_ok=True)
     (graph_dir / "narrative_graph.json").write_text("{}", encoding="utf-8")
 
-    issues = quality_gate_phase_2(tmp_path)
+    issues = quality_gate_phase_3(tmp_path)
     overshoots = [i for i in issues if "exceeds requested budget" in i]
     assert overshoots == [], f"12 frames vs budget 10 should not warn; got: {issues}"

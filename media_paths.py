@@ -172,7 +172,8 @@ def frame_id_from_frame_image_path(path_value: str | Path) -> str:
 
 
 def frame_id_from_frame_video_path(path_value: str | Path) -> str:
-    return Path(str(path_value or "")).stem
+    stem = Path(str(path_value or "")).stem
+    return stem[:-5] if stem.endswith("_clip") else stem
 
 
 def cast_id_from_composite_path(path_value: str | Path) -> str:

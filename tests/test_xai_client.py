@@ -6,7 +6,13 @@ import pytest
 
 from pathlib import Path
 
-from llm.xai_client import XAIClient, _parse_json_response
+from llm.xai_client import (
+    DEFAULT_REASONING_MODEL,
+    DEFAULT_STAGE1_REASONING_MODEL,
+    XAIClient,
+    _parse_json_response,
+    resolve_model_alias,
+)
 
 
 class _FakeCompletions:
@@ -60,6 +66,11 @@ def test_generate_json_with_image_builds_multimodal_request(tmp_path: Path) -> N
     assert user_content[0]["type"] == "image_url"
     assert user_content[0]["image_url"]["url"].startswith("data:image/png;base64,")
     assert user_content[1]["type"] == "text"
+
+
+def test_model_aliases_keep_phase_models_distinct() -> None:
+    assert resolve_model_alias(DEFAULT_STAGE1_REASONING_MODEL, task_hint="creative_coordinator") == DEFAULT_STAGE1_REASONING_MODEL
+    assert resolve_model_alias(DEFAULT_REASONING_MODEL, task_hint="prose_worker_scene_01") == DEFAULT_REASONING_MODEL
 
 
 class TestParseJsonResponse:

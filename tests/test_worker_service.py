@@ -52,12 +52,12 @@ def test_worker_health_server_serves_json(monkeypatch) -> None:
     assert '"status":"ok"' in response
 
 
-def test_project_manifest_progress_treats_missing_clips_as_incomplete_phase_five(monkeypatch, tmp_path: Path) -> None:
+def test_project_manifest_progress_treats_missing_clips_as_incomplete_phase_six(monkeypatch, tmp_path: Path) -> None:
     (tmp_path / "project_manifest.json").write_text(
         json.dumps(
             {
                 "projectName": "Worker Progress",
-                "phases": {f"phase_{idx}": {"status": "complete"} for idx in range(6)},
+                    "phases": {f"phase_{idx}": {"status": "complete"} for idx in range(7)},
                 "frames": [{"frameId": "f_001", "generatedImagePath": "frames/composed/f_001_gen.png"}],
             },
             indent=2,
@@ -70,10 +70,10 @@ def test_project_manifest_progress_treats_missing_clips_as_incomplete_phase_five
 
     worker = _load_worker(monkeypatch)
 
-    active_phase, progress, message = worker._project_manifest_progress(tmp_path, 5)
+    active_phase, progress, message = worker._project_manifest_progress(tmp_path, 6)
 
-    assert active_phase == 5
-    assert progress == 80
+    assert active_phase == 6
+    assert progress == 75
     assert message == "Generating approved video clips (0/1 complete)..."
 
 

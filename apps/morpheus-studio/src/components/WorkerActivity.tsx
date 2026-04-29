@@ -17,6 +17,7 @@ import { getWorkerDisplayState, workerStatusUnavailable } from './workerActivity
 import type { WorkerStatus } from '../types';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
+import { GENERATING_PROJECT_STATUSES } from '../lib/pipelineDisplay';
 
 function getWorkerIcon(worker: WorkerStatus, size = 14) {
   // Running → always show a spinner so the nav strip reads as "work in
@@ -63,7 +64,7 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
   const canStop =
     Boolean(currentProject) &&
     (workers.some((worker) => worker.status === 'running' && worker.cancellable) ||
-      ['generating_references', 'generating_frames', 'generating_video'].includes(currentProject?.status ?? ''));
+      GENERATING_PROJECT_STATUSES.includes(currentProject?.status ?? 'draft'));
 
   if (!currentProject || !canStop) {
     return null;
@@ -445,7 +446,7 @@ function staleBanner(
 function formatSubProgressKind(kind: string): string {
   switch (kind) {
     case 'scenes_written': return 'scenes';
-    case 'frames_enriched': return 'frames';
+    case 'frame_contracts': return 'frame contracts';
     case 'reference_entities': return 'references';
     case 'frames_composed': return 'frames';
     case 'clips_rendered': return 'clips';

@@ -8,6 +8,7 @@ graph TD
     generate_project_cover["generate_project_cover"]
     graph["graph"]
     graph_api["graph.api"]
+    graph_bible_builder["graph.bible_builder"]
     graph_cc_parser["graph.cc_parser"]
     graph_continuity_validator["graph.continuity_validator"]
     graph_dialogue_validator["graph.dialogue_validator"]
@@ -16,16 +17,19 @@ graph TD
     graph_frame_enricher["graph.frame_enricher"]
     graph_frame_prompt_refiner["graph.frame_prompt_refiner"]
     graph_grid_generate["graph.grid_generate"]
-    graph_grok_tagger["graph.grok_tagger"]
     graph_materializer["graph.materializer"]
+    graph_position_blocks["graph.position_blocks"]
     graph_progress_markers["graph.progress_markers"]
     graph_prompt_assembler["graph.prompt_assembler"]
     graph_prompt_pair_validator["graph.prompt_pair_validator"]
+    graph_prose_rep_coordinator["graph.prose_rep_coordinator"]
+    graph_prose_schema_counterwave["graph.prose_schema_counterwave"]
     graph_qa_agent["graph.qa_agent"]
     graph_reference_collector["graph.reference_collector"]
     graph_rep_coordinator["graph.rep_coordinator"]
     graph_runtime_state["graph.runtime_state"]
     graph_scene_mapper["graph.scene_mapper"]
+    graph_scene_pack_builder["graph.scene_pack_builder"]
     graph_schema["graph.schema"]
     graph_store["graph.store"]
     handlers["handlers"]
@@ -71,6 +75,7 @@ graph TD
     tests_test_api_reference_builder["tests.test_api_reference_builder"]
     tests_test_architecture_reports["tests.test_architecture_reports"]
     tests_test_asset_index_overlay["tests.test_asset_index_overlay"]
+    tests_test_bible_builder["tests.test_bible_builder"]
     tests_test_cast_state_variants["tests.test_cast_state_variants"]
     tests_test_composition_blocking_and_dedup["tests.test_composition_blocking_and_dedup"]
     tests_test_corrective_fixes["tests.test_corrective_fixes"]
@@ -82,14 +87,18 @@ graph TD
     tests_test_phase_2_resume["tests.test_phase_2_resume"]
     tests_test_pipeline_resume["tests.test_pipeline_resume"]
     tests_test_pipeline_smoke_e2e["tests.test_pipeline_smoke_e2e"]
+    tests_test_position_blocks["tests.test_position_blocks"]
     tests_test_project_report["tests.test_project_report"]
     tests_test_project_tools["tests.test_project_tools"]
     tests_test_prompt_refactor_unit["tests.test_prompt_refactor_unit"]
+    tests_test_prose_rep_coordinator["tests.test_prose_rep_coordinator"]
+    tests_test_prose_schema_counterwave["tests.test_prose_schema_counterwave"]
     tests_test_rep_coordinator["tests.test_rep_coordinator"]
     tests_test_rep_health_coordinator["tests.test_rep_health_coordinator"]
     tests_test_runtime_logging["tests.test_runtime_logging"]
     tests_test_runtime_state_media_paths["tests.test_runtime_state_media_paths"]
     tests_test_scene_mapper["tests.test_scene_mapper"]
+    tests_test_scene_pack_builder["tests.test_scene_pack_builder"]
     tests_test_server_pipeline_jobs["tests.test_server_pipeline_jobs"]
     tests_test_server_stage_context["tests.test_server_stage_context"]
     tests_test_status_derivation_parity["tests.test_status_derivation_parity"]
@@ -116,7 +125,9 @@ graph TD
     graph_api --> graph_errors
     graph_api --> graph_schema
     graph_api --> graph_store
+    graph_bible_builder --> graph_cc_parser
     graph_cc_parser --> graph_api
+    graph_cc_parser --> graph_position_blocks
     graph_cc_parser --> graph_runtime_state
     graph_cc_parser --> graph_schema
     graph_cc_parser --> media_ffmpeg_runner
@@ -131,6 +142,7 @@ graph TD
     graph_dialogue_validator --> screenwire_contracts
     graph_frame_enricher --> graph_api
     graph_frame_enricher --> graph_continuity_validator
+    graph_frame_enricher --> graph_position_blocks
     graph_frame_enricher --> graph_progress_markers
     graph_frame_enricher --> graph_schema
     graph_frame_enricher --> graph_store
@@ -138,11 +150,6 @@ graph TD
     graph_frame_prompt_refiner --> llm_xai_client
     graph_grid_generate --> handlers
     graph_grid_generate --> telemetry
-    graph_grok_tagger --> graph_api
-    graph_grok_tagger --> graph_progress_markers
-    graph_grok_tagger --> graph_schema
-    graph_grok_tagger --> graph_store
-    graph_grok_tagger --> llm_xai_client
     graph_materializer --> graph_api
     graph_materializer --> graph_reference_collector
     graph_materializer --> graph_schema
@@ -157,6 +164,7 @@ graph TD
     graph_prompt_pair_validator --> graph_api
     graph_prompt_pair_validator --> graph_schema
     graph_prompt_pair_validator --> graph_store
+    graph_prose_schema_counterwave --> graph_prompt_assembler
     graph_qa_agent --> graph_progress_markers
     graph_qa_agent --> graph_schema
     graph_qa_agent --> llm_xai_client
@@ -174,6 +182,8 @@ graph TD
     graph_runtime_state --> telemetry
     graph_scene_mapper --> llm_xai_client
     graph_scene_mapper --> screenwire_contracts
+    graph_scene_pack_builder --> graph_cc_parser
+    graph_scene_pack_builder --> screenwire_contracts
     graph_store --> graph_errors
     graph_store --> graph_schema
     graph_store --> supabase_persistence
@@ -232,21 +242,24 @@ graph TD
     project_report --> video_prompt_projection
     run_pipeline --> graph
     run_pipeline --> graph_api
+    run_pipeline --> graph_bible_builder
     run_pipeline --> graph_cc_parser
     run_pipeline --> graph_continuity_validator
     run_pipeline --> graph_feature_flags
     run_pipeline --> graph_frame_enricher
     run_pipeline --> graph_frame_prompt_refiner
     run_pipeline --> graph_grid_generate
-    run_pipeline --> graph_grok_tagger
     run_pipeline --> graph_materializer
     run_pipeline --> graph_prompt_assembler
     run_pipeline --> graph_prompt_pair_validator
+    run_pipeline --> graph_prose_rep_coordinator
+    run_pipeline --> graph_prose_schema_counterwave
     run_pipeline --> graph_qa_agent
     run_pipeline --> graph_reference_collector
     run_pipeline --> graph_rep_coordinator
     run_pipeline --> graph_runtime_state
     run_pipeline --> graph_scene_mapper
+    run_pipeline --> graph_scene_pack_builder
     run_pipeline --> graph_schema
     run_pipeline --> graph_store
     run_pipeline --> image_tagger
@@ -258,6 +271,7 @@ graph TD
     run_pipeline --> telemetry
     run_pipeline --> usage_tracking
     run_pipeline --> video_prompt_projection
+    run_pipeline --> workspace_api
     scripts_backfill_graph_storage --> media_paths
     scripts_sync_projects_to_supabase --> supabase_persistence
     server --> graph_api
@@ -307,6 +321,7 @@ graph TD
     tests_test_api_reference_builder --> build_api_reference
     tests_test_architecture_reports --> build_architecture_reports
     tests_test_asset_index_overlay --> server
+    tests_test_bible_builder --> graph_bible_builder
     tests_test_cast_state_variants --> graph_reference_collector
     tests_test_cast_state_variants --> graph_runtime_state
     tests_test_cast_state_variants --> graph_schema
@@ -336,6 +351,7 @@ graph TD
     tests_test_pipeline_smoke_e2e --> graph_schema
     tests_test_pipeline_smoke_e2e --> graph_store
     tests_test_pipeline_smoke_e2e --> handlers_storyboard
+    tests_test_position_blocks --> graph_position_blocks
     tests_test_project_report --> project_report
     tests_test_project_report --> video_prompt_projection
     tests_test_project_tools --> llm_project_tools
@@ -345,6 +361,8 @@ graph TD
     tests_test_prompt_refactor_unit --> graph_reference_collector
     tests_test_prompt_refactor_unit --> graph_schema
     tests_test_prompt_refactor_unit --> tests_live_smoke_graph
+    tests_test_prose_rep_coordinator --> graph_prose_rep_coordinator
+    tests_test_prose_schema_counterwave --> graph_prose_schema_counterwave
     tests_test_rep_coordinator --> graph_frame_enricher
     tests_test_rep_coordinator --> graph_rep_coordinator
     tests_test_rep_coordinator --> tests_live_smoke_graph
@@ -354,6 +372,7 @@ graph TD
     tests_test_runtime_state_media_paths --> graph_runtime_state
     tests_test_runtime_state_media_paths --> tests_live_smoke_graph
     tests_test_scene_mapper --> graph_scene_mapper
+    tests_test_scene_pack_builder --> graph_scene_pack_builder
     tests_test_server_pipeline_jobs --> server
     tests_test_server_stage_context --> server
     tests_test_status_derivation_parity --> web_gateway

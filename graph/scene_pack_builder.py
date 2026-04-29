@@ -1,0 +1,210 @@
+"""Deterministic Scene Pack artifact builder.
+
+Scene Packs make each skeleton scene independently consumable by prose workers.
+They are derived from ``creative_output/outline_skeleton.md`` without LLM calls.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+from graph.cc_parser import _attach_staging_plans, _extract_scene_map
+from screenwire_contracts import normalize_frame_budget
+
+
+def _model_to_json(value: Any) -> Any:
+    if hasattr(value, "model_dump"):
+        return value.model_dump(mode="json")
+    if isinstance(value, dict):
+        return {str(k): _model_to_json(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_model_to_json(item) for item in value]
+    return value
+
+
+def _write_json(path: Path, payload: Any) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    tmp_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp_path.replace(path)
+    return path
+
+
+def _read_frame_budget(project_dir: Path) -> int | None:
+    config_path = project_dir / "source_files" / "onboarding_config.json"
+    if not config_path.exists():
+        return None
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    try:
+        return normalize_frame_budget(config.get("frameBudget", config.get("frame_budget", "auto")))
+    except Exception:
+        return None
+
+
+def _scene_map_budget(project_dir: Path) -> dict[int, int]:
+    scene_map_path = project_dir / "source_files" / "scene_map.json"
+    if not scene_map_path.exists():
+        return {}
+    try:
+        payload = json.loads(scene_map_path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    scenes = payload.get("scenes")
+    if not isinstance(scenes, list):
+        return {}
+    budget_by_scene: dict[int, int] = {}
+    for item in scenes:
+        if not isinstance(item, dict):
+            continue
+        try:
+            scene_number = int(item.get("scene_number") or 0)
+        except (TypeError, ValueError):
+            continue
+        raw_budget = item.get("frame_budget") or item.get("frameBudget") or item.get("allocated_frames")
+        try:
+            budget = int(raw_budget)
+        except (TypeError, ValueError):
+            continue
+        if scene_number > 0 and budget > 0:
+            budget_by_scene[scene_number] = budget
+    return budget_by_scene
+
+
+def _allocated_budget(scene_number: int, scene_count: int, total_budget: int | None, explicit: dict[int, int]) -> int | None:
+    if scene_number in explicit:
+        return explicit[scene_number]
+    if not total_budget or scene_count <= 0:
+        return None
+    base = max(1, total_budget // scene_count)
+    remainder = max(0, total_budget - (base * scene_count))
+    return base + (1 if scene_number <= remainder else 0)
+
+
+def _extract_dialogue_by_scene(skeleton_text: str) -> dict[str, dict[str, list[str]]]:
+    dialogue_by_scene: dict[str, dict[str, list[str]]] = {}
+    current_scene = ""
+    for raw_line in skeleton_text.splitlines():
+        line = raw_line.strip()
+        scene_match = re.match(r"^///SCENE:\s*(.+)$", line)
+        if scene_match:
+            id_match = re.search(r"(?:^|\|)\s*id=([^|]+)", scene_match.group(1))
+            current_scene = id_match.group(1).strip() if id_match else ""
+            continue
+        dlg_match = re.match(r"^///DLG:\s*(.+)$", line)
+        if dlg_match and current_scene:
+            payload = dlg_match.group(1).strip()
+            speaker = "unknown"
+            gist = payload
+            speaker_match = re.search(r"(?:^|\|)\s*speaker=([^|]+)", payload)
+            gist_match = re.search(r"(?:^|\|)\s*(?:gist|line|text)=([^|]+)", payload)
+            if speaker_match:
+                speaker = speaker_match.group(1).strip()
+            elif ":" in payload:
+                speaker, _, gist = payload.partition(":")
+                speaker = speaker.strip() or "unknown"
+                gist = gist.strip()
+            if gist_match:
+                gist = gist_match.group(1).strip()
+            dialogue_by_scene.setdefault(current_scene, {}).setdefault(speaker, []).append(gist)
+    return dialogue_by_scene
+
+
+def _extract_scene_summary(skeleton_text: str, scene_id: str) -> str:
+    pattern = re.compile(
+        rf"^///SCENE:\s*.*\bid={re.escape(scene_id)}\b.*$",
+        re.MULTILINE,
+    )
+    match = pattern.search(skeleton_text)
+    if not match:
+        return ""
+    start = match.end()
+    next_match = re.search(r"^///SCENE:\s", skeleton_text[start:], flags=re.MULTILINE)
+    end = start + next_match.start() if next_match else len(skeleton_text)
+    block = skeleton_text[start:end]
+    lines: list[str] = []
+    for line in block.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("///") or stripped.startswith("|"):
+            continue
+        lines.append(stripped)
+        if len(" ".join(lines)) > 900:
+            break
+    return "\n".join(lines).strip()
+
+
+def build_scene_packs(project_dir: str | Path) -> dict[str, str]:
+    """Build Scene Pack JSON artifacts for every scene in the skeleton."""
+    base = Path(project_dir)
+    skeleton_path = base / "creative_output" / "outline_skeleton.md"
+    if not skeleton_path.exists():
+        raise FileNotFoundError(f"outline_skeleton.md not found: {skeleton_path}")
+
+    skeleton_text = skeleton_path.read_text(encoding="utf-8")
+    warnings: list[str] = []
+    scenes, scene_order = _extract_scene_map(skeleton_text, warnings)
+    _attach_staging_plans(skeleton_text, scenes, warnings)
+
+    total_budget = _read_frame_budget(base)
+    explicit_budget = _scene_map_budget(base)
+    dialogue_by_scene = _extract_dialogue_by_scene(skeleton_text)
+    scene_count = len(scene_order)
+    written: dict[str, str] = {}
+
+    for scene_id in scene_order:
+        scene = scenes[scene_id]
+        scene_number = int(scene.scene_number or 0)
+        scene_dir = base / "scene_packs" / f"scene_{scene_number:02d}"
+        frame_budget = _allocated_budget(scene_number, scene_count, total_budget, explicit_budget)
+        framing_tiers = {
+            "beginning": "start",
+            "mid": "mid",
+            "end": "end",
+        }
+        contract = {
+            "scene_id": scene.scene_id,
+            "scene_number": scene_number,
+            "title": scene.title,
+            "frame_budget": frame_budget,
+            "time_of_day": getattr(scene.time_of_day, "value", scene.time_of_day),
+            "location_id": scene.location_id,
+            "cast_present": list(scene.cast_present),
+            "props_present": list(scene.props_present),
+            "mood_keywords": list(scene.mood_keywords),
+            "pacing": scene.pacing,
+            "framing_tiers": framing_tiers,
+        }
+        staging = {
+            "scene_id": scene.scene_id,
+            "beats": _model_to_json(scene.staging_plan),
+        }
+        summary = {
+            "scene_id": scene.scene_id,
+            "scene_number": scene_number,
+            "summary": _extract_scene_summary(skeleton_text, scene.scene_id),
+            "warnings": warnings,
+        }
+        dialogue = dialogue_by_scene.get(scene.scene_id, {})
+
+        _write_json(scene_dir / "scene_contract.json", contract)
+        _write_json(scene_dir / "staging_sequence.json", staging)
+        _write_json(scene_dir / "summary.json", summary)
+        _write_json(scene_dir / "dialogue_by_speaker.json", dialogue)
+        written[scene.scene_id] = scene_dir.relative_to(base).as_posix()
+
+    manifest = {
+        "scene_count": scene_count,
+        "scene_order": scene_order,
+        "scene_packs": written,
+        "warnings": warnings,
+    }
+    _write_json(base / "scene_packs" / "manifest.json", manifest)
+    return written
+
+
+__all__ = ["build_scene_packs"]

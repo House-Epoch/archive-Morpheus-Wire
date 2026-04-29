@@ -14,6 +14,7 @@ import { MediaImage } from './MediaImage';
 import { bridgeService } from '../services';
 import { withBridgeAccessToken } from '../services/bridge';
 import type { Project } from '../types';
+import { PROJECT_STATUS_LABELS } from '../lib/pipelineDisplay';
 
 const HOME_SPLASH_MIN_DURATION_MS = 3500;
 const HOME_SPLASH_SESSION_KEY = 'morpheus-home-splash-seen';
@@ -34,20 +35,6 @@ const PROJECT_COVERS = [
   '/timeline-02.jpg',
   '/timeline-03.jpg',
 ];
-
-const PROJECT_STATUS_LABELS: Record<Project['status'], string> = {
-  draft: 'Dream saved',
-  onboarding: 'Prompt setup',
-  skeleton_review: 'Story blueprint ready',
-  generating_assets: 'Building visual world',
-  entity_review: 'Entity plan ready',
-  generating_references: 'Generating references',
-  reference_review: 'Reference review',
-  generating_frames: 'Painting frames',
-  timeline_review: 'Timeline cut ready',
-  generating_video: 'Rendering film',
-  complete: 'Film ready',
-};
 
 function getStoredProjectId(key: string): string | null {
   if (typeof window === 'undefined') {
@@ -205,7 +192,7 @@ export function HomeScreen() {
     try {
       const created = await bridgeService.createProject({
         name: newProjectName,
-        // Description intentionally empty — the pipeline's enrichment phase
+        // Description intentionally empty — the creative/graph pipeline
         // generates a coverSummary from the uploaded brief, which the
         // project selection card picks up automatically (see projectSummary
         // fallback below). Asking the user to type one at creation time was

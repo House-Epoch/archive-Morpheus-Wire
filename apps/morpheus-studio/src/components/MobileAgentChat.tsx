@@ -5,6 +5,7 @@ import { Check, Film, PanelLeft, Pencil, RefreshCw } from 'lucide-react';
 import type { AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
 import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
+import { checkpointLabelForGate } from '../lib/pipelineDisplay';
 
 const CHECKPOINT_ACTION_LABEL: Record<CheckpointAction, string> = {
   new_seed: 'New Seed',
@@ -169,8 +170,7 @@ export function MobileAgentChat() {
 
   const checkpointLabel = (message: AgentMessage) => {
     if (!message.checkpoint) return '';
-    if (message.checkpoint.gate === 'entity_review') return 'entity review';
-    return `${message.checkpoint.gate} review`;
+    return checkpointLabelForGate(message.checkpoint.gate);
   };
 
   return (

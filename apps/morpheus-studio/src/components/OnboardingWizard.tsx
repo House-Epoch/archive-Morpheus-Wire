@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { CreativityLevel, MediaStyle } from '../types';
 import { MEDIA_STYLES } from '../types';
+import { PIPELINE_WORKER_NAMES } from '../lib/pipelineDisplay';
 
 const creativityLevels: { 
   level: CreativityLevel; 
@@ -271,10 +272,10 @@ export function OnboardingWizard() {
         setWorkers([
           {
             id: job.jobId,
-            name: 'Preproduction Build',
+            name: PIPELINE_WORKER_NAMES.creativeOutline,
             status: 'running',
             progress: 5,
-            message: job.message || 'Wiring your idea into a visual production plan...',
+            message: job.message || 'Building the creative outline, Bible, and scene packs...',
           },
         ]);
         updateProjectStatus(currentProject.id, 'generating_assets');
