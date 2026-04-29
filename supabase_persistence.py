@@ -1488,9 +1488,31 @@ class SupabasePersistence:
 
         async def upload_one(path: Path, rel: str) -> None:
             async with semaphore:
-                asset_row = await self.ensure_asset_synced(
-                    project_dir, rel, local_path=path
-                )
+                try:
+                    asset_row = await self.ensure_asset_synced(
+                        project_dir, rel, local_path=path
+                    )
+                except FileNotFoundError:
+                    # Race: the file existed when `rglob` enumerated the
+                    # tree but was unlinked by the pipeline subprocess
+                    # before we got to `read_bytes`. This used to propagate
+                    # out through `gather(return_exceptions=False)` and
+                    # abort the whole mid-phase sync, which in the
+                    # pipeline worker is surfaced as
+                    # `worker_mid_phase_sync_failed` and terminates the
+                    # job. Transient scratch files (agent system-prompt
+                    # temp files, partial writes, etc.) aren't worth
+                    # killing Phase 2 over — log and skip.
+                    log_event(
+                        LOGGER,
+                        logging.DEBUG,
+                        "sync_project_tree_file_vanished",
+                        project_id=project_dir.name,
+                        rel=rel,
+                    )
+                    async with stats_lock:
+                        stats["skipped"] += 1
+                    return
                 asset_kind = guess_asset_kind(rel)
                 local_unlinked = 0
                 local_freed = 0
