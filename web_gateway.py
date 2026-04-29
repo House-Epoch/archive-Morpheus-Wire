@@ -1437,6 +1437,8 @@ async def require_authenticated_user(request: Request | WebSocket) -> dict[str, 
             detail="Authentication backend temporarily unavailable. Please retry.",
             headers={"Retry-After": "2"},
         ) from exc
+    if not auth_enabled():
+        raise HTTPException(status_code=503, detail="auth_not_configured")
     if not user or not user.get("id"):
         raise HTTPException(status_code=401, detail="Authentication required.")
     resolved = user
