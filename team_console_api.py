@@ -847,16 +847,19 @@ async def team_operations_snapshot(
     if now - cached_at < _SNAPSHOT_TTL_SECONDS and payload is not None:
         return JSONResponse({"snapshot": payload, "cached": True})
 
-    # 1. Projects belonging to this team (RLS-scoped)
+    # 1. Projects visible to the viewer (RLS-scoped), then filter to this team.
+    # We do NOT filter by team_id in PostgREST because screenwire_projects RLS
+    # only checks project membership, not team membership. A user can be a team
+    # member without being a direct project member.
     projects = await _pgrest_get(
         "screenwire_projects",
         token=viewer["token"],
         params={
-            "team_id": f"eq.{team_id}",
-            "select": "id,name,status,created_at,updated_at",
+            "select": "id,name,status,created_at,updated_at,team_id",
             "order": "updated_at.desc",
         },
     )
+    projects = [p for p in projects if p.get("team_id") == team_id]
     project_ids = [p["id"] for p in projects if p.get("id")]
     project_map = {p["id"]: p for p in projects}
 
