@@ -10,6 +10,7 @@ pillow~=10.0
 python-multipart~=0.0.17
 openai>=1.35.0
 xai-sdk>=0.0.1
+fpdf2>=2.8.0
 # Pillar 3.1 — Server-owned trace IDs via OpenTelemetry. The gateway owns
 # all trace context; client X-Correlation-ID is no longer trusted (see
 # AGENT_READ_HERE_FIRST/OBSERVABILITY.md "Server-owned trace IDs").
