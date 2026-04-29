@@ -1,6 +1,6 @@
 # Architecture Summary
 
-- Generated at: `2026-04-29T00:20:52.525841+00:00`
+- Generated at: `2026-04-29T00:26:03.964239+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
@@ -13,8 +13,8 @@
 ## Top-Level Directory Coverage
 
 - `apps`: `192` files, `4661409` bytes
-- `.`: `46` files, `1507997` bytes
-- `tests`: `45` files, `611082` bytes
+- `.`: `46` files, `1508031` bytes
+- `tests`: `45` files, `611464` bytes
 - `supabase`: `41` files, `159375` bytes
 - `skills`: `31` files, `172089` bytes
 - `graph`: `26` files, `932886` bytes
@@ -61,11 +61,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260429T002052Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260429T002052Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260429T002052Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260429T002052Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260429T002052Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260429T002603Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260429T002603Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260429T002603Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260429T002603Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260429T002603Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 

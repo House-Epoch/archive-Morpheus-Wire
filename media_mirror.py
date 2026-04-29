@@ -373,6 +373,8 @@ _SCAFFOLD_TOP_LEVEL_FILES = frozenset({
 _SCAFFOLD_PREFIXES = (
     "source_files/",
     "creative_output/",
+    "bible/",
+    "scene_packs/",
     "logs/workspace/",
     "logs/pipeline/",
     "graph/",

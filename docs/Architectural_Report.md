@@ -1,6 +1,6 @@
 # Architectural Report
 
-- Generated at: `2026-04-29T00:20:52.528848+00:00`
+- Generated at: `2026-04-29T00:26:03.967305+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Canonical artifact directory: `docs/Architecture`
 - Files scanned: `462`

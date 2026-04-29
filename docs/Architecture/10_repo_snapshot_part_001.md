@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-29T00:20:52.501705+00:00`
+- Generated at: `2026-04-29T00:26:03.939938+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `462`
 - Text files embedded: `427`
 - Binary files summarized: `35`
-- Total bytes scanned: `9390188`
+- Total bytes scanned: `9390604`
 
 ## `.agents/skills/testing-cloud-storage/SKILL.md`
 
@@ -93499,6 +93499,8 @@ _SCAFFOLD_TOP_LEVEL_FILES = frozenset({
 _SCAFFOLD_PREFIXES = (
     "source_files/",
     "creative_output/",
+    "bible/",
+    "scene_packs/",
     "logs/workspace/",
     "logs/pipeline/",
     "graph/",
@@ -135865,6 +135867,13 @@ def test_local_media_path_resolves_existing_cast_variant(tmp_path: Path) -> None
     variant.write_bytes(b"png")
 
     assert media_mirror.local_media_path(project_dir, "cast", "cast_nova_wet.png") == variant.resolve()
+
+
+def test_web_scaffold_includes_phase_one_outline_artifacts() -> None:
+    assert media_mirror._is_scaffold_rel_path("bible/bible_summary.json")
+    assert media_mirror._is_scaffold_rel_path("bible/bible_cast.json")
+    assert media_mirror._is_scaffold_rel_path("scene_packs/manifest.json")
+    assert media_mirror._is_scaffold_rel_path("scene_packs/scene_01/scene_contract.json")
 
 
 def test_validate_graph_media_path_accepts_canonical_and_absolute_paths(tmp_path: Path) -> None:

@@ -40,6 +40,13 @@ def test_local_media_path_resolves_existing_cast_variant(tmp_path: Path) -> None
     assert media_mirror.local_media_path(project_dir, "cast", "cast_nova_wet.png") == variant.resolve()
 
 
+def test_web_scaffold_includes_phase_one_outline_artifacts() -> None:
+    assert media_mirror._is_scaffold_rel_path("bible/bible_summary.json")
+    assert media_mirror._is_scaffold_rel_path("bible/bible_cast.json")
+    assert media_mirror._is_scaffold_rel_path("scene_packs/manifest.json")
+    assert media_mirror._is_scaffold_rel_path("scene_packs/scene_01/scene_contract.json")
+
+
 def test_validate_graph_media_path_accepts_canonical_and_absolute_paths(tmp_path: Path) -> None:
     rel = "frames/composed/f_001_gen.png"
     absolute = tmp_path / rel
