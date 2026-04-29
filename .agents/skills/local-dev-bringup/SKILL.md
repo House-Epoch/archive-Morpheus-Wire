@@ -33,18 +33,29 @@ You need to run Morpheus Wire against prod Supabase on a Devin-style VM so you c
    mkdir -p $SCREENWIRE_LOG_DIR $SCREENWIRE_PROJECTS_ROOT $TMPDIR
    ```
 
-3. Build the studio bundle once so the gateway can serve it:
+3. **Set the worker-origin env on ALL THREE roles (sidecar, gateway, worker).** PR #32 (claim RPC `worker_origin` filter) requires each process to stamp its origin so Railway prod workers don't drain the local-dev ${SCREENWIRE_EXECUTION_MODE}. The gateway is the easy one to forget — it spawns per-project child sidecars via `subprocess.Popen`, and children inherit the gateway's env. If the gateway is missing these, `_resolve_worker_origin()` defaults to `"deploy"` and prod claims your jobs.
+   ```bash
+   export SCREENWIRE_LOCAL_DEV=1
+   export SCREENWIRE_WORKER_ORIGIN=local-dev
+   export SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1   # worker only — permits the local worker to claim ${SCREENWIRE_EXECUTION_MODE} rows
+   ```
+   Verify with:
+   ```bash
+   cat /proc/<gateway_pid>/environ | tr '\0' '\n' | grep SCREENWIRE_LOCAL_DEV
+   ```
+
+4. Build the studio bundle once so the gateway can serve it:
    ```bash
    cd apps/morpheus-studio && npm ci && npm run build && cd -
    ```
 
-4. Start sidecar (port 8000) and gateway (port 3000) as foreground processes in separate shells (easier to see logs than backgrounded):
+5. Start sidecar (port 8000) and gateway (port 3000) as foreground processes in separate shells (easier to see logs than backgrounded):
    ```bash
    source venv/bin/activate && source .env.local && python server.py            # sidecar
    source venv/bin/activate && source .env.local && python web_gateway.py       # gateway
    ```
 
-5. Sanity-check health:
+6. Sanity-check health:
    ```bash
    curl -s http://localhost:3000/api/health
    curl -s http://localhost:8000/health
@@ -53,6 +64,7 @@ You need to run Morpheus Wire against prod Supabase on a Devin-style VM so you c
 ## Gotchas
 
 - **Do not run `bin/local-dev.sh` without the env overrides above.** The `${SCREENWIRE_LOG_DIR}` failure surfaces as a hard-to-debug `ImportError` inside `supabase_persistence.py` because `configure_logging` runs at import time.
+- **Queue contention between local-dev and Railway prod.** Symptoms: your ${SCREENWIRE_EXECUTION_MODE}d row's `worker_name` flips to `worker` (Railway's default name) and the pipeline subprocess exits immediately with empty stderr because it can't see the project_dir on Railway's filesystem. Root cause: the gateway was started without `SCREENWIRE_LOCAL_DEV=1`, so child sidecars inherit no flag and stamp `payload.worker_origin="deploy"`. Fix by relaunching the gateway with the env from step 3. Verify `payload.workerOrigin="local-dev"` on new rows in `screenwire_pipeline_jobs` via REST.
 - If you need user/project IDs, the Supabase tables are `user_projects` (cols: `id`, `owner_user_id`, `status`, `updated_at`) and `screenwire_project_graph_snapshots` (cols: `project_id`, `created_at`, `graph`). Use REST with the service-role key:
   ```bash
   curl -s -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
