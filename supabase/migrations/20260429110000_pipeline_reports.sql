@@ -27,11 +27,18 @@ create policy "Team members can view pipeline reports"
   to authenticated
   using (
     exists (
-      select 1 from public.screenwire_project_team_links ptl
-      join public.screenwire_team_memberships tm
-        on ptl.team_id = tm.team_id
-      where ptl.project_id = screenwire_pipeline_reports.project_id
+      select 1
+      from public.screenwire_projects sp
+      join public.screenwire_team_members tm
+        on sp.team_id = tm.team_id
+      where sp.id = screenwire_pipeline_reports.project_id
         and tm.user_id = auth.uid()
+    )
+    or exists (
+      select 1
+      from public.screenwire_projects sp
+      where sp.id = screenwire_pipeline_reports.project_id
+        and sp.owner_user_id = auth.uid()
     )
   );
 
