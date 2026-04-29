@@ -1944,8 +1944,24 @@ class SupabasePersistence:
             )
             return False
 
-    async def claim_pipeline_job(self, worker_name: str) -> dict[str, Any] | None:
-        data = await self.rpc(SCREENWIRE_CLAIM_PIPELINE_JOB_RPC, {"target_worker": worker_name})
+    async def claim_pipeline_job(
+        self,
+        worker_name: str,
+        *,
+        worker_origin: str | None = None,
+    ) -> dict[str, Any] | None:
+        # `worker_origin` maps to the `p_worker_origin` arg added in
+        # migration 20260429030000_claim_rpc_worker_origin_filter.sql. When
+        # non-null, the RPC only returns rows where
+        # `coalesce(payload->>'worker_origin', 'deploy') = p_worker_origin`,
+        # so a local-dev worker can't drain Railway's queue and vice versa.
+        # Passing null (the default) preserves the pre-filter behaviour for
+        # older callers and test fixtures that don't care about origin
+        # routing.
+        args: dict[str, Any] = {"target_worker": worker_name}
+        if worker_origin is not None:
+            args["p_worker_origin"] = worker_origin
+        data = await self.rpc(SCREENWIRE_CLAIM_PIPELINE_JOB_RPC, args)
         if isinstance(data, list):
             return data[0] if data else None
         return data or None

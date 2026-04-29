@@ -495,6 +495,35 @@ def _queue_execution_enabled() -> bool:
     return SCREENWIRE_EXECUTION_MODE in {"queue", "worker", "supabase"} and get_supabase_persistence(http_client) is not None
 
 
+def _resolve_worker_origin() -> str:
+    """Return the `worker_origin` tag stamped onto freshly-queued pipeline jobs.
+
+    Why this exists: before the claim-RPC filter (migration
+    20260429030000_claim_rpc_worker_origin_filter.sql), the shared Supabase
+    `screenwire_pipeline_jobs` queue was drained by whichever worker polled
+    first — so a Railway prod worker would happily claim a job queued from a
+    local-dev laptop and then exit 1 silently because the project directory
+    (`/home/ubuntu/.morpheuse-local-data/projects/...`) doesn't exist on
+    Railway. The migration teaches the claim RPC to filter on
+    `payload.worker_origin` so each worker only picks up jobs that target
+    its own origin.
+
+    Resolution order:
+      1. `SCREENWIRE_WORKER_ORIGIN` — explicit override (mirrors the
+         worker-side env var of the same name).
+      2. `"local-dev"` if `SCREENWIRE_LOCAL_DEV` is truthy.
+      3. `"deploy"` otherwise — matches the default used by
+         `workers/supabase_pipeline_worker.py::WORKER_ORIGIN` so existing
+         production rows remain claimable by the prod worker.
+    """
+    explicit = str(os.getenv("SCREENWIRE_WORKER_ORIGIN") or "").strip()
+    if explicit:
+        return explicit
+    if str(os.getenv("SCREENWIRE_LOCAL_DEV") or "").strip().lower() in {"1", "true", "yes", "on"}:
+        return "local-dev"
+    return "deploy"
+
+
 def _parse_asset_event(path: Path) -> dict[str, Any] | None:
     try:
         rel_path = path.relative_to(PROJECT_DIR).as_posix()
@@ -4633,6 +4662,11 @@ async def _spawn_pipeline_phase_job(
                     "skeletonOnly": bool(skeleton_only),
                     "prelaunchPending": True,
                     "prelaunch_pending": True,
+                    # Claim-RPC filter (migration
+                    # 20260429030000_claim_rpc_worker_origin_filter.sql):
+                    # stamp origin so prod workers don't drain local-dev
+                    # queue rows (and vice versa).
+                    "worker_origin": _resolve_worker_origin(),
                 },
                 worker_name="",
                 attempt_count=0,
@@ -4669,6 +4703,7 @@ async def _spawn_pipeline_phase_job(
                             "skeletonOnly": bool(skeleton_only),
                             "prelaunchPending": False,
                             "prelaunch_pending": False,
+                            "worker_origin": _resolve_worker_origin(),
                         },
                         worker_name="",
                         attempt_count=0,
@@ -4694,6 +4729,7 @@ async def _spawn_pipeline_phase_job(
                             "prelaunchPending": False,
                             "prelaunch_pending": False,
                             "prelaunchError": str(exc),
+                            "worker_origin": _resolve_worker_origin(),
                         },
                         worker_name="",
                     )
@@ -4745,6 +4781,7 @@ async def _spawn_pipeline_phase_job(
                     "cancelRequested": False,
                     "correlation_id": dispatch_correlation_id,
                     "skeletonOnly": bool(skeleton_only),
+                    "worker_origin": _resolve_worker_origin(),
                 },
                 worker_name="",
                 attempt_count=0,
@@ -6153,6 +6190,12 @@ async def clear_worker_failure(project_id: str, worker_id: str):
         cleared_payload["prior_failure_cause"] = prior_failure_cause
     cleared_payload["failure_cleared_at"] = datetime.now(timezone.utc).isoformat()
     cleared_payload["failure_cleared_prior_attempts"] = prior_attempt_count
+    # Preserve the worker_origin tag across clear/retry so the claim RPC
+    # keeps routing the row to the right worker class (local-dev vs
+    # deploy). If the prior row lacked the tag (pre-filter rows), stamp
+    # it fresh from the current environment.
+    if not cleared_payload.get("worker_origin"):
+        cleared_payload["worker_origin"] = _resolve_worker_origin()
 
     active_phase = int(row.get("active_phase") or 0) or None
     target_phase = int(row.get("target_phase") or 0) or None
