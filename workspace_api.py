@@ -51,6 +51,11 @@ _WORKSPACE_SNAPSHOT_KEY_FILES = (
     "source_files/onboarding_config.json",
     "creative_output/outline_skeleton.md",
     "creative_output/creative_output.md",
+    "bible/bible_cast.json",
+    "bible/bible_locations.json",
+    "bible/bible_props.json",
+    "bible/bible_summary.json",
+    "scene_packs/manifest.json",
     "graph/narrative_graph.json",
     "logs/ui_workspace_state.json",
     "logs/ui_timeline_overrides.json",
@@ -74,6 +79,8 @@ _WORKSPACE_SNAPSHOT_KEY_DIRS = (
     "frames/prompts",
     video_clips_dir(),
     "video/export",
+    "bible",
+    "scene_packs",
 )
 
 
@@ -2455,12 +2462,190 @@ def _parse_scene_drafts(project_dir: Path) -> list[dict[str, Any]]:
     return items
 
 
+def _unique_warnings(*payloads: Any) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for payload in payloads:
+        if not isinstance(payload, dict):
+            continue
+        for item in payload.get("warnings") or []:
+            text = str(item).strip()
+            if text and text not in seen:
+                out.append(text)
+                seen.add(text)
+    return out
+
+
+def _camel_summary(summary: dict[str, Any]) -> dict[str, Any]:
+    entity_counts = summary.get("entity_counts") if isinstance(summary.get("entity_counts"), dict) else {}
+    return {
+        "foundationExcerpt": str(summary.get("foundation_excerpt") or "").strip(),
+        "storyPremise": str(summary.get("story_premise") or "").strip(),
+        "arcSummary": str(summary.get("arc_summary") or "").strip(),
+        "thematicThroughLines": [
+            str(item).strip()
+            for item in (summary.get("thematic_through_lines") or [])
+            if str(item).strip()
+        ],
+        "sceneCount": _safe_int(summary.get("scene_count"), 0),
+        "sceneTitles": [
+            str(item).strip()
+            for item in (summary.get("scene_titles") or [])
+            if str(item).strip()
+        ],
+        "entityCounts": {
+            "cast": _safe_int(entity_counts.get("cast"), 0),
+            "locations": _safe_int(entity_counts.get("locations"), 0),
+            "props": _safe_int(entity_counts.get("props"), 0),
+        },
+    }
+
+
+def _build_outline_bible(project_dir: Path) -> dict[str, Any]:
+    cast_payload = load_json(project_dir / "bible" / "bible_cast.json", {})
+    locations_payload = load_json(project_dir / "bible" / "bible_locations.json", {})
+    props_payload = load_json(project_dir / "bible" / "bible_props.json", {})
+    summary_payload = load_json(project_dir / "bible" / "bible_summary.json", {})
+
+    cast = cast_payload.get("cast") if isinstance(cast_payload, dict) else []
+    locations = locations_payload.get("locations") if isinstance(locations_payload, dict) else []
+    props = props_payload.get("props") if isinstance(props_payload, dict) else []
+    return {
+        "cast": cast if isinstance(cast, list) else [],
+        "locations": locations if isinstance(locations, list) else [],
+        "props": props if isinstance(props, list) else [],
+        "summary": _camel_summary(summary_payload if isinstance(summary_payload, dict) else {}),
+        "warnings": _unique_warnings(cast_payload, locations_payload, props_payload, summary_payload),
+        "artifactPaths": {
+            "cast": "bible/bible_cast.json",
+            "locations": "bible/bible_locations.json",
+            "props": "bible/bible_props.json",
+            "summary": "bible/bible_summary.json",
+        },
+    }
+
+
+def _build_outline_scene_packs(project_dir: Path) -> list[dict[str, Any]]:
+    manifest = load_json(project_dir / "scene_packs" / "manifest.json", {})
+    scene_packs = manifest.get("scene_packs") if isinstance(manifest, dict) else {}
+    scene_order = manifest.get("scene_order") if isinstance(manifest, dict) else []
+    if not isinstance(scene_packs, dict):
+        return []
+    if not isinstance(scene_order, list) or not scene_order:
+        scene_order = list(scene_packs.keys())
+
+    out: list[dict[str, Any]] = []
+    for scene_id in scene_order:
+        rel_dir = scene_packs.get(scene_id)
+        if not isinstance(rel_dir, str) or not rel_dir:
+            continue
+        scene_dir = project_dir / rel_dir
+        contract = load_json(scene_dir / "scene_contract.json", {})
+        staging = load_json(scene_dir / "staging_sequence.json", {})
+        summary = load_json(scene_dir / "summary.json", {})
+        dialogue = load_json(scene_dir / "dialogue_by_speaker.json", {})
+        if not isinstance(contract, dict):
+            contract = {}
+        if not isinstance(staging, dict):
+            staging = {}
+        if not isinstance(summary, dict):
+            summary = {}
+        out.append(
+            {
+                "sceneId": str(contract.get("scene_id") or scene_id),
+                "sceneNumber": _safe_int(contract.get("scene_number"), len(out) + 1),
+                "title": str(contract.get("title") or ""),
+                "summary": str(summary.get("summary") or "").strip(),
+                "contract": contract,
+                "stagingSequence": staging.get("beats") if isinstance(staging.get("beats"), dict) else {},
+                "dialogueBySpeaker": dialogue if isinstance(dialogue, dict) else {},
+                "positionBlockPlan": contract.get("position_block_plan") if isinstance(contract.get("position_block_plan"), dict) else {},
+                "artifactPaths": {
+                    "sceneContract": f"{rel_dir}/scene_contract.json",
+                    "stagingSequence": f"{rel_dir}/staging_sequence.json",
+                    "summary": f"{rel_dir}/summary.json",
+                    "dialogueBySpeaker": f"{rel_dir}/dialogue_by_speaker.json",
+                },
+            }
+        )
+    return out
+
+
+def _location_name_map_from_bible(bible: dict[str, Any]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for item in bible.get("locations") or []:
+        if not isinstance(item, dict):
+            continue
+        loc_id = str(item.get("location_id") or item.get("id") or "").strip()
+        name = str(item.get("name") or item.get("display_name") or "").strip()
+        if loc_id and name:
+            out[loc_id] = name
+    return out
+
+
+def _staging_plan_from_pack(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, Any] = {}
+    for beat_name in ("start", "mid", "end"):
+        beat = raw.get(beat_name)
+        if not isinstance(beat, dict):
+            continue
+        out[beat_name] = {
+            "castPositions": beat.get("cast_positions") or {},
+            "castLookingAt": beat.get("cast_looking_at") or {},
+            "castFacing": beat.get("cast_facing") or {},
+            "castEyeDirection": beat.get("cast_eye_direction") or {},
+            "propPositions": beat.get("prop_positions") or {},
+            "propCastRelations": beat.get("prop_cast_relations") or {},
+        }
+    return out
+
+
+def _scene_items_from_scene_packs(scene_packs: list[dict[str, Any]], bible: dict[str, Any]) -> list[dict[str, Any]]:
+    location_names = _location_name_map_from_bible(bible)
+    items: list[dict[str, Any]] = []
+    for pack in scene_packs:
+        contract = pack.get("contract") if isinstance(pack.get("contract"), dict) else {}
+        location_id = str(contract.get("location_id") or "")
+        frame_budget = contract.get("frame_budget")
+        estimated_frames = _safe_int(frame_budget, 0)
+        items.append(
+            {
+                "id": str(pack.get("sceneId") or contract.get("scene_id") or f"scene_{len(items) + 1:02d}"),
+                "number": _safe_int(pack.get("sceneNumber") or contract.get("scene_number"), len(items) + 1),
+                "heading": str(contract.get("title") or pack.get("sceneId") or ""),
+                "title": str(contract.get("title") or ""),
+                "description": str(pack.get("summary") or ""),
+                "location": location_names.get(location_id, location_id),
+                "locationId": location_id,
+                "characters": list(contract.get("cast_present") or []),
+                "propsPresent": list(contract.get("props_present") or []),
+                "estimatedFrames": estimated_frames,
+                "timeOfDay": contract.get("time_of_day") or None,
+                "intExt": contract.get("int_ext") or "",
+                "moodKeywords": list(contract.get("mood_keywords") or []),
+                "pacing": contract.get("pacing") or None,
+                "entryConditions": None,
+                "exitConditions": None,
+                "continuityNotes": None,
+                "tensionScore": None,
+                "stagingPlan": _staging_plan_from_pack(pack.get("stagingSequence")) or None,
+                "scenePack": pack,
+            }
+        )
+    return items
+
+
 def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
     graph = _graph_data(project_dir)
     scenes = graph.get("scenes") or {}
     scene_order = graph.get("scene_order") or sorted(scenes.keys())
     locations = _graph_registry(graph, "locations")
     skeleton_markdown = read_text(project_dir / "creative_output" / "outline_skeleton.md")
+    bible = _build_outline_bible(project_dir)
+    scene_packs = _build_outline_scene_packs(project_dir)
+    scene_pack_by_id = {str(pack.get("sceneId") or ""): pack for pack in scene_packs}
 
     def _staging_plan(raw: Any) -> dict[str, Any]:
         if not isinstance(raw, dict):
@@ -2487,18 +2672,21 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
         location_node = locations.get(str(location_id or ""), {})
         location_name = location_node.get("name") or location_id or ""
         staging_plan = _staging_plan(scene.get("staging_plan"))
+        scene_pack = scene_pack_by_id.get(str(scene_id))
+        pack_summary = str((scene_pack or {}).get("summary") or "").strip()
+        pack_contract = (scene_pack or {}).get("contract") if isinstance((scene_pack or {}).get("contract"), dict) else {}
         items.append(
             {
                 "id": scene_id,
                 "number": scene.get("scene_number") or len(items) + 1,
                 "heading": scene.get("scene_heading") or scene.get("title") or scene_id,
                 "title": scene.get("title") or "",
-                "description": scene.get("emotional_arc") or scene.get("entry_conditions") or scene.get("title") or "",
+                "description": pack_summary or scene.get("emotional_arc") or scene.get("entry_conditions") or scene.get("title") or "",
                 "location": location_name,
                 "locationId": location_id or "",
                 "characters": list(scene.get("cast_present") or []),
                 "propsPresent": list(scene.get("props_present") or []),
-                "estimatedFrames": _safe_int(scene.get("frame_count"), len(scene.get("frame_ids") or [])),
+                "estimatedFrames": _safe_int(scene.get("frame_count"), _safe_int(pack_contract.get("frame_budget"), len(scene.get("frame_ids") or []))),
                 "timeOfDay": scene.get("time_of_day") or None,
                 "intExt": scene.get("int_ext") or "",
                 "moodKeywords": list(scene.get("mood_keywords") or []),
@@ -2508,18 +2696,23 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
                 "continuityNotes": scene.get("continuity_notes") or None,
                 "tensionScore": scene.get("tension_score") if scene.get("tension_score") is not None else None,
                 "stagingPlan": staging_plan or None,
+                "scenePack": scene_pack,
             }
         )
 
-    # Fallback: parse scene drafts when graph hasn't been built yet
+    # Fallback: Phase 1 review happens before graphing; Scene Packs are the
+    # authoritative structured outline in that window.
     if not items:
-        items = _parse_scene_drafts(project_dir)
+        items = _scene_items_from_scene_packs(scene_packs, bible) or _parse_scene_drafts(project_dir)
 
     return {
         "scenes": items,
         "totalScenes": len(items),
         "estimatedDuration": max(0, len(items) * 8),
         "markdown": skeleton_markdown,
+        "summary": bible.get("summary") or {},
+        "bible": bible,
+        "scenePacks": scene_packs,
     }
 
 

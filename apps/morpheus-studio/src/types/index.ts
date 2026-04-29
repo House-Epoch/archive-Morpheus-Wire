@@ -66,11 +66,49 @@ export interface CreativeConcept {
   genre: string;
 }
 
+export interface CreativeOutlineSummary {
+  foundationExcerpt?: string;
+  storyPremise?: string;
+  arcSummary?: string;
+  thematicThroughLines?: string[];
+  sceneCount?: number;
+  sceneTitles?: string[];
+  entityCounts?: {
+    cast?: number;
+    locations?: number;
+    props?: number;
+  };
+}
+
+export interface CreativeOutlineBible {
+  cast: Record<string, unknown>[];
+  locations: Record<string, unknown>[];
+  props: Record<string, unknown>[];
+  summary: CreativeOutlineSummary;
+  warnings?: string[];
+  artifactPaths?: Record<string, string>;
+}
+
+export interface ScenePack {
+  sceneId: string;
+  sceneNumber: number;
+  title?: string;
+  summary?: string;
+  contract?: Record<string, unknown>;
+  stagingSequence?: Record<string, unknown>;
+  dialogueBySpeaker?: Record<string, string[]>;
+  positionBlockPlan?: Record<string, unknown>;
+  artifactPaths?: Record<string, string>;
+}
+
 export interface SkeletonPlan {
   scenes: Scene[];
   totalScenes: number;
   estimatedDuration: number;
   markdown?: string;
+  summary?: CreativeOutlineSummary;
+  bible?: CreativeOutlineBible;
+  scenePacks?: ScenePack[];
 }
 
 export interface StagingBeatData {
@@ -102,6 +140,7 @@ export interface Scene {
   continuityNotes?: string | null;
   tensionScore?: number | null;
   stagingPlan?: Record<string, StagingBeatData> | null;
+  scenePack?: ScenePack | null;
 }
 
 export interface CastStateVariant {

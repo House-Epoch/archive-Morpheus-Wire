@@ -44,6 +44,15 @@ def test_build_scene_packs_writes_per_scene_contracts(tmp_path: Path) -> None:
 
     assert contract["frame_budget"] == 6
     assert contract["framing_tiers"] == {"beginning": "start", "mid": "mid", "end": "end"}
+    assert contract["position_block_plan"]["cast_position_block"]["required_fields"] == [
+        "cast_id",
+        "active_state_tag",
+        "screen_position",
+        "facing_direction",
+        "head_direction",
+        "looking_at",
+        "action",
+    ]
     assert staging["beats"]["start"]["cast_positions"]["cast_mei"] == "frame_left"
     assert dialogue["cast_mei"] == ["This seal should have been destroyed."]
     assert manifest["scene_count"] == 2

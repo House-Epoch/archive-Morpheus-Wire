@@ -138,6 +138,66 @@ def _extract_scene_summary(skeleton_text: str, scene_id: str) -> str:
     return "\n".join(lines).strip()
 
 
+def _position_block_plan() -> dict[str, Any]:
+    """Static schema needs handed to Phase 2 writers with every scene pack."""
+    return {
+        "framing_sequence": [
+            {"tier": "beginning", "staging_beat": "start"},
+            {"tier": "mid", "staging_beat": "mid"},
+            {"tier": "end", "staging_beat": "end"},
+        ],
+        "cast_position_block": {
+            "token_template": "///cast{tag}_base/variant-state_center-frame_face-right_head-turned-right_looking-at-book",
+            "required_fields": [
+                "cast_id",
+                "active_state_tag",
+                "screen_position",
+                "facing_direction",
+                "head_direction",
+                "looking_at",
+                "action",
+            ],
+            "questions": [
+                "What is this cast state?",
+                "Where is this cast in frame position?",
+                "Where is this cast body turned direction?",
+                "Where is this cast head facing?",
+                "What is this cast doing?",
+            ],
+        },
+        "prop_position_block": {
+            "token_template": "///prop_book_center-frame_to-cast-right_open-page",
+            "required_fields": [
+                "prop_id",
+                "screen_position",
+                "relational_position_to_cast",
+                "state_action_form",
+            ],
+            "questions": [
+                "Where is this prop in frame position?",
+                "Where is this prop relative to cast?",
+                "What state/action/form is this prop in?",
+            ],
+        },
+        "location_position_block": {
+            "token_template": "///location_library_East-View_Large-bookshelf_Populated-with-students",
+            "required_fields": [
+                "location_id",
+                "camera_view_direction",
+                "visible_background",
+                "state",
+                "location_name",
+            ],
+            "questions": [
+                "Which direction is the camera facing?",
+                "What background features are visible?",
+                "What state is the location in?",
+                "What is the location name?",
+            ],
+        },
+    }
+
+
 def build_scene_packs(project_dir: str | Path) -> dict[str, str]:
     """Build Scene Pack JSON artifacts for every scene in the skeleton."""
     base = Path(project_dir)
@@ -178,6 +238,7 @@ def build_scene_packs(project_dir: str | Path) -> dict[str, str]:
             "mood_keywords": list(scene.mood_keywords),
             "pacing": scene.pacing,
             "framing_tiers": framing_tiers,
+            "position_block_plan": _position_block_plan(),
         }
         staging = {
             "scene_id": scene.scene_id,

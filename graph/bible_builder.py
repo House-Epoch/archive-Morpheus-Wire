@@ -34,6 +34,43 @@ def _write_json(path: Path, payload: Any) -> Path:
 
 
 def _extract_story_foundation(skeleton_text: str) -> dict[str, Any]:
+    foundation_end = skeleton_text.find("///CAST:")
+    foundation_text = skeleton_text[:foundation_end] if foundation_end >= 0 else skeleton_text
+
+    def _clean_section(value: str) -> str:
+        lines: list[str] = []
+        for raw_line in value.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            line = re.sub(r"^[-*]\s*", "", line)
+            line = re.sub(r"^\d+\.\s*", "", line)
+            line = re.sub(
+                r"^(?:\*\*)?(?:Story premise|Arc summary|Thematic through-lines)(?:\*\*)?\s*(?:[—:-])?\s*",
+                "",
+                line,
+                flags=re.IGNORECASE,
+            )
+            line = line.strip()
+            if line:
+                lines.append(line)
+        return "\n".join(lines).strip()
+
+    def _section(label: str) -> str:
+        labels = ["Story premise", "Arc summary", "Thematic through-lines"]
+        other_labels = [re.escape(item) for item in labels if item.lower() != label.lower()]
+        next_label = "|".join(other_labels)
+        pattern = (
+            rf"(?ims)(?:^|\n)\s*(?:[-*]\s*)?(?:\*\*)?{re.escape(label)}(?:\*\*)?"
+            rf"\s*(?:[—:-])?\s*(.*?)"
+            rf"(?=\n\s*(?:[-*]\s*)?(?:\*\*)?(?:{next_label})(?:\*\*)?\s*(?:[—:-])?"
+            rf"|\n\s*#{1,6}\s+[A-Z]\.?\s+|\n///[A-Z_]+:|\Z)"
+        )
+        match = re.search(pattern, foundation_text)
+        if not match:
+            return ""
+        return _clean_section(match.group(1))
+
     lines = skeleton_text.splitlines()
     non_tag_lines: list[str] = []
     for line in lines:
@@ -53,12 +90,22 @@ def _extract_story_foundation(skeleton_text: str) -> dict[str, Any]:
         if title_match:
             scene_titles.append(title_match.group(1).strip())
 
+    story_premise = _section("Story premise")
+    arc_summary = _section("Arc summary")
+    thematic_text = _section("Thematic through-lines")
+    thematic_through_lines = [
+        line.strip()
+        for line in thematic_text.splitlines()
+        if line.strip()
+    ]
+
     return {
         "foundation_excerpt": "\n".join(non_tag_lines).strip(),
+        "story_premise": story_premise,
         "scene_count": len(scene_titles),
         "scene_titles": scene_titles,
-        "thematic_through_lines": [],
-        "arc_summary": "",
+        "thematic_through_lines": thematic_through_lines,
+        "arc_summary": arc_summary,
     }
 
 

@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-04-28T23:55:59.203938+00:00`
+- Generated at: `2026-04-29T00:20:52.525049+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `119`
-- Internal dependency edges: `299`
+- Internal dependency edges: `301`
 - Standard-library modules referenced: `50`
 - Third-party packages referenced: `15`
 
@@ -18,43 +18,43 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `server` -> `18` internal imports
 - `web_gateway` -> `11` internal imports
 - `handlers.base` -> `9` internal imports
-- `handlers` -> `7` internal imports
-- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
 - `graph.prompt_assembler` -> `7` internal imports
 - `graph.frame_enricher` -> `7` internal imports
+- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
 - `workers.supabase_pipeline_worker` -> `7` internal imports
-- `tests.test_prompt_refactor_unit` -> `6` internal imports
+- `handlers` -> `7` internal imports
 - `graph.reference_collector` -> `6` internal imports
-- `graph.cc_parser` -> `6` internal imports
 - `llm.project_tools` -> `6` internal imports
+- `graph.cc_parser` -> `6` internal imports
+- `tests.test_prompt_refactor_unit` -> `6` internal imports
 - `graph.runtime_state` -> `5` internal imports
-- `workspace_api` -> `5` internal imports
-- `graph.continuity_validator` -> `5` internal imports
 - `handlers.frame` -> `5` internal imports
-- `tests.test_composition_blocking_and_dedup` -> `4` internal imports
-- `tests.test_cast_state_variants` -> `4` internal imports
+- `graph.continuity_validator` -> `5` internal imports
+- `tests.test_workspace_api` -> `5` internal imports
+- `workspace_api` -> `5` internal imports
+- `handlers.video_clip` -> `4` internal imports
 
 ## Highest Fan-In Modules
 
 - `graph.schema` <- `19` internal dependents
-- `media_paths` <- `18` internal dependents
 - `graph.store` <- `18` internal dependents
 - `graph.api` <- `18` internal dependents
+- `media_paths` <- `18` internal dependents
 - `supabase_persistence` <- `13` internal dependents
 - `llm.xai_client` <- `12` internal dependents
-- `usage_tracking` <- `9` internal dependents
 - `handlers.models` <- `9` internal dependents
+- `usage_tracking` <- `9` internal dependents
+- `handlers.base` <- `8` internal dependents
 - `graph.reference_collector` <- `8` internal dependents
 - `graph.prompt_assembler` <- `8` internal dependents
-- `handlers.base` <- `8` internal dependents
-- `tests.live_smoke_graph` <- `7` internal dependents
-- `telemetry` <- `7` internal dependents
 - `workspace_api` <- `7` internal dependents
+- `telemetry` <- `7` internal dependents
+- `tests.live_smoke_graph` <- `7` internal dependents
 - `runtime_logging` <- `6` internal dependents
 - `graph.runtime_state` <- `6` internal dependents
 - `screenwire_contracts` <- `6` internal dependents
+- `handlers.reference_pack` <- `5` internal dependents
 - `run_pipeline` <- `5` internal dependents
-- `circuit_breaker` <- `5` internal dependents
 - `graph.frame_enricher` <- `5` internal dependents
 
 ## Standard Library Modules
@@ -509,6 +509,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_worker_failure_classification` -> `graph.store`
 - `tests.test_worker_failure_classification` -> `workers.supabase_pipeline_worker`
 - `tests.test_worker_service` -> `workers.supabase_pipeline_worker`
+- `tests.test_workspace_api` -> `graph.bible_builder`
+- `tests.test_workspace_api` -> `graph.scene_pack_builder`
 - `tests.test_workspace_api` -> `graph.store`
 - `tests.test_workspace_api` -> `tests.live_smoke_graph`
 - `tests.test_workspace_api` -> `workspace_api`

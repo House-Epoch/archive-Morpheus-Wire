@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 
 import workspace_api
+from graph.bible_builder import build_bible
+from graph.scene_pack_builder import build_scene_packs
 from graph.store import GraphStore
 from tests.live_smoke_graph import build_live_smoke_graph
 from workspace_api import (
@@ -161,6 +163,46 @@ def test_workspace_snapshot_exposes_rich_scene_outline_data(tmp_path: Path) -> N
     assert scene["stagingPlan"]["start"]["castPositions"]["cast_nova"] == "frame_left"
     assert scene["stagingPlan"]["start"]["propPositions"]["prop_signal_pager"] == "frame_center"
     assert scene["stagingPlan"]["start"]["propCastRelations"]["prop_signal_pager"]["cast_nova"] == "holding"
+
+
+def test_workspace_snapshot_exposes_phase_one_outline_artifacts(tmp_path: Path) -> None:
+    project_id = "proj_outline"
+    project_dir = tmp_path / project_id
+    _write(
+        project_dir / "project_manifest.json",
+        json.dumps({"projectName": "Outline Project", "phases": {"phase_1": {"status": "complete"}}}, indent=2),
+    )
+    _write(project_dir / "source_files" / "onboarding_config.json", json.dumps({"frameBudget": 4}, indent=2))
+    _write(
+        project_dir / "graph" / "narrative_graph.json",
+        json.dumps({"scenes": {}, "frames": {}, "locations": {}, "dialogue": {}}, indent=2),
+    )
+    _write(
+        project_dir / "creative_output" / "outline_skeleton.md",
+        """#### A. Story Foundation
+- **Story premise** — Mei finds the buried letter.
+- **Arc summary** — Discovery becomes confrontation.
+- **Thematic through-lines** — Evidence outlives denial.
+///CAST: id=cast_mei | name=Mei Tan | age=early 30s | gender=woman | build=lean | hair=black bob | clothing=gray coat | personality=guarded | role=protagonist
+///LOCATION: id=loc_library | name=Old Library | type=interior
+///PROP: id=prop_letter | name=Sealed Letter
+///SCENE: id=scene_01 | title=The Letter | location=loc_library | time_of_day=night | int_ext=INT | cast=cast_mei | props=prop_letter | mood=tense | pacing=slow
+Mei finds the letter between two ledgers.
+///SCENE_STAGING: id=scene_01 | start: cast_mei=frame_left,prop_letter,profile_right,downward | mid: cast_mei=frame_center,camera,toward_camera,forward | end: cast_mei=frame_right,distance,profile_left,upward
+///DLG: speaker=cast_mei | gist=This seal should have been destroyed.
+""",
+    )
+    build_bible(project_dir)
+    build_scene_packs(project_dir)
+
+    snapshot = build_workspace_snapshot(project_id, project_dir)
+    plan = snapshot["skeletonPlan"]
+
+    assert plan["summary"]["storyPremise"] == "Mei finds the buried letter."
+    assert plan["bible"]["cast"][0]["cast_id"] == "cast_mei"
+    assert plan["scenePacks"][0]["positionBlockPlan"]["cast_position_block"]["token_template"].startswith("///cast")
+    assert plan["scenes"][0]["description"] == "Mei finds the letter between two ledgers."
+    assert plan["scenes"][0]["scenePack"]["dialogueBySpeaker"]["cast_mei"] == ["This seal should have been destroyed."]
 
 
 def test_workspace_snapshot_uses_graph_storage_for_manifest_frames(tmp_path: Path) -> None:

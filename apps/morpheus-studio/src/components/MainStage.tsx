@@ -10,6 +10,26 @@ import {
 } from 'lucide-react';
 import { SceneOutlineCard } from './SceneOutlineCard';
 
+function textField(item: Record<string, unknown>, ...keys: string[]): string {
+  for (const key of keys) {
+    const value = item[key];
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim();
+    }
+  }
+  return '';
+}
+
+function entityNames(items: Record<string, unknown>[] | undefined, idKey: string): string[] {
+  return (items ?? [])
+    .map((item) => textField(item, 'name', 'display_name', idKey, 'id'))
+    .filter(Boolean);
+}
+
+function dialogueCount(dialogueBySpeaker: Record<string, string[]> | undefined): number {
+  return Object.values(dialogueBySpeaker ?? {}).reduce((total, lines) => total + (Array.isArray(lines) ? lines.length : 0), 0);
+}
+
 export function MainStage() {
   const {
     currentProject,
@@ -24,6 +44,87 @@ export function MainStage() {
   } = useMorpheusStore();
 
   const status = currentProject?.status;
+
+  const renderOutlineArtifacts = () => {
+    if (!skeletonPlan) {
+      return null;
+    }
+    const summary = skeletonPlan.summary ?? skeletonPlan.bible?.summary;
+    const bible = skeletonPlan.bible;
+    const scenePacks = skeletonPlan.scenePacks ?? [];
+    const castNames = entityNames(bible?.cast, 'cast_id');
+    const locationNames = entityNames(bible?.locations, 'location_id');
+    const propNames = entityNames(bible?.props, 'prop_id');
+    const positionTemplates = scenePacks.filter((pack) => pack.positionBlockPlan && Object.keys(pack.positionBlockPlan).length > 0).length;
+
+    return (
+      <div className="outline-artifact-review">
+        <div className="outline-artifact-summary">
+          <div>
+            <span className="outline-artifact-kicker">Bible Summary</span>
+            <h3>{summary?.storyPremise || 'Story foundation pending'}</h3>
+            {summary?.arcSummary ? <p>{summary.arcSummary}</p> : summary?.foundationExcerpt ? <p>{summary.foundationExcerpt}</p> : null}
+          </div>
+          <div className="outline-artifact-counts">
+            <span>{summary?.entityCounts?.cast ?? castNames.length} cast</span>
+            <span>{summary?.entityCounts?.locations ?? locationNames.length} locations</span>
+            <span>{summary?.entityCounts?.props ?? propNames.length} props</span>
+            <span>{scenePacks.length} scene packs</span>
+          </div>
+          {summary?.thematicThroughLines?.length ? (
+            <div className="outline-artifact-themes">
+              {summary.thematicThroughLines.slice(0, 4).map((theme) => (
+                <span key={theme}>{theme}</span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="outline-artifact-grid">
+          <div className="outline-artifact-panel">
+            <span className="outline-artifact-kicker">Cast + Variants</span>
+            <p>{castNames.slice(0, 8).join(', ') || 'No cast extracted yet.'}</p>
+          </div>
+          <div className="outline-artifact-panel">
+            <span className="outline-artifact-kicker">Locations</span>
+            <p>{locationNames.slice(0, 8).join(', ') || 'No locations extracted yet.'}</p>
+          </div>
+          <div className="outline-artifact-panel">
+            <span className="outline-artifact-kicker">Props</span>
+            <p>{propNames.slice(0, 8).join(', ') || 'No props extracted yet.'}</p>
+          </div>
+          <div className="outline-artifact-panel">
+            <span className="outline-artifact-kicker">Position Templates</span>
+            <p>{positionTemplates}/{scenePacks.length} scene packs include cast, prop, and location block requirements.</p>
+          </div>
+        </div>
+
+        {scenePacks.length ? (
+          <div className="outline-scene-pack-list">
+            {scenePacks.slice(0, 4).map((pack) => {
+              const contract = pack.contract ?? {};
+              const frameBudget = typeof contract.frame_budget === 'number' || typeof contract.frame_budget === 'string'
+                ? String(contract.frame_budget)
+                : 'auto';
+              const timeOfDay = typeof contract.time_of_day === 'string' ? contract.time_of_day : '';
+              return (
+                <div key={pack.sceneId} className="outline-scene-pack">
+                  <span className="outline-artifact-kicker">Scene Pack {pack.sceneNumber}</span>
+                  <strong>{pack.title || pack.sceneId}</strong>
+                  {pack.summary ? <p>{pack.summary}</p> : null}
+                  <div className="outline-artifact-counts">
+                    <span>{frameBudget} frames</span>
+                    {timeOfDay ? <span>{timeOfDay}</span> : null}
+                    <span>{dialogueCount(pack.dialogueBySpeaker)} dialogue gists</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+      </div>
+    );
+  };
 
   const renderSkeletonApproval = () => (
     <div style={{ maxWidth: '800px', margin: '0 auto' }}>
@@ -50,6 +151,8 @@ export function MainStage() {
           This is the Phase 1 outline that guides REP scene writing and graphing.
         </p>
       </div>
+
+      {renderOutlineArtifacts()}
 
       <div className="skeleton-viewer" style={{ marginBottom: '24px' }}>
         {skeletonPlan ? (

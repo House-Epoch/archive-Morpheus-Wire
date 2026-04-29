@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-28T23:55:59.182328+00:00`
+- Generated at: `2026-04-29T00:20:52.501705+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `462`
 - Text files embedded: `427`
 - Binary files summarized: `35`
-- Total bytes scanned: `9366282`
+- Total bytes scanned: `9390188`
 
 ## `.agents/skills/testing-cloud-storage/SKILL.md`
 
@@ -24626,6 +24626,99 @@ if __name__ == "__main__":
   border: 1px solid var(--border-subtle);
 }
 
+.outline-artifact-review {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.outline-artifact-summary,
+.outline-artifact-panel,
+.outline-scene-pack {
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
+  padding: 14px;
+}
+
+.outline-artifact-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.outline-artifact-summary h3 {
+  margin: 4px 0 0;
+  font-size: 16px;
+  line-height: 1.35;
+  color: var(--text-primary);
+}
+
+.outline-artifact-summary p,
+.outline-artifact-panel p,
+.outline-scene-pack p {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.outline-artifact-kicker {
+  display: inline-flex;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.outline-artifact-counts,
+.outline-artifact-themes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.outline-artifact-counts span,
+.outline-artifact-themes span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.outline-artifact-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.outline-scene-pack-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.outline-scene-pack strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+@media (max-width: 900px) {
+  .outline-artifact-grid,
+  .outline-scene-pack-list {
+    grid-template-columns: 1fr;
+  }
+}
+
 .skeleton-scene {
   padding: 14px;
   border-radius: 18px;
@@ -35080,6 +35173,26 @@ import {
 } from 'lucide-react';
 import { SceneOutlineCard } from './SceneOutlineCard';
 
+function textField(item: Record<string, unknown>, ...keys: string[]): string {
+  for (const key of keys) {
+    const value = item[key];
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim();
+    }
+  }
+  return '';
+}
+
+function entityNames(items: Record<string, unknown>[] | undefined, idKey: string): string[] {
+  return (items ?? [])
+    .map((item) => textField(item, 'name', 'display_name', idKey, 'id'))
+    .filter(Boolean);
+}
+
+function dialogueCount(dialogueBySpeaker: Record<string, string[]> | undefined): number {
+  return Object.values(dialogueBySpeaker ?? {}).reduce((total, lines) => total + (Array.isArray(lines) ? lines.length : 0), 0);
+}
+
 export function MainStage() {
   const {
     currentProject,
@@ -35094,6 +35207,87 @@ export function MainStage() {
   } = useMorpheusStore();
 
   const status = currentProject?.status;
+
+  const renderOutlineArtifacts = () => {
+    if (!skeletonPlan) {
+      return null;
+    }
+    const summary = skeletonPlan.summary ?? skeletonPlan.bible?.summary;
+    const bible = skeletonPlan.bible;
+    const scenePacks = skeletonPlan.scenePacks ?? [];
+    const castNames = entityNames(bible?.cast, 'cast_id');
+    const locationNames = entityNames(bible?.locations, 'location_id');
+    const propNames = entityNames(bible?.props, 'prop_id');
+    const positionTemplates = scenePacks.filter((pack) => pack.positionBlockPlan && Object.keys(pack.positionBlockPlan).length > 0).length;
+
+    return (
+      <div className="outline-artifact-review">
+        <div className="outline-artifact-summary">
+          <div>
+            <span className="outline-artifact-kicker">Bible Summary</span>
+            <h3>{summary?.storyPremise || 'Story foundation pending'}</h3>
+            {summary?.arcSummary ? <p>{summary.arcSummary}</p> : summary?.foundationExcerpt ? <p>{summary.foundationExcerpt}</p> : null}
+          </div>
+          <div className="outline-artifact-counts">
+            <span>{summary?.entityCounts?.cast ?? castNames.length} cast</span>
+            <span>{summary?.entityCounts?.locations ?? locationNames.length} locations</span>
+            <span>{summary?.entityCounts?.props ?? propNames.length} props</span>
+            <span>{scenePacks.length} scene packs</span>
+          </div>
+          {summary?.thematicThroughLines?.length ? (
+            <div className="outline-artifact-themes">
+              {summary.thematicThroughLines.slice(0, 4).map((theme) => (
+                <span key={theme}>{theme}</span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="outline-artifact-grid">
+          <div className="outline-artifact-panel">
+            <span className="outline-artifact-kicker">Cast + Variants</span>
+            <p>{castNames.slice(0, 8).join(', ') || 'No cast extracted yet.'}</p>
+          </div>
+          <div className="outline-artifact-panel">
+            <span className="outline-artifact-kicker">Locations</span>
+            <p>{locationNames.slice(0, 8).join(', ') || 'No locations extracted yet.'}</p>
+          </div>
+          <div className="outline-artifact-panel">
+            <span className="outline-artifact-kicker">Props</span>
+            <p>{propNames.slice(0, 8).join(', ') || 'No props extracted yet.'}</p>
+          </div>
+          <div className="outline-artifact-panel">
+            <span className="outline-artifact-kicker">Position Templates</span>
+            <p>{positionTemplates}/{scenePacks.length} scene packs include cast, prop, and location block requirements.</p>
+          </div>
+        </div>
+
+        {scenePacks.length ? (
+          <div className="outline-scene-pack-list">
+            {scenePacks.slice(0, 4).map((pack) => {
+              const contract = pack.contract ?? {};
+              const frameBudget = typeof contract.frame_budget === 'number' || typeof contract.frame_budget === 'string'
+                ? String(contract.frame_budget)
+                : 'auto';
+              const timeOfDay = typeof contract.time_of_day === 'string' ? contract.time_of_day : '';
+              return (
+                <div key={pack.sceneId} className="outline-scene-pack">
+                  <span className="outline-artifact-kicker">Scene Pack {pack.sceneNumber}</span>
+                  <strong>{pack.title || pack.sceneId}</strong>
+                  {pack.summary ? <p>{pack.summary}</p> : null}
+                  <div className="outline-artifact-counts">
+                    <span>{frameBudget} frames</span>
+                    {timeOfDay ? <span>{timeOfDay}</span> : null}
+                    <span>{dialogueCount(pack.dialogueBySpeaker)} dialogue gists</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+      </div>
+    );
+  };
 
   const renderSkeletonApproval = () => (
     <div style={{ maxWidth: '800px', margin: '0 auto' }}>
@@ -35120,6 +35314,8 @@ export function MainStage() {
           This is the Phase 1 outline that guides REP scene writing and graphing.
         </p>
       </div>
+
+      {renderOutlineArtifacts()}
 
       <div className="skeleton-viewer" style={{ marginBottom: '24px' }}>
         {skeletonPlan ? (
@@ -58803,11 +58999,49 @@ export interface CreativeConcept {
   genre: string;
 }
 
+export interface CreativeOutlineSummary {
+  foundationExcerpt?: string;
+  storyPremise?: string;
+  arcSummary?: string;
+  thematicThroughLines?: string[];
+  sceneCount?: number;
+  sceneTitles?: string[];
+  entityCounts?: {
+    cast?: number;
+    locations?: number;
+    props?: number;
+  };
+}
+
+export interface CreativeOutlineBible {
+  cast: Record<string, unknown>[];
+  locations: Record<string, unknown>[];
+  props: Record<string, unknown>[];
+  summary: CreativeOutlineSummary;
+  warnings?: string[];
+  artifactPaths?: Record<string, string>;
+}
+
+export interface ScenePack {
+  sceneId: string;
+  sceneNumber: number;
+  title?: string;
+  summary?: string;
+  contract?: Record<string, unknown>;
+  stagingSequence?: Record<string, unknown>;
+  dialogueBySpeaker?: Record<string, string[]>;
+  positionBlockPlan?: Record<string, unknown>;
+  artifactPaths?: Record<string, string>;
+}
+
 export interface SkeletonPlan {
   scenes: Scene[];
   totalScenes: number;
   estimatedDuration: number;
   markdown?: string;
+  summary?: CreativeOutlineSummary;
+  bible?: CreativeOutlineBible;
+  scenePacks?: ScenePack[];
 }
 
 export interface StagingBeatData {
@@ -58839,6 +59073,7 @@ export interface Scene {
   continuityNotes?: string | null;
   tensionScore?: number | null;
   stagingPlan?: Record<string, StagingBeatData> | null;
+  scenePack?: ScenePack | null;
 }
 
 export interface CastStateVariant {
@@ -66822,6 +67057,43 @@ def _write_json(path: Path, payload: Any) -> Path:
 
 
 def _extract_story_foundation(skeleton_text: str) -> dict[str, Any]:
+    foundation_end = skeleton_text.find("///CAST:")
+    foundation_text = skeleton_text[:foundation_end] if foundation_end >= 0 else skeleton_text
+
+    def _clean_section(value: str) -> str:
+        lines: list[str] = []
+        for raw_line in value.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            line = re.sub(r"^[-*]\s*", "", line)
+            line = re.sub(r"^\d+\.\s*", "", line)
+            line = re.sub(
+                r"^(?:\*\*)?(?:Story premise|Arc summary|Thematic through-lines)(?:\*\*)?\s*(?:[—:-])?\s*",
+                "",
+                line,
+                flags=re.IGNORECASE,
+            )
+            line = line.strip()
+            if line:
+                lines.append(line)
+        return "\n".join(lines).strip()
+
+    def _section(label: str) -> str:
+        labels = ["Story premise", "Arc summary", "Thematic through-lines"]
+        other_labels = [re.escape(item) for item in labels if item.lower() != label.lower()]
+        next_label = "|".join(other_labels)
+        pattern = (
+            rf"(?ims)(?:^|\n)\s*(?:[-*]\s*)?(?:\*\*)?{re.escape(label)}(?:\*\*)?"
+            rf"\s*(?:[—:-])?\s*(.*?)"
+            rf"(?=\n\s*(?:[-*]\s*)?(?:\*\*)?(?:{next_label})(?:\*\*)?\s*(?:[—:-])?"
+            rf"|\n\s*#{1,6}\s+[A-Z]\.?\s+|\n///[A-Z_]+:|\Z)"
+        )
+        match = re.search(pattern, foundation_text)
+        if not match:
+            return ""
+        return _clean_section(match.group(1))
+
     lines = skeleton_text.splitlines()
     non_tag_lines: list[str] = []
     for line in lines:
@@ -66841,12 +67113,22 @@ def _extract_story_foundation(skeleton_text: str) -> dict[str, Any]:
         if title_match:
             scene_titles.append(title_match.group(1).strip())
 
+    story_premise = _section("Story premise")
+    arc_summary = _section("Arc summary")
+    thematic_text = _section("Thematic through-lines")
+    thematic_through_lines = [
+        line.strip()
+        for line in thematic_text.splitlines()
+        if line.strip()
+    ]
+
     return {
         "foundation_excerpt": "\n".join(non_tag_lines).strip(),
+        "story_premise": story_premise,
         "scene_count": len(scene_titles),
         "scene_titles": scene_titles,
-        "thematic_through_lines": [],
-        "arc_summary": "",
+        "thematic_through_lines": thematic_through_lines,
+        "arc_summary": arc_summary,
     }
 
 
@@ -82957,6 +83239,66 @@ def _extract_scene_summary(skeleton_text: str, scene_id: str) -> str:
     return "\n".join(lines).strip()
 
 
+def _position_block_plan() -> dict[str, Any]:
+    """Static schema needs handed to Phase 2 writers with every scene pack."""
+    return {
+        "framing_sequence": [
+            {"tier": "beginning", "staging_beat": "start"},
+            {"tier": "mid", "staging_beat": "mid"},
+            {"tier": "end", "staging_beat": "end"},
+        ],
+        "cast_position_block": {
+            "token_template": "///cast{tag}_base/variant-state_center-frame_face-right_head-turned-right_looking-at-book",
+            "required_fields": [
+                "cast_id",
+                "active_state_tag",
+                "screen_position",
+                "facing_direction",
+                "head_direction",
+                "looking_at",
+                "action",
+            ],
+            "questions": [
+                "What is this cast state?",
+                "Where is this cast in frame position?",
+                "Where is this cast body turned direction?",
+                "Where is this cast head facing?",
+                "What is this cast doing?",
+            ],
+        },
+        "prop_position_block": {
+            "token_template": "///prop_book_center-frame_to-cast-right_open-page",
+            "required_fields": [
+                "prop_id",
+                "screen_position",
+                "relational_position_to_cast",
+                "state_action_form",
+            ],
+            "questions": [
+                "Where is this prop in frame position?",
+                "Where is this prop relative to cast?",
+                "What state/action/form is this prop in?",
+            ],
+        },
+        "location_position_block": {
+            "token_template": "///location_library_East-View_Large-bookshelf_Populated-with-students",
+            "required_fields": [
+                "location_id",
+                "camera_view_direction",
+                "visible_background",
+                "state",
+                "location_name",
+            ],
+            "questions": [
+                "Which direction is the camera facing?",
+                "What background features are visible?",
+                "What state is the location in?",
+                "What is the location name?",
+            ],
+        },
+    }
+
+
 def build_scene_packs(project_dir: str | Path) -> dict[str, str]:
     """Build Scene Pack JSON artifacts for every scene in the skeleton."""
     base = Path(project_dir)
@@ -82997,6 +83339,7 @@ def build_scene_packs(project_dir: str | Path) -> dict[str, str]:
             "mood_keywords": list(scene.mood_keywords),
             "pacing": scene.pacing,
             "framing_tiers": framing_tiers,
+            "position_block_plan": _position_block_plan(),
         }
         staging = {
             "scene_id": scene.scene_id,
@@ -134644,6 +134987,13 @@ from graph.bible_builder import build_bible
 
 
 SKELETON = """\
+#### A. Story Foundation
+
+- **Story premise** — Mei finds a letter that reopens a buried betrayal.
+- **Arc summary** — Mei starts guarded, follows the evidence through the library, and ends ready to confront the person who hid the letter.
+- **Thematic through-lines** — Trust must be rebuilt from physical evidence.
+- **Thematic through-lines** — Archives preserve emotional debts as much as facts.
+
 ///CAST: id=cast_mei | name=Mei Tan | age=early 30s | gender=woman | build=lean | hair=black bob | clothing=gray coat | personality=guarded, precise | role=protagonist | arc=learns to trust
 ///LOCATION: id=loc_library | name=Old Library | type=interior | atmosphere=dusty and tense | material_palette=oak, brass | architecture=arched stacks | description=Tall shelves cut the light into narrow bars.
 ///LOCATION_DIR: id=loc_library | direction=east | features=large bookshelf, reading tables | depth=deep aisles
@@ -134672,6 +135022,12 @@ def test_build_bible_writes_structured_artifacts(tmp_path: Path) -> None:
     assert locations["locations"][0]["directions"]["east"]["key_features"] == ["large bookshelf", "reading tables"]
     assert props["props"][0]["prop_id"] == "prop_letter"
     assert summary["entity_counts"] == {"cast": 1, "locations": 1, "props": 1}
+    assert "Mei finds a letter" in summary["story_premise"]
+    assert "starts guarded" in summary["arc_summary"]
+    assert summary["thematic_through_lines"] == [
+        "Trust must be rebuilt from physical evidence.",
+        "Archives preserve emotional debts as much as facts.",
+    ]
 ```
 
 ## `tests/test_cast_state_variants.py`
@@ -139456,6 +139812,15 @@ def test_build_scene_packs_writes_per_scene_contracts(tmp_path: Path) -> None:
 
     assert contract["frame_budget"] == 6
     assert contract["framing_tiers"] == {"beginning": "start", "mid": "mid", "end": "end"}
+    assert contract["position_block_plan"]["cast_position_block"]["required_fields"] == [
+        "cast_id",
+        "active_state_tag",
+        "screen_position",
+        "facing_direction",
+        "head_direction",
+        "looking_at",
+        "action",
+    ]
     assert staging["beats"]["start"]["cast_positions"]["cast_mei"] == "frame_left"
     assert dialogue["cast_mei"] == ["This seal should have been destroyed."]
     assert manifest["scene_count"] == 2
@@ -144110,6 +144475,8 @@ from pathlib import Path
 from typing import Any
 
 import workspace_api
+from graph.bible_builder import build_bible
+from graph.scene_pack_builder import build_scene_packs
 from graph.store import GraphStore
 from tests.live_smoke_graph import build_live_smoke_graph
 from workspace_api import (
@@ -144264,6 +144631,46 @@ def test_workspace_snapshot_exposes_rich_scene_outline_data(tmp_path: Path) -> N
     assert scene["stagingPlan"]["start"]["castPositions"]["cast_nova"] == "frame_left"
     assert scene["stagingPlan"]["start"]["propPositions"]["prop_signal_pager"] == "frame_center"
     assert scene["stagingPlan"]["start"]["propCastRelations"]["prop_signal_pager"]["cast_nova"] == "holding"
+
+
+def test_workspace_snapshot_exposes_phase_one_outline_artifacts(tmp_path: Path) -> None:
+    project_id = "proj_outline"
+    project_dir = tmp_path / project_id
+    _write(
+        project_dir / "project_manifest.json",
+        json.dumps({"projectName": "Outline Project", "phases": {"phase_1": {"status": "complete"}}}, indent=2),
+    )
+    _write(project_dir / "source_files" / "onboarding_config.json", json.dumps({"frameBudget": 4}, indent=2))
+    _write(
+        project_dir / "graph" / "narrative_graph.json",
+        json.dumps({"scenes": {}, "frames": {}, "locations": {}, "dialogue": {}}, indent=2),
+    )
+    _write(
+        project_dir / "creative_output" / "outline_skeleton.md",
+        """#### A. Story Foundation
+- **Story premise** — Mei finds the buried letter.
+- **Arc summary** — Discovery becomes confrontation.
+- **Thematic through-lines** — Evidence outlives denial.
+///CAST: id=cast_mei | name=Mei Tan | age=early 30s | gender=woman | build=lean | hair=black bob | clothing=gray coat | personality=guarded | role=protagonist
+///LOCATION: id=loc_library | name=Old Library | type=interior
+///PROP: id=prop_letter | name=Sealed Letter
+///SCENE: id=scene_01 | title=The Letter | location=loc_library | time_of_day=night | int_ext=INT | cast=cast_mei | props=prop_letter | mood=tense | pacing=slow
+Mei finds the letter between two ledgers.
+///SCENE_STAGING: id=scene_01 | start: cast_mei=frame_left,prop_letter,profile_right,downward | mid: cast_mei=frame_center,camera,toward_camera,forward | end: cast_mei=frame_right,distance,profile_left,upward
+///DLG: speaker=cast_mei | gist=This seal should have been destroyed.
+""",
+    )
+    build_bible(project_dir)
+    build_scene_packs(project_dir)
+
+    snapshot = build_workspace_snapshot(project_id, project_dir)
+    plan = snapshot["skeletonPlan"]
+
+    assert plan["summary"]["storyPremise"] == "Mei finds the buried letter."
+    assert plan["bible"]["cast"][0]["cast_id"] == "cast_mei"
+    assert plan["scenePacks"][0]["positionBlockPlan"]["cast_position_block"]["token_template"].startswith("///cast")
+    assert plan["scenes"][0]["description"] == "Mei finds the letter between two ledgers."
+    assert plan["scenes"][0]["scenePack"]["dialogueBySpeaker"]["cast_mei"] == ["This seal should have been destroyed."]
 
 
 def test_workspace_snapshot_uses_graph_storage_for_manifest_frames(tmp_path: Path) -> None:
@@ -154722,6 +155129,11 @@ _WORKSPACE_SNAPSHOT_KEY_FILES = [REDACTED]
     "source_files/onboarding_config.json",
     "creative_output/outline_skeleton.md",
     "creative_output/creative_output.md",
+    "bible/bible_cast.json",
+    "bible/bible_locations.json",
+    "bible/bible_props.json",
+    "bible/bible_summary.json",
+    "scene_packs/manifest.json",
     "graph/narrative_graph.json",
     "logs/ui_workspace_state.json",
     "logs/ui_timeline_overrides.json",
@@ -154745,6 +155157,8 @@ _WORKSPACE_SNAPSHOT_KEY_DIRS = [REDACTED]
     "frames/prompts",
     video_clips_dir(),
     "video/export",
+    "bible",
+    "scene_packs",
 )
 
 
@@ -157126,12 +157540,190 @@ def _parse_scene_drafts(project_dir: Path) -> list[dict[str, Any]]:
     return items
 
 
+def _unique_warnings(*payloads: Any) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for payload in payloads:
+        if not isinstance(payload, dict):
+            continue
+        for item in payload.get("warnings") or []:
+            text = str(item).strip()
+            if text and text not in seen:
+                out.append(text)
+                seen.add(text)
+    return out
+
+
+def _camel_summary(summary: dict[str, Any]) -> dict[str, Any]:
+    entity_counts = summary.get("entity_counts") if isinstance(summary.get("entity_counts"), dict) else {}
+    return {
+        "foundationExcerpt": str(summary.get("foundation_excerpt") or "").strip(),
+        "storyPremise": str(summary.get("story_premise") or "").strip(),
+        "arcSummary": str(summary.get("arc_summary") or "").strip(),
+        "thematicThroughLines": [
+            str(item).strip()
+            for item in (summary.get("thematic_through_lines") or [])
+            if str(item).strip()
+        ],
+        "sceneCount": _safe_int(summary.get("scene_count"), 0),
+        "sceneTitles": [
+            str(item).strip()
+            for item in (summary.get("scene_titles") or [])
+            if str(item).strip()
+        ],
+        "entityCounts": {
+            "cast": _safe_int(entity_counts.get("cast"), 0),
+            "locations": _safe_int(entity_counts.get("locations"), 0),
+            "props": _safe_int(entity_counts.get("props"), 0),
+        },
+    }
+
+
+def _build_outline_bible(project_dir: Path) -> dict[str, Any]:
+    cast_payload = load_json(project_dir / "bible" / "bible_cast.json", {})
+    locations_payload = load_json(project_dir / "bible" / "bible_locations.json", {})
+    props_payload = load_json(project_dir / "bible" / "bible_props.json", {})
+    summary_payload = load_json(project_dir / "bible" / "bible_summary.json", {})
+
+    cast = cast_payload.get("cast") if isinstance(cast_payload, dict) else []
+    locations = locations_payload.get("locations") if isinstance(locations_payload, dict) else []
+    props = props_payload.get("props") if isinstance(props_payload, dict) else []
+    return {
+        "cast": cast if isinstance(cast, list) else [],
+        "locations": locations if isinstance(locations, list) else [],
+        "props": props if isinstance(props, list) else [],
+        "summary": _camel_summary(summary_payload if isinstance(summary_payload, dict) else {}),
+        "warnings": _unique_warnings(cast_payload, locations_payload, props_payload, summary_payload),
+        "artifactPaths": {
+            "cast": "bible/bible_cast.json",
+            "locations": "bible/bible_locations.json",
+            "props": "bible/bible_props.json",
+            "summary": "bible/bible_summary.json",
+        },
+    }
+
+
+def _build_outline_scene_packs(project_dir: Path) -> list[dict[str, Any]]:
+    manifest = load_json(project_dir / "scene_packs" / "manifest.json", {})
+    scene_packs = manifest.get("scene_packs") if isinstance(manifest, dict) else {}
+    scene_order = manifest.get("scene_order") if isinstance(manifest, dict) else []
+    if not isinstance(scene_packs, dict):
+        return []
+    if not isinstance(scene_order, list) or not scene_order:
+        scene_order = list(scene_packs.keys())
+
+    out: list[dict[str, Any]] = []
+    for scene_id in scene_order:
+        rel_dir = scene_packs.get(scene_id)
+        if not isinstance(rel_dir, str) or not rel_dir:
+            continue
+        scene_dir = project_dir / rel_dir
+        contract = load_json(scene_dir / "scene_contract.json", {})
+        staging = load_json(scene_dir / "staging_sequence.json", {})
+        summary = load_json(scene_dir / "summary.json", {})
+        dialogue = load_json(scene_dir / "dialogue_by_speaker.json", {})
+        if not isinstance(contract, dict):
+            contract = {}
+        if not isinstance(staging, dict):
+            staging = {}
+        if not isinstance(summary, dict):
+            summary = {}
+        out.append(
+            {
+                "sceneId": str(contract.get("scene_id") or scene_id),
+                "sceneNumber": _safe_int(contract.get("scene_number"), len(out) + 1),
+                "title": str(contract.get("title") or ""),
+                "summary": str(summary.get("summary") or "").strip(),
+                "contract": contract,
+                "stagingSequence": staging.get("beats") if isinstance(staging.get("beats"), dict) else {},
+                "dialogueBySpeaker": dialogue if isinstance(dialogue, dict) else {},
+                "positionBlockPlan": contract.get("position_block_plan") if isinstance(contract.get("position_block_plan"), dict) else {},
+                "artifactPaths": {
+                    "sceneContract": f"{rel_dir}/scene_contract.json",
+                    "stagingSequence": f"{rel_dir}/staging_sequence.json",
+                    "summary": f"{rel_dir}/summary.json",
+                    "dialogueBySpeaker": f"{rel_dir}/dialogue_by_speaker.json",
+                },
+            }
+        )
+    return out
+
+
+def _location_name_map_from_bible(bible: dict[str, Any]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for item in bible.get("locations") or []:
+        if not isinstance(item, dict):
+            continue
+        loc_id = str(item.get("location_id") or item.get("id") or "").strip()
+        name = str(item.get("name") or item.get("display_name") or "").strip()
+        if loc_id and name:
+            out[loc_id] = name
+    return out
+
+
+def _staging_plan_from_pack(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, Any] = {}
+    for beat_name in ("start", "mid", "end"):
+        beat = raw.get(beat_name)
+        if not isinstance(beat, dict):
+            continue
+        out[beat_name] = {
+            "castPositions": beat.get("cast_positions") or {},
+            "castLookingAt": beat.get("cast_looking_at") or {},
+            "castFacing": beat.get("cast_facing") or {},
+            "castEyeDirection": beat.get("cast_eye_direction") or {},
+            "propPositions": beat.get("prop_positions") or {},
+            "propCastRelations": beat.get("prop_cast_relations") or {},
+        }
+    return out
+
+
+def _scene_items_from_scene_packs(scene_packs: list[dict[str, Any]], bible: dict[str, Any]) -> list[dict[str, Any]]:
+    location_names = _location_name_map_from_bible(bible)
+    items: list[dict[str, Any]] = []
+    for pack in scene_packs:
+        contract = pack.get("contract") if isinstance(pack.get("contract"), dict) else {}
+        location_id = str(contract.get("location_id") or "")
+        frame_budget = contract.get("frame_budget")
+        estimated_frames = _safe_int(frame_budget, 0)
+        items.append(
+            {
+                "id": str(pack.get("sceneId") or contract.get("scene_id") or f"scene_{len(items) + 1:02d}"),
+                "number": _safe_int(pack.get("sceneNumber") or contract.get("scene_number"), len(items) + 1),
+                "heading": str(contract.get("title") or pack.get("sceneId") or ""),
+                "title": str(contract.get("title") or ""),
+                "description": str(pack.get("summary") or ""),
+                "location": location_names.get(location_id, location_id),
+                "locationId": location_id,
+                "characters": list(contract.get("cast_present") or []),
+                "propsPresent": list(contract.get("props_present") or []),
+                "estimatedFrames": estimated_frames,
+                "timeOfDay": contract.get("time_of_day") or None,
+                "intExt": contract.get("int_ext") or "",
+                "moodKeywords": list(contract.get("mood_keywords") or []),
+                "pacing": contract.get("pacing") or None,
+                "entryConditions": None,
+                "exitConditions": None,
+                "continuityNotes": None,
+                "tensionScore": None,
+                "stagingPlan": _staging_plan_from_pack(pack.get("stagingSequence")) or None,
+                "scenePack": pack,
+            }
+        )
+    return items
+
+
 def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
     graph = _graph_data(project_dir)
     scenes = graph.get("scenes") or {}
     scene_order = graph.get("scene_order") or sorted(scenes.keys())
     locations = _graph_registry(graph, "locations")
     skeleton_markdown = read_text(project_dir / "creative_output" / "outline_skeleton.md")
+    bible = _build_outline_bible(project_dir)
+    scene_packs = _build_outline_scene_packs(project_dir)
+    scene_pack_by_id = {str(pack.get("sceneId") or ""): pack for pack in scene_packs}
 
     def _staging_plan(raw: Any) -> dict[str, Any]:
         if not isinstance(raw, dict):
@@ -157158,18 +157750,21 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
         location_node = locations.get(str(location_id or ""), {})
         location_name = location_node.get("name") or location_id or ""
         staging_plan = _staging_plan(scene.get("staging_plan"))
+        scene_pack = scene_pack_by_id.get(str(scene_id))
+        pack_summary = str((scene_pack or {}).get("summary") or "").strip()
+        pack_contract = (scene_pack or {}).get("contract") if isinstance((scene_pack or {}).get("contract"), dict) else {}
         items.append(
             {
                 "id": scene_id,
                 "number": scene.get("scene_number") or len(items) + 1,
                 "heading": scene.get("scene_heading") or scene.get("title") or scene_id,
                 "title": scene.get("title") or "",
-                "description": scene.get("emotional_arc") or scene.get("entry_conditions") or scene.get("title") or "",
+                "description": pack_summary or scene.get("emotional_arc") or scene.get("entry_conditions") or scene.get("title") or "",
                 "location": location_name,
                 "locationId": location_id or "",
                 "characters": list(scene.get("cast_present") or []),
                 "propsPresent": list(scene.get("props_present") or []),
-                "estimatedFrames": _safe_int(scene.get("frame_count"), len(scene.get("frame_ids") or [])),
+                "estimatedFrames": _safe_int(scene.get("frame_count"), _safe_int(pack_contract.get("frame_budget"), len(scene.get("frame_ids") or []))),
                 "timeOfDay": scene.get("time_of_day") or None,
                 "intExt": scene.get("int_ext") or "",
                 "moodKeywords": list(scene.get("mood_keywords") or []),
@@ -157179,18 +157774,23 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
                 "continuityNotes": scene.get("continuity_notes") or None,
                 "tensionScore": scene.get("tension_score") if scene.get("tension_score") is not None else None,
                 "stagingPlan": staging_plan or None,
+                "scenePack": scene_pack,
             }
         )
 
-    # Fallback: parse scene drafts when graph hasn't been built yet
+    # Fallback: Phase 1 review happens before graphing; Scene Packs are the
+    # authoritative structured outline in that window.
     if not items:
-        items = _parse_scene_drafts(project_dir)
+        items = _scene_items_from_scene_packs(scene_packs, bible) or _parse_scene_drafts(project_dir)
 
     return {
         "scenes": items,
         "totalScenes": len(items),
         "estimatedDuration": max(0, len(items) * 8),
         "markdown": skeleton_markdown,
+        "summary": bible.get("summary") or {},
+        "bible": bible,
+        "scenePacks": scene_packs,
     }
 
 

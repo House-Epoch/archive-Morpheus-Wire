@@ -7,6 +7,13 @@ from graph.bible_builder import build_bible
 
 
 SKELETON = """\
+#### A. Story Foundation
+
+- **Story premise** — Mei finds a letter that reopens a buried betrayal.
+- **Arc summary** — Mei starts guarded, follows the evidence through the library, and ends ready to confront the person who hid the letter.
+- **Thematic through-lines** — Trust must be rebuilt from physical evidence.
+- **Thematic through-lines** — Archives preserve emotional debts as much as facts.
+
 ///CAST: id=cast_mei | name=Mei Tan | age=early 30s | gender=woman | build=lean | hair=black bob | clothing=gray coat | personality=guarded, precise | role=protagonist | arc=learns to trust
 ///LOCATION: id=loc_library | name=Old Library | type=interior | atmosphere=dusty and tense | material_palette=oak, brass | architecture=arched stacks | description=Tall shelves cut the light into narrow bars.
 ///LOCATION_DIR: id=loc_library | direction=east | features=large bookshelf, reading tables | depth=deep aisles
@@ -35,3 +42,9 @@ def test_build_bible_writes_structured_artifacts(tmp_path: Path) -> None:
     assert locations["locations"][0]["directions"]["east"]["key_features"] == ["large bookshelf", "reading tables"]
     assert props["props"][0]["prop_id"] == "prop_letter"
     assert summary["entity_counts"] == {"cast": 1, "locations": 1, "props": 1}
+    assert "Mei finds a letter" in summary["story_premise"]
+    assert "starts guarded" in summary["arc_summary"]
+    assert summary["thematic_through_lines"] == [
+        "Trust must be rebuilt from physical evidence.",
+        "Archives preserve emotional debts as much as facts.",
+    ]
