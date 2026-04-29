@@ -596,12 +596,13 @@ Every paragraph in your prose MUST be preceded by a `///` frame marker line. Thi
 
 **Format:**
 ```
-/// cast:{names} | cam:{direction} | dlg | cast_states:{name1=state_tag,name2=state_tag} | looking_at:{name1=target,name2=target} | facing_towards:{name1=orientation,name2=orientation} | eye_direction:{name1=dir,name2=dir}
+/// cast:{names} | cam:{direction} | loc:{loc_id} | dlg | cast_states:{name1=state_tag,name2=state_tag} | looking_at:{name1=target,name2=target} | facing_towards:{name1=orientation,name2=orientation} | eye_direction:{name1=dir,name2=dir}
 ```
 
 **Fields (pipe-separated):**
 - `cast:{names}` — Comma-separated character display names visible in this frame. Omit for environment-only frames.
 - `cam:{direction}` — **REQUIRED.** Camera facing direction from the location's cardinal views: `north`, `south`, `east`, `west`, `exterior`
+- `loc:{loc_id}` — **OPTIONAL per-frame override.** When omitted, the frame inherits the scene header's `location=`. Use it for montage, transit, or cross-cut frames that leave the scene's primary location (e.g. `loc:loc_street` inside a scene otherwise anchored at `loc_apartment`). The `loc_id` must exist in the location roster. Authored location changes are legitimate — the continuity graph simply recognizes the frame as a new location chain.
 - `dlg` — Flag present if this frame contains spoken dialogue
 - `cast_states:{name=tag,...}` — Override scene-default state for specific cast in this frame. Only include when a character's state changes from the scene entry default. e.g. `cast_states:Mei Lin=wet,Watanabe=injured`
 - `looking_at:{name=target,...}` — REQUIRED whenever cast are visible. Per-cast eyeline target. Use another cast name, a `prop_id`, a `loc_id`, `camera`, `distance`, or a location feature phrase.
@@ -634,7 +635,12 @@ Lyron's ears flatten slightly. He places a hand on her shoulder.
 
 /// cast:Mei Lin | cam:north | cast_states:Mei Lin=wet | looking_at:Mei Lin=distance | facing_towards:Mei Lin=toward_camera | eye_direction:Mei Lin=upward
 Mei stumbles through the entrance, rainwater streaming from her hair. Her silk robe clings darkly to her frame.
+
+/// cast:Mei Lin | cam:south | loc:loc_alley | looking_at:Mei Lin=distance | facing_towards:Mei Lin=profile_left | eye_direction:Mei Lin=glancing_left
+Cut to the alley behind the tea house. Mei glances back toward the lantern glow, breath fogging against the cold.
 ```
+
+*The last frame sits inside `scene_01` (whose header anchors `loc_tea_house`) but pins itself to `loc_alley` via the `loc:` override. Use this for montage, transit, or cross-cut beats that legitimately leave the scene's primary location.*
 
 #### Frame Marking Rules
 
@@ -643,6 +649,7 @@ Mei stumbles through the entrance, rainwater streaming from her hair. Her silk r
 3. **Frame count must respect `frameBudget` without truncating chronology.** Count your `///` markers. If `frameBudget` is numeric and you are over it, merge or cut non-dialogue visual frames across the whole story first. Never solve an over-budget draft by dropping later scenes or the ending. At `strict`/`balanced`, source-supported dialogue is protected; at `creative`/`unbounded`, shape dialogue to the budget within the tier policy.
 4. **Scene openers need an establishing frame.** First frame of every scene shows the environment before characters act.
 5. **Camera direction is mandatory.** Every `///` must have `cam:{direction}`. This drives which background reference image is used.
+6. **Per-frame `loc:` is optional, always canonical.** Omit it when the frame stays in the scene's primary location. When you use it, the `loc_id` must exist in the `///LOCATION` roster (same IDs you used in the scene header). A frame that leaves the scene's primary location does not need a new `///SCENE:` block — use `loc:` and keep the scene intact.
 
 #### Scene Headers in Prose
 
