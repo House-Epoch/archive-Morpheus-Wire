@@ -27,6 +27,7 @@ from __future__ import annotations
 import csv
 import io
 import logging
+import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -38,6 +39,14 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 logger = logging.getLogger("team_console.api")
 
 router = APIRouter(prefix="/api/team", tags=["team-console"])
+
+# ---------------------------------------------------------------------------
+# Lightweight in-memory TTL cache for the operations snapshot endpoint.
+# Safe for single-replica Railway deployments; swap for Redis when scaling
+# to multiple gateway replicas.
+# ---------------------------------------------------------------------------
+_snapshot_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+_SNAPSHOT_TTL_SECONDS = 3.0
 
 
 # ---------------------------------------------------------------------------
@@ -701,6 +710,165 @@ async def team_pipeline_reports(
         })
 
     return JSONResponse({"reports": enriched, "limit": limit, "offset": offset})
+
+
+@router.get("/{team_id}/operations/snapshot")
+async def team_operations_snapshot(
+    team_id: str,
+    request: Request,
+    since: str | None = Query(None, description="ISO timestamp — only return rows updated/created after this time"),
+    limit_jobs: int = Query(50, ge=1, le=200),
+    limit_events: int = Query(100, ge=1, le=500),
+) -> JSONResponse:
+    """Batched operations snapshot for the Team Console.
+
+    Returns all projects, recent jobs, recent events, and summary stats in a
+    single round-trip. Cached for 3 s in-process to keep polling lightweight.
+    """
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    cache_key = f"{team_id}:{since or 'all'}:{limit_jobs}:{limit_events}"
+    now = time.monotonic()
+    cached_at, payload = _snapshot_cache.get(cache_key, (0, None))
+    if now - cached_at < _SNAPSHOT_TTL_SECONDS and payload is not None:
+        return JSONResponse({"snapshot": payload, "cached": True})
+
+    # 1. Projects belonging to this team (RLS-scoped)
+    projects = await _pgrest_get(
+        "screenwire_projects",
+        token=viewer["token"],
+        params={
+            "team_id": f"eq.{team_id}",
+            "select": "id,name,status,created_at,updated_at",
+            "order": "updated_at.desc",
+        },
+    )
+    project_ids = [p["id"] for p in projects if p.get("id")]
+    project_map = {p["id"]: p for p in projects}
+
+    # 2. Recent jobs for those projects (delta-aware)
+    recent_jobs: list[dict[str, Any]] = []
+    if project_ids:
+        id_filter = "in.(" + ",".join(project_ids) + ")"
+        job_params: dict[str, str] = {
+            "project_id": id_filter,
+            "select": "id,project_id,job_key,status,target_phase,active_phase,progress,message,worker_name,created_at,started_at,completed_at,updated_at",
+            "order": "updated_at.desc",
+            "limit": str(limit_jobs),
+        }
+        if since:
+            job_params["updated_at"] = f"gt.{since}"
+        try:
+            recent_jobs = await _pgrest_get(
+                "screenwire_pipeline_jobs",
+                token=viewer["token"],
+                params=job_params,
+            )
+        except HTTPException:
+            recent_jobs = []
+
+    # 3. Recent events for those projects (delta-aware)
+    recent_events: list[dict[str, Any]] = []
+    if project_ids:
+        event_params: dict[str, str] = {
+            "project_id": id_filter,
+            "select": "id,project_id,job_key,event,level,phase,message,error_type,details,created_at",
+            "order": "created_at.desc",
+            "limit": str(limit_events),
+        }
+        if since:
+            event_params["created_at"] = f"gt.{since}"
+        try:
+            recent_events = await _pgrest_get(
+                "screenwire_pipeline_events",
+                token=viewer["token"],
+                params=event_params,
+            )
+        except HTTPException:
+            recent_events = []
+
+    # 4. Summary stats (computed from the job list)
+    active_jobs = sum(1 for j in recent_jobs if j.get("status") == "running")
+    queued_jobs = sum(1 for j in recent_jobs if j.get("status") == "queued")
+    error_jobs = sum(1 for j in recent_jobs if j.get("status") == "error")
+    total_projects = len(projects)
+
+    # 5. Job stats per project (lightweight aggregation)
+    job_stats: dict[str, dict[str, int]] = {}
+    for pid in project_ids:
+        pid_jobs = [j for j in recent_jobs if j.get("project_id") == pid]
+        job_stats[pid] = {
+            "total": len(pid_jobs),
+            "running": sum(1 for j in pid_jobs if j.get("status") == "running"),
+            "queued": sum(1 for j in pid_jobs if j.get("status") == "queued"),
+            "complete": sum(1 for j in pid_jobs if j.get("status") == "complete"),
+            "error": sum(1 for j in pid_jobs if j.get("status") == "error"),
+        }
+
+    # 6. Last error timestamp per project
+    last_error_at: dict[str, str | None] = {}
+    for pid in project_ids:
+        pid_errors = [e for e in recent_events if e.get("project_id") == pid and e.get("level") == "error"]
+        last_error_at[pid] = pid_errors[0]["created_at"] if pid_errors else None
+
+    snapshot = {
+        "projects": [
+            {
+                "id": p["id"],
+                "name": p.get("name") or p["id"],
+                "status": p.get("status", "draft"),
+                "created_at": p.get("created_at"),
+                "updated_at": p.get("updated_at"),
+                "job_stats": job_stats.get(p["id"], {"total": 0, "running": 0, "queued": 0, "complete": 0, "error": 0}),
+                "last_error_at": last_error_at.get(p["id"]),
+            }
+            for p in projects
+        ],
+        "recent_jobs": [
+            {
+                "id": j["id"],
+                "project_id": j.get("project_id"),
+                "job_key": j.get("job_key"),
+                "status": j.get("status"),
+                "target_phase": j.get("target_phase"),
+                "active_phase": j.get("active_phase"),
+                "progress": j.get("progress", 0),
+                "message": j.get("message", ""),
+                "worker_name": j.get("worker_name"),
+                "created_at": j.get("created_at"),
+                "started_at": j.get("started_at"),
+                "completed_at": j.get("completed_at"),
+                "updated_at": j.get("updated_at"),
+            }
+            for j in recent_jobs
+        ],
+        "recent_events": [
+            {
+                "id": e["id"],
+                "project_id": e.get("project_id"),
+                "job_key": e.get("job_key"),
+                "event": e.get("event"),
+                "level": e.get("level"),
+                "phase": e.get("phase"),
+                "message": e.get("message"),
+                "error_type": e.get("error_type"),
+                "details": e.get("details") or {},
+                "created_at": e.get("created_at"),
+            }
+            for e in recent_events
+        ],
+        "summary": {
+            "active_jobs": active_jobs,
+            "queued_jobs": queued_jobs,
+            "error_jobs": error_jobs,
+            "total_projects": total_projects,
+        },
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+    _snapshot_cache[cache_key] = (now, snapshot)
+    return JSONResponse({"snapshot": snapshot, "cached": False})
 
 
 @router.get("/{team_id}/reports/{report_id}/download")

@@ -301,3 +301,73 @@ export function formatPercent(value: number | null | undefined): string {
   if (value == null) return '—';
   return `${value.toFixed(1)}%`;
 }
+
+// ---------------------------------------------------------------------------
+// Operations Center — batched snapshot types
+// ---------------------------------------------------------------------------
+
+export interface OperationsProject {
+  id: string;
+  name: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  job_stats: { total: number; running: number; queued: number; complete: number; error: number };
+  last_error_at: string | null;
+}
+
+export interface OperationsJob {
+  id: string;
+  project_id: string | null;
+  job_key: string;
+  status: string;
+  target_phase: number | null;
+  active_phase: number | null;
+  progress: number;
+  message: string;
+  worker_name: string | null;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  updated_at: string;
+}
+
+export interface OperationsEvent {
+  id: string;
+  project_id: string | null;
+  job_key: string | null;
+  event: string;
+  level: string;
+  phase: string | null;
+  message: string | null;
+  error_type: string | null;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface OperationsSummary {
+  active_jobs: number;
+  queued_jobs: number;
+  error_jobs: number;
+  total_projects: number;
+}
+
+export interface OperationsSnapshot {
+  projects: OperationsProject[];
+  recent_jobs: OperationsJob[];
+  recent_events: OperationsEvent[];
+  summary: OperationsSummary;
+  generated_at: string;
+}
+
+export async function fetchOperationsSnapshot(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { since?: string; limitJobs?: number; limitEvents?: number },
+): Promise<{ snapshot: OperationsSnapshot; cached: boolean }> {
+  const params = new URLSearchParams();
+  if (opts.since) params.set('since', opts.since);
+  if (opts.limitJobs != null) params.set('limit_jobs', String(opts.limitJobs));
+  if (opts.limitEvents != null) params.set('limit_events', String(opts.limitEvents));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/operations/snapshot${query}`, opts);
+}

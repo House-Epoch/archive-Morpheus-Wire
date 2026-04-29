@@ -18,7 +18,7 @@ import {
 import { formatRoleLabel, permissionCatalog } from '../lib/permissions';
 import type { AuthViewerState } from '../types/auth';
 import { UsageHub } from './team-console/UsageHub';
-import { ReportsHub } from './team-console/ReportsHub';
+import { OperationsHub } from './team-console/OperationsHub';
 
 type ConsoleCapability =
   | 'canManageMembers'
@@ -70,8 +70,8 @@ const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
   },
   {
     id: 'reports',
-    label: 'Reports',
-    description: 'Pipeline completion audit reports and phase translation fidelity.',
+    label: 'Operations',
+    description: 'Live pipeline operations: projects, jobs, events, errors, and audit reports.',
     icon: FileText,
   },
   {
@@ -273,7 +273,7 @@ export function TeamConsoleWorkspace({
 
           {activeTab === 'usage' ? <UsageHub accessToken={accessToken} /> : null}
 
-          {activeTab === 'reports' ? <ReportsHub accessToken={accessToken} /> : null}
+          {activeTab === 'reports' ? <OperationsHub accessToken={accessToken} /> : null}
 
           {activeTab === 'members' ? (
             <div className="team-console-card-grid">
