@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FileText, AlertTriangle, CheckCircle, Info, Download } from 'lucide-react';
-import { fetchTeamReports, type PipelineReport, type TeamConsoleApiOptions } from '../../lib/teamConsoleApi';
+import { fetchTeamReports, type PipelineReport } from '../../lib/teamConsoleApi';
 
 interface ReportsHubProps {
   accessToken: string | null;
@@ -55,7 +55,7 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
         }
         const tid = teams[0].id;
         if (!cancelled) setTeamId(tid);
-        const payload = await fetchTeamReports(tid, { accessToken, limit: 50 });
+        const payload = await fetchTeamReports(tid, { accessToken: accessToken!, limit: 50 });
         if (!cancelled) setReports(payload.reports);
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
