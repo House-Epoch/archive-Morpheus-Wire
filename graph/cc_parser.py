@@ -1017,6 +1017,14 @@ def extract_frame_markers(
             cam         = marker_fields.get('cam', '').strip() or None
             is_dialogue = 'dlg' in marker_fields
 
+            # Optional per-frame location override. Scenes default to a single
+            # `location=` in their header, but individual frames inside the
+            # scene can pin their own location via `loc=<loc_id>` on the frame
+            # marker (e.g. montage, transit, or cross-cut beats). When absent,
+            # the frame inherits `current_location_id` from the scene header.
+            frame_loc_override = marker_fields.get('loc', '').strip()
+            frame_location_id = frame_loc_override or current_location_id
+
             # Resolve cast members in this frame
             cast_names_raw = marker_fields.get('cast', '')
             cast_names = _parse_csv(cast_names_raw) if cast_names_raw else []
@@ -1125,7 +1133,7 @@ def extract_frame_markers(
                 source_text=source_text,
                 narrative_beat=source_text,
                 is_dialogue=is_dialogue,
-                location_id=current_location_id or None,
+                location_id=frame_location_id or None,
                 time_of_day=current_time_of_day,
                 cast_states=frame_cast_states,
                 background=FrameBackground(camera_facing=cam),
@@ -2740,17 +2748,27 @@ def parse_cc_output(
 
     # ── Refine scene headings now that we have real location names ────────────
     loc_name_map = {n.location_id: n.name for n in location_nodes}
+    loc_by_id = {n.location_id: n for n in location_nodes}
+    scene_location_refs: dict[str, set[str]] = {}
+    for frame in frames:
+        if frame.scene_id and frame.location_id:
+            scene_location_refs.setdefault(frame.scene_id, set()).add(frame.location_id)
     for scene in scenes.values():
         if scene.location_id and scene.location_id in loc_name_map:
             loc_name = loc_name_map[scene.location_id].upper()
             tod = scene.time_of_day.value.upper() if scene.time_of_day else ''
             scene.scene_heading = f"{scene.int_ext}. {loc_name} — {tod}"
-        # Update location.scenes_used
+        # Update location.scenes_used for every location referenced by any
+        # frame in this scene — scene headers carry a single primary location,
+        # but frames can pin their own via the `loc=` marker override so a
+        # scene can legitimately touch multiple locations.
+        referenced_locs = set(scene_location_refs.get(scene.scene_id, set()))
         if scene.location_id:
-            for loc in location_nodes:
-                if loc.location_id == scene.location_id:
-                    if scene.scene_id not in loc.scenes_used:
-                        loc.scenes_used.append(scene.scene_id)
+            referenced_locs.add(scene.location_id)
+        for loc_id in referenced_locs:
+            loc = loc_by_id.get(loc_id)
+            if loc and scene.scene_id not in loc.scenes_used:
+                loc.scenes_used.append(scene.scene_id)
 
     # ── Ordered sequences ─────────────────────────────────────────────────────
     frame_order    = [f.frame_id for f in frames]

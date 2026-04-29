@@ -1543,6 +1543,91 @@ The worn couch creaks under Monday as she sits across from the glowing screen.
     assert dialogue[0].raw_line == "This is unacceptable! Do you have any idea what you've done?"
 
 
+def test_parse_creative_output_per_frame_loc_override() -> None:
+    """A frame marker may pin its own `loc=<loc_id>` so a single scene can
+    legitimately span multiple locations (montage, transit, cross-cut) without
+    opening a new ///SCENE block."""
+    skeleton_text = """
+///CAST: id=cast_mei | name=Mei | role=protagonist | gender=female | age=30s | build=slender | hair=long,straight,black | skin=pale | clothing=silk robe | personality=reserved | wardrobe=silk robe | state_tags=base
+///LOCATION: id=loc_tea_house | name=Tea House | type=interior | atmosphere=warm | description=Wooden tea house with lanterns
+///LOCATION_DIR: id=loc_tea_house | direction=south | description=Screen doors onto a garden | features=screen doors | depth=foreground table, garden beyond
+///LOCATION_DIR: id=loc_tea_house | direction=north | description=Lacquered wall | features=wall | depth=wall behind
+///LOCATION: id=loc_alley | name=Alley | type=exterior | atmosphere=cold | description=Narrow alley behind the tea house
+///LOCATION_DIR: id=loc_alley | direction=south | description=Lantern-lit tea house exit | features=lanterns | depth=lantern glow, cobblestones
+///SCENE: id=scene_01 | title=The Step Outside | location=loc_tea_house | time_of_day=night | int_ext=INT | cast=cast_mei | mood=tense | pacing=measured | cast_states=cast_mei:base | props=
+""".strip()
+
+    creative_text = """
+///SCENE: id=scene_01 | title=The Step Outside | location=loc_tea_house | time_of_day=night | int_ext=INT | cast=cast_mei | mood=tense | pacing=measured | cast_states=cast_mei:base | props=
+
+/// cast:Mei | cam:south | looking_at:Mei=distance | facing_towards:Mei=toward_camera | eye_direction:Mei=forward
+Mei sets the teacup down, rising from the tatami.
+
+/// cast:Mei | cam:south | loc:loc_alley | looking_at:Mei=distance | facing_towards:Mei=profile_left | eye_direction:Mei=glancing_left
+Cut to the alley. Mei glances back toward the lantern glow, breath fogging.
+
+/// cast:Mei | cam:north | looking_at:Mei=distance | facing_towards:Mei=toward_camera | eye_direction:Mei=forward
+Back inside, she pulls her robe tight and crosses to the north wall.
+""".strip()
+
+    warnings: list[str] = []
+    name_map = parse_skeleton(skeleton_text, warnings)["name_map"]
+    parsed = parse_creative_output(creative_text, skeleton_text, name_map, warnings)
+
+    frames = {frame.frame_id: frame for frame in parsed["frames"]}
+    assert frames["f_001"].location_id == "loc_tea_house", (
+        "Frame without loc= must inherit the scene header location"
+    )
+    assert frames["f_002"].location_id == "loc_alley", (
+        "Frame with loc= must use the override, not the scene header"
+    )
+    assert frames["f_003"].location_id == "loc_tea_house", (
+        "After an override, subsequent frames fall back to the scene header location"
+    )
+
+    assert frames["f_002"].continuity_chain is False
+    assert frames["f_003"].continuity_chain is False
+
+    scenes = parsed["scenes"]
+    assert scenes["scene_01"].location_id == "loc_tea_house", (
+        "Scene header location must stay single-valued even when frames override"
+    )
+
+
+def test_parse_cc_output_records_all_frame_locations_in_scenes_used(tmp_path: Path) -> None:
+    """Every location referenced by a frame inside a scene should appear in
+    that location's `scenes_used` list, including per-frame `loc=` overrides."""
+    creative_dir = tmp_path / "creative_output"
+    creative_dir.mkdir(parents=True, exist_ok=True)
+    skeleton_text = """
+///CAST: id=cast_mei | name=Mei | role=protagonist | gender=female | age=30s | build=slender | hair=long,straight,black | skin=pale | clothing=silk robe | personality=reserved | wardrobe=silk robe | state_tags=base
+///LOCATION: id=loc_tea_house | name=Tea House | type=interior | atmosphere=warm | description=Wooden tea house
+///LOCATION_DIR: id=loc_tea_house | direction=south | description=Screen doors | features=doors | depth=foreground table
+///LOCATION: id=loc_alley | name=Alley | type=exterior | atmosphere=cold | description=Narrow alley
+///LOCATION_DIR: id=loc_alley | direction=south | description=Lantern-lit exit | features=lanterns | depth=cobblestones
+///SCENE: id=scene_01 | title=Step Outside | location=loc_tea_house | time_of_day=night | int_ext=INT | cast=cast_mei | mood=tense | pacing=measured | cast_states=cast_mei:base | props=
+""".strip()
+    creative_text = """
+///SCENE: id=scene_01 | title=Step Outside | location=loc_tea_house | time_of_day=night | int_ext=INT | cast=cast_mei | mood=tense | pacing=measured | cast_states=cast_mei:base | props=
+
+/// cast:Mei | cam:south | looking_at:Mei=distance | facing_towards:Mei=toward_camera | eye_direction:Mei=forward
+Mei sets the teacup down.
+
+/// cast:Mei | cam:south | loc:loc_alley | looking_at:Mei=distance | facing_towards:Mei=profile_left | eye_direction:Mei=glancing_left
+Cut to the alley. Mei glances back toward the lanterns.
+""".strip()
+    (creative_dir / "outline_skeleton.md").write_text(skeleton_text, encoding="utf-8")
+    (creative_dir / "creative_output.md").write_text(creative_text, encoding="utf-8")
+
+    parsed_graph = parse_cc_output(
+        tmp_path,
+        ProjectNode(project_id="sw_test_multi_loc_scene", title="Multi-Loc Scene"),
+    )
+
+    assert "scene_01" in parsed_graph.locations["loc_tea_house"].scenes_used
+    assert "scene_01" in parsed_graph.locations["loc_alley"].scenes_used
+
+
 def test_parse_args_accepts_live_flag(monkeypatch) -> None:
     monkeypatch.setattr(
         sys,
