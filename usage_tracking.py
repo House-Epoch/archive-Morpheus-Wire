@@ -208,8 +208,8 @@ class UsageTracker:
             finally:
                 try:
                     self._queue.task_done()
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    logger.debug("Queue task_done failed: %s", _exc, exc_info=True)
 
     async def _write(self, table: str, row: dict[str, Any]) -> None:
         global _USAGE_DISABLED_UNTIL
@@ -518,8 +518,8 @@ def _submit_coroutine(coro: Any) -> None:
         # data is advisory.
         try:
             asyncio.run(coro)
-        except Exception:
-            pass
+        except Exception as _exc:
+            logger.debug("Synchronous usage drain failed: %s", _exc, exc_info=True)
 
 
 def record_token_usage_sync(**kwargs: Any) -> None:

@@ -849,7 +849,42 @@ class SupabasePersistence:
             content=content,
         )
 
-    async def create_signed_urls(
+    async def _verify_upload_cache_control(
+        self,
+        bucket: str,
+        object_path: str,
+        expected: str,
+    ) -> None:
+        """POST-upload metadata check: confirm the edge received our cache-control.
+
+        Supabase Storage silently ignores malformed ``cache-control`` headers
+        and falls back to the bucket default (typically 1 hour). For immutable
+        assets (frames, videos, cast composites) that default costs real money
+        in repeat-viewer egress. We issue a lightweight info query and WARN if
+        the stored metadata disagrees with the value we sent.
+        """
+        encoded = quote(object_path, safe="/")
+        try:
+            response = await self._request(
+                "GET",
+                f"/storage/v1/object/info/{bucket}/{encoded}",
+                headers=self._headers(),
+            )
+            data = response.json()
+            metadata = data.get("metadata") or {}
+            actual = metadata.get("cacheControl") or metadata.get("cache_control") or ""
+            if actual != expected:
+                LOGGER.warning(
+                    "cdn_cache_control_mismatch bucket=%s path=%s expected=%r actual=%r",
+                    bucket,
+                    object_path,
+                    expected,
+                    actual,
+                )
+        except Exception as _exc:
+            LOGGER.debug("Cache-control verification query failed: %s", _exc, exc_info=True)
+
+    async def create_signed_urls (
         self,
         bucket: str,
         object_paths: list[str],
@@ -964,12 +999,18 @@ class SupabasePersistence:
         object_path = f"{project_dir.name}/{normalized_rel}"
         content_type = mimetypes.guess_type(str(resolved_local))[0] or "application/octet-stream"
 
+        expected_cache_control = self._cache_control_for_kind(asset_kind)
         await self._upload_storage_object(
             bucket,
             object_path,
             content,
             content_type=content_type,
-            cache_control=self._cache_control_for_kind(asset_kind),
+            cache_control=expected_cache_control,
+        )
+        await self._verify_upload_cache_control(
+            bucket,
+            object_path,
+            expected=expected_cache_control,
         )
 
         asset_payload = {
@@ -2419,8 +2460,8 @@ def install_pipeline_event_sink(
             # call_soon_threadsafe do the handoff in that case.
             try:
                 target_loop.call_soon_threadsafe(_safe_put, queue, payload)
-            except Exception:
-                pass
+            except Exception as _exc:
+                LOGGER.debug("call_soon_threadsafe handoff failed: %s", _exc, exc_info=True)
 
     set_persistent_event_sink(_sink)
 
@@ -2428,8 +2469,8 @@ def install_pipeline_event_sink(
 def _safe_put(queue: asyncio.Queue, payload: dict[str, Any]) -> None:
     try:
         queue.put_nowait(payload)
-    except Exception:
-        pass
+    except Exception as _exc:
+        LOGGER.debug("Event sink queue put failed: %s", _exc, exc_info=True)
 
 
 def get_events_dropped_count() -> int:

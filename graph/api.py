@@ -208,16 +208,16 @@ def bind_correlation_id(
                     "client_provided_cid claim=%s authoritative=%s trusted=%s",
                     raw[:64], cid, TRUST_CLIENT_CORRELATION_ID,
                 )
-            except Exception:
-                pass
+            except Exception as _exc:
+                logging.getLogger("graph.api").debug("CID security log failed: %s", _exc, exc_info=True)
 
     # Always update the claim ContextVar — even when empty — so a fresh
     # request never inherits the previous request's claim through stale
     # state. The reset path below restores prior values via the tokens.
     try:
         client_cid_claim_var.set(client_logged)
-    except Exception:
-        pass
+    except Exception as _exc:
+        logging.getLogger("graph.api").debug("CID claim ContextVar set failed: %s", _exc, exc_info=True)
 
     origin = (service_origin or "").strip()
     return (

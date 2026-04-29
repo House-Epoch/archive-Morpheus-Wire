@@ -48,4 +48,24 @@ class GraphSchemaDriftError(Exception):
         }
 
 
-__all__ = ["GraphSchemaDriftError"]
+class GraphValidationError(Exception):
+    """Raised when narrative-graph continuity checks fail in strict mode.
+
+    Carries the raw issue list so callers (pipeline workers, CLI)
+    can route the failure into ``screenwire_pipeline_events.details``
+    without re-parsing stderr.
+    """
+
+    def __init__(self, message: str, *, issues: list[dict] | None = None) -> None:
+        super().__init__(message)
+        self.issues = issues or []
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "message": str(self),
+            "issue_count": len(self.issues),
+            "issues": self.issues,
+        }
+
+
+__all__ = ["GraphSchemaDriftError", "GraphValidationError"]

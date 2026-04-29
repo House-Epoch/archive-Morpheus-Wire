@@ -145,6 +145,9 @@ class VideoClipHandler(BaseHandler):
         finally:
             with suppress(OSError):
                 prepared_frame.unlink()
+            if prompt_sheet_path:
+                with suppress(OSError):
+                    prompt_sheet_path.unlink()
 
         pred_input: dict = {
             "prompt": full_prompt,

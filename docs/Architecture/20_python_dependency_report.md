@@ -1,10 +1,10 @@
 # Python Dependency Report
 
-- Generated at: `2026-04-29T17:42:15.983110+00:00`
-- Repo root: `/home/ubuntu/repos/morpheuse-wire`
-- Python modules indexed: `134`
-- Internal dependency edges: `302`
-- Standard-library modules referenced: `50`
+- Generated at: `2026-04-29T18:59:30.732467+00:00`
+- Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
+- Python modules indexed: `78`
+- Internal dependency edges: `216`
+- Standard-library modules referenced: `47`
 - Third-party packages referenced: `16`
 
 ## Mermaid Graph
@@ -14,128 +14,113 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 ## Highest Fan-Out Modules
 
 - `run_pipeline` -> `32` internal imports
-- `tests.test_alignment_contracts` -> `21` internal imports
 - `server` -> `18` internal imports
 - `web_gateway` -> `11` internal imports
 - `handlers.base` -> `9` internal imports
 - `graph.prompt_assembler` -> `7` internal imports
-- `graph.frame_enricher` -> `7` internal imports
-- `workers.supabase_pipeline_worker` -> `7` internal imports
 - `handlers` -> `7` internal imports
 - `tests.test_pipeline_smoke_e2e` -> `7` internal imports
-- `llm.project_tools` -> `6` internal imports
-- `tests.test_prompt_refactor_unit` -> `6` internal imports
+- `graph.frame_enricher` -> `7` internal imports
+- `workers.supabase_pipeline_worker` -> `7` internal imports
 - `graph.cc_parser` -> `6` internal imports
 - `graph.reference_collector` -> `6` internal imports
+- `llm.project_tools` -> `6` internal imports
 - `graph.continuity_validator` -> `5` internal imports
-- `tests.test_workspace_api` -> `5` internal imports
+- `graph.runtime_state` -> `5` internal imports
 - `workspace_api` -> `5` internal imports
 - `handlers.frame` -> `5` internal imports
-- `graph.runtime_state` -> `5` internal imports
-- `tests.test_composition_blocking_and_dedup` -> `4` internal imports
+- `graph.materializer` -> `4` internal imports
+- `handlers.video_clip` -> `4` internal imports
+- `llm.morpheus_agent` -> `3` internal imports
+- `handlers.cast_image` -> `3` internal imports
 
 ## Highest Fan-In Modules
 
-- `graph.schema` <- `19` internal dependents
-- `graph.api` <- `18` internal dependents
-- `media_paths` <- `18` internal dependents
-- `graph.store` <- `18` internal dependents
-- `supabase_persistence` <- `13` internal dependents
-- `llm.xai_client` <- `12` internal dependents
-- `usage_tracking` <- `9` internal dependents
-- `handlers.models` <- `9` internal dependents
-- `graph.reference_collector` <- `8` internal dependents
-- `graph.prompt_assembler` <- `8` internal dependents
-- `handlers.base` <- `8` internal dependents
-- `tests.live_smoke_graph` <- `7` internal dependents
-- `workspace_api` <- `7` internal dependents
+- `media_paths` <- `17` internal dependents
+- `graph.api` <- `15` internal dependents
+- `graph.schema` <- `14` internal dependents
+- `graph.store` <- `14` internal dependents
+- `supabase_persistence` <- `12` internal dependents
+- `llm.xai_client` <- `11` internal dependents
+- `usage_tracking` <- `8` internal dependents
 - `telemetry` <- `7` internal dependents
-- `graph.runtime_state` <- `6` internal dependents
-- `screenwire_contracts` <- `6` internal dependents
-- `runtime_logging` <- `6` internal dependents
-- `handlers.reference_pack` <- `5` internal dependents
-- `circuit_breaker` <- `5` internal dependents
-- `graph.frame_enricher` <- `5` internal dependents
+- `handlers.models` <- `7` internal dependents
+- `handlers.base` <- `6` internal dependents
+- `graph.prompt_assembler` <- `6` internal dependents
+- `screenwire_contracts` <- `5` internal dependents
+- `runtime_logging` <- `5` internal dependents
+- `graph.reference_collector` <- `5` internal dependents
+- `workspace_api` <- `5` internal dependents
+- `handlers.reference_pack` <- `4` internal dependents
+- `graph.runtime_state` <- `4` internal dependents
+- `graph.cc_parser` <- `4` internal dependents
+- `circuit_breaker` <- `4` internal dependents
+- `graph.materializer` <- `3` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `105` time(s)
-- `pathlib` referenced `89` time(s)
-- `typing` referenced `59` time(s)
-- `json` referenced `58` time(s)
-- `asyncio` referenced `39` time(s)
-- `os` referenced `35` time(s)
-- `re` referenced `34` time(s)
-- `logging` referenced `34` time(s)
-- `datetime` referenced `32` time(s)
-- `sys` referenced `30` time(s)
-- `time` referenced `26` time(s)
-- `dataclasses` referenced `18` time(s)
-- `argparse` referenced `17` time(s)
+- `__future__` referenced `66` time(s)
+- `pathlib` referenced `57` time(s)
+- `typing` referenced `53` time(s)
+- `json` referenced `37` time(s)
+- `os` referenced `34` time(s)
+- `re` referenced `33` time(s)
+- `logging` referenced `33` time(s)
+- `datetime` referenced `29` time(s)
+- `asyncio` referenced `29` time(s)
+- `time` referenced `25` time(s)
+- `sys` referenced `22` time(s)
+- `dataclasses` referenced `17` time(s)
+- `argparse` referenced `16` time(s)
 - `hashlib` referenced `13` time(s)
-- `shutil` referenced `11` time(s)
-- `subprocess` referenced `11` time(s)
-- `importlib` referenced `8` time(s)
+- `shutil` referenced `10` time(s)
+- `subprocess` referenced `8` time(s)
 - `collections` referenced `7` time(s)
 - `math` referenced `7` time(s)
-- `tempfile` referenced `7` time(s)
-- `contextlib` referenced `7` time(s)
-- `base64` referenced `6` time(s)
 - `mimetypes` referenced `6` time(s)
+- `tempfile` referenced `6` time(s)
 - `threading` referenced `6` time(s)
+- `contextlib` referenced `6` time(s)
+- `base64` referenced `5` time(s)
 - `contextvars` referenced `4` time(s)
 - `uuid` referenced `4` time(s)
 - `urllib` referenced `4` time(s)
-- `types` referenced `4` time(s)
-- `ast` referenced `3` time(s)
 - `copy` referenced `3` time(s)
-- `io` referenced `3` time(s)
-- `socket` referenced `3` time(s)
+- `ast` referenced `2` time(s)
 - `itertools` referenced `2` time(s)
 - `functools` referenced `2` time(s)
 - `enum` referenced `2` time(s)
 - `concurrent` referenced `2` time(s)
+- `textwrap` referenced `2` time(s)
 - `atexit` referenced `2` time(s)
 - `signal` referenced `2` time(s)
 - `queue` referenced `2` time(s)
+- `socket` referenced `2` time(s)
 - `weakref` referenced `1` time(s)
+- `difflib` referenced `1` time(s)
+- `abc` referenced `1` time(s)
 
 ## Third-Party Packages
 
-- `PIL` referenced `18` time(s)
-- `pytest` referenced `15` time(s)
-- `httpx` referenced `14` time(s)
-- `fastapi` referenced `13` time(s)
+- `PIL` referenced `12` time(s)
+- `httpx` referenced `12` time(s)
+- `fastapi` referenced `9` time(s)
 - `watchdog` referenced `8` time(s)
 - `dotenv` referenced `7` time(s)
 - `pydantic` referenced `6` time(s)
 - `observability` referenced `5` time(s)
-- `starlette` referenced `3` time(s)
-- `pkg` referenced `2` time(s)
 - `tenacity` referenced `2` time(s)
 - `fitz` referenced `2` time(s)
 - `uvicorn` referenced `2` time(s)
 - `openai` referenced `1` time(s)
+- `fpdf` referenced `1` time(s)
+- `pytest` referenced `1` time(s)
 - `websockets` referenced `1` time(s)
+- `starlette` referenced `1` time(s)
 - `opentelemetry` referenced `1` time(s)
 
 ## Module Inventory
 
-- `.test-artifacts.runtime.tmp.pytest-of-ubuntu.pytest-6.test_analyze_python_dependenci0.pkg` -> `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-6/test_analyze_python_dependenci0/pkg/__init__.py`
-- `.test-artifacts.runtime.tmp.pytest-of-ubuntu.pytest-6.test_analyze_python_dependenci0.pkg.a` -> `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-6/test_analyze_python_dependenci0/pkg/a.py`
-- `.test-artifacts.runtime.tmp.pytest-of-ubuntu.pytest-6.test_analyze_python_dependenci0.pkg.b` -> `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-6/test_analyze_python_dependenci0/pkg/b.py`
-- `.test-artifacts.runtime.tmp.pytest-of-ubuntu.pytest-6.test_analyze_python_dependenci0.pkg.c` -> `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-6/test_analyze_python_dependenci0/pkg/c.py`
-- `.test-artifacts.runtime.tmp.pytest-of-ubuntu.pytest-6.test_build_reports_omits_manua0.src.module` -> `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-6/test_build_reports_omits_manua0/src/module.py`
-- `.test-artifacts.runtime.tmp.pytest-of-ubuntu.pytest-6.test_build_reports_preserves_m0.src.module` -> `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-6/test_build_reports_preserves_m0/src/module.py`
-- `.test-artifacts.runtime.tmp.pytest-of-ubuntu.pytest-6.test_build_reports_writes_stab0.src.module` -> `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-6/test_build_reports_writes_stab0/src/module.py`
-- `.test-artifacts.runtime.tmp.pytest-of-ubuntu.pytest-6.test_collect_repo_files_exclud0.src.module` -> `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-6/test_collect_repo_files_exclud0/src/module.py`
-- `.test-artifacts.runtime.tmp.pytest-of-ubuntu.pytest-6.test_generate_project_report_a0.project.scripts.custom` -> `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-6/test_generate_project_report_a0/project/scripts/custom.py`
-- `.test-artifacts.runtime.tmp.pytest-of-ubuntu.pytest-6.test_generate_project_report_i0.project.scripts.custom` -> `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-6/test_generate_project_report_i0/project/scripts/custom.py`
-- `.test-artifacts.runtime.tmp.pytest-of-ubuntu.pytest-6.test_main_cli_exits_zero_on_cl0.clean` -> `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-6/test_main_cli_exits_zero_on_cl0/clean.py`
-- `.test-artifacts.runtime.tmp.pytest-of-ubuntu.pytest-6.test_run_phase_3_postprocessin0.scripts.concatenate_project_snapshot` -> `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-6/test_run_phase_3_postprocessin0/scripts/concatenate_project_snapshot.py`
-- `.test-artifacts.runtime.tmp.pytest-of-ubuntu.pytest-6.test_suppression_requires_both0.bad` -> `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-6/test_suppression_requires_both0/bad.py`
-- `.test-artifacts.runtime.tmp.pytest-of-ubuntu.pytest-6.test_suppression_requires_both0.good` -> `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-6/test_suppression_requires_both0/good.py`
-- `.test-artifacts.runtime.tmp.pytest-of-ubuntu.pytest-6.test_syntax_error_surfaces_as_0.broken` -> `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-6/test_syntax_error_surfaces_as_0/broken.py`
 - `alerts` -> `alerts.py`
 - `apps.morpheus-studio.scripts.generate_installer_icons` -> `apps/morpheus-studio/scripts/generate_installer_icons.py`
 - `build_api_reference` -> `build_api_reference.py`
@@ -195,6 +180,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `runtime_logging` -> `runtime_logging.py`
 - `screenwire_contracts` -> `screenwire_contracts.py`
 - `scripts.backfill_graph_storage` -> `scripts/backfill_graph_storage.py`
+- `scripts.generate_phase_comparison_report` -> `scripts/generate_phase_comparison_report.py`
 - `scripts.sync_projects_to_supabase` -> `scripts/sync_projects_to_supabase.py`
 - `scripts.test_harness` -> `scripts/test_harness.py`
 - `server` -> `server.py`
@@ -204,49 +190,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `telemetry` -> `telemetry.py`
 - `tests` -> `tests/__init__.py`
 - `tests.conftest` -> `tests/conftest.py`
-- `tests.fixtures.bare_except_fixture` -> `tests/fixtures/bare_except_fixture.py`
-- `tests.harness` -> `tests/harness/__init__.py`
-- `tests.harness.project_factory` -> `tests/harness/project_factory.py`
-- `tests.live_smoke_graph` -> `tests/live_smoke_graph.py`
-- `tests.test_alignment_contracts` -> `tests/test_alignment_contracts.py`
-- `tests.test_api_reference_builder` -> `tests/test_api_reference_builder.py`
-- `tests.test_architecture_reports` -> `tests/test_architecture_reports.py`
-- `tests.test_asset_index_overlay` -> `tests/test_asset_index_overlay.py`
-- `tests.test_bible_builder` -> `tests/test_bible_builder.py`
-- `tests.test_cast_state_variants` -> `tests/test_cast_state_variants.py`
-- `tests.test_composition_blocking_and_dedup` -> `tests/test_composition_blocking_and_dedup.py`
-- `tests.test_corrective_fixes` -> `tests/test_corrective_fixes.py`
-- `tests.test_image_tagger` -> `tests/test_image_tagger.py`
-- `tests.test_media_io` -> `tests/test_media_io.py`
-- `tests.test_media_paths` -> `tests/test_media_paths.py`
-- `tests.test_morpheus_agent` -> `tests/test_morpheus_agent.py`
-- `tests.test_morpheus_lint` -> `tests/test_morpheus_lint.py`
-- `tests.test_phase_2_resume` -> `tests/test_phase_2_resume.py`
-- `tests.test_pipeline_resume` -> `tests/test_pipeline_resume.py`
 - `tests.test_pipeline_smoke_e2e` -> `tests/test_pipeline_smoke_e2e.py`
-- `tests.test_position_blocks` -> `tests/test_position_blocks.py`
-- `tests.test_project_report` -> `tests/test_project_report.py`
-- `tests.test_project_tools` -> `tests/test_project_tools.py`
-- `tests.test_prompt_refactor_unit` -> `tests/test_prompt_refactor_unit.py`
-- `tests.test_prose_rep_coordinator` -> `tests/test_prose_rep_coordinator.py`
-- `tests.test_prose_schema_counterwave` -> `tests/test_prose_schema_counterwave.py`
-- `tests.test_rep_coordinator` -> `tests/test_rep_coordinator.py`
-- `tests.test_rep_health_coordinator` -> `tests/test_rep_health_coordinator.py`
-- `tests.test_runtime_logging` -> `tests/test_runtime_logging.py`
-- `tests.test_runtime_state_media_paths` -> `tests/test_runtime_state_media_paths.py`
-- `tests.test_scene_mapper` -> `tests/test_scene_mapper.py`
-- `tests.test_scene_pack_builder` -> `tests/test_scene_pack_builder.py`
-- `tests.test_server_pipeline_jobs` -> `tests/test_server_pipeline_jobs.py`
-- `tests.test_server_stage_context` -> `tests/test_server_stage_context.py`
-- `tests.test_status_derivation_parity` -> `tests/test_status_derivation_parity.py`
-- `tests.test_supabase_persistence` -> `tests/test_supabase_persistence.py`
-- `tests.test_test_harness` -> `tests/test_test_harness.py`
-- `tests.test_web_gateway_media` -> `tests/test_web_gateway_media.py`
-- `tests.test_web_gateway_resilience` -> `tests/test_web_gateway_resilience.py`
-- `tests.test_worker_failure_classification` -> `tests/test_worker_failure_classification.py`
-- `tests.test_worker_service` -> `tests/test_worker_service.py`
-- `tests.test_workspace_api` -> `tests/test_workspace_api.py`
-- `tests.test_xai_client` -> `tests/test_xai_client.py`
 - `tier_guard` -> `tier_guard.py`
 - `tools.morpheus_lint` -> `tools/morpheus_lint.py`
 - `train_agent` -> `train_agent.py`
@@ -258,7 +202,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Internal Dependency Edges
 
-- `.test-artifacts.runtime.tmp.pytest-of-ubuntu.pytest-6.test_run_phase_3_postprocessin0.scripts.concatenate_project_snapshot` -> `project_report`
 - `build_architecture_reports` -> `media_paths`
 - `create_project` -> `screenwire_contracts`
 - `create_project` -> `supabase_persistence`
@@ -414,6 +357,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `run_pipeline` -> `video_prompt_projection`
 - `run_pipeline` -> `workspace_api`
 - `scripts.backfill_graph_storage` -> `media_paths`
+- `scripts.generate_phase_comparison_report` -> `graph.cc_parser`
+- `scripts.generate_phase_comparison_report` -> `graph.prompt_assembler`
+- `scripts.generate_phase_comparison_report` -> `graph.schema`
 - `scripts.sync_projects_to_supabase` -> `supabase_persistence`
 - `server` -> `graph.api`
 - `server` -> `graph.frame_enricher`
@@ -437,54 +383,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `supabase_persistence` -> `runtime_logging`
 - `team_console_api` -> `supabase_persistence`
 - `team_console_api` -> `web_gateway`
-- `tests.live_smoke_graph` -> `graph.schema`
-- `tests.test_alignment_contracts` -> `graph.api`
-- `tests.test_alignment_contracts` -> `graph.cc_parser`
-- `tests.test_alignment_contracts` -> `graph.continuity_validator`
-- `tests.test_alignment_contracts` -> `graph.dialogue_validator`
-- `tests.test_alignment_contracts` -> `graph.frame_enricher`
-- `tests.test_alignment_contracts` -> `graph.frame_prompt_refiner`
-- `tests.test_alignment_contracts` -> `graph.materializer`
-- `tests.test_alignment_contracts` -> `graph.prompt_pair_validator`
-- `tests.test_alignment_contracts` -> `graph.reference_collector`
-- `tests.test_alignment_contracts` -> `graph.schema`
-- `tests.test_alignment_contracts` -> `graph.store`
-- `tests.test_alignment_contracts` -> `handlers.base`
-- `tests.test_alignment_contracts` -> `handlers.cast_image`
-- `tests.test_alignment_contracts` -> `handlers.frame`
-- `tests.test_alignment_contracts` -> `handlers.location_grid`
-- `tests.test_alignment_contracts` -> `handlers.models`
-- `tests.test_alignment_contracts` -> `handlers.reference_pack`
-- `tests.test_alignment_contracts` -> `handlers.video_clip`
-- `tests.test_alignment_contracts` -> `run_pipeline`
-- `tests.test_alignment_contracts` -> `screenwire_contracts`
-- `tests.test_alignment_contracts` -> `tests.live_smoke_graph`
-- `tests.test_api_reference_builder` -> `build_api_reference`
-- `tests.test_architecture_reports` -> `build_architecture_reports`
-- `tests.test_asset_index_overlay` -> `server`
-- `tests.test_bible_builder` -> `graph.bible_builder`
-- `tests.test_cast_state_variants` -> `graph.reference_collector`
-- `tests.test_cast_state_variants` -> `graph.runtime_state`
-- `tests.test_cast_state_variants` -> `graph.schema`
-- `tests.test_cast_state_variants` -> `tests.live_smoke_graph`
-- `tests.test_composition_blocking_and_dedup` -> `graph.api`
-- `tests.test_composition_blocking_and_dedup` -> `graph.prompt_assembler`
-- `tests.test_composition_blocking_and_dedup` -> `graph.schema`
-- `tests.test_composition_blocking_and_dedup` -> `tests.live_smoke_graph`
-- `tests.test_corrective_fixes` -> `graph.prompt_assembler`
-- `tests.test_corrective_fixes` -> `run_pipeline`
-- `tests.test_image_tagger` -> `image_tagger`
-- `tests.test_media_io` -> `handlers.base`
-- `tests.test_media_io` -> `handlers.models`
-- `tests.test_media_io` -> `handlers.video_clip`
-- `tests.test_media_paths` -> `media_mirror`
-- `tests.test_media_paths` -> `media_paths`
-- `tests.test_morpheus_agent` -> `llm.morpheus_agent`
-- `tests.test_morpheus_agent` -> `usage_tracking`
-- `tests.test_phase_2_resume` -> `graph.schema`
-- `tests.test_phase_2_resume` -> `graph.store`
-- `tests.test_phase_2_resume` -> `run_pipeline`
-- `tests.test_pipeline_resume` -> `run_pipeline`
 - `tests.test_pipeline_smoke_e2e` -> `graph.api`
 - `tests.test_pipeline_smoke_e2e` -> `graph.grid_generate`
 - `tests.test_pipeline_smoke_e2e` -> `graph.materializer`
@@ -492,46 +390,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_pipeline_smoke_e2e` -> `graph.schema`
 - `tests.test_pipeline_smoke_e2e` -> `graph.store`
 - `tests.test_pipeline_smoke_e2e` -> `handlers.storyboard`
-- `tests.test_position_blocks` -> `graph.position_blocks`
-- `tests.test_project_report` -> `project_report`
-- `tests.test_project_report` -> `video_prompt_projection`
-- `tests.test_project_tools` -> `llm.project_tools`
-- `tests.test_prompt_refactor_unit` -> `graph.api`
-- `tests.test_prompt_refactor_unit` -> `graph.prompt_assembler`
-- `tests.test_prompt_refactor_unit` -> `graph.prompt_pair_validator`
-- `tests.test_prompt_refactor_unit` -> `graph.reference_collector`
-- `tests.test_prompt_refactor_unit` -> `graph.schema`
-- `tests.test_prompt_refactor_unit` -> `tests.live_smoke_graph`
-- `tests.test_prose_rep_coordinator` -> `graph.prose_rep_coordinator`
-- `tests.test_prose_schema_counterwave` -> `graph.prose_schema_counterwave`
-- `tests.test_rep_coordinator` -> `graph.frame_enricher`
-- `tests.test_rep_coordinator` -> `graph.rep_coordinator`
-- `tests.test_rep_coordinator` -> `tests.live_smoke_graph`
-- `tests.test_rep_health_coordinator` -> `circuit_breaker`
-- `tests.test_rep_health_coordinator` -> `rep_health_coordinator`
-- `tests.test_runtime_logging` -> `runtime_logging`
-- `tests.test_runtime_state_media_paths` -> `graph.runtime_state`
-- `tests.test_runtime_state_media_paths` -> `tests.live_smoke_graph`
-- `tests.test_scene_mapper` -> `graph.scene_mapper`
-- `tests.test_scene_pack_builder` -> `graph.scene_pack_builder`
-- `tests.test_server_pipeline_jobs` -> `server`
-- `tests.test_server_stage_context` -> `server`
-- `tests.test_status_derivation_parity` -> `web_gateway`
-- `tests.test_status_derivation_parity` -> `workspace_api`
-- `tests.test_supabase_persistence` -> `supabase_persistence`
-- `tests.test_test_harness` -> `tests.harness.project_factory`
-- `tests.test_web_gateway_media` -> `web_gateway`
-- `tests.test_web_gateway_resilience` -> `web_gateway`
-- `tests.test_worker_failure_classification` -> `graph.errors`
-- `tests.test_worker_failure_classification` -> `graph.store`
-- `tests.test_worker_failure_classification` -> `workers.supabase_pipeline_worker`
-- `tests.test_worker_service` -> `workers.supabase_pipeline_worker`
-- `tests.test_workspace_api` -> `graph.bible_builder`
-- `tests.test_workspace_api` -> `graph.scene_pack_builder`
-- `tests.test_workspace_api` -> `graph.store`
-- `tests.test_workspace_api` -> `tests.live_smoke_graph`
-- `tests.test_workspace_api` -> `workspace_api`
-- `tests.test_xai_client` -> `llm.xai_client`
 - `tier_guard` -> `alerts`
 - `tier_guard` -> `supabase_persistence`
 - `tier_guard` -> `usage_tracking`

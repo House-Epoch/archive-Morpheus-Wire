@@ -1704,8 +1704,8 @@ async def _run_claimed_job_body(
         owner_candidate = project_dir.resolve().parent
         if owner_candidate != PROJECTS_DIR.resolve():
             env.setdefault("SCREENWIRE_OWNER_USER_ID", owner_candidate.name)
-    except Exception:
-        pass
+    except Exception as _exc:
+        LOGGER.debug("Owner detection failed for %s: %s", project_dir.name, _exc, exc_info=True)
     env.setdefault("PROJECT_DIR", str(project_dir))
 
     sidecar_url = env["SW_SERVER_URL"]
@@ -1785,8 +1785,8 @@ async def _run_claimed_job_body(
                     status="canceled",
                     metadata={"reason": "cancel_requested_pre_spawn"},
                 )
-            except Exception:
-                pass
+            except Exception as _exc:
+                LOGGER.debug("Usage tracker complete_job (cancel pre-spawn) failed: %s", _exc, exc_info=True)
         log_event(
             LOGGER,
             logging.WARNING,
@@ -1899,8 +1899,8 @@ async def _run_claimed_job_body(
                                 "elapsed_seconds": int(elapsed),
                             },
                         )
-                    except Exception:
-                        pass
+                    except Exception as _exc:
+                        LOGGER.debug("Usage tracker complete_job (timeout) failed: %s", _exc, exc_info=True)
                 log_event(
                     LOGGER,
                     logging.WARNING,
@@ -1955,8 +1955,8 @@ async def _run_claimed_job_body(
                             status="canceled",
                             metadata={"reason": "cancel_requested"},
                         )
-                    except Exception:
-                        pass
+                    except Exception as _exc:
+                        LOGGER.debug("Usage tracker complete_job (cancel) failed: %s", _exc, exc_info=True)
                 log_event(LOGGER, logging.WARNING, "worker_job_cancelled", project_id=project_id, job_key=job_key)
                 return
             elif current is None:
@@ -2170,8 +2170,8 @@ async def _run_claimed_job_body(
                             "local_bytes_freed": int(sync_result.get("freed_bytes") or 0),
                         },
                     )
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    LOGGER.debug("Usage tracker complete_job (success) failed: %s", _exc, exc_info=True)
             log_event(
                 LOGGER,
                 logging.INFO,
@@ -2288,8 +2288,8 @@ async def _run_claimed_job_body(
                             "failure_cause": failure_cause,
                         },
                     )
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    LOGGER.debug("Usage tracker complete_job (failure) failed: %s", _exc, exc_info=True)
             log_event(
                 LOGGER,
                 logging.ERROR,

@@ -15,9 +15,12 @@ ScreenWire skills and downstream agents expect:
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 from .api import build_shot_packet, get_frame_cast_state_models, get_frame_prop_state_models
+
+_logger = logging.getLogger("graph.materializer")
 from .schema import NarrativeGraph
 from .reference_collector import ReferenceImageCollector, cast_bible_snapshot_for_frame
 from .store import GraphStore
@@ -378,8 +381,8 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
             shot_packet = build_shot_packet(graph, fid)
             if shot_packet.visible_cast_ids:
                 cast_ids = list(shot_packet.visible_cast_ids)
-        except Exception:
-            pass
+        except Exception as _exc:
+            _logger.debug("build_shot_packet failed for %s: %s", fid, _exc, exc_info=True)
         prop_ids = [ps.prop_id for ps in prop_states]
 
         existing_frame = existing_frames_by_id.get(frame.frame_id, {})

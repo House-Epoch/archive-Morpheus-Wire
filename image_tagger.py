@@ -10,6 +10,7 @@ Can also be run standalone:
 """
 
 import json
+import logging
 import os
 import re
 import sys
@@ -19,6 +20,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from media_paths import cast_composites_dir, frame_composed_dir, location_primary_dir, prop_generated_dir
+
+_logger = logging.getLogger("image_tagger")
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -67,8 +70,8 @@ def _load_tag_manifest(project_dir: Path) -> dict:
     if manifest_path.exists():
         try:
             return json.loads(manifest_path.read_text(encoding="utf-8"))
-        except Exception:
-            pass
+        except Exception as _exc:
+            _logger.debug("Failed to load tag manifest: %s", _exc, exc_info=True)
     return {}
 
 
@@ -258,8 +261,8 @@ def resolve_label(image_path: Path, entity_type: str, project_dir: Path) -> str:
             try:
                 profile = json.loads(profile_path.read_text())
                 return profile.get("name", cast_id)
-            except Exception:
-                pass
+            except Exception as _exc:
+                _logger.debug("Failed to load cast profile %s: %s", cast_id, _exc, exc_info=True)
         # Fallback: clean up the stem
         return _humanize_id(cast_id)
 
@@ -270,8 +273,8 @@ def resolve_label(image_path: Path, entity_type: str, project_dir: Path) -> str:
             try:
                 profile = json.loads(profile_path.read_text())
                 return profile.get("name", loc_id)
-            except Exception:
-                pass
+            except Exception as _exc:
+                _logger.debug("Failed to load location profile %s: %s", loc_id, _exc, exc_info=True)
         return _humanize_id(loc_id)
 
     elif entity_type == "prop":
@@ -281,8 +284,8 @@ def resolve_label(image_path: Path, entity_type: str, project_dir: Path) -> str:
             try:
                 profile = json.loads(profile_path.read_text())
                 return profile.get("name", prop_id)
-            except Exception:
-                pass
+            except Exception as _exc:
+                _logger.debug("Failed to load prop profile %s: %s", prop_id, _exc, exc_info=True)
         return _humanize_id(prop_id)
 
     elif entity_type == "mood":
@@ -478,8 +481,8 @@ def stop_tag_watcher(observer) -> None:
         observer.stop()
         observer.join(timeout=3)
         print("[ImageTagger] Background watcher stopped.")
-    except Exception:
-        pass
+    except Exception as _exc:
+        _logger.debug("Failed to stop tag watcher cleanly: %s", _exc, exc_info=True)
 
 
 # ---------------------------------------------------------------------------

@@ -39,11 +39,14 @@ is NOT part of this module.
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections import deque
 from typing import Awaitable, Callable, Dict, TypeVar
 
 T = TypeVar("T")
+
+_logger = logging.getLogger("circuit_breaker")
 
 
 class CircuitBreakerOpenError(Exception):
@@ -221,15 +224,15 @@ class CircuitBreaker:
         for listener in self._on_open_listeners:
             try:
                 listener(self.name)
-            except Exception:
-                pass
+            except Exception as _exc:
+                _logger.debug("Circuit breaker open listener failed: %s", _exc, exc_info=True)
 
     def _fire_close(self) -> None:
         for listener in self._on_close_listeners:
             try:
                 listener(self.name)
-            except Exception:
-                pass
+            except Exception as _exc:
+                _logger.debug("Circuit breaker close listener failed: %s", _exc, exc_info=True)
 
 
 # Process-wide registry so breakers are singletons per-name without

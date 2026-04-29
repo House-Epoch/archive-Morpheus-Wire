@@ -1042,6 +1042,7 @@ def validate_continuity(
     graph: NarrativeGraph,
     fix: bool = False,
     project_dir: Optional[Path] = None,
+    strict_mode: bool = False,
 ) -> list[dict]:
     """Run all continuity checks on a fully-enriched NarrativeGraph.
 
@@ -1053,6 +1054,10 @@ def validate_continuity(
                      needs_re_enrichment=True. The graph is saved after fixes.
         project_dir: Required when fix=True — path to the project directory
                      so the fixed graph can be persisted.
+        strict_mode: When True, raise GraphValidationError if any ERROR or
+                     WARN issues remain after fixes (or when fix=False if any
+                     exist at all). Prevents corrupted graphs from reaching
+                     expensive downstream stages.
 
     Returns:
         List of issue dicts: {severity, frame_id, check_name, message}
@@ -1119,6 +1124,18 @@ def validate_continuity(
                 sequence_id=getattr(graph.project, "project_id", "") or "",
             )
 
+    if strict_mode:
+        if __package__:
+            from .errors import GraphValidationError
+        else:
+            from graph.errors import GraphValidationError
+        unfixable = [i for i in issues if i.get("severity") in ("ERROR", "WARN")]
+        if unfixable:
+            raise GraphValidationError(
+                f"Graph validation failed with {len(unfixable)} unfixable issue(s)",
+                issues=unfixable,
+            )
+
     return issues
 
 
@@ -1163,7 +1180,14 @@ def main() -> None:
         print(f"ERROR: {exc}", file=sys.stderr)
         sys.exit(2)
 
-    issues = validate_continuity(graph)
+    try:
+        from .errors import GraphValidationError
+    except ImportError:
+        from graph.errors import GraphValidationError
+    try:
+        issues = validate_continuity(graph, strict_mode=args.strict)
+    except GraphValidationError as exc:
+        issues = exc.issues
     errors = [i for i in issues if i["severity"] == "ERROR"]
     warns  = [i for i in issues if i["severity"] == "WARN"]
 

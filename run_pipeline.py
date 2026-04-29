@@ -723,8 +723,8 @@ def block_phase(phase_number: int, reason: str, details: dict | None, dry_run: b
     try:
         from supabase_persistence import schedule_manifest_sync
         schedule_manifest_sync(PROJECT_DIR, reason=f"phase_{phase_number}_blocked")
-    except Exception:
-        pass
+    except Exception as _exc:
+        _PIPELINE_LOGGER.debug("Manifest sync on phase block failed: %s", _exc, exc_info=True)
 
     log_warn(f"Phase {phase_number} blocked: {reason}")
     return manifest
@@ -772,8 +772,8 @@ def advance_phase(completed: int, next_phase: int, dry_run: bool) -> dict:
     try:
         from supabase_persistence import schedule_manifest_sync
         schedule_manifest_sync(PROJECT_DIR, reason=f"phase_{completed}_complete")
-    except Exception:
-        pass
+    except Exception as _exc:
+        _PIPELINE_LOGGER.debug("Manifest sync on phase complete failed: %s", _exc, exc_info=True)
 
     log_ok(f"Manifest updated: phase_{completed} complete -> phase_{next_phase} ready")
     return manifest
@@ -810,8 +810,8 @@ def mark_project_complete(export_path: str,
     try:
         from supabase_persistence import schedule_manifest_sync
         schedule_manifest_sync(PROJECT_DIR, reason="project_complete")
-    except Exception:
-        pass
+    except Exception as _exc:
+        _PIPELINE_LOGGER.debug("Manifest sync on project complete failed: %s", _exc, exc_info=True)
 
     try:
         from supabase_persistence import get_supabase_persistence
@@ -3379,8 +3379,8 @@ def _write_phase_checkpoint(phase_num: int, payload: dict) -> None:
         from supabase_persistence import schedule_checkpoint_sync
         project_dir = path.parent.parent.parent
         schedule_checkpoint_sync(project_dir, phase_number=phase_num)
-    except Exception:
-        pass
+    except Exception as _exc:
+        _PIPELINE_LOGGER.debug("Checkpoint sync failed: %s", _exc, exc_info=True)
 
 
 def _detect_scene_numbers_from_skeleton(skeleton_path: Path) -> list[int]:
@@ -6056,8 +6056,8 @@ def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
     if tag_watcher is not None:
         try:
             stop_tag_watcher(tag_watcher)
-        except Exception:
-            pass
+        except Exception as _exc:
+            _PIPELINE_LOGGER.debug("Tag watcher stop failed: %s", _exc, exc_info=True)
 
     # Reference-asset completeness gate — block phase advance if images are missing.
     # Phase-4 partial checkpoint (2026-04-24): if references are incomplete
@@ -7617,8 +7617,8 @@ def main() -> None:
             run_id=os.environ.get("SCREENWIRE_CURRENT_RUN_ID") or PIPELINE_RUN_ID,
             phase=os.environ.get("SCREENWIRE_CURRENT_PHASE") or "pipeline_boot",
         )
-    except Exception:
-        pass
+    except Exception as _exc:
+        _PIPELINE_LOGGER.debug("Usage tracking context setup failed: %s", _exc, exc_info=True)
     if LIVE_MODE:
         log("Live mode enabled — long-running batch phases will stream progress", CYAN)
 
@@ -7819,8 +7819,8 @@ if __name__ == "__main__":
                 run_id=PIPELINE_RUN_ID,
                 phase=os.environ.get(PHASE_ENV, "pipeline_boot"),
             )
-        except Exception:
-            pass
+        except Exception as _exc:
+            _PIPELINE_LOGGER.debug("Emit pipeline_interrupted event failed: %s", _exc, exc_info=True)
         sys.exit(130)
     except Exception as exc:
         # Last-resort guard: any exception escaping main() (init failure,
@@ -7841,6 +7841,6 @@ if __name__ == "__main__":
                     "error": str(exc)[:1000],
                 },
             )
-        except Exception:
-            pass
+        except Exception as _exc:
+            _PIPELINE_LOGGER.debug("Emit pipeline_crashed event failed: %s", _exc, exc_info=True)
         raise

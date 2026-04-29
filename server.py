@@ -261,8 +261,8 @@ def _set_project_context(project_dir: Path) -> contextvars.Token[Path | None]:
             project_id=resolved.name,
             user_id=_SPAWN_OWNER_USER_ID or None,
         )
-    except Exception:
-        pass
+    except Exception as _exc:
+        LOGGER.debug("Usage context setup failed: %s", _exc, exc_info=True)
     return _project_dir_var.set(resolved)
 
 
@@ -5055,8 +5055,8 @@ async def _spawn_pipeline_phase_job(
             try:
                 if persistence is not None:
                     await persistence.sync_project_tree(project_dir)
-            except Exception:
-                pass
+            except Exception as _exc:
+                LOGGER.debug("Partial project sync on failure failed: %s", _exc, exc_info=True)
 
     job["task"] = asyncio.create_task(_watch())
     return job
