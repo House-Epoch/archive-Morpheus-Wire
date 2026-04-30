@@ -947,9 +947,17 @@ async def _wait_for_internal_sidecar(
     full of red herrings. Poll briefly so the usual case (sidecar ready within
     2-3s of container start) proceeds silently, but surface a structured event
     when it really is down so the ops view makes the cause obvious.
+
+    httpx timeout was raised 2.0s -> 5.0s after live evidence: a busy main
+    sidecar (event loop saturated by concurrent workspace polls + per-project
+    on-demand sidecar spawns) can take 2-4s to render /health. With the old
+    2.0s timeout, every individual GET timed out, the loop ran all 40
+    attempts to exhaustion, and a perfectly-alive sidecar was reported
+    unreachable. 5.0s fits the observed worst-case while still capping the
+    total wait at ~3 minutes (40 × ≤ 5s).
     """
     url = server_url.rstrip("/") + "/health"
-    async with httpx.AsyncClient(timeout=2.0) as client:
+    async with httpx.AsyncClient(timeout=5.0) as client:
         for attempt in range(1, attempts + 1):
             try:
                 response = await client.get(url)
@@ -1710,25 +1718,59 @@ async def _run_claimed_job_body(
 
     sidecar_url = env["SW_SERVER_URL"]
     if not await _wait_for_internal_sidecar(sidecar_url):
-        # Fail fast with a crisp status rather than letting every asset fail
-        # with ConnectionRefused over a long pipeline run.
+        # Sidecar didn't respond within the preflight window. Treat as
+        # an INTERRUPT (transient unavailability), not a hard error:
+        # mark the row back to status=queued so the next worker tick
+        # claims it after the sidecar recovers, instead of consuming
+        # an attempt_count slot that drives the row toward dead-letter.
+        # The earlier behaviour was status=error on the very first
+        # preflight failure — every Railway sidecar restart, every
+        # /health blip from a saturated event loop, took ANY in-flight
+        # job straight to error. Live evidence: ten_frame_audit's
+        # skeleton_generation hit this on round 1 even though the main
+        # sidecar was alive on port 8000 the entire time (httpx 2.0s
+        # timeout false-failed against a busy event loop).
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_sidecar_preflight_interrupt",
+            project_id=project_id,
+            job_key=job_key,
+            sidecar_url=sidecar_url,
+        )
         persistence_client = get_supabase_persistence()
         if persistence_client is not None:
+            interrupt_payload: dict[str, Any] = dict(job.get("payload") or {})
+            interrupt_payload["interrupted_at"] = _utc_iso()
+            interrupt_payload["interrupted_by"] = WORKER_NAME
+            interrupt_payload["interrupt_reason"] = "sidecar_preflight_unreachable"
+            interrupt_payload["interrupt_sidecar_url"] = sidecar_url
             await persistence_client.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_key,
-                status="error",
-                progress=100,
+                status="queued",
+                progress=0,
                 message=(
-                    "Replicate bridge unavailable: server.py sidecar did not respond on "
-                    f"{sidecar_url}. Check worker container logs for 'worker_sidecar_spawn'."
+                    f"Sidecar preflight slow/unreachable at {sidecar_url} — "
+                    "requeued for the next worker tick. (Will not count "
+                    "against attempt_count.)"
                 ),
                 active_phase=target_phase,
                 target_phase=target_phase,
-                worker_name=WORKER_NAME,
+                cancel_requested=False,
+                payload=interrupt_payload,
+                worker_name="",
+                # status='queued' branch in update_pipeline_job already
+                # zeros attempt_count and clears next_eligible_at, which
+                # is exactly the requeue semantics we want: a fresh
+                # claim without dead-letter pressure.
             )
+        # Raise so the supervisor's task-level error path runs (it
+        # records the exception event) — but the row is already back
+        # to queued, so the next claim-RPC cycle picks it up cleanly.
         raise RuntimeError(
-            f"server.py sidecar unreachable at {sidecar_url}; cannot spawn pipeline."
+            f"server.py sidecar unreachable at {sidecar_url}; "
+            "row requeued for next worker tick."
         )
 
     payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
