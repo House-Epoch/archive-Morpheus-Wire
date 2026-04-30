@@ -199,6 +199,43 @@ Read all source files. If `logs/director/project_brief.md` exists, use it as sup
 
 **No phantom scenes.** If you claim a scene count, you must emit that many explicit `///SCENE` blocks with full specs. Never write notes such as “remaining scenes continue similarly,” “full scenes exist in the actual file,” or any other summary in place of actual scene sections.
 
+#### Field-Identification Protocol — read this BEFORE you draft any tags
+
+The single most common Phase 1 failure mode is **under-identification**: the skeleton lists 1–2 cast members when the source has 5; lists 1 location when the source has 4; declares zero `state_tags` and zero sub-area variants on every entity. Every missed entity becomes a Phase 3 graph fault and a Phase 4 missing reference image. The schema already supports the full taxonomy; your job is to fill it.
+
+Before you write any `///CAST`, `///LOCATION`, or `///PROP` tag, walk the source twice:
+
+**Pass 1 — enumerate all candidate entities.** Read source_files end-to-end and list every:
+- **Character ever named, addressed by name, spoken to, spoken about, or implied to be present.** Includes minor characters, voice-only characters, characters who appear in flashback or dialogue reference, and unnamed characters with a clear role ("the bartender", "the smiling stranger", "the radio announcer"). Each becomes a candidate `///CAST`.
+- **Environment ever entered, referenced as the current setting, or framed as a place a character can see/cross to.** Includes interiors, exteriors, vehicles a scene plays inside (a moving train compartment is a location), and named sub-spaces (the kitchen of the house, the rooftop of the observatory, the alley behind the bar). Each becomes a candidate `///LOCATION`.
+- **Object that drives a beat, gets handled, gets exchanged, gets destroyed, or carries narrative significance.** Each becomes a candidate `///PROP`.
+
+**Pass 2 — classify and decide on variants.**
+
+For each candidate cast:
+- Decide if they need a `///CAST` tag at all (background extras with no narrative weight can be elided, but anyone who speaks or is named must have one).
+- Scan the source for visual state changes: time-of-day shifts ("morning, fresh" vs "deep night, exhausted"), wardrobe changes ("she changed into the formal robes"), physical state changes ("rain-soaked", "blood-streaked", "bandaged", "transformed"), wear from action sequences ("dust-caked", "limping"). Each distinct visual state becomes a `state_tag`. The base appearance is always implied as `state_tags=base,...`.
+- Identification cue: if the source ever describes the character looking different from their base appearance in a frame the camera will land on, you owe a state_tag for that visual.
+
+For each candidate location:
+- Decide if it is a **root location** (independent envelope) or a **sub-area variant** of another root.
+- A sub-area variant is warranted when the source frames a visually distinct sub-space inside a larger location AND the camera will lock to that sub-space as its own beat. Examples: an observatory's main hall, its workstation corner, its tape-record booth, and its storm-window pane are four different `///LOCATION` tags — one root (`loc_observatory`) and three sub-area variants with `parent=loc_observatory`. A tea house with a kitchen corner, a garden-view veranda, and a private back room is the same pattern.
+- Identification cue: if the prose moves the camera to "the kitchen", "the back room", "the rooftop", "the upstairs bedroom", "the cellar", or any other named sub-space inside a parent envelope, you owe a sub-area variant tag with `parent=loc_<parent_id>` for that sub-space.
+
+For each candidate prop:
+- Decide if it is narratively significant (drives a beat, gets exchanged, breaks, hides, or transforms). Background dressing does not need a `///PROP` tag.
+
+**Output the inventory as the first thing in your skeleton, then write the tags.** A short header at the top of `outline_skeleton.md`:
+```
+## Identified Entities (audit trail)
+- Cast: cast_watanabe, cast_alien_chorus, cast_late_night_engineer  (3)
+- Locations (root): loc_observatory, loc_engineer_apartment  (2)
+- Locations (sub-area variants): loc_observatory_workstation [parent=loc_observatory], loc_observatory_record_booth [parent=loc_observatory], loc_engineer_apartment_kitchen [parent=loc_engineer_apartment]  (3)
+- Props: prop_radio_console, prop_pocket_watch, prop_tape_archive_index  (3)
+- Cast state variants: cast_watanabe state_tags={base,exhausted_late_night,disheveled_dawn}; cast_late_night_engineer state_tags={base}  (2 variants beyond base)
+```
+This audit is non-negotiable. If your inventory is empty or implausibly thin (e.g. 1 cast for a multi-character source, 0 sub-area variants for a story that frames distinct interiors), you have under-identified — re-walk the source until the inventory matches the prose.
+
 **Structure:**
 
 #### A. Story Foundation
@@ -238,6 +275,15 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 | `arc` | NO | e.g. `broken soldier -> found purpose` |
 | `state_tags` | NO | Comma-separated state variant tags. `base` is always implied. e.g. `base,wet,injured` |
 
+**About `state_tags` — cast variants.** A state_tag is a *visual* state-of-appearance variant of the character that is logically required by the story. Phase 4 will generate one cast reference image per state_tag. Declare a tag ONLY when the story explicitly requires the character to look meaningfully different from base in a specific frame — these are the situations that warrant a variant:
+
+- **Time-of-day shifts** that change appearance, not just lighting. e.g. `morning_fresh` vs `late_night_exhausted` if a scene calls for the character looking visibly worn.
+- **Wardrobe changes** the story narrates. e.g. `formal_attire` for a court scene if the character is otherwise in work clothes; `disguise` for an infiltration beat.
+- **Physical state changes** the story names. e.g. `wet` after a chase through rain, `injured` after a fight, `dust_caked` after collapse, `bandaged`, `transformed`.
+- **Day-by-day shifts** when the story spans multiple days. e.g. `day_1_clean,day_2_haggard,day_3_resolute` only if the timeline makes those distinct days visible.
+
+Do NOT declare variants for soft mood beats (sad, contemplative, focused) — those are dialogue/posture, not appearance. Do NOT declare a variant just because a character is in a different scene. Default to **only `base`** unless the story explicitly demands otherwise; every additional state_tag costs one Replicate generation in Phase 4 and one continuity surface to maintain. The `cast_states` field on each `///SCENE` then references which state_tag is active for each character in that scene; characters not listed default to `base`.
+
 **Example:**
 ```
 ///CAST: id=cast_watanabe | name=Dr. Watanabe | role=protagonist | gender=male | age=50s | build=slender | hair=short,cropped,grey | skin=medium | clothing=rumpled lab coat,wire-rimmed glasses,khaki trousers | clothing_style=academic | clothing_fabric=cotton | footwear=scuffed loafers | accessories=pocket watch | personality=obsessive,brilliant,isolated | wardrobe=Rumpled white cotton lab coat over khaki trousers, wire-rimmed glasses perpetually sliding down his nose, scuffed brown loafers, a dull brass pocket watch | arc=isolated obsessive -> connected mentor | state_tags=base,disheveled
@@ -247,13 +293,26 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 
 #### C. Location Roster — `///LOCATION` and `///LOCATION_DIR` Tags
 
-One `///LOCATION` tag per location, followed by one `///LOCATION_DIR` tag per cardinal direction used in the narrative.
+**A LOCATION is any distinct environment that logically appears in the story** — interior or exterior, named or implied. Every place the camera ever lands in is a location: the cathedral; the cathedral's bell tower; the rain-soaked alley behind it; the upstairs bedroom; the kitchen corner of that bedroom. If the camera will ever frame it as a self-contained visual beat, it is a location.
+
+The schema supports two relationships between locations:
+
+1. **Root locations** — independent environments. Use `///LOCATION` with no `parent` field. e.g. `loc_observatory`, `loc_tea_house`, `loc_alley`.
+2. **Sub-area / embedded variants** — visually distinct sub-spaces inside a parent location that the camera isolates as their own beat. Use `///LOCATION` with `parent=loc_<parent_id>`. They inherit the parent's envelope (building, exterior, regional context) but get their own atmosphere/material_palette/architecture/description. e.g. `loc_observatory_workstation` (parent=loc_observatory) for the cluttered desk + monitors corner, `loc_observatory_record_booth` (parent=loc_observatory) for the soundproofed tape archive, `loc_observatory_storm_window` (parent=loc_observatory) for the floor-to-ceiling rain pane.
+
+The parser sets `LocationNode.parent_location_id` from the `parent` field. Phase 4 generates one reference image per sub-area variant; the renderer hangs the variant's atmosphere off the parent when the parent is what the rest of the production already locked in.
+
+**Declare a sub-area variant ONLY when the story actually frames that sub-space as its own visual beat.** Don't list every nook a character could theoretically walk past — if the parent's base description and four `///LOCATION_DIR` directional views already cover everything the prose will frame, do not emit sub-area variants for that parent. Variants cost one extra Replicate generation each in Phase 4.
+
+One `///LOCATION` tag per location (root or sub-area), followed by one `///LOCATION_DIR` tag per cardinal direction used inside that location.
 
 **Format:**
 ```
-///LOCATION: id=loc_{slug} | name={Name} | type={interior|exterior} | atmosphere={description} | material_palette={mat1,mat2,...} | architecture={kw1,kw2,...} | flora={description} | description={base_description}
+///LOCATION: id=loc_{slug} | name={Name} | type={interior|exterior} | parent=loc_{parent_slug} | atmosphere={description} | material_palette={mat1,mat2,...} | architecture={kw1,kw2,...} | flora={description} | description={base_description}
 ///LOCATION_DIR: id=loc_{slug} | direction={north|south|east|west|exterior} | description={what_is_visible} | features={feature1,feature2,...} | depth={fg_to_bg_layers}
 ```
+
+The `parent` field is OPTIONAL. Omit for root locations; include with the parent's `loc_<id>` for sub-area variants.
 
 **Location field reference:**
 
@@ -278,17 +337,23 @@ One `///LOCATION` tag per location, followed by one `///LOCATION_DIR` tag per ca
 | `features` | NO | Comma-separated key features visible. e.g. `heavy wooden doors,stone steps` |
 | `depth` | NO | Foreground-to-background layer description |
 
-**Example:**
+**Example — root location with sub-area variants:**
 ```
-///LOCATION: id=loc_tea_house | name=The Tea House | type=interior | atmosphere=warm wood, silk screens, incense smoke, muted golden light | material_palette=aged cedar,silk,lacquer,stone | architecture=traditional Japanese,low ceiling,paper screens,raised tatami platform | description=An intimate traditional tea house with aged cedar walls, paper screen partitions, and a raised tatami platform for formal service
+///LOCATION: id=loc_observatory | name=The Plexus Observatory | type=interior | atmosphere=cathedral hush, ozone, dust motes lit by computer glow | material_palette=cracked concrete,brass instruments,glass,burnished steel | architecture=domed roof,ribbed steel beams,banks of CRT monitors | description=A weathered radio observatory with a cracked concrete dome, ribbed steel ceiling, and aging arrays of analog and digital sensors
 
-///LOCATION_DIR: id=loc_tea_house | direction=north | description=Main entrance, heavy wooden doors standing ajar, stone steps descending to a rain-slicked cobblestone street | features=heavy wooden doors,stone steps,cobblestone street | depth=Doorframe in foreground, steps in midground, street and passing figures in background
-///LOCATION_DIR: id=loc_tea_house | direction=south | description=Private garden visible through open shoji screens, koi pond with mossy stones, weeping willows trailing into still water | features=shoji screens,koi pond,weeping willows | depth=Screen frame in foreground, pond in midground, willows and garden wall in background
-///LOCATION_DIR: id=loc_tea_house | direction=east | description=Adjoining tea room through paper screens, low table set for two, a Go board arranged mid-game | features=paper screens,low table,Go board | depth=Screen edge in foreground, table in midground, hanging scroll on far wall
-///LOCATION_DIR: id=loc_tea_house | direction=west | description=Balcony overlooking the river, distant mountains shrouded in evening haze | features=wooden balcony rail,river,distant mountains | depth=Balcony rail in foreground, river in midground, mountain silhouette in background
+///LOCATION_DIR: id=loc_observatory | direction=north | description=Tall window panel looking out across the rain-soaked moor, antenna arrays silhouetted against lightning | features=antenna arrays,window panel,storm clouds | depth=Window frame in foreground, antennas in midground, storm in background
+///LOCATION_DIR: id=loc_observatory | direction=south | description=Heavy steel access door, dusty corridor leading to the records archive | features=steel door,fluorescent strip,corridor | depth=Door in foreground, corridor in midground, archive door silhouetted at the back
+///LOCATION_DIR: id=loc_observatory | direction=east | description=Wall of analog instrument panels, oscilloscopes humming, paper readouts spooling onto the floor | features=oscilloscopes,paper readouts,analog dials | depth=Dials in foreground, readouts cascading midground, equipment racks at back
+///LOCATION_DIR: id=loc_observatory | direction=west | description=Workstation bay with a worn ergonomic chair, three monitors, a cold cup of tea | features=workstation,monitors,cold tea | depth=Chair in foreground, monitors in midground, runic glass divider at the back
+
+///LOCATION: id=loc_observatory_workstation | name=Observatory Workstation | type=interior | parent=loc_observatory | atmosphere=screen-glow blue, deeper hush, cold-tea mug condensation | material_palette=worn vinyl chair,rune-etched glass,crumpled paper | architecture=ergonomic chair,three-monitor rig,glass divider | description=A cluttered workstation pulled tight against three rune-etched monitors. Crumpled notes and a half-empty mug of cold tea on the desk. The screen glow is the only meaningful light source; everything else falls into bluish gloom.
+
+///LOCATION: id=loc_observatory_record_booth | name=Record Booth | type=interior | parent=loc_observatory | atmosphere=warm sodium-yellow bulbs, deeper hush than the main hall, tape-warm static | material_palette=acoustic foam,reel tape,burnished aluminum | architecture=soundproofed alcove,sliding panel,mixing console | description=A small soundproofed alcove behind a sliding panel. Reel-to-reel tape spools stacked, headphones on a hook, vintage mixing console. Acoustic foam pyramids on every wall.
+
+///LOCATION: id=loc_observatory_storm_window | name=The Storm Window | type=interior | parent=loc_observatory | atmosphere=cold rain-light, the moor's static through the pane | material_palette=ribbed steel mullions,floor-to-ceiling glass | architecture=window pane,mullion grid | description=A floor-to-ceiling window pane facing the moor, framed by ribbed steel mullions. Rain streaks the glass. The window's reflection ghosts the equipment racks behind the camera.
 ```
 
-**These directions flow directly into frame background descriptions downstream.** Every frame's camera will face one of these directions — describe what's visible in each with enough detail for image generation.
+**These directions and sub-area variants flow directly into the dossier and Phase 4 reference generation.** Every frame in the script will face one cardinal direction (background composition) AND, when the prose isolates a sub-space, lock its location to that variant's `loc_id` instead of the parent — describe each with enough detail that a designer could match the look from the description alone.
 
 #### D. Prop Roster — `///PROP` Tags
 

@@ -593,6 +593,20 @@ def extract_location_tags(skeleton_text: str, warnings: list[str]) -> list[Locat
             warnings.append(f"WARN: LOCATION tag missing id or name: {raw[:100]}")
             continue
 
+        # `parent` is optional on ///LOCATION and identifies a sub-area
+        # variant inside another location (LocationNode.parent_location_id
+        # in the schema; see graph/schema.py:760 docstring "May have
+        # child variants (INT/EXT, sub-areas)"). Phase 1's prompt asks
+        # the LLM to emit a separate ///LOCATION tag per sub-area with
+        # parent=loc_<root>; the parser persists the link so Phase 4's
+        # reference collector can render the variant against the parent's
+        # locked atmosphere/architecture envelope.
+        parent_raw = (fields.get('parent') or '').strip() or None
+        if parent_raw and parent_raw == loc_id:
+            warnings.append(
+                f"WARN: LOCATION '{loc_id}' declares itself as its own parent; ignoring parent field."
+            )
+            parent_raw = None
         node = LocationNode(
             location_id=loc_id,
             name=name,
@@ -602,6 +616,7 @@ def extract_location_tags(skeleton_text: str, warnings: list[str]) -> list[Locat
             architecture_keywords=_parse_csv(fields.get('architecture', '')),
             flora=fields.get('flora') or None,
             description=fields.get('description', ''),
+            parent_location_id=parent_raw,
             provenance=_make_provenance(raw),
         )
         loc_map[loc_id] = node
@@ -631,6 +646,18 @@ def extract_location_tags(skeleton_text: str, warnings: list[str]) -> list[Locat
             depth_description=fields.get('depth', ''),
         )
         setattr(loc_map[loc_id].directions, direction, view)
+
+    # Third pass: validate parent_location_id references resolve. An
+    # unresolvable parent silently degrades the variant to a root
+    # location (so Phase 4 still renders something) but emits a WARN
+    # so the operator can spot LLM typos in the parent slug.
+    for node in loc_map.values():
+        if node.parent_location_id and node.parent_location_id not in loc_map:
+            warnings.append(
+                f"WARN: LOCATION '{node.location_id}' references unknown parent "
+                f"'{node.parent_location_id}'; treating as a root location."
+            )
+            node.parent_location_id = None
 
     return list(loc_map.values())
 
