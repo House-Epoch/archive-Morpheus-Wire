@@ -9,29 +9,38 @@
 # path — the exact code surface the Phase-3 loop lived in.
 #
 # Processes started (one role per terminal pane):
-#   1. server.py sidecar  (port 8000)
-#   2. supabase_pipeline_worker.py
-#   3. web_gateway.py     (port ${WEB_PORT:-3000})
+#   1. server.py sidecar     (port 8000)             — internal pipeline API
+#   2. supabase_pipeline_worker.py                   — queue worker
+#   3. web_gateway.py        (port ${WEB_PORT:-3000}) — public surface
+#                                                      (/auth, /bridge, SPA)
+#   4. apps/morpheus-studio  (port 5173, Vite HMR)   — dev-loop frontend
+#                                                      (skip with
+#                                                      SCREENWIRE_LOCAL_SKIP_STUDIO=1)
 #
-# All three inherit the same /data scaffolding (/data/projects, /data/logs,
-# /data/tmp) that start-service.sh sets up on Railway. Override with
-# SCREENWIRE_LOCAL_DATA_DIR if you want to keep state outside /data (useful
-# on systems where /data is root-owned).
+# All three Python roles inherit the same /data scaffolding (/data/projects,
+# /data/logs, /data/tmp) that start-service.sh sets up on Railway. Override
+# with SCREENWIRE_LOCAL_DATA_DIR if you want to keep state outside /data
+# (useful on systems where /data is root-owned).
 #
 # Usage:
-#   bin/local-dev.sh            # starts all three, blocks until Ctrl-C
+#   bin/local-dev.sh            # starts python stack + studio, blocks until Ctrl-C
 #   bin/local-dev.sh web        # server.py sidecar only
 #   bin/local-dev.sh worker     # worker only (requires sidecar running)
 #   bin/local-dev.sh gateway    # web_gateway.py only
+#   bin/local-dev.sh studio     # studio Vite dev server only (HMR on :5173)
 #
-# Environment (loaded from .env.local if present, then the shell env):
+# Environment (loaded from .env, then .env.local with overrides, then shell):
 #   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / ...
 #   SCREENWIRE_LOCAL_DATA_DIR (default: /data)
 #   SW_PORT    (default: 8000 — server.py sidecar)
 #   WEB_PORT   (default: 3000 — web_gateway.py)
+#   STUDIO_PORT (default: 5173 — apps/morpheus-studio Vite dev server)
 #   SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS (default: 0) lets the local worker
 #     claim jobs from the configured Supabase queue for live deploy parity.
 #     Set to 1 only when intentionally testing live deploy-parity claims.
+#   SCREENWIRE_LOCAL_SKIP_STUDIO (default: 0) skips the studio Vite dev
+#     server in the default `all` mode — useful when you only need the
+#     deploy-parity Python harness (no frontend dev loop).
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
@@ -40,7 +49,20 @@ MODE="${1:-all}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${REPO_ROOT}"
 
-# Load .env.local if present so developers can stash Supabase creds out-of-git.
+# Source .env first (Railway-shape values, including SUPABASE_URL /
+# SUPABASE_SERVICE_ROLE_KEY) so the require_supabase_env_for_mode check
+# below passes on a fresh checkout. Then .env.local overrides per-machine
+# dev values (writable project root, allowed origins, VITE_API_URL pointing
+# at the gateway, etc.). This mirrors the Python loader, which does the
+# same two-step with override=True. Without sourcing .env here, the script
+# would bail with "SUPABASE_URL is not set" unless the developer manually
+# `set -a; source .env` before invoking the script.
+if [[ -f .env ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source .env
+  set +a
+fi
 if [[ -f .env.local ]]; then
   set -a
   # shellcheck disable=SC1091
@@ -105,7 +127,15 @@ export TMP="${TMP:-${DATA_DIR}/tmp}"
 export TEMP="${TEMP:-${DATA_DIR}/tmp}"
 export SW_PORT="${SW_PORT:-8000}"
 export WEB_PORT="${WEB_PORT:-3000}"
+export STUDIO_PORT="${STUDIO_PORT:-5173}"
 export SW_SERVER_URL="${SW_SERVER_URL:-http://127.0.0.1:${SW_PORT}}"
+# Default the studio's Vite proxy target at the gateway, not the sidecar.
+# /auth/*, /bridge/*, and the SPA shell only live on web_gateway.py
+# (:${WEB_PORT}); the server.py sidecar (:${SW_PORT}) carries the internal
+# pipeline API only and 404s on /bridge/projects. .env.local already sets
+# this in committed dev environments, but exporting here means a fresh
+# checkout (with only .env present) still gets a working frontend proxy.
+export VITE_API_URL="${VITE_API_URL:-http://localhost:${WEB_PORT}}"
 export SCREENWIRE_EXECUTION_MODE="${SCREENWIRE_EXECUTION_MODE:-queue}"
 export SCREENWIRE_LOCAL_DEV=1
 # Default OFF so a developer's laptop does not race the production worker
@@ -197,11 +227,31 @@ spawn_gateway() {
   GATEWAY_PID=$!
 }
 
+spawn_studio() {
+  local studio_dir="apps/morpheus-studio"
+  if [[ ! -d "${studio_dir}" ]]; then
+    echo "[local-dev] WARNING: ${studio_dir} not found — skipping studio Vite dev server"
+    return 0
+  fi
+  if ! command -v npm >/dev/null 2>&1; then
+    echo "[local-dev] WARNING: npm not on PATH — skipping studio Vite dev server"
+    return 0
+  fi
+  if [[ ! -d "${studio_dir}/node_modules" ]]; then
+    echo "[local-dev] WARNING: ${studio_dir}/node_modules missing — run 'npm install' there first; skipping studio"
+    return 0
+  fi
+  echo "[local-dev] Starting studio Vite dev server on :${STUDIO_PORT} (HMR, VITE_API_URL=${VITE_API_URL})"
+  ( cd "${studio_dir}" && npm run dev:web ) &
+  STUDIO_PID=$!
+}
+
 cleanup() {
-  if [[ -z "${GATEWAY_PID:-}" && -z "${WORKER_PID:-}" && -z "${SIDECAR_PID:-}" ]]; then
+  if [[ -z "${GATEWAY_PID:-}" && -z "${WORKER_PID:-}" && -z "${SIDECAR_PID:-}" && -z "${STUDIO_PID:-}" ]]; then
     return
   fi
   echo "[local-dev] Shutting down child processes"
+  [[ -n "${STUDIO_PID:-}" ]]  && kill "${STUDIO_PID}"  2>/dev/null || true
   [[ -n "${GATEWAY_PID:-}" ]] && kill "${GATEWAY_PID}" 2>/dev/null || true
   [[ -n "${WORKER_PID:-}" ]]  && kill "${WORKER_PID}"  2>/dev/null || true
   [[ -n "${SIDECAR_PID:-}" ]] && kill "${SIDECAR_PID}" 2>/dev/null || true
@@ -211,7 +261,13 @@ trap cleanup EXIT INT TERM
 
 ensure_data_dir
 activate_venv
-require_supabase_env_for_mode
+# `studio` mode runs only the Vite dev server, which talks to a gateway
+# the dev points at via VITE_API_URL (defaulted above). It does not call
+# Supabase directly, so skip the require_supabase_env_for_mode gate that
+# the Python roles need.
+if [[ "${MODE}" != "studio" ]]; then
+  require_supabase_env_for_mode
+fi
 # The Python services normally load .env.local with override=True. local-dev
 # has already sourced it and may have replaced unsafe production paths
 # (/data/...) with writable local paths, so prevent child imports from
@@ -231,6 +287,15 @@ case "${MODE}" in
     spawn_gateway
     wait "${GATEWAY_PID}"
     ;;
+  studio)
+    spawn_studio
+    if [[ -n "${STUDIO_PID:-}" ]]; then
+      wait "${STUDIO_PID}"
+    else
+      echo "[local-dev] ERROR: studio mode requested but Vite dev server could not start." >&2
+      exit 64
+    fi
+    ;;
   all|"")
     spawn_sidecar
     # Give the sidecar a beat to bind :${SW_PORT} before the worker tries
@@ -238,13 +303,24 @@ case "${MODE}" in
     sleep 1
     spawn_worker
     spawn_gateway
-    echo "[local-dev] All three roles up: sidecar=${SW_PORT} worker=(worker) gateway=${WEB_PORT}"
+    if [[ "${SCREENWIRE_LOCAL_SKIP_STUDIO:-0}" != "1" ]]; then
+      # Give the gateway a beat so the studio's first /auth/config fetch
+      # lands on a fully-warm gateway rather than mid-startup.
+      sleep 1
+      spawn_studio
+    fi
+    if [[ -n "${STUDIO_PID:-}" ]]; then
+      echo "[local-dev] Stack up: sidecar=:${SW_PORT}  worker=(worker)  gateway=:${WEB_PORT}  studio=:${STUDIO_PORT}"
+      echo "[local-dev] Open http://127.0.0.1:${STUDIO_PORT} for the HMR dev frontend (Supabase auth via /auth/config proxied to :${WEB_PORT})"
+    else
+      echo "[local-dev] Stack up: sidecar=:${SW_PORT}  worker=(worker)  gateway=:${WEB_PORT}  studio=skipped"
+      echo "[local-dev] Open http://127.0.0.1:${WEB_PORT} for the gateway-served prebuilt frontend"
+    fi
     echo "[local-dev] Worker identity: ${SCREENWIRE_WORKER_NAME} (${SCREENWIRE_WORKER_ORIGIN}); queue_claims=${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS}"
-    echo "[local-dev] Tail Supabase pipeline_events for queue activity, or open http://127.0.0.1:${WEB_PORT}"
     wait
     ;;
   *)
-    echo "Usage: $0 [all|web|worker|gateway]" >&2
+    echo "Usage: $0 [all|web|worker|gateway|studio]" >&2
     exit 64
     ;;
 esac

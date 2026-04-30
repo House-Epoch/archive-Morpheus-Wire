@@ -16,9 +16,14 @@ const bridgeBaseUrl = (() => {
     return 'http://127.0.0.1:8000';
   }
 
-  const { origin, hostname, port, protocol } = window.location;
+  const { origin, port } = window.location;
+  // When running under the Vite dev server (5173/4173), keep bridge URLs
+  // relative so they flow through the proxy in vite.config.ts → gateway
+  // (web_gateway.py on :3000). The sidecar on :8000 only carries the
+  // internal pipeline API and has no /bridge/* routes; pointing the
+  // frontend there directly returns 404.
   if (port === '5173' || port === '4173') {
-    return `${protocol}//${hostname}:8000`;
+    return '';
   }
   return origin.replace(/\/+$/, '');
 })();

@@ -55,10 +55,9 @@ The production web UI lives in `apps/morpheus-studio/` (this is what the Dockerf
 To run the active stack locally:
 
 ```bash
-# 1. Install + build the studio frontend
+# 1. Install studio dependencies (one-time)
 cd apps/morpheus-studio
 npm install
-npm run build:web
 cd ../..
 
 # 2. Install Python deps and start the production-parity local stack
@@ -66,10 +65,22 @@ pip install -r requirements.txt
 bin/local-dev.sh
 ```
 
-- gateway + served frontend: `http://127.0.0.1:3000` (override with `WEB_PORT`)
+`bin/local-dev.sh` (no args) brings up the full dev loop in one terminal:
+
+- studio Vite dev server with HMR: `http://127.0.0.1:5173` (override with `STUDIO_PORT`) — **the URL to open in your browser**
+- gateway + served prebuilt frontend: `http://127.0.0.1:3000` (override with `WEB_PORT`)
 - sidecar API: `http://127.0.0.1:8000` (override with `SW_PORT`)
-- studio dev-server (hot reload, optional): `cd apps/morpheus-studio && npm run dev:web` → `http://127.0.0.1:5173`
-- `bin/local-dev.sh` requires `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` because it intentionally mirrors the Railway queue/worker path. Use `bin/local-dev.sh web` only for sidecar-only debugging without Supabase.
+- worker health: `http://127.0.0.1:8001`
+
+The studio's Vite proxy forwards `/auth/*`, `/bridge/*`, `/api/*`, `/runtime/*`, `/team-console/*`, and `/ws` from `:5173` → the gateway on `:${WEB_PORT}`. `VITE_API_URL` defaults to `http://localhost:${WEB_PORT}` inside the launcher so the proxy points at the gateway out of the box; the sidecar on `:${SW_PORT}` carries only the internal pipeline API and would 404 on `/auth` and `/bridge`.
+
+The script auto-sources `.env` then `.env.local` (mirroring the Python loader), so `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` flow in from `.env` without manual exports. Other modes:
+
+- `bin/local-dev.sh web` — sidecar only (debugging without Supabase: works only because the require-Supabase check still fires; export `SCREENWIRE_LOCAL_DATA_DIR` to bypass `/data` if needed)
+- `bin/local-dev.sh worker` — worker only (assumes the sidecar is reachable on `${SW_SERVER_URL}`)
+- `bin/local-dev.sh gateway` — `web_gateway.py` only
+- `bin/local-dev.sh studio` — studio Vite dev server only (skips the Supabase env check; useful when pointing at a remote gateway via `VITE_API_URL`)
+- `SCREENWIRE_LOCAL_SKIP_STUDIO=1 bin/local-dev.sh` — Python-only deploy-parity harness, no frontend dev server
 - Local development starts in queue mode and claims live Supabase queue jobs by default for deploy-parity comparison. Local claims are stamped with `SCREENWIRE_WORKER_NAME=local-...` and `SCREENWIRE_WORKER_ORIGIN=local-dev` so Supabase rows/logs show which service consumed the job. Set `SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=0 bin/local-dev.sh` for observe-only mode.
 - Local tests are isolated from developer dotenv files by default. Set `MORPHEUSWIRE_TEST_ALLOW_DOTENV=1` only for an explicit external-service integration run.
 - `SCREENWIRE_EXECUTION_MODE=local` is a legacy/debug escape hatch only; default runtime behavior is queue/web deployment behavior.

@@ -28,9 +28,12 @@ function resolveDefaultApiBaseUrl() {
     return 'http://localhost:8000';
   }
 
-  const { origin, hostname, port, protocol } = window.location;
+  const { origin, port } = window.location;
+  // Under the Vite dev server (5173/4173), use relative URLs so requests
+  // flow through the vite.config.ts proxy → gateway (web_gateway.py on
+  // :3000). The sidecar on :8000 carries only the internal pipeline API.
   if (port === '5173' || port === '4173') {
-    return `${protocol}//${hostname}:8000`;
+    return '';
   }
 
   return origin.replace(/\/+$/, '');
@@ -55,9 +58,9 @@ const bridgeBaseUrl = (() => {
   if (typeof window === 'undefined') {
     return 'http://127.0.0.1:8000';
   }
-  const { origin, hostname, port, protocol } = window.location;
+  const { origin, port } = window.location;
   if (port === '5173' || port === '4173') {
-    return `${protocol}//${hostname}:8000`;
+    return '';
   }
   return origin.replace(/\/+$/, '');
 })();
