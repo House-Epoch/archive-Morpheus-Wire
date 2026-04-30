@@ -2136,12 +2136,71 @@ class SupabasePersistence:
         # away owner context that the sidecar previously wrote.
         owner_user_id_clean = (owner_user_id or "").strip() or None
         owner_email_clean = (owner_email or "").strip() or None
+        # Fallback: derive owner from the durable user_projects row when
+        # the caller didn't pass one. The sidecar's request-bound
+        # contextvar resolves correctly for user-clicked actions, but
+        # background paths (PipelineCatchup auto-spawn before headers
+        # are forwarded, worker-side requeues, asyncio tasks that
+        # outlive the request) end up with empty context and used to
+        # stamp NULL. NULL owner_user_id breaks RLS, multi-tenant
+        # isolation, and per-user worker routing — every write to a
+        # pipeline_jobs row should carry the project's owner. Cache
+        # the lookup per (process, project) for 5 minutes to avoid
+        # one extra Supabase round-trip on every update_pipeline_job
+        # call during a hot REP loop.
+        if owner_user_id_clean is None or owner_email_clean is None:
+            fallback = await self._project_owner_fallback(project_id)
+            if fallback:
+                owner_user_id_clean = owner_user_id_clean or fallback.get("owner_user_id")
+                owner_email_clean = owner_email_clean or fallback.get("owner_email")
         if owner_user_id_clean:
             row["owner_user_id"] = owner_user_id_clean
         if owner_email_clean:
             row["owner_email"] = owner_email_clean
         rows = await self.upsert_rows(SCREENWIRE_PIPELINE_JOBS_TABLE, row, on_conflict="project_id,job_key")
         return rows[0] if rows else row
+
+    _PROJECT_OWNER_CACHE_TTL_SECONDS = 300.0
+
+    async def _project_owner_fallback(self, project_id: str) -> dict[str, str] | None:
+        """Look up owner_user_id/owner_email from user_projects with a
+        small in-process TTL cache. Returns None if Supabase isn't
+        configured, the project row is missing, or the row's owner_*
+        fields are empty. Used to backfill pipeline_jobs.owner_*
+        whenever the caller path can't supply them through the
+        request contextvar.
+        """
+        if not project_id:
+            return None
+        cache = getattr(self, "_project_owner_cache", None)
+        if cache is None:
+            cache = {}
+            self._project_owner_cache = cache
+        now = time.monotonic()
+        cached = cache.get(project_id)
+        if cached and (now - cached[0]) < self._PROJECT_OWNER_CACHE_TTL_SECONDS:
+            return cached[1]
+        try:
+            rows = await self.select_rows(
+                USER_PROJECTS_TABLE,
+                columns="owner_user_id,owner_email",
+                filters={"id": f"eq.{project_id}", "limit": "1"},
+            )
+        except Exception:
+            cache[project_id] = (now, None)
+            return None
+        if not rows:
+            cache[project_id] = (now, None)
+            return None
+        row = rows[0]
+        owner_uid = (row.get("owner_user_id") or "").strip() or None
+        owner_email = (row.get("owner_email") or "").strip() or None
+        if owner_uid is None and owner_email is None:
+            cache[project_id] = (now, None)
+            return None
+        result = {"owner_user_id": owner_uid, "owner_email": owner_email}
+        cache[project_id] = (now, result)
+        return result
 
     async def insert_pipeline_report(
         self,
