@@ -5,6 +5,7 @@ graph TD
     build_architecture_reports["build_architecture_reports"]
     circuit_breaker["circuit_breaker"]
     create_project["create_project"]
+    gateway_metrics["gateway_metrics"]
     generate_project_cover["generate_project_cover"]
     graph["graph"]
     graph_api["graph.api"]
@@ -259,6 +260,7 @@ graph TD
     server --> workspace_api
     supabase_persistence --> media_paths
     supabase_persistence --> runtime_logging
+    team_console_api --> gateway_metrics
     team_console_api --> supabase_persistence
     team_console_api --> web_gateway
     tests_test_pipeline_smoke_e2e --> graph_api
@@ -275,6 +277,7 @@ graph TD
     usage_tracking --> supabase_persistence
     web_gateway --> alerts
     web_gateway --> circuit_breaker
+    web_gateway --> gateway_metrics
     web_gateway --> graph_api
     web_gateway --> idempotency
     web_gateway --> media_mirror

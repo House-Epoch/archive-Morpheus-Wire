@@ -1425,3 +1425,305 @@ async def revoke_trial(team_id: str, grant_id: str, request: Request) -> JSONRes
         raise HTTPException(status_code=404, detail="trial_grant_not_found")
     result = rows[0] if isinstance(rows, list) else rows
     return JSONResponse({"trial": result})
+
+
+# ---------------------------------------------------------------------------
+# System Health, Traffic Metrics, and Error Reporting
+# Admin-gated observability endpoints for permitted members (admin+).
+# ---------------------------------------------------------------------------
+
+@router.get("/{team_id}/system-health")
+async def team_system_health(team_id: str, request: Request) -> JSONResponse:
+    """Aggregated system health: gateway, workers, Supabase, runtimes.
+
+    Admin-only — surfaces circuit breaker states, error rates, latency
+    percentiles, and service configuration that non-admin members should
+    not see.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    # 1. Gateway health (in-process)
+    from web_gateway import _health_base_payload, _probe_supabase_readiness
+    gateway_health = _health_base_payload()
+    supabase_status = await _probe_supabase_readiness()
+    gateway_health["supabaseStatus"] = supabase_status
+
+    # 2. Worker health signals from Supabase
+    worker_signals: list[dict[str, Any]] = []
+    try:
+        worker_signals = await _pgrest_service_get(
+            "worker_health_signals",
+            params={
+                "select": "worker_name,service_name,breaker_state,error_rate_60s,avg_latency_ms,p99_latency_ms,concurrency_level,sensitivity_text,updated_at",
+                "order": "updated_at.desc",
+            },
+        )
+    except HTTPException:
+        pass
+
+    # 3. Aggregate health score per service
+    service_health: dict[str, dict[str, Any]] = {}
+    now_ts = datetime.now(timezone.utc)
+    stale_threshold = 120  # seconds
+    for sig in worker_signals:
+        svc = str(sig.get("service_name") or "unknown")
+        if svc not in service_health:
+            service_health[svc] = {
+                "service_name": svc,
+                "worker_count": 0,
+                "healthy_count": 0,
+                "degraded_count": 0,
+                "open_count": 0,
+                "stale_count": 0,
+                "avg_error_rate": 0.0,
+                "max_p99_latency_ms": 0.0,
+                "workers": [],
+            }
+        entry = service_health[svc]
+        entry["worker_count"] += 1
+
+        breaker_state = str(sig.get("breaker_state") or "closed")
+        updated_at_str = str(sig.get("updated_at") or "")
+        is_stale = False
+        try:
+            updated_at = datetime.fromisoformat(updated_at_str.replace("Z", "+00:00"))
+            is_stale = (now_ts - updated_at).total_seconds() > stale_threshold
+        except (ValueError, TypeError):
+            is_stale = True
+
+        if is_stale:
+            entry["stale_count"] += 1
+        elif breaker_state == "open":
+            entry["open_count"] += 1
+        elif float(sig.get("error_rate_60s") or 0) > 0.1:
+            entry["degraded_count"] += 1
+        else:
+            entry["healthy_count"] += 1
+
+        entry["avg_error_rate"] += float(sig.get("error_rate_60s") or 0)
+        entry["max_p99_latency_ms"] = max(
+            entry["max_p99_latency_ms"],
+            float(sig.get("p99_latency_ms") or 0),
+        )
+        entry["workers"].append({
+            "worker_name": sig.get("worker_name"),
+            "breaker_state": breaker_state,
+            "error_rate_60s": float(sig.get("error_rate_60s") or 0),
+            "avg_latency_ms": float(sig.get("avg_latency_ms") or 0),
+            "p99_latency_ms": float(sig.get("p99_latency_ms") or 0),
+            "concurrency_level": int(sig.get("concurrency_level") or 4),
+            "sensitivity_text": sig.get("sensitivity_text"),
+            "updated_at": sig.get("updated_at"),
+            "is_stale": is_stale,
+        })
+
+    for entry in service_health.values():
+        wc = entry["worker_count"]
+        if wc > 0:
+            entry["avg_error_rate"] = round(entry["avg_error_rate"] / wc, 4)
+        entry["max_p99_latency_ms"] = round(entry["max_p99_latency_ms"], 2)
+
+    # 4. Overall system status
+    all_ok = supabase_status == "ok"
+    any_breaker_open = any(
+        s["open_count"] > 0 for s in service_health.values()
+    )
+    high_error_rate = any(
+        s["avg_error_rate"] > 0.2 for s in service_health.values()
+    )
+    if not all_ok or any_breaker_open:
+        overall_status = "degraded"
+    elif high_error_rate:
+        overall_status = "warning"
+    else:
+        overall_status = "healthy"
+
+    return JSONResponse({
+        "overall_status": overall_status,
+        "gateway": gateway_health,
+        "supabase_status": supabase_status,
+        "services": list(service_health.values()),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/traffic")
+async def team_traffic_metrics(team_id: str, request: Request) -> JSONResponse:
+    """Gateway request metrics: throughput, error rates, latency percentiles.
+
+    Admin-only — surfaces per-category traffic breakdown with sliding
+    window statistics (1m, 5m, 15m).
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        from gateway_metrics import get_metrics_collector
+        collector = get_metrics_collector()
+        metrics = collector.snapshot()
+    except ImportError:
+        metrics = {"error": "gateway_metrics module not available"}
+
+    return JSONResponse({
+        "traffic": metrics,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/error-report")
+async def team_error_report(
+    team_id: str,
+    request: Request,
+    hours: int = Query(24, ge=1, le=168, description="Lookback window in hours"),
+    limit: int = Query(100, ge=1, le=500),
+) -> JSONResponse:
+    """Error aggregation report: trends, top errors, error rate.
+
+    Admin-only — surfaces error frequency by type, hourly trends,
+    top recurring errors, and overall error rate.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+
+    # Fetch all events in the window for this team's projects.
+    # First, get team projects via service role.
+    projects = await _pgrest_service_get(
+        "screenwire_projects",
+        params={
+            "team_id": f"eq.{team_id}",
+            "select": "id",
+        },
+    )
+    project_ids = [p["id"] for p in projects if p.get("id")]
+
+    all_events: list[dict[str, Any]] = []
+    error_events: list[dict[str, Any]] = []
+
+    if project_ids:
+        id_filter = "in.(" + ",".join(project_ids) + ")"
+        # Fetch all events (for total count / error rate)
+        try:
+            all_events = await _pgrest_service_get(
+                "screenwire_pipeline_events",
+                params={
+                    "project_id": id_filter,
+                    "created_at": f"gte.{since}",
+                    "select": "id,level,created_at",
+                    "order": "created_at.desc",
+                    "limit": "5000",
+                },
+            )
+        except HTTPException:
+            all_events = []
+
+        # Fetch error/critical events with full details
+        try:
+            error_events = await _pgrest_service_get(
+                "screenwire_pipeline_events",
+                params={
+                    "project_id": id_filter,
+                    "created_at": f"gte.{since}",
+                    "level": "in.(error,critical)",
+                    "select": "id,project_id,event,level,phase,message,error_type,details,created_at",
+                    "order": "created_at.desc",
+                    "limit": str(limit),
+                },
+            )
+        except HTTPException:
+            error_events = []
+
+    # Compute error rate
+    total_events = len(all_events)
+    total_errors = sum(
+        1 for e in all_events
+        if e.get("level") in ("error", "critical")
+    )
+    error_rate = round(total_errors / max(total_events, 1), 4)
+
+    # Error frequency by type
+    type_counts: dict[str, int] = {}
+    for evt in error_events:
+        error_type = str(evt.get("error_type") or evt.get("event") or "unknown")
+        type_counts[error_type] = type_counts.get(error_type, 0) + 1
+
+    top_errors = sorted(
+        [{"error_type": k, "count": v} for k, v in type_counts.items()],
+        key=lambda x: x["count"],
+        reverse=True,
+    )[:20]
+
+    # Error frequency by event name
+    event_counts: dict[str, int] = {}
+    for evt in error_events:
+        event_name = str(evt.get("event") or "unknown")
+        event_counts[event_name] = event_counts.get(event_name, 0) + 1
+
+    top_events = sorted(
+        [{"event": k, "count": v} for k, v in event_counts.items()],
+        key=lambda x: x["count"],
+        reverse=True,
+    )[:20]
+
+    # Hourly trend (error count per hour)
+    hourly_buckets: dict[str, dict[str, int]] = {}
+    for evt in all_events:
+        ts = str(evt.get("created_at") or "")
+        if len(ts) >= 13:
+            hour_key = ts[:13] + ":00"
+        else:
+            continue
+        if hour_key not in hourly_buckets:
+            hourly_buckets[hour_key] = {"total": 0, "errors": 0}
+        hourly_buckets[hour_key]["total"] += 1
+        if evt.get("level") in ("error", "critical"):
+            hourly_buckets[hour_key]["errors"] += 1
+
+    hourly_trend = sorted(
+        [{"hour": k, "total_events": v["total"], "error_count": v["errors"]}
+         for k, v in hourly_buckets.items()],
+        key=lambda x: x["hour"],
+    )
+
+    # Error frequency by project
+    project_error_counts: dict[str, int] = {}
+    for evt in error_events:
+        pid = str(evt.get("project_id") or "unknown")
+        project_error_counts[pid] = project_error_counts.get(pid, 0) + 1
+
+    errors_by_project = sorted(
+        [{"project_id": k, "error_count": v} for k, v in project_error_counts.items()],
+        key=lambda x: x["error_count"],
+        reverse=True,
+    )[:20]
+
+    # Recent errors (detail rows)
+    recent_errors = [
+        {
+            "id": e.get("id"),
+            "project_id": e.get("project_id"),
+            "event": e.get("event"),
+            "level": e.get("level"),
+            "phase": e.get("phase"),
+            "message": e.get("message"),
+            "error_type": e.get("error_type"),
+            "details": e.get("details") or {},
+            "created_at": e.get("created_at"),
+        }
+        for e in error_events[:50]
+    ]
+
+    return JSONResponse({
+        "window_hours": hours,
+        "total_events": total_events,
+        "total_errors": total_errors,
+        "error_rate": error_rate,
+        "top_error_types": top_errors,
+        "top_error_events": top_events,
+        "errors_by_project": errors_by_project,
+        "hourly_trend": hourly_trend,
+        "recent_errors": recent_errors,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })

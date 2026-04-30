@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-29T22:48:44.332405+00:00`
+- Generated at: `2026-04-30T01:12:45.202662+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `409`
-- Text files embedded: `374`
+- Included files: `415`
+- Text files embedded: `380`
 - Binary files summarized: `35`
-- Total bytes scanned: `8936309`
+- Total bytes scanned: `8992439`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -476,6 +476,12 @@ repos:
             \.venv/.*|
             venv/.*
           )$
+```
+
+## `.test-artifacts/runtime/logs/screenwire-runtime.log`
+
+```
+
 ```
 
 ## `AGENTS.md`
@@ -37904,6 +37910,7 @@ import {
   FileText,
   Gauge,
   Globe2,
+  Heart,
   Inbox,
   LayoutDashboard,
   LockKeyhole,
@@ -37922,6 +37929,7 @@ import { MembersHub } from './team-console/MembersHub';
 import { ProjectsHub } from './team-console/ProjectsHub';
 import { RequestsHub } from './team-console/RequestsHub';
 import { TrialsHub } from './team-console/TrialsHub';
+import { SystemHealthHub } from './team-console/SystemHealthHub';
 
 type ConsoleCapability =
   | 'canManageMembers'
@@ -37934,6 +37942,7 @@ type TeamConsoleTabId =
   | 'overview'
   | 'usage'
   | 'reports'
+  | 'health'
   | 'members'
   | 'projects'
   | 'requests'
@@ -37976,6 +37985,13 @@ const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
     label: 'Operations',
     description: 'Live pipeline operations: projects, jobs, events, errors, and audit reports.',
     icon: FileText,
+  },
+  {
+    id: 'health',
+    label: 'System Health',
+    description: 'Error reporting, system health, traffic metrics, and worker observability.',
+    capability: 'canManageMembers',
+    icon: Heart,
   },
   {
     id: 'members',
@@ -38177,6 +38193,10 @@ export function TeamConsoleWorkspace({
           {activeTab === 'usage' ? <UsageHub accessToken={accessToken} /> : null}
 
           {activeTab === 'reports' ? <OperationsHub accessToken={accessToken} /> : null}
+
+          {activeTab === 'health' ? (
+            <SystemHealthHub accessToken={accessToken} />
+          ) : null}
 
           {activeTab === 'members' ? (
             <MembersHub accessToken={accessToken} isSuperAdmin={viewer.isSuperAdmin} />
@@ -43210,6 +43230,727 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
           </div>
         )}
       </section>
+    </div>
+  );
+}
+```
+
+## `apps/morpheus-studio/src/components/team-console/SystemHealthHub.tsx`
+
+```tsx
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  CheckCircle,
+  Clock,
+  Heart,
+  Info,
+  Inbox,
+  RefreshCw,
+  Server,
+  ShieldAlert,
+  XCircle,
+} from 'lucide-react';
+import {
+  fetchSystemHealth,
+  fetchTrafficMetrics,
+  fetchErrorReport,
+  listTeams,
+  type SystemHealthResponse,
+  type TrafficResponse,
+  type ErrorReportResponse,
+  type ServiceHealth,
+  type WindowStats,
+  type WorkerHealthSignal,
+} from '../../lib/teamConsoleApi';
+
+interface SystemHealthHubProps {
+  accessToken: string | null;
+}
+
+type HealthTabId = 'overview' | 'traffic' | 'errors' | 'workers';
+
+const TABS: { id: HealthTabId; label: string; icon: typeof Heart }[] = [
+  { id: 'overview', label: 'System Health', icon: Heart },
+  { id: 'traffic', label: 'Traffic', icon: Activity },
+  { id: 'errors', label: 'Error Report', icon: ShieldAlert },
+  { id: 'workers', label: 'Workers', icon: Server },
+];
+
+function statusColor(status: string): string {
+  switch (status) {
+    case 'healthy':
+      return '#15803d';
+    case 'warning':
+      return '#d97706';
+    case 'degraded':
+      return '#dc2626';
+    default:
+      return '#64748b';
+  }
+}
+
+function statusBg(status: string): string {
+  switch (status) {
+    case 'healthy':
+      return 'rgba(21,128,61,0.10)';
+    case 'warning':
+      return 'rgba(217,119,6,0.10)';
+    case 'degraded':
+      return 'rgba(220,38,38,0.10)';
+    default:
+      return 'rgba(100,116,139,0.10)';
+  }
+}
+
+function breakerColor(state: string): string {
+  switch (state) {
+    case 'closed':
+      return '#15803d';
+    case 'half_open':
+      return '#d97706';
+    case 'open':
+      return '#dc2626';
+    default:
+      return '#64748b';
+  }
+}
+
+function formatUptime(seconds: number): string {
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  if (days > 0) return `${days}d ${hours}h ${mins}m`;
+  if (hours > 0) return `${hours}h ${mins}m`;
+  return `${mins}m`;
+}
+
+function formatMs(ms: number): string {
+  if (ms >= 1000) return `${(ms / 1000).toFixed(2)}s`;
+  return `${ms.toFixed(1)}ms`;
+}
+
+function formatRate(rate: number): string {
+  return `${(rate * 100).toFixed(2)}%`;
+}
+
+export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
+  const [teamId, setTeamId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<HealthTabId>('overview');
+  const [health, setHealth] = useState<SystemHealthResponse | null>(null);
+  const [traffic, setTraffic] = useState<TrafficResponse | null>(null);
+  const [errorReport, setErrorReport] = useState<ErrorReportResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [errorWindow, setErrorWindow] = useState<24 | 48 | 168>(24);
+
+  useEffect(() => {
+    if (!accessToken) return;
+    let cancelled = false;
+    async function loadTeam() {
+      try {
+        const teams = await listTeams({ accessToken: accessToken! });
+        if (!cancelled && teams.length) setTeamId(teams[0].id);
+      } catch {
+        // ignore
+      }
+    }
+    loadTeam();
+    return () => { cancelled = true; };
+  }, [accessToken]);
+
+  const loadData = useCallback(async () => {
+    if (!accessToken || !teamId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const [healthRes, trafficRes, errorRes] = await Promise.all([
+        fetchSystemHealth(teamId, { accessToken }),
+        fetchTrafficMetrics(teamId, { accessToken }),
+        fetchErrorReport(teamId, { accessToken, hours: errorWindow }),
+      ]);
+      setHealth(healthRes);
+      setTraffic(trafficRes);
+      setErrorReport(errorRes);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [accessToken, teamId, errorWindow]);
+
+  useEffect(() => {
+    if (teamId) loadData();
+  }, [teamId, loadData]);
+
+  if (!accessToken) {
+    return (
+      <div className="team-console-usage-empty">
+        <Info size={20} />
+        <p>Sign in to view system health.</p>
+      </div>
+    );
+  }
+
+  if (!teamId && !loading) {
+    return (
+      <div className="team-console-usage-empty">
+        <Inbox size={20} />
+        <p>No team found.</p>
+      </div>
+    );
+  }
+
+  const windows = traffic?.traffic?.windows;
+
+  return (
+    <div className="team-console-usage-hub">
+      {/* Header */}
+      <div className="team-console-usage-header">
+        <div>
+          <p className="team-console-eyebrow">Admin observability</p>
+          <h3>System Health & Traffic</h3>
+          <p>Error reporting, system health, and traffic metrics for admin visibility.</p>
+        </div>
+        <div className="team-console-usage-header-controls">
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            {health && (
+              <span
+                className="team-console-pill"
+                style={{ background: statusBg(health.overall_status), color: statusColor(health.overall_status) }}
+              >
+                <Heart size={12} />
+                {health.overall_status.charAt(0).toUpperCase() + health.overall_status.slice(1)}
+              </span>
+            )}
+            {traffic?.traffic?.windows?.['1m'] && (
+              <span className="team-console-pill" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
+                <Activity size={12} />
+                {traffic.traffic.windows['1m'].requests_per_minute.toFixed(1)} req/min
+              </span>
+            )}
+            <button
+              className="team-console-usage-refresh"
+              onClick={loadData}
+              disabled={loading}
+              title="Refresh"
+            >
+              <RefreshCw size={14} className={loading ? 'is-spinning' : ''} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div style={{ display: 'flex', gap: 4, marginBottom: 16, borderBottom: '1px solid rgba(15,23,42,0.08)', paddingBottom: 4 }}>
+        {TABS.map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '8px 14px',
+              borderRadius: 6,
+              fontSize: 13,
+              fontWeight: 600,
+              border: 'none',
+              background: activeTab === tab.id ? 'rgba(15,98,254,0.10)' : 'transparent',
+              color: activeTab === tab.id ? '#0f62fe' : '#475569',
+              cursor: 'pointer',
+            }}
+          >
+            <tab.icon size={14} />
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {error && (
+        <div className="team-console-usage-error">
+          <AlertTriangle size={18} />
+          <p>{error}</p>
+        </div>
+      )}
+
+      {loading && !health && (
+        <div className="team-console-usage-empty">
+          <p>Loading system health data...</p>
+        </div>
+      )}
+
+      {/* Overview Tab */}
+      {activeTab === 'overview' && health && (
+        <>
+          {/* Overall Status */}
+          <div className="team-console-card-grid">
+            <article className="team-console-card">
+              <p className="team-console-eyebrow">Overall status</p>
+              <h3 style={{ color: statusColor(health.overall_status) }}>
+                {health.overall_status.charAt(0).toUpperCase() + health.overall_status.slice(1)}
+              </h3>
+              <p>
+                Supabase: {health.supabase_status} · Gateway mode: {health.gateway.serviceRole} ·
+                Execution: {health.gateway.executionMode}
+              </p>
+            </article>
+            <article className="team-console-card">
+              <p className="team-console-eyebrow">Gateway configuration</p>
+              <h3>{health.gateway.runningProjectCount} active runtime{health.gateway.runningProjectCount !== 1 ? 's' : ''}</h3>
+              <ul className="team-console-list">
+                <li>Supabase: {health.gateway.supabaseConfigured ? 'Configured' : 'Missing'}</li>
+                <li>Replicate: {health.gateway.replicateConfigured ? 'Configured' : 'Missing'}</li>
+                <li>xAI: {health.gateway.xaiConfigured ? 'Configured' : 'Missing'}</li>
+                <li>Inline worker: {health.gateway.inlineWorkerEnabled ? 'Enabled' : 'Disabled'}</li>
+              </ul>
+            </article>
+            <article className="team-console-card">
+              <p className="team-console-eyebrow">Service health</p>
+              <h3>{health.services.length} downstream service{health.services.length !== 1 ? 's' : ''}</h3>
+              {health.services.length === 0 ? (
+                <p>No worker health signals received yet.</p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+                  {health.services.map((svc) => (
+                    <ServiceHealthBadge key={svc.service_name} service={svc} />
+                  ))}
+                </div>
+              )}
+            </article>
+          </div>
+
+          {/* Service detail table */}
+          {health.services.length > 0 && (
+            <section className="team-console-card" style={{ marginTop: 16 }}>
+              <div className="team-console-section-heading">
+                <div>
+                  <p className="team-console-eyebrow">Circuit breaker status</p>
+                  <h3>Worker health signals</h3>
+                </div>
+              </div>
+              <div className="team-console-permission-table">
+                {health.services.flatMap((svc) =>
+                  svc.workers.map((w) => (
+                    <WorkerRow key={`${svc.service_name}-${w.worker_name}`} service={svc.service_name} worker={w} />
+                  )),
+                )}
+              </div>
+            </section>
+          )}
+        </>
+      )}
+
+      {/* Traffic Tab */}
+      {activeTab === 'traffic' && traffic && (
+        <>
+          {/* Window stats */}
+          <div className="team-console-card-grid">
+            {windows && (['1m', '5m', '15m'] as const).map((key) => {
+              const w = windows[key];
+              return (
+                <article className="team-console-card" key={key}>
+                  <p className="team-console-eyebrow">{key} window</p>
+                  <h3>{w.request_count.toLocaleString()} requests</h3>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+                    <MetricRow label="Throughput" value={`${w.requests_per_minute.toFixed(1)} req/min`} />
+                    <MetricRow label="Error rate" value={formatRate(w.error_rate)} warn={w.error_rate > 0.05} />
+                    <MetricRow label="4xx errors" value={String(w.error_4xx)} />
+                    <MetricRow label="5xx errors" value={String(w.error_5xx)} warn={w.error_5xx > 0} />
+                    <MetricRow label="p50 latency" value={formatMs(w.latency_p50_ms)} />
+                    <MetricRow label="p95 latency" value={formatMs(w.latency_p95_ms)} warn={w.latency_p95_ms > 2000} />
+                    <MetricRow label="p99 latency" value={formatMs(w.latency_p99_ms)} warn={w.latency_p99_ms > 5000} />
+                    <MetricRow label="Avg latency" value={formatMs(w.latency_avg_ms)} />
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {/* Category breakdown */}
+          {traffic.traffic.by_category_5m && Object.keys(traffic.traffic.by_category_5m).length > 0 && (
+            <section className="team-console-card" style={{ marginTop: 16 }}>
+              <div className="team-console-section-heading">
+                <div>
+                  <p className="team-console-eyebrow">5-minute breakdown</p>
+                  <h3>Traffic by category</h3>
+                </div>
+              </div>
+              <div className="team-console-permission-table">
+                {Object.entries(traffic.traffic.by_category_5m).map(([cat, stats]) => (
+                  <CategoryRow key={cat} category={cat} stats={stats} />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Method + Status breakdown */}
+          <div className="team-console-card-grid" style={{ marginTop: 16 }}>
+            {traffic.traffic.by_method_5m && Object.keys(traffic.traffic.by_method_5m).length > 0 && (
+              <article className="team-console-card">
+                <p className="team-console-eyebrow">By HTTP method (5m)</p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+                  {Object.entries(traffic.traffic.by_method_5m).map(([method, count]) => (
+                    <MetricRow key={method} label={method} value={String(count)} />
+                  ))}
+                </div>
+              </article>
+            )}
+            {traffic.traffic.by_status_5m && Object.keys(traffic.traffic.by_status_5m).length > 0 && (
+              <article className="team-console-card">
+                <p className="team-console-eyebrow">By status class (5m)</p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+                  {Object.entries(traffic.traffic.by_status_5m).map(([cls, count]) => (
+                    <MetricRow
+                      key={cls}
+                      label={cls}
+                      value={String(count)}
+                      warn={cls === '4xx' || cls === '5xx'}
+                    />
+                  ))}
+                </div>
+              </article>
+            )}
+            <article className="team-console-card">
+              <p className="team-console-eyebrow">Gateway</p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+                <MetricRow label="Uptime" value={formatUptime(traffic.traffic.uptime_seconds)} />
+                <MetricRow label="Buffered records" value={traffic.traffic.total_records_buffered.toLocaleString()} />
+              </div>
+            </article>
+          </div>
+        </>
+      )}
+
+      {/* Errors Tab */}
+      {activeTab === 'errors' && (
+        <>
+          {/* Window selector */}
+          <div style={{ display: 'flex', gap: 8, marginBottom: 16, alignItems: 'center' }}>
+            <span style={{ fontSize: 13, fontWeight: 600, color: '#475569' }}>Window:</span>
+            {([24, 48, 168] as const).map((h) => (
+              <button
+                key={h}
+                onClick={() => setErrorWindow(h)}
+                style={{
+                  padding: '4px 12px',
+                  borderRadius: 6,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  border: 'none',
+                  background: errorWindow === h ? 'rgba(15,98,254,0.10)' : 'rgba(100,116,139,0.08)',
+                  color: errorWindow === h ? '#0f62fe' : '#475569',
+                  cursor: 'pointer',
+                }}
+              >
+                {h}h
+              </button>
+            ))}
+          </div>
+
+          {errorReport ? (
+            <>
+              {/* Summary cards */}
+              <div className="team-console-card-grid">
+                <article className="team-console-card">
+                  <p className="team-console-eyebrow">Error rate ({errorReport.window_hours}h)</p>
+                  <h3 style={{ color: errorReport.error_rate > 0.1 ? '#dc2626' : errorReport.error_rate > 0.02 ? '#d97706' : '#15803d' }}>
+                    {formatRate(errorReport.error_rate)}
+                  </h3>
+                  <p>{errorReport.total_errors} errors / {errorReport.total_events} total events</p>
+                </article>
+                <article className="team-console-card">
+                  <p className="team-console-eyebrow">Top error types</p>
+                  {errorReport.top_error_types.length === 0 ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                      <CheckCircle size={16} color="#15803d" />
+                      <span style={{ color: '#15803d', fontWeight: 600 }}>No errors</span>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+                      {errorReport.top_error_types.slice(0, 5).map((e) => (
+                        <MetricRow key={e.error_type} label={e.error_type} value={String(e.count)} warn />
+                      ))}
+                    </div>
+                  )}
+                </article>
+                <article className="team-console-card">
+                  <p className="team-console-eyebrow">Errors by project</p>
+                  {errorReport.errors_by_project.length === 0 ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                      <CheckCircle size={16} color="#15803d" />
+                      <span style={{ color: '#15803d', fontWeight: 600 }}>No project errors</span>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+                      {errorReport.errors_by_project.slice(0, 5).map((e) => (
+                        <MetricRow key={e.project_id} label={e.project_id.slice(0, 12) + '...'} value={String(e.error_count)} warn />
+                      ))}
+                    </div>
+                  )}
+                </article>
+              </div>
+
+              {/* Hourly trend */}
+              {errorReport.hourly_trend.length > 0 && (
+                <section className="team-console-card" style={{ marginTop: 16 }}>
+                  <div className="team-console-section-heading">
+                    <div>
+                      <p className="team-console-eyebrow">Hourly error trend</p>
+                      <h3>Error frequency over the last {errorReport.window_hours}h</h3>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 2, alignItems: 'flex-end', height: 80, padding: '8px 0' }}>
+                    {errorReport.hourly_trend.map((h) => {
+                      const maxErrors = Math.max(...errorReport.hourly_trend.map((t) => t.error_count), 1);
+                      const pct = (h.error_count / maxErrors) * 100;
+                      return (
+                        <div
+                          key={h.hour}
+                          title={`${h.hour}: ${h.error_count} errors / ${h.total_events} events`}
+                          style={{
+                            flex: 1,
+                            minWidth: 3,
+                            maxWidth: 16,
+                            height: `${Math.max(pct, 4)}%`,
+                            background: h.error_count > 0 ? '#ef4444' : 'rgba(100,116,139,0.15)',
+                            borderRadius: 2,
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+              {/* Top error events */}
+              {errorReport.top_error_events.length > 0 && (
+                <section className="team-console-card" style={{ marginTop: 16 }}>
+                  <div className="team-console-section-heading">
+                    <div>
+                      <p className="team-console-eyebrow">Top error events</p>
+                      <h3>{errorReport.top_error_events.length} distinct error event{errorReport.top_error_events.length !== 1 ? 's' : ''}</h3>
+                    </div>
+                  </div>
+                  <div className="team-console-permission-table">
+                    {errorReport.top_error_events.map((e) => (
+                      <div className="team-console-permission-row" key={e.event}>
+                        <div>
+                          <strong>{e.event}</strong>
+                        </div>
+                        <span className="team-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c' }}>
+                          {e.count}x
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Recent errors */}
+              {errorReport.recent_errors.length > 0 && (
+                <section className="team-console-card" style={{ marginTop: 16 }}>
+                  <div className="team-console-section-heading">
+                    <div>
+                      <p className="team-console-eyebrow">Recent errors</p>
+                      <h3>{errorReport.recent_errors.length} most recent</h3>
+                    </div>
+                  </div>
+                  <div className="team-console-permission-table">
+                    {errorReport.recent_errors.map((evt) => (
+                      <div className="team-console-permission-row" key={evt.id}>
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <XCircle size={14} color="#ef4444" />
+                            <strong>{evt.event}</strong>
+                            {evt.error_type && (
+                              <span className="team-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c', fontSize: 10, padding: '2px 8px' }}>
+                                {evt.error_type}
+                              </span>
+                            )}
+                          </div>
+                          <span className="block text-sm text-gray-500">
+                            {evt.phase && `Phase ${evt.phase} · `}
+                            {evt.message ?? '—'}
+                          </span>
+                          <span className="block text-xs text-gray-400">
+                            {new Date(evt.created_at).toLocaleString()}
+                          </span>
+                          {Object.keys(evt.details).length > 0 && (
+                            <pre
+                              style={{
+                                marginTop: 6,
+                                padding: 8,
+                                background: 'rgba(15,23,42,0.04)',
+                                borderRadius: 6,
+                                fontSize: 11,
+                                overflow: 'auto',
+                                maxHeight: 100,
+                              }}
+                            >
+                              {JSON.stringify(evt.details, null, 2)}
+                            </pre>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </>
+          ) : loading ? (
+            <div className="team-console-usage-empty"><p>Loading error report...</p></div>
+          ) : null}
+        </>
+      )}
+
+      {/* Workers Tab */}
+      {activeTab === 'workers' && health && (
+        <>
+          {health.services.length === 0 ? (
+            <div className="team-console-usage-empty">
+              <Server size={20} />
+              <p>No worker health signals have been received yet. Workers publish signals when processing jobs.</p>
+            </div>
+          ) : (
+            health.services.map((svc) => (
+              <section className="team-console-card" key={svc.service_name} style={{ marginBottom: 16 }}>
+                <div className="team-console-section-heading">
+                  <div>
+                    <p className="team-console-eyebrow">Downstream service</p>
+                    <h3>{svc.service_name}</h3>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <span className="team-console-pill" style={{ background: 'rgba(21,128,61,0.12)', color: '#15803d' }}>
+                      <CheckCircle size={10} /> {svc.healthy_count}
+                    </span>
+                    {svc.degraded_count > 0 && (
+                      <span className="team-console-pill" style={{ background: 'rgba(217,119,6,0.12)', color: '#92400e' }}>
+                        <AlertTriangle size={10} /> {svc.degraded_count}
+                      </span>
+                    )}
+                    {svc.open_count > 0 && (
+                      <span className="team-console-pill" style={{ background: 'rgba(220,38,38,0.12)', color: '#991b1b' }}>
+                        <XCircle size={10} /> {svc.open_count}
+                      </span>
+                    )}
+                    {svc.stale_count > 0 && (
+                      <span className="team-console-pill" style={{ background: 'rgba(100,116,139,0.12)', color: '#475569' }}>
+                        <Clock size={10} /> {svc.stale_count} stale
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 12, marginBottom: 12 }}>
+                  <MetricRow label="Workers" value={String(svc.worker_count)} />
+                  <MetricRow label="Avg error rate" value={formatRate(svc.avg_error_rate)} warn={svc.avg_error_rate > 0.1} />
+                  <MetricRow label="Max p99" value={formatMs(svc.max_p99_latency_ms)} warn={svc.max_p99_latency_ms > 5000} />
+                </div>
+                <div className="team-console-permission-table">
+                  {svc.workers.map((w) => (
+                    <WorkerRow key={w.worker_name} service={svc.service_name} worker={w} />
+                  ))}
+                </div>
+              </section>
+            ))
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Sub-components                                                      */
+/* ------------------------------------------------------------------ */
+
+function ServiceHealthBadge({ service }: { service: ServiceHealth }) {
+  const hasIssues = service.open_count > 0 || service.degraded_count > 0;
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      {hasIssues ? (
+        <AlertTriangle size={14} color={service.open_count > 0 ? '#dc2626' : '#d97706'} />
+      ) : (
+        <CheckCircle size={14} color="#15803d" />
+      )}
+      <span style={{ fontWeight: 600, fontSize: 13 }}>{service.service_name}</span>
+      <span style={{ fontSize: 11, color: '#64748b' }}>
+        {service.worker_count} worker{service.worker_count !== 1 ? 's' : ''} ·
+        err {formatRate(service.avg_error_rate)} ·
+        p99 {formatMs(service.max_p99_latency_ms)}
+      </span>
+    </div>
+  );
+}
+
+function WorkerRow({ service, worker }: { service: string; worker: WorkerHealthSignal }) {
+  return (
+    <div className="team-console-permission-row">
+      <div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: '50%',
+              background: worker.is_stale ? '#94a3b8' : breakerColor(worker.breaker_state),
+              display: 'inline-block',
+            }}
+          />
+          <strong>{worker.worker_name}</strong>
+          <span className="team-console-pill" style={{
+            fontSize: 10,
+            padding: '2px 8px',
+            background: worker.is_stale ? 'rgba(100,116,139,0.12)' : `${breakerColor(worker.breaker_state)}1a`,
+            color: worker.is_stale ? '#64748b' : breakerColor(worker.breaker_state),
+          }}>
+            {worker.is_stale ? 'stale' : worker.breaker_state}
+          </span>
+        </div>
+        <span className="block text-sm text-gray-500">
+          {service} · err {formatRate(worker.error_rate_60s)} · avg {formatMs(worker.avg_latency_ms)} · p99 {formatMs(worker.p99_latency_ms)} · concurrency {worker.concurrency_level}
+        </span>
+        {worker.sensitivity_text && (
+          <span className="block text-xs text-gray-400">{worker.sensitivity_text}</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function MetricRow({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13 }}>
+      <span style={{ color: '#64748b' }}>{label}</span>
+      <span style={{ fontWeight: 600, color: warn ? '#dc2626' : '#0f172a' }}>{value}</span>
+    </div>
+  );
+}
+
+function CategoryRow({ category, stats }: { category: string; stats: WindowStats }) {
+  return (
+    <div className="team-console-permission-row">
+      <div>
+        <strong>{category}</strong>
+        <span className="block text-sm text-gray-500">
+          {stats.request_count} req · {stats.requests_per_minute.toFixed(1)}/min ·
+          p50 {formatMs(stats.latency_p50_ms)} · p99 {formatMs(stats.latency_p99_ms)} ·
+          err {formatRate(stats.error_rate)}
+        </span>
+      </div>
+      <div style={{ display: 'flex', gap: 6 }}>
+        {stats.error_5xx > 0 && (
+          <span className="team-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c', fontSize: 10 }}>
+            {stats.error_5xx} 5xx
+          </span>
+        )}
+        {stats.error_4xx > 0 && (
+          <span className="team-console-pill" style={{ background: 'rgba(217,119,6,0.12)', color: '#92400e', fontSize: 10 }}>
+            {stats.error_4xx} 4xx
+          </span>
+        )}
+      </div>
     </div>
   );
 }
@@ -54245,6 +54986,159 @@ export async function revokeTrial(
     method: 'DELETE',
   });
 }
+
+// ---------------------------------------------------------------------------
+// System Health, Traffic Metrics, and Error Reporting (admin-only)
+// ---------------------------------------------------------------------------
+
+export interface WorkerHealthSignal {
+  worker_name: string;
+  breaker_state: 'closed' | 'open' | 'half_open' | string;
+  error_rate_60s: number;
+  avg_latency_ms: number;
+  p99_latency_ms: number;
+  concurrency_level: number;
+  sensitivity_text: string | null;
+  updated_at: string;
+  is_stale: boolean;
+}
+
+export interface ServiceHealth {
+  service_name: string;
+  worker_count: number;
+  healthy_count: number;
+  degraded_count: number;
+  open_count: number;
+  stale_count: number;
+  avg_error_rate: number;
+  max_p99_latency_ms: number;
+  workers: WorkerHealthSignal[];
+}
+
+export interface GatewayHealth {
+  mode: string;
+  serviceRole: string;
+  executionMode: string;
+  supabaseConfigured: boolean;
+  replicateConfigured: boolean;
+  xaiConfigured: boolean;
+  inlineWorkerEnabled: boolean;
+  activeProjectId: string | null;
+  running: boolean;
+  runningProjectCount: number;
+  supabaseStatus: string;
+}
+
+export interface SystemHealthResponse {
+  overall_status: 'healthy' | 'warning' | 'degraded' | string;
+  gateway: GatewayHealth;
+  supabase_status: string;
+  services: ServiceHealth[];
+  generated_at: string;
+}
+
+export interface WindowStats {
+  window_seconds: number;
+  request_count: number;
+  error_4xx: number;
+  error_5xx: number;
+  error_rate: number;
+  requests_per_minute: number;
+  latency_p50_ms: number;
+  latency_p95_ms: number;
+  latency_p99_ms: number;
+  latency_avg_ms: number;
+}
+
+export interface TrafficMetrics {
+  uptime_seconds: number;
+  total_records_buffered: number;
+  windows: {
+    '1m': WindowStats;
+    '5m': WindowStats;
+    '15m': WindowStats;
+  };
+  by_category_5m: Record<string, WindowStats>;
+  by_method_5m: Record<string, number>;
+  by_status_5m: Record<string, number>;
+  generated_at: number;
+}
+
+export interface TrafficResponse {
+  traffic: TrafficMetrics;
+  generated_at: string;
+}
+
+export interface TopErrorEntry {
+  error_type: string;
+  count: number;
+}
+
+export interface TopEventEntry {
+  event: string;
+  count: number;
+}
+
+export interface HourlyTrendEntry {
+  hour: string;
+  total_events: number;
+  error_count: number;
+}
+
+export interface ProjectErrorEntry {
+  project_id: string;
+  error_count: number;
+}
+
+export interface RecentError {
+  id: string;
+  project_id: string | null;
+  event: string;
+  level: string;
+  phase: string | null;
+  message: string | null;
+  error_type: string | null;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface ErrorReportResponse {
+  window_hours: number;
+  total_events: number;
+  total_errors: number;
+  error_rate: number;
+  top_error_types: TopErrorEntry[];
+  top_error_events: TopEventEntry[];
+  errors_by_project: ProjectErrorEntry[];
+  hourly_trend: HourlyTrendEntry[];
+  recent_errors: RecentError[];
+  generated_at: string;
+}
+
+export async function fetchSystemHealth(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<SystemHealthResponse> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/system-health`, opts);
+}
+
+export async function fetchTrafficMetrics(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<TrafficResponse> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/traffic`, opts);
+}
+
+export async function fetchErrorReport(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { hours?: number; limit?: number },
+): Promise<ErrorReportResponse> {
+  const params = new URLSearchParams();
+  if (opts.hours != null) params.set('hours', String(opts.hours));
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/error-report${query}`, opts);
+}
 ```
 
 ## `apps/morpheus-studio/src/lib/utils.ts`
@@ -64480,6 +65374,260 @@ def main():
 
 if __name__ == "__main__":
     main()
+```
+
+## `gateway_metrics.py`
+
+```python
+"""Lightweight in-memory request metrics for the web gateway.
+
+Tracks request counts, error rates, and latency percentiles in sliding
+time windows.  Designed for single-replica Railway deployments; the
+data is process-local and resets on restart — no external dependencies.
+
+Usage:
+    from gateway_metrics import get_metrics_collector, MetricsMiddleware
+
+    app.add_middleware(MetricsMiddleware)
+    collector = get_metrics_collector()
+    snapshot = collector.snapshot()
+"""
+
+from __future__ import annotations
+
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Any
+
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+from starlette.responses import Response
+from starlette.types import ASGIApp
+
+# ---------------------------------------------------------------------------
+# Route categorisation
+# ---------------------------------------------------------------------------
+
+_ROUTE_CATEGORIES = [
+    ("/api/team/", "team_console"),
+    ("/api/projects/", "project_api"),
+    ("/api/health", "health"),
+    ("/health", "health"),
+    ("/ready", "health"),
+    ("/bridge/", "bridge"),
+    ("/auth/", "auth"),
+    ("/runtime/", "runtime"),
+]
+
+
+def _categorise_route(path: str) -> str:
+    for prefix, category in _ROUTE_CATEGORIES:
+        if path.startswith(prefix):
+            return category
+    if path.startswith("/assets/") or path.endswith((".js", ".css", ".ico", ".png", ".svg")):
+        return "static"
+    return "other"
+
+
+# ---------------------------------------------------------------------------
+# Data structures
+# ---------------------------------------------------------------------------
+
+@dataclass
+class _RequestRecord:
+    timestamp: float
+    method: str
+    category: str
+    status_code: int
+    latency_ms: float
+
+
+@dataclass
+class _WindowStats:
+    window_seconds: int
+    request_count: int = 0
+    error_4xx: int = 0
+    error_5xx: int = 0
+    latencies: list[float] = field(default_factory=list)
+
+    @property
+    def error_rate(self) -> float:
+        if self.request_count == 0:
+            return 0.0
+        return (self.error_4xx + self.error_5xx) / self.request_count
+
+    @property
+    def requests_per_minute(self) -> float:
+        if self.window_seconds == 0:
+            return 0.0
+        return (self.request_count / self.window_seconds) * 60.0
+
+    def percentile(self, p: float) -> float:
+        if not self.latencies:
+            return 0.0
+        sorted_l = sorted(self.latencies)
+        idx = int(len(sorted_l) * p / 100.0)
+        idx = min(idx, len(sorted_l) - 1)
+        return sorted_l[idx]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "window_seconds": self.window_seconds,
+            "request_count": self.request_count,
+            "error_4xx": self.error_4xx,
+            "error_5xx": self.error_5xx,
+            "error_rate": round(self.error_rate, 4),
+            "requests_per_minute": round(self.requests_per_minute, 2),
+            "latency_p50_ms": round(self.percentile(50), 2),
+            "latency_p95_ms": round(self.percentile(95), 2),
+            "latency_p99_ms": round(self.percentile(99), 2),
+            "latency_avg_ms": round(
+                sum(self.latencies) / len(self.latencies), 2
+            ) if self.latencies else 0.0,
+        }
+
+
+# ---------------------------------------------------------------------------
+# Collector
+# ---------------------------------------------------------------------------
+
+_MAX_RECORDS = 50_000  # cap memory; ~4MB at worst
+
+
+class MetricsCollector:
+    """Thread-safe sliding-window request metrics store."""
+
+    def __init__(self) -> None:
+        self._records: deque[_RequestRecord] = deque(maxlen=_MAX_RECORDS)
+        self._boot_time: float = time.time()
+
+    def record(
+        self,
+        method: str,
+        path: str,
+        status_code: int,
+        latency_ms: float,
+    ) -> None:
+        self._records.append(_RequestRecord(
+            timestamp=time.time(),
+            method=method,
+            category=_categorise_route(path),
+            status_code=status_code,
+            latency_ms=latency_ms,
+        ))
+
+    def _window_stats(self, seconds: int) -> _WindowStats:
+        cutoff = time.time() - seconds
+        stats = _WindowStats(window_seconds=seconds)
+        for rec in self._records:
+            if rec.timestamp < cutoff:
+                continue
+            stats.request_count += 1
+            if 400 <= rec.status_code < 500:
+                stats.error_4xx += 1
+            elif rec.status_code >= 500:
+                stats.error_5xx += 1
+            stats.latencies.append(rec.latency_ms)
+        return stats
+
+    def _category_breakdown(self, seconds: int) -> dict[str, dict[str, Any]]:
+        cutoff = time.time() - seconds
+        buckets: dict[str, _WindowStats] = {}
+        for rec in self._records:
+            if rec.timestamp < cutoff:
+                continue
+            if rec.category not in buckets:
+                buckets[rec.category] = _WindowStats(window_seconds=seconds)
+            b = buckets[rec.category]
+            b.request_count += 1
+            if 400 <= rec.status_code < 500:
+                b.error_4xx += 1
+            elif rec.status_code >= 500:
+                b.error_5xx += 1
+            b.latencies.append(rec.latency_ms)
+        return {cat: stats.to_dict() for cat, stats in sorted(buckets.items())}
+
+    def _method_breakdown(self, seconds: int) -> dict[str, int]:
+        cutoff = time.time() - seconds
+        methods: dict[str, int] = {}
+        for rec in self._records:
+            if rec.timestamp < cutoff:
+                continue
+            methods[rec.method] = methods.get(rec.method, 0) + 1
+        return dict(sorted(methods.items()))
+
+    def _status_breakdown(self, seconds: int) -> dict[str, int]:
+        cutoff = time.time() - seconds
+        statuses: dict[str, int] = {}
+        for rec in self._records:
+            if rec.timestamp < cutoff:
+                continue
+            bucket = f"{rec.status_code // 100}xx"
+            statuses[bucket] = statuses.get(bucket, 0) + 1
+        return dict(sorted(statuses.items()))
+
+    def snapshot(self) -> dict[str, Any]:
+        now = time.time()
+        return {
+            "uptime_seconds": round(now - self._boot_time, 1),
+            "total_records_buffered": len(self._records),
+            "windows": {
+                "1m": self._window_stats(60).to_dict(),
+                "5m": self._window_stats(300).to_dict(),
+                "15m": self._window_stats(900).to_dict(),
+            },
+            "by_category_5m": self._category_breakdown(300),
+            "by_method_5m": self._method_breakdown(300),
+            "by_status_5m": self._status_breakdown(300),
+            "generated_at": now,
+        }
+
+
+# ---------------------------------------------------------------------------
+# Singleton
+# ---------------------------------------------------------------------------
+
+_collector: MetricsCollector | None = None
+
+
+def get_metrics_collector() -> MetricsCollector:
+    global _collector
+    if _collector is None:
+        _collector = MetricsCollector()
+    return _collector
+
+
+# ---------------------------------------------------------------------------
+# ASGI middleware
+# ---------------------------------------------------------------------------
+
+class MetricsMiddleware(BaseHTTPMiddleware):
+    """Records request latency and status for every HTTP request."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        super().__init__(app)
+        self._collector = get_metrics_collector()
+
+    async def dispatch(self, request: Request, call_next) -> Response:  # type: ignore[override]
+        start = time.monotonic()
+        response: Response | None = None
+        status_code = 500
+        try:
+            response = await call_next(request)
+            status_code = response.status_code
+            return response
+        except Exception:
+            status_code = 500
+            raise
+        finally:
+            elapsed_ms = (time.monotonic() - start) * 1000.0
+            self._collector.record(
+                method=request.method,
+                path=request.url.path,
+                status_code=status_code,
+                latency_ms=elapsed_ms,
+            )
 ```
 
 ## `generate_project_cover.py`
@@ -127878,11 +129026,18 @@ create policy "Team members can view pipeline reports"
   to authenticated
   using (
     exists (
-      select 1 from public.screenwire_project_team_links ptl
-      join public.screenwire_team_memberships tm
-        on ptl.team_id = tm.team_id
-      where ptl.project_id = screenwire_pipeline_reports.project_id
+      select 1
+      from public.screenwire_projects sp
+      join public.screenwire_team_members tm
+        on sp.team_id = tm.team_id
+      where sp.id = screenwire_pipeline_reports.project_id
         and tm.user_id = auth.uid()
+    )
+    or exists (
+      select 1
+      from public.screenwire_projects sp
+      where sp.id = screenwire_pipeline_reports.project_id
+        and sp.owner_user_id = auth.uid()
     )
   );
 
@@ -128095,6 +129250,80 @@ set
   note = excluded.note,
   revoked_at = null,
   updated_at = timezone('utc', now());
+```
+
+## `supabase/migrations/20260429230000_fix_rls_stack_depth.sql`
+
+```
+-- Fix RLS stack-depth recursion caused by is_screenwire_team_member
+-- and is_screenwire_team_admin being security invoker while querying
+-- tables whose own RLS policies invoke them.
+--
+-- PostgreSQL error 54001 (stack depth limit exceeded) was observed when
+-- authenticated users called resolve_screenwire_team_quota via PostgREST.
+-- Making the helpers security definer breaks the recursion because queries
+-- inside a security-definer function called from an RLS policy bypass RLS.
+
+-- Team membership helper
+
+create or replace function public.is_screenwire_team_member(target_team_id uuid, target_user_id uuid)
+returns boolean
+language sql
+stable
+security definer
+as $$
+    select exists (
+        select 1 from public.screenwire_team_members
+        where team_id = target_team_id and user_id = target_user_id
+    )
+    or exists (
+        select 1 from public.screenwire_teams
+        where id = target_team_id and owner_user_id = target_user_id
+    );
+$$;
+
+-- Team admin helper
+
+create or replace function public.is_screenwire_team_admin(target_team_id uuid, target_user_id uuid)
+returns boolean
+language sql
+stable
+security definer
+as $$
+    select exists (
+        select 1 from public.screenwire_team_members
+        where team_id = target_team_id
+          and user_id = target_user_id
+          and role in ('owner', 'admin')
+    )
+    or exists (
+        select 1 from public.screenwire_teams
+        where id = target_team_id and owner_user_id = target_user_id
+    );
+$$;
+```
+
+## `supabase/migrations/20260429230100_test_user_confirm.sql`
+
+```
+-- Temporary: confirm test user email for RLS fix verification
+-- This migration will be reverted/cleaned up after verification.
+
+update auth.users
+set email_confirmed_at = now()
+where email = 'test_rls_fix_2026@example.com';
+```
+
+## `supabase/migrations/20260429230200_cleanup_test_user.sql`
+
+```
+-- Cleanup test user and membership created for RLS fix verification
+
+delete from public.screenwire_team_members
+where user_id = 'f8e5f618-c5b4-48ca-a802-7fbfcfe6dfd1';
+
+delete from auth.users
+where email = 'test_rls_fix_2026@example.com';
 ```
 
 ## `supabase/schema.sql`
@@ -132562,16 +133791,19 @@ async def team_operations_snapshot(
     if now - cached_at < _SNAPSHOT_TTL_SECONDS and payload is not None:
         return JSONResponse({"snapshot": payload, "cached": True})
 
-    # 1. Projects belonging to this team (RLS-scoped)
+    # 1. Projects visible to the viewer (RLS-scoped), then filter to this team.
+    # We do NOT filter by team_id in PostgREST because screenwire_projects RLS
+    # only checks project membership, not team membership. A user can be a team
+    # member without being a direct project member.
     projects = await _pgrest_get(
         "screenwire_projects",
         token=viewer["token"],
         params={
-            "team_id": f"eq.{team_id}",
-            "select": "id,name,status,created_at,updated_at",
+            "select": "id,name,status,created_at,updated_at,team_id",
             "order": "updated_at.desc",
         },
     )
+    projects = [p for p in projects if p.get("team_id") == team_id]
     project_ids = [p["id"] for p in projects if p.get("id")]
     project_map = {p["id"]: p for p in projects}
 
@@ -133137,6 +134369,308 @@ async def revoke_trial(team_id: str, grant_id: str, request: Request) -> JSONRes
         raise HTTPException(status_code=404, detail="trial_grant_not_found")
     result = rows[0] if isinstance(rows, list) else rows
     return JSONResponse({"trial": result})
+
+
+# ---------------------------------------------------------------------------
+# System Health, Traffic Metrics, and Error Reporting
+# Admin-gated observability endpoints for permitted members (admin+).
+# ---------------------------------------------------------------------------
+
+@router.get("/{team_id}/system-health")
+async def team_system_health(team_id: str, request: Request) -> JSONResponse:
+    """Aggregated system health: gateway, workers, Supabase, runtimes.
+
+    Admin-only — surfaces circuit breaker states, error rates, latency
+    percentiles, and service configuration that non-admin members should
+    not see.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    # 1. Gateway health (in-process)
+    from web_gateway import _health_base_payload, _probe_supabase_readiness
+    gateway_health = _health_base_payload()
+    supabase_status = await _probe_supabase_readiness()
+    gateway_health["supabaseStatus"] = supabase_status
+
+    # 2. Worker health signals from Supabase
+    worker_signals: list[dict[str, Any]] = []
+    try:
+        worker_signals = await _pgrest_service_get(
+            "worker_health_signals",
+            params={
+                "select": "worker_name,service_name,breaker_state,error_rate_60s,avg_latency_ms,p99_latency_ms,concurrency_level,sensitivity_text,updated_at",
+                "order": "updated_at.desc",
+            },
+        )
+    except HTTPException:
+        pass
+
+    # 3. Aggregate health score per service
+    service_health: dict[str, dict[str, Any]] = {}
+    now_ts = datetime.now(timezone.utc)
+    stale_threshold = 120  # seconds
+    for sig in worker_signals:
+        svc = str(sig.get("service_name") or "unknown")
+        if svc not in service_health:
+            service_health[svc] = {
+                "service_name": svc,
+                "worker_count": 0,
+                "healthy_count": 0,
+                "degraded_count": 0,
+                "open_count": 0,
+                "stale_count": 0,
+                "avg_error_rate": 0.0,
+                "max_p99_latency_ms": 0.0,
+                "workers": [],
+            }
+        entry = service_health[svc]
+        entry["worker_count"] += 1
+
+        breaker_state = str(sig.get("breaker_state") or "closed")
+        updated_at_str = str(sig.get("updated_at") or "")
+        is_stale = False
+        try:
+            updated_at = datetime.fromisoformat(updated_at_str.replace("Z", "+00:00"))
+            is_stale = (now_ts - updated_at).total_seconds() > stale_threshold
+        except (ValueError, TypeError):
+            is_stale = True
+
+        if is_stale:
+            entry["stale_count"] += 1
+        elif breaker_state == "open":
+            entry["open_count"] += 1
+        elif float(sig.get("error_rate_60s") or 0) > 0.1:
+            entry["degraded_count"] += 1
+        else:
+            entry["healthy_count"] += 1
+
+        entry["avg_error_rate"] += float(sig.get("error_rate_60s") or 0)
+        entry["max_p99_latency_ms"] = max(
+            entry["max_p99_latency_ms"],
+            float(sig.get("p99_latency_ms") or 0),
+        )
+        entry["workers"].append({
+            "worker_name": sig.get("worker_name"),
+            "breaker_state": breaker_state,
+            "error_rate_60s": float(sig.get("error_rate_60s") or 0),
+            "avg_latency_ms": float(sig.get("avg_latency_ms") or 0),
+            "p99_latency_ms": float(sig.get("p99_latency_ms") or 0),
+            "concurrency_level": int(sig.get("concurrency_level") or 4),
+            "sensitivity_text": sig.get("sensitivity_text"),
+            "updated_at": sig.get("updated_at"),
+            "is_stale": is_stale,
+        })
+
+    for entry in service_health.values():
+        wc = entry["worker_count"]
+        if wc > 0:
+            entry["avg_error_rate"] = round(entry["avg_error_rate"] / wc, 4)
+        entry["max_p99_latency_ms"] = round(entry["max_p99_latency_ms"], 2)
+
+    # 4. Overall system status
+    all_ok = supabase_status == "ok"
+    any_breaker_open = any(
+        s["open_count"] > 0 for s in service_health.values()
+    )
+    high_error_rate = any(
+        s["avg_error_rate"] > 0.2 for s in service_health.values()
+    )
+    if not all_ok or any_breaker_open:
+        overall_status = "degraded"
+    elif high_error_rate:
+        overall_status = "warning"
+    else:
+        overall_status = "healthy"
+
+    return JSONResponse({
+        "overall_status": overall_status,
+        "gateway": gateway_health,
+        "supabase_status": supabase_status,
+        "services": list(service_health.values()),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/traffic")
+async def team_traffic_metrics(team_id: str, request: Request) -> JSONResponse:
+    """Gateway request metrics: throughput, error rates, latency percentiles.
+
+    Admin-only — surfaces per-category traffic breakdown with sliding
+    window statistics (1m, 5m, 15m).
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        from gateway_metrics import get_metrics_collector
+        collector = get_metrics_collector()
+        metrics = collector.snapshot()
+    except ImportError:
+        metrics = {"error": "gateway_metrics module not available"}
+
+    return JSONResponse({
+        "traffic": metrics,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/error-report")
+async def team_error_report(
+    team_id: str,
+    request: Request,
+    hours: int = Query(24, ge=1, le=168, description="Lookback window in hours"),
+    limit: int = Query(100, ge=1, le=500),
+) -> JSONResponse:
+    """Error aggregation report: trends, top errors, error rate.
+
+    Admin-only — surfaces error frequency by type, hourly trends,
+    top recurring errors, and overall error rate.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+
+    # Fetch all events in the window for this team's projects.
+    # First, get team projects via service role.
+    projects = await _pgrest_service_get(
+        "screenwire_projects",
+        params={
+            "team_id": f"eq.{team_id}",
+            "select": "id",
+        },
+    )
+    project_ids = [p["id"] for p in projects if p.get("id")]
+
+    all_events: list[dict[str, Any]] = []
+    error_events: list[dict[str, Any]] = []
+
+    if project_ids:
+        id_filter = "in.(" + ",".join(project_ids) + ")"
+        # Fetch all events (for total count / error rate)
+        try:
+            all_events = await _pgrest_service_get(
+                "screenwire_pipeline_events",
+                params={
+                    "project_id": id_filter,
+                    "created_at": f"gte.{since}",
+                    "select": "id,level,created_at",
+                    "order": "created_at.desc",
+                    "limit": "5000",
+                },
+            )
+        except HTTPException:
+            all_events = []
+
+        # Fetch error/critical events with full details
+        try:
+            error_events = await _pgrest_service_get(
+                "screenwire_pipeline_events",
+                params={
+                    "project_id": id_filter,
+                    "created_at": f"gte.{since}",
+                    "level": "in.(error,critical)",
+                    "select": "id,project_id,event,level,phase,message,error_type,details,created_at",
+                    "order": "created_at.desc",
+                    "limit": str(limit),
+                },
+            )
+        except HTTPException:
+            error_events = []
+
+    # Compute error rate
+    total_events = len(all_events)
+    total_errors = sum(
+        1 for e in all_events
+        if e.get("level") in ("error", "critical")
+    )
+    error_rate = round(total_errors / max(total_events, 1), 4)
+
+    # Error frequency by type
+    type_counts: dict[str, int] = {}
+    for evt in error_events:
+        error_type = str(evt.get("error_type") or evt.get("event") or "unknown")
+        type_counts[error_type] = type_counts.get(error_type, 0) + 1
+
+    top_errors = sorted(
+        [{"error_type": k, "count": v} for k, v in type_counts.items()],
+        key=lambda x: x["count"],
+        reverse=True,
+    )[:20]
+
+    # Error frequency by event name
+    event_counts: dict[str, int] = {}
+    for evt in error_events:
+        event_name = str(evt.get("event") or "unknown")
+        event_counts[event_name] = event_counts.get(event_name, 0) + 1
+
+    top_events = sorted(
+        [{"event": k, "count": v} for k, v in event_counts.items()],
+        key=lambda x: x["count"],
+        reverse=True,
+    )[:20]
+
+    # Hourly trend (error count per hour)
+    hourly_buckets: dict[str, dict[str, int]] = {}
+    for evt in all_events:
+        ts = str(evt.get("created_at") or "")
+        if len(ts) >= 13:
+            hour_key = ts[:13] + ":00"
+        else:
+            continue
+        if hour_key not in hourly_buckets:
+            hourly_buckets[hour_key] = {"total": 0, "errors": 0}
+        hourly_buckets[hour_key]["total"] += 1
+        if evt.get("level") in ("error", "critical"):
+            hourly_buckets[hour_key]["errors"] += 1
+
+    hourly_trend = sorted(
+        [{"hour": k, "total_events": v["total"], "error_count": v["errors"]}
+         for k, v in hourly_buckets.items()],
+        key=lambda x: x["hour"],
+    )
+
+    # Error frequency by project
+    project_error_counts: dict[str, int] = {}
+    for evt in error_events:
+        pid = str(evt.get("project_id") or "unknown")
+        project_error_counts[pid] = project_error_counts.get(pid, 0) + 1
+
+    errors_by_project = sorted(
+        [{"project_id": k, "error_count": v} for k, v in project_error_counts.items()],
+        key=lambda x: x["error_count"],
+        reverse=True,
+    )[:20]
+
+    # Recent errors (detail rows)
+    recent_errors = [
+        {
+            "id": e.get("id"),
+            "project_id": e.get("project_id"),
+            "event": e.get("event"),
+            "level": e.get("level"),
+            "phase": e.get("phase"),
+            "message": e.get("message"),
+            "error_type": e.get("error_type"),
+            "details": e.get("details") or {},
+            "created_at": e.get("created_at"),
+        }
+        for e in error_events[:50]
+    ]
+
+    return JSONResponse({
+        "window_hours": hours,
+        "total_events": total_events,
+        "total_errors": total_errors,
+        "error_rate": error_rate,
+        "top_error_types": top_errors,
+        "top_error_events": top_events,
+        "errors_by_project": errors_by_project,
+        "hourly_trend": hourly_trend,
+        "recent_errors": recent_errors,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
 ```
 
 ## `telemetry.py`
@@ -138544,6 +140078,18 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Request metrics middleware — lightweight in-memory request counters,
+# error rates, and latency percentiles.  Must be added AFTER CORS so
+# CORS preflight responses are still tracked, and BEFORE the
+# correlation middleware so timing includes the full request lifecycle.
+try:
+    from gateway_metrics import MetricsMiddleware
+    app.add_middleware(MetricsMiddleware)
+except Exception as _metrics_exc:  # pragma: no cover - defensive import guard
+    logging.getLogger("gateway").warning(
+        "gateway_metrics_middleware_import_failed: %s", _metrics_exc,
+    )
 
 # OBJ-018b: Idempotency-Key middleware, re-enabled as a pure ASGI class
 # (`IdempotencyASGIMiddleware` in idempotency.py). Non-eligible requests

@@ -1,0 +1,716 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  CheckCircle,
+  Clock,
+  Heart,
+  Info,
+  Inbox,
+  RefreshCw,
+  Server,
+  ShieldAlert,
+  XCircle,
+} from 'lucide-react';
+import {
+  fetchSystemHealth,
+  fetchTrafficMetrics,
+  fetchErrorReport,
+  listTeams,
+  type SystemHealthResponse,
+  type TrafficResponse,
+  type ErrorReportResponse,
+  type ServiceHealth,
+  type WindowStats,
+  type WorkerHealthSignal,
+} from '../../lib/teamConsoleApi';
+
+interface SystemHealthHubProps {
+  accessToken: string | null;
+}
+
+type HealthTabId = 'overview' | 'traffic' | 'errors' | 'workers';
+
+const TABS: { id: HealthTabId; label: string; icon: typeof Heart }[] = [
+  { id: 'overview', label: 'System Health', icon: Heart },
+  { id: 'traffic', label: 'Traffic', icon: Activity },
+  { id: 'errors', label: 'Error Report', icon: ShieldAlert },
+  { id: 'workers', label: 'Workers', icon: Server },
+];
+
+function statusColor(status: string): string {
+  switch (status) {
+    case 'healthy':
+      return '#15803d';
+    case 'warning':
+      return '#d97706';
+    case 'degraded':
+      return '#dc2626';
+    default:
+      return '#64748b';
+  }
+}
+
+function statusBg(status: string): string {
+  switch (status) {
+    case 'healthy':
+      return 'rgba(21,128,61,0.10)';
+    case 'warning':
+      return 'rgba(217,119,6,0.10)';
+    case 'degraded':
+      return 'rgba(220,38,38,0.10)';
+    default:
+      return 'rgba(100,116,139,0.10)';
+  }
+}
+
+function breakerColor(state: string): string {
+  switch (state) {
+    case 'closed':
+      return '#15803d';
+    case 'half_open':
+      return '#d97706';
+    case 'open':
+      return '#dc2626';
+    default:
+      return '#64748b';
+  }
+}
+
+function formatUptime(seconds: number): string {
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  if (days > 0) return `${days}d ${hours}h ${mins}m`;
+  if (hours > 0) return `${hours}h ${mins}m`;
+  return `${mins}m`;
+}
+
+function formatMs(ms: number): string {
+  if (ms >= 1000) return `${(ms / 1000).toFixed(2)}s`;
+  return `${ms.toFixed(1)}ms`;
+}
+
+function formatRate(rate: number): string {
+  return `${(rate * 100).toFixed(2)}%`;
+}
+
+export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
+  const [teamId, setTeamId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<HealthTabId>('overview');
+  const [health, setHealth] = useState<SystemHealthResponse | null>(null);
+  const [traffic, setTraffic] = useState<TrafficResponse | null>(null);
+  const [errorReport, setErrorReport] = useState<ErrorReportResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [errorWindow, setErrorWindow] = useState<24 | 48 | 168>(24);
+
+  useEffect(() => {
+    if (!accessToken) return;
+    let cancelled = false;
+    async function loadTeam() {
+      try {
+        const teams = await listTeams({ accessToken: accessToken! });
+        if (!cancelled && teams.length) setTeamId(teams[0].id);
+      } catch {
+        // ignore
+      }
+    }
+    loadTeam();
+    return () => { cancelled = true; };
+  }, [accessToken]);
+
+  const loadData = useCallback(async () => {
+    if (!accessToken || !teamId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const [healthRes, trafficRes, errorRes] = await Promise.all([
+        fetchSystemHealth(teamId, { accessToken }),
+        fetchTrafficMetrics(teamId, { accessToken }),
+        fetchErrorReport(teamId, { accessToken, hours: errorWindow }),
+      ]);
+      setHealth(healthRes);
+      setTraffic(trafficRes);
+      setErrorReport(errorRes);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [accessToken, teamId, errorWindow]);
+
+  useEffect(() => {
+    if (teamId) loadData();
+  }, [teamId, loadData]);
+
+  if (!accessToken) {
+    return (
+      <div className="team-console-usage-empty">
+        <Info size={20} />
+        <p>Sign in to view system health.</p>
+      </div>
+    );
+  }
+
+  if (!teamId && !loading) {
+    return (
+      <div className="team-console-usage-empty">
+        <Inbox size={20} />
+        <p>No team found.</p>
+      </div>
+    );
+  }
+
+  const windows = traffic?.traffic?.windows;
+
+  return (
+    <div className="team-console-usage-hub">
+      {/* Header */}
+      <div className="team-console-usage-header">
+        <div>
+          <p className="team-console-eyebrow">Admin observability</p>
+          <h3>System Health & Traffic</h3>
+          <p>Error reporting, system health, and traffic metrics for admin visibility.</p>
+        </div>
+        <div className="team-console-usage-header-controls">
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            {health && (
+              <span
+                className="team-console-pill"
+                style={{ background: statusBg(health.overall_status), color: statusColor(health.overall_status) }}
+              >
+                <Heart size={12} />
+                {health.overall_status.charAt(0).toUpperCase() + health.overall_status.slice(1)}
+              </span>
+            )}
+            {traffic?.traffic?.windows?.['1m'] && (
+              <span className="team-console-pill" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
+                <Activity size={12} />
+                {traffic.traffic.windows['1m'].requests_per_minute.toFixed(1)} req/min
+              </span>
+            )}
+            <button
+              className="team-console-usage-refresh"
+              onClick={loadData}
+              disabled={loading}
+              title="Refresh"
+            >
+              <RefreshCw size={14} className={loading ? 'is-spinning' : ''} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div style={{ display: 'flex', gap: 4, marginBottom: 16, borderBottom: '1px solid rgba(15,23,42,0.08)', paddingBottom: 4 }}>
+        {TABS.map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '8px 14px',
+              borderRadius: 6,
+              fontSize: 13,
+              fontWeight: 600,
+              border: 'none',
+              background: activeTab === tab.id ? 'rgba(15,98,254,0.10)' : 'transparent',
+              color: activeTab === tab.id ? '#0f62fe' : '#475569',
+              cursor: 'pointer',
+            }}
+          >
+            <tab.icon size={14} />
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {error && (
+        <div className="team-console-usage-error">
+          <AlertTriangle size={18} />
+          <p>{error}</p>
+        </div>
+      )}
+
+      {loading && !health && (
+        <div className="team-console-usage-empty">
+          <p>Loading system health data...</p>
+        </div>
+      )}
+
+      {/* Overview Tab */}
+      {activeTab === 'overview' && health && (
+        <>
+          {/* Overall Status */}
+          <div className="team-console-card-grid">
+            <article className="team-console-card">
+              <p className="team-console-eyebrow">Overall status</p>
+              <h3 style={{ color: statusColor(health.overall_status) }}>
+                {health.overall_status.charAt(0).toUpperCase() + health.overall_status.slice(1)}
+              </h3>
+              <p>
+                Supabase: {health.supabase_status} · Gateway mode: {health.gateway.serviceRole} ·
+                Execution: {health.gateway.executionMode}
+              </p>
+            </article>
+            <article className="team-console-card">
+              <p className="team-console-eyebrow">Gateway configuration</p>
+              <h3>{health.gateway.runningProjectCount} active runtime{health.gateway.runningProjectCount !== 1 ? 's' : ''}</h3>
+              <ul className="team-console-list">
+                <li>Supabase: {health.gateway.supabaseConfigured ? 'Configured' : 'Missing'}</li>
+                <li>Replicate: {health.gateway.replicateConfigured ? 'Configured' : 'Missing'}</li>
+                <li>xAI: {health.gateway.xaiConfigured ? 'Configured' : 'Missing'}</li>
+                <li>Inline worker: {health.gateway.inlineWorkerEnabled ? 'Enabled' : 'Disabled'}</li>
+              </ul>
+            </article>
+            <article className="team-console-card">
+              <p className="team-console-eyebrow">Service health</p>
+              <h3>{health.services.length} downstream service{health.services.length !== 1 ? 's' : ''}</h3>
+              {health.services.length === 0 ? (
+                <p>No worker health signals received yet.</p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+                  {health.services.map((svc) => (
+                    <ServiceHealthBadge key={svc.service_name} service={svc} />
+                  ))}
+                </div>
+              )}
+            </article>
+          </div>
+
+          {/* Service detail table */}
+          {health.services.length > 0 && (
+            <section className="team-console-card" style={{ marginTop: 16 }}>
+              <div className="team-console-section-heading">
+                <div>
+                  <p className="team-console-eyebrow">Circuit breaker status</p>
+                  <h3>Worker health signals</h3>
+                </div>
+              </div>
+              <div className="team-console-permission-table">
+                {health.services.flatMap((svc) =>
+                  svc.workers.map((w) => (
+                    <WorkerRow key={`${svc.service_name}-${w.worker_name}`} service={svc.service_name} worker={w} />
+                  )),
+                )}
+              </div>
+            </section>
+          )}
+        </>
+      )}
+
+      {/* Traffic Tab */}
+      {activeTab === 'traffic' && traffic && (
+        <>
+          {/* Window stats */}
+          <div className="team-console-card-grid">
+            {windows && (['1m', '5m', '15m'] as const).map((key) => {
+              const w = windows[key];
+              return (
+                <article className="team-console-card" key={key}>
+                  <p className="team-console-eyebrow">{key} window</p>
+                  <h3>{w.request_count.toLocaleString()} requests</h3>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+                    <MetricRow label="Throughput" value={`${w.requests_per_minute.toFixed(1)} req/min`} />
+                    <MetricRow label="Error rate" value={formatRate(w.error_rate)} warn={w.error_rate > 0.05} />
+                    <MetricRow label="4xx errors" value={String(w.error_4xx)} />
+                    <MetricRow label="5xx errors" value={String(w.error_5xx)} warn={w.error_5xx > 0} />
+                    <MetricRow label="p50 latency" value={formatMs(w.latency_p50_ms)} />
+                    <MetricRow label="p95 latency" value={formatMs(w.latency_p95_ms)} warn={w.latency_p95_ms > 2000} />
+                    <MetricRow label="p99 latency" value={formatMs(w.latency_p99_ms)} warn={w.latency_p99_ms > 5000} />
+                    <MetricRow label="Avg latency" value={formatMs(w.latency_avg_ms)} />
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {/* Category breakdown */}
+          {traffic.traffic.by_category_5m && Object.keys(traffic.traffic.by_category_5m).length > 0 && (
+            <section className="team-console-card" style={{ marginTop: 16 }}>
+              <div className="team-console-section-heading">
+                <div>
+                  <p className="team-console-eyebrow">5-minute breakdown</p>
+                  <h3>Traffic by category</h3>
+                </div>
+              </div>
+              <div className="team-console-permission-table">
+                {Object.entries(traffic.traffic.by_category_5m).map(([cat, stats]) => (
+                  <CategoryRow key={cat} category={cat} stats={stats} />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Method + Status breakdown */}
+          <div className="team-console-card-grid" style={{ marginTop: 16 }}>
+            {traffic.traffic.by_method_5m && Object.keys(traffic.traffic.by_method_5m).length > 0 && (
+              <article className="team-console-card">
+                <p className="team-console-eyebrow">By HTTP method (5m)</p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+                  {Object.entries(traffic.traffic.by_method_5m).map(([method, count]) => (
+                    <MetricRow key={method} label={method} value={String(count)} />
+                  ))}
+                </div>
+              </article>
+            )}
+            {traffic.traffic.by_status_5m && Object.keys(traffic.traffic.by_status_5m).length > 0 && (
+              <article className="team-console-card">
+                <p className="team-console-eyebrow">By status class (5m)</p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+                  {Object.entries(traffic.traffic.by_status_5m).map(([cls, count]) => (
+                    <MetricRow
+                      key={cls}
+                      label={cls}
+                      value={String(count)}
+                      warn={cls === '4xx' || cls === '5xx'}
+                    />
+                  ))}
+                </div>
+              </article>
+            )}
+            <article className="team-console-card">
+              <p className="team-console-eyebrow">Gateway</p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+                <MetricRow label="Uptime" value={formatUptime(traffic.traffic.uptime_seconds)} />
+                <MetricRow label="Buffered records" value={traffic.traffic.total_records_buffered.toLocaleString()} />
+              </div>
+            </article>
+          </div>
+        </>
+      )}
+
+      {/* Errors Tab */}
+      {activeTab === 'errors' && (
+        <>
+          {/* Window selector */}
+          <div style={{ display: 'flex', gap: 8, marginBottom: 16, alignItems: 'center' }}>
+            <span style={{ fontSize: 13, fontWeight: 600, color: '#475569' }}>Window:</span>
+            {([24, 48, 168] as const).map((h) => (
+              <button
+                key={h}
+                onClick={() => setErrorWindow(h)}
+                style={{
+                  padding: '4px 12px',
+                  borderRadius: 6,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  border: 'none',
+                  background: errorWindow === h ? 'rgba(15,98,254,0.10)' : 'rgba(100,116,139,0.08)',
+                  color: errorWindow === h ? '#0f62fe' : '#475569',
+                  cursor: 'pointer',
+                }}
+              >
+                {h}h
+              </button>
+            ))}
+          </div>
+
+          {errorReport ? (
+            <>
+              {/* Summary cards */}
+              <div className="team-console-card-grid">
+                <article className="team-console-card">
+                  <p className="team-console-eyebrow">Error rate ({errorReport.window_hours}h)</p>
+                  <h3 style={{ color: errorReport.error_rate > 0.1 ? '#dc2626' : errorReport.error_rate > 0.02 ? '#d97706' : '#15803d' }}>
+                    {formatRate(errorReport.error_rate)}
+                  </h3>
+                  <p>{errorReport.total_errors} errors / {errorReport.total_events} total events</p>
+                </article>
+                <article className="team-console-card">
+                  <p className="team-console-eyebrow">Top error types</p>
+                  {errorReport.top_error_types.length === 0 ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                      <CheckCircle size={16} color="#15803d" />
+                      <span style={{ color: '#15803d', fontWeight: 600 }}>No errors</span>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+                      {errorReport.top_error_types.slice(0, 5).map((e) => (
+                        <MetricRow key={e.error_type} label={e.error_type} value={String(e.count)} warn />
+                      ))}
+                    </div>
+                  )}
+                </article>
+                <article className="team-console-card">
+                  <p className="team-console-eyebrow">Errors by project</p>
+                  {errorReport.errors_by_project.length === 0 ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                      <CheckCircle size={16} color="#15803d" />
+                      <span style={{ color: '#15803d', fontWeight: 600 }}>No project errors</span>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+                      {errorReport.errors_by_project.slice(0, 5).map((e) => (
+                        <MetricRow key={e.project_id} label={e.project_id.slice(0, 12) + '...'} value={String(e.error_count)} warn />
+                      ))}
+                    </div>
+                  )}
+                </article>
+              </div>
+
+              {/* Hourly trend */}
+              {errorReport.hourly_trend.length > 0 && (
+                <section className="team-console-card" style={{ marginTop: 16 }}>
+                  <div className="team-console-section-heading">
+                    <div>
+                      <p className="team-console-eyebrow">Hourly error trend</p>
+                      <h3>Error frequency over the last {errorReport.window_hours}h</h3>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 2, alignItems: 'flex-end', height: 80, padding: '8px 0' }}>
+                    {errorReport.hourly_trend.map((h) => {
+                      const maxErrors = Math.max(...errorReport.hourly_trend.map((t) => t.error_count), 1);
+                      const pct = (h.error_count / maxErrors) * 100;
+                      return (
+                        <div
+                          key={h.hour}
+                          title={`${h.hour}: ${h.error_count} errors / ${h.total_events} events`}
+                          style={{
+                            flex: 1,
+                            minWidth: 3,
+                            maxWidth: 16,
+                            height: `${Math.max(pct, 4)}%`,
+                            background: h.error_count > 0 ? '#ef4444' : 'rgba(100,116,139,0.15)',
+                            borderRadius: 2,
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+              {/* Top error events */}
+              {errorReport.top_error_events.length > 0 && (
+                <section className="team-console-card" style={{ marginTop: 16 }}>
+                  <div className="team-console-section-heading">
+                    <div>
+                      <p className="team-console-eyebrow">Top error events</p>
+                      <h3>{errorReport.top_error_events.length} distinct error event{errorReport.top_error_events.length !== 1 ? 's' : ''}</h3>
+                    </div>
+                  </div>
+                  <div className="team-console-permission-table">
+                    {errorReport.top_error_events.map((e) => (
+                      <div className="team-console-permission-row" key={e.event}>
+                        <div>
+                          <strong>{e.event}</strong>
+                        </div>
+                        <span className="team-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c' }}>
+                          {e.count}x
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Recent errors */}
+              {errorReport.recent_errors.length > 0 && (
+                <section className="team-console-card" style={{ marginTop: 16 }}>
+                  <div className="team-console-section-heading">
+                    <div>
+                      <p className="team-console-eyebrow">Recent errors</p>
+                      <h3>{errorReport.recent_errors.length} most recent</h3>
+                    </div>
+                  </div>
+                  <div className="team-console-permission-table">
+                    {errorReport.recent_errors.map((evt) => (
+                      <div className="team-console-permission-row" key={evt.id}>
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <XCircle size={14} color="#ef4444" />
+                            <strong>{evt.event}</strong>
+                            {evt.error_type && (
+                              <span className="team-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c', fontSize: 10, padding: '2px 8px' }}>
+                                {evt.error_type}
+                              </span>
+                            )}
+                          </div>
+                          <span className="block text-sm text-gray-500">
+                            {evt.phase && `Phase ${evt.phase} · `}
+                            {evt.message ?? '—'}
+                          </span>
+                          <span className="block text-xs text-gray-400">
+                            {new Date(evt.created_at).toLocaleString()}
+                          </span>
+                          {Object.keys(evt.details).length > 0 && (
+                            <pre
+                              style={{
+                                marginTop: 6,
+                                padding: 8,
+                                background: 'rgba(15,23,42,0.04)',
+                                borderRadius: 6,
+                                fontSize: 11,
+                                overflow: 'auto',
+                                maxHeight: 100,
+                              }}
+                            >
+                              {JSON.stringify(evt.details, null, 2)}
+                            </pre>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </>
+          ) : loading ? (
+            <div className="team-console-usage-empty"><p>Loading error report...</p></div>
+          ) : null}
+        </>
+      )}
+
+      {/* Workers Tab */}
+      {activeTab === 'workers' && health && (
+        <>
+          {health.services.length === 0 ? (
+            <div className="team-console-usage-empty">
+              <Server size={20} />
+              <p>No worker health signals have been received yet. Workers publish signals when processing jobs.</p>
+            </div>
+          ) : (
+            health.services.map((svc) => (
+              <section className="team-console-card" key={svc.service_name} style={{ marginBottom: 16 }}>
+                <div className="team-console-section-heading">
+                  <div>
+                    <p className="team-console-eyebrow">Downstream service</p>
+                    <h3>{svc.service_name}</h3>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <span className="team-console-pill" style={{ background: 'rgba(21,128,61,0.12)', color: '#15803d' }}>
+                      <CheckCircle size={10} /> {svc.healthy_count}
+                    </span>
+                    {svc.degraded_count > 0 && (
+                      <span className="team-console-pill" style={{ background: 'rgba(217,119,6,0.12)', color: '#92400e' }}>
+                        <AlertTriangle size={10} /> {svc.degraded_count}
+                      </span>
+                    )}
+                    {svc.open_count > 0 && (
+                      <span className="team-console-pill" style={{ background: 'rgba(220,38,38,0.12)', color: '#991b1b' }}>
+                        <XCircle size={10} /> {svc.open_count}
+                      </span>
+                    )}
+                    {svc.stale_count > 0 && (
+                      <span className="team-console-pill" style={{ background: 'rgba(100,116,139,0.12)', color: '#475569' }}>
+                        <Clock size={10} /> {svc.stale_count} stale
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 12, marginBottom: 12 }}>
+                  <MetricRow label="Workers" value={String(svc.worker_count)} />
+                  <MetricRow label="Avg error rate" value={formatRate(svc.avg_error_rate)} warn={svc.avg_error_rate > 0.1} />
+                  <MetricRow label="Max p99" value={formatMs(svc.max_p99_latency_ms)} warn={svc.max_p99_latency_ms > 5000} />
+                </div>
+                <div className="team-console-permission-table">
+                  {svc.workers.map((w) => (
+                    <WorkerRow key={w.worker_name} service={svc.service_name} worker={w} />
+                  ))}
+                </div>
+              </section>
+            ))
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Sub-components                                                      */
+/* ------------------------------------------------------------------ */
+
+function ServiceHealthBadge({ service }: { service: ServiceHealth }) {
+  const hasIssues = service.open_count > 0 || service.degraded_count > 0;
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      {hasIssues ? (
+        <AlertTriangle size={14} color={service.open_count > 0 ? '#dc2626' : '#d97706'} />
+      ) : (
+        <CheckCircle size={14} color="#15803d" />
+      )}
+      <span style={{ fontWeight: 600, fontSize: 13 }}>{service.service_name}</span>
+      <span style={{ fontSize: 11, color: '#64748b' }}>
+        {service.worker_count} worker{service.worker_count !== 1 ? 's' : ''} ·
+        err {formatRate(service.avg_error_rate)} ·
+        p99 {formatMs(service.max_p99_latency_ms)}
+      </span>
+    </div>
+  );
+}
+
+function WorkerRow({ service, worker }: { service: string; worker: WorkerHealthSignal }) {
+  return (
+    <div className="team-console-permission-row">
+      <div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: '50%',
+              background: worker.is_stale ? '#94a3b8' : breakerColor(worker.breaker_state),
+              display: 'inline-block',
+            }}
+          />
+          <strong>{worker.worker_name}</strong>
+          <span className="team-console-pill" style={{
+            fontSize: 10,
+            padding: '2px 8px',
+            background: worker.is_stale ? 'rgba(100,116,139,0.12)' : `${breakerColor(worker.breaker_state)}1a`,
+            color: worker.is_stale ? '#64748b' : breakerColor(worker.breaker_state),
+          }}>
+            {worker.is_stale ? 'stale' : worker.breaker_state}
+          </span>
+        </div>
+        <span className="block text-sm text-gray-500">
+          {service} · err {formatRate(worker.error_rate_60s)} · avg {formatMs(worker.avg_latency_ms)} · p99 {formatMs(worker.p99_latency_ms)} · concurrency {worker.concurrency_level}
+        </span>
+        {worker.sensitivity_text && (
+          <span className="block text-xs text-gray-400">{worker.sensitivity_text}</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function MetricRow({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13 }}>
+      <span style={{ color: '#64748b' }}>{label}</span>
+      <span style={{ fontWeight: 600, color: warn ? '#dc2626' : '#0f172a' }}>{value}</span>
+    </div>
+  );
+}
+
+function CategoryRow({ category, stats }: { category: string; stats: WindowStats }) {
+  return (
+    <div className="team-console-permission-row">
+      <div>
+        <strong>{category}</strong>
+        <span className="block text-sm text-gray-500">
+          {stats.request_count} req · {stats.requests_per_minute.toFixed(1)}/min ·
+          p50 {formatMs(stats.latency_p50_ms)} · p99 {formatMs(stats.latency_p99_ms)} ·
+          err {formatRate(stats.error_rate)}
+        </span>
+      </div>
+      <div style={{ display: 'flex', gap: 6 }}>
+        {stats.error_5xx > 0 && (
+          <span className="team-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c', fontSize: 10 }}>
+            {stats.error_5xx} 5xx
+          </span>
+        )}
+        {stats.error_4xx > 0 && (
+          <span className="team-console-pill" style={{ background: 'rgba(217,119,6,0.12)', color: '#92400e', fontSize: 10 }}>
+            {stats.error_4xx} 4xx
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
