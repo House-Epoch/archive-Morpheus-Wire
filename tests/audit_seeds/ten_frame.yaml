@@ -1,0 +1,77 @@
+# Seed checklist for the Ten Frame Audit project.
+# Used by tools/audit_harness.py and (when configured) by Phase 2's
+# guiding agents to keep prose generation anchored to source intent.
+
+project_id: ten_frame_audit_1777583729719
+project_name: Ten Frame Audit
+creativity_tier: balanced
+frame_budget: 10
+
+source_text: |
+  On a single rainy night in a small Tokyo tea house, the kindly tailor
+  Petey closes shop and steps out to find Lyra, an alien visitor with
+  golden fur and pointed ears, drenched and lost on the cobblestone
+  street. He invites her inside, offers her hot tea by the lacquered
+  counter, and watches her describe her star-quiet home in halting
+  Japanese. As dawn warms the rice-paper screens, he hands her a
+  folded indigo coat from his rack and walks her to the train,
+  sending her on toward her delegation with a small wave.
+
+expected:
+  scenes_count:
+    min: 4
+    max: 6
+  frames_count:
+    exact: 10
+  cast:
+    - id: cast_petey
+      role: tailor
+      must_have_state_tags: [base]
+      must_appear_in_scenes: [scene_01, scene_02, scene_03, scene_04, scene_05]
+      must_have_features: [tailor_apron, measuring_tape, wire_rim_glasses]
+    - id: cast_lyra
+      role: alien_visitor
+      must_have_state_tags: [base, drenched]
+      must_appear_in_scenes: [scene_02, scene_03, scene_04, scene_05]
+      must_have_features: [golden_fur, pointed_ears]
+  locations:
+    - id: loc_tea_house
+      type: interior
+      must_appear_in_scenes: [scene_01, scene_03, scene_04]
+    - id: loc_cobblestone_street
+      type: exterior
+      must_appear_in_scenes: [scene_02]
+    - id: loc_train_platform
+      type: exterior
+      must_appear_in_scenes: [scene_05]
+  props:
+    - id: prop_indigo_coat
+      must_appear_in_scenes: [scene_05]
+      lifecycle: introduced_then_handed_off
+    - id: prop_tea_cup
+      must_appear_in_scenes: [scene_03]
+      lifecycle: introduced_then_held
+  source_anchors:
+    - "kindly tailor Petey closes shop and steps out"
+    - "alien visitor with golden fur and pointed ears, drenched"
+    - "offers her hot tea by the lacquered counter"
+    - "describe her star-quiet home in halting Japanese"
+    - "hands her a folded indigo coat from his rack"
+    - "walks her to the train"
+
+# Composable guiding agent sets — the harness can run multiple
+# compositions back-to-back to A/B different guiding structures
+# against the same seed.
+guiding_compositions:
+  baseline:
+    description: "Schema keepers only (current production behavior)"
+    agents: none
+  coverage_only:
+    description: "Schema keepers + checklist-coverage agent"
+    agents: guiding.checklist_coverage
+  full:
+    description: "All guiding agents enabled"
+    agents: all
+  drift_focus:
+    description: "Just the continuity-drift agent (cheap)"
+    agents: guiding.continuity_drift

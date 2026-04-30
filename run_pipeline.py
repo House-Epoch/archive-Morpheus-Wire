@@ -3414,6 +3414,98 @@ def _detect_existing_scene_drafts(scenes_dir: Path, *, min_bytes: int = 200) -> 
     return drafts
 
 
+def _build_round_graph_snapshot(project_dir: Path) -> dict:
+    """Return a lightweight graph-shaped dict for guiding agents to read
+    during Phase 2 REP rounds.
+
+    Phase 3 hasn't run yet at this point, so narrative_graph.json doesn't
+    exist. We assemble a partial view from:
+      - bible files (cast/locations/props) — populated at Phase 1
+      - the in-progress creative_output.md — frame contracts already
+        emitted by current/prior rounds (parsed inline)
+      - cc_parser's collect_phase2_schema_counter_signals tells us
+        which entities are referenced
+
+    Shape mirrors the canonical narrative_graph.json: keys cast,
+    locations, props, frames, frame_order, cast_frame_states,
+    prop_frame_states. Fields that aren't yet computable (per-frame
+    states) are populated best-effort from the prose contracts.
+    """
+    import json as _json
+    import re as _re
+
+    snapshot: dict[str, Any] = {
+        "cast": {},
+        "locations": {},
+        "props": {},
+        "frames": {},
+        "frame_order": [],
+        "cast_frame_states": {},
+        "prop_frame_states": {},
+    }
+
+    bible_dir = project_dir / "bible"
+    for kind, key in [("cast", "cast"), ("locations", "locations"), ("props", "props")]:
+        bible_path = bible_dir / f"bible_{kind}.json"
+        if not bible_path.exists():
+            continue
+        try:
+            data = _json.loads(bible_path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        items = data if isinstance(data, list) else (data.get(key) or list(data.values()) if isinstance(data, dict) else [])
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict):
+                continue
+            ident = item.get(f"{key.rstrip('s')}_id") or item.get(f"{kind.rstrip('s')}_id") or item.get("id")
+            if ident:
+                snapshot[key][ident] = item
+
+    # Walk creative_output.md for FRAME_CONTRACT blocks; build
+    # frames + cast_frame_states + prop_frame_states keyed by
+    # `<id>@<frame_id>`.
+    creative_path = project_dir / "creative_output" / "creative_output.md"
+    if not creative_path.exists():
+        return snapshot
+    text = creative_path.read_text(encoding="utf-8", errors="replace")
+
+    contract_re = _re.compile(
+        r"///FRAME_CONTRACT: scene_id=(scene_\w+) \| local_frame=(\d+)\n(.*?)(?=^///|\Z)",
+        _re.MULTILINE | _re.DOTALL,
+    )
+    cast_field_re = _re.compile(r"\|\s*cast\.([^.]+)\.([^:]+):\s*(.*)")
+    prop_field_re = _re.compile(r"\|\s*prop\.([^.]+)\.([^:]+):\s*(.*)")
+    frame_seq = 0
+    for m in contract_re.finditer(text):
+        frame_seq += 1
+        fid = f"f_{frame_seq:03d}"
+        scene_id = m.group(1)
+        block = m.group(3)
+        snapshot["frames"][fid] = {
+            "frame_id": fid,
+            "scene_id": scene_id,
+            "directing": {},
+        }
+        snapshot["frame_order"].append(fid)
+        # movement_path lookup so the continuity-drift agent can read it
+        mp_match = _re.search(r"\|\s*directing\.movement_path:\s*(.+)", block)
+        if mp_match:
+            snapshot["frames"][fid]["directing"]["movement_path"] = mp_match.group(1).strip()
+        for cm in cast_field_re.finditer(block):
+            cast_id = cm.group(1).strip()
+            field = cm.group(2).strip()
+            value = cm.group(3).strip()
+            key = f"{cast_id}@{fid}"
+            snapshot["cast_frame_states"].setdefault(key, {"cast_id": cast_id, "frame_id": fid})[field] = value
+        for pm in prop_field_re.finditer(block):
+            prop_id = pm.group(1).strip()
+            field = pm.group(2).strip()
+            value = pm.group(3).strip()
+            key = f"{prop_id}@{fid}"
+            snapshot["prop_frame_states"].setdefault(key, {"prop_id": prop_id, "frame_id": fid})[field] = value
+    return snapshot
+
+
 def _scan_phase_1_state(project_dir: Path) -> dict:
     creative_dir = project_dir / "creative_output"
     skeleton_path = creative_dir / "outline_skeleton.md"
@@ -4329,6 +4421,11 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
     from graph.schema_keeper_sensitivities import (
         build_schema_keeper_context_by_scene,
     )
+    from graph.guiding_agents import (
+        build_guiding_context_by_scene,
+        load_seed,
+        select_agents,
+    )
 
     # Round budget. Default raised from 7 → 12 because real Phase 2 output
     # routinely needs 8–11 REP rounds to fully resolve frame-contract
@@ -4367,6 +4464,55 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
     # convergence-critical rules — most violations never reach the
     # validator at all.
     schema_keeper_context_by_scene = build_schema_keeper_context_by_scene(scene_numbers)
+
+    # Optional content-aware guiding agents. Loaded only when an audit
+    # seed is configured (MORPHEUSWIRE_AUDIT_SEED env var pointing at a
+    # JSON/YAML file, or `source_files/audit_seed.yaml` if present in
+    # the project). Agents resolve per-scene gaps between the seed
+    # checklist and the current graph state and emit guidance into the
+    # next-round prose-worker context. Composable: set
+    # MORPHEUSWIRE_GUIDING_AGENTS to a comma list ("none", "all", or
+    # specific agent_ids) to A/B different guiding structures via the
+    # tools/audit_harness.py harness.
+    _audit_seed: dict[str, Any] = {}
+    _seed_path_env = os.getenv("MORPHEUSWIRE_AUDIT_SEED")
+    _candidate_seed_paths = []
+    if _seed_path_env:
+        _candidate_seed_paths.append(Path(_seed_path_env))
+    _candidate_seed_paths.extend(
+        [
+            base / "source_files" / "audit_seed.yaml",
+            base / "source_files" / "audit_seed.json",
+            base / "audit_seed.yaml",
+        ]
+    )
+    for _seed_candidate in _candidate_seed_paths:
+        if _seed_candidate.exists():
+            try:
+                _audit_seed = load_seed(_seed_candidate) or {}
+                log(
+                    f"Phase 2 guiding agents: seed loaded from {_seed_candidate}"
+                )
+                break
+            except Exception as _seed_exc:
+                log_warn(
+                    f"Phase 2 guiding agents: failed to load seed {_seed_candidate}: "
+                    f"{type(_seed_exc).__name__}: {_seed_exc}"
+                )
+    _guiding_agents = (
+        select_agents(os.getenv("MORPHEUSWIRE_GUIDING_AGENTS"))
+        if os.getenv("MORPHEUSWIRE_GUIDING_AGENTS") is not None
+        else None
+    )
+    if _audit_seed and _guiding_agents != ():
+        log(
+            "Phase 2 guiding agents enabled: "
+            + (
+                ", ".join(a.agent_id for a in _guiding_agents)
+                if _guiding_agents is not None
+                else "all"
+            )
+        )
     decisions = {}
     sensitivities = {}
     prev_round_decisions = {}
@@ -4416,6 +4562,31 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
         if generic_issue_context:
             for scene_num in pending_scene_numbers:
                 schema_context_by_scene.setdefault(scene_num, generic_issue_context)
+        # Build a lightweight per-round graph snapshot for the guiding
+        # agents to read. We use the bible files + last-round counter
+        # signals + frame_order/scene_order from the project files —
+        # not the full Phase 3 graph (which is only built post-Phase 2).
+        # This is a "what does Phase 2 know so far?" view, sufficient
+        # for the agents' coverage / lifecycle / drift checks.
+        guiding_context_by_scene: dict[int, str] = {}
+        if _audit_seed:
+            try:
+                _round_graph = _build_round_graph_snapshot(base)
+                if schema_round == 1:
+                    skel_path = base / "creative_output" / "outline_skeleton.md"
+                    if skel_path.exists():
+                        _round_graph["_skeleton_text"] = skel_path.read_text(encoding="utf-8")
+                guiding_context_by_scene = build_guiding_context_by_scene(
+                    _audit_seed,
+                    _round_graph,
+                    pending_scene_numbers,
+                    agents=_guiding_agents,
+                )
+            except Exception as _g_exc:
+                log_warn(
+                    f"Phase 2 guiding agents: round-{schema_round} snapshot failed "
+                    f"({type(_g_exc).__name__}: {_g_exc}); skipping guidance this round"
+                )
         context_by_scene: dict[int, str] = {}
         for scene_num in pending_scene_numbers:
             # Schema-keeper sensitivities first so prose workers see
@@ -4446,6 +4617,8 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
                         schema_round,
                     )
                 )
+            if guiding_context_by_scene.get(scene_num):
+                context_parts.append(guiding_context_by_scene[scene_num])
             if schema_context_by_scene.get(scene_num):
                 context_parts.append(schema_context_by_scene[scene_num])
             context_by_scene[scene_num] = "\n\n".join(
