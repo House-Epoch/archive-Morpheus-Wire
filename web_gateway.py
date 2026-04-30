@@ -2130,6 +2130,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Request metrics middleware — lightweight in-memory request counters,
+# error rates, and latency percentiles.  Must be added AFTER CORS so
+# CORS preflight responses are still tracked, and BEFORE the
+# correlation middleware so timing includes the full request lifecycle.
+try:
+    from gateway_metrics import MetricsMiddleware
+    app.add_middleware(MetricsMiddleware)
+except Exception as _metrics_exc:  # pragma: no cover - defensive import guard
+    logging.getLogger("gateway").warning(
+        "gateway_metrics_middleware_import_failed: %s", _metrics_exc,
+    )
+
 # OBJ-018b: Idempotency-Key middleware, re-enabled as a pure ASGI class
 # (`IdempotencyASGIMiddleware` in idempotency.py). Non-eligible requests
 # are passed straight through `self.app(scope, receive, send)` with no

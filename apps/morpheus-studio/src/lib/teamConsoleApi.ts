@@ -657,3 +657,156 @@ export async function fetchInfraPricing(
 ): Promise<{ pricing: InfraPricingRow[] }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/infra-pricing`, opts);
 }
+
+// ---------------------------------------------------------------------------
+// System Health, Traffic Metrics, and Error Reporting (admin-only)
+// ---------------------------------------------------------------------------
+
+export interface WorkerHealthSignal {
+  worker_name: string;
+  breaker_state: 'closed' | 'open' | 'half_open' | string;
+  error_rate_60s: number;
+  avg_latency_ms: number;
+  p99_latency_ms: number;
+  concurrency_level: number;
+  sensitivity_text: string | null;
+  updated_at: string;
+  is_stale: boolean;
+}
+
+export interface ServiceHealth {
+  service_name: string;
+  worker_count: number;
+  healthy_count: number;
+  degraded_count: number;
+  open_count: number;
+  stale_count: number;
+  avg_error_rate: number;
+  max_p99_latency_ms: number;
+  workers: WorkerHealthSignal[];
+}
+
+export interface GatewayHealth {
+  mode: string;
+  serviceRole: string;
+  executionMode: string;
+  supabaseConfigured: boolean;
+  replicateConfigured: boolean;
+  xaiConfigured: boolean;
+  inlineWorkerEnabled: boolean;
+  activeProjectId: string | null;
+  running: boolean;
+  runningProjectCount: number;
+  supabaseStatus: string;
+}
+
+export interface SystemHealthResponse {
+  overall_status: 'healthy' | 'warning' | 'degraded' | string;
+  gateway: GatewayHealth;
+  supabase_status: string;
+  services: ServiceHealth[];
+  generated_at: string;
+}
+
+export interface WindowStats {
+  window_seconds: number;
+  request_count: number;
+  error_4xx: number;
+  error_5xx: number;
+  error_rate: number;
+  requests_per_minute: number;
+  latency_p50_ms: number;
+  latency_p95_ms: number;
+  latency_p99_ms: number;
+  latency_avg_ms: number;
+}
+
+export interface TrafficMetrics {
+  uptime_seconds: number;
+  total_records_buffered: number;
+  windows: {
+    '1m': WindowStats;
+    '5m': WindowStats;
+    '15m': WindowStats;
+  };
+  by_category_5m: Record<string, WindowStats>;
+  by_method_5m: Record<string, number>;
+  by_status_5m: Record<string, number>;
+  generated_at: number;
+}
+
+export interface TrafficResponse {
+  traffic: TrafficMetrics;
+  generated_at: string;
+}
+
+export interface TopErrorEntry {
+  error_type: string;
+  count: number;
+}
+
+export interface TopEventEntry {
+  event: string;
+  count: number;
+}
+
+export interface HourlyTrendEntry {
+  hour: string;
+  total_events: number;
+  error_count: number;
+}
+
+export interface ProjectErrorEntry {
+  project_id: string;
+  error_count: number;
+}
+
+export interface RecentError {
+  id: string;
+  project_id: string | null;
+  event: string;
+  level: string;
+  phase: string | null;
+  message: string | null;
+  error_type: string | null;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface ErrorReportResponse {
+  window_hours: number;
+  total_events: number;
+  total_errors: number;
+  error_rate: number;
+  top_error_types: TopErrorEntry[];
+  top_error_events: TopEventEntry[];
+  errors_by_project: ProjectErrorEntry[];
+  hourly_trend: HourlyTrendEntry[];
+  recent_errors: RecentError[];
+  generated_at: string;
+}
+
+export async function fetchSystemHealth(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<SystemHealthResponse> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/system-health`, opts);
+}
+
+export async function fetchTrafficMetrics(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<TrafficResponse> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/traffic`, opts);
+}
+
+export async function fetchErrorReport(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { hours?: number; limit?: number },
+): Promise<ErrorReportResponse> {
+  const params = new URLSearchParams();
+  if (opts.hours != null) params.set('hours', String(opts.hours));
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/error-report${query}`, opts);
+}

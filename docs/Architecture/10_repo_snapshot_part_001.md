@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-30T00:55:00.451977+00:00`
+- Generated at: `2026-04-30T01:12:45.202662+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `415`
 - Text files embedded: `380`
 - Binary files summarized: `35`
-- Total bytes scanned: `8979584`
+- Total bytes scanned: `8992439`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -36734,43 +36734,12 @@ import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import type { ProjectStatus, WorkspaceSnapshot, WorkerStatus } from '../types';
 import type { WorkflowGate } from '../lib/pipelineDisplay';
-import { DEFAULT_POLLING_STRATEGY, type PollingAction } from '../hooks/useAdaptivePolling';
 
 type WorkspaceLoadState = 'initial' | 'loading' | 'ready' | 'error';
 
 const ACTIVE_REFRESH_INTERVAL_MS = 5000;
 const IDLE_REFRESH_INTERVAL_MS = 15000;
 const HIDDEN_REFRESH_INTERVAL_MS = 60000;
-
-/**
- * Derive the current polling action from project status and worker state.
- * This drives action-dependent polling intervals instead of a flat
- * active/idle toggle.
- */
-function derivePollingAction(
-  projectStatus: ProjectStatus | null,
-  hasInFlightWorker: boolean,
-  hasErrorWorker: boolean,
-): PollingAction {
-  if (typeof document !== 'undefined' && document.hidden) return 'hidden';
-  if (!projectStatus) return 'idle';
-
-  const REVIEW_SET = new Set<string>([
-    'skeleton_review', 'entity_review', 'reference_review', 'timeline_review',
-  ]);
-  if (REVIEW_SET.has(projectStatus)) return 'review';
-
-  if (hasInFlightWorker || !hasErrorWorker) {
-    switch (projectStatus) {
-      case 'generating_assets': return 'generating_assets';
-      case 'generating_references': return 'generating_references';
-      case 'generating_frames': return 'generating_frames';
-      case 'generating_video': return 'generating_video';
-    }
-  }
-
-  return 'idle';
-}
 
 const PROJECT_STATUSES: readonly ProjectStatus[] = [
   'draft',
@@ -36825,10 +36794,7 @@ export function ProjectWorkspace() {
   );
   const isActiveGeneration =
     hasInFlightWorker || (isGeneratingStatus && !hasErrorWorker);
-  const pollingAction = derivePollingAction(projectStatus, hasInFlightWorker, hasErrorWorker);
-  const refreshIntervalMs = DEFAULT_POLLING_STRATEGY[pollingAction] ?? (
-    isActiveGeneration ? ACTIVE_REFRESH_INTERVAL_MS : IDLE_REFRESH_INTERVAL_MS
-  );
+  const refreshIntervalMs = isActiveGeneration ? ACTIVE_REFRESH_INTERVAL_MS : IDLE_REFRESH_INTERVAL_MS;
 
   // Track first-load state per project so we can render a standard
   // PageLoader while the cold-spawn finishes (20-60 s on Railway when
@@ -37944,6 +37910,7 @@ import {
   FileText,
   Gauge,
   Globe2,
+  Heart,
   Inbox,
   LayoutDashboard,
   LockKeyhole,
@@ -37962,6 +37929,7 @@ import { MembersHub } from './team-console/MembersHub';
 import { ProjectsHub } from './team-console/ProjectsHub';
 import { RequestsHub } from './team-console/RequestsHub';
 import { TrialsHub } from './team-console/TrialsHub';
+import { SystemHealthHub } from './team-console/SystemHealthHub';
 
 type ConsoleCapability =
   | 'canManageMembers'
@@ -37974,6 +37942,7 @@ type TeamConsoleTabId =
   | 'overview'
   | 'usage'
   | 'reports'
+  | 'health'
   | 'members'
   | 'projects'
   | 'requests'
@@ -38016,6 +37985,13 @@ const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
     label: 'Operations',
     description: 'Live pipeline operations: projects, jobs, events, errors, and audit reports.',
     icon: FileText,
+  },
+  {
+    id: 'health',
+    label: 'System Health',
+    description: 'Error reporting, system health, traffic metrics, and worker observability.',
+    capability: 'canManageMembers',
+    icon: Heart,
   },
   {
     id: 'members',
@@ -38217,6 +38193,10 @@ export function TeamConsoleWorkspace({
           {activeTab === 'usage' ? <UsageHub accessToken={accessToken} /> : null}
 
           {activeTab === 'reports' ? <OperationsHub accessToken={accessToken} /> : null}
+
+          {activeTab === 'health' ? (
+            <SystemHealthHub accessToken={accessToken} />
+          ) : null}
 
           {activeTab === 'members' ? (
             <MembersHub accessToken={accessToken} isSuperAdmin={viewer.isSuperAdmin} />
@@ -43250,6 +43230,727 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
           </div>
         )}
       </section>
+    </div>
+  );
+}
+```
+
+## `apps/morpheus-studio/src/components/team-console/SystemHealthHub.tsx`
+
+```tsx
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  CheckCircle,
+  Clock,
+  Heart,
+  Info,
+  Inbox,
+  RefreshCw,
+  Server,
+  ShieldAlert,
+  XCircle,
+} from 'lucide-react';
+import {
+  fetchSystemHealth,
+  fetchTrafficMetrics,
+  fetchErrorReport,
+  listTeams,
+  type SystemHealthResponse,
+  type TrafficResponse,
+  type ErrorReportResponse,
+  type ServiceHealth,
+  type WindowStats,
+  type WorkerHealthSignal,
+} from '../../lib/teamConsoleApi';
+
+interface SystemHealthHubProps {
+  accessToken: string | null;
+}
+
+type HealthTabId = 'overview' | 'traffic' | 'errors' | 'workers';
+
+const TABS: { id: HealthTabId; label: string; icon: typeof Heart }[] = [
+  { id: 'overview', label: 'System Health', icon: Heart },
+  { id: 'traffic', label: 'Traffic', icon: Activity },
+  { id: 'errors', label: 'Error Report', icon: ShieldAlert },
+  { id: 'workers', label: 'Workers', icon: Server },
+];
+
+function statusColor(status: string): string {
+  switch (status) {
+    case 'healthy':
+      return '#15803d';
+    case 'warning':
+      return '#d97706';
+    case 'degraded':
+      return '#dc2626';
+    default:
+      return '#64748b';
+  }
+}
+
+function statusBg(status: string): string {
+  switch (status) {
+    case 'healthy':
+      return 'rgba(21,128,61,0.10)';
+    case 'warning':
+      return 'rgba(217,119,6,0.10)';
+    case 'degraded':
+      return 'rgba(220,38,38,0.10)';
+    default:
+      return 'rgba(100,116,139,0.10)';
+  }
+}
+
+function breakerColor(state: string): string {
+  switch (state) {
+    case 'closed':
+      return '#15803d';
+    case 'half_open':
+      return '#d97706';
+    case 'open':
+      return '#dc2626';
+    default:
+      return '#64748b';
+  }
+}
+
+function formatUptime(seconds: number): string {
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  if (days > 0) return `${days}d ${hours}h ${mins}m`;
+  if (hours > 0) return `${hours}h ${mins}m`;
+  return `${mins}m`;
+}
+
+function formatMs(ms: number): string {
+  if (ms >= 1000) return `${(ms / 1000).toFixed(2)}s`;
+  return `${ms.toFixed(1)}ms`;
+}
+
+function formatRate(rate: number): string {
+  return `${(rate * 100).toFixed(2)}%`;
+}
+
+export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
+  const [teamId, setTeamId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<HealthTabId>('overview');
+  const [health, setHealth] = useState<SystemHealthResponse | null>(null);
+  const [traffic, setTraffic] = useState<TrafficResponse | null>(null);
+  const [errorReport, setErrorReport] = useState<ErrorReportResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [errorWindow, setErrorWindow] = useState<24 | 48 | 168>(24);
+
+  useEffect(() => {
+    if (!accessToken) return;
+    let cancelled = false;
+    async function loadTeam() {
+      try {
+        const teams = await listTeams({ accessToken: accessToken! });
+        if (!cancelled && teams.length) setTeamId(teams[0].id);
+      } catch {
+        // ignore
+      }
+    }
+    loadTeam();
+    return () => { cancelled = true; };
+  }, [accessToken]);
+
+  const loadData = useCallback(async () => {
+    if (!accessToken || !teamId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const [healthRes, trafficRes, errorRes] = await Promise.all([
+        fetchSystemHealth(teamId, { accessToken }),
+        fetchTrafficMetrics(teamId, { accessToken }),
+        fetchErrorReport(teamId, { accessToken, hours: errorWindow }),
+      ]);
+      setHealth(healthRes);
+      setTraffic(trafficRes);
+      setErrorReport(errorRes);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [accessToken, teamId, errorWindow]);
+
+  useEffect(() => {
+    if (teamId) loadData();
+  }, [teamId, loadData]);
+
+  if (!accessToken) {
+    return (
+      <div className="team-console-usage-empty">
+        <Info size={20} />
+        <p>Sign in to view system health.</p>
+      </div>
+    );
+  }
+
+  if (!teamId && !loading) {
+    return (
+      <div className="team-console-usage-empty">
+        <Inbox size={20} />
+        <p>No team found.</p>
+      </div>
+    );
+  }
+
+  const windows = traffic?.traffic?.windows;
+
+  return (
+    <div className="team-console-usage-hub">
+      {/* Header */}
+      <div className="team-console-usage-header">
+        <div>
+          <p className="team-console-eyebrow">Admin observability</p>
+          <h3>System Health & Traffic</h3>
+          <p>Error reporting, system health, and traffic metrics for admin visibility.</p>
+        </div>
+        <div className="team-console-usage-header-controls">
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            {health && (
+              <span
+                className="team-console-pill"
+                style={{ background: statusBg(health.overall_status), color: statusColor(health.overall_status) }}
+              >
+                <Heart size={12} />
+                {health.overall_status.charAt(0).toUpperCase() + health.overall_status.slice(1)}
+              </span>
+            )}
+            {traffic?.traffic?.windows?.['1m'] && (
+              <span className="team-console-pill" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
+                <Activity size={12} />
+                {traffic.traffic.windows['1m'].requests_per_minute.toFixed(1)} req/min
+              </span>
+            )}
+            <button
+              className="team-console-usage-refresh"
+              onClick={loadData}
+              disabled={loading}
+              title="Refresh"
+            >
+              <RefreshCw size={14} className={loading ? 'is-spinning' : ''} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div style={{ display: 'flex', gap: 4, marginBottom: 16, borderBottom: '1px solid rgba(15,23,42,0.08)', paddingBottom: 4 }}>
+        {TABS.map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '8px 14px',
+              borderRadius: 6,
+              fontSize: 13,
+              fontWeight: 600,
+              border: 'none',
+              background: activeTab === tab.id ? 'rgba(15,98,254,0.10)' : 'transparent',
+              color: activeTab === tab.id ? '#0f62fe' : '#475569',
+              cursor: 'pointer',
+            }}
+          >
+            <tab.icon size={14} />
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {error && (
+        <div className="team-console-usage-error">
+          <AlertTriangle size={18} />
+          <p>{error}</p>
+        </div>
+      )}
+
+      {loading && !health && (
+        <div className="team-console-usage-empty">
+          <p>Loading system health data...</p>
+        </div>
+      )}
+
+      {/* Overview Tab */}
+      {activeTab === 'overview' && health && (
+        <>
+          {/* Overall Status */}
+          <div className="team-console-card-grid">
+            <article className="team-console-card">
+              <p className="team-console-eyebrow">Overall status</p>
+              <h3 style={{ color: statusColor(health.overall_status) }}>
+                {health.overall_status.charAt(0).toUpperCase() + health.overall_status.slice(1)}
+              </h3>
+              <p>
+                Supabase: {health.supabase_status} · Gateway mode: {health.gateway.serviceRole} ·
+                Execution: {health.gateway.executionMode}
+              </p>
+            </article>
+            <article className="team-console-card">
+              <p className="team-console-eyebrow">Gateway configuration</p>
+              <h3>{health.gateway.runningProjectCount} active runtime{health.gateway.runningProjectCount !== 1 ? 's' : ''}</h3>
+              <ul className="team-console-list">
+                <li>Supabase: {health.gateway.supabaseConfigured ? 'Configured' : 'Missing'}</li>
+                <li>Replicate: {health.gateway.replicateConfigured ? 'Configured' : 'Missing'}</li>
+                <li>xAI: {health.gateway.xaiConfigured ? 'Configured' : 'Missing'}</li>
+                <li>Inline worker: {health.gateway.inlineWorkerEnabled ? 'Enabled' : 'Disabled'}</li>
+              </ul>
+            </article>
+            <article className="team-console-card">
+              <p className="team-console-eyebrow">Service health</p>
+              <h3>{health.services.length} downstream service{health.services.length !== 1 ? 's' : ''}</h3>
+              {health.services.length === 0 ? (
+                <p>No worker health signals received yet.</p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+                  {health.services.map((svc) => (
+                    <ServiceHealthBadge key={svc.service_name} service={svc} />
+                  ))}
+                </div>
+              )}
+            </article>
+          </div>
+
+          {/* Service detail table */}
+          {health.services.length > 0 && (
+            <section className="team-console-card" style={{ marginTop: 16 }}>
+              <div className="team-console-section-heading">
+                <div>
+                  <p className="team-console-eyebrow">Circuit breaker status</p>
+                  <h3>Worker health signals</h3>
+                </div>
+              </div>
+              <div className="team-console-permission-table">
+                {health.services.flatMap((svc) =>
+                  svc.workers.map((w) => (
+                    <WorkerRow key={`${svc.service_name}-${w.worker_name}`} service={svc.service_name} worker={w} />
+                  )),
+                )}
+              </div>
+            </section>
+          )}
+        </>
+      )}
+
+      {/* Traffic Tab */}
+      {activeTab === 'traffic' && traffic && (
+        <>
+          {/* Window stats */}
+          <div className="team-console-card-grid">
+            {windows && (['1m', '5m', '15m'] as const).map((key) => {
+              const w = windows[key];
+              return (
+                <article className="team-console-card" key={key}>
+                  <p className="team-console-eyebrow">{key} window</p>
+                  <h3>{w.request_count.toLocaleString()} requests</h3>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+                    <MetricRow label="Throughput" value={`${w.requests_per_minute.toFixed(1)} req/min`} />
+                    <MetricRow label="Error rate" value={formatRate(w.error_rate)} warn={w.error_rate > 0.05} />
+                    <MetricRow label="4xx errors" value={String(w.error_4xx)} />
+                    <MetricRow label="5xx errors" value={String(w.error_5xx)} warn={w.error_5xx > 0} />
+                    <MetricRow label="p50 latency" value={formatMs(w.latency_p50_ms)} />
+                    <MetricRow label="p95 latency" value={formatMs(w.latency_p95_ms)} warn={w.latency_p95_ms > 2000} />
+                    <MetricRow label="p99 latency" value={formatMs(w.latency_p99_ms)} warn={w.latency_p99_ms > 5000} />
+                    <MetricRow label="Avg latency" value={formatMs(w.latency_avg_ms)} />
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {/* Category breakdown */}
+          {traffic.traffic.by_category_5m && Object.keys(traffic.traffic.by_category_5m).length > 0 && (
+            <section className="team-console-card" style={{ marginTop: 16 }}>
+              <div className="team-console-section-heading">
+                <div>
+                  <p className="team-console-eyebrow">5-minute breakdown</p>
+                  <h3>Traffic by category</h3>
+                </div>
+              </div>
+              <div className="team-console-permission-table">
+                {Object.entries(traffic.traffic.by_category_5m).map(([cat, stats]) => (
+                  <CategoryRow key={cat} category={cat} stats={stats} />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Method + Status breakdown */}
+          <div className="team-console-card-grid" style={{ marginTop: 16 }}>
+            {traffic.traffic.by_method_5m && Object.keys(traffic.traffic.by_method_5m).length > 0 && (
+              <article className="team-console-card">
+                <p className="team-console-eyebrow">By HTTP method (5m)</p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+                  {Object.entries(traffic.traffic.by_method_5m).map(([method, count]) => (
+                    <MetricRow key={method} label={method} value={String(count)} />
+                  ))}
+                </div>
+              </article>
+            )}
+            {traffic.traffic.by_status_5m && Object.keys(traffic.traffic.by_status_5m).length > 0 && (
+              <article className="team-console-card">
+                <p className="team-console-eyebrow">By status class (5m)</p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+                  {Object.entries(traffic.traffic.by_status_5m).map(([cls, count]) => (
+                    <MetricRow
+                      key={cls}
+                      label={cls}
+                      value={String(count)}
+                      warn={cls === '4xx' || cls === '5xx'}
+                    />
+                  ))}
+                </div>
+              </article>
+            )}
+            <article className="team-console-card">
+              <p className="team-console-eyebrow">Gateway</p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+                <MetricRow label="Uptime" value={formatUptime(traffic.traffic.uptime_seconds)} />
+                <MetricRow label="Buffered records" value={traffic.traffic.total_records_buffered.toLocaleString()} />
+              </div>
+            </article>
+          </div>
+        </>
+      )}
+
+      {/* Errors Tab */}
+      {activeTab === 'errors' && (
+        <>
+          {/* Window selector */}
+          <div style={{ display: 'flex', gap: 8, marginBottom: 16, alignItems: 'center' }}>
+            <span style={{ fontSize: 13, fontWeight: 600, color: '#475569' }}>Window:</span>
+            {([24, 48, 168] as const).map((h) => (
+              <button
+                key={h}
+                onClick={() => setErrorWindow(h)}
+                style={{
+                  padding: '4px 12px',
+                  borderRadius: 6,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  border: 'none',
+                  background: errorWindow === h ? 'rgba(15,98,254,0.10)' : 'rgba(100,116,139,0.08)',
+                  color: errorWindow === h ? '#0f62fe' : '#475569',
+                  cursor: 'pointer',
+                }}
+              >
+                {h}h
+              </button>
+            ))}
+          </div>
+
+          {errorReport ? (
+            <>
+              {/* Summary cards */}
+              <div className="team-console-card-grid">
+                <article className="team-console-card">
+                  <p className="team-console-eyebrow">Error rate ({errorReport.window_hours}h)</p>
+                  <h3 style={{ color: errorReport.error_rate > 0.1 ? '#dc2626' : errorReport.error_rate > 0.02 ? '#d97706' : '#15803d' }}>
+                    {formatRate(errorReport.error_rate)}
+                  </h3>
+                  <p>{errorReport.total_errors} errors / {errorReport.total_events} total events</p>
+                </article>
+                <article className="team-console-card">
+                  <p className="team-console-eyebrow">Top error types</p>
+                  {errorReport.top_error_types.length === 0 ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                      <CheckCircle size={16} color="#15803d" />
+                      <span style={{ color: '#15803d', fontWeight: 600 }}>No errors</span>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+                      {errorReport.top_error_types.slice(0, 5).map((e) => (
+                        <MetricRow key={e.error_type} label={e.error_type} value={String(e.count)} warn />
+                      ))}
+                    </div>
+                  )}
+                </article>
+                <article className="team-console-card">
+                  <p className="team-console-eyebrow">Errors by project</p>
+                  {errorReport.errors_by_project.length === 0 ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                      <CheckCircle size={16} color="#15803d" />
+                      <span style={{ color: '#15803d', fontWeight: 600 }}>No project errors</span>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+                      {errorReport.errors_by_project.slice(0, 5).map((e) => (
+                        <MetricRow key={e.project_id} label={e.project_id.slice(0, 12) + '...'} value={String(e.error_count)} warn />
+                      ))}
+                    </div>
+                  )}
+                </article>
+              </div>
+
+              {/* Hourly trend */}
+              {errorReport.hourly_trend.length > 0 && (
+                <section className="team-console-card" style={{ marginTop: 16 }}>
+                  <div className="team-console-section-heading">
+                    <div>
+                      <p className="team-console-eyebrow">Hourly error trend</p>
+                      <h3>Error frequency over the last {errorReport.window_hours}h</h3>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 2, alignItems: 'flex-end', height: 80, padding: '8px 0' }}>
+                    {errorReport.hourly_trend.map((h) => {
+                      const maxErrors = Math.max(...errorReport.hourly_trend.map((t) => t.error_count), 1);
+                      const pct = (h.error_count / maxErrors) * 100;
+                      return (
+                        <div
+                          key={h.hour}
+                          title={`${h.hour}: ${h.error_count} errors / ${h.total_events} events`}
+                          style={{
+                            flex: 1,
+                            minWidth: 3,
+                            maxWidth: 16,
+                            height: `${Math.max(pct, 4)}%`,
+                            background: h.error_count > 0 ? '#ef4444' : 'rgba(100,116,139,0.15)',
+                            borderRadius: 2,
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+              {/* Top error events */}
+              {errorReport.top_error_events.length > 0 && (
+                <section className="team-console-card" style={{ marginTop: 16 }}>
+                  <div className="team-console-section-heading">
+                    <div>
+                      <p className="team-console-eyebrow">Top error events</p>
+                      <h3>{errorReport.top_error_events.length} distinct error event{errorReport.top_error_events.length !== 1 ? 's' : ''}</h3>
+                    </div>
+                  </div>
+                  <div className="team-console-permission-table">
+                    {errorReport.top_error_events.map((e) => (
+                      <div className="team-console-permission-row" key={e.event}>
+                        <div>
+                          <strong>{e.event}</strong>
+                        </div>
+                        <span className="team-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c' }}>
+                          {e.count}x
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Recent errors */}
+              {errorReport.recent_errors.length > 0 && (
+                <section className="team-console-card" style={{ marginTop: 16 }}>
+                  <div className="team-console-section-heading">
+                    <div>
+                      <p className="team-console-eyebrow">Recent errors</p>
+                      <h3>{errorReport.recent_errors.length} most recent</h3>
+                    </div>
+                  </div>
+                  <div className="team-console-permission-table">
+                    {errorReport.recent_errors.map((evt) => (
+                      <div className="team-console-permission-row" key={evt.id}>
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <XCircle size={14} color="#ef4444" />
+                            <strong>{evt.event}</strong>
+                            {evt.error_type && (
+                              <span className="team-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c', fontSize: 10, padding: '2px 8px' }}>
+                                {evt.error_type}
+                              </span>
+                            )}
+                          </div>
+                          <span className="block text-sm text-gray-500">
+                            {evt.phase && `Phase ${evt.phase} · `}
+                            {evt.message ?? '—'}
+                          </span>
+                          <span className="block text-xs text-gray-400">
+                            {new Date(evt.created_at).toLocaleString()}
+                          </span>
+                          {Object.keys(evt.details).length > 0 && (
+                            <pre
+                              style={{
+                                marginTop: 6,
+                                padding: 8,
+                                background: 'rgba(15,23,42,0.04)',
+                                borderRadius: 6,
+                                fontSize: 11,
+                                overflow: 'auto',
+                                maxHeight: 100,
+                              }}
+                            >
+                              {JSON.stringify(evt.details, null, 2)}
+                            </pre>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </>
+          ) : loading ? (
+            <div className="team-console-usage-empty"><p>Loading error report...</p></div>
+          ) : null}
+        </>
+      )}
+
+      {/* Workers Tab */}
+      {activeTab === 'workers' && health && (
+        <>
+          {health.services.length === 0 ? (
+            <div className="team-console-usage-empty">
+              <Server size={20} />
+              <p>No worker health signals have been received yet. Workers publish signals when processing jobs.</p>
+            </div>
+          ) : (
+            health.services.map((svc) => (
+              <section className="team-console-card" key={svc.service_name} style={{ marginBottom: 16 }}>
+                <div className="team-console-section-heading">
+                  <div>
+                    <p className="team-console-eyebrow">Downstream service</p>
+                    <h3>{svc.service_name}</h3>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <span className="team-console-pill" style={{ background: 'rgba(21,128,61,0.12)', color: '#15803d' }}>
+                      <CheckCircle size={10} /> {svc.healthy_count}
+                    </span>
+                    {svc.degraded_count > 0 && (
+                      <span className="team-console-pill" style={{ background: 'rgba(217,119,6,0.12)', color: '#92400e' }}>
+                        <AlertTriangle size={10} /> {svc.degraded_count}
+                      </span>
+                    )}
+                    {svc.open_count > 0 && (
+                      <span className="team-console-pill" style={{ background: 'rgba(220,38,38,0.12)', color: '#991b1b' }}>
+                        <XCircle size={10} /> {svc.open_count}
+                      </span>
+                    )}
+                    {svc.stale_count > 0 && (
+                      <span className="team-console-pill" style={{ background: 'rgba(100,116,139,0.12)', color: '#475569' }}>
+                        <Clock size={10} /> {svc.stale_count} stale
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 12, marginBottom: 12 }}>
+                  <MetricRow label="Workers" value={String(svc.worker_count)} />
+                  <MetricRow label="Avg error rate" value={formatRate(svc.avg_error_rate)} warn={svc.avg_error_rate > 0.1} />
+                  <MetricRow label="Max p99" value={formatMs(svc.max_p99_latency_ms)} warn={svc.max_p99_latency_ms > 5000} />
+                </div>
+                <div className="team-console-permission-table">
+                  {svc.workers.map((w) => (
+                    <WorkerRow key={w.worker_name} service={svc.service_name} worker={w} />
+                  ))}
+                </div>
+              </section>
+            ))
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Sub-components                                                      */
+/* ------------------------------------------------------------------ */
+
+function ServiceHealthBadge({ service }: { service: ServiceHealth }) {
+  const hasIssues = service.open_count > 0 || service.degraded_count > 0;
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      {hasIssues ? (
+        <AlertTriangle size={14} color={service.open_count > 0 ? '#dc2626' : '#d97706'} />
+      ) : (
+        <CheckCircle size={14} color="#15803d" />
+      )}
+      <span style={{ fontWeight: 600, fontSize: 13 }}>{service.service_name}</span>
+      <span style={{ fontSize: 11, color: '#64748b' }}>
+        {service.worker_count} worker{service.worker_count !== 1 ? 's' : ''} ·
+        err {formatRate(service.avg_error_rate)} ·
+        p99 {formatMs(service.max_p99_latency_ms)}
+      </span>
+    </div>
+  );
+}
+
+function WorkerRow({ service, worker }: { service: string; worker: WorkerHealthSignal }) {
+  return (
+    <div className="team-console-permission-row">
+      <div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: '50%',
+              background: worker.is_stale ? '#94a3b8' : breakerColor(worker.breaker_state),
+              display: 'inline-block',
+            }}
+          />
+          <strong>{worker.worker_name}</strong>
+          <span className="team-console-pill" style={{
+            fontSize: 10,
+            padding: '2px 8px',
+            background: worker.is_stale ? 'rgba(100,116,139,0.12)' : `${breakerColor(worker.breaker_state)}1a`,
+            color: worker.is_stale ? '#64748b' : breakerColor(worker.breaker_state),
+          }}>
+            {worker.is_stale ? 'stale' : worker.breaker_state}
+          </span>
+        </div>
+        <span className="block text-sm text-gray-500">
+          {service} · err {formatRate(worker.error_rate_60s)} · avg {formatMs(worker.avg_latency_ms)} · p99 {formatMs(worker.p99_latency_ms)} · concurrency {worker.concurrency_level}
+        </span>
+        {worker.sensitivity_text && (
+          <span className="block text-xs text-gray-400">{worker.sensitivity_text}</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function MetricRow({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13 }}>
+      <span style={{ color: '#64748b' }}>{label}</span>
+      <span style={{ fontWeight: 600, color: warn ? '#dc2626' : '#0f172a' }}>{value}</span>
+    </div>
+  );
+}
+
+function CategoryRow({ category, stats }: { category: string; stats: WindowStats }) {
+  return (
+    <div className="team-console-permission-row">
+      <div>
+        <strong>{category}</strong>
+        <span className="block text-sm text-gray-500">
+          {stats.request_count} req · {stats.requests_per_minute.toFixed(1)}/min ·
+          p50 {formatMs(stats.latency_p50_ms)} · p99 {formatMs(stats.latency_p99_ms)} ·
+          err {formatRate(stats.error_rate)}
+        </span>
+      </div>
+      <div style={{ display: 'flex', gap: 6 }}>
+        {stats.error_5xx > 0 && (
+          <span className="team-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c', fontSize: 10 }}>
+            {stats.error_5xx} 5xx
+          </span>
+        )}
+        {stats.error_4xx > 0 && (
+          <span className="team-console-pill" style={{ background: 'rgba(217,119,6,0.12)', color: '#92400e', fontSize: 10 }}>
+            {stats.error_4xx} 4xx
+          </span>
+        )}
+      </div>
     </div>
   );
 }
@@ -51218,60 +51919,11 @@ export function useIsMobile() {
 ```typescript
 import { useEffect, useRef, useState, useCallback } from 'react';
 
-// ---------------------------------------------------------------------------
-// Action-dependent polling strategy. Instead of a flat active/idle toggle,
-// callers pass the current action kind and the hook resolves the interval
-// from a strategy map. Falls back to the legacy active/idle behaviour when
-// no strategy is provided.
-// ---------------------------------------------------------------------------
-
-/** Predefined action categories that drive polling cadence. */
-export type PollingAction =
-  | 'idle'
-  | 'generating_assets'
-  | 'generating_references'
-  | 'generating_frames'
-  | 'generating_video'
-  | 'review'
-  | 'user_action_burst'
-  | 'hidden';
-
-/** Map from action → interval in ms. */
-export type PollingStrategy = Partial<Record<PollingAction, number>>;
-
-/** Sensible defaults for workspace polling. */
-export const DEFAULT_POLLING_STRATEGY: Required<PollingStrategy> = {
-  idle: 15_000,
-  generating_assets: 4_000,
-  generating_references: 5_000,
-  generating_frames: 3_000,
-  generating_video: 6_000,
-  review: 30_000,
-  user_action_burst: 1_500,
-  hidden: 60_000,
-};
-
 interface UseAdaptivePollingOptions {
-  /** Interval when nothing is actively happening. */
   idleIntervalMs: number;
-  /** Interval when generation is running (legacy shortcut). */
   activeIntervalMs: number;
-  /** Legacy flag — true when any worker is in-flight. */
   isActive: boolean;
-  /** Master enable/disable switch. */
   enabled: boolean;
-  /**
-   * Current action driving the polling cadence. When provided, the hook
-   * resolves the interval from `strategy[action]` instead of the flat
-   * active/idle toggle. Falls back to `idleIntervalMs` for unmapped
-   * actions.
-   */
-  action?: PollingAction;
-  /**
-   * Custom strategy map. Merged on top of DEFAULT_POLLING_STRATEGY so
-   * callers only need to override the actions they care about.
-   */
-  strategy?: PollingStrategy;
 }
 
 interface UseAdaptivePollingResult<T> {
@@ -51282,46 +51934,17 @@ interface UseAdaptivePollingResult<T> {
   refresh: () => void;
 }
 
-function resolveInterval(opts: UseAdaptivePollingOptions): number {
-  const {
-    action,
-    strategy,
-    isActive,
-    activeIntervalMs,
-    idleIntervalMs,
-  } = opts;
-
-  if (typeof document !== 'undefined' && document.hidden) {
-    const merged = { ...DEFAULT_POLLING_STRATEGY, ...strategy };
-    return merged.hidden ?? 60_000;
-  }
-
-  if (action) {
-    const merged = { ...DEFAULT_POLLING_STRATEGY, ...strategy };
-    return merged[action] ?? idleIntervalMs;
-  }
-
-  return isActive ? activeIntervalMs : idleIntervalMs;
-}
-
 export function useAdaptivePolling<T>(
   fetcher: () => Promise<T>,
   opts: UseAdaptivePollingOptions,
 ): UseAdaptivePollingResult<T> {
+  const { idleIntervalMs, activeIntervalMs, isActive, enabled } = opts;
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastFetchedAt, setLastFetchedAt] = useState<string | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const isFetchingRef = useRef(false);
-
-  // Keep opts in a ref so the recursive setTimeout always reads the
-  // latest values without needing them as effect deps (avoids the C3
-  // teardown-per-tick problem).
-  const optsRef = useRef(opts);
-  useEffect(() => {
-    optsRef.current = opts;
-  }, [opts]);
 
   const refresh = useCallback(async () => {
     if (isFetchingRef.current) return;
@@ -51341,10 +51964,10 @@ export function useAdaptivePolling<T>(
   }, [fetcher]);
 
   useEffect(() => {
-    if (!opts.enabled) {
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
+    if (!enabled) {
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+        intervalRef.current = null;
       }
       return;
     }
@@ -51352,30 +51975,32 @@ export function useAdaptivePolling<T>(
     // Initial fetch
     refresh();
 
-    let cancelled = false;
-    const schedule = () => {
-      if (cancelled) return;
-      const ms = resolveInterval(optsRef.current);
-      timerRef.current = setTimeout(() => {
-        if (cancelled) return;
-        if (typeof document !== 'undefined' && document.hidden) {
-          schedule();
-          return;
-        }
-        void refresh();
-        schedule();
-      }, ms);
+    const tick = () => {
+      if (document.hidden) return;
+      refresh();
     };
-    schedule();
+
+    const intervalMs = isActive ? activeIntervalMs : idleIntervalMs;
+    intervalRef.current = setInterval(tick, intervalMs);
 
     return () => {
-      cancelled = true;
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+        intervalRef.current = null;
       }
     };
-  }, [opts.enabled, refresh]);
+  }, [enabled, isActive, activeIntervalMs, idleIntervalMs, refresh]);
+
+  // Adjust interval when isActive changes without unmounting
+  useEffect(() => {
+    if (!enabled || !intervalRef.current) return;
+    clearInterval(intervalRef.current);
+    const intervalMs = isActive ? activeIntervalMs : idleIntervalMs;
+    intervalRef.current = setInterval(() => {
+      if (document.hidden) return;
+      refresh();
+    }, intervalMs);
+  }, [isActive, activeIntervalMs, idleIntervalMs, enabled, refresh]);
 
   return { data, loading, error, lastFetchedAt, refresh };
 }
@@ -54363,92 +54988,156 @@ export async function revokeTrial(
 }
 
 // ---------------------------------------------------------------------------
-// Infrastructure Cost Tracking
+// System Health, Traffic Metrics, and Error Reporting (admin-only)
 // ---------------------------------------------------------------------------
 
-export interface InfraCostDaily {
-  service_kind: string;
-  day: string;
-  session_count: number;
-  total_duration_ms: number;
-  compute_cost_usd: number;
-  network_cost_usd: number;
-  storage_cost_usd: number;
-  total_cost_usd: number;
+export interface WorkerHealthSignal {
+  worker_name: string;
+  breaker_state: 'closed' | 'open' | 'half_open' | string;
+  error_rate_60s: number;
+  avg_latency_ms: number;
+  p99_latency_ms: number;
+  concurrency_level: number;
+  sensitivity_text: string | null;
+  updated_at: string;
+  is_stale: boolean;
 }
 
-export interface InfraCostMtd {
-  month_start: string | null;
-  session_count: number;
-  total_duration_ms: number;
-  compute_cost_usd: number;
-  network_cost_usd: number;
-  storage_cost_usd: number;
-  total_cost_usd: number;
+export interface ServiceHealth {
+  service_name: string;
+  worker_count: number;
+  healthy_count: number;
+  degraded_count: number;
+  open_count: number;
+  stale_count: number;
+  avg_error_rate: number;
+  max_p99_latency_ms: number;
+  workers: WorkerHealthSignal[];
 }
 
-export interface InfraCostSession {
+export interface GatewayHealth {
+  mode: string;
+  serviceRole: string;
+  executionMode: string;
+  supabaseConfigured: boolean;
+  replicateConfigured: boolean;
+  xaiConfigured: boolean;
+  inlineWorkerEnabled: boolean;
+  activeProjectId: string | null;
+  running: boolean;
+  runningProjectCount: number;
+  supabaseStatus: string;
+}
+
+export interface SystemHealthResponse {
+  overall_status: 'healthy' | 'warning' | 'degraded' | string;
+  gateway: GatewayHealth;
+  supabase_status: string;
+  services: ServiceHealth[];
+  generated_at: string;
+}
+
+export interface WindowStats {
+  window_seconds: number;
+  request_count: number;
+  error_4xx: number;
+  error_5xx: number;
+  error_rate: number;
+  requests_per_minute: number;
+  latency_p50_ms: number;
+  latency_p95_ms: number;
+  latency_p99_ms: number;
+  latency_avg_ms: number;
+}
+
+export interface TrafficMetrics {
+  uptime_seconds: number;
+  total_records_buffered: number;
+  windows: {
+    '1m': WindowStats;
+    '5m': WindowStats;
+    '15m': WindowStats;
+  };
+  by_category_5m: Record<string, WindowStats>;
+  by_method_5m: Record<string, number>;
+  by_status_5m: Record<string, number>;
+  generated_at: number;
+}
+
+export interface TrafficResponse {
+  traffic: TrafficMetrics;
+  generated_at: string;
+}
+
+export interface TopErrorEntry {
+  error_type: string;
+  count: number;
+}
+
+export interface TopEventEntry {
+  event: string;
+  count: number;
+}
+
+export interface HourlyTrendEntry {
+  hour: string;
+  total_events: number;
+  error_count: number;
+}
+
+export interface ProjectErrorEntry {
+  project_id: string;
+  error_count: number;
+}
+
+export interface RecentError {
   id: string;
   project_id: string | null;
-  service_kind: string;
-  instance_id: string | null;
-  region: string | null;
-  started_at: string;
-  ended_at: string | null;
-  duration_ms: number | null;
-  vcpu_count: number;
-  memory_gb: number;
-  compute_cost_usd: number;
-  network_cost_usd: number;
-  storage_cost_usd: number;
-  total_cost_usd: number;
-  metadata: Record<string, unknown> | null;
+  event: string;
+  level: string;
+  phase: string | null;
+  message: string | null;
+  error_type: string | null;
+  details: Record<string, unknown>;
   created_at: string;
 }
 
-export interface InfraPricingRow {
-  provider: string;
-  resource_kind: string;
-  rate_usd: number;
-  region: string | null;
-  notes: string | null;
-  effective_at: string;
+export interface ErrorReportResponse {
+  window_hours: number;
+  total_events: number;
+  total_errors: number;
+  error_rate: number;
+  top_error_types: TopErrorEntry[];
+  top_error_events: TopEventEntry[];
+  errors_by_project: ProjectErrorEntry[];
+  hourly_trend: HourlyTrendEntry[];
+  recent_errors: RecentError[];
+  generated_at: string;
 }
 
-export async function fetchInfraCosts(
-  teamId: string,
-  opts: TeamConsoleApiOptions & { days?: number },
-): Promise<{ days: number; daily: InfraCostDaily[] }> {
-  const params = new URLSearchParams();
-  if (opts.days != null) params.set('days', String(opts.days));
-  const query = params.toString() ? `?${params.toString()}` : '';
-  return request(`/api/team/${encodeURIComponent(teamId)}/infra-costs${query}`, opts);
-}
-
-export async function fetchInfraCostsMtd(
+export async function fetchSystemHealth(
   teamId: string,
   opts: TeamConsoleApiOptions,
-): Promise<InfraCostMtd> {
-  return request(`/api/team/${encodeURIComponent(teamId)}/infra-costs/mtd`, opts);
+): Promise<SystemHealthResponse> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/system-health`, opts);
 }
 
-export async function fetchInfraSessions(
+export async function fetchTrafficMetrics(
   teamId: string,
-  opts: TeamConsoleApiOptions & { limit?: number; offset?: number; serviceKind?: string },
-): Promise<{ sessions: InfraCostSession[]; limit: number; offset: number }> {
+  opts: TeamConsoleApiOptions,
+): Promise<TrafficResponse> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/traffic`, opts);
+}
+
+export async function fetchErrorReport(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { hours?: number; limit?: number },
+): Promise<ErrorReportResponse> {
   const params = new URLSearchParams();
+  if (opts.hours != null) params.set('hours', String(opts.hours));
   if (opts.limit != null) params.set('limit', String(opts.limit));
-  if (opts.offset != null) params.set('offset', String(opts.offset));
-  if (opts.serviceKind) params.set('service_kind', opts.serviceKind);
   const query = params.toString() ? `?${params.toString()}` : '';
-  return request(`/api/team/${encodeURIComponent(teamId)}/infra-costs/sessions${query}`, opts);
-}
-
-export async function fetchInfraPricing(
-  teamId: string,
-  opts: TeamConsoleApiOptions,
-): Promise<{ pricing: InfraPricingRow[] }> {
-  return request(`/api/team/${encodeURIComponent(teamId)}/infra-pricing`, opts);
+  return request(`/api/team/${encodeURIComponent(teamId)}/error-report${query}`, opts);
 }
 ```
 
@@ -64685,6 +65374,260 @@ def main():
 
 if __name__ == "__main__":
     main()
+```
+
+## `gateway_metrics.py`
+
+```python
+"""Lightweight in-memory request metrics for the web gateway.
+
+Tracks request counts, error rates, and latency percentiles in sliding
+time windows.  Designed for single-replica Railway deployments; the
+data is process-local and resets on restart — no external dependencies.
+
+Usage:
+    from gateway_metrics import get_metrics_collector, MetricsMiddleware
+
+    app.add_middleware(MetricsMiddleware)
+    collector = get_metrics_collector()
+    snapshot = collector.snapshot()
+"""
+
+from __future__ import annotations
+
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Any
+
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+from starlette.responses import Response
+from starlette.types import ASGIApp
+
+# ---------------------------------------------------------------------------
+# Route categorisation
+# ---------------------------------------------------------------------------
+
+_ROUTE_CATEGORIES = [
+    ("/api/team/", "team_console"),
+    ("/api/projects/", "project_api"),
+    ("/api/health", "health"),
+    ("/health", "health"),
+    ("/ready", "health"),
+    ("/bridge/", "bridge"),
+    ("/auth/", "auth"),
+    ("/runtime/", "runtime"),
+]
+
+
+def _categorise_route(path: str) -> str:
+    for prefix, category in _ROUTE_CATEGORIES:
+        if path.startswith(prefix):
+            return category
+    if path.startswith("/assets/") or path.endswith((".js", ".css", ".ico", ".png", ".svg")):
+        return "static"
+    return "other"
+
+
+# ---------------------------------------------------------------------------
+# Data structures
+# ---------------------------------------------------------------------------
+
+@dataclass
+class _RequestRecord:
+    timestamp: float
+    method: str
+    category: str
+    status_code: int
+    latency_ms: float
+
+
+@dataclass
+class _WindowStats:
+    window_seconds: int
+    request_count: int = 0
+    error_4xx: int = 0
+    error_5xx: int = 0
+    latencies: list[float] = field(default_factory=list)
+
+    @property
+    def error_rate(self) -> float:
+        if self.request_count == 0:
+            return 0.0
+        return (self.error_4xx + self.error_5xx) / self.request_count
+
+    @property
+    def requests_per_minute(self) -> float:
+        if self.window_seconds == 0:
+            return 0.0
+        return (self.request_count / self.window_seconds) * 60.0
+
+    def percentile(self, p: float) -> float:
+        if not self.latencies:
+            return 0.0
+        sorted_l = sorted(self.latencies)
+        idx = int(len(sorted_l) * p / 100.0)
+        idx = min(idx, len(sorted_l) - 1)
+        return sorted_l[idx]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "window_seconds": self.window_seconds,
+            "request_count": self.request_count,
+            "error_4xx": self.error_4xx,
+            "error_5xx": self.error_5xx,
+            "error_rate": round(self.error_rate, 4),
+            "requests_per_minute": round(self.requests_per_minute, 2),
+            "latency_p50_ms": round(self.percentile(50), 2),
+            "latency_p95_ms": round(self.percentile(95), 2),
+            "latency_p99_ms": round(self.percentile(99), 2),
+            "latency_avg_ms": round(
+                sum(self.latencies) / len(self.latencies), 2
+            ) if self.latencies else 0.0,
+        }
+
+
+# ---------------------------------------------------------------------------
+# Collector
+# ---------------------------------------------------------------------------
+
+_MAX_RECORDS = 50_000  # cap memory; ~4MB at worst
+
+
+class MetricsCollector:
+    """Thread-safe sliding-window request metrics store."""
+
+    def __init__(self) -> None:
+        self._records: deque[_RequestRecord] = deque(maxlen=_MAX_RECORDS)
+        self._boot_time: float = time.time()
+
+    def record(
+        self,
+        method: str,
+        path: str,
+        status_code: int,
+        latency_ms: float,
+    ) -> None:
+        self._records.append(_RequestRecord(
+            timestamp=time.time(),
+            method=method,
+            category=_categorise_route(path),
+            status_code=status_code,
+            latency_ms=latency_ms,
+        ))
+
+    def _window_stats(self, seconds: int) -> _WindowStats:
+        cutoff = time.time() - seconds
+        stats = _WindowStats(window_seconds=seconds)
+        for rec in self._records:
+            if rec.timestamp < cutoff:
+                continue
+            stats.request_count += 1
+            if 400 <= rec.status_code < 500:
+                stats.error_4xx += 1
+            elif rec.status_code >= 500:
+                stats.error_5xx += 1
+            stats.latencies.append(rec.latency_ms)
+        return stats
+
+    def _category_breakdown(self, seconds: int) -> dict[str, dict[str, Any]]:
+        cutoff = time.time() - seconds
+        buckets: dict[str, _WindowStats] = {}
+        for rec in self._records:
+            if rec.timestamp < cutoff:
+                continue
+            if rec.category not in buckets:
+                buckets[rec.category] = _WindowStats(window_seconds=seconds)
+            b = buckets[rec.category]
+            b.request_count += 1
+            if 400 <= rec.status_code < 500:
+                b.error_4xx += 1
+            elif rec.status_code >= 500:
+                b.error_5xx += 1
+            b.latencies.append(rec.latency_ms)
+        return {cat: stats.to_dict() for cat, stats in sorted(buckets.items())}
+
+    def _method_breakdown(self, seconds: int) -> dict[str, int]:
+        cutoff = time.time() - seconds
+        methods: dict[str, int] = {}
+        for rec in self._records:
+            if rec.timestamp < cutoff:
+                continue
+            methods[rec.method] = methods.get(rec.method, 0) + 1
+        return dict(sorted(methods.items()))
+
+    def _status_breakdown(self, seconds: int) -> dict[str, int]:
+        cutoff = time.time() - seconds
+        statuses: dict[str, int] = {}
+        for rec in self._records:
+            if rec.timestamp < cutoff:
+                continue
+            bucket = f"{rec.status_code // 100}xx"
+            statuses[bucket] = statuses.get(bucket, 0) + 1
+        return dict(sorted(statuses.items()))
+
+    def snapshot(self) -> dict[str, Any]:
+        now = time.time()
+        return {
+            "uptime_seconds": round(now - self._boot_time, 1),
+            "total_records_buffered": len(self._records),
+            "windows": {
+                "1m": self._window_stats(60).to_dict(),
+                "5m": self._window_stats(300).to_dict(),
+                "15m": self._window_stats(900).to_dict(),
+            },
+            "by_category_5m": self._category_breakdown(300),
+            "by_method_5m": self._method_breakdown(300),
+            "by_status_5m": self._status_breakdown(300),
+            "generated_at": now,
+        }
+
+
+# ---------------------------------------------------------------------------
+# Singleton
+# ---------------------------------------------------------------------------
+
+_collector: MetricsCollector | None = None
+
+
+def get_metrics_collector() -> MetricsCollector:
+    global _collector
+    if _collector is None:
+        _collector = MetricsCollector()
+    return _collector
+
+
+# ---------------------------------------------------------------------------
+# ASGI middleware
+# ---------------------------------------------------------------------------
+
+class MetricsMiddleware(BaseHTTPMiddleware):
+    """Records request latency and status for every HTTP request."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        super().__init__(app)
+        self._collector = get_metrics_collector()
+
+    async def dispatch(self, request: Request, call_next) -> Response:  # type: ignore[override]
+        start = time.monotonic()
+        response: Response | None = None
+        status_code = 500
+        try:
+            response = await call_next(request)
+            status_code = response.status_code
+            return response
+        except Exception:
+            status_code = 500
+            raise
+        finally:
+            elapsed_ms = (time.monotonic() - start) * 1000.0
+            self._collector.record(
+                method=request.method,
+                path=request.url.path,
+                status_code=status_code,
+                latency_ms=elapsed_ms,
+            )
 ```
 
 ## `generate_project_cover.py`
@@ -90831,434 +91774,6 @@ if __name__ == "__main__":
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-```
-
-## `infra_cost_tracker.py`
-
-```python
-"""Railway infrastructure cost tracking — compute, network, and storage.
-
-Mirrors the architecture of ``usage_tracking.py``: bounded asyncio.Queue,
-background drain task, self-healing on missing tables, fire-and-forget sync
-adapters.
-
-Each runtime sidecar session (``server.py`` process spawned by the gateway)
-and pipeline worker run records one row into ``screenwire_infra_costs``.
-The row opens when the process starts and closes when it exits, with the
-duration and resource dimensions filled in so the DB trigger can compute
-costs from the ``screenwire_infra_pricing`` rate card.
-
-The daily rollup trigger on the table maintains
-``screenwire_infra_cost_daily`` for the Team Console dashboard.
-
-Table shape lives in
-``supabase/migrations/20260430000000_infra_cost_tracking.sql``.
-"""
-
-from __future__ import annotations
-
-import asyncio
-import logging
-import os
-import time
-import uuid
-from contextlib import asynccontextmanager, contextmanager
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any
-
-from supabase_persistence import (
-    SupabasePersistence,
-    get_supabase_persistence,
-)
-
-logger = logging.getLogger("infra_cost_tracker")
-
-INFRA_COSTS_TABLE = "screenwire_infra_costs"
-INFRA_PRICING_TABLE = "screenwire_infra_pricing"
-
-_INFRA_DISABLED_UNTIL: float = 0.0
-_INFRA_COOLDOWN_SECONDS = 300
-
-# ---------------------------------------------------------------------------
-# Fallback pricing — used when the DB rate card is unreachable.
-# Rates match the seed rows in the migration.
-# ---------------------------------------------------------------------------
-
-FALLBACK_RAILWAY_PRICING: dict[str, float] = {
-    "vcpu_per_minute": 0.000231,
-    "memory_gb_per_minute": 0.000231,
-    "network_egress_per_gb": 0.10,
-    "storage_per_gb_month": 0.25,
-}
-
-
-def estimate_compute_cost(
-    *,
-    vcpu_count: float = 1.0,
-    memory_gb: float = 0.5,
-    duration_minutes: float,
-) -> float:
-    vcpu_rate = FALLBACK_RAILWAY_PRICING["vcpu_per_minute"]
-    mem_rate = FALLBACK_RAILWAY_PRICING["memory_gb_per_minute"]
-    return round(
-        vcpu_count * duration_minutes * vcpu_rate
-        + memory_gb * duration_minutes * mem_rate,
-        6,
-    )
-
-
-def estimate_network_cost(*, egress_mb: float) -> float:
-    rate = FALLBACK_RAILWAY_PRICING["network_egress_per_gb"]
-    return round(egress_mb / 1024.0 * rate, 6)
-
-
-# ---------------------------------------------------------------------------
-# Handle returned by start_session
-# ---------------------------------------------------------------------------
-
-@dataclass(slots=True)
-class InfraCostHandle:
-    id: str
-    project_id: str | None
-    team_id: str | None
-    user_id: str | None
-    service_kind: str
-    instance_id: str | None
-    region: str | None
-    vcpu_count: float
-    memory_gb: float
-    started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
-    metadata: dict[str, Any] = field(default_factory=dict)
-
-
-def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def _iso(value: datetime | None) -> str | None:
-    if value is None:
-        return None
-    return value.astimezone(timezone.utc).isoformat()
-
-
-# ---------------------------------------------------------------------------
-# Async tracker
-# ---------------------------------------------------------------------------
-
-class InfraCostTracker:
-    """Bounded-queue writer for infrastructure cost rows.
-
-    Same model as ``UsageTracker`` — non-blocking, self-healing,
-    singleton-per-process via ``get_infra_tracker()``.
-    """
-
-    def __init__(self, persistence: SupabasePersistence, *, max_queued: int = 512):
-        self._persistence = persistence
-        self._queue: asyncio.Queue[tuple[str, str, dict[str, Any]]] = asyncio.Queue(
-            maxsize=max_queued
-        )
-        self._task: asyncio.Task[None] | None = None
-        self._loop: asyncio.AbstractEventLoop | None = None
-        self._team_cache: dict[str, str | None] = {}
-
-    # ---- lifecycle ----
-
-    def ensure_running(self, loop: asyncio.AbstractEventLoop | None = None) -> None:
-        if self._task is not None and not self._task.done():
-            return
-        resolved_loop = loop or asyncio.get_event_loop()
-        self._loop = resolved_loop
-        self._task = resolved_loop.create_task(self._drain())
-
-    async def _drain(self) -> None:
-        while True:
-            try:
-                method, table, row = await self._queue.get()
-            except asyncio.CancelledError:
-                return
-            try:
-                await self._write(method, table, row)
-            except Exception as exc:
-                logger.debug("infra_tracker_write_failed: %s", exc)
-            finally:
-                try:
-                    self._queue.task_done()
-                except Exception as _exc:
-                    logger.debug("Queue task_done failed: %s", _exc, exc_info=True)
-
-    async def _write(self, method: str, table: str, row: dict[str, Any]) -> None:
-        global _INFRA_DISABLED_UNTIL
-        if time.monotonic() < _INFRA_DISABLED_UNTIL:
-            return
-        try:
-            if method == "PATCH":
-                row_id = row.pop("_patch_id", None)
-                if row_id:
-                    await self._persistence._request(  # noqa: SLF001
-                        "PATCH",
-                        f"/rest/v1/{table}",
-                        params={"id": f"eq.{row_id}"},
-                        headers=self._persistence._headers({"Prefer": "return=minimal"}),  # noqa: SLF001
-                        json=row,
-                    )
-                    return
-            await self._persistence._request(  # noqa: SLF001
-                "POST",
-                f"/rest/v1/{table}",
-                headers=self._persistence._headers({"Prefer": "return=minimal"}),  # noqa: SLF001
-                json=row,
-            )
-        except RuntimeError as exc:
-            text = str(exc)
-            if "relation" in text and INFRA_COSTS_TABLE in text:
-                _INFRA_DISABLED_UNTIL = time.monotonic() + _INFRA_COOLDOWN_SECONDS
-                logger.warning(
-                    "Infra cost tables missing; pausing writes for %ds (self-heals after migration).",
-                    _INFRA_COOLDOWN_SECONDS,
-                )
-                return
-            logger.debug("infra_tracker_transport: %s", text)
-
-    # ---- team resolution ----
-
-    async def _team_for_project(self, project_id: str | None) -> str | None:
-        if not project_id:
-            return None
-        cached = self._team_cache.get(project_id)
-        if cached is not None or project_id in self._team_cache:
-            return cached
-        try:
-            rows = await self._persistence.select_rows(
-                "screenwire_projects",
-                filters={"id": f"eq.{project_id}", "select": "team_id"},
-                columns="team_id",
-            )
-        except Exception:
-            rows = []
-        team_id = None
-        if rows:
-            team_id = rows[0].get("team_id")
-        self._team_cache[project_id] = team_id
-        return team_id
-
-    # ---- public API ----
-
-    async def start_session(
-        self,
-        *,
-        project_id: str | None = None,
-        service_kind: str = "runtime_sidecar",
-        user_id: str | None = None,
-        team_id: str | None = None,
-        instance_id: str | None = None,
-        region: str | None = None,
-        vcpu_count: float = 1.0,
-        memory_gb: float = 0.5,
-        metadata: dict[str, Any] | None = None,
-    ) -> InfraCostHandle:
-        resolved_team = team_id or await self._team_for_project(project_id)
-        handle = InfraCostHandle(
-            id=str(uuid.uuid4()),
-            project_id=project_id,
-            team_id=resolved_team,
-            user_id=user_id,
-            service_kind=service_kind,
-            instance_id=instance_id or os.getenv("RAILWAY_DEPLOYMENT_ID"),
-            region=region or os.getenv("RAILWAY_REGION", "us-west1"),
-            vcpu_count=vcpu_count,
-            memory_gb=memory_gb,
-            metadata=dict(metadata or {}),
-        )
-        payload: dict[str, Any] = {
-            "id": handle.id,
-            "project_id": project_id,
-            "team_id": resolved_team,
-            "user_id": user_id,
-            "service_kind": service_kind,
-            "instance_id": handle.instance_id,
-            "region": handle.region,
-            "started_at": _iso(handle.started_at),
-            "vcpu_count": handle.vcpu_count,
-            "memory_gb": handle.memory_gb,
-            "metadata": handle.metadata,
-        }
-        await self._enqueue("POST", INFRA_COSTS_TABLE, payload)
-        return handle
-
-    async def end_session(
-        self,
-        handle: InfraCostHandle,
-        *,
-        network_egress_mb: float = 0.0,
-        storage_gb: float = 0.0,
-        metadata: dict[str, Any] | None = None,
-    ) -> None:
-        ended_at = _utc_now()
-        duration_ms = max(0, int((ended_at - handle.started_at).total_seconds() * 1000))
-        duration_minutes = duration_ms / 60_000.0
-
-        compute_cost = estimate_compute_cost(
-            vcpu_count=handle.vcpu_count,
-            memory_gb=handle.memory_gb,
-            duration_minutes=duration_minutes,
-        )
-        network_cost = estimate_network_cost(egress_mb=network_egress_mb)
-
-        merged_metadata = {**handle.metadata, **(metadata or {})}
-        patch: dict[str, Any] = {
-            "_patch_id": handle.id,
-            "ended_at": _iso(ended_at),
-            "duration_ms": duration_ms,
-            "network_egress_mb": round(network_egress_mb, 2),
-            "network_cost_usd": network_cost,
-            "storage_gb": round(storage_gb, 4),
-            "compute_cost_usd": compute_cost,
-            "total_cost_usd": round(compute_cost + network_cost, 6),
-            "metadata": merged_metadata,
-        }
-        await self._enqueue("PATCH", INFRA_COSTS_TABLE, patch)
-
-    # ---- internal queue helper ----
-
-    async def _enqueue(self, method: str, table: str, row: dict[str, Any]) -> None:
-        self.ensure_running()
-        try:
-            self._queue.put_nowait((method, table, row))
-        except asyncio.QueueFull:
-            logger.warning(
-                "infra_tracker queue full (size=%d); dropping %s row",
-                self._queue.maxsize,
-                table,
-            )
-
-
-# ---------------------------------------------------------------------------
-# Module singleton
-# ---------------------------------------------------------------------------
-
-_TRACKER: InfraCostTracker | None = None
-
-
-def get_infra_tracker() -> InfraCostTracker | None:
-    """Return the process-wide tracker, or None if Supabase is not configured."""
-    global _TRACKER
-    if _TRACKER is not None:
-        return _TRACKER
-    persistence = get_supabase_persistence()
-    if persistence is None:
-        return None
-    _TRACKER = InfraCostTracker(persistence)
-    return _TRACKER
-
-
-def install_infra_tracker(loop: asyncio.AbstractEventLoop | None = None) -> None:
-    """Start the drain task. Safe to call repeatedly."""
-    tracker = get_infra_tracker()
-    if tracker is None:
-        return
-    tracker.ensure_running(loop=loop)
-
-
-# ---------------------------------------------------------------------------
-# Fire-and-forget sync adapters
-# ---------------------------------------------------------------------------
-
-def _submit_coroutine(coro: Any) -> None:
-    tracker = get_infra_tracker()
-    if tracker is None:
-        coro.close()
-        return
-    loop = tracker._loop  # noqa: SLF001
-    if loop is not None and loop.is_running():
-        asyncio.run_coroutine_threadsafe(coro, loop)
-        return
-    try:
-        asyncio.get_event_loop().create_task(coro)
-    except RuntimeError:
-        try:
-            asyncio.run(coro)
-        except Exception as _exc:
-            logger.debug("Synchronous infra drain failed: %s", _exc, exc_info=True)
-
-
-def start_session_sync(**kwargs: Any) -> InfraCostHandle | None:
-    """Sync fire-and-forget session start. Returns a handle for later end_session_sync."""
-    tracker = get_infra_tracker()
-    if tracker is None:
-        return None
-    handle = InfraCostHandle(
-        id=str(uuid.uuid4()),
-        project_id=kwargs.get("project_id"),
-        team_id=kwargs.get("team_id"),
-        user_id=kwargs.get("user_id"),
-        service_kind=kwargs.get("service_kind", "runtime_sidecar"),
-        instance_id=kwargs.get("instance_id") or os.getenv("RAILWAY_DEPLOYMENT_ID"),
-        region=kwargs.get("region") or os.getenv("RAILWAY_REGION", "us-west1"),
-        vcpu_count=kwargs.get("vcpu_count", 1.0),
-        memory_gb=kwargs.get("memory_gb", 0.5),
-        metadata=dict(kwargs.get("metadata") or {}),
-    )
-    _submit_coroutine(tracker.start_session(**kwargs))
-    return handle
-
-
-def end_session_sync(handle: InfraCostHandle, **kwargs: Any) -> None:
-    """Sync fire-and-forget session end."""
-    tracker = get_infra_tracker()
-    if tracker is None:
-        return
-    _submit_coroutine(tracker.end_session(handle, **kwargs))
-
-
-# ---------------------------------------------------------------------------
-# Context managers
-# ---------------------------------------------------------------------------
-
-@asynccontextmanager
-async def track_infra_session(
-    *,
-    project_id: str | None = None,
-    service_kind: str = "runtime_sidecar",
-    **kwargs: Any,
-):
-    """Async context manager that opens an infra cost row on entry and
-    closes it on exit with computed costs.
-
-    Example:
-        async with track_infra_session(project_id=pid, service_kind="runtime_sidecar") as session:
-            # ... run sidecar ...
-            pass
-    """
-    tracker = get_infra_tracker()
-    if tracker is None:
-        yield None
-        return
-    handle = await tracker.start_session(
-        project_id=project_id, service_kind=service_kind, **kwargs
-    )
-    try:
-        yield handle
-    finally:
-        await tracker.end_session(handle)
-
-
-@contextmanager
-def track_infra_session_sync(
-    *,
-    project_id: str | None = None,
-    service_kind: str = "runtime_sidecar",
-    **kwargs: Any,
-):
-    """Sync context manager for infra cost tracking."""
-    handle = start_session_sync(
-        project_id=project_id, service_kind=service_kind, **kwargs
-    )
-    try:
-        yield handle
-    finally:
-        if handle is not None:
-            end_session_sync(handle)
 ```
 
 ## `launch.sh`
@@ -128811,353 +129326,6 @@ delete from auth.users
 where email = 'test_rls_fix_2026@example.com';
 ```
 
-## `supabase/migrations/20260430000000_infra_cost_tracking.sql`
-
-```
--- Infrastructure cost tracking — Railway compute, storage, and network costs.
---
--- The existing screenwire_usage_jobs / screenwire_token_usage tables cover
--- AI model costs (xAI, Replicate). This migration adds per-session compute
--- cost tracking for Railway runtime sidecars and worker processes so the
--- Team Console can show a unified cost picture: AI + infra.
---
--- The web gateway and worker record one row per sidecar session (spawn →
--- teardown) into `screenwire_infra_costs`. A daily rollup trigger
--- feeds `screenwire_infra_cost_daily` so the dashboard can render 30-day
--- trends without scanning detail rows.
-
--- ---------------------------------------------------------------------------
--- Infra cost detail table — one row per runtime sidecar / worker session.
--- ---------------------------------------------------------------------------
-
-create table if not exists public.screenwire_infra_costs (
-    id                uuid primary key default gen_random_uuid(),
-    project_id        text references public.screenwire_projects(id) on delete set null,
-    team_id           uuid references public.screenwire_teams(id) on delete set null,
-    user_id           uuid references auth.users(id) on delete set null,
-    service_kind      text not null check (service_kind in (
-        'runtime_sidecar', 'pipeline_worker', 'web_gateway', 'media_mirror', 'other'
-    )),
-    instance_id       text,
-    region            text,
-    started_at        timestamptz not null default timezone('utc', now()),
-    ended_at          timestamptz,
-    duration_ms       integer,
-    vcpu_count        numeric(5,2) not null default 1,
-    memory_gb         numeric(5,2) not null default 0.5,
-    compute_cost_usd  numeric(12,6) not null default 0,
-    network_egress_mb numeric(12,2) not null default 0,
-    network_cost_usd  numeric(12,6) not null default 0,
-    storage_gb        numeric(12,4) not null default 0,
-    storage_cost_usd  numeric(12,6) not null default 0,
-    total_cost_usd    numeric(12,6) not null default 0,
-    metadata          jsonb not null default '{}'::jsonb,
-    created_at        timestamptz not null default timezone('utc', now()),
-    updated_at        timestamptz not null default timezone('utc', now())
-);
-
-create index if not exists idx_screenwire_infra_costs_project
-    on public.screenwire_infra_costs(project_id, started_at desc);
-create index if not exists idx_screenwire_infra_costs_team
-    on public.screenwire_infra_costs(team_id, started_at desc);
-create index if not exists idx_screenwire_infra_costs_service
-    on public.screenwire_infra_costs(service_kind, started_at desc);
-create index if not exists idx_screenwire_infra_costs_active
-    on public.screenwire_infra_costs(ended_at) where ended_at is null;
-
--- ---------------------------------------------------------------------------
--- Pricing table for Railway compute resources. Time-versioned like
--- screenwire_model_pricing so historical costs stay accurate.
--- ---------------------------------------------------------------------------
-
-create table if not exists public.screenwire_infra_pricing (
-    id              uuid primary key default gen_random_uuid(),
-    provider        text not null default 'railway',
-    resource_kind   text not null check (resource_kind in (
-        'vcpu_per_minute', 'memory_gb_per_minute', 'network_egress_per_gb', 'storage_per_gb_month'
-    )),
-    rate_usd        numeric(12,8) not null,
-    region          text,
-    notes           text,
-    effective_at    timestamptz not null default timezone('utc', now()),
-    created_at      timestamptz not null default timezone('utc', now())
-);
-
-create index if not exists idx_screenwire_infra_pricing_lookup
-    on public.screenwire_infra_pricing(provider, resource_kind, effective_at desc);
-
--- Resolve the rate in effect at a given time for a (provider, resource_kind).
-create or replace function public.resolve_screenwire_infra_pricing(
-    target_provider      text,
-    target_resource_kind text,
-    at_time              timestamptz default timezone('utc', now())
-)
-returns public.screenwire_infra_pricing
-language sql
-stable
-as $$
-    select *
-    from public.screenwire_infra_pricing
-    where provider      = target_provider
-      and resource_kind = target_resource_kind
-      and effective_at <= at_time
-    order by effective_at desc
-    limit 1;
-$$;
-
--- ---------------------------------------------------------------------------
--- Compute cost from pricing on insert/update. Replaces zero costs with
--- calculated values from the rate card.
--- ---------------------------------------------------------------------------
-
-create or replace function public.compute_screenwire_infra_cost()
-returns trigger
-language plpgsql
-as $$
-declare
-    vcpu_rate  public.screenwire_infra_pricing;
-    mem_rate   public.screenwire_infra_pricing;
-    net_rate   public.screenwire_infra_pricing;
-    store_rate public.screenwire_infra_pricing;
-    duration_minutes numeric;
-begin
-    if new.ended_at is null or new.started_at is null then
-        return new;
-    end if;
-
-    duration_minutes := greatest(
-        extract(epoch from (new.ended_at - new.started_at)) / 60.0,
-        0
-    );
-
-    vcpu_rate  := public.resolve_screenwire_infra_pricing('railway', 'vcpu_per_minute', new.started_at);
-    mem_rate   := public.resolve_screenwire_infra_pricing('railway', 'memory_gb_per_minute', new.started_at);
-    net_rate   := public.resolve_screenwire_infra_pricing('railway', 'network_egress_per_gb', new.started_at);
-    store_rate := public.resolve_screenwire_infra_pricing('railway', 'storage_per_gb_month', new.started_at);
-
-    if coalesce(new.compute_cost_usd, 0) = 0 then
-        new.compute_cost_usd :=
-            coalesce(new.vcpu_count, 1) * duration_minutes * coalesce(vcpu_rate.rate_usd, 0)
-            + coalesce(new.memory_gb, 0.5) * duration_minutes * coalesce(mem_rate.rate_usd, 0);
-    end if;
-
-    if coalesce(new.network_cost_usd, 0) = 0 then
-        new.network_cost_usd :=
-            coalesce(new.network_egress_mb, 0) / 1024.0 * coalesce(net_rate.rate_usd, 0);
-    end if;
-
-    if coalesce(new.storage_cost_usd, 0) = 0 then
-        new.storage_cost_usd :=
-            coalesce(new.storage_gb, 0) * coalesce(store_rate.rate_usd, 0);
-    end if;
-
-    if coalesce(new.total_cost_usd, 0) = 0 then
-        new.total_cost_usd :=
-            new.compute_cost_usd + new.network_cost_usd + new.storage_cost_usd;
-    end if;
-
-    return new;
-end;
-$$;
-
-drop trigger if exists trg_compute_screenwire_infra_cost on public.screenwire_infra_costs;
-create trigger trg_compute_screenwire_infra_cost
-    before insert or update on public.screenwire_infra_costs
-    for each row execute function public.compute_screenwire_infra_cost();
-
--- ---------------------------------------------------------------------------
--- Daily rollup for infra costs. One row per (team, service_kind, day).
--- ---------------------------------------------------------------------------
-
-create table if not exists public.screenwire_infra_cost_daily (
-    id                uuid primary key default gen_random_uuid(),
-    team_id           uuid references public.screenwire_teams(id) on delete set null,
-    service_kind      text not null,
-    day               date not null,
-    session_count     integer not null default 0,
-    total_duration_ms bigint not null default 0,
-    compute_cost_usd  numeric(14,6) not null default 0,
-    network_cost_usd  numeric(14,6) not null default 0,
-    storage_cost_usd  numeric(14,6) not null default 0,
-    total_cost_usd    numeric(14,6) not null default 0,
-    updated_at        timestamptz not null default timezone('utc', now()),
-    unique (team_id, service_kind, day)
-);
-
-create index if not exists idx_screenwire_infra_cost_daily_team_day
-    on public.screenwire_infra_cost_daily(team_id, day desc);
-
-create or replace function public.apply_screenwire_infra_cost_rollup()
-returns trigger
-language plpgsql
-as $$
-declare
-    cost_day date;
-begin
-    cost_day := coalesce(new.started_at, new.created_at, timezone('utc', now()))::date;
-
-    insert into public.screenwire_infra_cost_daily (
-        team_id, service_kind, day,
-        session_count, total_duration_ms,
-        compute_cost_usd, network_cost_usd, storage_cost_usd, total_cost_usd,
-        updated_at
-    )
-    values (
-        new.team_id,
-        new.service_kind,
-        cost_day,
-        1,
-        coalesce(new.duration_ms, 0),
-        coalesce(new.compute_cost_usd, 0),
-        coalesce(new.network_cost_usd, 0),
-        coalesce(new.storage_cost_usd, 0),
-        coalesce(new.total_cost_usd, 0),
-        timezone('utc', now())
-    )
-    on conflict (team_id, service_kind, day)
-    do update set
-        session_count     = screenwire_infra_cost_daily.session_count + 1,
-        total_duration_ms = screenwire_infra_cost_daily.total_duration_ms + coalesce(new.duration_ms, 0),
-        compute_cost_usd  = screenwire_infra_cost_daily.compute_cost_usd + coalesce(new.compute_cost_usd, 0),
-        network_cost_usd  = screenwire_infra_cost_daily.network_cost_usd + coalesce(new.network_cost_usd, 0),
-        storage_cost_usd  = screenwire_infra_cost_daily.storage_cost_usd + coalesce(new.storage_cost_usd, 0),
-        total_cost_usd    = screenwire_infra_cost_daily.total_cost_usd + coalesce(new.total_cost_usd, 0),
-        updated_at        = timezone('utc', now());
-
-    return new;
-end;
-$$;
-
-drop trigger if exists trg_apply_screenwire_infra_cost_rollup on public.screenwire_infra_costs;
-create trigger trg_apply_screenwire_infra_cost_rollup
-    after insert or update on public.screenwire_infra_costs
-    for each row
-    when (new.ended_at is not null)
-    execute function public.apply_screenwire_infra_cost_rollup();
-
--- ---------------------------------------------------------------------------
--- Month-to-date infra cost for a team.
--- ---------------------------------------------------------------------------
-
-create or replace function public.screenwire_team_infra_cost_mtd(target_team_id uuid)
-returns table (
-    team_id          uuid,
-    month_start      date,
-    session_count    bigint,
-    total_duration_ms bigint,
-    compute_cost_usd numeric(14,6),
-    network_cost_usd numeric(14,6),
-    storage_cost_usd numeric(14,6),
-    total_cost_usd   numeric(14,6)
-)
-language sql
-stable
-as $$
-    with bounds as (
-        select date_trunc('month', timezone('utc', now()))::date as start_day
-    )
-    select
-        target_team_id                                        as team_id,
-        (select start_day from bounds)                        as month_start,
-        coalesce(sum(d.session_count), 0)::bigint             as session_count,
-        coalesce(sum(d.total_duration_ms), 0)::bigint         as total_duration_ms,
-        coalesce(sum(d.compute_cost_usd), 0)                  as compute_cost_usd,
-        coalesce(sum(d.network_cost_usd), 0)                  as network_cost_usd,
-        coalesce(sum(d.storage_cost_usd), 0)                  as storage_cost_usd,
-        coalesce(sum(d.total_cost_usd), 0)                    as total_cost_usd
-    from bounds
-    left join public.screenwire_infra_cost_daily d
-      on d.team_id = target_team_id
-     and d.day    >= bounds.start_day
-     and d.day    <  (bounds.start_day + interval '1 month')::date;
-$$;
-
--- ---------------------------------------------------------------------------
--- Row-Level Security
--- ---------------------------------------------------------------------------
-
-alter table public.screenwire_infra_costs       enable row level security;
-alter table public.screenwire_infra_pricing     enable row level security;
-alter table public.screenwire_infra_cost_daily  enable row level security;
-
--- Infra costs: team members can read, service role manages.
-drop policy if exists "team members read infra costs" on public.screenwire_infra_costs;
-create policy "team members read infra costs"
-on public.screenwire_infra_costs
-for select
-to authenticated
-using (
-    (team_id is not null and public.is_screenwire_team_member(team_id, auth.uid()))
-    or (project_id is not null and public.is_screenwire_project_member(project_id, auth.uid()))
-);
-
-drop policy if exists "service role manages infra costs" on public.screenwire_infra_costs;
-create policy "service role manages infra costs"
-on public.screenwire_infra_costs
-for all
-to service_role
-using (true)
-with check (true);
-
--- Infra pricing: readable by all authenticated, writable by service role.
-drop policy if exists "authenticated can read infra pricing" on public.screenwire_infra_pricing;
-create policy "authenticated can read infra pricing"
-on public.screenwire_infra_pricing
-for select
-to authenticated
-using (true);
-
-drop policy if exists "service role manages infra pricing" on public.screenwire_infra_pricing;
-create policy "service role manages infra pricing"
-on public.screenwire_infra_pricing
-for all
-to service_role
-using (true)
-with check (true);
-
--- Daily rollup: team members can read, service role manages.
-drop policy if exists "team members read infra daily" on public.screenwire_infra_cost_daily;
-create policy "team members read infra daily"
-on public.screenwire_infra_cost_daily
-for select
-to authenticated
-using (
-    team_id is not null and public.is_screenwire_team_member(team_id, auth.uid())
-);
-
-drop policy if exists "service role manages infra daily" on public.screenwire_infra_cost_daily;
-create policy "service role manages infra daily"
-on public.screenwire_infra_cost_daily
-for all
-to service_role
-using (true)
-with check (true);
-
--- ---------------------------------------------------------------------------
--- updated_at triggers
--- ---------------------------------------------------------------------------
-
-drop trigger if exists set_screenwire_infra_costs_updated_at on public.screenwire_infra_costs;
-create trigger set_screenwire_infra_costs_updated_at
-before update on public.screenwire_infra_costs
-for each row execute function public.set_updated_at();
-
--- ---------------------------------------------------------------------------
--- Seed: Railway pricing as of 2026-04-30.
--- Source: https://railway.app/pricing
---   Hobby: $5/mo, Pro: $20/mo. vCPU $0.000231/min, Memory $0.000231/GB/min
---   Egress $0.10/GB, Volume Storage $0.25/GB/month.
--- ---------------------------------------------------------------------------
-
-insert into public.screenwire_infra_pricing (provider, resource_kind, rate_usd, notes, effective_at)
-values
-    ('railway', 'vcpu_per_minute',         0.000231, 'Railway Pro — per vCPU minute', '2026-04-01'),
-    ('railway', 'memory_gb_per_minute',    0.000231, 'Railway Pro — per GB RAM minute', '2026-04-01'),
-    ('railway', 'network_egress_per_gb',   0.10,     'Railway — per GB outbound transfer', '2026-04-01'),
-    ('railway', 'storage_per_gb_month',    0.25,     'Railway Volume Storage — per GB/month', '2026-04-01')
-on conflict do nothing;
-```
-
 ## `supabase/schema.sql`
 
 ```
@@ -134204,118 +134372,305 @@ async def revoke_trial(team_id: str, grant_id: str, request: Request) -> JSONRes
 
 
 # ---------------------------------------------------------------------------
-# Infrastructure cost tracking endpoints
+# System Health, Traffic Metrics, and Error Reporting
+# Admin-gated observability endpoints for permitted members (admin+).
 # ---------------------------------------------------------------------------
 
-@router.get("/{team_id}/infra-costs")
-async def team_infra_costs(
-    team_id: str,
-    request: Request,
-    days: int = Query(30, ge=1, le=365),
-) -> JSONResponse:
-    """Daily infra cost breakdown for the last N days."""
-    viewer = await _fetch_viewer(request)
+@router.get("/{team_id}/system-health")
+async def team_system_health(team_id: str, request: Request) -> JSONResponse:
+    """Aggregated system health: gateway, workers, Supabase, runtimes.
+
+    Admin-only — surfaces circuit breaker states, error rates, latency
+    percentiles, and service configuration that non-admin members should
+    not see.
+    """
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
-    cutoff = (date.today() - timedelta(days=days)).isoformat()
+    # 1. Gateway health (in-process)
+    from web_gateway import _health_base_payload, _probe_supabase_readiness
+    gateway_health = _health_base_payload()
+    supabase_status = await _probe_supabase_readiness()
+    gateway_health["supabaseStatus"] = supabase_status
+
+    # 2. Worker health signals from Supabase
+    worker_signals: list[dict[str, Any]] = []
     try:
-        rows = await _pgrest_get(
-            "screenwire_infra_cost_daily",
-            token=viewer["token"],
+        worker_signals = await _pgrest_service_get(
+            "worker_health_signals",
             params={
-                "team_id": f"eq.{team_id}",
-                "day": f"gte.{cutoff}",
-                "select": "service_kind,day,session_count,total_duration_ms,compute_cost_usd,network_cost_usd,storage_cost_usd,total_cost_usd",
-                "order": "day.desc",
+                "select": "worker_name,service_name,breaker_state,error_rate_60s,avg_latency_ms,p99_latency_ms,concurrency_level,sensitivity_text,updated_at",
+                "order": "updated_at.desc",
             },
         )
     except HTTPException:
-        rows = []
+        pass
 
-    return JSONResponse({"days": days, "daily": rows})
+    # 3. Aggregate health score per service
+    service_health: dict[str, dict[str, Any]] = {}
+    now_ts = datetime.now(timezone.utc)
+    stale_threshold = 120  # seconds
+    for sig in worker_signals:
+        svc = str(sig.get("service_name") or "unknown")
+        if svc not in service_health:
+            service_health[svc] = {
+                "service_name": svc,
+                "worker_count": 0,
+                "healthy_count": 0,
+                "degraded_count": 0,
+                "open_count": 0,
+                "stale_count": 0,
+                "avg_error_rate": 0.0,
+                "max_p99_latency_ms": 0.0,
+                "workers": [],
+            }
+        entry = service_health[svc]
+        entry["worker_count"] += 1
 
+        breaker_state = str(sig.get("breaker_state") or "closed")
+        updated_at_str = str(sig.get("updated_at") or "")
+        is_stale = False
+        try:
+            updated_at = datetime.fromisoformat(updated_at_str.replace("Z", "+00:00"))
+            is_stale = (now_ts - updated_at).total_seconds() > stale_threshold
+        except (ValueError, TypeError):
+            is_stale = True
 
-@router.get("/{team_id}/infra-costs/mtd")
-async def team_infra_costs_mtd(
-    team_id: str,
-    request: Request,
-) -> JSONResponse:
-    """Month-to-date infra cost summary for a team."""
-    viewer = await _fetch_viewer(request)
-    await _ensure_team_member(team_id, viewer["token"])
+        if is_stale:
+            entry["stale_count"] += 1
+        elif breaker_state == "open":
+            entry["open_count"] += 1
+        elif float(sig.get("error_rate_60s") or 0) > 0.1:
+            entry["degraded_count"] += 1
+        else:
+            entry["healthy_count"] += 1
 
-    try:
-        mtd_rows = await _pgrest_rpc(
-            "screenwire_team_infra_cost_mtd",
-            token=viewer["token"],
-            payload={"target_team_id": team_id},
+        entry["avg_error_rate"] += float(sig.get("error_rate_60s") or 0)
+        entry["max_p99_latency_ms"] = max(
+            entry["max_p99_latency_ms"],
+            float(sig.get("p99_latency_ms") or 0),
         )
-        mtd = mtd_rows[0] if isinstance(mtd_rows, list) and mtd_rows else (mtd_rows or {})
-    except HTTPException:
-        mtd = {}
+        entry["workers"].append({
+            "worker_name": sig.get("worker_name"),
+            "breaker_state": breaker_state,
+            "error_rate_60s": float(sig.get("error_rate_60s") or 0),
+            "avg_latency_ms": float(sig.get("avg_latency_ms") or 0),
+            "p99_latency_ms": float(sig.get("p99_latency_ms") or 0),
+            "concurrency_level": int(sig.get("concurrency_level") or 4),
+            "sensitivity_text": sig.get("sensitivity_text"),
+            "updated_at": sig.get("updated_at"),
+            "is_stale": is_stale,
+        })
+
+    for entry in service_health.values():
+        wc = entry["worker_count"]
+        if wc > 0:
+            entry["avg_error_rate"] = round(entry["avg_error_rate"] / wc, 4)
+        entry["max_p99_latency_ms"] = round(entry["max_p99_latency_ms"], 2)
+
+    # 4. Overall system status
+    all_ok = supabase_status == "ok"
+    any_breaker_open = any(
+        s["open_count"] > 0 for s in service_health.values()
+    )
+    high_error_rate = any(
+        s["avg_error_rate"] > 0.2 for s in service_health.values()
+    )
+    if not all_ok or any_breaker_open:
+        overall_status = "degraded"
+    elif high_error_rate:
+        overall_status = "warning"
+    else:
+        overall_status = "healthy"
 
     return JSONResponse({
-        "month_start": mtd.get("month_start"),
-        "session_count": int(mtd.get("session_count") or 0),
-        "total_duration_ms": int(mtd.get("total_duration_ms") or 0),
-        "compute_cost_usd": float(mtd.get("compute_cost_usd") or 0),
-        "network_cost_usd": float(mtd.get("network_cost_usd") or 0),
-        "storage_cost_usd": float(mtd.get("storage_cost_usd") or 0),
-        "total_cost_usd": float(mtd.get("total_cost_usd") or 0),
+        "overall_status": overall_status,
+        "gateway": gateway_health,
+        "supabase_status": supabase_status,
+        "services": list(service_health.values()),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
     })
 
 
-@router.get("/{team_id}/infra-costs/sessions")
-async def team_infra_sessions(
-    team_id: str,
-    request: Request,
-    limit: int = Query(50, ge=1, le=500),
-    offset: int = Query(0, ge=0),
-    service_kind: str | None = Query(None),
-) -> JSONResponse:
-    """Recent infra cost sessions (detail rows)."""
-    viewer = await _fetch_viewer(request)
-    await _ensure_team_member(team_id, viewer["token"])
+@router.get("/{team_id}/traffic")
+async def team_traffic_metrics(team_id: str, request: Request) -> JSONResponse:
+    """Gateway request metrics: throughput, error rates, latency percentiles.
 
-    params: dict[str, Any] = {
-        "team_id": f"eq.{team_id}",
-        "select": "id,project_id,service_kind,instance_id,region,started_at,ended_at,duration_ms,vcpu_count,memory_gb,compute_cost_usd,network_cost_usd,storage_cost_usd,total_cost_usd,metadata,created_at",
-        "order": "started_at.desc",
-        "limit": str(limit),
-        "offset": str(offset),
-    }
-    if service_kind:
-        params["service_kind"] = f"eq.{service_kind}"
-    try:
-        rows = await _pgrest_get("screenwire_infra_costs", token=viewer["token"], params=params)
-    except HTTPException:
-        rows = []
-
-    return JSONResponse({"sessions": rows, "limit": limit, "offset": offset})
-
-
-@router.get("/{team_id}/infra-pricing")
-async def team_infra_pricing(
-    team_id: str,
-    request: Request,
-) -> JSONResponse:
-    """Current infra pricing rate card."""
-    viewer = await _fetch_viewer(request)
+    Admin-only — surfaces per-category traffic breakdown with sliding
+    window statistics (1m, 5m, 15m).
+    """
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     try:
-        rows = await _pgrest_get(
-            "screenwire_infra_pricing",
-            token=viewer["token"],
-            params={
-                "select": "provider,resource_kind,rate_usd,region,notes,effective_at",
-                "order": "effective_at.desc",
-            },
-        )
-    except HTTPException:
-        rows = []
+        from gateway_metrics import get_metrics_collector
+        collector = get_metrics_collector()
+        metrics = collector.snapshot()
+    except ImportError:
+        metrics = {"error": "gateway_metrics module not available"}
 
-    return JSONResponse({"pricing": rows})
+    return JSONResponse({
+        "traffic": metrics,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/error-report")
+async def team_error_report(
+    team_id: str,
+    request: Request,
+    hours: int = Query(24, ge=1, le=168, description="Lookback window in hours"),
+    limit: int = Query(100, ge=1, le=500),
+) -> JSONResponse:
+    """Error aggregation report: trends, top errors, error rate.
+
+    Admin-only — surfaces error frequency by type, hourly trends,
+    top recurring errors, and overall error rate.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+
+    # Fetch all events in the window for this team's projects.
+    # First, get team projects via service role.
+    projects = await _pgrest_service_get(
+        "screenwire_projects",
+        params={
+            "team_id": f"eq.{team_id}",
+            "select": "id",
+        },
+    )
+    project_ids = [p["id"] for p in projects if p.get("id")]
+
+    all_events: list[dict[str, Any]] = []
+    error_events: list[dict[str, Any]] = []
+
+    if project_ids:
+        id_filter = "in.(" + ",".join(project_ids) + ")"
+        # Fetch all events (for total count / error rate)
+        try:
+            all_events = await _pgrest_service_get(
+                "screenwire_pipeline_events",
+                params={
+                    "project_id": id_filter,
+                    "created_at": f"gte.{since}",
+                    "select": "id,level,created_at",
+                    "order": "created_at.desc",
+                    "limit": "5000",
+                },
+            )
+        except HTTPException:
+            all_events = []
+
+        # Fetch error/critical events with full details
+        try:
+            error_events = await _pgrest_service_get(
+                "screenwire_pipeline_events",
+                params={
+                    "project_id": id_filter,
+                    "created_at": f"gte.{since}",
+                    "level": "in.(error,critical)",
+                    "select": "id,project_id,event,level,phase,message,error_type,details,created_at",
+                    "order": "created_at.desc",
+                    "limit": str(limit),
+                },
+            )
+        except HTTPException:
+            error_events = []
+
+    # Compute error rate
+    total_events = len(all_events)
+    total_errors = sum(
+        1 for e in all_events
+        if e.get("level") in ("error", "critical")
+    )
+    error_rate = round(total_errors / max(total_events, 1), 4)
+
+    # Error frequency by type
+    type_counts: dict[str, int] = {}
+    for evt in error_events:
+        error_type = str(evt.get("error_type") or evt.get("event") or "unknown")
+        type_counts[error_type] = type_counts.get(error_type, 0) + 1
+
+    top_errors = sorted(
+        [{"error_type": k, "count": v} for k, v in type_counts.items()],
+        key=lambda x: x["count"],
+        reverse=True,
+    )[:20]
+
+    # Error frequency by event name
+    event_counts: dict[str, int] = {}
+    for evt in error_events:
+        event_name = str(evt.get("event") or "unknown")
+        event_counts[event_name] = event_counts.get(event_name, 0) + 1
+
+    top_events = sorted(
+        [{"event": k, "count": v} for k, v in event_counts.items()],
+        key=lambda x: x["count"],
+        reverse=True,
+    )[:20]
+
+    # Hourly trend (error count per hour)
+    hourly_buckets: dict[str, dict[str, int]] = {}
+    for evt in all_events:
+        ts = str(evt.get("created_at") or "")
+        if len(ts) >= 13:
+            hour_key = ts[:13] + ":00"
+        else:
+            continue
+        if hour_key not in hourly_buckets:
+            hourly_buckets[hour_key] = {"total": 0, "errors": 0}
+        hourly_buckets[hour_key]["total"] += 1
+        if evt.get("level") in ("error", "critical"):
+            hourly_buckets[hour_key]["errors"] += 1
+
+    hourly_trend = sorted(
+        [{"hour": k, "total_events": v["total"], "error_count": v["errors"]}
+         for k, v in hourly_buckets.items()],
+        key=lambda x: x["hour"],
+    )
+
+    # Error frequency by project
+    project_error_counts: dict[str, int] = {}
+    for evt in error_events:
+        pid = str(evt.get("project_id") or "unknown")
+        project_error_counts[pid] = project_error_counts.get(pid, 0) + 1
+
+    errors_by_project = sorted(
+        [{"project_id": k, "error_count": v} for k, v in project_error_counts.items()],
+        key=lambda x: x["error_count"],
+        reverse=True,
+    )[:20]
+
+    # Recent errors (detail rows)
+    recent_errors = [
+        {
+            "id": e.get("id"),
+            "project_id": e.get("project_id"),
+            "event": e.get("event"),
+            "level": e.get("level"),
+            "phase": e.get("phase"),
+            "message": e.get("message"),
+            "error_type": e.get("error_type"),
+            "details": e.get("details") or {},
+            "created_at": e.get("created_at"),
+        }
+        for e in error_events[:50]
+    ]
+
+    return JSONResponse({
+        "window_hours": hours,
+        "total_events": total_events,
+        "total_errors": total_errors,
+        "error_rate": error_rate,
+        "top_error_types": top_errors,
+        "top_error_events": top_events,
+        "errors_by_project": errors_by_project,
+        "hourly_trend": hourly_trend,
+        "recent_errors": recent_errors,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
 ```
 
 ## `telemetry.py`
@@ -139236,14 +139591,6 @@ class RuntimeManager:
             process.kill()
             await asyncio.to_thread(process.wait)
 
-        if handle.infra_cost_handle is not None:
-            try:
-                from infra_cost_tracker import get_infra_tracker
-                tracker = get_infra_tracker()
-                if tracker is not None:
-                    await tracker.end_session(handle.infra_cost_handle)
-            except Exception as _exc:
-                gateway_log(logging.DEBUG, "infra_cost_end_failed", error=str(_exc)[:200])
         self.backends.pop(project_id, None)
         if self.last_selected_project_id == project_id:
             self.last_selected_project_id = None
@@ -139316,17 +139663,6 @@ class RuntimeManager:
                 stdout=sys.stdout,
                 stderr=sys.stderr,
             )
-            infra_handle = None
-            try:
-                from infra_cost_tracker import get_infra_tracker
-                tracker = get_infra_tracker()
-                if tracker is not None:
-                    infra_handle = await tracker.start_session(
-                        project_id=project_id,
-                        service_kind="runtime_sidecar",
-                    )
-            except Exception as _exc:
-                gateway_log(logging.DEBUG, "infra_cost_start_failed", error=str(_exc)[:200])
             self.backends[project_id] = RuntimeHandle(
                 project_id=project_id,
                 port=port,
@@ -139334,7 +139670,6 @@ class RuntimeManager:
                 process=process,
                 spawned_monotonic=time.monotonic(),
                 last_used_monotonic=time.monotonic(),
-                infra_cost_handle=infra_handle,
             )
             gateway_log(
                 logging.INFO,
@@ -139493,7 +139828,6 @@ class RuntimeHandle:
     process: subprocess.Popen[bytes]
     spawned_monotonic: float = 0.0
     last_used_monotonic: float = 0.0
-    infra_cost_handle: Any = None
 
 
 runtime_manager = RuntimeManager()
@@ -139745,6 +140079,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Request metrics middleware — lightweight in-memory request counters,
+# error rates, and latency percentiles.  Must be added AFTER CORS so
+# CORS preflight responses are still tracked, and BEFORE the
+# correlation middleware so timing includes the full request lifecycle.
+try:
+    from gateway_metrics import MetricsMiddleware
+    app.add_middleware(MetricsMiddleware)
+except Exception as _metrics_exc:  # pragma: no cover - defensive import guard
+    logging.getLogger("gateway").warning(
+        "gateway_metrics_middleware_import_failed: %s", _metrics_exc,
+    )
+
 # OBJ-018b: Idempotency-Key middleware, re-enabled as a pure ASGI class
 # (`IdempotencyASGIMiddleware` in idempotency.py). Non-eligible requests
 # are passed straight through `self.app(scope, receive, send)` with no
@@ -139892,18 +140238,6 @@ async def startup_event() -> None:
         gateway_log(
             logging.WARNING,
             "usage_tracker_install_failed",
-            error=str(exc)[:300],
-        )
-
-    # Infrastructure cost tracker: records Railway compute sessions for
-    # the Team Console cost dashboard. No-op when Supabase is absent.
-    try:
-        from infra_cost_tracker import install_infra_tracker
-        install_infra_tracker()
-    except Exception as exc:
-        gateway_log(
-            logging.WARNING,
-            "infra_tracker_install_failed",
             error=str(exc)[:300],
         )
 
