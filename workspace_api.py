@@ -3550,6 +3550,14 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
         base = {
             "id": frame_id,
             "storyboardId": frame_id,
+            # Scene linkage on every timeline frame. _build_storyboard_frames
+            # pulls sceneId from the same manifest_frame and surfaces it
+            # correctly; the timeline builder previously dropped it,
+            # leaving the studio unable to group timeline frames by
+            # scene, render scene boundaries, or wire the scene-jump
+            # navigation. The two builders should agree on every
+            # cross-reference field — this brings them in sync.
+            "sceneId": frame.get("sceneId") or "",
             "sequence": _sequence_for_frame(frame, len(timeline) + 1),
             "imageUrl": _project_file_url(project_dir, image_display_rel),
             "videoUrl": _project_file_url(project_dir, video_rel),
