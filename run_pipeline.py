@@ -4326,6 +4326,9 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
         collect_phase2_schema_counter_signals,
         counter_signals_to_issues,
     )
+    from graph.schema_keeper_sensitivities import (
+        build_schema_keeper_context_by_scene,
+    )
 
     # Round budget. Default raised from 7 → 12 because real Phase 2 output
     # routinely needs 8–11 REP rounds to fully resolve frame-contract
@@ -4354,6 +4357,16 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
             f"will stop only on convergence or {schema_no_progress_limit} unchanged issue round(s)"
         )
     schema_template_context_by_scene = build_schema_template_context_by_scene(base, scene_numbers)
+    # Schema-keeper sensitivities — deterministic schema invariants
+    # rippled into every prose worker every round. Closed-form rules
+    # (controlled vocabularies, dialogue-coverage anchor resolution,
+    # required FrameContract keys, scene-header marker) that previously
+    # had to be discovered by the counterwave validator AFTER a round
+    # produced invalid prose. By front-loading them as REP-shaped
+    # neighbor sensitivities, round 1 already carries the
+    # convergence-critical rules — most violations never reach the
+    # validator at all.
+    schema_keeper_context_by_scene = build_schema_keeper_context_by_scene(scene_numbers)
     decisions = {}
     sensitivities = {}
     prev_round_decisions = {}
@@ -4405,7 +4418,16 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
                 schema_context_by_scene.setdefault(scene_num, generic_issue_context)
         context_by_scene: dict[int, str] = {}
         for scene_num in pending_scene_numbers:
-            context_parts = [schema_template_context_by_scene.get(scene_num, "")]
+            # Schema-keeper sensitivities first so prose workers see
+            # the closed-form invariants before the schema template
+            # (which describes shape) and before any neighbor-decision
+            # context (which describes inter-scene coordination).
+            # Order matters: the LLM's attention lands strongest on
+            # the earliest blocks of the prefix.
+            context_parts = [
+                schema_keeper_context_by_scene.get(scene_num, ""),
+                schema_template_context_by_scene.get(scene_num, ""),
+            ]
             if schema_round > 1:
                 try:
                     scene_index = scene_numbers.index(scene_num)

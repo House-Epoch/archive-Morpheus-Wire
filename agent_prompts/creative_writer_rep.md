@@ -122,6 +122,15 @@ SPEAKER NAME
   changes. Use canonical `cast_`, `prop_`, and `loc_` IDs from the skeleton.
 - When a REP coordination context is present, use it to resolve continuity,
   budget, dialogue density, tone, and pacing drift with neighboring scenes.
+- The context begins with a `SCHEMA-KEEPER SENSITIVITIES` block listing
+  deterministic schema invariants owned by stateless keeper agents
+  (controlled vocabularies, dialogue.coverage_anchor resolution, required
+  FrameContract keys, the `///SCENE` header, the `cast.<id>.*` completeness
+  rule). Treat each rule as authoritative — these are not suggestions, they
+  are hard constraints enforced by the post-prose validator. If a
+  schema-keeper rule conflicts with a neighbor sensitivity, the keeper rule
+  wins. Emit canonical tokens directly; do not let neighbor coordination
+  drift you toward synonyms or omissions.
 
 After the scene draft, include these machine-readable blocks in the scene draft
 or print them in your final output.
