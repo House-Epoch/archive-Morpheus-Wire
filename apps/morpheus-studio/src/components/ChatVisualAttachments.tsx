@@ -27,7 +27,7 @@ const TYPE_LABEL: Record<AgentMessageAttachment['type'], string> = {
 };
 
 function AttachmentIcon({ type }: { type: AgentMessageAttachment['type'] }) {
-  if (type === 'cast') return <UserRound size={14} />;
+  if (type === 'cast' || type === 'cast_variant') return <UserRound size={14} />;
   if (type === 'location') return <MapPin size={14} />;
   if (type === 'prop') return <Box size={14} />;
   if (type === 'scene') return <Clapperboard size={14} />;

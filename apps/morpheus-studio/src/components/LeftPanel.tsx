@@ -34,7 +34,14 @@ export function LeftPanel() {
     skeletonPlan,
   } = useMorpheusStore();
 
-  const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
+  // Cast panel includes both base cast members and their per-state-tag
+  // variant rows (cast_variant) so each clothing/condition variant
+  // renders as its own card next to the base. Variants carry a parentId
+  // pointing back at the base cast so the panel can group/sort them.
+  const cast = entities.filter(
+    (e): e is Entity & { type: 'cast' | 'cast_variant' } =>
+      e.type === 'cast' || e.type === 'cast_variant',
+  );
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
   const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');
 

@@ -3109,6 +3109,94 @@ def _completed_reference_entity_count(project_dir: Path, manifest: dict[str, Any
     )
 
 
+def _build_cast_variant_entities(
+    project_dir: Path,
+    cast_id: str,
+    base_name: str,
+    graph_item: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Emit one top-level entity row per non-base cast state_variant.
+
+    The studio's entity panel renders ONE card per row in the entities
+    list. Previously cast variants were nested inside the parent cast
+    row's `stateVariants` array, so a cast member with a `drenched`
+    variant rendered as a single card with a thumbnail strip. Users
+    expected each clothing/condition state to be its own card (one
+    Replicate render = one card). This builder produces those
+    additional cards as siblings of the base cast row, with
+    `type="cast_variant"`, `parentId` pointing back at the base, and
+    a `tag` field naming the state. The base cast row stays unchanged
+    (still carries `stateVariants` for any UI code that wants the
+    nested view), so consumers can pick whichever shape fits.
+    """
+    state_variants = graph_item.get("state_variants") or {}
+    if not isinstance(state_variants, dict):
+        return []
+    base_composite_path = (
+        graph_item.get("composite_path")
+        or graph_item.get("storage_object_path")
+        or ""
+    )
+    base_available = _asset_available(
+        project_dir,
+        graph_item.get("composite_path"),
+        graph_item.get("storage_object_path"),
+    )
+    rows: list[dict[str, Any]] = []
+    for tag, raw in sorted(state_variants.items()):
+        tag_clean = str(tag or "").strip()
+        if not tag_clean or tag_clean == "base":
+            continue
+        if not isinstance(raw, dict):
+            continue
+        variant_image_path = raw.get("image_path") or None
+        variant_storage = raw.get("storage_object_path")
+        ready = _asset_available(project_dir, variant_image_path, variant_storage)
+        if ready:
+            status = "ready"
+        elif not base_available and not base_composite_path:
+            status = "skipped"
+        else:
+            status = "pending"
+        # Pretty-tag the display name. e.g. "Lyra (drenched)" or
+        # "Lyra (formal_dress)". Operators can spot which variant a
+        # card represents at a glance.
+        pretty_tag = tag_clean.replace("_", " ")
+        display_name = f"{base_name} ({pretty_tag})" if base_name else f"{cast_id} ({pretty_tag})"
+        image_url = (
+            _project_file_url(project_dir, variant_image_path)
+            if variant_image_path
+            else None
+        )
+        rows.append(
+            {
+                "id": f"{cast_id}:{tag_clean}",
+                "type": "cast_variant",
+                "parentId": cast_id,
+                "tag": tag_clean,
+                "name": display_name,
+                "description": str(raw.get("description") or "").strip()
+                or f"State variant of {base_name or cast_id}: {pretty_tag}",
+                "storySummary": str(raw.get("description") or "").strip(),
+                "imageUrl": image_url,
+                "status": status,
+                "triggerFrame": raw.get("trigger_frame") or None,
+                # Keep the parent's bible group reachable for any UI
+                # code that wants to render the variant card with the
+                # same clothing/wardrobe summary as the base.
+                "metadata": {
+                    "parent_cast_id": cast_id,
+                    "parent_name": base_name,
+                    "state_tag": tag_clean,
+                    "derived_from": raw.get("derived_from") or "base",
+                    "image_path": variant_image_path,
+                    "storage_object_path": variant_storage,
+                },
+            }
+        )
+    return rows
+
+
 def _build_cast_state_variants(
     project_dir: Path,
     cast_id: str,
@@ -3204,11 +3292,12 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
             item.get("compositePath"),
             storage_object_path=graph_item.get("storage_object_path"),
         )
+        cast_display_name = graph_item.get("display_name") or graph_item.get("name") or item.get("name") or cast_id
         entities.append(
             {
                 "id": cast_id,
                 "type": "cast",
-                "name": graph_item.get("display_name") or graph_item.get("name") or item.get("name") or cast_id,
+                "name": cast_display_name,
                 "description": graph_item.get("description") or graph_item.get("personality") or item.get("description") or "",
                 "storySummary": _entity_story_summary("cast", graph_item, item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
@@ -3216,6 +3305,13 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "stateVariants": _build_cast_state_variants(project_dir, cast_id, graph_item),
                 "metadata": graph_item,
             }
+        )
+        # Emit one sibling entity row per non-base state_tag so each
+        # rendered Replicate variant becomes its own card in the UI.
+        entities.extend(
+            _build_cast_variant_entities(
+                project_dir, cast_id, cast_display_name, graph_item
+            )
         )
         seen_ids.add(("cast", cast_id))
 
@@ -3236,11 +3332,12 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
             graph_item.get("composite_path"),
             storage_object_path=graph_item.get("storage_object_path"),
         )
+        cast_display_name = graph_item.get("display_name") or graph_item.get("name") or cast_id
         entities.append(
             {
                 "id": cast_id,
                 "type": "cast",
-                "name": graph_item.get("display_name") or graph_item.get("name") or cast_id,
+                "name": cast_display_name,
                 "description": graph_item.get("description") or graph_item.get("personality") or "",
                 "storySummary": _entity_story_summary("cast", graph_item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
@@ -3248,6 +3345,12 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "stateVariants": _build_cast_state_variants(project_dir, cast_id, graph_item),
                 "metadata": graph_item,
             }
+        )
+        # Sibling cast_variant rows — see graph-only-loop equivalent above.
+        entities.extend(
+            _build_cast_variant_entities(
+                project_dir, cast_id, cast_display_name, graph_item
+            )
         )
         seen_ids.add(("cast", cast_id))
 

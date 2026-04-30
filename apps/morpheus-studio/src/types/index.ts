@@ -15,7 +15,7 @@ export type ProjectStatus =
 
 export type CreativityLevel = 'strict' | 'balanced' | 'creative' | 'unbounded';
 
-export type EntityType = 'cast' | 'location' | 'prop';
+export type EntityType = 'cast' | 'cast_variant' | 'location' | 'prop';
 
 export type TabType = 'outline' | 'script' | 'cast' | 'locations' | 'props' | 'storyboard' | 'video';
 

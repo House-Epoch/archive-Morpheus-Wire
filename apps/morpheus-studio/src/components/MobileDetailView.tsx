@@ -275,7 +275,11 @@ export function MobileDetailView() {
   } = useMorpheusStore();
 
   const [activeTabState, setActiveTabState] = useState<TabType>('outline');
-  const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
+  // See LeftPanel.tsx — cast panel includes per-state-tag variant rows.
+  const cast = entities.filter(
+    (e): e is Entity & { type: 'cast' | 'cast_variant' } =>
+      e.type === 'cast' || e.type === 'cast_variant',
+  );
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
   const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');
 
