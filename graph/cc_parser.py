@@ -1203,6 +1203,197 @@ def _parse_contract_value_list(value: str) -> list[str]:
     return [part.strip() for part in re.split(r"[,;]", value or "") if part.strip()]
 
 
+def _derive_post_parse_fields(graph: "NarrativeGraph", warnings: list[str]) -> None:
+    """Fill schema fields that are deterministic projections of data
+    already in the graph but were left empty by the parse passes above.
+
+    Closes three audit-flagged gaps:
+
+    F1 — Cross-reference relations (graph.cast_frame_states[*].prop_relations
+         and graph.prop_frame_states[*].interacting_cast and the legacy
+         convenience lists props_held / props_interacted). The prose's
+         FRAME_CONTRACT bundle gives us cast.<id>.looking_at: prop_<id>
+         and prop.<id>.holder_cast_id: cast_<id>; we materialize the
+         reciprocal relations so prompt builders that read either side
+         get the same truth.
+
+    F2 — clothing_current. CastFrameState.clothing_current was 100% null
+         across every project in the audit because the prose contract
+         never explicitly emits a clothing list per frame. The data is
+         already in CastNode.identity.clothing (the bible-defined
+         wardrobe). For non-base state_tag entries we still default to
+         the base wardrobe — variant deltas live in the variant's
+         description, not in a separate clothing list — but at least
+         clothing_current is populated so downstream prompt builders
+         stop falling back to `[]`.
+
+    F5 — Index fields:
+         - CastNode.first_appearance, CastNode.scenes_present
+         - PropNode.introduction_frame, PropNode.scenes_used
+         - LocationNode.time_of_day_variants
+         - frame_completeness {frame_id: bool} — has all required
+           bundles populated
+
+         All pure walks of frame_order × cast/prop/location_frame_states.
+         No LLM ask, no Replicate cost.
+    """
+    cfs = graph.cast_frame_states or {}
+    pfs = graph.prop_frame_states or {}
+    frame_order = list(graph.frame_order or [])
+    frames = graph.frames or {}
+
+    # ── F1 — derive cross-reference relations ────────────────────────────
+    # Walk every CastFrameState; if `looking_at` points at a prop_id (i.e.
+    # value starts with "prop_") add a "looking_at" entry to prop_relations
+    # AND mark the legacy props_interacted list. If the matching
+    # PropFrameState's holder_cast_id is the cast_id, also tag the
+    # relation as "holding" (more specific) and add to props_held.
+    for cast_state in cfs.values():
+        if not isinstance(cast_state.prop_relations, dict):
+            cast_state.prop_relations = {}
+        looking = (cast_state.looking_at or "").strip()
+        if looking.startswith("prop_"):
+            prop_state = pfs.get(f"{looking}@{cast_state.frame_id}")
+            holder = (prop_state.holder_cast_id if prop_state else None) or ""
+            relation = "holding" if holder == cast_state.cast_id else "looking_at"
+            cast_state.prop_relations.setdefault(looking, relation)
+        # If the cast bundle declared its own holder via prop.holder_cast_id,
+        # the prop_state would already know. Materialize the reciprocal:
+    for prop_state in pfs.values():
+        holder = (prop_state.holder_cast_id or "").strip()
+        if holder:
+            # Update the matching cast_state to record "holding".
+            cast_state = cfs.get(f"{holder}@{prop_state.frame_id}")
+            if cast_state is not None:
+                if not isinstance(cast_state.prop_relations, dict):
+                    cast_state.prop_relations = {}
+                cast_state.prop_relations[prop_state.prop_id] = "holding"
+            # And the prop's interacting_cast mirror.
+            if not isinstance(prop_state.interacting_cast, dict):
+                prop_state.interacting_cast = {}
+            prop_state.interacting_cast.setdefault(holder, "holding")
+
+    # Convenience lists (props_held / props_interacted) are derived from
+    # the now-canonical prop_relations. Schema doc says prop_relations is
+    # authoritative; we still maintain the lists so older prompt builders
+    # that haven't migrated keep working.
+    for cast_state in cfs.values():
+        relations = cast_state.prop_relations or {}
+        if not relations:
+            continue
+        held = sorted({pid for pid, rel in relations.items() if rel in {"holding", "carrying", "wielding"}})
+        interacted = sorted({pid for pid, rel in relations.items() if rel not in {"none", "absent"}})
+        if not cast_state.props_held:
+            cast_state.props_held = held
+        if not cast_state.props_interacted:
+            cast_state.props_interacted = interacted
+
+    # ── F2 — clothing_current default from CastNode.identity.clothing ────
+    cast_nodes = graph.cast or {}
+    for cast_state in cfs.values():
+        if cast_state.clothing_current:
+            continue
+        cast_node = cast_nodes.get(cast_state.cast_id)
+        if cast_node is None:
+            continue
+        # Try CastNode.identity.clothing first (the canonical bible
+        # location). Fall back to CastNode.clothing if a flat shape is
+        # in use.
+        identity = getattr(cast_node, "identity", None)
+        clothing: list[str] = []
+        if identity is not None:
+            clothing = list(getattr(identity, "clothing", None) or [])
+        if not clothing:
+            clothing = list(getattr(cast_node, "clothing", None) or [])
+        if clothing:
+            cast_state.clothing_current = clothing
+
+    # ── F5 — index field derivation ──────────────────────────────────────
+    cast_first: dict[str, str] = {}
+    cast_scenes: dict[str, list[str]] = {}
+    for fid in frame_order:
+        frame = frames.get(fid)
+        if frame is None:
+            continue
+        scene_id = frame.scene_id
+        for key in cfs:
+            if not key.endswith(f"@{fid}"):
+                continue
+            cid = key.split("@", 1)[0]
+            cast_first.setdefault(cid, fid)
+            seen = cast_scenes.setdefault(cid, [])
+            if scene_id and scene_id not in seen:
+                seen.append(scene_id)
+    for cid, node in cast_nodes.items():
+        if not getattr(node, "first_appearance", None) and cid in cast_first:
+            node.first_appearance = cast_first[cid]
+        if not getattr(node, "scenes_present", None) and cid in cast_scenes:
+            node.scenes_present = cast_scenes[cid]
+
+    prop_first: dict[str, str] = {}
+    prop_scenes: dict[str, list[str]] = {}
+    for fid in frame_order:
+        frame = frames.get(fid)
+        if frame is None:
+            continue
+        scene_id = frame.scene_id
+        for key in pfs:
+            if not key.endswith(f"@{fid}"):
+                continue
+            pid = key.split("@", 1)[0]
+            prop_first.setdefault(pid, fid)
+            seen = prop_scenes.setdefault(pid, [])
+            if scene_id and scene_id not in seen:
+                seen.append(scene_id)
+    prop_nodes = graph.props or {}
+    for pid, node in prop_nodes.items():
+        if not getattr(node, "introduction_frame", None) and pid in prop_first:
+            node.introduction_frame = prop_first[pid]
+        if not getattr(node, "scenes_used", None) and pid in prop_scenes:
+            node.scenes_used = prop_scenes[pid]
+
+    # location.time_of_day_variants — distinct time_of_day values across
+    # every frame that uses this location.
+    loc_tods: dict[str, list[str]] = {}
+    for fid in frame_order:
+        frame = frames.get(fid)
+        if frame is None or not frame.location_id:
+            continue
+        tod = frame.time_of_day
+        if tod is None:
+            continue
+        tod_str = tod.value if hasattr(tod, "value") else str(tod)
+        seen = loc_tods.setdefault(frame.location_id, [])
+        if tod_str and tod_str not in seen:
+            seen.append(tod_str)
+    location_nodes = graph.locations or {}
+    for lid, node in location_nodes.items():
+        if not getattr(node, "time_of_day_variants", None) and lid in loc_tods:
+            node.time_of_day_variants = loc_tods[lid]
+
+    # frame_completeness map: did this frame collect all required bundle
+    # groups? "Required" here means cast bundle for every frame, prop
+    # bundle when any cast.looking_at points at a prop, location bundle
+    # implied by location_id. False indicates a frame that prompt builders
+    # should treat with extra care.
+    completeness: dict[str, bool] = {}
+    for fid in frame_order:
+        frame = frames.get(fid)
+        if frame is None:
+            continue
+        has_cast = any(k.endswith(f"@{fid}") for k in cfs)
+        prop_required = any(
+            (cs.looking_at or "").startswith("prop_")
+            for cs in cfs.values()
+            if cs.frame_id == fid
+        )
+        has_prop = any(k.endswith(f"@{fid}") for k in pfs)
+        prop_ok = (not prop_required) or has_prop
+        completeness[fid] = bool(has_cast and prop_ok)
+    if hasattr(graph, "frame_completeness"):
+        graph.frame_completeness = completeness
+
+
 def _apply_frame_contracts(
     creative_text: str,
     frames: list[FrameNode],
@@ -2877,6 +3068,16 @@ def parse_cc_output(
         graph.seeded_domains["prop_frame_states"] = bool(graph.prop_frame_states)
     except Exception as exc:
         warnings.append(f"WARN: position block generation skipped during parse: {type(exc).__name__}: {exc}")
+
+    # ── F1+F2+F5 Derivation Pass — close the schema-population gaps that
+    # were measured 100% null in the audit but are deterministic projections
+    # of data already in the graph. No LLM ask, no Replicate cost.
+    try:
+        _derive_post_parse_fields(graph, warnings)
+    except Exception as exc:
+        warnings.append(
+            f"WARN: post-parse derivation skipped: {type(exc).__name__}: {exc}"
+        )
 
     # ── Step 3: Wire edges ────────────────────────────────────────────────────
     graph.edges = wire_edges(graph, warnings)
