@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-29T22:48:44.332405+00:00`
+- Generated at: `2026-04-30T00:55:00.451977+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `409`
-- Text files embedded: `374`
+- Included files: `415`
+- Text files embedded: `380`
 - Binary files summarized: `35`
-- Total bytes scanned: `8936309`
+- Total bytes scanned: `8979584`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -476,6 +476,12 @@ repos:
             \.venv/.*|
             venv/.*
           )$
+```
+
+## `.test-artifacts/runtime/logs/screenwire-runtime.log`
+
+```
+
 ```
 
 ## `AGENTS.md`
@@ -36728,12 +36734,43 @@ import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import type { ProjectStatus, WorkspaceSnapshot, WorkerStatus } from '../types';
 import type { WorkflowGate } from '../lib/pipelineDisplay';
+import { DEFAULT_POLLING_STRATEGY, type PollingAction } from '../hooks/useAdaptivePolling';
 
 type WorkspaceLoadState = 'initial' | 'loading' | 'ready' | 'error';
 
 const ACTIVE_REFRESH_INTERVAL_MS = 5000;
 const IDLE_REFRESH_INTERVAL_MS = 15000;
 const HIDDEN_REFRESH_INTERVAL_MS = 60000;
+
+/**
+ * Derive the current polling action from project status and worker state.
+ * This drives action-dependent polling intervals instead of a flat
+ * active/idle toggle.
+ */
+function derivePollingAction(
+  projectStatus: ProjectStatus | null,
+  hasInFlightWorker: boolean,
+  hasErrorWorker: boolean,
+): PollingAction {
+  if (typeof document !== 'undefined' && document.hidden) return 'hidden';
+  if (!projectStatus) return 'idle';
+
+  const REVIEW_SET = new Set<string>([
+    'skeleton_review', 'entity_review', 'reference_review', 'timeline_review',
+  ]);
+  if (REVIEW_SET.has(projectStatus)) return 'review';
+
+  if (hasInFlightWorker || !hasErrorWorker) {
+    switch (projectStatus) {
+      case 'generating_assets': return 'generating_assets';
+      case 'generating_references': return 'generating_references';
+      case 'generating_frames': return 'generating_frames';
+      case 'generating_video': return 'generating_video';
+    }
+  }
+
+  return 'idle';
+}
 
 const PROJECT_STATUSES: readonly ProjectStatus[] = [
   'draft',
@@ -36788,7 +36825,10 @@ export function ProjectWorkspace() {
   );
   const isActiveGeneration =
     hasInFlightWorker || (isGeneratingStatus && !hasErrorWorker);
-  const refreshIntervalMs = isActiveGeneration ? ACTIVE_REFRESH_INTERVAL_MS : IDLE_REFRESH_INTERVAL_MS;
+  const pollingAction = derivePollingAction(projectStatus, hasInFlightWorker, hasErrorWorker);
+  const refreshIntervalMs = DEFAULT_POLLING_STRATEGY[pollingAction] ?? (
+    isActiveGeneration ? ACTIVE_REFRESH_INTERVAL_MS : IDLE_REFRESH_INTERVAL_MS
+  );
 
   // Track first-load state per project so we can render a standard
   // PageLoader while the cold-spawn finishes (20-60 s on Railway when
@@ -51178,11 +51218,60 @@ export function useIsMobile() {
 ```typescript
 import { useEffect, useRef, useState, useCallback } from 'react';
 
+// ---------------------------------------------------------------------------
+// Action-dependent polling strategy. Instead of a flat active/idle toggle,
+// callers pass the current action kind and the hook resolves the interval
+// from a strategy map. Falls back to the legacy active/idle behaviour when
+// no strategy is provided.
+// ---------------------------------------------------------------------------
+
+/** Predefined action categories that drive polling cadence. */
+export type PollingAction =
+  | 'idle'
+  | 'generating_assets'
+  | 'generating_references'
+  | 'generating_frames'
+  | 'generating_video'
+  | 'review'
+  | 'user_action_burst'
+  | 'hidden';
+
+/** Map from action → interval in ms. */
+export type PollingStrategy = Partial<Record<PollingAction, number>>;
+
+/** Sensible defaults for workspace polling. */
+export const DEFAULT_POLLING_STRATEGY: Required<PollingStrategy> = {
+  idle: 15_000,
+  generating_assets: 4_000,
+  generating_references: 5_000,
+  generating_frames: 3_000,
+  generating_video: 6_000,
+  review: 30_000,
+  user_action_burst: 1_500,
+  hidden: 60_000,
+};
+
 interface UseAdaptivePollingOptions {
+  /** Interval when nothing is actively happening. */
   idleIntervalMs: number;
+  /** Interval when generation is running (legacy shortcut). */
   activeIntervalMs: number;
+  /** Legacy flag — true when any worker is in-flight. */
   isActive: boolean;
+  /** Master enable/disable switch. */
   enabled: boolean;
+  /**
+   * Current action driving the polling cadence. When provided, the hook
+   * resolves the interval from `strategy[action]` instead of the flat
+   * active/idle toggle. Falls back to `idleIntervalMs` for unmapped
+   * actions.
+   */
+  action?: PollingAction;
+  /**
+   * Custom strategy map. Merged on top of DEFAULT_POLLING_STRATEGY so
+   * callers only need to override the actions they care about.
+   */
+  strategy?: PollingStrategy;
 }
 
 interface UseAdaptivePollingResult<T> {
@@ -51193,17 +51282,46 @@ interface UseAdaptivePollingResult<T> {
   refresh: () => void;
 }
 
+function resolveInterval(opts: UseAdaptivePollingOptions): number {
+  const {
+    action,
+    strategy,
+    isActive,
+    activeIntervalMs,
+    idleIntervalMs,
+  } = opts;
+
+  if (typeof document !== 'undefined' && document.hidden) {
+    const merged = { ...DEFAULT_POLLING_STRATEGY, ...strategy };
+    return merged.hidden ?? 60_000;
+  }
+
+  if (action) {
+    const merged = { ...DEFAULT_POLLING_STRATEGY, ...strategy };
+    return merged[action] ?? idleIntervalMs;
+  }
+
+  return isActive ? activeIntervalMs : idleIntervalMs;
+}
+
 export function useAdaptivePolling<T>(
   fetcher: () => Promise<T>,
   opts: UseAdaptivePollingOptions,
 ): UseAdaptivePollingResult<T> {
-  const { idleIntervalMs, activeIntervalMs, isActive, enabled } = opts;
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastFetchedAt, setLastFetchedAt] = useState<string | null>(null);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFetchingRef = useRef(false);
+
+  // Keep opts in a ref so the recursive setTimeout always reads the
+  // latest values without needing them as effect deps (avoids the C3
+  // teardown-per-tick problem).
+  const optsRef = useRef(opts);
+  useEffect(() => {
+    optsRef.current = opts;
+  }, [opts]);
 
   const refresh = useCallback(async () => {
     if (isFetchingRef.current) return;
@@ -51223,10 +51341,10 @@ export function useAdaptivePolling<T>(
   }, [fetcher]);
 
   useEffect(() => {
-    if (!enabled) {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
+    if (!opts.enabled) {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
       }
       return;
     }
@@ -51234,32 +51352,30 @@ export function useAdaptivePolling<T>(
     // Initial fetch
     refresh();
 
-    const tick = () => {
-      if (document.hidden) return;
-      refresh();
+    let cancelled = false;
+    const schedule = () => {
+      if (cancelled) return;
+      const ms = resolveInterval(optsRef.current);
+      timerRef.current = setTimeout(() => {
+        if (cancelled) return;
+        if (typeof document !== 'undefined' && document.hidden) {
+          schedule();
+          return;
+        }
+        void refresh();
+        schedule();
+      }, ms);
     };
-
-    const intervalMs = isActive ? activeIntervalMs : idleIntervalMs;
-    intervalRef.current = setInterval(tick, intervalMs);
+    schedule();
 
     return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
+      cancelled = true;
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
       }
     };
-  }, [enabled, isActive, activeIntervalMs, idleIntervalMs, refresh]);
-
-  // Adjust interval when isActive changes without unmounting
-  useEffect(() => {
-    if (!enabled || !intervalRef.current) return;
-    clearInterval(intervalRef.current);
-    const intervalMs = isActive ? activeIntervalMs : idleIntervalMs;
-    intervalRef.current = setInterval(() => {
-      if (document.hidden) return;
-      refresh();
-    }, intervalMs);
-  }, [isActive, activeIntervalMs, idleIntervalMs, enabled, refresh]);
+  }, [opts.enabled, refresh]);
 
   return { data, loading, error, lastFetchedAt, refresh };
 }
@@ -54244,6 +54360,95 @@ export async function revokeTrial(
   return request(`/api/team/${encodeURIComponent(teamId)}/trials/${encodeURIComponent(grantId)}`, opts, {
     method: 'DELETE',
   });
+}
+
+// ---------------------------------------------------------------------------
+// Infrastructure Cost Tracking
+// ---------------------------------------------------------------------------
+
+export interface InfraCostDaily {
+  service_kind: string;
+  day: string;
+  session_count: number;
+  total_duration_ms: number;
+  compute_cost_usd: number;
+  network_cost_usd: number;
+  storage_cost_usd: number;
+  total_cost_usd: number;
+}
+
+export interface InfraCostMtd {
+  month_start: string | null;
+  session_count: number;
+  total_duration_ms: number;
+  compute_cost_usd: number;
+  network_cost_usd: number;
+  storage_cost_usd: number;
+  total_cost_usd: number;
+}
+
+export interface InfraCostSession {
+  id: string;
+  project_id: string | null;
+  service_kind: string;
+  instance_id: string | null;
+  region: string | null;
+  started_at: string;
+  ended_at: string | null;
+  duration_ms: number | null;
+  vcpu_count: number;
+  memory_gb: number;
+  compute_cost_usd: number;
+  network_cost_usd: number;
+  storage_cost_usd: number;
+  total_cost_usd: number;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface InfraPricingRow {
+  provider: string;
+  resource_kind: string;
+  rate_usd: number;
+  region: string | null;
+  notes: string | null;
+  effective_at: string;
+}
+
+export async function fetchInfraCosts(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { days?: number },
+): Promise<{ days: number; daily: InfraCostDaily[] }> {
+  const params = new URLSearchParams();
+  if (opts.days != null) params.set('days', String(opts.days));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/infra-costs${query}`, opts);
+}
+
+export async function fetchInfraCostsMtd(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<InfraCostMtd> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/infra-costs/mtd`, opts);
+}
+
+export async function fetchInfraSessions(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { limit?: number; offset?: number; serviceKind?: string },
+): Promise<{ sessions: InfraCostSession[]; limit: number; offset: number }> {
+  const params = new URLSearchParams();
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  if (opts.serviceKind) params.set('service_kind', opts.serviceKind);
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/infra-costs/sessions${query}`, opts);
+}
+
+export async function fetchInfraPricing(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<{ pricing: InfraPricingRow[] }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/infra-pricing`, opts);
 }
 ```
 
@@ -90626,6 +90831,434 @@ if __name__ == "__main__":
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
+```
+
+## `infra_cost_tracker.py`
+
+```python
+"""Railway infrastructure cost tracking — compute, network, and storage.
+
+Mirrors the architecture of ``usage_tracking.py``: bounded asyncio.Queue,
+background drain task, self-healing on missing tables, fire-and-forget sync
+adapters.
+
+Each runtime sidecar session (``server.py`` process spawned by the gateway)
+and pipeline worker run records one row into ``screenwire_infra_costs``.
+The row opens when the process starts and closes when it exits, with the
+duration and resource dimensions filled in so the DB trigger can compute
+costs from the ``screenwire_infra_pricing`` rate card.
+
+The daily rollup trigger on the table maintains
+``screenwire_infra_cost_daily`` for the Team Console dashboard.
+
+Table shape lives in
+``supabase/migrations/20260430000000_infra_cost_tracking.sql``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+import uuid
+from contextlib import asynccontextmanager, contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any
+
+from supabase_persistence import (
+    SupabasePersistence,
+    get_supabase_persistence,
+)
+
+logger = logging.getLogger("infra_cost_tracker")
+
+INFRA_COSTS_TABLE = "screenwire_infra_costs"
+INFRA_PRICING_TABLE = "screenwire_infra_pricing"
+
+_INFRA_DISABLED_UNTIL: float = 0.0
+_INFRA_COOLDOWN_SECONDS = 300
+
+# ---------------------------------------------------------------------------
+# Fallback pricing — used when the DB rate card is unreachable.
+# Rates match the seed rows in the migration.
+# ---------------------------------------------------------------------------
+
+FALLBACK_RAILWAY_PRICING: dict[str, float] = {
+    "vcpu_per_minute": 0.000231,
+    "memory_gb_per_minute": 0.000231,
+    "network_egress_per_gb": 0.10,
+    "storage_per_gb_month": 0.25,
+}
+
+
+def estimate_compute_cost(
+    *,
+    vcpu_count: float = 1.0,
+    memory_gb: float = 0.5,
+    duration_minutes: float,
+) -> float:
+    vcpu_rate = FALLBACK_RAILWAY_PRICING["vcpu_per_minute"]
+    mem_rate = FALLBACK_RAILWAY_PRICING["memory_gb_per_minute"]
+    return round(
+        vcpu_count * duration_minutes * vcpu_rate
+        + memory_gb * duration_minutes * mem_rate,
+        6,
+    )
+
+
+def estimate_network_cost(*, egress_mb: float) -> float:
+    rate = FALLBACK_RAILWAY_PRICING["network_egress_per_gb"]
+    return round(egress_mb / 1024.0 * rate, 6)
+
+
+# ---------------------------------------------------------------------------
+# Handle returned by start_session
+# ---------------------------------------------------------------------------
+
+@dataclass(slots=True)
+class InfraCostHandle:
+    id: str
+    project_id: str | None
+    team_id: str | None
+    user_id: str | None
+    service_kind: str
+    instance_id: str | None
+    region: str | None
+    vcpu_count: float
+    memory_gb: float
+    started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _iso(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    return value.astimezone(timezone.utc).isoformat()
+
+
+# ---------------------------------------------------------------------------
+# Async tracker
+# ---------------------------------------------------------------------------
+
+class InfraCostTracker:
+    """Bounded-queue writer for infrastructure cost rows.
+
+    Same model as ``UsageTracker`` — non-blocking, self-healing,
+    singleton-per-process via ``get_infra_tracker()``.
+    """
+
+    def __init__(self, persistence: SupabasePersistence, *, max_queued: int = 512):
+        self._persistence = persistence
+        self._queue: asyncio.Queue[tuple[str, str, dict[str, Any]]] = asyncio.Queue(
+            maxsize=max_queued
+        )
+        self._task: asyncio.Task[None] | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._team_cache: dict[str, str | None] = {}
+
+    # ---- lifecycle ----
+
+    def ensure_running(self, loop: asyncio.AbstractEventLoop | None = None) -> None:
+        if self._task is not None and not self._task.done():
+            return
+        resolved_loop = loop or asyncio.get_event_loop()
+        self._loop = resolved_loop
+        self._task = resolved_loop.create_task(self._drain())
+
+    async def _drain(self) -> None:
+        while True:
+            try:
+                method, table, row = await self._queue.get()
+            except asyncio.CancelledError:
+                return
+            try:
+                await self._write(method, table, row)
+            except Exception as exc:
+                logger.debug("infra_tracker_write_failed: %s", exc)
+            finally:
+                try:
+                    self._queue.task_done()
+                except Exception as _exc:
+                    logger.debug("Queue task_done failed: %s", _exc, exc_info=True)
+
+    async def _write(self, method: str, table: str, row: dict[str, Any]) -> None:
+        global _INFRA_DISABLED_UNTIL
+        if time.monotonic() < _INFRA_DISABLED_UNTIL:
+            return
+        try:
+            if method == "PATCH":
+                row_id = row.pop("_patch_id", None)
+                if row_id:
+                    await self._persistence._request(  # noqa: SLF001
+                        "PATCH",
+                        f"/rest/v1/{table}",
+                        params={"id": f"eq.{row_id}"},
+                        headers=self._persistence._headers({"Prefer": "return=minimal"}),  # noqa: SLF001
+                        json=row,
+                    )
+                    return
+            await self._persistence._request(  # noqa: SLF001
+                "POST",
+                f"/rest/v1/{table}",
+                headers=self._persistence._headers({"Prefer": "return=minimal"}),  # noqa: SLF001
+                json=row,
+            )
+        except RuntimeError as exc:
+            text = str(exc)
+            if "relation" in text and INFRA_COSTS_TABLE in text:
+                _INFRA_DISABLED_UNTIL = time.monotonic() + _INFRA_COOLDOWN_SECONDS
+                logger.warning(
+                    "Infra cost tables missing; pausing writes for %ds (self-heals after migration).",
+                    _INFRA_COOLDOWN_SECONDS,
+                )
+                return
+            logger.debug("infra_tracker_transport: %s", text)
+
+    # ---- team resolution ----
+
+    async def _team_for_project(self, project_id: str | None) -> str | None:
+        if not project_id:
+            return None
+        cached = self._team_cache.get(project_id)
+        if cached is not None or project_id in self._team_cache:
+            return cached
+        try:
+            rows = await self._persistence.select_rows(
+                "screenwire_projects",
+                filters={"id": f"eq.{project_id}", "select": "team_id"},
+                columns="team_id",
+            )
+        except Exception:
+            rows = []
+        team_id = None
+        if rows:
+            team_id = rows[0].get("team_id")
+        self._team_cache[project_id] = team_id
+        return team_id
+
+    # ---- public API ----
+
+    async def start_session(
+        self,
+        *,
+        project_id: str | None = None,
+        service_kind: str = "runtime_sidecar",
+        user_id: str | None = None,
+        team_id: str | None = None,
+        instance_id: str | None = None,
+        region: str | None = None,
+        vcpu_count: float = 1.0,
+        memory_gb: float = 0.5,
+        metadata: dict[str, Any] | None = None,
+    ) -> InfraCostHandle:
+        resolved_team = team_id or await self._team_for_project(project_id)
+        handle = InfraCostHandle(
+            id=str(uuid.uuid4()),
+            project_id=project_id,
+            team_id=resolved_team,
+            user_id=user_id,
+            service_kind=service_kind,
+            instance_id=instance_id or os.getenv("RAILWAY_DEPLOYMENT_ID"),
+            region=region or os.getenv("RAILWAY_REGION", "us-west1"),
+            vcpu_count=vcpu_count,
+            memory_gb=memory_gb,
+            metadata=dict(metadata or {}),
+        )
+        payload: dict[str, Any] = {
+            "id": handle.id,
+            "project_id": project_id,
+            "team_id": resolved_team,
+            "user_id": user_id,
+            "service_kind": service_kind,
+            "instance_id": handle.instance_id,
+            "region": handle.region,
+            "started_at": _iso(handle.started_at),
+            "vcpu_count": handle.vcpu_count,
+            "memory_gb": handle.memory_gb,
+            "metadata": handle.metadata,
+        }
+        await self._enqueue("POST", INFRA_COSTS_TABLE, payload)
+        return handle
+
+    async def end_session(
+        self,
+        handle: InfraCostHandle,
+        *,
+        network_egress_mb: float = 0.0,
+        storage_gb: float = 0.0,
+        metadata: dict[str, Any] | None = None,
+    ) -> None:
+        ended_at = _utc_now()
+        duration_ms = max(0, int((ended_at - handle.started_at).total_seconds() * 1000))
+        duration_minutes = duration_ms / 60_000.0
+
+        compute_cost = estimate_compute_cost(
+            vcpu_count=handle.vcpu_count,
+            memory_gb=handle.memory_gb,
+            duration_minutes=duration_minutes,
+        )
+        network_cost = estimate_network_cost(egress_mb=network_egress_mb)
+
+        merged_metadata = {**handle.metadata, **(metadata or {})}
+        patch: dict[str, Any] = {
+            "_patch_id": handle.id,
+            "ended_at": _iso(ended_at),
+            "duration_ms": duration_ms,
+            "network_egress_mb": round(network_egress_mb, 2),
+            "network_cost_usd": network_cost,
+            "storage_gb": round(storage_gb, 4),
+            "compute_cost_usd": compute_cost,
+            "total_cost_usd": round(compute_cost + network_cost, 6),
+            "metadata": merged_metadata,
+        }
+        await self._enqueue("PATCH", INFRA_COSTS_TABLE, patch)
+
+    # ---- internal queue helper ----
+
+    async def _enqueue(self, method: str, table: str, row: dict[str, Any]) -> None:
+        self.ensure_running()
+        try:
+            self._queue.put_nowait((method, table, row))
+        except asyncio.QueueFull:
+            logger.warning(
+                "infra_tracker queue full (size=%d); dropping %s row",
+                self._queue.maxsize,
+                table,
+            )
+
+
+# ---------------------------------------------------------------------------
+# Module singleton
+# ---------------------------------------------------------------------------
+
+_TRACKER: InfraCostTracker | None = None
+
+
+def get_infra_tracker() -> InfraCostTracker | None:
+    """Return the process-wide tracker, or None if Supabase is not configured."""
+    global _TRACKER
+    if _TRACKER is not None:
+        return _TRACKER
+    persistence = get_supabase_persistence()
+    if persistence is None:
+        return None
+    _TRACKER = InfraCostTracker(persistence)
+    return _TRACKER
+
+
+def install_infra_tracker(loop: asyncio.AbstractEventLoop | None = None) -> None:
+    """Start the drain task. Safe to call repeatedly."""
+    tracker = get_infra_tracker()
+    if tracker is None:
+        return
+    tracker.ensure_running(loop=loop)
+
+
+# ---------------------------------------------------------------------------
+# Fire-and-forget sync adapters
+# ---------------------------------------------------------------------------
+
+def _submit_coroutine(coro: Any) -> None:
+    tracker = get_infra_tracker()
+    if tracker is None:
+        coro.close()
+        return
+    loop = tracker._loop  # noqa: SLF001
+    if loop is not None and loop.is_running():
+        asyncio.run_coroutine_threadsafe(coro, loop)
+        return
+    try:
+        asyncio.get_event_loop().create_task(coro)
+    except RuntimeError:
+        try:
+            asyncio.run(coro)
+        except Exception as _exc:
+            logger.debug("Synchronous infra drain failed: %s", _exc, exc_info=True)
+
+
+def start_session_sync(**kwargs: Any) -> InfraCostHandle | None:
+    """Sync fire-and-forget session start. Returns a handle for later end_session_sync."""
+    tracker = get_infra_tracker()
+    if tracker is None:
+        return None
+    handle = InfraCostHandle(
+        id=str(uuid.uuid4()),
+        project_id=kwargs.get("project_id"),
+        team_id=kwargs.get("team_id"),
+        user_id=kwargs.get("user_id"),
+        service_kind=kwargs.get("service_kind", "runtime_sidecar"),
+        instance_id=kwargs.get("instance_id") or os.getenv("RAILWAY_DEPLOYMENT_ID"),
+        region=kwargs.get("region") or os.getenv("RAILWAY_REGION", "us-west1"),
+        vcpu_count=kwargs.get("vcpu_count", 1.0),
+        memory_gb=kwargs.get("memory_gb", 0.5),
+        metadata=dict(kwargs.get("metadata") or {}),
+    )
+    _submit_coroutine(tracker.start_session(**kwargs))
+    return handle
+
+
+def end_session_sync(handle: InfraCostHandle, **kwargs: Any) -> None:
+    """Sync fire-and-forget session end."""
+    tracker = get_infra_tracker()
+    if tracker is None:
+        return
+    _submit_coroutine(tracker.end_session(handle, **kwargs))
+
+
+# ---------------------------------------------------------------------------
+# Context managers
+# ---------------------------------------------------------------------------
+
+@asynccontextmanager
+async def track_infra_session(
+    *,
+    project_id: str | None = None,
+    service_kind: str = "runtime_sidecar",
+    **kwargs: Any,
+):
+    """Async context manager that opens an infra cost row on entry and
+    closes it on exit with computed costs.
+
+    Example:
+        async with track_infra_session(project_id=pid, service_kind="runtime_sidecar") as session:
+            # ... run sidecar ...
+            pass
+    """
+    tracker = get_infra_tracker()
+    if tracker is None:
+        yield None
+        return
+    handle = await tracker.start_session(
+        project_id=project_id, service_kind=service_kind, **kwargs
+    )
+    try:
+        yield handle
+    finally:
+        await tracker.end_session(handle)
+
+
+@contextmanager
+def track_infra_session_sync(
+    *,
+    project_id: str | None = None,
+    service_kind: str = "runtime_sidecar",
+    **kwargs: Any,
+):
+    """Sync context manager for infra cost tracking."""
+    handle = start_session_sync(
+        project_id=project_id, service_kind=service_kind, **kwargs
+    )
+    try:
+        yield handle
+    finally:
+        if handle is not None:
+            end_session_sync(handle)
 ```
 
 ## `launch.sh`
@@ -127878,11 +128511,18 @@ create policy "Team members can view pipeline reports"
   to authenticated
   using (
     exists (
-      select 1 from public.screenwire_project_team_links ptl
-      join public.screenwire_team_memberships tm
-        on ptl.team_id = tm.team_id
-      where ptl.project_id = screenwire_pipeline_reports.project_id
+      select 1
+      from public.screenwire_projects sp
+      join public.screenwire_team_members tm
+        on sp.team_id = tm.team_id
+      where sp.id = screenwire_pipeline_reports.project_id
         and tm.user_id = auth.uid()
+    )
+    or exists (
+      select 1
+      from public.screenwire_projects sp
+      where sp.id = screenwire_pipeline_reports.project_id
+        and sp.owner_user_id = auth.uid()
     )
   );
 
@@ -128095,6 +128735,427 @@ set
   note = excluded.note,
   revoked_at = null,
   updated_at = timezone('utc', now());
+```
+
+## `supabase/migrations/20260429230000_fix_rls_stack_depth.sql`
+
+```
+-- Fix RLS stack-depth recursion caused by is_screenwire_team_member
+-- and is_screenwire_team_admin being security invoker while querying
+-- tables whose own RLS policies invoke them.
+--
+-- PostgreSQL error 54001 (stack depth limit exceeded) was observed when
+-- authenticated users called resolve_screenwire_team_quota via PostgREST.
+-- Making the helpers security definer breaks the recursion because queries
+-- inside a security-definer function called from an RLS policy bypass RLS.
+
+-- Team membership helper
+
+create or replace function public.is_screenwire_team_member(target_team_id uuid, target_user_id uuid)
+returns boolean
+language sql
+stable
+security definer
+as $$
+    select exists (
+        select 1 from public.screenwire_team_members
+        where team_id = target_team_id and user_id = target_user_id
+    )
+    or exists (
+        select 1 from public.screenwire_teams
+        where id = target_team_id and owner_user_id = target_user_id
+    );
+$$;
+
+-- Team admin helper
+
+create or replace function public.is_screenwire_team_admin(target_team_id uuid, target_user_id uuid)
+returns boolean
+language sql
+stable
+security definer
+as $$
+    select exists (
+        select 1 from public.screenwire_team_members
+        where team_id = target_team_id
+          and user_id = target_user_id
+          and role in ('owner', 'admin')
+    )
+    or exists (
+        select 1 from public.screenwire_teams
+        where id = target_team_id and owner_user_id = target_user_id
+    );
+$$;
+```
+
+## `supabase/migrations/20260429230100_test_user_confirm.sql`
+
+```
+-- Temporary: confirm test user email for RLS fix verification
+-- This migration will be reverted/cleaned up after verification.
+
+update auth.users
+set email_confirmed_at = now()
+where email = 'test_rls_fix_2026@example.com';
+```
+
+## `supabase/migrations/20260429230200_cleanup_test_user.sql`
+
+```
+-- Cleanup test user and membership created for RLS fix verification
+
+delete from public.screenwire_team_members
+where user_id = 'f8e5f618-c5b4-48ca-a802-7fbfcfe6dfd1';
+
+delete from auth.users
+where email = 'test_rls_fix_2026@example.com';
+```
+
+## `supabase/migrations/20260430000000_infra_cost_tracking.sql`
+
+```
+-- Infrastructure cost tracking — Railway compute, storage, and network costs.
+--
+-- The existing screenwire_usage_jobs / screenwire_token_usage tables cover
+-- AI model costs (xAI, Replicate). This migration adds per-session compute
+-- cost tracking for Railway runtime sidecars and worker processes so the
+-- Team Console can show a unified cost picture: AI + infra.
+--
+-- The web gateway and worker record one row per sidecar session (spawn →
+-- teardown) into `screenwire_infra_costs`. A daily rollup trigger
+-- feeds `screenwire_infra_cost_daily` so the dashboard can render 30-day
+-- trends without scanning detail rows.
+
+-- ---------------------------------------------------------------------------
+-- Infra cost detail table — one row per runtime sidecar / worker session.
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.screenwire_infra_costs (
+    id                uuid primary key default gen_random_uuid(),
+    project_id        text references public.screenwire_projects(id) on delete set null,
+    team_id           uuid references public.screenwire_teams(id) on delete set null,
+    user_id           uuid references auth.users(id) on delete set null,
+    service_kind      text not null check (service_kind in (
+        'runtime_sidecar', 'pipeline_worker', 'web_gateway', 'media_mirror', 'other'
+    )),
+    instance_id       text,
+    region            text,
+    started_at        timestamptz not null default timezone('utc', now()),
+    ended_at          timestamptz,
+    duration_ms       integer,
+    vcpu_count        numeric(5,2) not null default 1,
+    memory_gb         numeric(5,2) not null default 0.5,
+    compute_cost_usd  numeric(12,6) not null default 0,
+    network_egress_mb numeric(12,2) not null default 0,
+    network_cost_usd  numeric(12,6) not null default 0,
+    storage_gb        numeric(12,4) not null default 0,
+    storage_cost_usd  numeric(12,6) not null default 0,
+    total_cost_usd    numeric(12,6) not null default 0,
+    metadata          jsonb not null default '{}'::jsonb,
+    created_at        timestamptz not null default timezone('utc', now()),
+    updated_at        timestamptz not null default timezone('utc', now())
+);
+
+create index if not exists idx_screenwire_infra_costs_project
+    on public.screenwire_infra_costs(project_id, started_at desc);
+create index if not exists idx_screenwire_infra_costs_team
+    on public.screenwire_infra_costs(team_id, started_at desc);
+create index if not exists idx_screenwire_infra_costs_service
+    on public.screenwire_infra_costs(service_kind, started_at desc);
+create index if not exists idx_screenwire_infra_costs_active
+    on public.screenwire_infra_costs(ended_at) where ended_at is null;
+
+-- ---------------------------------------------------------------------------
+-- Pricing table for Railway compute resources. Time-versioned like
+-- screenwire_model_pricing so historical costs stay accurate.
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.screenwire_infra_pricing (
+    id              uuid primary key default gen_random_uuid(),
+    provider        text not null default 'railway',
+    resource_kind   text not null check (resource_kind in (
+        'vcpu_per_minute', 'memory_gb_per_minute', 'network_egress_per_gb', 'storage_per_gb_month'
+    )),
+    rate_usd        numeric(12,8) not null,
+    region          text,
+    notes           text,
+    effective_at    timestamptz not null default timezone('utc', now()),
+    created_at      timestamptz not null default timezone('utc', now())
+);
+
+create index if not exists idx_screenwire_infra_pricing_lookup
+    on public.screenwire_infra_pricing(provider, resource_kind, effective_at desc);
+
+-- Resolve the rate in effect at a given time for a (provider, resource_kind).
+create or replace function public.resolve_screenwire_infra_pricing(
+    target_provider      text,
+    target_resource_kind text,
+    at_time              timestamptz default timezone('utc', now())
+)
+returns public.screenwire_infra_pricing
+language sql
+stable
+as $$
+    select *
+    from public.screenwire_infra_pricing
+    where provider      = target_provider
+      and resource_kind = target_resource_kind
+      and effective_at <= at_time
+    order by effective_at desc
+    limit 1;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Compute cost from pricing on insert/update. Replaces zero costs with
+-- calculated values from the rate card.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.compute_screenwire_infra_cost()
+returns trigger
+language plpgsql
+as $$
+declare
+    vcpu_rate  public.screenwire_infra_pricing;
+    mem_rate   public.screenwire_infra_pricing;
+    net_rate   public.screenwire_infra_pricing;
+    store_rate public.screenwire_infra_pricing;
+    duration_minutes numeric;
+begin
+    if new.ended_at is null or new.started_at is null then
+        return new;
+    end if;
+
+    duration_minutes := greatest(
+        extract(epoch from (new.ended_at - new.started_at)) / 60.0,
+        0
+    );
+
+    vcpu_rate  := public.resolve_screenwire_infra_pricing('railway', 'vcpu_per_minute', new.started_at);
+    mem_rate   := public.resolve_screenwire_infra_pricing('railway', 'memory_gb_per_minute', new.started_at);
+    net_rate   := public.resolve_screenwire_infra_pricing('railway', 'network_egress_per_gb', new.started_at);
+    store_rate := public.resolve_screenwire_infra_pricing('railway', 'storage_per_gb_month', new.started_at);
+
+    if coalesce(new.compute_cost_usd, 0) = 0 then
+        new.compute_cost_usd :=
+            coalesce(new.vcpu_count, 1) * duration_minutes * coalesce(vcpu_rate.rate_usd, 0)
+            + coalesce(new.memory_gb, 0.5) * duration_minutes * coalesce(mem_rate.rate_usd, 0);
+    end if;
+
+    if coalesce(new.network_cost_usd, 0) = 0 then
+        new.network_cost_usd :=
+            coalesce(new.network_egress_mb, 0) / 1024.0 * coalesce(net_rate.rate_usd, 0);
+    end if;
+
+    if coalesce(new.storage_cost_usd, 0) = 0 then
+        new.storage_cost_usd :=
+            coalesce(new.storage_gb, 0) * coalesce(store_rate.rate_usd, 0);
+    end if;
+
+    if coalesce(new.total_cost_usd, 0) = 0 then
+        new.total_cost_usd :=
+            new.compute_cost_usd + new.network_cost_usd + new.storage_cost_usd;
+    end if;
+
+    return new;
+end;
+$$;
+
+drop trigger if exists trg_compute_screenwire_infra_cost on public.screenwire_infra_costs;
+create trigger trg_compute_screenwire_infra_cost
+    before insert or update on public.screenwire_infra_costs
+    for each row execute function public.compute_screenwire_infra_cost();
+
+-- ---------------------------------------------------------------------------
+-- Daily rollup for infra costs. One row per (team, service_kind, day).
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.screenwire_infra_cost_daily (
+    id                uuid primary key default gen_random_uuid(),
+    team_id           uuid references public.screenwire_teams(id) on delete set null,
+    service_kind      text not null,
+    day               date not null,
+    session_count     integer not null default 0,
+    total_duration_ms bigint not null default 0,
+    compute_cost_usd  numeric(14,6) not null default 0,
+    network_cost_usd  numeric(14,6) not null default 0,
+    storage_cost_usd  numeric(14,6) not null default 0,
+    total_cost_usd    numeric(14,6) not null default 0,
+    updated_at        timestamptz not null default timezone('utc', now()),
+    unique (team_id, service_kind, day)
+);
+
+create index if not exists idx_screenwire_infra_cost_daily_team_day
+    on public.screenwire_infra_cost_daily(team_id, day desc);
+
+create or replace function public.apply_screenwire_infra_cost_rollup()
+returns trigger
+language plpgsql
+as $$
+declare
+    cost_day date;
+begin
+    cost_day := coalesce(new.started_at, new.created_at, timezone('utc', now()))::date;
+
+    insert into public.screenwire_infra_cost_daily (
+        team_id, service_kind, day,
+        session_count, total_duration_ms,
+        compute_cost_usd, network_cost_usd, storage_cost_usd, total_cost_usd,
+        updated_at
+    )
+    values (
+        new.team_id,
+        new.service_kind,
+        cost_day,
+        1,
+        coalesce(new.duration_ms, 0),
+        coalesce(new.compute_cost_usd, 0),
+        coalesce(new.network_cost_usd, 0),
+        coalesce(new.storage_cost_usd, 0),
+        coalesce(new.total_cost_usd, 0),
+        timezone('utc', now())
+    )
+    on conflict (team_id, service_kind, day)
+    do update set
+        session_count     = screenwire_infra_cost_daily.session_count + 1,
+        total_duration_ms = screenwire_infra_cost_daily.total_duration_ms + coalesce(new.duration_ms, 0),
+        compute_cost_usd  = screenwire_infra_cost_daily.compute_cost_usd + coalesce(new.compute_cost_usd, 0),
+        network_cost_usd  = screenwire_infra_cost_daily.network_cost_usd + coalesce(new.network_cost_usd, 0),
+        storage_cost_usd  = screenwire_infra_cost_daily.storage_cost_usd + coalesce(new.storage_cost_usd, 0),
+        total_cost_usd    = screenwire_infra_cost_daily.total_cost_usd + coalesce(new.total_cost_usd, 0),
+        updated_at        = timezone('utc', now());
+
+    return new;
+end;
+$$;
+
+drop trigger if exists trg_apply_screenwire_infra_cost_rollup on public.screenwire_infra_costs;
+create trigger trg_apply_screenwire_infra_cost_rollup
+    after insert or update on public.screenwire_infra_costs
+    for each row
+    when (new.ended_at is not null)
+    execute function public.apply_screenwire_infra_cost_rollup();
+
+-- ---------------------------------------------------------------------------
+-- Month-to-date infra cost for a team.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.screenwire_team_infra_cost_mtd(target_team_id uuid)
+returns table (
+    team_id          uuid,
+    month_start      date,
+    session_count    bigint,
+    total_duration_ms bigint,
+    compute_cost_usd numeric(14,6),
+    network_cost_usd numeric(14,6),
+    storage_cost_usd numeric(14,6),
+    total_cost_usd   numeric(14,6)
+)
+language sql
+stable
+as $$
+    with bounds as (
+        select date_trunc('month', timezone('utc', now()))::date as start_day
+    )
+    select
+        target_team_id                                        as team_id,
+        (select start_day from bounds)                        as month_start,
+        coalesce(sum(d.session_count), 0)::bigint             as session_count,
+        coalesce(sum(d.total_duration_ms), 0)::bigint         as total_duration_ms,
+        coalesce(sum(d.compute_cost_usd), 0)                  as compute_cost_usd,
+        coalesce(sum(d.network_cost_usd), 0)                  as network_cost_usd,
+        coalesce(sum(d.storage_cost_usd), 0)                  as storage_cost_usd,
+        coalesce(sum(d.total_cost_usd), 0)                    as total_cost_usd
+    from bounds
+    left join public.screenwire_infra_cost_daily d
+      on d.team_id = target_team_id
+     and d.day    >= bounds.start_day
+     and d.day    <  (bounds.start_day + interval '1 month')::date;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Row-Level Security
+-- ---------------------------------------------------------------------------
+
+alter table public.screenwire_infra_costs       enable row level security;
+alter table public.screenwire_infra_pricing     enable row level security;
+alter table public.screenwire_infra_cost_daily  enable row level security;
+
+-- Infra costs: team members can read, service role manages.
+drop policy if exists "team members read infra costs" on public.screenwire_infra_costs;
+create policy "team members read infra costs"
+on public.screenwire_infra_costs
+for select
+to authenticated
+using (
+    (team_id is not null and public.is_screenwire_team_member(team_id, auth.uid()))
+    or (project_id is not null and public.is_screenwire_project_member(project_id, auth.uid()))
+);
+
+drop policy if exists "service role manages infra costs" on public.screenwire_infra_costs;
+create policy "service role manages infra costs"
+on public.screenwire_infra_costs
+for all
+to service_role
+using (true)
+with check (true);
+
+-- Infra pricing: readable by all authenticated, writable by service role.
+drop policy if exists "authenticated can read infra pricing" on public.screenwire_infra_pricing;
+create policy "authenticated can read infra pricing"
+on public.screenwire_infra_pricing
+for select
+to authenticated
+using (true);
+
+drop policy if exists "service role manages infra pricing" on public.screenwire_infra_pricing;
+create policy "service role manages infra pricing"
+on public.screenwire_infra_pricing
+for all
+to service_role
+using (true)
+with check (true);
+
+-- Daily rollup: team members can read, service role manages.
+drop policy if exists "team members read infra daily" on public.screenwire_infra_cost_daily;
+create policy "team members read infra daily"
+on public.screenwire_infra_cost_daily
+for select
+to authenticated
+using (
+    team_id is not null and public.is_screenwire_team_member(team_id, auth.uid())
+);
+
+drop policy if exists "service role manages infra daily" on public.screenwire_infra_cost_daily;
+create policy "service role manages infra daily"
+on public.screenwire_infra_cost_daily
+for all
+to service_role
+using (true)
+with check (true);
+
+-- ---------------------------------------------------------------------------
+-- updated_at triggers
+-- ---------------------------------------------------------------------------
+
+drop trigger if exists set_screenwire_infra_costs_updated_at on public.screenwire_infra_costs;
+create trigger set_screenwire_infra_costs_updated_at
+before update on public.screenwire_infra_costs
+for each row execute function public.set_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- Seed: Railway pricing as of 2026-04-30.
+-- Source: https://railway.app/pricing
+--   Hobby: $5/mo, Pro: $20/mo. vCPU $0.000231/min, Memory $0.000231/GB/min
+--   Egress $0.10/GB, Volume Storage $0.25/GB/month.
+-- ---------------------------------------------------------------------------
+
+insert into public.screenwire_infra_pricing (provider, resource_kind, rate_usd, notes, effective_at)
+values
+    ('railway', 'vcpu_per_minute',         0.000231, 'Railway Pro — per vCPU minute', '2026-04-01'),
+    ('railway', 'memory_gb_per_minute',    0.000231, 'Railway Pro — per GB RAM minute', '2026-04-01'),
+    ('railway', 'network_egress_per_gb',   0.10,     'Railway — per GB outbound transfer', '2026-04-01'),
+    ('railway', 'storage_per_gb_month',    0.25,     'Railway Volume Storage — per GB/month', '2026-04-01')
+on conflict do nothing;
 ```
 
 ## `supabase/schema.sql`
@@ -132562,16 +133623,19 @@ async def team_operations_snapshot(
     if now - cached_at < _SNAPSHOT_TTL_SECONDS and payload is not None:
         return JSONResponse({"snapshot": payload, "cached": True})
 
-    # 1. Projects belonging to this team (RLS-scoped)
+    # 1. Projects visible to the viewer (RLS-scoped), then filter to this team.
+    # We do NOT filter by team_id in PostgREST because screenwire_projects RLS
+    # only checks project membership, not team membership. A user can be a team
+    # member without being a direct project member.
     projects = await _pgrest_get(
         "screenwire_projects",
         token=viewer["token"],
         params={
-            "team_id": f"eq.{team_id}",
-            "select": "id,name,status,created_at,updated_at",
+            "select": "id,name,status,created_at,updated_at,team_id",
             "order": "updated_at.desc",
         },
     )
+    projects = [p for p in projects if p.get("team_id") == team_id]
     project_ids = [p["id"] for p in projects if p.get("id")]
     project_map = {p["id"]: p for p in projects}
 
@@ -133137,6 +134201,121 @@ async def revoke_trial(team_id: str, grant_id: str, request: Request) -> JSONRes
         raise HTTPException(status_code=404, detail="trial_grant_not_found")
     result = rows[0] if isinstance(rows, list) else rows
     return JSONResponse({"trial": result})
+
+
+# ---------------------------------------------------------------------------
+# Infrastructure cost tracking endpoints
+# ---------------------------------------------------------------------------
+
+@router.get("/{team_id}/infra-costs")
+async def team_infra_costs(
+    team_id: str,
+    request: Request,
+    days: int = Query(30, ge=1, le=365),
+) -> JSONResponse:
+    """Daily infra cost breakdown for the last N days."""
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    cutoff = (date.today() - timedelta(days=days)).isoformat()
+    try:
+        rows = await _pgrest_get(
+            "screenwire_infra_cost_daily",
+            token=viewer["token"],
+            params={
+                "team_id": f"eq.{team_id}",
+                "day": f"gte.{cutoff}",
+                "select": "service_kind,day,session_count,total_duration_ms,compute_cost_usd,network_cost_usd,storage_cost_usd,total_cost_usd",
+                "order": "day.desc",
+            },
+        )
+    except HTTPException:
+        rows = []
+
+    return JSONResponse({"days": days, "daily": rows})
+
+
+@router.get("/{team_id}/infra-costs/mtd")
+async def team_infra_costs_mtd(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Month-to-date infra cost summary for a team."""
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        mtd_rows = await _pgrest_rpc(
+            "screenwire_team_infra_cost_mtd",
+            token=viewer["token"],
+            payload={"target_team_id": team_id},
+        )
+        mtd = mtd_rows[0] if isinstance(mtd_rows, list) and mtd_rows else (mtd_rows or {})
+    except HTTPException:
+        mtd = {}
+
+    return JSONResponse({
+        "month_start": mtd.get("month_start"),
+        "session_count": int(mtd.get("session_count") or 0),
+        "total_duration_ms": int(mtd.get("total_duration_ms") or 0),
+        "compute_cost_usd": float(mtd.get("compute_cost_usd") or 0),
+        "network_cost_usd": float(mtd.get("network_cost_usd") or 0),
+        "storage_cost_usd": float(mtd.get("storage_cost_usd") or 0),
+        "total_cost_usd": float(mtd.get("total_cost_usd") or 0),
+    })
+
+
+@router.get("/{team_id}/infra-costs/sessions")
+async def team_infra_sessions(
+    team_id: str,
+    request: Request,
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    service_kind: str | None = Query(None),
+) -> JSONResponse:
+    """Recent infra cost sessions (detail rows)."""
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    params: dict[str, Any] = {
+        "team_id": f"eq.{team_id}",
+        "select": "id,project_id,service_kind,instance_id,region,started_at,ended_at,duration_ms,vcpu_count,memory_gb,compute_cost_usd,network_cost_usd,storage_cost_usd,total_cost_usd,metadata,created_at",
+        "order": "started_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if service_kind:
+        params["service_kind"] = f"eq.{service_kind}"
+    try:
+        rows = await _pgrest_get("screenwire_infra_costs", token=viewer["token"], params=params)
+    except HTTPException:
+        rows = []
+
+    return JSONResponse({"sessions": rows, "limit": limit, "offset": offset})
+
+
+@router.get("/{team_id}/infra-pricing")
+async def team_infra_pricing(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Current infra pricing rate card."""
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        rows = await _pgrest_get(
+            "screenwire_infra_pricing",
+            token=viewer["token"],
+            params={
+                "select": "provider,resource_kind,rate_usd,region,notes,effective_at",
+                "order": "effective_at.desc",
+            },
+        )
+    except HTTPException:
+        rows = []
+
+    return JSONResponse({"pricing": rows})
 ```
 
 ## `telemetry.py`
@@ -138057,6 +139236,14 @@ class RuntimeManager:
             process.kill()
             await asyncio.to_thread(process.wait)
 
+        if handle.infra_cost_handle is not None:
+            try:
+                from infra_cost_tracker import get_infra_tracker
+                tracker = get_infra_tracker()
+                if tracker is not None:
+                    await tracker.end_session(handle.infra_cost_handle)
+            except Exception as _exc:
+                gateway_log(logging.DEBUG, "infra_cost_end_failed", error=str(_exc)[:200])
         self.backends.pop(project_id, None)
         if self.last_selected_project_id == project_id:
             self.last_selected_project_id = None
@@ -138129,6 +139316,17 @@ class RuntimeManager:
                 stdout=sys.stdout,
                 stderr=sys.stderr,
             )
+            infra_handle = None
+            try:
+                from infra_cost_tracker import get_infra_tracker
+                tracker = get_infra_tracker()
+                if tracker is not None:
+                    infra_handle = await tracker.start_session(
+                        project_id=project_id,
+                        service_kind="runtime_sidecar",
+                    )
+            except Exception as _exc:
+                gateway_log(logging.DEBUG, "infra_cost_start_failed", error=str(_exc)[:200])
             self.backends[project_id] = RuntimeHandle(
                 project_id=project_id,
                 port=port,
@@ -138136,6 +139334,7 @@ class RuntimeManager:
                 process=process,
                 spawned_monotonic=time.monotonic(),
                 last_used_monotonic=time.monotonic(),
+                infra_cost_handle=infra_handle,
             )
             gateway_log(
                 logging.INFO,
@@ -138294,6 +139493,7 @@ class RuntimeHandle:
     process: subprocess.Popen[bytes]
     spawned_monotonic: float = 0.0
     last_used_monotonic: float = 0.0
+    infra_cost_handle: Any = None
 
 
 runtime_manager = RuntimeManager()
@@ -138692,6 +139892,18 @@ async def startup_event() -> None:
         gateway_log(
             logging.WARNING,
             "usage_tracker_install_failed",
+            error=str(exc)[:300],
+        )
+
+    # Infrastructure cost tracker: records Railway compute sessions for
+    # the Team Console cost dashboard. No-op when Supabase is absent.
+    try:
+        from infra_cost_tracker import install_infra_tracker
+        install_infra_tracker()
+    except Exception as exc:
+        gateway_log(
+            logging.WARNING,
+            "infra_tracker_install_failed",
             error=str(exc)[:300],
         )
 
