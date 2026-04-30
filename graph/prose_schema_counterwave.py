@@ -685,6 +685,21 @@ def collect_phase2_schema_counter_signals(project_dir: str | Path) -> list[Graph
                     )
                 )
             if bool(dialogue_timing.get("exceeds_model_max")):
+                # SOFT severity: this is a Phase 6 (video generation)
+                # concern, not a Phase 2 schema concern. The prose IS
+                # parse-valid; the issue is that the dialogue takes
+                # longer to read aloud than the video model's per-clip
+                # max. Phase 6 handles clip-boundary splitting at
+                # video generation time. Forcing the LLM to restructure
+                # frames in Phase 2 to satisfy a clip-time constraint
+                # was the single most common cause of "REP did not
+                # converge" failures (e.g. InterKnotted-REP-TEST sat on
+                # exactly this issue at round 7 with all other schema
+                # signals already resolved). Demoting to SOFT keeps the
+                # warning visible to operators (counterwave context still
+                # surfaces it) but stops the convergence gate from
+                # blocking on it. counter_signals_to_issues filters soft
+                # signals out of the issue list that gates Phase 2 → 3.
                 signals.append(
                     _signal(
                         block,
@@ -692,10 +707,12 @@ def collect_phase2_schema_counter_signals(project_dir: str | Path) -> list[Graph
                         schema_path="screenplay_dialogue",
                         current_value=f"{recommended_duration}s estimated",
                         required_value_hint=f"each dialogue node <= {MAX_SUGGESTED_DURATION}s",
+                        severity="soft",
                         repair_instruction=(
                             "Split the overlong screenplay dialogue in this frame into shorter dialogue turns or move part "
                             "of it to an adjacent | dlg frame so no single dialogue node exceeds the 10s video model limit. "
-                            "Then set suggested_duration to the required dialogue duration, capped at 10s."
+                            "Then set suggested_duration to the required dialogue duration, capped at 10s. "
+                            "(SOFT: Phase 6 also handles clip-boundary splits, so this will not block Phase 2 convergence.)"
                         ),
                     )
                 )
@@ -1076,8 +1093,25 @@ def group_counter_signals_by_scene(signals: list[GraphCounterSignal]) -> dict[in
     return grouped
 
 
-def counter_signals_to_issues(signals: list[GraphCounterSignal]) -> list[str]:
-    return [signal.to_issue() for signal in signals]
+def counter_signals_to_issues(
+    signals: list[GraphCounterSignal],
+    *,
+    include_soft: bool = False,
+) -> list[str]:
+    """Render counter signals as the issue strings the convergence gate
+    consumes. Soft signals are filtered out by default — they are visible
+    to operators via the counterwave context (the LLM still sees them in
+    the per-scene prompt) but they do not block Phase 2 → 3 advancement.
+    Pass include_soft=True to render every signal regardless of severity
+    (useful for diagnostic snapshots).
+    """
+    if include_soft:
+        return [signal.to_issue() for signal in signals]
+    return [
+        signal.to_issue()
+        for signal in signals
+        if (signal.severity or "hard").lower() != "soft"
+    ]
 
 
 def build_counterwave_context_by_scene(
