@@ -195,6 +195,92 @@ SCHEMA_KEEPER_AGENTS: tuple[SchemaKeeperSensitivity, ...] = (
             "prose_schema_counterwave: missing_cast_group hard signal"
         ),
     ),
+    SchemaKeeperSensitivity(
+        agent_id="schema_keeper.frame_prop",
+        schema_path="prop.<id>.*",
+        rule=(
+            "When you reference any prop in a frame, emit the COMPLETE "
+            "REQUIRED_PROP_CONTRACT_KEYS bundle for it: "
+            "`prop.<prop_id>.condition` (one of: intact, selected, "
+            "damaged, open), `prop.<prop_id>.screen_position` (frame_left, "
+            "frame_center, frame_right, foreground, or background), and "
+            "`prop.<prop_id>.frame_role` (one of: active_held, "
+            "active_focal, passive_present, transferred, introduced). "
+            "A partial prop bundle (e.g. emitting only `holder_cast_id` "
+            "without `condition`) is the most common Phase 2 hard fail "
+            "pattern in REP rounds — the rule-layer auto-snaps missing "
+            "keys to neutral defaults, but every snap costs a round."
+        ),
+        invariant_kind="required",
+        on_violation=(
+            "prose_schema_counterwave: missing_prop_contract_keys hard signal"
+        ),
+    ),
+    SchemaKeeperSensitivity(
+        agent_id="schema_keeper.multi_cast_power_dynamic",
+        schema_path="directing.power_dynamic",
+        rule=(
+            "When the frame has TWO OR MORE visible cast members in its "
+            "`cast.*` groups, you MUST include `directing.power_dynamic` "
+            "describing who holds attention and how it shifts in this "
+            "frame. Phase 3 uses this to weight cast attention; without "
+            "it the schema gate hard-fails. For solo-cast frames the "
+            "field is optional and may be omitted. Examples: "
+            "`directing.power_dynamic: Petey leads with measuring authority; "
+            "Lyra observes still and curious`, "
+            "`directing.power_dynamic: shared focus, balanced screen weight`."
+        ),
+        invariant_kind="conditional",
+        on_violation=(
+            "prose_schema_counterwave: missing_multi_cast_power_dynamic hard signal"
+        ),
+    ),
+    SchemaKeeperSensitivity(
+        agent_id="schema_keeper.dialogue_frame_split",
+        schema_path="| dlg / dialogue.coverage / screenplay_dialogue",
+        rule=(
+            "Dialogue handling rules at the frame level (each rule is a hard "
+            "fail when violated):\n"
+            "  (a) ONE primary dialogue turn PER frame. If a beat contains "
+            "two speakers exchanging lines, split it into adjacent `| dlg` "
+            "frames — one frame per speaker turn — each with its own "
+            "`///FRAME_CONTRACT` block.\n"
+            "  (b) Each dialogue line on a primary frame must fit the video "
+            "model's per-frame max (cap is enforced by the validator); long "
+            "monologues must be broken across multiple `| dlg` frames so no "
+            "single frame's screenplay_dialogue exceeds the cap.\n"
+            "  (c) A frame whose parser marker includes `| dlg` MUST set "
+            "`dialogue.coverage` to `primary` or `under_dialogue`.\n"
+            "  (d) Conversely, a frame whose `dialogue.coverage` is "
+            "`primary` MUST include `| dlg` in its parser marker AND emit "
+            "the screenplay dialogue in the prose. If you decide the frame "
+            "is reaction/listener instead, drop the `| dlg` marker and set "
+            "coverage accordingly. These two states must agree."
+        ),
+        invariant_kind="conditional",
+        on_violation=(
+            "prose_schema_counterwave: primary_dialogue_missing_marker / "
+            "dialogue_marker_coverage_mismatch / "
+            "multiple_primary_dialogue_turns_in_frame / "
+            "dialogue_line_exceeds_video_model_max hard signals"
+        ),
+    ),
+    SchemaKeeperSensitivity(
+        agent_id="schema_keeper.background_action",
+        schema_path="directing.background_life",
+        rule=(
+            "Every frame must include some narration of background "
+            "motion or environmental life so Phase 3 doesn't invent it. "
+            "For an essentially static frame, write something like "
+            "`directing.background_life: still environment, faint "
+            "ambient drift only`. For a frame with active background, "
+            "narrate what the camera sees moving behind the subject."
+        ),
+        invariant_kind="required",
+        on_violation=(
+            "prose_schema_counterwave: missing_background_action hard signal"
+        ),
+    ),
 )
 
 

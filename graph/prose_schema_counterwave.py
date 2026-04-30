@@ -1466,6 +1466,124 @@ def apply_phase2_schema_counter_repairs(
                         signal,
                         "dialogue.coverage_anchor",
                     )
+            elif (
+                signal.issue_type == "missing_prop_contract_keys"
+                and signal.schema_path.startswith("prop.")
+            ):
+                # The Phase 2 LLM frequently emits a prop reference like
+                # `| prop.prop_fabric_bolt.holder_cast_id: cast_petey`
+                # without the REQUIRED_PROP_CONTRACT_KEYS bundle
+                # (condition / screen_position / frame_role). Per-prop
+                # defaults are deterministic and harmless: an unspecified
+                # prop is `intact` (its base bible state), `frame_center`
+                # screen position, and `passive_present` role. The LLM
+                # is free to overwrite these on the next round if it has
+                # a richer story-driven value to offer.
+                prop_id = signal.schema_path.split(".", 1)[1]
+                missing_keys = [
+                    k.strip()
+                    for k in (signal.current_value or "").split(",")
+                    if k.strip()
+                ]
+                _PROP_DEFAULTS = {
+                    "condition": "intact",
+                    "screen_position": "frame_center",
+                    "frame_role": "passive_present",
+                }
+                cumulative_text = text
+                cumulative_change = False
+                for key in missing_keys:
+                    default = _PROP_DEFAULTS.get(key)
+                    if default is None:
+                        continue
+                    cumulative_text, key_changed = _replace_frame_contract_value(
+                        cumulative_text,
+                        signal,
+                        f"prop.{prop_id}.{key}",
+                        default,
+                    )
+                    cumulative_change = cumulative_change or key_changed
+                if cumulative_change:
+                    updated, did_change = cumulative_text, True
+            elif (
+                signal.issue_type
+                in {"missing_cast_contract_keys", "missing_visible_cast_contract"}
+                and signal.schema_path.startswith("cast.")
+            ):
+                # Same pattern as props: a visible cast member needs the
+                # REQUIRED_CAST_CONTRACT_KEYS bundle (screen_position,
+                # looking_at, facing_direction, eye_direction, emotion,
+                # posture). The neutral defaults below describe a cast
+                # member who is present and visible but not actively
+                # framed — a starting position the LLM can refine on
+                # the next round. Without these defaults, a multi-cast
+                # frame with one fully-described character and another
+                # who only appears in dialogue as a name dead-ends the
+                # REP loop.
+                cast_id = signal.schema_path.split(".", 1)[1]
+                missing_keys = [
+                    k.strip()
+                    for k in (signal.current_value or "").split(",")
+                    if k.strip()
+                ]
+                _CAST_DEFAULTS = {
+                    "screen_position": "frame_center",
+                    "looking_at": "camera",
+                    "facing_direction": "toward_camera",
+                    "eye_direction": "forward",
+                    "emotion": "neutral",
+                    "posture": "standing",
+                }
+                cumulative_text = text
+                cumulative_change = False
+                for key in missing_keys:
+                    default = _CAST_DEFAULTS.get(key)
+                    if default is None:
+                        continue
+                    cumulative_text, key_changed = _replace_frame_contract_value(
+                        cumulative_text,
+                        signal,
+                        f"cast.{cast_id}.{key}",
+                        default,
+                    )
+                    cumulative_change = cumulative_change or key_changed
+                if cumulative_change:
+                    updated, did_change = cumulative_text, True
+            elif (
+                signal.issue_type == "missing_multi_cast_power_dynamic"
+                and signal.schema_path == "directing.power_dynamic"
+            ):
+                # Multi-character frames need an explicit power-dynamic
+                # description so Phase 3 doesn't have to infer attention
+                # weighting between visible cast. A neutral default
+                # ("shared focus, balanced screen weight") satisfies the
+                # schema gate and is overridable next round when the LLM
+                # has a richer read on the beat.
+                updated, did_change = _replace_frame_contract_value(
+                    text,
+                    signal,
+                    signal.schema_path,
+                    "shared focus, balanced screen weight (rule-layer default)",
+                )
+            elif (
+                signal.issue_type == "missing_background_action"
+                and signal.schema_path
+                in {
+                    "background/directing/environment",
+                    "directing.background_life",
+                }
+            ):
+                # Missing background motion narration. Inject a generic
+                # ambient placeholder; Phase 3 reads this and uses it
+                # only when no scene-specific environmental life is
+                # available. Specific details still come from the LLM
+                # on the next round if it has them.
+                updated, did_change = _replace_frame_contract_value(
+                    text,
+                    signal,
+                    "directing.background_life",
+                    "ambient environmental motion (rule-layer default)",
+                )
             elif signal.issue_type == "unknown_prop_id" and signal.current_value:
                 updated, did_change = _remove_frame_contract_prefix(
                     text,
