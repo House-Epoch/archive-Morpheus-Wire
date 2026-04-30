@@ -161,6 +161,98 @@ def _canonical_cast_aliases(skeleton_text: str) -> dict[str, str]:
     return aliases
 
 
+# Trigger phrases that imply a wardrobe shift in narrated prose. Used by
+# the wardrobe_shift_unanchored detector — if the prose names one of
+# these and no state_tag declared on the cast covers the shift, the
+# skeleton missed minting the variant. Closed list keeps false
+# positives bounded; expand only when a real seed surfaces a miss.
+_WARDROBE_SHIFT_TRIGGERS = (
+    "closes shop",
+    "closes the shop",
+    "ends his shift",
+    "ends her shift",
+    "off duty",
+    "off the clock",
+    "puts on the coat",
+    "puts on a coat",
+    "puts on his coat",
+    "puts on her coat",
+    "drying off",
+    "wraps a towel",
+    "changes into",
+    "changes out of",
+    "takes off the apron",
+    "takes off his apron",
+    "takes off her apron",
+    "removes the apron",
+    "buttons a clean",
+    "into the formal",
+    "into civilian",
+    "into street clothes",
+)
+
+
+def _normalize_garment(value: str) -> str:
+    """Normalize a garment string for set-membership checks: lower, alnum-only tokens, sorted."""
+    tokens = re.findall(r"[a-z0-9]+", (value or "").lower())
+    return " ".join(sorted(tokens))
+
+
+def _parse_skeleton_cast_wardrobes(skeleton_text: str) -> dict[str, dict[str, set[str]]]:
+    """Return {cast_id: {state_tag: set_of_normalized_garment_tokens}} for every CAST in skeleton.
+
+    The base wardrobe combines the `wardrobe=`, `clothing=`, and `accessories=`
+    fields. Variant tags are listed in `state_tags=base,tagA,tagB,...`. Every
+    variant inherits the base wardrobe set (so checking a variant frame's
+    clothing_current against the variant set is equivalent to checking
+    "is this garment in the cast's overall declared garment universe?"),
+    which is the right check for the
+    `clothing_current_outside_declared_wardrobe` signal.
+    """
+    out: dict[str, dict[str, set[str]]] = {}
+    for line in skeleton_text.splitlines():
+        if not line.startswith("///CAST:"):
+            continue
+        id_match = re.search(r"\bid\s*=\s*([A-Za-z0-9_-]+)", line)
+        if not id_match:
+            continue
+        cast_id = id_match.group(1).strip()
+        wardrobe_field = re.search(r"\bwardrobe\s*=\s*([^|]+)", line)
+        clothing_field = re.search(r"\bclothing\s*=\s*([^|]+)", line)
+        accessories_field = re.search(r"\baccessories\s*=\s*([^|]+)", line)
+        base_tokens: set[str] = set()
+        for field in (wardrobe_field, clothing_field, accessories_field):
+            if not field:
+                continue
+            for piece in re.split(r"[,/]", field.group(1)):
+                norm = _normalize_garment(piece)
+                if norm:
+                    base_tokens.update(norm.split())
+        state_tags_field = re.search(r"\bstate_tags\s*=\s*([^|]+)", line)
+        tags = ["base"]
+        if state_tags_field:
+            tags = [
+                tok.strip().lower()
+                for tok in state_tags_field.group(1).split(",")
+                if tok.strip()
+            ] or ["base"]
+        out[cast_id] = {tag: set(base_tokens) for tag in tags}
+    return out
+
+
+def _garment_in_wardrobe(garment: str, allowed_token_set: set[str]) -> bool:
+    """Return True if every alnum token of `garment` appears in the allowed set.
+
+    Forgiving by design: 'measuring tape' matches a wardrobe set containing
+    {'measuring', 'tape'} even if the cast declared 'tape, measuring kit'.
+    A garment is rejected only if at least one of its tokens is unknown.
+    """
+    tokens = re.findall(r"[a-z0-9]+", (garment or "").lower())
+    if not tokens:
+        return True  # empty / unparseable → don't false-positive
+    return all(token in allowed_token_set for token in tokens)
+
+
 def _is_parser_frame_marker(line: str) -> bool:
     return bool(
         re.match(
@@ -1053,6 +1145,140 @@ def collect_phase2_schema_counter_signals(project_dir: str | Path) -> list[Graph
                     ),
                 )
             )
+
+    # ── Wardrobe continuity (closes the schema_keeper.wardrobe_continuity loop) ──
+    # Three signals:
+    #   clothing_current_outside_declared_wardrobe — per-frame: cast.<id>.clothing_current
+    #     names a garment whose tokens aren't in the cast's declared wardrobe set
+    #     (base + variant aggregate).
+    #   wardrobe_drift_in_scene — within one scene, two frames have different
+    #     clothing_current for the same cast member without a state_tag change between them.
+    #   wardrobe_shift_unanchored — prose narrates a wardrobe-shift trigger phrase but
+    #     no state_tag covers it (and the only declared tags are 'base').
+    cast_wardrobes = _parse_skeleton_cast_wardrobes(skeleton_text)
+    if cast_wardrobes:
+        for scene_number, scene_blocks in sorted(scene_frame_blocks.items()):
+            # Track per-cast (clothing_current, active_state_tag) across the scene's frames.
+            seen: dict[str, tuple[str, str, _FrameContractBlock]] = {}
+            scene_prose = "\n".join(b.frame_text for b in scene_blocks).lower()
+            for block in scene_blocks:
+                for key, raw_value in block.key_values.items():
+                    if not key.startswith("cast.") or not key.endswith(".clothing_current"):
+                        continue
+                    cast_id_segment = key[len("cast."):-len(".clothing_current")]
+                    cast_id = cast_aliases.get(cast_id_segment) or cast_id_segment
+                    declared_tags = cast_wardrobes.get(cast_id)
+                    if not declared_tags:
+                        continue
+                    clothing_value = (raw_value or "").strip()
+                    if not clothing_value:
+                        continue
+                    active_tag_raw = block.key_values.get(
+                        f"cast.{cast_id_segment}.active_state_tag",
+                        "base",
+                    ).strip().lower() or "base"
+                    # Detector #1: garment outside declared wardrobe set.
+                    allowed_tokens: set[str] = set()
+                    for tok_set in declared_tags.values():
+                        allowed_tokens.update(tok_set)
+                    for garment in re.split(r"[,/]", clothing_value):
+                        if not garment.strip():
+                            continue
+                        if not _garment_in_wardrobe(garment, allowed_tokens):
+                            signals.append(
+                                _signal(
+                                    block,
+                                    issue_type="clothing_current_outside_declared_wardrobe",
+                                    schema_path=f"cast.{cast_id_segment}.clothing_current",
+                                    current_value=garment.strip(),
+                                    required_value_hint=(
+                                        f"any garment from cast {cast_id}'s declared "
+                                        f"wardrobe (base + variants: {sorted(declared_tags)})"
+                                    ),
+                                    repair_instruction=(
+                                        f"Either replace {garment.strip()!r} with a garment from "
+                                        f"cast {cast_id}'s declared wardrobe, or update the skeleton "
+                                        f"///CAST line to add this garment under the correct state_tag."
+                                    ),
+                                )
+                            )
+                    # Detector #2: drift within scene (different clothing_current under same active_tag).
+                    prior = seen.get(cast_id)
+                    if prior is not None:
+                        prior_clothing, prior_tag, prior_block = prior
+                        if (
+                            prior_tag == active_tag_raw
+                            and _normalize_garment(prior_clothing)
+                            != _normalize_garment(clothing_value)
+                        ):
+                            signals.append(
+                                _signal(
+                                    block,
+                                    issue_type="wardrobe_drift_in_scene",
+                                    schema_path=f"cast.{cast_id_segment}.clothing_current",
+                                    current_value=(
+                                        f"frame {block.local_frame}: {clothing_value!r} "
+                                        f"(prior frame {prior_block.local_frame}: {prior_clothing!r}) "
+                                        f"under same active_state_tag={active_tag_raw}"
+                                    ),
+                                    required_value_hint=(
+                                        "identical clothing_current across same-scene frames unless "
+                                        "active_state_tag changes or prose narrates a wardrobe change"
+                                    ),
+                                    repair_instruction=(
+                                        f"Pin cast {cast_id}'s clothing_current to a single value across "
+                                        "this scene's frames, OR change active_state_tag where the prose "
+                                        "narrates the wardrobe shift, OR mint a new state_tag in the skeleton."
+                                    ),
+                                )
+                            )
+                    seen[cast_id] = (clothing_value, active_tag_raw, block)
+            # Detector #3: prose names a wardrobe-shift trigger but no non-base state_tag covers it.
+            triggered = next(
+                (phrase for phrase in _WARDROBE_SHIFT_TRIGGERS if phrase in scene_prose),
+                None,
+            )
+            if triggered:
+                # Identify the casts visible in this scene with declared variants beyond 'base'.
+                visible_casts_in_scene: set[str] = set()
+                for block in scene_blocks:
+                    for key in block.key_values:
+                        if key.startswith("cast.") and key.count(".") >= 2:
+                            visible_casts_in_scene.add(
+                                cast_aliases.get(key.split(".", 2)[1])
+                                or key.split(".", 2)[1]
+                            )
+                base_only_casts = sorted(
+                    cast_id
+                    for cast_id in visible_casts_in_scene
+                    if cast_id in cast_wardrobes
+                    and set(cast_wardrobes[cast_id]) == {"base"}
+                )
+                if base_only_casts:
+                    signals.append(
+                        GraphCounterSignal(
+                            scene_number=scene_number,
+                            scene_id=f"scene_{scene_number:02d}",
+                            local_frame=None,
+                            severity="soft",
+                            issue_type="wardrobe_shift_unanchored",
+                            schema_path="///CAST.state_tags",
+                            current_value=(
+                                f"prose triggers {triggered!r} but visible cast(s) "
+                                f"{base_only_casts} only declare state_tags=base"
+                            ),
+                            required_value_hint=(
+                                "mint a non-base state_tag (e.g. off_duty, street_clothes, "
+                                "coat_over_uniform) on the affected ///CAST line and assign it via "
+                                "the scene's cast_states field"
+                            ),
+                            repair_instruction=(
+                                f"Edit the ///CAST line(s) for {base_only_casts} to add a state_tag "
+                                f"that matches the narrated shift ({triggered!r}), then set "
+                                f"cast_states={{cast_id}}={{new_tag}} on this scene's ///SCENE block."
+                            ),
+                        )
+                    )
 
     scene_contracts = {block.scene_number: block for block in scene_contract_blocks if block.scene_number}
     for left_number, right_number in zip(sorted(scene_contracts), sorted(scene_contracts)[1:]):

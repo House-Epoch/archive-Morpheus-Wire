@@ -1371,25 +1371,45 @@ def _derive_post_parse_fields(graph: "NarrativeGraph", warnings: list[str]) -> N
         if not getattr(node, "time_of_day_variants", None) and lid in loc_tods:
             node.time_of_day_variants = loc_tods[lid]
 
-    # frame_completeness map: did this frame collect all required bundle
-    # groups? "Required" here means cast bundle for every frame, prop
-    # bundle when any cast.looking_at points at a prop, location bundle
-    # implied by location_id. False indicates a frame that prompt builders
-    # should treat with extra care.
-    completeness: dict[str, bool] = {}
+    # frame_completeness map: per-frame six-flag dict aligned with
+    # NarrativeGraph.frame_completeness schema. Each flag answers a
+    # narrow question about whether the frame collected enough data
+    # for downstream prompt builders. Prior implementation wrote a
+    # single bool per frame, which mismatched the schema's
+    # dict[str, dict[str, bool]] shape and triggered Pydantic
+    # serialization warnings on every graph dump.
+    lfs = graph.location_frame_states or {}
+    completeness: dict[str, dict[str, bool]] = {}
     for fid in frame_order:
         frame = frames.get(fid)
         if frame is None:
             continue
-        has_cast = any(k.endswith(f"@{fid}") for k in cfs)
+        cast_wired = any(k.endswith(f"@{fid}") for k in cfs)
         prop_required = any(
             (cs.looking_at or "").startswith("prop_")
             for cs in cfs.values()
             if cs.frame_id == fid
         )
-        has_prop = any(k.endswith(f"@{fid}") for k in pfs)
-        prop_ok = (not prop_required) or has_prop
-        completeness[fid] = bool(has_cast and prop_ok)
+        props_tracked = (not prop_required) or any(k.endswith(f"@{fid}") for k in pfs)
+        location_resolved = bool(getattr(frame, "location_id", None)) and any(
+            k.endswith(f"@{fid}") for k in lfs
+        )
+        env = getattr(frame, "environment", None)
+        environment = bool(env and env.model_dump(exclude_defaults=True))
+        comp = getattr(frame, "composition", None)
+        composition = bool(comp and comp.model_dump(exclude_defaults=True))
+        dialogue_spans = bool(
+            getattr(frame, "is_dialogue", False)
+            or getattr(frame, "dialogue_ids", None)
+        )
+        completeness[fid] = {
+            "cast_wired": cast_wired,
+            "location_resolved": location_resolved,
+            "props_tracked": props_tracked,
+            "environment": environment,
+            "composition": composition,
+            "dialogue_spans": dialogue_spans,
+        }
     if hasattr(graph, "frame_completeness"):
         graph.frame_completeness = completeness
 
