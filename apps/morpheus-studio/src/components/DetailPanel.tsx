@@ -733,7 +733,7 @@ export function DetailPanel() {
         key={entity.id} 
         className={`entity-card ${isCastEntity ? 'entity-card-cast' : ''} ${isWideEntity ? 'entity-card-wide' : ''} ${isSelected ? 'is-selected' : ''} ${isDragOver ? 'is-drag-over' : ''}`}
         data-testid={`entity-card-${entity.id}`}
-        onClick={(e) => handleItemClick({ type: entity.type, id: entity.id, name: entity.name }, e)}
+        onClick={(e) => handleItemClick({ type: entity.type === 'cast_variant' ? 'cast' : entity.type, id: entity.id, name: entity.name }, e)}
         style={{
           border: isSelected ? '2px solid var(--success)' : isDragOver ? '2px dashed var(--accent)' : '1px solid var(--border-subtle)',
           boxShadow: isSelected ? '0 0 12px rgba(16, 185, 129, 0.4)' : undefined,
@@ -1364,6 +1364,10 @@ export function DetailPanel() {
         });
         hydrateWorkspace(snapshot);
       } else if (selectedEntity) {
+        if (selectedEntity.type === 'cast_variant') {
+          toast.info('Cast variants are read-only — edit the base cast entity instead.');
+          return;
+        }
         const nodeType = selectedEntity.type;
         const updates: Record<string, unknown> = {
           name: editorTitle,
