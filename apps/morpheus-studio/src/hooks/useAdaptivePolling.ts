@@ -1,10 +1,59 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 
+// ---------------------------------------------------------------------------
+// Action-dependent polling strategy. Instead of a flat active/idle toggle,
+// callers pass the current action kind and the hook resolves the interval
+// from a strategy map. Falls back to the legacy active/idle behaviour when
+// no strategy is provided.
+// ---------------------------------------------------------------------------
+
+/** Predefined action categories that drive polling cadence. */
+export type PollingAction =
+  | 'idle'
+  | 'generating_assets'
+  | 'generating_references'
+  | 'generating_frames'
+  | 'generating_video'
+  | 'review'
+  | 'user_action_burst'
+  | 'hidden';
+
+/** Map from action → interval in ms. */
+export type PollingStrategy = Partial<Record<PollingAction, number>>;
+
+/** Sensible defaults for workspace polling. */
+export const DEFAULT_POLLING_STRATEGY: Required<PollingStrategy> = {
+  idle: 15_000,
+  generating_assets: 4_000,
+  generating_references: 5_000,
+  generating_frames: 3_000,
+  generating_video: 6_000,
+  review: 30_000,
+  user_action_burst: 1_500,
+  hidden: 60_000,
+};
+
 interface UseAdaptivePollingOptions {
+  /** Interval when nothing is actively happening. */
   idleIntervalMs: number;
+  /** Interval when generation is running (legacy shortcut). */
   activeIntervalMs: number;
+  /** Legacy flag — true when any worker is in-flight. */
   isActive: boolean;
+  /** Master enable/disable switch. */
   enabled: boolean;
+  /**
+   * Current action driving the polling cadence. When provided, the hook
+   * resolves the interval from `strategy[action]` instead of the flat
+   * active/idle toggle. Falls back to `idleIntervalMs` for unmapped
+   * actions.
+   */
+  action?: PollingAction;
+  /**
+   * Custom strategy map. Merged on top of DEFAULT_POLLING_STRATEGY so
+   * callers only need to override the actions they care about.
+   */
+  strategy?: PollingStrategy;
 }
 
 interface UseAdaptivePollingResult<T> {
@@ -15,17 +64,46 @@ interface UseAdaptivePollingResult<T> {
   refresh: () => void;
 }
 
+function resolveInterval(opts: UseAdaptivePollingOptions): number {
+  const {
+    action,
+    strategy,
+    isActive,
+    activeIntervalMs,
+    idleIntervalMs,
+  } = opts;
+
+  if (typeof document !== 'undefined' && document.hidden) {
+    const merged = { ...DEFAULT_POLLING_STRATEGY, ...strategy };
+    return merged.hidden ?? 60_000;
+  }
+
+  if (action) {
+    const merged = { ...DEFAULT_POLLING_STRATEGY, ...strategy };
+    return merged[action] ?? idleIntervalMs;
+  }
+
+  return isActive ? activeIntervalMs : idleIntervalMs;
+}
+
 export function useAdaptivePolling<T>(
   fetcher: () => Promise<T>,
   opts: UseAdaptivePollingOptions,
 ): UseAdaptivePollingResult<T> {
-  const { idleIntervalMs, activeIntervalMs, isActive, enabled } = opts;
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastFetchedAt, setLastFetchedAt] = useState<string | null>(null);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFetchingRef = useRef(false);
+
+  // Keep opts in a ref so the recursive setTimeout always reads the
+  // latest values without needing them as effect deps (avoids the C3
+  // teardown-per-tick problem).
+  const optsRef = useRef(opts);
+  useEffect(() => {
+    optsRef.current = opts;
+  }, [opts]);
 
   const refresh = useCallback(async () => {
     if (isFetchingRef.current) return;
@@ -45,10 +123,10 @@ export function useAdaptivePolling<T>(
   }, [fetcher]);
 
   useEffect(() => {
-    if (!enabled) {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
+    if (!opts.enabled) {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
       }
       return;
     }
@@ -56,32 +134,30 @@ export function useAdaptivePolling<T>(
     // Initial fetch
     refresh();
 
-    const tick = () => {
-      if (document.hidden) return;
-      refresh();
+    let cancelled = false;
+    const schedule = () => {
+      if (cancelled) return;
+      const ms = resolveInterval(optsRef.current);
+      timerRef.current = setTimeout(() => {
+        if (cancelled) return;
+        if (typeof document !== 'undefined' && document.hidden) {
+          schedule();
+          return;
+        }
+        void refresh();
+        schedule();
+      }, ms);
     };
-
-    const intervalMs = isActive ? activeIntervalMs : idleIntervalMs;
-    intervalRef.current = setInterval(tick, intervalMs);
+    schedule();
 
     return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
+      cancelled = true;
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
       }
     };
-  }, [enabled, isActive, activeIntervalMs, idleIntervalMs, refresh]);
-
-  // Adjust interval when isActive changes without unmounting
-  useEffect(() => {
-    if (!enabled || !intervalRef.current) return;
-    clearInterval(intervalRef.current);
-    const intervalMs = isActive ? activeIntervalMs : idleIntervalMs;
-    intervalRef.current = setInterval(() => {
-      if (document.hidden) return;
-      refresh();
-    }, intervalMs);
-  }, [isActive, activeIntervalMs, idleIntervalMs, enabled, refresh]);
+  }, [opts.enabled, refresh]);
 
   return { data, loading, error, lastFetchedAt, refresh };
 }

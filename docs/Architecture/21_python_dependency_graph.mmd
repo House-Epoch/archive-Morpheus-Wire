@@ -45,6 +45,7 @@ graph TD
     handlers_video_clip["handlers.video_clip"]
     idempotency["idempotency"]
     image_tagger["image_tagger"]
+    infra_cost_tracker["infra_cost_tracker"]
     llm["llm"]
     llm_agent_runner["llm.agent_runner"]
     llm_morpheus_agent["llm.morpheus_agent"]
@@ -186,6 +187,7 @@ graph TD
     handlers_video_clip --> handlers_reference_pack
     handlers_video_clip --> media_paths
     image_tagger --> media_paths
+    infra_cost_tracker --> supabase_persistence
     llm --> llm_morpheus_agent
     llm --> llm_xai_client
     llm_agent_runner --> llm_project_tools
@@ -280,6 +282,7 @@ graph TD
     web_gateway --> gateway_metrics
     web_gateway --> graph_api
     web_gateway --> idempotency
+    web_gateway --> infra_cost_tracker
     web_gateway --> media_mirror
     web_gateway --> media_paths
     web_gateway --> runtime_logging

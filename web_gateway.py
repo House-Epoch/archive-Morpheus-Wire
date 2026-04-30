@@ -1621,6 +1621,14 @@ class RuntimeManager:
             process.kill()
             await asyncio.to_thread(process.wait)
 
+        if handle.infra_cost_handle is not None:
+            try:
+                from infra_cost_tracker import get_infra_tracker
+                tracker = get_infra_tracker()
+                if tracker is not None:
+                    await tracker.end_session(handle.infra_cost_handle)
+            except Exception as _exc:
+                gateway_log(logging.DEBUG, "infra_cost_end_failed", error=str(_exc)[:200])
         self.backends.pop(project_id, None)
         if self.last_selected_project_id == project_id:
             self.last_selected_project_id = None
@@ -1693,6 +1701,17 @@ class RuntimeManager:
                 stdout=sys.stdout,
                 stderr=sys.stderr,
             )
+            infra_handle = None
+            try:
+                from infra_cost_tracker import get_infra_tracker
+                tracker = get_infra_tracker()
+                if tracker is not None:
+                    infra_handle = await tracker.start_session(
+                        project_id=project_id,
+                        service_kind="runtime_sidecar",
+                    )
+            except Exception as _exc:
+                gateway_log(logging.DEBUG, "infra_cost_start_failed", error=str(_exc)[:200])
             self.backends[project_id] = RuntimeHandle(
                 project_id=project_id,
                 port=port,
@@ -1700,6 +1719,7 @@ class RuntimeManager:
                 process=process,
                 spawned_monotonic=time.monotonic(),
                 last_used_monotonic=time.monotonic(),
+                infra_cost_handle=infra_handle,
             )
             gateway_log(
                 logging.INFO,
@@ -1858,6 +1878,7 @@ class RuntimeHandle:
     process: subprocess.Popen[bytes]
     spawned_monotonic: float = 0.0
     last_used_monotonic: float = 0.0
+    infra_cost_handle: Any = None
 
 
 runtime_manager = RuntimeManager()
@@ -2268,6 +2289,18 @@ async def startup_event() -> None:
         gateway_log(
             logging.WARNING,
             "usage_tracker_install_failed",
+            error=str(exc)[:300],
+        )
+
+    # Infrastructure cost tracker: records Railway compute sessions for
+    # the Team Console cost dashboard. No-op when Supabase is absent.
+    try:
+        from infra_cost_tracker import install_infra_tracker
+        install_infra_tracker()
+    except Exception as exc:
+        gateway_log(
+            logging.WARNING,
+            "infra_tracker_install_failed",
             error=str(exc)[:300],
         )
 
