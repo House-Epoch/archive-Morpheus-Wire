@@ -138,13 +138,16 @@ export SW_SERVER_URL="${SW_SERVER_URL:-http://127.0.0.1:${SW_PORT}}"
 export VITE_API_URL="${VITE_API_URL:-http://localhost:${WEB_PORT}}"
 export SCREENWIRE_EXECUTION_MODE="${SCREENWIRE_EXECUTION_MODE:-queue}"
 export SCREENWIRE_LOCAL_DEV=1
-# Default OFF so a developer's laptop does not race the production worker
-# pool for live customer jobs. Earlier sessions saw a local worker pull a
-# prod project's `frame_generation` job and then 502/exit-1 it 9× in a row
-# — the production worker was idle the whole time because the local one
-# had won the claim. Opt in explicitly when you actually want queue parity:
-#   SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 bin/local-dev.sh
-export SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS="${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS:-0}"
+# Default ON: migration 20260429030000_claim_rpc_worker_origin_filter.sql
+# teaches the claim RPC to filter on `payload.worker_origin`, so a local
+# worker (origin=local-dev) physically cannot claim production jobs
+# (origin=deploy) and vice versa. The earlier "default OFF" guarded
+# against a pre-migration cross-environment race that no longer exists.
+# Without claims=1 the local stack queues phase jobs and never
+# progresses, which manifests as "phase tracking stuck". Opt out only
+# if you are deliberately running a passive local worker:
+#   SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=0 bin/local-dev.sh
+export SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS="${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS:-1}"
 export SCREENWIRE_WORKER_ORIGIN="${SCREENWIRE_WORKER_ORIGIN:-local-dev}"
 export SCREENWIRE_WORKER_NAME="${SCREENWIRE_WORKER_NAME:-local-${USER:-user}-${HOSTNAME:-host}-$$}"
 export SCREENWIRE_WORKER_HEALTH_PORT="${SCREENWIRE_WORKER_HEALTH_PORT:-8001}"

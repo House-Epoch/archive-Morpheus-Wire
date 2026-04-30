@@ -3,7 +3,10 @@ import {
   AlertTriangle,
   Activity,
   CheckCircle,
+  ChevronDown,
+  ChevronRight,
   Clock,
+  Copy,
   FileText,
   Inbox,
   Info,
@@ -16,6 +19,8 @@ import {
 import { fetchOperationsSnapshot, type OperationsSnapshot } from '../../lib/teamConsoleApi';
 import { useAdaptivePolling } from '../../hooks/useAdaptivePolling';
 import { ReportsHub } from './ReportsHub';
+
+type OperationsEvent = OperationsSnapshot['recent_events'][number];
 
 interface OperationsHubProps {
   accessToken: string | null;
@@ -381,33 +386,7 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
           </div>
           <div className="team-console-permission-table">
             {filteredEvents.map((evt) => (
-              <div className="team-console-permission-row" key={evt.id}>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: '50%',
-                        background: levelColor(evt.level),
-                        display: 'inline-block',
-                      }}
-                    />
-                    <strong>{evt.event}</strong>
-                    <span className="team-console-pill" style={{ fontSize: 10, padding: '2px 8px' }}>
-                      {evt.level}
-                    </span>
-                  </div>
-                  <span className="block text-sm text-gray-500">
-                    {evt.phase && `Phase ${evt.phase} · `}
-                    {evt.message ?? '—'}
-                  </span>
-                  <span className="block text-xs text-gray-400">
-                    {evt.error_type && `Error: ${evt.error_type} · `}
-                    {formatTimeAgo(evt.created_at)}
-                  </span>
-                </div>
-              </div>
+              <EventRow key={evt.id} evt={evt} variant="event" />
             ))}
             {!filteredEvents.length && (
               <div className="team-console-usage-empty">
@@ -435,39 +414,7 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
           </div>
           <div className="team-console-permission-table">
             {errorEvents.map((evt) => (
-              <div className="team-console-permission-row" key={evt.id}>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <XCircle size={14} color="#ef4444" />
-                    <strong>{evt.event}</strong>
-                    {evt.error_type && (
-                      <span className="team-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c', fontSize: 10, padding: '2px 8px' }}>
-                        {evt.error_type}
-                      </span>
-                    )}
-                  </div>
-                  <span className="block text-sm text-gray-500">
-                    {evt.phase && `Phase ${evt.phase} · `}
-                    {evt.message ?? '—'}
-                  </span>
-                  <span className="block text-xs text-gray-400">{formatTimeAgo(evt.created_at)}</span>
-                  {Object.keys(evt.details).length > 0 && (
-                    <pre
-                      style={{
-                        marginTop: 6,
-                        padding: 8,
-                        background: 'rgba(15,23,42,0.04)',
-                        borderRadius: 6,
-                        fontSize: 11,
-                        overflow: 'auto',
-                        maxHeight: 120,
-                      }}
-                    >
-                      {JSON.stringify(evt.details, null, 2)}
-                    </pre>
-                  )}
-                </div>
-              </div>
+              <EventRow key={evt.id} evt={evt} variant="error" />
             ))}
             {!errorEvents.length && (
               <div className="team-console-usage-empty">
@@ -503,6 +450,196 @@ function StatPill({ label, value, color }: { label: string; value: number; color
     >
       {label}: {value}
     </span>
+  );
+}
+
+function formatEventForCopy(evt: OperationsEvent): string {
+  const lines: string[] = [];
+  lines.push(`[${evt.level.toUpperCase()}] ${evt.event}`);
+  lines.push(`time: ${evt.created_at}`);
+  if (evt.phase) lines.push(`phase: ${evt.phase}`);
+  if (evt.error_type) lines.push(`error_type: ${evt.error_type}`);
+  if (evt.project_id) lines.push(`project_id: ${evt.project_id}`);
+  if (evt.message) lines.push('', evt.message);
+  if (evt.details && Object.keys(evt.details).length > 0) {
+    lines.push('', 'details:', JSON.stringify(evt.details, null, 2));
+  }
+  return lines.join('\n');
+}
+
+function CopyButton({ getText, label = 'Copy' }: { getText: () => string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={async (e) => {
+        e.stopPropagation();
+        try {
+          await navigator.clipboard.writeText(getText());
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1500);
+        } catch {
+          setCopied(false);
+        }
+      }}
+      title="Copy full message to clipboard"
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 4,
+        padding: '3px 8px',
+        fontSize: 11,
+        fontWeight: 600,
+        border: '1px solid rgba(15,23,42,0.12)',
+        borderRadius: 6,
+        background: copied ? 'rgba(16,185,129,0.12)' : 'rgba(255,255,255,0.6)',
+        color: copied ? '#047857' : '#475569',
+        cursor: 'pointer',
+      }}
+    >
+      {copied ? <CheckCircle size={11} /> : <Copy size={11} />}
+      {copied ? 'Copied' : label}
+    </button>
+  );
+}
+
+function EventRow({ evt, variant }: { evt: OperationsEvent; variant: 'event' | 'error' }) {
+  const [expanded, setExpanded] = useState(false);
+  const hasDetails = evt.details && Object.keys(evt.details).length > 0;
+  const message = evt.message ?? '';
+  const isLongMessage = message.length > 140 || message.includes('\n');
+  const canExpand = hasDetails || isLongMessage;
+
+  return (
+    <div className="team-console-permission-row">
+      <div style={{ width: '100%' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {variant === 'error' ? (
+            <XCircle size={14} color="#ef4444" />
+          ) : (
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: '50%',
+                background: levelColor(evt.level),
+                display: 'inline-block',
+              }}
+            />
+          )}
+          <strong>{evt.event}</strong>
+          {variant === 'event' && (
+            <span className="team-console-pill" style={{ fontSize: 10, padding: '2px 8px' }}>
+              {evt.level}
+            </span>
+          )}
+          {evt.error_type && (
+            <span
+              className="team-console-pill"
+              style={{
+                background: 'rgba(239,68,68,0.12)',
+                color: '#b91c1c',
+                fontSize: 10,
+                padding: '2px 8px',
+              }}
+            >
+              {evt.error_type}
+            </span>
+          )}
+          <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center' }}>
+            {canExpand && (
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                title={expanded ? 'Collapse details' : 'Expand full message'}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '3px 8px',
+                  fontSize: 11,
+                  fontWeight: 600,
+                  border: '1px solid rgba(15,23,42,0.12)',
+                  borderRadius: 6,
+                  background: 'rgba(255,255,255,0.6)',
+                  color: '#475569',
+                  cursor: 'pointer',
+                }}
+              >
+                {expanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+                {expanded ? 'Collapse' : 'Expand'}
+              </button>
+            )}
+            <CopyButton getText={() => formatEventForCopy(evt)} />
+          </div>
+        </div>
+        {!expanded && (
+          <span
+            className="block text-sm text-gray-500"
+            style={{
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden',
+              wordBreak: 'break-word',
+            }}
+          >
+            {evt.phase && `Phase ${evt.phase} · `}
+            {message || '—'}
+          </span>
+        )}
+        {expanded && (
+          <div style={{ marginTop: 6 }}>
+            {evt.phase && (
+              <div style={{ fontSize: 12, color: '#64748b', marginBottom: 4 }}>
+                Phase: <strong style={{ color: '#334155' }}>{evt.phase}</strong>
+              </div>
+            )}
+            {message && (
+              <pre
+                style={{
+                  margin: 0,
+                  padding: 8,
+                  background: 'rgba(15,23,42,0.04)',
+                  borderRadius: 6,
+                  fontSize: 12,
+                  lineHeight: 1.45,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                  color: '#1e293b',
+                }}
+              >
+                {message}
+              </pre>
+            )}
+            {hasDetails && (
+              <pre
+                style={{
+                  marginTop: 6,
+                  padding: 8,
+                  background: 'rgba(15,23,42,0.04)',
+                  borderRadius: 6,
+                  fontSize: 11,
+                  lineHeight: 1.45,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                  color: '#1e293b',
+                  maxHeight: 360,
+                  overflow: 'auto',
+                }}
+              >
+                {JSON.stringify(evt.details, null, 2)}
+              </pre>
+            )}
+          </div>
+        )}
+        <span className="block text-xs text-gray-400" style={{ marginTop: 4 }}>
+          {variant === 'event' && evt.error_type && `Error: ${evt.error_type} · `}
+          {formatTimeAgo(evt.created_at)}
+          {evt.job_key && ` · job ${evt.job_key}`}
+        </span>
+      </div>
+    </div>
   );
 }
 

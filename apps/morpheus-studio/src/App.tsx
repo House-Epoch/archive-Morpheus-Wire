@@ -42,7 +42,7 @@ import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthView
 import './App.css';
 
 type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password' | 'invite';
-type AppSurface = 'studio' | 'team_console';
+type AppSurface = 'studio' | 'team_console' | 'landing';
 
 function formatAuthRedirectError() {
   const location = readAuthLocationState();
@@ -132,7 +132,14 @@ function readSurfaceFromLocation(): AppSurface {
     return 'studio';
   }
   const url = new URL(window.location.href);
-  return url.searchParams.get('surface') === 'team-console' ? 'team_console' : 'studio';
+  const surface = url.searchParams.get('surface');
+  if (surface === 'team-console') {
+    return 'team_console';
+  }
+  if (surface === 'landing') {
+    return 'landing';
+  }
+  return 'studio';
 }
 
 function writeSurfaceToLocation(surface: AppSurface, replace = false) {
@@ -142,6 +149,8 @@ function writeSurfaceToLocation(surface: AppSurface, replace = false) {
   const url = new URL(window.location.href);
   if (surface === 'team_console') {
     url.searchParams.set('surface', 'team-console');
+  } else if (surface === 'landing') {
+    url.searchParams.set('surface', 'landing');
   } else {
     url.searchParams.delete('surface');
   }
@@ -164,9 +173,11 @@ function AccessLoadingScreen({ message }: { message: string }) {
 function StudioRuntime({
   viewer,
   onOpenTeamConsole,
+  onOpenLanding,
 }: {
   viewer: AuthViewerState;
   onOpenTeamConsole(): void;
+  onOpenLanding(): void;
 }) {
   const {
     currentView,
@@ -184,7 +195,7 @@ function StudioRuntime({
   // into the project they just left because returnToProjects() is async and
   // the backend may still report the project as currentProjectId.
   const autoSelectedBackendRef = useRef(userDismissedAutoSelect);
-  const showNavigation = currentView !== 'onboarding';
+  const showNavigation = true;
 
   useEffect(() => {
     if (!bridgeService.isAvailable()) {
@@ -308,7 +319,11 @@ function StudioRuntime({
     <div className="app">
       <GrainOverlay />
       {showNavigation ? (
-        <Navigation viewer={viewer} onOpenTeamConsole={onOpenTeamConsole} />
+        <Navigation
+          viewer={viewer}
+          onOpenTeamConsole={onOpenTeamConsole}
+          onOpenLanding={onOpenLanding}
+        />
       ) : null}
 
       <main className={`main-content ${showNavigation ? '' : 'without-navigation'}`.trim()}>
@@ -636,6 +651,11 @@ function App() {
   const moveToSurface = (nextSurface: AppSurface, replace = false) => {
     setSurface(nextSurface);
     writeSurfaceToLocation(nextSurface, replace);
+    if (nextSurface === 'landing' && typeof window !== 'undefined') {
+      window.requestAnimationFrame(() => {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    }
   };
 
   // Internal reset — does not broadcast to other tabs. Used both when
@@ -970,6 +990,42 @@ function App() {
   }
 
   if (session?.access_token && bootstrap?.viewer.allowed && accessMode !== 'reset_password') {
+    if (surface === 'landing') {
+      return (
+        <AccessPortal
+          mode="lookup"
+          email={email}
+          busy={false}
+          authEnabled={Boolean(authConfig?.authEnabled)}
+          supportEmail={supportEmail}
+          statusMessage={null}
+          protectionMessage={null}
+          authenticatedEmail={bootstrap.viewer.email || session.user.email || email}
+          onEnterStudio={() => moveToSurface('studio')}
+          onEmailChange={setEmail}
+          onLookupSubmit={handleLookupSubmit}
+          onCredentialModeChange={(mode) => setAccessMode(mode)}
+          onReset={() => {
+            setLookup(null);
+            setStatusMessage(null);
+            setAccessMode('lookup');
+          }}
+          onSignIn={(password) => {
+            void handleSignIn(password);
+          }}
+          onSignUp={(password, confirmPassword) => {
+            void handleSignUp(password, confirmPassword);
+          }}
+          onForgotPassword={() => {
+            void handleForgotPassword();
+          }}
+          onResetPassword={(password, confirmPassword) => {
+            void handleResetPassword(password, confirmPassword);
+          }}
+        />
+      );
+    }
+
     if (surface === 'team_console' && bootstrap.viewer.canSeeAdminPanel) {
       return (
         <TeamConsoleWorkspace
@@ -977,6 +1033,7 @@ function App() {
           supportEmail={supportEmail}
           accessToken={session.access_token}
           onBack={() => moveToSurface('studio')}
+          onOpenLanding={() => moveToSurface('landing')}
           onSignOut={() => {
             void resetAccessFlow();
           }}
@@ -988,6 +1045,7 @@ function App() {
       <StudioRuntime
         viewer={bootstrap.viewer}
         onOpenTeamConsole={() => moveToSurface('team_console')}
+        onOpenLanding={() => moveToSurface('landing')}
       />
     );
   }

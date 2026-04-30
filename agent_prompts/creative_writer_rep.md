@@ -96,11 +96,13 @@ SPEAKER NAME
 | directing.tension_source: what creates pressure in the frame
 | directing.camera_motivation: why this framing/movement serves the beat
 | directing.movement_motivation: why the camera/subject/background should feel active
-| directing.movement_path: required for non-static movement; start-to-end movement/blocking path
+| directing.movement_path: ALWAYS include this line on every frame. For static frames write "static — subject and camera held"; for non-static frames narrate the actual start-to-end movement/blocking path. The line is required regardless of composition.movement value.
 | directing.reaction_target: required for reaction frames; the line/action this frame answers
 | directing.background_life: supporting environmental life behind the subject
-| dialogue.coverage: none|primary|reaction|listener|under_dialogue
-| dialogue.coverage_anchor: nearest|previous|next
+| dialogue.coverage: none|primary|reaction|listener|under_dialogue — use "none" when no character speaks, is reacting to spoken dialogue, or is silently listening to dialogue in this frame.
+| dialogue.coverage_anchor: nearest|previous|next — REQUIRED only when dialogue.coverage is reaction|listener|under_dialogue. The anchor must resolve to another frame in THIS SAME SCENE whose dialogue.coverage is "primary" (i.e. a frame where someone actually speaks). If no such frame exists in this scene, set dialogue.coverage to "none" and OMIT the coverage_anchor line entirely. Do NOT emit a coverage_anchor on a primary or none frame.
+
+**Strict controlled vocabularies.** Every value in the list above is a closed set. Never invent synonyms. If you mean "the camera transitions between two characters" use `composition.movement: tracking` and `visual_flow_element: motion` — `transition` is NOT a valid `visual_flow_element`. The accepted `visual_flow_element` tokens are exactly: establishment, motion, dialogue, reaction, action, weight.
 | cast.cast_id.screen_position: frame_left|frame_center|frame_right|foreground|background
 | cast.cast_id.looking_at: cast_id|prop_id|camera|distance
 | cast.cast_id.facing_direction: toward_camera|away|profile_left|profile_right|three_quarter_left|three_quarter_right

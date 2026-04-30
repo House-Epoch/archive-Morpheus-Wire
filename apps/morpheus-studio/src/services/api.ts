@@ -49,6 +49,23 @@ function resolveDefaultWsBaseUrl(apiUrl: string) {
 
 let apiBaseUrl = resolveDefaultApiBaseUrl();
 let wsBaseUrl = resolveDefaultWsBaseUrl(apiBaseUrl);
+
+// Resolve a string usable as the second argument to `new URL(input, base)`.
+// `apiBaseUrl` may be an absolute origin (production), a relative path
+// like `/runtime/<id>` (since the gateway started returning same-origin
+// paths so the studio works behind any host — local dev, REP-Box,
+// app.morpheuswire.io), or empty (no project bound). The URL constructor
+// requires an absolute base, so fall back to the page origin when the
+// stored base is relative or empty.
+function urlBase(): string {
+  if (apiBaseUrl && /^https?:\/\//i.test(apiBaseUrl)) {
+    return apiBaseUrl;
+  }
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin;
+  }
+  return 'http://localhost';
+}
 let apiAccessToken: string | null = null;
 const bridgeBaseUrl = (() => {
   const explicit = import.meta.env.VITE_BRIDGE_URL as string | undefined;
@@ -104,7 +121,7 @@ function withAccessTokenQuery(url: string): string {
     return url;
   }
   try {
-    const parsed = new URL(url, apiBaseUrl);
+    const parsed = new URL(url, urlBase());
     if (!shouldAttachAccessToken(parsed) || parsed.searchParams.has('access_token')) {
       return parsed.toString();
     }
@@ -285,7 +302,7 @@ function assetKindForRelativePath(relPath: string): ResolvableMediaKind | null {
 
 function parseProjectMediaSource(url: string): { projectId: string; kind: ResolvableMediaKind; filename: string; cacheKey: string } | null {
   try {
-    const parsed = new URL(url, apiBaseUrl);
+    const parsed = new URL(url, urlBase());
     const normalizedPath = parsed.pathname.replace(/\/+$/, '');
     const runtimeMatch = normalizedPath.match(/^\/runtime\/([^/]+)\/api\/projects\/([^/]+)\/(?:file|thumbnail)\/(.+)$/);
     const directMatch = normalizedPath.match(/^\/api\/projects\/([^/]+)\/(?:file|thumbnail)\/(.+)$/);

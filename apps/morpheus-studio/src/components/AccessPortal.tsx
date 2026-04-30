@@ -24,6 +24,8 @@ interface AccessPortalProps {
   onSignUp(password: string, confirmPassword: string): void;
   onForgotPassword(): void;
   onResetPassword(password: string, confirmPassword: string): void;
+  authenticatedEmail?: string | null;
+  onEnterStudio?(): void;
 }
 
 const valueProps = [
@@ -91,8 +93,11 @@ export function AccessPortal({
   onSignUp,
   onForgotPassword,
   onResetPassword,
+  authenticatedEmail,
+  onEnterStudio,
 }: AccessPortalProps) {
   const landingContactEmail = supportEmail || 'info@houseepoch.com';
+  const isAuthenticatedLanding = Boolean(onEnterStudio);
   const [credentialTab, setCredentialTab] = useState<CredentialTab>(
     recommendedCredentialTab ?? 'sign_in',
   );
@@ -122,6 +127,9 @@ export function AccessPortal({
   }
 
   const title = useMemo(() => {
+    if (isAuthenticatedLanding) {
+      return 'Studio access active';
+    }
     if (mode === 'reset_password') {
       return 'Reset your password';
     }
@@ -132,9 +140,12 @@ export function AccessPortal({
       return credentialTab === 'sign_up' ? 'Create your studio login' : 'Welcome back';
     }
     return 'Request access';
-  }, [credentialTab, mode]);
+  }, [credentialTab, isAuthenticatedLanding, mode]);
 
   const copy = useMemo(() => {
+    if (isAuthenticatedLanding) {
+      return 'You are signed in. Open the studio when you are ready to continue building.';
+    }
     if (mode === 'reset_password') {
       return 'Set a new password, then return to the studio with the same approved email.';
     }
@@ -147,7 +158,7 @@ export function AccessPortal({
         : 'Use the password connected to this approved email to enter the studio.';
     }
     return 'Enter your email first. If you already have access, Morpheus opens sign in or account creation automatically.';
-  }, [credentialTab, mode]);
+  }, [credentialTab, isAuthenticatedLanding, mode]);
 
   return (
     <section className="access-shell">
@@ -173,9 +184,15 @@ export function AccessPortal({
           <a href="#studio">Studio</a>
           <a href="#manifesto">Manifesto</a>
         </div>
-        <a className="access-nav-cta" href="#access-form">
-          Request access
-        </a>
+        {isAuthenticatedLanding ? (
+          <button className="access-nav-cta" type="button" onClick={onEnterStudio}>
+            Open studio
+          </button>
+        ) : (
+          <a className="access-nav-cta" href="#access-form">
+            Request access
+          </a>
+        )}
       </nav>
 
       <main className="access-page" id="top">
@@ -193,9 +210,19 @@ export function AccessPortal({
                 MorpheusWire is a continuity-aware pipeline for AI filmmaking.
               </p>
               <div className="access-hero-ctas">
-                <a className="access-landing-btn access-landing-btn-primary" href="#access-form">
-                  Request access <span aria-hidden="true">→</span>
-                </a>
+                {isAuthenticatedLanding ? (
+                  <button
+                    className="access-landing-btn access-landing-btn-primary"
+                    type="button"
+                    onClick={onEnterStudio}
+                  >
+                    Open studio <span aria-hidden="true">→</span>
+                  </button>
+                ) : (
+                  <a className="access-landing-btn access-landing-btn-primary" href="#access-form">
+                    Request access <span aria-hidden="true">→</span>
+                  </a>
+                )}
                 <a className="access-landing-btn access-landing-btn-ghost" href="#pipeline">
                   See the journey
                 </a>
@@ -357,7 +384,18 @@ export function AccessPortal({
               </div>
             ) : null}
 
-            {mode === 'lookup' ? (
+            {isAuthenticatedLanding ? (
+              <div className="access-authenticated-panel">
+                {authenticatedEmail ? (
+                  <p className="access-authenticated-session">Signed in as {authenticatedEmail}</p>
+                ) : null}
+                <button className="btn-accent access-submit" type="button" onClick={onEnterStudio}>
+                  Enter studio
+                </button>
+              </div>
+            ) : null}
+
+            {!isAuthenticatedLanding && mode === 'lookup' ? (
               <form className="access-form" onSubmit={onLookupSubmit}>
                 <label className="access-field">
                   <span>Email address</span>
@@ -376,7 +414,7 @@ export function AccessPortal({
               </form>
             ) : null}
 
-            {mode === 'credentials' ? (
+            {!isAuthenticatedLanding && mode === 'credentials' ? (
               <div className="access-credential-shell">
                 <div className="access-tab-row">
                   <button
@@ -468,7 +506,7 @@ export function AccessPortal({
               </div>
             ) : null}
 
-            {mode === 'forgot_password' ? (
+            {!isAuthenticatedLanding && mode === 'forgot_password' ? (
               <form
                 className="access-form"
                 onSubmit={(event) => {
@@ -494,7 +532,7 @@ export function AccessPortal({
               </form>
             ) : null}
 
-            {mode === 'reset_password' ? (
+            {!isAuthenticatedLanding && mode === 'reset_password' ? (
               <form
                 className="access-form"
                 onSubmit={(event) => {

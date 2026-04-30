@@ -2746,29 +2746,60 @@ async def bridge_backend_state(request: Request) -> dict[str, Any]:
             error=str(exc.detail),
         )
         raise
-    current_project_id = None
-    for row in sorted(
+    sorted_rows = sorted(
         rows,
         key=lambda item: (
             str(item.get("last_opened_at") or ""),
             str(item.get("updated_at") or ""),
         ),
         reverse=True,
-    ):
+    )
+    current_project_id: str | None = None
+    for row in sorted_rows:
         candidate = str(row.get("id") or "")
         if candidate and runtime_manager.is_running(candidate):
             current_project_id = candidate
             break
     running = current_project_id is not None
+    # Fallback to the most-recently-opened project even if its runtime
+    # backend isn't booted yet — the /runtime/<id>/... proxy lazily
+    # spawns it via ensure_runtime_backend on first hit. Returning the
+    # bare gateway origin here meant the studio's first poll concatenated
+    # /api/projects/<id>/workspace onto a URL the gateway has no native
+    # route for, fell through to the SPA static fallback, and got
+    # index.html with HTTP 200 — silently freezing pipeline tracking.
+    most_recent_project_id: str | None = current_project_id
+    if most_recent_project_id is None:
+        for row in sorted_rows:
+            candidate = str(row.get("id") or "")
+            if candidate:
+                most_recent_project_id = candidate
+                break
+    # Return a *relative* runtime path (no scheme/host) so the browser
+    # resolves it against whatever origin it's currently on. In prod the
+    # gateway serves SPA + API on the same origin (app.morpheuswire.io),
+    # in local dev Vite at :5173 proxies /runtime/* to the gateway, and
+    # in containerized browsers (REP-Box, e2e harnesses) the page's own
+    # origin is correct by definition. Hard-coding request.base_url here
+    # leaked the gateway's own bind address (e.g. 127.0.0.1:3000) into
+    # the SPA, which then 404'd from any host that wasn't the gateway
+    # itself (the entire reason the studio froze with ERR_CONNECTION_REFUSED
+    # when reached via host.docker.internal).
     api_base_url = (
-        f"{str(request.base_url).rstrip('/')}/runtime/{current_project_id}"
-        if current_project_id
-        else str(request.base_url).rstrip("/")
+        f"/runtime/{most_recent_project_id}"
+        if most_recent_project_id
+        else ""
     )
     return {
         "currentProjectId": current_project_id,
         "apiBaseUrl": api_base_url,
         "running": running,
+        # Tells the studio whether `apiBaseUrl` points at a running
+        # backend (running=True), or at a runtime that will spawn on
+        # first hit (running=False but apiBaseUrl set), or has no
+        # binding at all (apiBaseUrl == ""). Lets the UI stop polling
+        # phase state when there is genuinely nothing to poll.
+        "runtimeAvailable": most_recent_project_id is not None,
     }
 
 
@@ -2799,9 +2830,12 @@ async def bridge_return_to_projects(request: Request) -> dict[str, Any]:
         if candidate and runtime_manager.is_running(candidate):
             await runtime_manager.stop_project(candidate)
             break
+    # Same same-origin contract as bridge_backend_state — return an
+    # empty apiBaseUrl rather than the gateway's bind address, so the
+    # studio resolves all subsequent fetches against its own origin.
     return {
         "currentProjectId": None,
-        "apiBaseUrl": str(request.base_url).rstrip("/"),
+        "apiBaseUrl": "",
         "running": False,
     }
 
@@ -3081,7 +3115,9 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
         )
     return {
         "projectId": project_id,
-        "apiBaseUrl": f"{str(request.base_url).rstrip('/')}/runtime/{project_id}",
+        # Relative path: see bridge_backend_state for why we don't bake
+        # the gateway's request.base_url into client-bound URLs.
+        "apiBaseUrl": f"/runtime/{project_id}",
     }
 
 
@@ -3871,6 +3907,29 @@ async def bridge_project_cover(project_id: str, request: Request):
         _placeholder_project_cover_url(project_id),
         status_code=307,
         headers={"Cache-Control": _COVER_PLACEHOLDER_CACHE_CONTROL},
+    )
+
+
+@app.api_route(
+    "/api/projects/{project_id}/{full_path:path}",
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
+)
+async def proxy_bare_project_api(project_id: str, full_path: str, request: Request) -> Response:
+    # Some studio code paths fetch project-scoped APIs against the bare
+    # gateway origin (e.g. when bridge_backend_state hands out an
+    # apiBaseUrl without a /runtime/<id> prefix because no project is
+    # currently bound to this gateway worker). The gateway has no native
+    # /api/projects/... routes — those live on the sidecar — so without
+    # this rewrite the request falls through to the SPA static fallback
+    # and returns index.html with HTTP 200. The studio then JSON.parses
+    # HTML, the parse fails silently, and pipeline polling stalls
+    # ("phase tracking stuck"). Rewrite to the same authenticated runtime
+    # proxy used by /runtime/<id>/... so hydration, write-leases,
+    # correlation IDs, and the sidecar fan-out all behave identically.
+    return await proxy_runtime_http(
+        project_id,
+        f"api/projects/{project_id}/{full_path}",
+        request,
     )
 
 

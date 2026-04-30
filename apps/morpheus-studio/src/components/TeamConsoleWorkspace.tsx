@@ -51,6 +51,7 @@ interface TeamConsoleWorkspaceProps {
   supportEmail: string;
   accessToken?: string | null;
   onBack(): void;
+  onOpenLanding(): void;
   onSignOut(): void;
 }
 
@@ -146,6 +147,7 @@ export function TeamConsoleWorkspace({
   supportEmail,
   accessToken = null,
   onBack,
+  onOpenLanding,
   onSignOut,
 }: TeamConsoleWorkspaceProps) {
   const availableTabs = useMemo(
@@ -173,13 +175,18 @@ export function TeamConsoleWorkspace({
     <section className="team-console-shell">
       <aside className="team-console-sidebar">
         <div className="team-console-sidebar-top">
-          <div className="team-console-brand">
+          <button
+            className="team-console-brand team-console-brand-button"
+            type="button"
+            onClick={onOpenLanding}
+            aria-label="Open Morpheus Wire Access Portal"
+          >
             <div className="team-console-brand-mark">MW</div>
             <div>
               <p className="team-console-eyebrow">Team console</p>
               <h1>Morpheus Wire</h1>
             </div>
-          </div>
+          </button>
           <button className="team-console-back" type="button" onClick={onBack}>
             <ArrowLeft size={16} />
             Back to studio

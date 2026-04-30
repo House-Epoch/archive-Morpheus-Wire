@@ -158,6 +158,15 @@ WEB_DIST_DIR = Path(os.getenv("SCREENWIRE_WEB_DIST_DIR") or (APP_DIR / "apps" / 
 
 _request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("screenwire_request_id", default=None)
 _project_dir_var: contextvars.ContextVar[Path | None] = contextvars.ContextVar("screenwire_project_dir", default=SINGLE_PROJECT_DIR)
+# Per-request authenticated user identity, set by ui_route_audit_middleware
+# from the gateway's forwarded `X-Screenwire-User-*` headers. Background
+# tasks created via asyncio.create_task automatically inherit the calling
+# context, so _sync_job_state_to_supabase can read this without explicit
+# request threading. Default is an empty-string pair so call sites can
+# treat missing identity uniformly without None checks.
+_request_user_var: contextvars.ContextVar[dict[str, str]] = contextvars.ContextVar(
+    "screenwire_request_user", default={"id": "", "email": ""}
+)
 
 # Forwarded-identity headers set by web_gateway.py::proxy_runtime_http on
 # every request it proxies to this sidecar. The gateway has already
@@ -173,6 +182,17 @@ _FORWARDED_USER_EMAIL_HEADER = "x-screenwire-user-email"
 # worker invocations (supabase_pipeline_worker subprocesses, tests) keep
 # working.
 _SPAWN_OWNER_USER_ID = str(os.getenv("SCREENWIRE_OWNER_USER_ID") or "").strip()
+
+
+def current_request_user_ctx() -> dict[str, str]:
+    """Return the authenticated user identity bound to the current request
+    via the ui_route_audit_middleware contextvar. Used by background tasks
+    (e.g. _sync_job_state_to_supabase) that don't have a Request handle but
+    still need to stamp owner attribution onto persisted rows. Returns a
+    dict with `id` and `email` keys; both are empty strings when no
+    request context is active or the request was not gateway-proxied.
+    """
+    return dict(_request_user_var.get() or {"id": "", "email": ""})
 
 
 def current_request_user(request: Request | WebSocket) -> dict[str, str]:
@@ -1269,6 +1289,14 @@ async def ui_route_audit_middleware(request: Request, call_next):
         or request_id
     )
     correlation_tokens = bind_correlation_id(inbound_cid, "web")
+    # Bind the authenticated user identity for the lifetime of this
+    # request so background jobs spawned via asyncio.create_task (notably
+    # _sync_job_state_to_supabase) can stamp owner attribution onto
+    # screenwire_pipeline_jobs writes. Without this, every queue-write
+    # path that fires from a request handler (phase spawn, cancel, retry,
+    # progress sync) lands rows with owner_user_id=null, breaking RLS,
+    # multi-tenant scoping, and per-user worker routing.
+    user_token = _request_user_var.set(current_request_user(request))
     project_token: contextvars.Token[Path | None] | None = None
     project_id = _extract_project_id_from_path(path)
     project_dir: Path | None = None
@@ -1281,6 +1309,7 @@ async def ui_route_audit_middleware(request: Request, call_next):
             project_dir = await _ensure_default_project_dir_async()
             project_token = _set_project_context(project_dir)
     except Exception:
+        _request_user_var.reset(user_token)
         reset_correlation_id(correlation_tokens)
         _request_id_var.reset(request_token)
         raise
@@ -1327,6 +1356,7 @@ async def ui_route_audit_middleware(request: Request, call_next):
         )
         if project_token is not None:
             _project_dir_var.reset(project_token)
+        _request_user_var.reset(user_token)
         reset_correlation_id(correlation_tokens)
         _request_id_var.reset(request_token)
         raise
@@ -1365,6 +1395,7 @@ async def ui_route_audit_middleware(request: Request, call_next):
     )
     if project_token is not None:
         _project_dir_var.reset(project_token)
+    _request_user_var.reset(user_token)
     reset_correlation_id(correlation_tokens)
     _request_id_var.reset(request_token)
 
@@ -2378,6 +2409,25 @@ async def _sync_job_state_to_supabase(job: dict[str, Any]) -> None:
         project_id = str(job.get("projectId") or _current_project_id())
         project_dir = _assert_project(project_id)
         await persistence.ensure_project(project_dir)
+        # Owner attribution: prefer fields stamped onto the job dict at
+        # construction time (when the request handler had a Request in
+        # scope), fall back to the request-user contextvar bound by
+        # ui_route_audit_middleware. Background sync calls fired from
+        # asyncio tasks inherit that contextvar automatically. Without
+        # this, screenwire_pipeline_jobs rows landed with owner_*=null,
+        # which broke RLS, multi-tenant isolation, and any per-user
+        # worker routing the claim RPC needed.
+        ctx_user = current_request_user_ctx()
+        owner_user_id = (
+            str(job.get("ownerUserId") or "").strip()
+            or ctx_user.get("id")
+            or ""
+        ) or None
+        owner_email = (
+            str(job.get("ownerEmail") or "").strip()
+            or ctx_user.get("email")
+            or ""
+        ) or None
         await persistence.update_pipeline_job(
             project_id=project_id,
             job_key=str(job.get("id") or ""),
@@ -2397,6 +2447,8 @@ async def _sync_job_state_to_supabase(job: dict[str, Any]) -> None:
                 "correlation_id": str(job.get("correlationId") or current_correlation_id()),
             },
             worker_name=str(job.get("workerName") or ""),
+            owner_user_id=owner_user_id,
+            owner_email=owner_email,
         )
     except Exception as exc:
         log_exception_with_context(
@@ -3391,9 +3443,14 @@ async def _overlay_asset_index_onto_local_graph(
         asset_kinds=list(_ASSET_KINDS_FOR_GRAPH_OVERLAY),
     )
     if not rows:
+        # Empty asset_index is the normal state for pre-Phase-4 projects
+        # (skeleton complete, scenes/frames not yet enriched). The overlay
+        # is polled every few seconds, so a WARNING here floods the
+        # Errors UI and pipeline_events table with non-actionable noise.
+        # Drop to DEBUG; operators who actually need this can grep stdout.
         log_event(
             logging.getLogger("AssetIndexOverlay"),
-            logging.WARNING,
+            logging.DEBUG,
             "asset_index_overlay_no_rows",
             project_id=project_id,
         )
@@ -4559,6 +4616,16 @@ async def _spawn_pipeline_phase_job(
     project_id = _current_project_id()
     project_dir = _assert_project(project_id)
     prelaunch_completed = False
+    # Owner attribution captured once at the top of the spawn so every
+    # update_pipeline_job call below stamps the same identity. Reads
+    # from the per-request contextvar bound by ui_route_audit_middleware
+    # — which itself sources from the gateway's forwarded
+    # X-Screenwire-User-Id/Email headers. Without this, every job lands
+    # with owner_user_id=null, breaking RLS, multi-tenant isolation, and
+    # any per-user worker routing.
+    _owner_ctx = current_request_user_ctx()
+    _owner_user_id = _owner_ctx.get("id") or None
+    _owner_email = _owner_ctx.get("email") or None
 
     # Team Console quota gate: refuse to spawn a phase job if the owning
     # team is already over its monthly jobs / tokens / cost ceiling. The
@@ -4700,6 +4767,8 @@ async def _spawn_pipeline_phase_job(
                     "worker_origin": _resolve_worker_origin(),
                 },
                 worker_name="",
+                owner_user_id=_owner_user_id,
+                owner_email=_owner_email,
                 attempt_count=0,
                 next_eligible_at=hold_until,
             )
@@ -4737,6 +4806,8 @@ async def _spawn_pipeline_phase_job(
                             "worker_origin": _resolve_worker_origin(),
                         },
                         worker_name="",
+                        owner_user_id=_owner_user_id,
+                        owner_email=_owner_email,
                         attempt_count=0,
                         next_eligible_at=None,
                     )
@@ -4763,6 +4834,8 @@ async def _spawn_pipeline_phase_job(
                             "worker_origin": _resolve_worker_origin(),
                         },
                         worker_name="",
+                        owner_user_id=_owner_user_id,
+                        owner_email=_owner_email,
                     )
 
             task = asyncio.create_task(_run_queue_prelaunch())
@@ -6231,6 +6304,7 @@ async def clear_worker_failure(project_id: str, worker_id: str):
     active_phase = int(row.get("active_phase") or 0) or None
     target_phase = int(row.get("target_phase") or 0) or None
 
+    _clear_owner = current_request_user_ctx()
     updated = await persistence.update_pipeline_job(
         project_id=project_id,
         job_key=worker_id,
@@ -6246,6 +6320,8 @@ async def clear_worker_failure(project_id: str, worker_id: str):
         payload=cleared_payload,
         result=dict(row.get("result") or {}) if isinstance(row.get("result"), dict) else {},
         worker_name=str(row.get("worker_name") or ""),
+        owner_user_id=_clear_owner.get("id") or None,
+        owner_email=_clear_owner.get("email") or None,
         attempt_count=0,
         next_eligible_at=None,
     )

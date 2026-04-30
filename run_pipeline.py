@@ -4327,12 +4327,27 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
         counter_signals_to_issues,
     )
 
-    schema_round_limit = _parse_schema_rep_round_limit(os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS", "7"))
+    # Round budget. Default raised from 7 → 12 because real Phase 2 output
+    # routinely needs 8–11 REP rounds to fully resolve frame-contract
+    # schema issues across 8–10 scenes. The earlier cap of 7 was the
+    # direct cause of "Phase 2 integrated creative/schema REP did not
+    # converge" failures on otherwise-healthy projects (e.g. Interknotted
+    # 2026-04-30: 5 hard issues remained at round 7 with the LLM still
+    # actively repairing each round). With the expanded rule-layer
+    # repairs (graph/prose_schema_counterwave.py::_canonical_token_for
+    # plus the missing_movement_path / coverage_anchor branches) most
+    # mechanical drift now resolves in 1–2 rounds, but creative
+    # rewrites for budget/dialogue convergence still need headroom.
+    schema_round_limit = _parse_schema_rep_round_limit(os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS", "12"))
     min_integrated_rounds = max(1, max_rounds)
     integrated_round_limit = (
         None if schema_round_limit is None else max(int(schema_round_limit), min_integrated_rounds)
     )
-    schema_no_progress_limit = max(1, int(os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_NO_PROGRESS_LIMIT", "3")))
+    # Stalled-set early-exit budget. Default 2: if the same set of issues
+    # comes back twice in a row the LLM has plateaued and another round
+    # is unlikely to help — fail fast and surface the issues to the
+    # operator instead of burning the rest of the round budget.
+    schema_no_progress_limit = max(1, int(os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_NO_PROGRESS_LIMIT", "2")))
     if integrated_round_limit is None:
         log_warn(
             "Phase 2 integrated creative/schema REP running with no fixed round cap; "
@@ -4512,9 +4527,15 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
         for issue in final_issues[:12]:
             print(f"  - {issue}", flush=True)
 
-        if integrated_round_limit is not None and schema_round >= integrated_round_limit:
-            break
-        if integrated_round_limit is None and unchanged_issue_rounds >= schema_no_progress_limit:
+        # Stalled-set early-exit applies in BOTH bounded and unbounded
+        # modes. Previously this branch only triggered when
+        # integrated_round_limit was None, which meant a bounded run
+        # would happily burn 11 rounds re-emitting the identical issue
+        # set instead of failing fast. The architectural intent of
+        # MORPHEUSWIRE_PROSE_SCHEMA_REP_NO_PROGRESS_LIMIT is "don't
+        # spin on a stuck LLM", so it should apply regardless of the
+        # round cap. The hard round cap remains as the upper bound.
+        if unchanged_issue_rounds >= schema_no_progress_limit:
             _write_phase_checkpoint(
                 2,
                 {
@@ -4522,12 +4543,16 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
                     "round": schema_round,
                     "unchangedIssueRounds": unchanged_issue_rounds,
                     "issueCount": len(final_issues),
+                    "roundLimit": integrated_round_limit,
                 },
             )
             log_warn(
-                "Phase 2 integrated creative/schema REP stalled with an unchanged issue set; "
-                "stopping unlimited run before repeating the same malformed output"
+                "Phase 2 integrated creative/schema REP stalled with an unchanged issue set "
+                f"after {unchanged_issue_rounds} round(s); stopping early to avoid spinning on "
+                "the same malformed output"
             )
+            break
+        if integrated_round_limit is not None and schema_round >= integrated_round_limit:
             break
 
         affected_scene_numbers = sorted(

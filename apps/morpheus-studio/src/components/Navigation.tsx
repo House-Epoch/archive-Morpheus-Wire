@@ -34,6 +34,7 @@ function getContinueGate(status?: string | null): Extract<WorkflowGate, 'skeleto
 interface NavigationProps {
   viewer?: AuthViewerState | null;
   onOpenTeamConsole?(): void;
+  onOpenLanding?(): void;
 }
 
 function formatBlockedReason(reason: string): string {
@@ -56,7 +57,7 @@ function formatBlockedReason(reason: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
+export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding }: NavigationProps) {
   const {
     currentView,
     setCurrentView,
@@ -104,6 +105,7 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
     (showProjectChrome && continueGate !== null) ||
     (showProjectChrome &&
       !GENERATING_PROJECT_STATUSES.includes(currentProject?.status ?? 'draft'));
+  const showCreateAction = currentView === 'home' && !showProjectChrome;
   const continueErrorLabel =
     continueError && continueError.length > 96 ? `${continueError.slice(0, 93)}...` : continueError;
 
@@ -127,6 +129,26 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
         console.warn('Background returnToProjects failed (non-fatal):', error);
       });
     }
+  };
+
+  const handleOpenAccessPortal = () => {
+    setContinueError(null);
+    const shouldNotifyBackend = Boolean(currentProject) || currentView !== 'home';
+    if (currentProject) {
+      selectProject(null);
+    }
+    if (currentView !== 'home') {
+      setCurrentView('home');
+    }
+    if (shouldNotifyBackend && bridgeService.isAvailable()) {
+      void bridgeService.returnToProjects().catch((error) => {
+        console.warn('Background returnToProjects failed (non-fatal):', error);
+      });
+    }
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    onOpenLanding?.();
   };
 
   useEffect(() => {
@@ -164,26 +186,31 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
   return (
     <nav className="navigation">
       <div className="nav-side nav-side-left">
+        <button
+          className="nav-brand"
+          type="button"
+          data-testid="nav-brand-home"
+          aria-label="Open Morpheus Wire Access Portal"
+          onClick={handleOpenAccessPortal}
+        >
+          <Wordmark size={36} tagline="Dream · Prompt · See" />
+        </button>
         {showProjectChrome && currentProject ? (
-          <>
+          <div className="nav-project-controls">
             <button
               className="nav-back-btn"
               data-testid="nav-back-to-projects"
               onClick={handleBackToProjects}
             >
               <ChevronLeft size={18} />
-              Back to builds
+              <span className="nav-back-text">Back to builds</span>
             </button>
             <div className="nav-project-meta">
               <span className="nav-project-label">Active build</span>
               <span className="nav-project-name">{currentProject.name}</span>
             </div>
-          </>
-        ) : (
-          <div className="nav-brand">
-            <Wordmark size={36} tagline="Dream · Prompt · See" />
           </div>
-        )}
+        ) : null}
       </div>
 
       <div className="nav-center">
@@ -202,7 +229,7 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
               Super-admins reach the console from the projects directory (home
               view) only — mixing admin affordances into the creative workspace
               was confusing users. */}
-          {viewer?.canSeeAdminPanel && onOpenTeamConsole && !showProjectChrome ? (
+          {viewer?.canSeeAdminPanel && onOpenTeamConsole && currentView === 'home' && !showProjectChrome ? (
             <button
               className="btn-secondary nav-console-btn"
               type="button"
@@ -211,7 +238,7 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
               Team Console
             </button>
           ) : null}
-          {!showProjectChrome || !currentProject ? (
+          {showCreateAction ? (
             <button
               className="btn-accent nav-create-btn"
               type="button"
@@ -223,7 +250,7 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
               <Plus size={16} />
               New Build
             </button>
-          ) : (
+          ) : showProjectChrome && currentProject ? (
             <>
               <WorkerNavStrip />
               {showContinueAction ? (
@@ -258,7 +285,7 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
                 </button>
               ) : null}
             </>
-          )}
+          ) : null}
         </div>
         {continueError ? (
           <div

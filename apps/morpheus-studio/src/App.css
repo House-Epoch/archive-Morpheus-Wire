@@ -213,6 +213,8 @@
   border: 1px solid var(--access-line-strong);
   border-radius: 999px;
   background: rgba(244, 246, 250, 0.04);
+  cursor: pointer;
+  font: inherit;
 }
 
 .access-hero {
@@ -310,10 +312,13 @@
 .access-landing-btn {
   min-height: 48px;
   padding: 0 24px;
+  border: 0;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  cursor: pointer;
+  font: inherit;
   font-size: 14px;
   font-weight: 600;
   text-decoration: none;
@@ -1199,6 +1204,17 @@
   gap: 14px;
 }
 
+.access-authenticated-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.access-authenticated-session {
+  margin: 0;
+  color: var(--access-cloud-soft);
+  font-size: 0.95rem;
+}
+
 .access-tab-row {
   display: inline-flex;
   gap: 8px;
@@ -1288,6 +1304,26 @@
   gap: 12px;
 }
 
+.team-console-brand-button {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 14px;
+}
+
+.team-console-brand-button:focus-visible {
+  outline: 2px solid rgba(15, 98, 254, 0.45);
+  outline-offset: 6px;
+}
+
+.team-console-brand-button:hover h1 {
+  color: #0f62fe;
+}
+
 .team-console-brand-mark {
   width: 44px;
   height: 44px;
@@ -1310,7 +1346,8 @@
 
 .team-console-brand h1 {
   font-size: 1.32rem;
-  letter-spacing: -0.04em;
+  letter-spacing: 0;
+  transition: color 140ms ease;
 }
 
 .team-console-back,
@@ -2482,9 +2519,35 @@
 }
 
 .nav-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.nav-brand:focus-visible {
+  outline: 2px solid rgba(77, 201, 255, 0.72);
+  outline-offset: 6px;
+}
+
+.nav-brand:hover .mw-wordmark-name,
+.nav-brand:hover .mw-wordmark-tld {
+  color: var(--accent-secondary, #4dc9ff);
+}
+
+.nav-project-controls {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
 }
 
 /* Animated Morpheus Wire wordmark — rendered by <Wordmark /> in
@@ -2516,8 +2579,9 @@
   font-family: 'Space Grotesk', 'Poppins', 'Manrope', sans-serif;
   font-size: 18px;
   font-weight: 500;
-  letter-spacing: -0.02em;
+  letter-spacing: 0;
   color: var(--text-primary, #f4f6fa);
+  transition: color 140ms ease;
 }
 
 .mw-wordmark-name em {
@@ -2529,6 +2593,7 @@
 .mw-wordmark-tld {
   color: #7b5cff;
   font-weight: 600;
+  transition: color 140ms ease;
 }
 
 .mw-wordmark-tagline {
@@ -2576,6 +2641,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--border-subtle);
   border-radius: 999px;
@@ -2586,6 +2652,10 @@
 .nav-back-btn:hover {
   border-color: var(--border-hover);
   background: rgba(255, 255, 255, 0.08);
+}
+
+.nav-back-text {
+  white-space: nowrap;
 }
 
 .nav-runtime-pill {
@@ -7692,6 +7762,70 @@
   word-break: break-word;
 }
 
+.worker-events-item-message-clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.worker-events-item-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.worker-events-item-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  font-size: 9px;
+  font-family: 'IBM Plex Mono', monospace;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.worker-events-item-action:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.worker-events-item-action.is-copied {
+  color: var(--success, #34d399);
+  background: rgba(52, 211, 153, 0.12);
+  border-color: rgba(52, 211, 153, 0.3);
+}
+
+.worker-events-item-fullmessage,
+.worker-events-item-details {
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 4px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 280px;
+  overflow: auto;
+}
+
+.worker-events-item-details {
+  font-size: 9px;
+  color: var(--text-secondary);
+  max-height: 220px;
+}
+
 .worker-events-item-subtle {
   margin-top: 2px;
   color: var(--text-tertiary, rgba(255, 255, 255, 0.4));
@@ -8410,6 +8544,20 @@
     display: none;
   }
 
+  .nav-project-meta {
+    display: none;
+  }
+
+  .nav-back-btn {
+    width: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .nav-back-text {
+    display: none;
+  }
+
   .nav-create-btn {
     min-width: 0;
     padding: 0 14px;
@@ -8675,6 +8823,16 @@
 
   .wizard-actions > * {
     width: 100%;
+  }
+}
+
+@media (max-width: 540px) {
+  .mw-wordmark-copy {
+    display: none;
+  }
+
+  .nav-project-controls {
+    gap: 8px;
   }
 }
 

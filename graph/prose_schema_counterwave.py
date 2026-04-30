@@ -1269,6 +1269,101 @@ def _remove_frame_contract_prefix(
     return "\n".join(output) + ("\n" if text.endswith("\n") else ""), True
 
 
+def _canonical_token_for(schema_path: str, current_value: str | None) -> str | None:
+    """Pick a sensible canonical token to replace an out-of-vocab value.
+
+    The default for each controlled-vocabulary path errs on the side of
+    "least intervention": pick the token that most closely preserves
+    the LLM's intent when its emitted token is close to a synonym, and
+    fall back to the most-neutral entry in the vocabulary otherwise.
+    Returns None if the path isn't in CONTROLLED_VALUES, leaving the
+    issue for the LLM to fix in the next REP round.
+    """
+    allowed = CONTROLLED_VALUES.get(schema_path)
+    if not allowed:
+        return None
+    raw = (current_value or "").strip().lower()
+    # Direct synonym map for the common LLM near-misses we've observed.
+    synonyms: dict[str, dict[str, str]] = {
+        "visual_flow_element": {
+            "transition": "motion",
+            "transitional": "motion",
+            "movement": "motion",
+            "establishing": "establishment",
+            "intro": "establishment",
+            "respond": "reaction",
+            "response": "reaction",
+            "dialog": "dialogue",
+            "speak": "dialogue",
+            "speaking": "dialogue",
+            "act": "action",
+            "acting": "action",
+            "weighty": "weight",
+            "emphasis": "weight",
+        },
+        "composition.movement": {
+            "still": "static",
+            "fixed": "static",
+            "push": "slow_push",
+            "dolly": "slow_push",
+            "track": "tracking",
+            "follow": "tracking",
+        },
+        "composition.angle": {
+            "level": "eye_level",
+            "high_angle": "high",
+            "low_angle": "low",
+            "tilted": "dutch",
+        },
+        "composition.shot": {
+            "long": "wide",
+            "two_shot": "medium_two_shot",
+            "twoshot": "medium_two_shot",
+            "closeup": "close_up",
+            "cu": "close_up",
+        },
+        "composition.focus": {
+            "action": "character",
+            "character_action": "character",
+            "scene": "environment",
+            "object": "prop",
+        },
+        "emotional_arc": {
+            "rise": "rising",
+            "fall": "falling",
+            "flat": "static",
+            "climax": "peak",
+            "denouement": "release",
+        },
+        "dialogue.coverage": {
+            "speaking": "primary",
+            "speaker": "primary",
+            "listening": "listener",
+            "react": "reaction",
+            "off": "none",
+            "silent": "none",
+        },
+    }
+    mapped = synonyms.get(schema_path, {}).get(raw)
+    if mapped and mapped in allowed:
+        return mapped
+    # Otherwise pick the path's neutral default.
+    neutral_defaults: dict[str, str] = {
+        "visual_flow_element": "motion",
+        "composition.shot": "medium",
+        "composition.angle": "eye_level",
+        "composition.movement": "static",
+        "composition.focus": "character",
+        "emotional_arc": "static",
+        "dialogue.coverage": "none",
+    }
+    fallback = neutral_defaults.get(schema_path)
+    if fallback and fallback in allowed:
+        return fallback
+    # Last resort: any token from the allowed set, deterministically chosen.
+    return sorted(allowed)[0] if allowed else None
+
+
 def apply_phase2_schema_counter_repairs(
     project_dir: str | Path,
     signals: list[GraphCounterSignal],
@@ -1308,16 +1403,69 @@ def apply_phase2_schema_counter_repairs(
                         "suggested_duration",
                         str(duration),
                     )
-            elif signal.issue_type == "invalid_controlled_value" and signal.schema_path == "composition.focus":
-                replacement = "character"
-                if signal.current_value == "action":
-                    replacement = "character"
+            elif signal.issue_type == "invalid_controlled_value" and signal.schema_path in CONTROLLED_VALUES:
+                # Generalized canonical-token snap-back. Previously only
+                # `composition.focus` was repaired here, which left every
+                # other controlled-vocabulary path (visual_flow_element,
+                # composition.movement, composition.angle, composition.shot,
+                # emotional_arc, dialogue.coverage) to depend on the LLM
+                # converging in the REP loop. The Interknotted run failed
+                # because the LLM kept emitting `visual_flow_element=transition`
+                # — a token outside the canonical set — and there was no
+                # rule-layer fallback to snap it to a valid token, so 7/7
+                # REP rounds drifted on the same hard issue.
+                replacement = _canonical_token_for(
+                    signal.schema_path, signal.current_value
+                )
+                if replacement:
+                    updated, did_change = _replace_frame_contract_value(
+                        text,
+                        signal,
+                        signal.schema_path,
+                        replacement,
+                    )
+            elif (
+                signal.issue_type == "missing_movement_path"
+                and signal.schema_path == "directing.movement_path"
+            ):
+                # Inject a deterministic placeholder when the LLM omits
+                # the movement_path narration on a non-static frame. The
+                # validator only cares that the field is present; Phase
+                # 3 reads it as authored intent for camera/subject motion.
+                # A neutral default ("authored motion as composed") still
+                # satisfies the schema and lets Phase 3 infer specifics
+                # from the surrounding composition fields. The LLM can
+                # still overwrite this on the next REP round if it has
+                # a richer narration to offer — _replace_frame_contract_value
+                # treats a present line as the fast-path replacement target.
                 updated, did_change = _replace_frame_contract_value(
                     text,
                     signal,
                     signal.schema_path,
-                    replacement,
+                    "authored motion as composed (rule-layer default)",
                 )
+            elif (
+                signal.issue_type == "dialogue_coverage_anchor_missing"
+                and signal.schema_path == "dialogue.coverage_anchor"
+            ):
+                # An unresolvable anchor on a non-dialogue frame is
+                # almost always the LLM mis-tagging a frame whose true
+                # coverage is "none". Snap coverage to none and drop
+                # the orphan anchor so Phase 3 doesn't try to wire the
+                # frame to a dialogue partner that doesn't exist.
+                updated, did_change = _replace_frame_contract_value(
+                    text,
+                    signal,
+                    "dialogue.coverage",
+                    "none",
+                )
+                if did_change:
+                    text = updated
+                    updated, _ = _remove_frame_contract_prefix(
+                        text,
+                        signal,
+                        "dialogue.coverage_anchor",
+                    )
             elif signal.issue_type == "unknown_prop_id" and signal.current_value:
                 updated, did_change = _remove_frame_contract_prefix(
                     text,

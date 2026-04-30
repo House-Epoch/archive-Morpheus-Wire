@@ -2183,6 +2183,66 @@ async def _run_claimed_job_body(
                 unlinked=int(sync_result.get("unlinked") or 0),
                 freed_bytes=int(sync_result.get("freed_bytes") or 0),
             )
+        elif proc.returncode in (-15, -2):
+            # Graceful-shutdown requeue. The subprocess was killed by SIGTERM
+            # (-15, e.g. Railway rolling deploy or local-dev kill) or SIGINT
+            # (-2, Ctrl-C). It is NOT a real failure: the work was simply
+            # interrupted and the same job will be re-claimed by the next
+            # available worker. Mark the row back to ``queued`` with the
+            # original attempt_count preserved (the claim RPC bumps on
+            # claim, not on requeue) so a single rolling deploy can't
+            # dead-letter an in-flight job. Skip circuit-breaker, stderr
+            # classification, sync_project_tree, and usage_tracker fail —
+            # those are for genuine failures.
+            log_event(
+                LOGGER,
+                logging.WARNING,
+                "worker_job_interrupted",
+                project_id=project_id,
+                job_key=job_key,
+                return_code=proc.returncode,
+                signal_name="SIGTERM" if proc.returncode == -15 else "SIGINT",
+            )
+            interrupt_payload = dict(payload or {})
+            interrupt_payload["interrupted_at"] = _utc_iso()
+            interrupt_payload["interrupted_by"] = WORKER_NAME
+            interrupt_payload["interrupt_signal"] = (
+                "SIGTERM" if proc.returncode == -15 else "SIGINT"
+            )
+            # Preserve the worker_origin tag and correlation_id so the
+            # next claim by the same worker class lands on the same row
+            # without re-routing or losing the trace chain.
+            await persistence.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_key,
+                status="queued",
+                progress=0,
+                message="Interrupted by shutdown — requeued for the next worker",
+                active_phase=active_phase,
+                target_phase=target_phase,
+                cancel_requested=False,
+                payload=interrupt_payload,
+                worker_name="",
+                # attempt_count and next_eligible_at omitted: the
+                # status='queued' branch in update_pipeline_job zeros
+                # attempt_count and clears next_eligible_at, which is
+                # exactly what we want — a fresh claim by the next
+                # worker without dead-letter pressure.
+            )
+            if usage_handle is not None and tracker is not None:
+                try:
+                    await tracker.complete_job(
+                        usage_handle,
+                        status="interrupted",
+                        metadata={
+                            "exit_code": proc.returncode,
+                            "interrupt_signal": interrupt_payload["interrupt_signal"],
+                        },
+                    )
+                except Exception as _exc:
+                    LOGGER.debug(
+                        "Usage tracker complete_job (interrupt) failed: %s", _exc, exc_info=True
+                    )
         else:
             # Don't unlink on failure — operator may need the partial output
             # for diagnosis.

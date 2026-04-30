@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { type MouseEvent, useEffect, useRef, useState } from 'react';
 import { useMorpheusStore } from '../store';
 import {
   AlertCircle,
@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock3,
+  Copy,
   FileText,
   Film,
   Image,
@@ -37,6 +38,126 @@ const LOG_DEEPLINK_TEMPLATE: string =
 
 function buildCidUrl(cid: string): string {
   return LOG_DEEPLINK_TEMPLATE.replace('{cid}', encodeURIComponent(cid));
+}
+
+function formatPipelineEventForCopy(event: PipelineEvent): string {
+  const lines: string[] = [];
+  lines.push(`[${event.level.toUpperCase()}] ${event.event}`);
+  lines.push(`time: ${event.created_at}`);
+  if (event.phase) lines.push(`phase: ${event.phase}`);
+  if (event.stage) lines.push(`stage: ${event.stage}`);
+  if (event.error_type) lines.push(`error_type: ${event.error_type}`);
+  if (event.job_key) lines.push(`job_key: ${event.job_key}`);
+  if (event.run_id) lines.push(`run_id: ${event.run_id}`);
+  if (event.correlation_id) lines.push(`correlation_id: ${event.correlation_id}`);
+  if (event.trace_id) lines.push(`trace_id: ${event.trace_id}`);
+  if (event.message) lines.push('', event.message);
+  if (event.details && Object.keys(event.details).length > 0) {
+    lines.push('', 'details:', JSON.stringify(event.details, null, 2));
+  }
+  return lines.join('\n');
+}
+
+function PipelineEventItem({ event }: { event: PipelineEvent }) {
+  const [expanded, setExpanded] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const hasDetails = event.details && Object.keys(event.details).length > 0;
+  const message = event.message ?? '';
+  const isLongMessage = message.length > 120 || message.includes('\n');
+  const canExpand = hasDetails || isLongMessage;
+
+  async function copyToClipboard(e: MouseEvent) {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(formatPipelineEventForCopy(event));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <li className={`worker-events-item is-${event.level}`}>
+      <div className="worker-events-item-head">
+        <span className="worker-events-item-event">{event.event}</span>
+        {event.phase ? (
+          <span className="worker-events-item-phase">{event.phase}</span>
+        ) : null}
+        <span className="worker-events-item-time">
+          {new Date(event.created_at).toLocaleTimeString()}
+        </span>
+        <div className="worker-events-item-actions">
+          {canExpand ? (
+            <button
+              type="button"
+              className="worker-events-item-action"
+              onClick={(e) => {
+                e.stopPropagation();
+                setExpanded((v) => !v);
+              }}
+              aria-expanded={expanded}
+              title={expanded ? 'Collapse details' : 'Expand full message'}
+            >
+              {expanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
+              <span>{expanded ? 'Less' : 'More'}</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className={`worker-events-item-action${copied ? ' is-copied' : ''}`}
+            onClick={copyToClipboard}
+            title="Copy full message to clipboard"
+          >
+            {copied ? <Check size={10} /> : <Copy size={10} />}
+            <span>{copied ? 'Copied' : 'Copy'}</span>
+          </button>
+        </div>
+      </div>
+      {message && !expanded ? (
+        <div className="worker-events-item-message worker-events-item-message-clamp">
+          {message}
+        </div>
+      ) : null}
+      {expanded ? (
+        <>
+          {message ? (
+            <pre className="worker-events-item-fullmessage">{message}</pre>
+          ) : null}
+          {hasDetails ? (
+            <pre className="worker-events-item-details">
+              {JSON.stringify(event.details, null, 2)}
+            </pre>
+          ) : null}
+        </>
+      ) : null}
+      {event.error_type ? (
+        <div className="worker-events-item-subtle">{event.error_type}</div>
+      ) : null}
+      {event.correlation_id ? (
+        <div className="worker-events-item-trace-row">
+          <a
+            href={buildCidUrl(event.correlation_id)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="worker-events-cid-badge"
+            title={`Open logs for correlation ID ${event.correlation_id}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            cid:{event.correlation_id.slice(0, 8)}
+          </a>
+          {event.trace_id ? (
+            <span
+              className="worker-events-trace-pill"
+              title={`OTel trace_id: ${event.trace_id}`}
+            >
+              trace:{event.trace_id.slice(0, 8)}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+    </li>
+  );
 }
 
 function RecentFailuresPanel({ projectId }: { projectId: string }) {
@@ -107,46 +228,7 @@ function RecentFailuresPanel({ projectId }: { projectId: string }) {
       {expanded ? (
         <ul className="worker-events-list">
           {events.map((event) => (
-            <li key={event.id} className={`worker-events-item is-${event.level}`}>
-              <div className="worker-events-item-head">
-                <span className="worker-events-item-event">{event.event}</span>
-                {event.phase ? (
-                  <span className="worker-events-item-phase">{event.phase}</span>
-                ) : null}
-                <span className="worker-events-item-time">
-                  {new Date(event.created_at).toLocaleTimeString()}
-                </span>
-              </div>
-              {event.message ? (
-                <div className="worker-events-item-message">{event.message}</div>
-              ) : null}
-              {event.error_type ? (
-                <div className="worker-events-item-subtle">{event.error_type}</div>
-              ) : null}
-              {/* Trace deep-link badges (Task 3.2) */}
-              {event.correlation_id ? (
-                <div className="worker-events-item-trace-row">
-                  <a
-                    href={buildCidUrl(event.correlation_id)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="worker-events-cid-badge"
-                    title={`Open logs for correlation ID ${event.correlation_id}`}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    cid:{event.correlation_id.slice(0, 8)}
-                  </a>
-                  {event.trace_id ? (
-                    <span
-                      className="worker-events-trace-pill"
-                      title={`OTel trace_id: ${event.trace_id}`}
-                    >
-                      trace:{event.trace_id.slice(0, 8)}
-                    </span>
-                  ) : null}
-                </div>
-              ) : null}
-            </li>
+            <PipelineEventItem key={event.id} event={event} />
           ))}
         </ul>
       ) : null}
