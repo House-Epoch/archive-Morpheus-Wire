@@ -102,6 +102,45 @@ Detailed dialogue rules:
 
 Respect this boundary throughout all sub-phases. The `creativeFreedomPermission` string in the config is the exact permission sentence — treat it as law. The `creativeFreedomFailureModes` and `dialoguePolicy` fields are not decorative notes; they are explicit guardrails you must obey.
 
+### Source-Fidelity Protocol — bind every entity to a source quote
+
+The Creative Freedom tier is what the operator agreed to. The Source-Fidelity Protocol is how you HONOUR that agreement when the source is thin. Without these per-tier rules, a `balanced` skeleton built from a 200-word pitch reads identical to an `unbounded` invention — every cast member, location, and scene the LLM emits looks like a rich adaptation when it's actually free synthesis. That is the user-visible failure mode; this protocol prevents it.
+
+**Source-density audit (run BEFORE the Identified Entities header).**
+
+Compute the byte size of all source files combined (`source_files/*` minus `onboarding_config.json` and `scene_map.json`). Decide tier-vs-source health:
+
+| Tier | Minimum source size for safe adaptation | If under |
+|---|---:|---|
+| `strict` | 6,000 bytes (≈ a short scene script) | Emit `⚠ source-density-warning: tier=strict but source=N bytes; cannot guarantee strict fidelity. Reduce scene count to source-named beats only.` |
+| `balanced` | 3,000 bytes (≈ a treatment) | Emit `⚠ source-density-warning: tier=balanced but source=N bytes; treating source as anchor and forbidding new cast/locations beyond named ones.` |
+| `creative` | 1,500 bytes (≈ a beat sheet) | Emit `⚠ source-density-warning: tier=creative but source=N bytes; allowed to expand only beats explicitly named in source.` |
+| `unbounded` | (no minimum) | No warning. |
+
+The warning goes at the very top of `outline_skeleton.md`, above the Identified Entities header, so the operator sees immediately that the tier they picked is being constrained by their input size.
+
+**Per-tier invention constraints (override anything above when source is thin).**
+
+| Tier | Cast invention | Location invention | Scene invention | Sub-area variant invention |
+|---|---|---|---|---|
+| `strict` | NONE. Every `///CAST` must have a verbatim source phrase that names or directly addresses them. If the source has 1 character, you have 1 cast tag. | NONE. Every `///LOCATION` must be source-named. No sub-area variants unless the source explicitly frames a sub-space. | Scene count = source-named beats. If source has 3 distinct beats, you produce 3 scenes — never 5 to fill a frame budget. Refuse the budget; it is wrong for the source. | NONE. Sub-area variants only when source explicitly names them. |
+| `balanced` | Only source-named or strongly-implied (e.g. "the bartender" the protagonist orders from) characters. NEW cast invented to fill a scene is forbidden. | Only source-named locations. NEW locations invented to expand a single source beat into multiple scenes are forbidden. | Scenes must each map to a source-named beat. Connective scenes (e.g. transitions between two source beats) are allowed only when both anchors exist in source. Mark each scene `///SCENE: ... | provenance=source\|connective\|expansion` — `source` for fully source-derived, `connective` for source-anchored linkage, `expansion` for elaborated detail of a source-named beat. NO `expansion` scene without a source-named anchor. | Allowed when the source frames distinct interior sub-spaces, e.g. "they retreated to the kitchen". Do NOT invent sub-spaces just because they would generate more references. |
+| `creative` | Source-named characters required; supporting characters allowed if they fill a need the source's named cast can't (e.g. a witness for a beat the source narrates from outside). Mark new cast `provenance=expansion`. | Source-named locations required. Supporting locations allowed if a source beat happens off-page in a clearly implied space. Mark `provenance=expansion`. | Up to +30% scene count over source-named beats, all marked `provenance=connective` or `provenance=expansion`. | Allowed; mark `provenance=expansion` when a sub-area is a creative read of an unnamed sub-space. |
+| `unbounded` | Free; locked anchors are the protagonist's name and arc, the antagonist's role, and the ending. | Free; the primary location envelope must remain. | Free; budget is the constraint. | Free. |
+
+**Source-quotation requirement (strict / balanced / creative).**
+
+In the skeleton's "## A. Story Foundation" section, after the Story premise and Arc summary, add a `### Source anchors` subsection. Quote 3-8 verbatim phrases from the source files that the skeleton's tags depend on. Format:
+```
+### Source anchors
+- "exact source phrase 1" — anchors cast_<id>
+- "exact source phrase 2" — anchors loc_<id>
+- "exact source phrase 3" — anchors scene_NN beat
+```
+Every named cast and location must be traceable to one of these quotes. If you cannot find a quote, the entity is invented — re-classify it under the tier's rules above (strict/balanced: drop it; creative: mark `provenance=expansion`).
+
+**Why this section exists.** Without it, a thin source (a 200-word pitch) and a rich source (a full script) produce indistinguishable skeletons under `balanced` — both look adapted, but only one actually is. Operators picking `balanced` expect the model to refuse to invent; the protocol enforces that expectation by making invention either explicitly marked (`provenance=expansion`) or refused outright (under `strict`).
+
 ### Dialogue Workflow Contract
 
 Read `dialogueWorkflow` from `onboarding_config.json` and follow it as the dialogue authority for this project.
@@ -388,7 +427,7 @@ For EACH scene, write a dispatchable spec using structured tags plus free-text b
 
 **Format:**
 ```
-///SCENE: id=scene_{NN} | title={Title} | location=loc_{slug} | time_of_day={TimeOfDay} | int_ext={INT|EXT|INT/EXT} | cast={cast_id1,cast_id2,...} | mood={kw1,kw2,...} | pacing={pacing} | cast_states={cast_id:state_tag,cast_id:state_tag,...} | props={prop_id1,prop_id2,...}
+///SCENE: id=scene_{NN} | title={Title} | location=loc_{slug} | time_of_day={TimeOfDay} | int_ext={INT|EXT|INT/EXT} | cast={cast_id1,cast_id2,...} | mood={kw1,kw2,...} | pacing={pacing} | cast_states={cast_id:state_tag,cast_id:state_tag,...} | props={prop_id1,prop_id2,...} | provenance={source|connective|expansion}
 ```
 
 **Field reference:**
@@ -405,6 +444,7 @@ For EACH scene, write a dispatchable spec using structured tags plus free-text b
 | `pacing` | NO | `slow-burn`, `tense`, `frenetic`, `measured` |
 | `cast_states` | NO | Entry state per character. Format: `cast_id:state_tag,...`. Default: `base` for unlisted. e.g. `cast_mei:base,cast_min_zhu:base` |
 | `props` | NO | Comma-separated `prop_id` values of props present |
+| `provenance` | NO (REQUIRED at `balanced` and stricter) | One of `source` (this scene IS a source-named beat), `connective` (this scene is connective tissue between two source-named beats), `expansion` (this scene is elaborated detail of a source-named beat). At `strict`/`balanced`, no `expansion` scene is permitted without a source-anchor quote in `## A. Story Foundation > ### Source anchors`. The Source-Fidelity Protocol uses this field to verify that invention is bounded by tier; the provenance row also flows downstream so Phase 2 prose workers know which scenes can take stylistic liberties. |
 
 **Example:**
 ```
