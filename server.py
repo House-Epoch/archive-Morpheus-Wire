@@ -4541,46 +4541,25 @@ def _run_morpheus_chat(
         )
 
     mode_normalized = str(mode or "suggest").strip().lower()
-    system_prompt = (
-        "You are Morpheus, the ScreenWire creative assistant. "
-        "You help the user understand, edit, and regenerate the currently selected project. "
-        "Use the provided tools to inspect the project files, Greenlight reports, graph, prompts, and assets. "
-        "Prefer authoritative creative text edits and targeted media actions over loose freeform rewrites. "
-        "Do not edit source code outside the project. Be direct, practical, and concise."
-    )
+    # The agent's scope rules + tool flow live in MorpheusAgent.PERSONALITY_PROMPT
+    # (llm/morpheus_agent.py). Keep this per-request prefix tight: just the
+    # mode hint + focus + stage context. Do NOT re-state scope rules here —
+    # duplication invites contradictions when the charter evolves.
     if mode_normalized == "apply":
-        system_prompt += (
-            " The user wants you to apply changes to the project's creative text documents. "
-            "The authoritative source of truth is creative_output/outline_skeleton.md and "
-            "creative_output/scenes/scene_NN_draft.md. The graph is a derived artifact that "
-            "rehydrates automatically when text documents change. To make narrative changes: "
-            "1) edit the relevant text section with edit_skeleton_section or edit_scene_draft, "
-            "2) call reassemble_creative_output to rebuild creative_output.md from drafts, "
-            "3) call mark_text_dirty to invalidate Phase 3+ so the graph rehydrates. "
-            "Do not edit the graph directly for creative/narrative changes."
+        mode_hint = (
+            "Mode: apply. The user wants edits committed to the project's creative text documents. "
+            "Use edit_skeleton_section / edit_scene_draft (skill wrappers — they auto-stash the prior "
+            "version), then reassemble_creative_output, then mark_text_dirty to trigger graph rehydration."
         )
     elif mode_normalized == "regenerate":
-        system_prompt += (
-            " The user wants targeted regeneration help. Prefer updating relevant prompt/output artifacts "
-            "for the focused project items. Use Nano Banana for image generation/editing and Grok video tools for clip generation/extension when requested."
+        mode_hint = (
+            "Mode: regenerate. The user wants media regeneration for the focused frame(s). "
+            "Use regenerate_frame_image / regenerate_video_clip / generate_image_with_nanobanana / "
+            "edit_image_with_nanobanana / generate_video_with_grok / extend_video_with_grok as appropriate."
         )
     else:
-        system_prompt += (
-            " Default to suggestion mode unless the user explicitly asks you to apply edits."
-        )
-    system_prompt += (
-        " Greenlight is the QA and diagnostics lane. Use Greenlight reports for health findings, "
-        "but keep your own role focused on assisting the user's creative and operational intent."
-    )
-    system_prompt += (
-        " For creative/narrative changes, edit the source text documents rather than the graph directly. "
-        "Use graph tools such as get_graph_node, query_graph_database, query_graph_relations, and "
-        "get_full_graph_snapshot for inspection and answering questions; route mutations through text document edits."
-        " To inspect a whole graph, use get_full_graph_snapshot only when targeted graph queries are insufficient."
-        " For frame image changes, prefer regenerate_frame_image or edit_image_with_nanobanana."
-        " For frame video changes, prefer regenerate_video_clip, generate_video_with_grok, or extend_video_with_grok."
-        " When a focused frame context is present, treat the provided image_path, video_path, and prompt JSON paths as the authoritative working paths."
-    )
+        mode_hint = "Mode: suggest. Default to suggestion unless the user explicitly asks you to apply edits."
+    system_prompt = mode_hint
     system_prompt += _focus_summary(focus_target, focus_targets)
     system_prompt += _stage_context_summary()
 

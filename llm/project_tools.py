@@ -53,26 +53,6 @@ _WRITE_ONLY_PROJECT_PREFIXES = (
     "props/",
 )
 
-_SHELL_BLOCKLIST = (
-    " rm ",
-    " rm\n",
-    "mv ",
-    "chmod ",
-    "chown ",
-    "sudo ",
-    "curl ",
-    "wget ",
-    "scp ",
-    "ssh ",
-    "git reset",
-    "git checkout",
-    "git clean",
-    "dd ",
-    "mkfs",
-    ":(){",
-    "shutdown",
-    "reboot",
-)
 
 
 def build_project_tools() -> list[dict[str, Any]]:
@@ -157,76 +137,28 @@ def build_project_tools() -> list[dict[str, Any]]:
         },
         {
             "type": "function",
-            "name": "create_graph_node",
-            "description": (
-                "Create a structured cast, location, or prop node in the project's narrative graph. "
-                "Use this when the user wants to add a new story entity."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "node_type": {"type": "string"},
-                    "data": {"type": "object"},
-                },
-                "required": ["node_type", "data"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "update_graph_node",
-            "description": (
-                "Patch a structured graph node in the project's narrative graph. "
-                "Use this for targeted cast/location/prop/scene/frame edits instead of loose text rewrites."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "node_type": {"type": "string"},
-                    "node_id": {"type": "string"},
-                    "updates": {"type": "object"},
-                },
-                "required": ["node_type", "node_id", "updates"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "delete_graph_node",
-            "description": (
-                "Delete a cast, location, or prop node from the project's narrative graph. "
-                "Use this when the user explicitly wants to remove an entity."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "node_type": {"type": "string"},
-                    "node_id": {"type": "string"},
-                },
-                "required": ["node_type", "node_id"],
-            },
-        },
-        {
-            "type": "function",
             "name": "list_directory",
             "description": (
                 "List files and subdirectories relative to the project root. "
-                "You may also inspect repository support folders like agent_prompts/."
+                "Reads are confined to this project's sandbox — repo paths are not accessible."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "path": {
                         "type": "string",
-                        "description": "Relative path. Defaults to '.'",
+                        "description": "Project-relative path. Defaults to '.'",
                     }
                 },
             },
         },
         {
             "type": "function",
-            "name": "read_file",
+            "name": "read_project_file",
             "description": (
-                "Read a text-based file relative to the project root or repo root. "
-                "For PDFs, use read_pdf instead."
+                "Read a text file inside this project's sandbox (creative_output/, graph/, "
+                "logs/, frames/, etc.). Repo source code, agent prompts, and any path "
+                "outside the project are not accessible. For PDFs, use read_pdf instead."
             ),
             "parameters": {
                 "type": "object",
@@ -255,35 +187,6 @@ def build_project_tools() -> list[dict[str, Any]]:
                     "max_chars": {"type": "integer", "minimum": 1},
                 },
                 "required": ["path"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "write_file",
-            "description": (
-                "Write or overwrite a file inside the project directory. Creates parent "
-                "directories when needed."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": {"type": "string"},
-                    "content": {"type": "string"},
-                },
-                "required": ["path", "content"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "append_file",
-            "description": "Append text to a file inside the project directory.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": {"type": "string"},
-                    "content": {"type": "string"},
-                },
-                "required": ["path", "content"],
             },
         },
         {
@@ -360,22 +263,37 @@ def build_project_tools() -> list[dict[str, Any]]:
         },
         {
             "type": "function",
-            "name": "run_shell_command",
+            "name": "list_stash_versions",
             "description": (
-                "Run a safe read-oriented shell command inside the project directory. "
-                "Use this for repo inspection or invoking the existing skill scripts. "
-                "Destructive commands are blocked."
+                "List every prior-version snapshot in the project's morpheus stash "
+                "(creative_output/.morpheus_stash/). Each tracked file keeps at most 2 prior "
+                "versions: v0 = most recent prior, v1 = the one before that. Use this to find "
+                "what is restorable before calling restore_previous_version."
+            ),
+            "parameters": {"type": "object", "properties": {}},
+        },
+        {
+            "type": "function",
+            "name": "restore_previous_version",
+            "description": (
+                "Restore a prior-version snapshot of an outline or scene-draft file from the "
+                "morpheus stash. Stashes the current contents first so the restore is itself "
+                "reversible. After restoring, call mark_text_dirty + reassemble_creative_output "
+                "if you want the graph to rehydrate from the restored text."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "command": {"type": "string"},
-                    "cwd": {
+                    "rel_path": {
                         "type": "string",
-                        "description": "Relative working directory, defaults to '.'.",
+                        "description": "Project-relative path of the file to restore (e.g. creative_output/outline_skeleton.md).",
+                    },
+                    "version": {
+                        "type": "integer",
+                        "description": "Stash version: 0 = most recent prior, 1 = the one before. Defaults to 0.",
                     },
                 },
-                "required": ["command"],
+                "required": ["rel_path"],
             },
         },
         {
@@ -520,25 +438,14 @@ def make_project_tool_executor(
         candidate = Path(raw_path).expanduser()
         if candidate.is_absolute():
             resolved = candidate.resolve()
-            if _is_within(resolved, project_root) or _is_within(resolved, repo_root):
+            if _is_within(resolved, project_root):
                 return resolved
-            raise ValueError(f"path escapes allowed roots: {raw_path}")
+            raise ValueError(f"read path escapes project sandbox: {raw_path}")
 
         direct_project = (project_root / candidate).resolve()
-        if _is_within(direct_project, project_root) and direct_project.exists():
-            return direct_project
-
-        direct_repo = (repo_root / candidate).resolve()
-        if _is_within(direct_repo, repo_root) and direct_repo.exists():
-            return direct_repo
-
-        if str(candidate).startswith(("agent_prompts/", "skills/", "llm/")):
-            if _is_within(direct_repo, repo_root):
-                return direct_repo
-
         if _is_within(direct_project, project_root):
             return direct_project
-        raise ValueError(f"unresolvable path: {raw_path}")
+        raise ValueError(f"read path escapes project sandbox: {raw_path}")
 
     def _resolve_write_path(raw_path: str) -> Path:
         if not raw_path:
@@ -780,10 +687,107 @@ def make_project_tool_executor(
             )
         return {needle for needle in needles if needle}
 
+    # ── Versioning stash ────────────────────────────────────────────
+    # Before any agent-driven write to the outline or scene drafts we
+    # snapshot the prior content into creative_output/.morpheus_stash/.
+    # We keep at most 2 prior versions per file (v0 = most recent prior,
+    # v1 = the one before that). On the next stash, v0 rotates to v1
+    # and v1 is dropped. restore_previous_version puts a stashed copy
+    # back into place, itself stashing the current contents first so
+    # restores are reversible.
+    _STASH_DIR = project_root / "creative_output" / ".morpheus_stash"
+    _STASH_MAX_VERSIONS = 2
+
+    def _stash_path_for(rel_path: str, version: int) -> Path:
+        safe = rel_path.replace("/", "__")
+        return _STASH_DIR / f"{safe}.v{version}"
+
+    def _stash_before_edit(rel_path: str) -> dict[str, Any]:
+        target = (project_root / rel_path).resolve()
+        if not _is_within(target, project_root):
+            raise ValueError(f"stash target escapes project root: {rel_path}")
+        if not target.exists():
+            return {"stashed": False, "reason": "no_prior_file"}
+        _STASH_DIR.mkdir(parents=True, exist_ok=True)
+        # Rotate: v0 -> v1, v1 dropped. Then write current bytes to v0.
+        v_oldest = _stash_path_for(rel_path, _STASH_MAX_VERSIONS - 1)
+        if v_oldest.exists():
+            v_oldest.unlink()
+        for v in range(_STASH_MAX_VERSIONS - 2, -1, -1):
+            src = _stash_path_for(rel_path, v)
+            dst = _stash_path_for(rel_path, v + 1)
+            if src.exists():
+                src.rename(dst)
+        v0 = _stash_path_for(rel_path, 0)
+        v0.write_bytes(target.read_bytes())
+        return {
+            "stashed": True,
+            "rel_path": rel_path,
+            "stash_path": v0.relative_to(project_root).as_posix(),
+            "bytes": v0.stat().st_size,
+        }
+
+    def _restore_previous_version(rel_path: str, version: int = 0) -> str:
+        if version not in range(_STASH_MAX_VERSIONS):
+            raise ValueError(
+                f"version must be 0..{_STASH_MAX_VERSIONS - 1}; got {version}"
+            )
+        stash = _stash_path_for(rel_path, version)
+        if not stash.exists():
+            raise FileNotFoundError(
+                f"no stashed v{version} for {rel_path} — nothing to restore"
+            )
+        target = (project_root / rel_path).resolve()
+        if not _is_within(target, project_root):
+            raise ValueError(f"restore target escapes project root: {rel_path}")
+        # Read the stash bytes BEFORE re-stashing — _stash_before_edit
+        # rotates v0→v1, which would overwrite the bytes we want to restore.
+        stash_bytes = stash.read_bytes()
+        # Stash current contents first so the restore is itself reversible.
+        pre_restore = _stash_before_edit(rel_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(stash_bytes)
+        mark_project_file_change(project_root, rel_path, source="morpheus_restore")
+        return json.dumps(
+            {
+                "restored": rel_path,
+                "from_version": version,
+                "pre_restore_stash": pre_restore,
+                "invalidation": "Phase 3+ dirty; rehydrate after restore if you want the graph to follow",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _list_stash_versions() -> str:
+        if not _STASH_DIR.exists():
+            return json.dumps({"stash": []}, ensure_ascii=False, indent=2)
+        entries: dict[str, dict[int, dict[str, Any]]] = {}
+        for path in sorted(_STASH_DIR.iterdir()):
+            name = path.name
+            if "." not in name or not name.split(".")[-1].startswith("v"):
+                continue
+            base, ver_token = name.rsplit(".", 1)
+            try:
+                version = int(ver_token[1:])
+            except ValueError:
+                continue
+            rel_path = base.replace("__", "/")
+            entries.setdefault(rel_path, {})[version] = {
+                "bytes": path.stat().st_size,
+                "stashed_at": datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).isoformat(),
+            }
+        flat = [
+            {"rel_path": rp, "versions": dict(sorted(versions.items()))}
+            for rp, versions in sorted(entries.items())
+        ]
+        return json.dumps({"stash": flat}, ensure_ascii=False, indent=2)
+
     def _edit_skeleton_section(section_type: str, entity_id: str, new_content: str) -> str:
         skeleton_path = project_root / "creative_output" / "outline_skeleton.md"
         if not skeleton_path.exists():
             raise FileNotFoundError("creative_output/outline_skeleton.md not found")
+        _stash_before_edit("creative_output/outline_skeleton.md")
         tags = _skeleton_tags_for_section(section_type)
         needles = _skeleton_match_needles(entity_id)
         text = skeleton_path.read_text(encoding="utf-8", errors="replace")
@@ -839,6 +843,7 @@ def make_project_tool_executor(
         draft_path = _scene_draft_path(scene_number)
         if not draft_path.exists():
             raise FileNotFoundError(f"scene draft not found: {draft_path.relative_to(project_root).as_posix()}")
+        _stash_before_edit(draft_path.relative_to(project_root).as_posix())
         original = draft_path.read_text(encoding="utf-8", errors="replace")
         if new_content is not None and str(new_content).strip():
             updated = str(new_content).strip("\n") + "\n"
@@ -895,6 +900,7 @@ def make_project_tool_executor(
         if not parts:
             raise ValueError("no scene draft content found")
         creative_dir.mkdir(parents=True, exist_ok=True)
+        _stash_before_edit("creative_output/creative_output.md")
         assembled_text = "\n\n".join(parts).strip() + "\n"
         output_path.write_text(assembled_text, encoding="utf-8")
         mark_project_file_change(project_root, "creative_output/creative_output.md", source="morpheus_action")
@@ -924,34 +930,6 @@ def make_project_tool_executor(
             ensure_ascii=False,
             indent=2,
         )
-
-    def _run_shell_command(command: str, cwd: str | None = None) -> str:
-        normalized = f" {command.strip()} "
-        lowered = normalized.lower()
-        if any(token in lowered for token in _SHELL_BLOCKLIST):
-            raise ValueError(f"blocked shell command: {command}")
-        workdir = _resolve_cwd(cwd)
-        env = {
-            **os.environ,
-            "PROJECT_DIR": str(project_root),
-            "SKILLS_DIR": str(skills_dir),
-        }
-        proc = subprocess.run(
-            command,
-            cwd=workdir,
-            env=env,
-            shell=True,
-            text=True,
-            capture_output=True,
-            timeout=30,
-        )
-        payload = {
-            "cwd": str(workdir),
-            "returncode": proc.returncode,
-            "stdout": proc.stdout[-12000:],
-            "stderr": proc.stderr[-12000:],
-        }
-        return json.dumps(payload, ensure_ascii=False, indent=2)
 
     def _query_graph_database(
         node_type: str,
@@ -1278,21 +1256,8 @@ def make_project_tool_executor(
             max_results=kwargs.get("max_results"),
         ),
         "get_graph_node": lambda **kwargs: _get_graph_node(kwargs["node_type"], kwargs["node_id"]),
-        "create_graph_node": lambda **kwargs: _create_graph_node(
-            kwargs["node_type"],
-            kwargs["data"],
-        ),
-        "update_graph_node": lambda **kwargs: _update_graph_node(
-            kwargs["node_type"],
-            kwargs["node_id"],
-            kwargs["updates"],
-        ),
-        "delete_graph_node": lambda **kwargs: _delete_graph_node(
-            kwargs["node_type"],
-            kwargs["node_id"],
-        ),
         "list_directory": lambda **kwargs: _list_directory(kwargs.get("path", ".")),
-        "read_file": lambda **kwargs: _read_text_file(
+        "read_project_file": lambda **kwargs: _read_text_file(
             kwargs["path"],
             start_line=kwargs.get("start_line"),
             end_line=kwargs.get("end_line"),
@@ -1304,8 +1269,6 @@ def make_project_tool_executor(
             end_page=kwargs.get("end_page"),
             max_chars=kwargs.get("max_chars"),
         ),
-        "write_file": lambda **kwargs: _write_file(kwargs["path"], kwargs["content"]),
-        "append_file": lambda **kwargs: _append_file(kwargs["path"], kwargs["content"]),
         "edit_skeleton_section": lambda **kwargs: _edit_skeleton_section(
             kwargs["section_type"],
             kwargs["entity_id"],
@@ -1319,10 +1282,11 @@ def make_project_tool_executor(
         ),
         "reassemble_creative_output": lambda **kwargs: _reassemble_creative_output(),
         "mark_text_dirty": lambda **kwargs: _mark_text_dirty(kwargs["rel_path"]),
-        "run_shell_command": lambda **kwargs: _run_shell_command(
-            kwargs["command"],
-            cwd=kwargs.get("cwd"),
+        "restore_previous_version": lambda **kwargs: _restore_previous_version(
+            kwargs["rel_path"],
+            version=int(kwargs.get("version", 0)),
         ),
+        "list_stash_versions": lambda **kwargs: _list_stash_versions(),
         "grep_project_research": lambda **kwargs: _grep_project_research(
             kwargs["pattern"],
             path=kwargs.get("path", "."),
