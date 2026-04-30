@@ -449,7 +449,24 @@ class SupabasePersistence:
     )
     _BODY_RETRY_STATUS = (400, 429)
 
-    async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        suppress_error_log: bool = False,
+        **kwargs: Any,
+    ) -> httpx.Response:
+        # ``suppress_error_log`` lets best-effort callers (e.g. the
+        # post-upload cache-control verification GET to
+        # /storage/v1/object/info/...) opt out of the structured
+        # supabase_request_failed ERROR-level event. Those calls are
+        # wrapped in try/except by the caller so the pipeline never
+        # propagates the failure, but the layer-3 error log still
+        # floods the Errors UI with one entry per upload. With this
+        # flag set, transport errors and HTTP 4xx still raise (the
+        # caller's except handles them), they just no longer emit
+        # the noisy structured event.
         debug_fields = _request_debug_fields(dict(kwargs))
         log_event(
             LOGGER,
@@ -558,17 +575,18 @@ class SupabasePersistence:
             except httpx.HTTPStatusError as exc:
                 last_status_exc = exc
                 last_details = response.text.strip()
-                log_exception(
-                    LOGGER,
-                    "supabase_request_failed",
-                    exc,
-                    method=method,
-                    path=path,
-                    status_code=response.status_code,
-                    attempts=attempt,
-                    response_preview=_preview_text(last_details),
-                    **debug_fields,
-                )
+                if not suppress_error_log:
+                    log_exception(
+                        LOGGER,
+                        "supabase_request_failed",
+                        exc,
+                        method=method,
+                        path=path,
+                        status_code=response.status_code,
+                        attempts=attempt,
+                        response_preview=_preview_text(last_details),
+                        **debug_fields,
+                    )
                 raise RuntimeError(
                     f"Supabase request failed: {method} {path} -> {response.status_code} {last_details}"
                 ) from exc
@@ -932,6 +950,16 @@ class SupabasePersistence:
                 "GET",
                 f"/storage/v1/object/info/{bucket}/{encoded}",
                 headers=self._headers(),
+                # Best-effort verification only — the upload itself has
+                # already succeeded by the time we get here. A 400 / 404
+                # from the info endpoint usually means edge propagation
+                # delay, not a real failure. Suppress the layer-3
+                # supabase_request_failed ERROR event so the Errors UI
+                # isn't flooded with one entry per upload during heavy
+                # phases (Phase 4 fans out 500+ uploads, Phase 5 fans
+                # out per-frame ref packs). The except clause below
+                # still demotes the exception to debug.
+                suppress_error_log=True,
             )
             data = response.json()
             metadata = data.get("metadata") or {}
