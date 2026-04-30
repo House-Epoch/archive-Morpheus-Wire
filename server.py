@@ -6419,7 +6419,24 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
     }
     history.append(user_message)
 
+    # Wallclock the morpheus chat call so we can distinguish "hung" from
+    # "LLM is just slow". Both the start and end lines flush to Railway logs
+    # so we can see request-in-flight even if the LLM hangs forever.
+    _chat_start = time.monotonic()
+    LOGGER.info(
+        "morpheus_chat_request_received project=%s mode=%s content_len=%d focus=%s",
+        project_id,
+        req.mode,
+        len(req.content or ""),
+        bool(req.focusTarget),
+    )
     response_text = _run_morpheus_chat(req.content, req.focusTarget, req.focusTargets, req.mode)
+    LOGGER.info(
+        "morpheus_chat_request_completed project=%s elapsed=%.2fs response_len=%d",
+        project_id,
+        time.monotonic() - _chat_start,
+        len(response_text or ""),
+    )
     display_text, attachments = extract_visual_references(response_text)
     agent_message = {
         "id": f"agent-{int(datetime.now(timezone.utc).timestamp() * 1000)}",

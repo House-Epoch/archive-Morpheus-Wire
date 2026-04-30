@@ -142,21 +142,35 @@ OPERATIONAL:
         cache_key: str = "",
         max_tool_turns: int = 16,
     ) -> str:
+        import time as _time
         prompt = str(content or "").strip()
         mode_normalized = str(mode or "suggest").strip().lower()
         full_system_prompt = self._compose_system_prompt(system_prompt)
+        _t_intent_start = _time.monotonic()
         intent = self._classify_intent(prompt, mode=mode_normalized, system_prompt=full_system_prompt, cache_key=cache_key)
-        LOGGER.info("morpheus_intent intent=%s task=%s", intent.intent, intent.execute_task or "")
+        LOGGER.info(
+            "morpheus_intent intent=%s task=%s intent_elapsed=%.2fs",
+            intent.intent,
+            intent.execute_task or "",
+            _time.monotonic() - _t_intent_start,
+        )
 
         if intent.intent != "execute":
+            _t_chat_start = _time.monotonic()
             with activate_usage_context(tier="conversate", handler="morpheus_chat"):
-                return self.client.generate_text(
+                result = self.client.generate_text(
                     prompt=prompt,
                     system_prompt=full_system_prompt,
                     model=self.CONVERSATE_MODEL,
                     task_hint="morpheus-conversate",
                     cache_key=f"{cache_key}:chat" if cache_key else "",
                 )
+            LOGGER.info(
+                "morpheus_chat_only_completed elapsed=%.2fs response_len=%d",
+                _time.monotonic() - _t_chat_start,
+                len(result or ""),
+            )
+            return result
 
         tool_executor = make_project_tool_executor(
             project_root=self.project_root,
@@ -195,6 +209,7 @@ OPERATIONAL:
             "your scope. Otherwise, execute and return a concise factual report naming each tool call and "
             "its outcome."
         )
+        _t_execute_start = _time.monotonic()
         with activate_usage_context(tier="execute", handler="morpheus_execute"):
             execute_result = self.client.generate_text_with_tools(
                 prompt=execute_prompt,
@@ -206,6 +221,11 @@ OPERATIONAL:
                 cache_key=f"{cache_key}:execute" if cache_key else "",
                 max_tool_turns=max_tool_turns,
             )
+        LOGGER.info(
+            "morpheus_execute_completed elapsed=%.2fs result_len=%d",
+            _time.monotonic() - _t_execute_start,
+            len(execute_result or ""),
+        )
 
         stitch_prompt = (
             "The execute tier has completed. Present the result to the user in Morpheus's voice.\n"
@@ -213,14 +233,21 @@ OPERATIONAL:
             f"Original user request:\n{prompt}\n\n"
             f"Execute-tier result:\n{execute_result}"
         )
+        _t_stitch_start = _time.monotonic()
         with activate_usage_context(tier="conversate", handler="morpheus_stitch"):
-            return self.client.generate_text(
+            stitched = self.client.generate_text(
                 prompt=stitch_prompt,
                 system_prompt=full_system_prompt,
                 model=self.CONVERSATE_MODEL,
                 task_hint="morpheus-response-stitch",
                 cache_key=f"{cache_key}:stitch" if cache_key else "",
             )
+        LOGGER.info(
+            "morpheus_stitch_completed elapsed=%.2fs stitched_len=%d",
+            _time.monotonic() - _t_stitch_start,
+            len(stitched or ""),
+        )
+        return stitched
 
     def _compose_system_prompt(self, system_prompt: str) -> str:
         return "\n\n".join(part for part in (self.PERSONALITY_PROMPT, system_prompt.strip()) if part)
