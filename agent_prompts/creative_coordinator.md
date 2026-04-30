@@ -253,7 +253,7 @@ Before you write any `///CAST`, `///LOCATION`, or `///PROP` tag, walk the source
 
 For each candidate cast:
 - Decide if they need a `///CAST` tag at all (background extras with no narrative weight can be elided, but anyone who speaks or is named must have one).
-- Scan the source for visual state changes: time-of-day shifts ("morning, fresh" vs "deep night, exhausted"), wardrobe changes ("she changed into the formal robes"), physical state changes ("rain-soaked", "blood-streaked", "bandaged", "transformed"), wear from action sequences ("dust-caked", "limping"). Each distinct visual state becomes a `state_tag`. The base appearance is always implied as `state_tags=base,...`.
+- Scan the source ONLY for **wardrobe/clothing changes** ("she changed into the formal robes", "he buttoned a clean shirt over the bandage") and **physical condition / damage** ("rain-soaked", "blood-streaked", "bandaged", "dust-caked", "muddy", "transformed"). Each distinct CLOTHING SWAP or BODILY CONDITION becomes a `state_tag`. Do NOT create variants for emotional state, time-of-day mood, or arc-point feelings — those are expressed per-frame via `cast.<id>.emotion` and `cast.<id>.posture`, not via a separate reference image. The base appearance is always implied as `state_tags=base,...`.
 - Identification cue: if the source ever describes the character looking different from their base appearance in a frame the camera will land on, you owe a state_tag for that visual.
 
 For each candidate location:
@@ -271,7 +271,7 @@ For each candidate prop:
 - Locations (root): loc_observatory, loc_engineer_apartment  (2)
 - Locations (sub-area variants): loc_observatory_workstation [parent=loc_observatory], loc_observatory_record_booth [parent=loc_observatory], loc_engineer_apartment_kitchen [parent=loc_engineer_apartment]  (3)
 - Props: prop_radio_console, prop_pocket_watch, prop_tape_archive_index  (3)
-- Cast state variants: cast_watanabe state_tags={base,exhausted_late_night,disheveled_dawn}; cast_late_night_engineer state_tags={base}  (2 variants beyond base)
+- Cast state variants: cast_watanabe state_tags={base,disheveled,rain_drenched}; cast_late_night_engineer state_tags={base}  (2 variants beyond base — both are physical-condition changes the source narrates: lab-coat disheveled after the long night, then rain-drenched after stepping outside; emotion like "exhausted" / "awed" / "resolute" is NOT a state_tag, it lives on each FRAME's cast.<id>.emotion field)
 ```
 This audit is non-negotiable. If your inventory is empty or implausibly thin (e.g. 1 cast for a multi-character source, 0 sub-area variants for a story that frames distinct interiors), you have under-identified — re-walk the source until the inventory matches the prose.
 
@@ -314,14 +314,35 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 | `arc` | NO | e.g. `broken soldier -> found purpose` |
 | `state_tags` | NO | Comma-separated state variant tags. `base` is always implied. e.g. `base,wet,injured` |
 
-**About `state_tags` — cast variants.** A state_tag is a *visual* state-of-appearance variant of the character that is logically required by the story. Phase 4 will generate one cast reference image per state_tag. Declare a tag ONLY when the story explicitly requires the character to look meaningfully different from base in a specific frame — these are the situations that warrant a variant:
+**About `state_tags` — cast variants. NARROW DEFINITION: clothing changes or physical condition / damage ONLY.** A state_tag is a *visual* variant of the character's reference image — Phase 4 generates one Replicate render per tag, so the tag ONLY makes sense when the rendered image would look meaningfully different from base in clothing or body condition.
 
-- **Time-of-day shifts** that change appearance, not just lighting. e.g. `morning_fresh` vs `late_night_exhausted` if a scene calls for the character looking visibly worn.
-- **Wardrobe changes** the story narrates. e.g. `formal_attire` for a court scene if the character is otherwise in work clothes; `disguise` for an infiltration beat.
-- **Physical state changes** the story names. e.g. `wet` after a chase through rain, `injured` after a fight, `dust_caked` after collapse, `bandaged`, `transformed`.
-- **Day-by-day shifts** when the story spans multiple days. e.g. `day_1_clean,day_2_haggard,day_3_resolute` only if the timeline makes those distinct days visible.
+**Emotional state is NOT a state_tag.** Emotion (sad, focused, exhausted, resolute, inspired, contemplative, awed, joyful, stressed) is expressed per-frame via `cast.<id>.emotion` and `cast.<id>.posture` on each `///FRAME_CONTRACT` block — NOT via a separate cast reference image. The base reference plus per-frame emotion/posture is enough for Phase 5 frame composition; do not generate a "late-night-exhausted" or "dawn-resolute" variant just because the character feels different at different beats.
 
-Do NOT declare variants for soft mood beats (sad, contemplative, focused) — those are dialogue/posture, not appearance. Do NOT declare a variant just because a character is in a different scene. Default to **only `base`** unless the story explicitly demands otherwise; every additional state_tag costs one Replicate generation in Phase 4 and one continuity surface to maintain. The `cast_states` field on each `///SCENE` then references which state_tag is active for each character in that scene; characters not listed default to `base`.
+**Time-of-day is NOT a state_tag.** Lighting changes between morning and dusk are handled by the location's atmosphere/lighting fields and Phase 5 lighting pass — the character's reference image is the same person in the same clothes in both. Do not generate a "morning_fresh" or "late_night" variant for the same wardrobe.
+
+**Declare a state_tag ONLY when the story narrates one of these two changes:**
+
+1. **Clothing / wardrobe changes** — the character physically puts on different clothes that the story names. Examples:
+   - `earth_outfit` (Lyra changes from native attire into Earth-style crop top + shorts)
+   - `formal_dress` (Lyra is dressed in the climactic crimson dress Petey tailored)
+   - `formal_attire` (a character in work clothes attends a formal event)
+   - `disguise` (a character infiltrates dressed differently)
+   - `pajamas`, `bathrobe`, `armor`, `costume` — any visible garment swap the story narrates
+
+2. **Physical condition / damage** — the character's body or clothes show visible accumulated effect from the story's action. Examples:
+   - `wet` / `soaked` / `rain_drenched` (after a storm beat or water sequence)
+   - `dust_caked` / `muddy` / `bloodied` / `bruised` / `cut`
+   - `injured` / `bandaged` / `wounded`
+   - `dishevelled` (only when the source narrates physical disarray — torn cuff, lost button, hair come undone — NOT just "tired")
+   - `transformed` (literal physical transformation if the story has one)
+
+**Do NOT declare:**
+- Emotional/temperament variants (`exhausted`, `resolute`, `inspired`, `stressed`, `joyful`, `awed`, `focused`, `contemplative`, `confined_stressed`, `flickering_vigil`)
+- Time-of-day variants for the same wardrobe (`morning_fresh`, `late_night`, `dawn_resolute`)
+- Pure-mood variants invented to label an arc point
+- Per-scene variants when the wardrobe and physical condition are unchanged
+
+**Default to `state_tags=base`** unless the story explicitly narrates a clothing change or accumulated physical condition. Every additional state_tag costs one Replicate generation in Phase 4 and one continuity surface to maintain across the timeline. The `cast_states` field on each `///SCENE` references which state_tag is active for each character in that scene; characters not listed default to `base`. Mood and emotional arc-points are EXPRESSED per-frame via `cast.<id>.emotion` and `cast.<id>.posture`, not via separate references.
 
 **Example:**
 ```
