@@ -266,6 +266,42 @@ SCHEMA_KEEPER_AGENTS: tuple[SchemaKeeperSensitivity, ...] = (
         ),
     ),
     SchemaKeeperSensitivity(
+        agent_id="schema_keeper.wardrobe_continuity",
+        schema_path="cast.<id>.clothing_current / cast_states / state_tag",
+        rule=(
+            "Wardrobe is sticky and source-bound. Two invariants:\n"
+            "  (a) Within a scene, every frame's `clothing_current` for a "
+            "given cast member MUST be identical UNLESS the scene's prose "
+            "explicitly narrates that character changing clothes. Do not "
+            "improvise per-frame garments (e.g. swapping a coat in and out, "
+            "adding/removing accessories) for visual variety — Phase 5 "
+            "treats `clothing_current` as authoritative and any drift "
+            "becomes a continuity break in the rendered film.\n"
+            "  (b) `clothing_current` MUST be drawn EXACTLY from the cast "
+            "member's `state_tag` wardrobe: when `active_state_tag=base` "
+            "use the base wardrobe from the skeleton's ///CAST identity "
+            "verbatim; when `active_state_tag=<variant>` use only that "
+            "variant's documented garments. Never name a garment that is "
+            "not in the cast's declared wardrobe (base + listed variants). "
+            "If the source narrates a wardrobe change without a matching "
+            "state_tag, that is a skeleton bug — flag it via the prose "
+            "instead of silently inventing the new garment.\n"
+            "  Reciprocal: if the source narrates a meaningful wardrobe "
+            "or workwear shift (closing shop, end of shift, returning home, "
+            "putting on a coat to go out, drying off after rain) and no "
+            "state_tag covers it, the prose worker must NOT smuggle that "
+            "shift into clothing_current — it must instead emit a "
+            "`wardrobe_shift_unanchored` note in the scene draft so the "
+            "skeleton can mint the missing state_tag in the next round."
+        ),
+        invariant_kind="conditional",
+        on_violation=(
+            "prose_schema_counterwave: wardrobe_drift_in_scene / "
+            "clothing_current_outside_declared_wardrobe / "
+            "wardrobe_shift_unanchored hard signals"
+        ),
+    ),
+    SchemaKeeperSensitivity(
         agent_id="schema_keeper.background_action",
         schema_path="directing.background_life",
         rule=(

@@ -2984,15 +2984,18 @@ def _get_cast_appearance(cast_list: list[dict], cast_state: dict) -> str:
                 parts.append(f"{identity['hair_style']} hair")
             if identity.get("skin"):
                 parts.append(f"{identity['skin']} skin")
-            # Use current clothing from frame state if available, else identity wardrobe
+            # Use current clothing from frame state if available, else identity wardrobe.
+            # Do not truncate: silent [:2] slicing was dropping accessories like
+            # measuring tape / wire-rim glasses from cast composites and breaking
+            # the rendered character's wardrobe stickiness across frames.
             clothing = cast_state.get("clothing_current", [])
             if not clothing and identity.get("wardrobe_description"):
                 parts.append(f"wearing {identity['wardrobe_description']}")
             elif clothing:
-                parts.append(f"wearing {', '.join(clothing[:2])}")
+                parts.append(f"wearing {', '.join(clothing)}")
             accessories = identity.get("accessories", [])
             if accessories:
-                parts.append(f"wearing {', '.join(accessories[:3])}")
+                parts.append(f"with {', '.join(accessories)}")
             return ", ".join(parts)
     return ""
 

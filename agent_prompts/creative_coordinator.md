@@ -336,6 +336,13 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
    - `dishevelled` (only when the source narrates physical disarray — torn cuff, lost button, hair come undone — NOT just "tired")
    - `transformed` (literal physical transformation if the story has one)
 
+3. **Workwear ↔ off-duty transitions** — when the character's BASE wardrobe is uniform/work-attire (apron, scrubs, lab coat, tool-belt, military fatigues, kitchen whites, mechanic coveralls, barista uniform, etc.) AND the source narrates them LEAVING that work context — closing shop, ending their shift, walking home, stepping out for a personal errand, attending to something off-the-clock — you MUST mint an `off_duty` state_tag (or a more specific name like `street_clothes`, `civilian`, `coat_over_uniform`) and assign it via `cast_states` for the relevant scenes. Rationale: a tailor still in his apron escorting a guest to a train station at dawn reads as a continuity break — the source has narrated a context shift that the reference image must reflect. Examples:
+   - `off_duty` (tailor closes shop and steps out — apron comes off, indigo coat goes on)
+   - `street_clothes` (chef walks home after the kitchen closes)
+   - `coat_over_scrubs` (nurse leaves the ward for a smoke break, throws a jacket over)
+   - `civilian` (officer in plain clothes off-duty)
+   The new variant's wardrobe must be drawn from the source if named (e.g. "an indigo coat from the rack"); otherwise infer the minimal off-duty layer that fits the era and role and write it into the `wardrobe` field for the variant in the variant block.
+
 **Do NOT declare:**
 - Emotional/temperament variants (`exhausted`, `resolute`, `inspired`, `stressed`, `joyful`, `awed`, `focused`, `contemplative`, `confined_stressed`, `flickering_vigil`)
 - Time-of-day variants for the same wardrobe (`morning_fresh`, `late_night`, `dawn_resolute`)
