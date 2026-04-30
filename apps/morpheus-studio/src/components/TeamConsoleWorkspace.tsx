@@ -5,6 +5,7 @@ import {
   FileText,
   Gauge,
   Globe2,
+  Heart,
   Inbox,
   LayoutDashboard,
   LockKeyhole,
@@ -23,6 +24,7 @@ import { MembersHub } from './team-console/MembersHub';
 import { ProjectsHub } from './team-console/ProjectsHub';
 import { RequestsHub } from './team-console/RequestsHub';
 import { TrialsHub } from './team-console/TrialsHub';
+import { SystemHealthHub } from './team-console/SystemHealthHub';
 
 type ConsoleCapability =
   | 'canManageMembers'
@@ -35,6 +37,7 @@ type TeamConsoleTabId =
   | 'overview'
   | 'usage'
   | 'reports'
+  | 'health'
   | 'members'
   | 'projects'
   | 'requests'
@@ -77,6 +80,13 @@ const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
     label: 'Operations',
     description: 'Live pipeline operations: projects, jobs, events, errors, and audit reports.',
     icon: FileText,
+  },
+  {
+    id: 'health',
+    label: 'System Health',
+    description: 'Error reporting, system health, traffic metrics, and worker observability.',
+    capability: 'canManageMembers',
+    icon: Heart,
   },
   {
     id: 'members',
@@ -278,6 +288,10 @@ export function TeamConsoleWorkspace({
           {activeTab === 'usage' ? <UsageHub accessToken={accessToken} /> : null}
 
           {activeTab === 'reports' ? <OperationsHub accessToken={accessToken} /> : null}
+
+          {activeTab === 'health' ? (
+            <SystemHealthHub accessToken={accessToken} />
+          ) : null}
 
           {activeTab === 'members' ? (
             <MembersHub accessToken={accessToken} isSuperAdmin={viewer.isSuperAdmin} />
