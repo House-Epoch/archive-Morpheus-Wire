@@ -568,3 +568,92 @@ export async function revokeTrial(
     method: 'DELETE',
   });
 }
+
+// ---------------------------------------------------------------------------
+// Infrastructure Cost Tracking
+// ---------------------------------------------------------------------------
+
+export interface InfraCostDaily {
+  service_kind: string;
+  day: string;
+  session_count: number;
+  total_duration_ms: number;
+  compute_cost_usd: number;
+  network_cost_usd: number;
+  storage_cost_usd: number;
+  total_cost_usd: number;
+}
+
+export interface InfraCostMtd {
+  month_start: string | null;
+  session_count: number;
+  total_duration_ms: number;
+  compute_cost_usd: number;
+  network_cost_usd: number;
+  storage_cost_usd: number;
+  total_cost_usd: number;
+}
+
+export interface InfraCostSession {
+  id: string;
+  project_id: string | null;
+  service_kind: string;
+  instance_id: string | null;
+  region: string | null;
+  started_at: string;
+  ended_at: string | null;
+  duration_ms: number | null;
+  vcpu_count: number;
+  memory_gb: number;
+  compute_cost_usd: number;
+  network_cost_usd: number;
+  storage_cost_usd: number;
+  total_cost_usd: number;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface InfraPricingRow {
+  provider: string;
+  resource_kind: string;
+  rate_usd: number;
+  region: string | null;
+  notes: string | null;
+  effective_at: string;
+}
+
+export async function fetchInfraCosts(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { days?: number },
+): Promise<{ days: number; daily: InfraCostDaily[] }> {
+  const params = new URLSearchParams();
+  if (opts.days != null) params.set('days', String(opts.days));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/infra-costs${query}`, opts);
+}
+
+export async function fetchInfraCostsMtd(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<InfraCostMtd> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/infra-costs/mtd`, opts);
+}
+
+export async function fetchInfraSessions(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { limit?: number; offset?: number; serviceKind?: string },
+): Promise<{ sessions: InfraCostSession[]; limit: number; offset: number }> {
+  const params = new URLSearchParams();
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  if (opts.serviceKind) params.set('service_kind', opts.serviceKind);
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/infra-costs/sessions${query}`, opts);
+}
+
+export async function fetchInfraPricing(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<{ pricing: InfraPricingRow[] }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/infra-pricing`, opts);
+}

@@ -14,12 +14,43 @@ import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import type { ProjectStatus, WorkspaceSnapshot, WorkerStatus } from '../types';
 import type { WorkflowGate } from '../lib/pipelineDisplay';
+import { DEFAULT_POLLING_STRATEGY, type PollingAction } from '../hooks/useAdaptivePolling';
 
 type WorkspaceLoadState = 'initial' | 'loading' | 'ready' | 'error';
 
 const ACTIVE_REFRESH_INTERVAL_MS = 5000;
 const IDLE_REFRESH_INTERVAL_MS = 15000;
 const HIDDEN_REFRESH_INTERVAL_MS = 60000;
+
+/**
+ * Derive the current polling action from project status and worker state.
+ * This drives action-dependent polling intervals instead of a flat
+ * active/idle toggle.
+ */
+function derivePollingAction(
+  projectStatus: ProjectStatus | null,
+  hasInFlightWorker: boolean,
+  hasErrorWorker: boolean,
+): PollingAction {
+  if (typeof document !== 'undefined' && document.hidden) return 'hidden';
+  if (!projectStatus) return 'idle';
+
+  const REVIEW_SET = new Set<string>([
+    'skeleton_review', 'entity_review', 'reference_review', 'timeline_review',
+  ]);
+  if (REVIEW_SET.has(projectStatus)) return 'review';
+
+  if (hasInFlightWorker || !hasErrorWorker) {
+    switch (projectStatus) {
+      case 'generating_assets': return 'generating_assets';
+      case 'generating_references': return 'generating_references';
+      case 'generating_frames': return 'generating_frames';
+      case 'generating_video': return 'generating_video';
+    }
+  }
+
+  return 'idle';
+}
 
 const PROJECT_STATUSES: readonly ProjectStatus[] = [
   'draft',
@@ -74,7 +105,10 @@ export function ProjectWorkspace() {
   );
   const isActiveGeneration =
     hasInFlightWorker || (isGeneratingStatus && !hasErrorWorker);
-  const refreshIntervalMs = isActiveGeneration ? ACTIVE_REFRESH_INTERVAL_MS : IDLE_REFRESH_INTERVAL_MS;
+  const pollingAction = derivePollingAction(projectStatus, hasInFlightWorker, hasErrorWorker);
+  const refreshIntervalMs = DEFAULT_POLLING_STRATEGY[pollingAction] ?? (
+    isActiveGeneration ? ACTIVE_REFRESH_INTERVAL_MS : IDLE_REFRESH_INTERVAL_MS
+  );
 
   // Track first-load state per project so we can render a standard
   // PageLoader while the cold-spawn finishes (20-60 s on Railway when
