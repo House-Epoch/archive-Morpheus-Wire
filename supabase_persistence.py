@@ -428,8 +428,26 @@ class SupabasePersistence:
     # jitter so transient edge blips don't bubble up as "queue_enqueue_failed"
     # etc. 4xx is not retried (it's a correctness error, not transient).
     _RETRY_STATUS = (502, 503, 504)
-    _RETRY_MAX_ATTEMPTS = 3
+    _RETRY_MAX_ATTEMPTS = 5
     _RETRY_BASE_DELAY_SECONDS = 0.5
+    # Supabase Storage wraps pooler-saturation errors as HTTP 400 with a
+    # JSON body of the shape:
+    #   {"statusCode":"503","error":"DatabaseConnectionLimit","message":"..."}
+    # The wrapper status (400) does not match the inner status (503) so
+    # the standard _RETRY_STATUS check would not retry. Detect the inner
+    # transient signature in the body so these uploads can be retried
+    # like any other 5xx blip. Live evidence: InterKnotted-REP-TEST
+    # Phase 4 fan-out hit this on a single location-variant PUT and
+    # bubbled the failure up through the worker.
+    _BODY_RETRY_MARKERS = (
+        "DatabaseConnectionLimit",
+        '"statusCode":"503"',
+        '"statusCode": "503"',
+        "PoolTimeout",
+        "too many connections",
+        "remaining connection slots are reserved",
+    )
+    _BODY_RETRY_STATUS = (400, 429)
 
     async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         debug_fields = _request_debug_fields(dict(kwargs))
@@ -473,20 +491,65 @@ class SupabasePersistence:
                 continue
 
             last_response = response
-            if response.status_code in self._RETRY_STATUS and attempt < self._RETRY_MAX_ATTEMPTS:
-                log_event(
-                    LOGGER,
-                    logging.WARNING,
-                    "supabase_request_retry",
-                    method=method,
-                    path=path,
-                    status_code=response.status_code,
-                    attempt=attempt,
-                    next_attempt_in_seconds=round(
-                        self._RETRY_BASE_DELAY_SECONDS * (2 ** (attempt - 1)), 2
-                    ),
-                    **debug_fields,
-                )
+            # Body-aware transient detection: Supabase Storage wraps
+            # pooler saturation as HTTP 400 with a 503-shaped JSON body.
+            # If the wrapper status is 400/429 AND the body carries one
+            # of the transient markers, treat as 5xx-equivalent and
+            # retry. Cheap test: substring match on the response text
+            # without a full JSON parse (wrapper bodies are tiny).
+            wrapped_transient = False
+            if (
+                response.status_code in self._BODY_RETRY_STATUS
+                and attempt < self._RETRY_MAX_ATTEMPTS
+            ):
+                try:
+                    body_preview = response.text[:1024]
+                except Exception:
+                    body_preview = ""
+                if body_preview and any(
+                    marker in body_preview for marker in self._BODY_RETRY_MARKERS
+                ):
+                    wrapped_transient = True
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "supabase_request_retry_wrapped",
+                        method=method,
+                        path=path,
+                        outer_status_code=response.status_code,
+                        inner_signature=next(
+                            (
+                                m
+                                for m in self._BODY_RETRY_MARKERS
+                                if m in body_preview
+                            ),
+                            "",
+                        ),
+                        attempt=attempt,
+                        next_attempt_in_seconds=round(
+                            self._RETRY_BASE_DELAY_SECONDS * (2 ** (attempt - 1)),
+                            2,
+                        ),
+                        **debug_fields,
+                    )
+            if (
+                response.status_code in self._RETRY_STATUS
+                and attempt < self._RETRY_MAX_ATTEMPTS
+            ) or wrapped_transient:
+                if not wrapped_transient:
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "supabase_request_retry",
+                        method=method,
+                        path=path,
+                        status_code=response.status_code,
+                        attempt=attempt,
+                        next_attempt_in_seconds=round(
+                            self._RETRY_BASE_DELAY_SECONDS * (2 ** (attempt - 1)), 2
+                        ),
+                        **debug_fields,
+                    )
                 await self._sleep_with_backoff(attempt)
                 continue
 
@@ -1513,8 +1576,16 @@ class SupabasePersistence:
         await self.ensure_project(project_dir, include_graph_snapshot=True)
 
         if concurrency is None:
+            # Default 8 (was 16): Supabase shared-pooler tiers (free,
+            # small) hit DatabaseConnectionLimit at ~12+ parallel storage
+            # PUTs because each upload chains a metadata insert into
+            # screenwire_project_assets through the pgbouncer pool.
+            # Live evidence: InterKnotted-REP-TEST Phase 4 fan-out at
+            # concurrency=16 burned through the connection slots and
+            # surfaced as 400-wrapped 503s on a single variant PUT.
+            # Tunable up via env when running on a dedicated tier.
             concurrency = max(
-                1, int(os.environ.get("MORPHEUSWIRE_SYNC_CONCURRENCY", "16"))
+                1, int(os.environ.get("MORPHEUSWIRE_SYNC_CONCURRENCY", "8"))
             )
 
         stats = {"synced": 0, "skipped": 0, "unlinked": 0, "freed_bytes": 0}
