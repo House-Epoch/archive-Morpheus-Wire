@@ -270,6 +270,44 @@ def build_reference_pack(
     if prompt_sheet_nodes_image:
         packed_refs.append(prompt_sheet_nodes_image)
 
+    # Reference-protocol preamble (operator A/B). Nano-banana flattens
+    # every `image_input` entry into one bag, so the model can't tell a
+    # cast identity ref from a wardrobe variant or a prop sheet. We
+    # don't have ip-adapter slots on this model — the next-best lever
+    # is a short prompt-text preamble that names the role of each
+    # image in the order they're passed. The order matches packed_refs
+    # construction above: previous (storyboard composition guide) →
+    # cast (identity) → location → prop → misc → prompt sheets.
+    #
+    # Operators can disable the preamble by setting
+    # SCREENWIRE_FRAME_REF_PROTOCOL_PREAMBLE=0 to compare quality.
+    preamble_enabled = os.getenv(
+        "SCREENWIRE_FRAME_REF_PROTOCOL_PREAMBLE", "1"
+    ).strip().lower() not in {"0", "false", "no", "off"}
+    if preamble_enabled and (packed_storyboard or packed_refs):
+        protocol_lines: list[str] = ["Reference protocol (in order):"]
+        idx = 1
+        if packed_storyboard:
+            protocol_lines.append(f"  {idx}. previous-frame composition guide")
+            idx += 1
+        if buckets["previous"] and not packed_storyboard:
+            protocol_lines.append(f"  {idx}. previous-frame composition guide")
+            idx += 1
+        if buckets["cast"]:
+            protocol_lines.append(
+                f"  {idx}. cast identity reference (preserve face, age, ethnicity, wardrobe)"
+            )
+            idx += 1
+        if buckets["location"]:
+            protocol_lines.append(f"  {idx}. location reference (architecture, materials, lighting)")
+            idx += 1
+        if buckets["prop"]:
+            protocol_lines.append(f"  {idx}. prop reference (object identity, condition)")
+            idx += 1
+        if buckets["misc"]:
+            protocol_lines.append(f"  {idx}. additional context references")
+        truncated_prompt = "\n".join(protocol_lines) + "\n\n" + truncated_prompt
+
     return PackedReferenceSet(
         storyboard_image=packed_storyboard,
         reference_images=packed_refs,
