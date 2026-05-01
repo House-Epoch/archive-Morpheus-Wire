@@ -1089,17 +1089,13 @@ export function DetailPanel() {
               {storyboardFrames.map((frame, index) => {
                 const isSelected = isItemSelected(frame.id);
                 const frameImageUrl = frame.thumbnailUrl || frame.imageUrl;
+                const shotLabel = frame.shotType.replace(/_/g, ' ');
                 return (
-                  <div 
-                    key={frame.id} 
-                    className="storyboard-panel"
+                  <div
+                    key={frame.id}
+                    className={`storyboard-panel ${frameImageUrl ? 'has-image' : 'no-image'} ${isSelected ? 'is-selected' : ''}`.trim()}
                     onClick={(e) => handleItemClick({ type: 'storyboard', id: frame.id, name: `Storyboard ${frame.sequence}` }, e)}
-                    style={{
-                      border: isSelected ? '3px solid var(--success)' : undefined,
-                      boxShadow: isSelected ? '0 0 16px rgba(16, 185, 129, 0.4)' : undefined,
-                      cursor: 'pointer',
-                      position: 'relative',
-                    }}
+                    style={{ cursor: 'pointer', position: 'relative' }}
                   >
                     {frameImageUrl ? (
                       <OverflowMediaImage
@@ -1111,26 +1107,22 @@ export function DetailPanel() {
                       <div className="storyboard-panel-text">
                         <div className="storyboard-panel-meta">
                           <span className="storyboard-panel-sequence">#{frame.sequence}</span>
-                          <span className="storyboard-panel-shot">{frame.shotType.replace(/_/g, ' ')}</span>
+                          <span className="storyboard-panel-shot">{shotLabel}</span>
                         </div>
                         <p className="storyboard-panel-copy">{frame.description}</p>
                       </div>
                     )}
+                    {frameImageUrl && (
+                      <div className="storyboard-panel-overlay">
+                        <div className="storyboard-panel-overlay-meta">
+                          <span className="storyboard-panel-sequence">#{frame.sequence}</span>
+                          <span className="storyboard-panel-shot">{shotLabel}</span>
+                        </div>
+                        <p className="storyboard-panel-overlay-copy">{frame.description}</p>
+                      </div>
+                    )}
                     {isSelected && (
-                      <div
-                        style={{
-                          position: 'absolute',
-                          top: '8px',
-                          right: '8px',
-                          width: '24px',
-                          height: '24px',
-                          borderRadius: '50%',
-                          background: 'var(--success)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
+                      <div className="storyboard-panel-selected-mark" aria-hidden="true">
                         <Check size={14} style={{ color: 'var(--bg-primary)' }} />
                       </div>
                     )}
