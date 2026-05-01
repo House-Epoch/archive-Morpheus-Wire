@@ -78,10 +78,18 @@ def extract_visual_references(text: str) -> tuple[str, list[dict[str, str]]]:
 
 
 class MorpheusAgent:
-    """Two-tier Morpheus agent: conversate on fast Grok, execute on multi-agent Grok."""
+    """Two-tier Morpheus agent: both tiers run on Grok-4 fast-reasoning.
+
+    Originally designed with a multi-agent execute tier, but xAI's
+    multi-agent endpoint rejects client-side tools without beta access
+    (verified live: 'Client-side tools for multi-agent models require
+    beta access' on every apply-mode chat). Use the same fast-reasoning
+    model for both tiers — it accepts tool definitions and is plenty
+    capable for project-sandbox scope work.
+    """
 
     CONVERSATE_MODEL = DEFAULT_REASONING_MODEL
-    EXECUTE_MODEL = DEFAULT_MULTI_AGENT_MODEL
+    EXECUTE_MODEL = DEFAULT_REASONING_MODEL
 
     PERSONALITY_PROMPT = """
 Morpheus personality and operating rules:
