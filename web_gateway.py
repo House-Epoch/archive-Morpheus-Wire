@@ -2501,6 +2501,73 @@ class AlphaFeedbackEvent(BaseModel):
     metadata: dict[str, Any] | None = None
 
 
+class BetaAccessRequest(BaseModel):
+    """Public-form payload — non-whitelisted user asks for beta access.
+
+    Lands in the `beta_signups` table. The Team Console Requests hub
+    polls that table; an operator approves by creating an
+    `access_grants` row, which the existing whitelist lookup respects.
+    """
+    email: str
+    name: str | None = None
+    company: str | None = None
+    interest: str | None = None
+    source_role: str | None = None  # 'director' | 'producer' | etc.
+
+
+class ContactRequest(BaseModel):
+    """Public-form payload — anyone asks a question / wants direct contact.
+
+    Lands in the `contact_requests` table. Same review queue as
+    beta_signups; operators triage from the Team Console.
+    """
+    email: str
+    name: str | None = None
+    company: str | None = None
+    message: str
+    viewer_role: str | None = None
+
+
+# In-process IP rate limiter for the public ingress endpoints. Keeps
+# (ip → list[timestamp]) for two buckets: 'beta' and 'contact'. Each
+# bucket reads its window + max from env vars (which were already in
+# the .env even before any endpoint consumed them — see commit
+# 3cd7320). Pure in-memory: a single-replica gateway is enough for
+# beta scale; bump to Redis if/when we run >1 web pod.
+_RATE_LIMIT_BUCKETS: dict[str, dict[str, list[float]]] = {
+    "beta": {},
+    "contact": {},
+}
+
+
+def _ingress_rate_check(bucket: str, ip: str) -> bool:
+    """Return True when the request is allowed, False when rate-limited.
+
+    Reads BETA_SIGNUP_RATE_LIMIT_MAX / WINDOW_SECONDS for bucket='beta'
+    (CONTACT_* equivalents for bucket='contact'). Defaults are
+    intentionally generous — the rate-limit is here to stop floods,
+    not legitimate traffic.
+    """
+    if bucket == "beta":
+        max_per_window = int(os.getenv("BETA_SIGNUP_RATE_LIMIT_MAX") or "20")
+        window_s = int(os.getenv("BETA_SIGNUP_RATE_LIMIT_WINDOW_SECONDS") or "3600")
+    else:
+        max_per_window = int(os.getenv("CONTACT_RATE_LIMIT_MAX") or "10")
+        window_s = int(os.getenv("CONTACT_RATE_LIMIT_WINDOW_SECONDS") or "3600")
+    now = time.time()
+    history = _RATE_LIMIT_BUCKETS[bucket].setdefault(ip, [])
+    cutoff = now - window_s
+    history[:] = [t for t in history if t >= cutoff]
+    if len(history) >= max_per_window:
+        return False
+    history.append(now)
+    return True
+
+
+def _normalize_email(raw: str) -> str:
+    return (raw or "").strip().lower()
+
+
 @app.post("/api/feedback/alpha")
 async def submit_alpha_feedback(payload: AlphaFeedbackEvent, request: Request) -> dict[str, Any]:
     """Any authenticated user can drop an alpha-tester note. Internal
@@ -2567,6 +2634,101 @@ async def list_alpha_feedback(
         params["resolved_at"] = "is.null"
     rows = await supabase_rest_select("alpha_feedback", params=params)
     return {"feedback": rows or []}
+
+
+@app.post("/api/access/request-beta")
+async def submit_beta_access_request(payload: BetaAccessRequest, request: Request) -> dict[str, Any]:
+    """Public ingress: a non-whitelisted user asks for beta access.
+
+    Capture lands in beta_signups; the Team Console Requests hub picks
+    it up. We do NOT echo the row back — the response is intentionally
+    opaque so a probe can't enumerate which emails are already
+    whitelisted by checking for "duplicate" errors.
+    """
+    email = _normalize_email(payload.email)
+    if not email or "@" not in email:
+        raise HTTPException(status_code=400, detail="Valid email required.")
+    ip = request.client.host if request.client else "unknown"
+    if not _ingress_rate_check("beta", ip):
+        raise HTTPException(
+            status_code=429,
+            detail="Too many requests from this address. Try again later.",
+        )
+    body = {
+        "requester_email": email,
+        "name": (payload.name or "").strip() or None,
+        "company": (payload.company or "").strip() or None,
+        "interest": (payload.interest or "").strip() or None,
+        "source_role": (payload.source_role or "").strip() or None,
+        "status": "new",
+    }
+    try:
+        await supabase_rest_write(
+            "POST",
+            "beta_signups",
+            body=body,
+            prefer="return=minimal",
+        )
+    except HTTPException:
+        # Don't leak DB-internal errors; return success-ish anyway so
+        # a duplicate email or transient persistence hiccup doesn't
+        # punish the user. The row either lands or it doesn't; the
+        # Team Console operator can chase missing entries via the
+        # Railway log of supabase_rest_write_failed events.
+        gateway_log(
+            logging.WARNING,
+            "beta_signup_persist_failed",
+            email_masked=f"{email[:2]}***@{email.partition('@')[2]}",
+            ip=ip,
+        )
+    return {"ok": True}
+
+
+@app.post("/api/access/contact")
+async def submit_contact_request(payload: ContactRequest, request: Request) -> dict[str, Any]:
+    """Public ingress: someone wants to contact the team.
+
+    Lands in contact_requests; same review queue as beta_signups.
+    Rate-limited separately so the message form (richer payload, less
+    casual) doesn't share its budget with one-tap email captures.
+    """
+    email = _normalize_email(payload.email)
+    if not email or "@" not in email:
+        raise HTTPException(status_code=400, detail="Valid email required.")
+    message = (payload.message or "").strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="Message required.")
+    if len(message) > 5000:
+        raise HTTPException(status_code=400, detail="Message too long.")
+    ip = request.client.host if request.client else "unknown"
+    if not _ingress_rate_check("contact", ip):
+        raise HTTPException(
+            status_code=429,
+            detail="Too many requests from this address. Try again later.",
+        )
+    body = {
+        "requester_email": email,
+        "name": (payload.name or "").strip() or None,
+        "company": (payload.company or "").strip() or None,
+        "message": message,
+        "viewer_role": (payload.viewer_role or "").strip() or None,
+        "status": "new",
+    }
+    try:
+        await supabase_rest_write(
+            "POST",
+            "contact_requests",
+            body=body,
+            prefer="return=minimal",
+        )
+    except HTTPException:
+        gateway_log(
+            logging.WARNING,
+            "contact_request_persist_failed",
+            email_masked=f"{email[:2]}***@{email.partition('@')[2]}",
+            ip=ip,
+        )
+    return {"ok": True}
 
 
 @app.post("/auth/telemetry")

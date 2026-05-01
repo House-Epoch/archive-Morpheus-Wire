@@ -40,6 +40,7 @@ import {
   fetchAuthConfig,
   isPasswordRecoveryEvent,
   lookupWhitelistAccess,
+  requestBetaAccess,
   reportAuthTelemetry,
 } from './lib/auth';
 import {
@@ -748,6 +749,21 @@ function App() {
       setLookup(payload);
       setEmail(payload.email);
       if (payload.recommendedFlow === 'invite_only') {
+        // Non-whitelisted email: capture the request into beta_signups
+        // so an operator can review + invite. The previous behavior
+        // routed to InvitationPage with a "see the demo" walkthrough
+        // and a mailto link — no row was ever written, so legitimate
+        // requests vanished. Fire-and-forget; if persistence fails the
+        // mailto fallback in InvitationPage still points at support.
+        try {
+          await requestBetaAccess({ email: normalized });
+          setStatusMessage(
+            "Thanks — we’ve logged your request. Invitations usually go out within a week.",
+          );
+        } catch {
+          // Don't block the user-facing flow on a persistence error;
+          // the InvitationPage demo + mailto still cover the case.
+        }
         setAccessMode('invite');
       } else {
         setAccessMode('credentials');

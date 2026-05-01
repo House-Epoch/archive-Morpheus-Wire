@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { Send } from 'lucide-react';
+import { toast } from 'sonner';
 import { contactConfig } from '../config';
+import { submitContactRequest } from '../lib/auth';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -139,9 +141,31 @@ export function Contact() {
     };
   }, [hasContent]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [submitting, setSubmitting] = useState(false);
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    console.log('Form submitted:', formData);
+    if (submitting) return;
+    if (!formData.email.trim() || !formData.message.trim()) {
+      toast.warning('Email and message are required.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await submitContactRequest({
+        email: formData.email,
+        name: formData.name || null,
+        message: formData.message,
+        viewer_role: formData.projectType || null,
+      });
+      toast.success('Thanks — your message reached the team.');
+      setFormData({ name: '', email: '', projectType: '', message: '' });
+    } catch (err) {
+      toast.error('Could not send message', {
+        description: err instanceof Error ? err.message : 'Try again or email support directly.',
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleInputChange = (

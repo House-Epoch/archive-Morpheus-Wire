@@ -22,6 +22,45 @@ export async function lookupWhitelistAccess(email: string): Promise<AuthEmailLoo
   return fetchJson<AuthEmailLookup>(`/auth/lookup?${params.toString()}`);
 }
 
+export interface BetaAccessRequestPayload {
+  email: string;
+  name?: string | null;
+  company?: string | null;
+  interest?: string | null;
+  source_role?: string | null;
+}
+
+/**
+ * Public-form ingress: capture a non-whitelisted user's email so an
+ * operator can review + invite. Hits the gateway endpoint that lands
+ * in `beta_signups`. Errors are surfaced to the caller — the form
+ * UI swallows failures with a toast since a duplicate or transient
+ * fail shouldn't block the user.
+ */
+export async function requestBetaAccess(payload: BetaAccessRequestPayload): Promise<void> {
+  await fetchJson<{ ok: boolean }>('/api/access/request-beta', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export interface ContactRequestPayload {
+  email: string;
+  name?: string | null;
+  company?: string | null;
+  message: string;
+  viewer_role?: string | null;
+}
+
+export async function submitContactRequest(payload: ContactRequestPayload): Promise<void> {
+  await fetchJson<{ ok: boolean }>('/api/access/contact', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function fetchAuthBootstrap(accessToken: string): Promise<AuthBootstrapPayload> {
   return fetchJson<AuthBootstrapPayload>('/auth/bootstrap', {
     headers: {
