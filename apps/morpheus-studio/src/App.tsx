@@ -325,6 +325,28 @@ function StudioRuntime({
   const handleStartTour = () => setTourRunning(true);
   const handleTourFinish = () => setTourRunning(false);
 
+  // Auto-boot the home tour the first time an authed user lands on
+  // home. localStorage 'morpheus.studioTour.completedAt' is set by
+  // TutorialOverlay on finish/skip; absence ⇒ first-time user.
+  // Wait one frame after currentView=home so the data-tour anchors
+  // (Help button, Navigation) are mounted before Joyride looks for
+  // them — otherwise the tour fails silently with target_not_found.
+  useEffect(() => {
+    if (currentView !== 'home') return;
+    if (!viewer) return;
+    if (tourRunning) return;
+    let completed: string | null = null;
+    try {
+      completed = window.localStorage.getItem('morpheus.studioTour.completedAt');
+    } catch {
+      // localStorage disabled — skip auto-run rather than loop on every nav.
+      return;
+    }
+    if (completed) return;
+    const timer = window.setTimeout(() => setTourRunning(true), 800);
+    return () => window.clearTimeout(timer);
+  }, [currentView, viewer, tourRunning]);
+
   return (
     <div className="app">
       <GrainOverlay />
