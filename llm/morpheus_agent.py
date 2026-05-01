@@ -17,6 +17,33 @@ LOGGER = logging.getLogger("llm.morpheus_agent")
 
 VISUAL_REF_RE = re.compile(r"\{\{(?P<type>frame|cast|location|prop|scene|storyboard|lighting|blocking):(?P<id>[A-Za-z0-9_.:-]+)\}\}")
 
+# xAI multi-tool models occasionally emit Anthropic-style tool-call XML
+# in their final text turn (a training-data artifact). When that happens
+# the user sees raw <function_calls> markup instead of an answer. Strip
+# any block that looks like an unexecuted tool call before returning.
+_TOOL_CALL_XML_RE = re.compile(
+    r"<function_calls>.*?</function_calls>",
+    re.DOTALL | re.IGNORECASE,
+)
+_INVOKE_XML_RE = re.compile(
+    r"<invoke[^>]*>.*?</invoke>",
+    re.DOTALL | re.IGNORECASE,
+)
+
+
+def _strip_unexecuted_tool_xml(text: str) -> str:
+    """Remove unexecuted-tool-call XML blocks from a final response.
+
+    Defensive only — the tool runner already executes real tool calls
+    via the xAI tools protocol. This catches the rare case where the
+    model's final text leaks the tool-call markup itself.
+    """
+    if not text:
+        return ""
+    cleaned = _TOOL_CALL_XML_RE.sub("", text)
+    cleaned = _INVOKE_XML_RE.sub("", cleaned)
+    return cleaned.strip()
+
 
 @dataclass(slots=True)
 class MorpheusIntent:
@@ -156,15 +183,35 @@ OPERATIONAL:
         )
 
         if intent.intent != "execute":
+            # Even when the classifier says "chat", run with tools bound.
+            # The xAI multi-tool models keep reaching for tools — when the
+            # tool list isn't bound, they leak <function_calls> XML into
+            # the response text and the user sees raw markup. Live audit
+            # caught this on a benign "list the cast" question. Bind the
+            # tools so the model can either call one or just answer in
+            # natural language; both paths now produce clean output.
             _t_chat_start = _time.monotonic()
+            tool_executor = make_project_tool_executor(
+                project_root=self.project_root,
+                repo_root=self.repo_root,
+                skills_dir=self.skills_dir,
+            )
             with activate_usage_context(tier="conversate", handler="morpheus_chat"):
-                result = self.client.generate_text(
+                result = self.client.generate_text_with_tools(
                     prompt=prompt,
                     system_prompt=full_system_prompt,
+                    tools=build_project_tools(),
+                    tool_executor=tool_executor,
                     model=self.CONVERSATE_MODEL,
                     task_hint="morpheus-conversate",
                     cache_key=f"{cache_key}:chat" if cache_key else "",
+                    max_tool_turns=max_tool_turns,
                 )
+            # Defensive cleanup: even with tools bound, a sloppy model
+            # turn occasionally emits tool-call XML in the final text.
+            # Strip anything that looks like an unexecuted tool block so
+            # the user never sees raw markup.
+            result = _strip_unexecuted_tool_xml(result or "")
             LOGGER.info(
                 "morpheus_chat_only_completed elapsed=%.2fs response_len=%d",
                 _time.monotonic() - _t_chat_start,
@@ -247,7 +294,7 @@ OPERATIONAL:
             _time.monotonic() - _t_stitch_start,
             len(stitched or ""),
         )
-        return stitched
+        return _strip_unexecuted_tool_xml(stitched or "")
 
     def _compose_system_prompt(self, system_prompt: str) -> str:
         return "\n\n".join(part for part in (self.PERSONALITY_PROMPT, system_prompt.strip()) if part)
