@@ -120,12 +120,19 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
                 onClick={() => {
                   setOpen(false);
                   onStartTour?.();
+                  // Tour is temporarily a placeholder — react-joyride v2
+                  // crashes under React 19 and v3 needs a focused rewrite.
+                  // Soft toast keeps the button discoverable without
+                  // misleading the operator.
+                  toast.info('Studio tour is being rebuilt', {
+                    description: 'Coming back next session — hard-reload if you saw a stuck splash.',
+                  });
                 }}
               >
                 <PlayCircle size={14} />
                 <div className="help-menu-row-text">
                   <span className="help-menu-row-title">Tour the studio</span>
-                  <span className="help-menu-row-sub">Walk through the main surfaces</span>
+                  <span className="help-menu-row-sub">Coming back next session</span>
                 </div>
               </button>
 
