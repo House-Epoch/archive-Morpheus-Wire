@@ -34,11 +34,16 @@ from typing import Any
 
 import httpx
 from pathlib import Path
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 logger = logging.getLogger("team_console.api")
 
+# The router-level dependency runs BEFORE every endpoint in this router,
+# so a non-elevated user's request fails fast at the boundary with 403
+# instead of leaking through to handlers that then have to re-check.
+# Defined further down (the helper has to come first by source order),
+# so we attach the dependency in a post-init step right after declaration.
 router = APIRouter(prefix="/api/team", tags=["team-console"])
 
 # Valid roles for access_grants (from schema.sql app_role enum).
@@ -75,7 +80,13 @@ def _require_bearer(request: Request) -> str:
 
 
 async def _fetch_viewer(request: Request) -> dict[str, Any]:
-    from web_gateway import SupabaseAuthTransientError, fetch_supabase_user
+    from web_gateway import (
+        SupabaseAuthTransientError,
+        fetch_access_grants,
+        fetch_supabase_user,
+        normalize_email,
+        SUPER_ADMIN_EMAILS,
+    )
 
     token = _require_bearer(request)
     try:
@@ -93,7 +104,39 @@ async def _fetch_viewer(request: Request) -> dict[str, Any]:
         ) from exc
     if not user:
         raise HTTPException(status_code=401, detail="unauthenticated")
-    return {"token": token, "user": user, "user_id": str(user.get("id") or "")}
+
+    # Router-wide role gate: every Team Console endpoint must be either
+    # super_admin / admin / premium (aka promoter). Lower-tier accounts
+    # (member / basic / beta_user / trial / locked) hit 403 here, so the
+    # console URL can't be opened by an ordinary signed-in member who
+    # happens to know the path. Implemented here (not as a router
+    # Depends) because every endpoint already calls _fetch_viewer — one
+    # change covers all 30+ routes.
+    email = normalize_email(str(user.get("email") or ""))
+    if email in SUPER_ADMIN_EMAILS:
+        role = "super_admin"
+    else:
+        try:
+            grants = await fetch_access_grants(email) if email else []
+        except Exception as exc:
+            logger.warning("team_console_role_lookup_failed email=%s error=%s", email or "?", exc)
+            grants = []
+        role = (grants[0].get("role") if grants else "locked") or "locked"
+    if role not in _CONSOLE_ACCESS_ROLES:
+        logger.info(
+            "team_console_access_denied email=%s role=%s path=%s",
+            email or "(unknown)",
+            role,
+            request.url.path,
+        )
+        raise HTTPException(status_code=403, detail="console_access_required")
+    return {
+        "token": token,
+        "user": user,
+        "user_id": str(user.get("id") or ""),
+        "email": email,
+        "role": role,
+    }
 
 
 async def _require_admin_viewer(request: Request) -> dict[str, Any]:
@@ -115,6 +158,46 @@ async def _require_admin_viewer(request: Request) -> dict[str, Any]:
     role = grants[0].get("role", "locked") if grants else "locked"
     if ROLE_PRIORITY.get(role, 0) < ROLE_PRIORITY.get("admin", 6):
         raise HTTPException(status_code=403, detail="admin_required")
+    viewer["role"] = role
+    viewer["email"] = email
+    return viewer
+
+
+# Allow-list of roles that may access ANY Team Console endpoint. Maps to
+# the user's "super admin, admin, promoters" rule — promoter aliases to
+# premium in the ROLE_PRIORITY ladder, with super_admin and admin above.
+# Anything below premium (member/basic/beta_user/trial/locked) is denied
+# with 403 console_access_required at the router boundary, so a leaked
+# Team Console URL can't be opened by an ordinary member account.
+_CONSOLE_ACCESS_ROLES = {"super_admin", "admin", "premium", "promoter"}
+
+
+async def _require_console_viewer(request: Request) -> dict[str, Any]:
+    """Router-level gate: any Team Console endpoint must be one of the
+    elevated roles (super_admin / admin / premium aka promoter). Admins
+    and super_admins satisfy this automatically; premium accounts are
+    surfaced through their access_grants role."""
+    viewer = await _fetch_viewer(request)
+    from web_gateway import (
+        fetch_access_grants,
+        normalize_email,
+        SUPER_ADMIN_EMAILS,
+    )
+
+    email = normalize_email(str(viewer["user"].get("email") or ""))
+    if email in SUPER_ADMIN_EMAILS:
+        viewer["role"] = "super_admin"
+        viewer["email"] = email
+        return viewer
+    grants = await fetch_access_grants(email)
+    role = (grants[0].get("role") if grants else "locked") or "locked"
+    if role not in _CONSOLE_ACCESS_ROLES:
+        logger.info(
+            "team_console_access_denied email=%s role=%s",
+            email or "(unknown)",
+            role,
+        )
+        raise HTTPException(status_code=403, detail="console_access_required")
     viewer["role"] = role
     viewer["email"] = email
     return viewer

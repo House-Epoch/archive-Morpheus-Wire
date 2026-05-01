@@ -453,6 +453,24 @@ class BaseHandler(ABC):
         project_id = getattr(context, "project_id", None) if context else None
         team_id = getattr(context, "team_id", None) if context else None
         user_id = getattr(context, "user_id", None) if context else None
+        # Subprocess fallback: when the worker spawns run_pipeline.py and
+        # that subprocess calls Replicate, ContextVars don't survive the
+        # fork. The worker plants SCREENWIRE_CURRENT_* env vars on the
+        # subprocess env precisely so per-project / per-user attribution
+        # can be reconstructed here. Without this fallback every Replicate
+        # row landed with project_id=team_id=user_id=NULL and the Team
+        # Console couldn't roll Phase-4 image-gen spend up to anyone.
+        # Mirrors the same pattern already in llm/xai_client._track_xai_usage.
+        if not project_id:
+            project_id = os.getenv("SCREENWIRE_CURRENT_PROJECT_ID") or None
+        if not user_id:
+            user_id = (
+                os.getenv("SCREENWIRE_CURRENT_USER_ID")
+                or os.getenv("SCREENWIRE_OWNER_USER_ID")
+                or None
+            )
+        if not team_id:
+            team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
         trace = _trace_fields(extra_headers)
         metadata: dict[str, Any] = {
             "prediction_id": str(prediction.get("id") or "") or None,
