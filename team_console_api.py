@@ -1372,15 +1372,55 @@ async def list_requests(
     contacts = await _pgrest_service_get("contact_requests", params=contact_params)
     betas = await _pgrest_service_get("beta_signups", params=beta_params)
 
+    # Alpha-tester feedback (Help menu → Leave a note) lives in the
+    # alpha_feedback table and lacks a 'status' column — it uses
+    # resolved_at IS NULL as the open-vs-resolved signal. Map it onto
+    # the same request shape so the Team Console Requests hub renders
+    # all three queues in a single unified list with request_type chips.
+    feedback_params: dict[str, Any] = {
+        "select": "id,user_email,user_id,project_id,surface,severity,note,resolved_at,resolved_by,resolved_note,metadata,created_at",
+        "order": "created_at.desc",
+        "limit": str(limit),
+    }
+    if status_filter == "open" or status_filter is None:
+        feedback_params["resolved_at"] = "is.null"
+    elif status_filter in {"resolved", "reviewed"}:
+        feedback_params["resolved_at"] = "not.is.null"
+    feedback = await _pgrest_service_get("alpha_feedback", params=feedback_params)
+
     enriched_contacts = [
         {**c, "request_type": "contact"} for c in (contacts if isinstance(contacts, list) else [])
     ]
     enriched_betas = [
         {**b, "request_type": "beta", "message": b.get("interest", "")} for b in (betas if isinstance(betas, list) else [])
     ]
+    enriched_feedback = [
+        {
+            "id": f.get("id"),
+            "request_type": "feedback",
+            "requester_email": f.get("user_email"),
+            "name": None,
+            "company": None,
+            "message": f.get("note"),
+            "viewer_role": None,
+            "status": "resolved" if f.get("resolved_at") else "open",
+            "created_at": f.get("created_at"),
+            # Feedback-specific extras the UI surfaces inline so internal
+            # staff can route a bug-vs-suggestion-vs-blocker without
+            # opening each row.
+            "severity": f.get("severity"),
+            "surface": f.get("surface"),
+            "project_id": f.get("project_id"),
+            "resolved_at": f.get("resolved_at"),
+            "resolved_by": f.get("resolved_by"),
+            "resolved_note": f.get("resolved_note"),
+            "metadata": f.get("metadata"),
+        }
+        for f in (feedback if isinstance(feedback, list) else [])
+    ]
 
     combined = sorted(
-        enriched_contacts + enriched_betas,
+        enriched_contacts + enriched_betas + enriched_feedback,
         key=lambda r: r.get("created_at", ""),
         reverse=True,
     )[:limit]
@@ -1405,6 +1445,36 @@ async def resolve_request(
 
     new_status = str((body or {}).get("status") or "reviewed").strip().lower()
     request_type = str((body or {}).get("request_type") or "contact").strip().lower()
+    resolved_note = (body or {}).get("resolved_note")
+
+    if request_type == "feedback":
+        # alpha_feedback uses resolved_at + resolved_by instead of a
+        # status column. 'resolved'/'reviewed' set resolved_at=now;
+        # 'open' clears it (lets staff re-open a row if they triaged
+        # too eagerly). resolved_by is stamped from the viewer.
+        if new_status in {"resolved", "reviewed"}:
+            patch: dict[str, Any] = {
+                "resolved_at": datetime.now(timezone.utc).isoformat(),
+                "resolved_by": viewer["user_id"],
+            }
+            if resolved_note:
+                patch["resolved_note"] = str(resolved_note).strip() or None
+        else:
+            patch = {
+                "resolved_at": None,
+                "resolved_by": None,
+                "resolved_note": None,
+            }
+        rows = await _pgrest_write(
+            "PATCH",
+            "alpha_feedback",
+            body=patch,
+            params={"id": f"eq.{request_id}"},
+        )
+        if not rows:
+            raise HTTPException(status_code=404, detail="feedback_not_found")
+        result = rows[0] if isinstance(rows, list) else rows
+        return JSONResponse({"request": result})
 
     table = "beta_signups" if request_type == "beta" else "contact_requests"
     rows = await _pgrest_write(

@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Bug,
   CheckCircle2,
   Clock,
   Inbox,
   Info,
+  Lightbulb,
   Mail,
+  MessageSquarePlus,
   RefreshCw,
+  ShieldAlert,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -15,21 +19,52 @@ import {
   listTeams,
   resolveRequest,
   type InboundRequest,
+  type InboundRequestType,
 } from '../../lib/teamConsoleApi';
 
 interface RequestsHubProps {
   accessToken: string | null;
 }
 
-function typeColor(type: 'contact' | 'beta') {
-  return type === 'contact'
-    ? { bg: 'rgba(14,165,233,0.12)', fg: '#0369a1' }
-    : { bg: 'rgba(139,92,246,0.12)', fg: '#7c3aed' };
+function typeColor(type: InboundRequestType) {
+  if (type === 'contact') return { bg: 'rgba(14,165,233,0.12)', fg: '#0369a1' };
+  if (type === 'beta') return { bg: 'rgba(139,92,246,0.12)', fg: '#7c3aed' };
+  // feedback
+  return { bg: 'rgba(245,158,11,0.14)', fg: '#b45309' };
+}
+
+function typeLabel(type: InboundRequestType) {
+  if (type === 'contact') return 'Contact';
+  if (type === 'beta') return 'Beta interest';
+  return 'Alpha note';
+}
+
+function typeIcon(type: InboundRequestType) {
+  if (type === 'contact') return <Mail size={14} />;
+  if (type === 'beta') return <Sparkles size={14} />;
+  return <MessageSquarePlus size={14} />;
+}
+
+function severityChip(severity: InboundRequest['severity']) {
+  switch (severity) {
+    case 'blocker':
+      return { bg: 'rgba(239,68,68,0.16)', fg: '#b91c1c', label: 'Blocker', Icon: ShieldAlert };
+    case 'bug':
+      return { bg: 'rgba(245,158,11,0.18)', fg: '#b45309', label: 'Bug', Icon: Bug };
+    case 'suggestion':
+      return { bg: 'rgba(14,165,233,0.16)', fg: '#0369a1', label: 'Suggestion', Icon: Lightbulb };
+    case 'info':
+      return { bg: 'rgba(139,92,246,0.14)', fg: '#7c3aed', label: 'Info', Icon: Sparkles };
+    default:
+      return null;
+  }
 }
 
 function statusBadge(status: string) {
   if (status === 'new') return { bg: 'rgba(14,165,233,0.12)', fg: '#0369a1', label: 'New' };
+  if (status === 'open') return { bg: 'rgba(14,165,233,0.12)', fg: '#0369a1', label: 'Open' };
   if (status === 'reviewed') return { bg: 'rgba(34,197,94,0.12)', fg: '#15803d', label: 'Reviewed' };
+  if (status === 'resolved') return { bg: 'rgba(34,197,94,0.12)', fg: '#15803d', label: 'Resolved' };
   if (status === 'approved') return { bg: 'rgba(34,197,94,0.12)', fg: '#15803d', label: 'Approved' };
   if (status === 'declined') return { bg: 'rgba(239,68,68,0.12)', fg: '#b91c1c', label: 'Declined' };
   return { bg: 'rgba(100,116,139,0.12)', fg: '#475569', label: status };
@@ -80,7 +115,7 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
     if (teamId) void loadRequests();
   }, [teamId, loadRequests]);
 
-  const handleResolve = useCallback(async (id: string, requestType: 'contact' | 'beta', status: string) => {
+  const handleResolve = useCallback(async (id: string, requestType: InboundRequestType, status: string) => {
     if (!accessToken || !teamId) return;
     setResolving(id);
     try {
@@ -102,8 +137,11 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
     );
   }
 
-  const newRequests = requests.filter((r) => r.status === 'new');
-  const processedRequests = requests.filter((r) => r.status !== 'new');
+  // 'open' is the alpha_feedback equivalent of contact/beta 'new' — both
+  // mean "untriaged, awaiting staff review", so they share the pending bin.
+  const isPending = (status: string) => status === 'new' || status === 'open';
+  const newRequests = requests.filter((r) => isPending(r.status));
+  const processedRequests = requests.filter((r) => !isPending(r.status));
 
   return (
     <div className="team-console-usage-hub">
@@ -111,7 +149,7 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
         <div>
           <p className="team-console-eyebrow">Review queue</p>
           <h3>Inbound Requests</h3>
-          <p>Contact form submissions and beta access interest from visitors.</p>
+          <p>Contact form submissions, beta access interest, and alpha-tester notes from the studio Help menu.</p>
         </div>
         <div className="team-console-usage-header-controls">
           <select
@@ -157,67 +195,99 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
           <div className="team-console-permission-table">
             {newRequests.map((req) => {
               const tc = typeColor(req.request_type);
+              const isFeedback = req.request_type === 'feedback';
+              const sevChip = isFeedback ? severityChip(req.severity) : null;
               return (
                 <div className="team-console-permission-row" key={`${req.request_type}-${req.id}`}>
                   <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                      {req.request_type === 'contact' ? <Mail size={14} /> : <Sparkles size={14} />}
-                      <strong>{req.name}</strong>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
+                      {typeIcon(req.request_type)}
+                      <strong>{req.name || req.requester_email || 'Anonymous'}</strong>
                       <span style={{
                         fontSize: 10, padding: '1px 6px', borderRadius: 4,
                         background: tc.bg, color: tc.fg,
                       }}>
-                        {req.request_type === 'contact' ? 'Contact' : 'Beta interest'}
+                        {typeLabel(req.request_type)}
                       </span>
+                      {sevChip && (
+                        <span style={{
+                          display: 'inline-flex', alignItems: 'center', gap: 3,
+                          fontSize: 10, padding: '1px 6px', borderRadius: 4,
+                          background: sevChip.bg, color: sevChip.fg, fontWeight: 600,
+                        }}>
+                          <sevChip.Icon size={10} />
+                          {sevChip.label}
+                        </span>
+                      )}
                     </div>
                     <span className="block text-sm text-gray-500">
-                      {req.requester_email}
+                      {req.requester_email || '(no email)'}
                       {req.company && <> · {req.company}</>}
+                      {isFeedback && req.surface && <> · <code>{req.surface}</code></>}
+                      {isFeedback && req.project_id && <> · <code>{req.project_id}</code></>}
                       {' · '}
-                      {new Date(req.created_at).toLocaleDateString()}
+                      {new Date(req.created_at).toLocaleString()}
                     </span>
-                    <p style={{ fontSize: 13, color: '#334155', marginTop: 6, lineHeight: 1.5 }}>
+                    <p style={{ fontSize: 13, color: '#334155', marginTop: 6, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
                       {req.message}
                     </p>
                   </div>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', flexShrink: 0 }}>
-                    <button
-                      onClick={() => handleResolve(req.id, req.request_type, 'approved')}
-                      disabled={resolving === req.id}
-                      style={{
-                        display: 'flex', alignItems: 'center', gap: 4,
-                        padding: '6px 12px', borderRadius: 6, border: 'none',
-                        background: 'rgba(34,197,94,0.12)', color: '#15803d',
-                        fontSize: 12, fontWeight: 600, cursor: 'pointer',
-                      }}
-                    >
-                      <CheckCircle2 size={12} />
-                      Approve
-                    </button>
-                    <button
-                      onClick={() => handleResolve(req.id, req.request_type, 'reviewed')}
-                      disabled={resolving === req.id}
-                      style={{
-                        display: 'flex', alignItems: 'center', gap: 4,
-                        padding: '6px 12px', borderRadius: 6, border: 'none',
-                        background: 'rgba(100,116,139,0.12)', color: '#475569',
-                        fontSize: 12, fontWeight: 600, cursor: 'pointer',
-                      }}
-                    >
-                      <Clock size={12} />
-                      Review
-                    </button>
-                    <button
-                      onClick={() => handleResolve(req.id, req.request_type, 'declined')}
-                      disabled={resolving === req.id}
-                      style={{
-                        padding: '6px 12px', borderRadius: 6, border: 'none',
-                        background: 'rgba(239,68,68,0.08)', color: '#b91c1c',
-                        fontSize: 12, fontWeight: 600, cursor: 'pointer',
-                      }}
-                    >
-                      Decline
-                    </button>
+                    {isFeedback ? (
+                      <button
+                        onClick={() => handleResolve(req.id, req.request_type, 'resolved')}
+                        disabled={resolving === req.id}
+                        style={{
+                          display: 'flex', alignItems: 'center', gap: 4,
+                          padding: '6px 12px', borderRadius: 6, border: 'none',
+                          background: 'rgba(34,197,94,0.12)', color: '#15803d',
+                          fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                        }}
+                      >
+                        <CheckCircle2 size={12} />
+                        Mark resolved
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          onClick={() => handleResolve(req.id, req.request_type, 'approved')}
+                          disabled={resolving === req.id}
+                          style={{
+                            display: 'flex', alignItems: 'center', gap: 4,
+                            padding: '6px 12px', borderRadius: 6, border: 'none',
+                            background: 'rgba(34,197,94,0.12)', color: '#15803d',
+                            fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                          }}
+                        >
+                          <CheckCircle2 size={12} />
+                          Approve
+                        </button>
+                        <button
+                          onClick={() => handleResolve(req.id, req.request_type, 'reviewed')}
+                          disabled={resolving === req.id}
+                          style={{
+                            display: 'flex', alignItems: 'center', gap: 4,
+                            padding: '6px 12px', borderRadius: 6, border: 'none',
+                            background: 'rgba(100,116,139,0.12)', color: '#475569',
+                            fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                          }}
+                        >
+                          <Clock size={12} />
+                          Review
+                        </button>
+                        <button
+                          onClick={() => handleResolve(req.id, req.request_type, 'declined')}
+                          disabled={resolving === req.id}
+                          style={{
+                            padding: '6px 12px', borderRadius: 6, border: 'none',
+                            background: 'rgba(239,68,68,0.08)', color: '#b91c1c',
+                            fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                          }}
+                        >
+                          Decline
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               );
@@ -243,20 +313,33 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
             {processedRequests.map((req) => {
               const tc = typeColor(req.request_type);
               const sb = statusBadge(req.status);
+              const isFeedback = req.request_type === 'feedback';
+              const sevChip = isFeedback ? severityChip(req.severity) : null;
               return (
                 <div className="team-console-permission-row" key={`${req.request_type}-${req.id}`}>
                   <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <strong>{req.name}</strong>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <strong>{req.name || req.requester_email || 'Anonymous'}</strong>
                       <span style={{
                         fontSize: 10, padding: '1px 6px', borderRadius: 4,
                         background: tc.bg, color: tc.fg,
                       }}>
-                        {req.request_type === 'contact' ? 'Contact' : 'Beta'}
+                        {typeLabel(req.request_type)}
                       </span>
+                      {sevChip && (
+                        <span style={{
+                          display: 'inline-flex', alignItems: 'center', gap: 3,
+                          fontSize: 10, padding: '1px 6px', borderRadius: 4,
+                          background: sevChip.bg, color: sevChip.fg, fontWeight: 600,
+                        }}>
+                          <sevChip.Icon size={10} />
+                          {sevChip.label}
+                        </span>
+                      )}
                     </div>
                     <span className="block text-sm text-gray-500">
-                      {req.requester_email} · {new Date(req.created_at).toLocaleDateString()}
+                      {req.requester_email || '(no email)'} · {new Date(req.created_at).toLocaleString()}
+                      {isFeedback && req.surface && <> · <code>{req.surface}</code></>}
                     </span>
                   </div>
                   <span className="team-console-badge" style={{ background: sb.bg, color: sb.fg }}>

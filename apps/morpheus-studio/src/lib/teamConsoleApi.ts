@@ -481,18 +481,30 @@ export async function updateAdminProject(
 // Requests — contact + beta signup review queue
 // ---------------------------------------------------------------------------
 
+export type InboundRequestType = 'contact' | 'beta' | 'feedback';
+
 export interface InboundRequest {
   id: string;
-  requester_email: string;
-  name: string;
+  requester_email: string | null;
+  name: string | null;
   company: string | null;
   message: string;
   viewer_role?: string | null;
   source_role?: string | null;
   interest?: string | null;
   status: string;
-  request_type: 'contact' | 'beta';
+  request_type: InboundRequestType;
   created_at: string;
+  // alpha_feedback-only extras (request_type === 'feedback'). Surfaced
+  // alongside contact_requests + beta_signups so internal staff can
+  // triage all three queues from a single Requests hub view.
+  severity?: 'info' | 'suggestion' | 'bug' | 'blocker' | null;
+  surface?: string | null;
+  project_id?: string | null;
+  resolved_at?: string | null;
+  resolved_by?: string | null;
+  resolved_note?: string | null;
+  metadata?: Record<string, unknown> | null;
 }
 
 export async function fetchRequests(
@@ -510,7 +522,7 @@ export async function fetchRequests(
 export async function resolveRequest(
   teamId: string,
   requestId: string,
-  payload: { status: string; request_type: 'contact' | 'beta' },
+  payload: { status: string; request_type: InboundRequestType; resolved_note?: string },
   opts: TeamConsoleApiOptions,
 ): Promise<{ request: InboundRequest }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/requests/${encodeURIComponent(requestId)}/resolve`, opts, {
