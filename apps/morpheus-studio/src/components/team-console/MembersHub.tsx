@@ -118,10 +118,24 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
 
   const handleAdd = useCallback(async () => {
     if (!accessToken || !teamId || !addEmail.trim()) return;
+    // Normalize before write: trim + lowercase. The DB column is citext
+    // so casing doesn't break the join, but consistent storage helps the
+    // Members hub display + audit trails. Live audit caught a real
+    // operator typo ('ashleyrico333@gmail.comi') that we couldn't have
+    // detected here, so layer in a confirm() prompt that reads the
+    // email + role back. Catches the most common slip — finger-fumble
+    // on a domain extension or an extra letter — before it lands.
+    const normalizedEmail = addEmail.trim().toLowerCase();
+    const proceed =
+      typeof window === 'undefined' ||
+      window.confirm(
+        `Grant ${addRole.toUpperCase()} access to:\n\n  ${normalizedEmail}\n\nLooks correct?`,
+      );
+    if (!proceed) return;
     setAdding(true);
     try {
       await addMember(teamId, {
-        email: addEmail.trim(),
+        email: normalizedEmail,
         role: addRole,
         permissions: addPermissions.length > 0 ? addPermissions : undefined,
         note: addNote.trim() || undefined,
