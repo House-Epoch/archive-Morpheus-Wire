@@ -1317,11 +1317,29 @@ export interface AlphaFeedbackInput {
 }
 
 export const AlphaFeedbackAPI = {
+  // /api/feedback/alpha lives on the GATEWAY, not the per-project
+  // sidecar — fetchApi() routes through apiBaseUrl which gets
+  // rebound to /runtime/<projectId>/ when a project is selected, so
+  // a project-context POST went to the sidecar (no route → 405
+  // Method Not Allowed). Use bridgeBaseUrl + a manual fetch so the
+  // request always hits the gateway origin regardless of project
+  // rebind. Auth + idempotency headers are still honored.
   submit: async (payload: AlphaFeedbackInput): Promise<void> => {
-    await fetchApi('/api/feedback/alpha', {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (apiAccessToken) headers.Authorization = `Bearer ${apiAccessToken}`;
+    headers['Idempotency-Key'] = generateIdempotencyKey();
+    const url = bridgeBaseUrl
+      ? `${bridgeBaseUrl}/api/feedback/alpha`
+      : '/api/feedback/alpha';
+    const response = await fetch(url, {
       method: 'POST',
+      headers,
       body: JSON.stringify(payload),
     });
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      throw new Error(text || `Request failed with status ${response.status}`);
+    }
   },
   // Staff-only.
   list: async (params: { limit?: number; project_id?: string; only_open?: boolean } = {}): Promise<unknown[]> => {
@@ -1329,7 +1347,16 @@ export const AlphaFeedbackAPI = {
     if (params.limit) qs.set('limit', String(params.limit));
     if (params.project_id) qs.set('project_id', params.project_id);
     qs.set('only_open', String(params.only_open ?? true));
-    const payload = await fetchApi<{ feedback: unknown[] }>(`/api/feedback/alpha?${qs.toString()}`);
+    const headers: Record<string, string> = {};
+    if (apiAccessToken) headers.Authorization = `Bearer ${apiAccessToken}`;
+    const url = bridgeBaseUrl
+      ? `${bridgeBaseUrl}/api/feedback/alpha?${qs.toString()}`
+      : `/api/feedback/alpha?${qs.toString()}`;
+    const response = await fetch(url, { headers });
+    if (!response.ok) {
+      throw new Error(`Request failed with status ${response.status}`);
+    }
+    const payload = (await response.json()) as { feedback: unknown[] };
     return payload.feedback || [];
   },
 };
