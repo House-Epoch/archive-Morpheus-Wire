@@ -333,31 +333,15 @@ function StudioRuntime({
   // which sets tourRunning=true; TutorialOverlay clears it from its
   // finish callback. Surface ('home' vs 'project') decides which
   // step set runs.
+  //
+  // Auto-run on first home visit was tried in commit ecb65f2 and
+  // pulled back: the Joyride backdrop swallowed the next click on
+  // Help / Team Console / project cards (live audit reproduced it
+  // every time), giving operators what looked like a hung studio.
+  // Tour now opens only via explicit Help → Tour the studio click.
   const [tourRunning, setTourRunning] = useState(false);
   const handleStartTour = () => setTourRunning(true);
   const handleTourFinish = () => setTourRunning(false);
-
-  // Auto-boot the home tour the first time an authed user lands on
-  // home. localStorage 'morpheus.studioTour.completedAt' is set by
-  // TutorialOverlay on finish/skip; absence ⇒ first-time user.
-  // Wait one frame after currentView=home so the data-tour anchors
-  // (Help button, Navigation) are mounted before Joyride looks for
-  // them — otherwise the tour fails silently with target_not_found.
-  useEffect(() => {
-    if (currentView !== 'home') return;
-    if (!viewer) return;
-    if (tourRunning) return;
-    let completed: string | null = null;
-    try {
-      completed = window.localStorage.getItem('morpheus.studioTour.completedAt');
-    } catch {
-      // localStorage disabled — skip auto-run rather than loop on every nav.
-      return;
-    }
-    if (completed) return;
-    const timer = window.setTimeout(() => setTourRunning(true), 800);
-    return () => window.clearTimeout(timer);
-  }, [currentView, viewer, tourRunning]);
 
   return (
     <div className="app">
