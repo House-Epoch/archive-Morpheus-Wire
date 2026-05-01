@@ -94,7 +94,7 @@ export function TutorialOverlay({ run, onFinish, userId }: TutorialOverlayProps)
       {
         target: '[data-tour="agent-panel"]',
         content:
-          'Right panel — Morpheus chat. Type natural-language commands like "regenerate frame_07 with the prop in her hand" and the agent edits the project.',
+          'Right panel — Morpheus chat. Type natural-language commands like "regenerate the opening frame" or "switch the lead to their second outfit" and the agent edits the project.',
         placement: 'left',
       },
       {
@@ -115,7 +115,9 @@ export function TutorialOverlay({ run, onFinish, userId }: TutorialOverlayProps)
           <div>
             <strong style={{ fontSize: 14 }}>You\'re ready.</strong>
             <p style={{ marginTop: 6, fontSize: 13, lineHeight: 1.45 }}>
-              Try a small command: <em>"What state_tags does Petey have?"</em>
+              Drop a source script or seed idea into a new project to start the pipeline,
+              then ask the chat anything natural — <em>"what cast is in scene 1?"</em>,{' '}
+              <em>"give me a wider shot of the opening frame"</em>.
             </p>
             <p style={{ marginTop: 6, fontSize: 12, color: '#94a3b8' }}>
               Re-launch this tour any time from the <strong>?</strong> button in the header.
