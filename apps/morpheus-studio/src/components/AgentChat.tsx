@@ -385,7 +385,7 @@ export function AgentChat() {
   };
 
   return (
-    <div className="agent-panel" data-testid="agent-panel">
+    <div className="agent-panel" data-testid="agent-panel" data-tour="agent-panel">
       <div className="agent-header">
         <div className="agent-header-copy">
           <span className="agent-header-kicker">Prompt the production</span>
@@ -395,6 +395,7 @@ export function AgentChat() {
           <button
             type="button"
             className={`agent-conversations-trigger ${conversationsOpen ? 'is-open' : ''}`.trim()}
+            data-tour="conversations-trigger"
             onClick={() => setConversationsOpen((open) => !open)}
             disabled={!projectId}
             aria-haspopup="listbox"
@@ -563,7 +564,7 @@ export function AgentChat() {
 
       <div className="agent-input-container">
         {!activeCheckpoint && (
-          <div className="agent-mode-toggle">
+          <div className="agent-mode-toggle" data-tour="agent-mode">
             {(['suggest', 'apply', 'regenerate'] as const).map((mode) => (
               <button
                 key={mode}

@@ -2493,6 +2493,82 @@ class AuthTelemetryEvent(BaseModel):
     context: dict[str, Any] | None = None
 
 
+class AlphaFeedbackEvent(BaseModel):
+    note: str
+    severity: str = "suggestion"
+    project_id: str | None = None
+    surface: str | None = None
+    metadata: dict[str, Any] | None = None
+
+
+@app.post("/api/feedback/alpha")
+async def submit_alpha_feedback(payload: AlphaFeedbackEvent, request: Request) -> dict[str, Any]:
+    """Any authenticated user can drop an alpha-tester note. Internal
+    staff (super_admin / admin / promoter) can read + triage all of
+    them via the Team Console feedback queue. RLS on alpha_feedback
+    enforces both rules at the row level.
+    """
+    user = await require_authenticated_user(request)
+    user_id = str(user.get("id") or "") or None
+    user_email = str(user.get("email") or "") or None
+
+    note_body = (payload.note or "").strip()
+    if not note_body:
+        raise HTTPException(status_code=400, detail="note_required")
+    if len(note_body) > 5000:
+        raise HTTPException(status_code=400, detail="note_too_long")
+
+    severity = (payload.severity or "suggestion").strip().lower()
+    if severity not in {"info", "suggestion", "bug", "blocker"}:
+        severity = "suggestion"
+
+    row = {
+        "user_id": user_id,
+        "user_email": user_email,
+        "project_id": (payload.project_id or "").strip() or None,
+        "surface": (payload.surface or "").strip()[:120] or None,
+        "severity": severity,
+        "note": note_body,
+        "metadata": payload.metadata or {},
+    }
+    rows = await supabase_rest_write(
+        "POST",
+        "alpha_feedback",
+        body=row,
+        prefer="return=representation",
+    )
+    return {"feedback": rows[0] if rows else row}
+
+
+@app.get("/api/feedback/alpha")
+async def list_alpha_feedback(
+    request: Request,
+    limit: int = 50,
+    project_id: str | None = None,
+    only_open: bool = True,
+) -> dict[str, Any]:
+    """Staff-only feedback queue. Filtering: project_id (optional),
+    only_open=True excludes resolved notes. Limit clamped to 200."""
+    user = await require_authenticated_user(request)
+    email = normalize_email(str(user.get("email") or ""))
+    if email not in SUPER_ADMIN_EMAILS:
+        grants = await fetch_access_grants(email)
+        role = (grants[0].get("role") if grants else "locked") or "locked"
+        if role not in {"super_admin", "admin", "promoter"}:
+            raise HTTPException(status_code=403, detail="staff_only")
+    params: dict[str, str] = {
+        "select": "id,user_email,user_id,project_id,surface,severity,note,resolved_at,resolved_by,resolved_note,metadata,created_at,updated_at",
+        "order": "created_at.desc",
+        "limit": str(max(1, min(int(limit or 50), 200))),
+    }
+    if project_id:
+        params["project_id"] = f"eq.{project_id}"
+    if only_open:
+        params["resolved_at"] = "is.null"
+    rows = await supabase_rest_select("alpha_feedback", params=params)
+    return {"feedback": rows or []}
+
+
 @app.post("/auth/telemetry")
 async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:
     # Client-side auth failures get surfaced to Railway logs for debugging.

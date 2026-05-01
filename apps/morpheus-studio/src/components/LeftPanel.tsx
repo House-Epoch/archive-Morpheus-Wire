@@ -356,7 +356,7 @@ export function LeftPanel() {
   };
 
   return (
-    <div className="left-panel">
+    <div className="left-panel" data-tour="left-panel">
       <div className="panel-header">
         <h3 className="panel-title">{currentProject?.name}</h3>
         <p className="panel-subtitle">

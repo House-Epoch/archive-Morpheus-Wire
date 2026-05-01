@@ -1302,6 +1302,39 @@ export interface ChatConversationSummary {
   preview: string;
 }
 
+// ============================================================================
+// AlphaFeedbackAPI — let internal teammates drop a quick note from the
+// Help menu while alpha-testing. Server-side requires a Supabase JWT;
+// list endpoint is staff-only (see web_gateway.list_alpha_feedback).
+// ============================================================================
+
+export interface AlphaFeedbackInput {
+  note: string;
+  severity?: 'info' | 'suggestion' | 'bug' | 'blocker';
+  project_id?: string | null;
+  surface?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export const AlphaFeedbackAPI = {
+  submit: async (payload: AlphaFeedbackInput): Promise<void> => {
+    await fetchApi('/api/feedback/alpha', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  // Staff-only.
+  list: async (params: { limit?: number; project_id?: string; only_open?: boolean } = {}): Promise<unknown[]> => {
+    const qs = new URLSearchParams();
+    if (params.limit) qs.set('limit', String(params.limit));
+    if (params.project_id) qs.set('project_id', params.project_id);
+    qs.set('only_open', String(params.only_open ?? true));
+    const payload = await fetchApi<{ feedback: unknown[] }>(`/api/feedback/alpha?${qs.toString()}`);
+    return payload.feedback || [];
+  },
+};
+
+
 export const AgentChatAPI = {
   // GET /api/projects/:id/chat - Returns {conversation_id, messages}.
   // Older callers that only need the messages can pass through .messages;
@@ -1775,6 +1808,7 @@ export const API = {
   timeline: TimelineAPI,
   video: VideoAPI,
   chat: AgentChatAPI,
+  feedback: AlphaFeedbackAPI,
   workflow: WorkflowAPI,
   workers: WorkersAPI,
   ws: wsService,

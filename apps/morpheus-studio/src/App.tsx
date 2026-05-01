@@ -12,6 +12,7 @@ import { AuthActionPage } from './components/AuthActionPage';
 import { InvitationPage } from './components/InvitationPage';
 import { TeamConsoleWorkspace } from './components/TeamConsoleWorkspace';
 import { LoadingScreen } from './components/LoadingScreen';
+import { TutorialOverlay, readTutorialCompleted } from './components/TutorialOverlay';
 import { bridgeService, setApiAccessToken, setAuthRefreshHandler, setBridgeAccessToken } from './services';
 import {
   AUTH_ACTION_PATH,
@@ -315,6 +316,21 @@ function StudioRuntime({
     }
   }, [currentProject, currentProjectId, currentProjectStatus, currentView, setCurrentView, selectProject, userDismissedAutoSelect]);
 
+  // Studio onboarding tour — first-time auto-trigger + manual re-launch
+  // from the Help menu. The flag boots react-joyride; the overlay
+  // writes the "completed" stamp to localStorage when the user finishes
+  // or skips so it doesn't re-fire on every studio open.
+  const [tourRun, setTourRun] = useState(false);
+  const tourScopeKey = viewer.email || null;
+  useEffect(() => {
+    if (currentView !== 'project') return;
+    if (readTutorialCompleted(tourScopeKey)) return;
+    // Defer one tick so the workspace has a chance to mount its
+    // data-tour targets before joyride scans for them.
+    const timer = window.setTimeout(() => setTourRun(true), 600);
+    return () => window.clearTimeout(timer);
+  }, [currentView, tourScopeKey]);
+
   return (
     <div className="app">
       <GrainOverlay />
@@ -323,6 +339,7 @@ function StudioRuntime({
           viewer={viewer}
           onOpenTeamConsole={onOpenTeamConsole}
           onOpenLanding={onOpenLanding}
+          onStartTour={() => setTourRun(true)}
         />
       ) : null}
 
@@ -331,6 +348,7 @@ function StudioRuntime({
         {currentView === 'onboarding' && <OnboardingWizard />}
         {currentView === 'project' && <ProjectWorkspace />}
       </main>
+      <TutorialOverlay run={tourRun} onFinish={() => setTourRun(false)} userId={tourScopeKey} />
       <VideoExportWizard />
       {/* CONCURRENCY_ROADMAP E3 — minimal build-version footer.
           Reads the commit sha vite stamped at build time so "what's

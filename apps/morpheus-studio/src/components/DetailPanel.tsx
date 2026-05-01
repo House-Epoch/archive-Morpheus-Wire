@@ -638,9 +638,21 @@ export function DetailPanel() {
   };
 
   const handleDragOver = (e: React.DragEvent, entityId: string) => {
+    // preventDefault is REQUIRED so the browser allows a drop here, and
+    // it must run on every dragover. Skipping it kills drop entirely.
     e.preventDefault();
     e.stopPropagation();
-    setDragState({ isDragging: true, entityId });
+    // setState ONLY when the highlighted entity actually changes. The
+    // browser fires dragover at ~60Hz while the cursor sits over a card;
+    // unconditionally calling setDragState was forcing a full DetailPanel
+    // re-render on every tick, which surfaced as the heavy drag lag the
+    // user reported. Functional updater form avoids the stale-closure
+    // trap that a direct dragState.entityId compare would have.
+    setDragState((prev) =>
+      prev.isDragging && prev.entityId === entityId
+        ? prev
+        : { isDragging: true, entityId },
+    );
   };
 
   const handleDragLeave = (e: React.DragEvent, entityId: string) => {
@@ -649,10 +661,11 @@ export function DetailPanel() {
     if (nextTarget instanceof Node && e.currentTarget.contains(nextTarget)) {
       return;
     }
-    if (dragState.entityId !== entityId) {
-      return;
-    }
-    setDragState({ isDragging: false, entityId: null });
+    setDragState((prev) =>
+      prev.isDragging && prev.entityId === entityId
+        ? { isDragging: false, entityId: null }
+        : prev,
+    );
   };
 
   const handleDrop = (e: React.DragEvent, entityId: string) => {
@@ -1520,7 +1533,7 @@ export function DetailPanel() {
   const entityNameMap = Object.fromEntries(entities.map((entity) => [entity.id, entity.name || entity.id]));
 
   return (
-    <div className="detail-panel" data-testid="detail-panel">
+    <div className="detail-panel" data-testid="detail-panel" data-tour="detail-panel">
       {/* Hidden file input for uploads */}
       <input
         ref={fileInputRef}

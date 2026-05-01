@@ -6,6 +6,7 @@ import { bridgeService } from '../services';
 import { ChevronLeft, Loader2, Plus } from 'lucide-react';
 import { WorkerNavStrip } from './WorkerActivity';
 import { Wordmark } from './MorpheusLogo';
+import { HelpMenu } from './HelpMenu';
 import type { AuthViewerState } from '../types/auth';
 import {
   GENERATING_PROJECT_STATUSES,
@@ -35,6 +36,8 @@ interface NavigationProps {
   viewer?: AuthViewerState | null;
   onOpenTeamConsole?(): void;
   onOpenLanding?(): void;
+  /** Boots the studio onboarding tour overlay (TutorialOverlay in App). */
+  onStartTour?(): void;
 }
 
 function formatBlockedReason(reason: string): string {
@@ -57,7 +60,7 @@ function formatBlockedReason(reason: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding }: NavigationProps) {
+export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onStartTour }: NavigationProps) {
   const {
     currentView,
     setCurrentView,
@@ -215,12 +218,16 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding }: Navigat
 
       <div className="nav-center">
         {!showProjectChrome || !currentProject ? (
-          <div className="nav-runtime-pill">{runtimeLabel}</div>
+          <div className="nav-runtime-pill" data-tour="project-status">{runtimeLabel}</div>
         ) : (
-          <div className="nav-runtime-pill">
+          <div className="nav-runtime-pill" data-tour="project-status">
             {PROJECT_STATUS_LABELS[currentProject.status] ?? currentProject.status}
           </div>
         )}
+        {/* Help menu sits next to the project-status pill at the top —
+            available everywhere the studio chrome is visible. The Tour
+            entry-point boots the joyride overlay mounted in App.tsx. */}
+        <HelpMenu onStartTour={onStartTour} />
       </div>
 
       <div className="nav-actions">
