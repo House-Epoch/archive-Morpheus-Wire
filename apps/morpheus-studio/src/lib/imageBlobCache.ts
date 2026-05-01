@@ -183,10 +183,19 @@ export async function writeImageBlob(url: string, blob: Blob): Promise<void> {
  * first layer; on success, populate the IndexedDB blob cache.
  * Returns the blob URL the caller can drop into <img src>. Caller
  * is responsible for `URL.revokeObjectURL` on unmount.
+ *
+ * NOTE: do NOT pass `credentials: 'include'`. Supabase Storage signed
+ * URLs carry their auth in the query token, not cookies, and the
+ * Storage CDN serves `Access-Control-Allow-Origin: *` which is
+ * incompatible with a credentialed fetch (CORS rule:
+ * `Allow-Credentials: true` cannot coexist with `*`). A credentialed
+ * fetch makes every cover preload fail with `net::ERR_FAILED` and
+ * pollutes the console — observed live as the regression that broke
+ * the audit pass against app.morpheuswire.io.
  */
 export async function fetchAndCacheBlob(url: string): Promise<string | null> {
   try {
-    const response = await fetch(url, { credentials: 'include' });
+    const response = await fetch(url);
     if (!response.ok) return null;
     const blob = await response.blob();
     void writeImageBlob(url, blob);
