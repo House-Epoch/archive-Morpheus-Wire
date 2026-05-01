@@ -161,8 +161,13 @@ ROLE_PRIORITY = {
     "member": 3,
     "basic": 4,
     "premium": 5,
-    "admin": 6,
-    "super_admin": 7,
+    # Internal staff roles. Promoter is the lightest staff tier — granted
+    # to operators who handle community / outreach / launch trials but
+    # don't need full admin write access. Sits above premium (a customer
+    # tier) and below admin in the priority ladder.
+    "promoter": 6,
+    "admin": 7,
+    "super_admin": 8,
 }
 ROLE_PERMISSIONS = {
     "locked": [],
@@ -171,6 +176,17 @@ ROLE_PERMISSIONS = {
     "member": ["view_directory", "view_beta_news"],
     "basic": ["view_directory", "view_beta_news"],
     "premium": ["view_directory", "view_beta_news"],
+    # Promoter — internal community / outreach staff. Gets Team Console
+    # read access (Usage / Operations / Requests / Trials) plus the
+    # advertising_trials grant that lets them activate trial accounts
+    # for beta cohorts. Does NOT get manage_members or manage_projects
+    # by default — those are admin-only mutations.
+    "promoter": [
+        "view_directory",
+        "view_beta_news",
+        "review_requests",
+        "advertising_trials",
+    ],
     "admin": [
         "view_directory",
         "view_beta_news",

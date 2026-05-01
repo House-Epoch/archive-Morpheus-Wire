@@ -47,7 +47,8 @@ logger = logging.getLogger("team_console.api")
 router = APIRouter(prefix="/api/team", tags=["team-console"])
 
 # Valid roles for access_grants (from schema.sql app_role enum).
-_VALID_GRANT_ROLES = {"super_admin", "admin", "premium", "basic", "member", "beta_user", "trial"}
+# 'promoter' added 2026-05-01 via 20260501020000_add_promoter_role.sql.
+_VALID_GRANT_ROLES = {"super_admin", "admin", "promoter", "premium", "basic", "member", "beta_user", "trial"}
 # Valid permission IDs that can be assigned to a grant.
 _VALID_PERMISSIONS = {
     "view_directory", "view_beta_news", "manage_members",
@@ -163,13 +164,20 @@ async def _require_admin_viewer(request: Request) -> dict[str, Any]:
     return viewer
 
 
-# Allow-list of roles that may access ANY Team Console endpoint. Maps to
-# the user's "super admin, admin, promoters" rule — promoter aliases to
-# premium in the ROLE_PRIORITY ladder, with super_admin and admin above.
-# Anything below premium (member/basic/beta_user/trial/locked) is denied
-# with 403 console_access_required at the router boundary, so a leaked
-# Team Console URL can't be opened by an ordinary member account.
-_CONSOLE_ACCESS_ROLES = {"super_admin", "admin", "premium", "promoter"}
+# Allow-list of roles that may access ANY Team Console endpoint.
+#
+# Per the 2026-05-01 architectural clarification: there is ONE owning
+# team (the internal Morpheuse organization), and Team Console is an
+# internal staff tool. External tiers (premium/basic/member/beta_user/
+# trial/locked) get news + updates + build visibility only — they MUST
+# NOT see costs, jobs, requests, infra spend, or any other internal-ops
+# data. The role gate enforces that hard line at the auth boundary.
+#
+# Internal staff roles:
+#   - super_admin : full read + write everywhere
+#   - admin       : full read + write on team + project mutations
+#   - promoter    : read access + community / outreach / trial ops
+_CONSOLE_ACCESS_ROLES = {"super_admin", "admin", "promoter"}
 
 
 async def _require_console_viewer(request: Request) -> dict[str, Any]:
