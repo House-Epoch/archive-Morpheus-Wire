@@ -1,12 +1,53 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
-import API, { wsService } from '../services/api';
-import { Check, Focus, Pencil, RefreshCw, SendHorizontal } from 'lucide-react';
+import API from '../services/api';
+import { Check, ChevronDown, Focus, MessageSquarePlus, Pencil, RefreshCw, SendHorizontal, Trash2 } from 'lucide-react';
 import type { AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
 import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
 import { checkpointLabelForGate } from '../lib/pipelineDisplay';
+
+const ACTIVE_CONV_STORAGE_PREFIX = 'morpheus:active-conv:';
+
+function activeConvStorageKey(projectId: string): string {
+  return `${ACTIVE_CONV_STORAGE_PREFIX}${projectId}`;
+}
+
+function readPersistedActiveConv(projectId: string): string | null {
+  try {
+    return window.localStorage.getItem(activeConvStorageKey(projectId));
+  } catch {
+    return null;
+  }
+}
+
+function writePersistedActiveConv(projectId: string, conversationId: string | null) {
+  try {
+    if (conversationId) {
+      window.localStorage.setItem(activeConvStorageKey(projectId), conversationId);
+    } else {
+      window.localStorage.removeItem(activeConvStorageKey(projectId));
+    }
+  } catch {
+    /* localStorage may be unavailable in private/incognito modes — ignore. */
+  }
+}
+
+function formatRelative(timestamp: string | undefined | null): string {
+  if (!timestamp) return '';
+  const t = Date.parse(timestamp);
+  if (Number.isNaN(t)) return '';
+  const diff = Date.now() - t;
+  const minutes = Math.round(diff / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.round(hours / 24);
+  if (days < 7) return `${days}d`;
+  return new Date(t).toLocaleDateString();
+}
 
 const CHECKPOINT_ACTION_LABEL: Record<CheckpointAction, string> = {
   new_seed: 'New Seed',
@@ -24,34 +65,22 @@ export function AgentChat() {
     focusedItem,
     setFocusedItem,
     selectedItems,
+    conversations,
+    setConversations,
+    upsertConversation,
+    removeConversation,
+    currentConversationId,
+    setCurrentConversationId,
   } = useMorpheusStore();
 
   const [inputValue, setInputValue] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [chatMode, setChatMode] = useState<'suggest' | 'apply' | 'regenerate'>('suggest');
-  // Drive the header connection indicator from the project websocket events.
-  // Starts as false; flips true when the backend's /ws/projects/{id} channel
-  // is open, and back to false on disconnect. Replaces the static Sparkles
-  // icon with a semantic green/grey dot.
-  const [isAgentConnected, setIsAgentConnected] = useState(false);
-  useEffect(() => {
-    if (!currentProject?.id) {
-      setIsAgentConnected(false);
-      return;
-    }
-    const offConnected = wsService.on('connected', () => setIsAgentConnected(true));
-    const offDisconnected = wsService.on('disconnected', () => setIsAgentConnected(false));
-    // If the ws is already open when the component mounts, the 'connected'
-    // event has already fired; mirror the live socket state immediately.
-    if ((wsService as unknown as { ws?: WebSocket | null }).ws?.readyState === WebSocket.OPEN) {
-      setIsAgentConnected(true);
-    }
-    return () => {
-      offConnected();
-      offDisconnected();
-    };
-  }, [currentProject?.id]);
+  const [conversationsOpen, setConversationsOpen] = useState(false);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -72,6 +101,151 @@ export function AgentChat() {
       console.error('Failed to sync chat focus:', error);
     });
   }, [currentProject, focusedItem]);
+
+  // Hydrate the conversation list whenever the project changes. The
+  // backend auto-migrates the legacy single-history file into a single
+  // "Initial conversation" the first time this hits, so existing users
+  // don't lose any context. Pick the persisted active id (per-project
+  // localStorage) when present, otherwise the most-recently-updated.
+  const projectId = currentProject?.id ?? null;
+  useEffect(() => {
+    if (!projectId) {
+      setConversations([]);
+      setCurrentConversationId(null);
+      setMessages([]);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const list = await API.chat.listConversations(projectId);
+        if (cancelled) return;
+        setConversations(list);
+        const persisted = readPersistedActiveConv(projectId);
+        const pick =
+          (persisted && list.find((c) => c.id === persisted)?.id) ||
+          list[0]?.id ||
+          null;
+        setCurrentConversationId(pick);
+        if (pick) {
+          const { messages: msgs } = await API.chat.getHistory(projectId, pick);
+          if (!cancelled) setMessages(msgs);
+        } else {
+          setMessages([]);
+        }
+      } catch (error) {
+        console.error('[AgentChat] failed to hydrate conversations:', error);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, setConversations, setCurrentConversationId, setMessages]);
+
+  // Persist the active conversation id whenever it changes.
+  useEffect(() => {
+    if (projectId) writePersistedActiveConv(projectId, currentConversationId);
+  }, [projectId, currentConversationId]);
+
+  // Outside-click closes the conversations dropdown.
+  useEffect(() => {
+    if (!conversationsOpen) return;
+    const handler = (event: MouseEvent) => {
+      if (!dropdownRef.current) return;
+      if (!(event.target instanceof Node)) return;
+      if (!dropdownRef.current.contains(event.target)) {
+        setConversationsOpen(false);
+        setRenamingId(null);
+      }
+    };
+    window.addEventListener('mousedown', handler);
+    return () => window.removeEventListener('mousedown', handler);
+  }, [conversationsOpen]);
+
+  const switchConversation = useCallback(
+    async (conversationId: string) => {
+      if (!projectId || conversationId === currentConversationId) {
+        setConversationsOpen(false);
+        return;
+      }
+      setCurrentConversationId(conversationId);
+      setConversationsOpen(false);
+      try {
+        const { messages: msgs } = await API.chat.getHistory(projectId, conversationId);
+        setMessages(msgs);
+      } catch (error) {
+        console.error('[AgentChat] failed to switch conversation:', error);
+        toast.error('Could not load that conversation.');
+      }
+    },
+    [projectId, currentConversationId, setCurrentConversationId, setMessages],
+  );
+
+  const handleNewConversation = useCallback(async () => {
+    if (!projectId) return;
+    try {
+      const created = await API.chat.createConversation(projectId);
+      upsertConversation(created);
+      setCurrentConversationId(created.id);
+      setMessages([]);
+      setConversationsOpen(false);
+      setInputValue('');
+      setFocusedItem(null);
+    } catch (error) {
+      console.error('[AgentChat] failed to create conversation:', error);
+      toast.error('Could not start a new conversation.');
+    }
+  }, [projectId, upsertConversation, setCurrentConversationId, setMessages, setFocusedItem]);
+
+  const handleRenameSubmit = useCallback(
+    async (conversationId: string) => {
+      if (!projectId) return;
+      const title = renameDraft.trim();
+      if (!title) {
+        setRenamingId(null);
+        return;
+      }
+      try {
+        const updated = await API.chat.renameConversation(projectId, conversationId, title);
+        upsertConversation(updated);
+        setRenamingId(null);
+      } catch (error) {
+        console.error('[AgentChat] rename failed:', error);
+        toast.error('Could not rename that conversation.');
+      }
+    },
+    [projectId, renameDraft, upsertConversation],
+  );
+
+  const handleDeleteConversation = useCallback(
+    async (conversationId: string) => {
+      if (!projectId) return;
+      try {
+        await API.chat.deleteConversation(projectId, conversationId);
+        removeConversation(conversationId);
+        if (currentConversationId === conversationId) {
+          // Refresh list and pick the new top.
+          const list = await API.chat.listConversations(projectId);
+          setConversations(list);
+          const next = list[0]?.id || null;
+          setCurrentConversationId(next);
+          if (next) {
+            const { messages: msgs } = await API.chat.getHistory(projectId, next);
+            setMessages(msgs);
+          } else {
+            setMessages([]);
+          }
+        }
+      } catch (error) {
+        console.error('[AgentChat] delete failed:', error);
+        toast.error('Could not delete that conversation.');
+      }
+    },
+    [projectId, currentConversationId, removeConversation, setConversations, setCurrentConversationId, setMessages],
+  );
+
+  const currentConversation = conversations.find((c) => c.id === currentConversationId) || null;
+  const conversationLabel = currentConversation?.title || 'Conversations';
 
   const handleSend = async () => {
     // Re-entry guard FIRST so a stuck isSending=true (from a prior throw
@@ -127,15 +301,34 @@ export function AgentChat() {
     setFocusedItem(null);
 
     setIsSending(true);
-    console.info('[AgentChat] POST /chat', { projectId: currentProject.id, mode: chatMode, contentLen: content.length });
+    console.info('[AgentChat] POST /chat', {
+      projectId: currentProject.id,
+      mode: chatMode,
+      contentLen: content.length,
+      conversationId: currentConversationId,
+    });
     try {
-      await API.chat.sendMessage(currentProject.id, { content, mode: chatMode, focusTarget, focusTargets });
-      const [history, snapshot] = await Promise.all([
-        API.chat.getHistory(currentProject.id),
+      const { conversationId: serverConvId } = await API.chat.sendMessage(currentProject.id, {
+        content,
+        mode: chatMode,
+        focusTarget,
+        focusTargets,
+        conversationId: currentConversationId || undefined,
+      });
+      // Server may have seeded a conversation if we sent without one
+      // (first message in a freshly-opened project) — sync up.
+      const activeConvId = serverConvId || currentConversationId;
+      if (serverConvId && serverConvId !== currentConversationId) {
+        setCurrentConversationId(serverConvId);
+      }
+      const [history, snapshot, convList] = await Promise.all([
+        API.chat.getHistory(currentProject.id, activeConvId || undefined),
         API.workspace.get(currentProject.id),
+        API.chat.listConversations(currentProject.id),
       ]);
-      setMessages(history);
+      setMessages(history.messages);
       hydrateWorkspace(snapshot);
+      setConversations(convList);
     } catch (error) {
       console.error('[AgentChat] send failed:', error);
       const message =
@@ -194,16 +387,118 @@ export function AgentChat() {
   return (
     <div className="agent-panel" data-testid="agent-panel">
       <div className="agent-header">
-        <span
-          className={`agent-status-dot ${isAgentConnected ? 'is-online' : 'is-offline'}`}
-          aria-label={isAgentConnected ? 'Agent connected' : 'Agent offline'}
-          title={isAgentConnected ? 'Connected to Morpheus' : 'Agent offline'}
-        />
         <div className="agent-header-copy">
           <span className="agent-header-kicker">Prompt the production</span>
           <span className="agent-header-title">Morpheus Wire</span>
         </div>
-        <div className="agent-header-status">{isAgentConnected ? 'Live' : 'Offline'}</div>
+        <div className="agent-conversations-anchor" ref={dropdownRef}>
+          <button
+            type="button"
+            className={`agent-conversations-trigger ${conversationsOpen ? 'is-open' : ''}`.trim()}
+            onClick={() => setConversationsOpen((open) => !open)}
+            disabled={!projectId}
+            aria-haspopup="listbox"
+            aria-expanded={conversationsOpen}
+            aria-label="Conversations"
+            title={conversationLabel}
+          >
+            <span className="agent-conversations-trigger-label">{conversationLabel}</span>
+            <ChevronDown size={14} className={`agent-conversations-chevron ${conversationsOpen ? 'is-open' : ''}`.trim()} />
+          </button>
+          {conversationsOpen && (
+            <div className="agent-conversations-dropdown" role="listbox">
+              <button
+                type="button"
+                className="agent-conversations-new"
+                onClick={() => void handleNewConversation()}
+              >
+                <MessageSquarePlus size={14} />
+                <span>New conversation</span>
+              </button>
+              <div className="agent-conversations-list">
+                {conversations.length === 0 ? (
+                  <div className="agent-conversations-empty">No conversations yet.</div>
+                ) : (
+                  conversations.map((conv) => {
+                    const isActive = conv.id === currentConversationId;
+                    const isRenaming = renamingId === conv.id;
+                    return (
+                      <div
+                        key={conv.id}
+                        className={`agent-conversations-row ${isActive ? 'is-active' : ''}`.trim()}
+                      >
+                        {isRenaming ? (
+                          <input
+                            className="agent-conversations-rename-input"
+                            value={renameDraft}
+                            onChange={(e) => setRenameDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleRenameSubmit(conv.id);
+                              } else if (e.key === 'Escape') {
+                                setRenamingId(null);
+                              }
+                            }}
+                            onBlur={() => void handleRenameSubmit(conv.id)}
+                            autoFocus
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            className="agent-conversations-row-main"
+                            onClick={() => void switchConversation(conv.id)}
+                            role="option"
+                            aria-selected={isActive}
+                          >
+                            <span className="agent-conversations-row-title">{conv.title || 'Untitled'}</span>
+                            {conv.preview && (
+                              <span className="agent-conversations-row-preview">{conv.preview}</span>
+                            )}
+                            <span className="agent-conversations-row-meta">
+                              <span>{conv.message_count} msg</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{formatRelative(conv.updated_at)}</span>
+                            </span>
+                          </button>
+                        )}
+                        {!isRenaming && (
+                          <div className="agent-conversations-row-actions">
+                            <button
+                              type="button"
+                              className="agent-conversations-row-action"
+                              aria-label="Rename conversation"
+                              title="Rename"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setRenamingId(conv.id);
+                                setRenameDraft(conv.title || '');
+                              }}
+                            >
+                              <Pencil size={12} />
+                            </button>
+                            <button
+                              type="button"
+                              className="agent-conversations-row-action danger"
+                              aria-label="Delete conversation"
+                              title="Delete"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleDeleteConversation(conv.id);
+                              }}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="agent-messages">

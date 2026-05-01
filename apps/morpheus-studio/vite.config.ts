@@ -15,10 +15,15 @@ const APP_COMMIT = (
 // Backend gateway used by the Vite dev server proxy. In production the
 // gateway serves both the bundled HTML and the API under one origin, so
 // relative `fetch('/auth/config')` calls "just work". Locally the Vite
-// dev server is on :5173 while the gateway is on :8000, so any relative
-// API path needs to be proxied through — otherwise the frontend gets the
-// index.html for its API calls.
-const GATEWAY_URL = process.env.VITE_API_URL || 'http://localhost:8000';
+// dev server is on :5173 while the gateway is on :3000 (per .env.local
+// PORT=3000, which web_gateway.py reads via os.getenv("PORT", "8000")),
+// so any relative API path needs to be proxied through — otherwise the
+// frontend gets the index.html for its API calls. Honor process.env.PORT
+// when present so a developer who overrides PORT for the gateway also
+// gets the matching proxy target with no extra setup.
+const GATEWAY_URL =
+  process.env.VITE_API_URL ||
+  (process.env.PORT ? `http://localhost:${process.env.PORT}` : 'http://localhost:3000');
 const GATEWAY_WS_URL = GATEWAY_URL.replace(/^http/i, 'ws');
 const PROXY_PATHS = [
   '/auth',

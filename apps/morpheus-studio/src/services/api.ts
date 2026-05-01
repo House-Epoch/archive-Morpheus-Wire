@@ -1293,15 +1293,43 @@ export const VideoAPI = {
 // Agent Chat API
 // ============================================================================
 
-export const AgentChatAPI = {
-  // GET /api/projects/:id/chat - Get chat history
-  getHistory: async (projectId: string): Promise<AgentMessage[]> =>
-    (await fetchApi<AgentMessage[]>(`/api/projects/${projectId}/chat`)).map(normalizeAgentMessage),
+export interface ChatConversationSummary {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  message_count: number;
+  preview: string;
+}
 
-  // POST /api/projects/:id/chat - Send message to agent
+export const AgentChatAPI = {
+  // GET /api/projects/:id/chat - Returns {conversation_id, messages}.
+  // Older callers that only need the messages can pass through .messages;
+  // new callers receive the conversation_id for state binding.
+  getHistory: async (
+    projectId: string,
+    conversationId?: string,
+  ): Promise<{ conversationId: string; messages: AgentMessage[] }> => {
+    const qs = conversationId ? `?conversation_id=${encodeURIComponent(conversationId)}` : '';
+    const payload = await fetchApi<{ conversation_id: string; messages: AgentMessage[] } | AgentMessage[]>(
+      `/api/projects/${projectId}/chat${qs}`,
+    );
+    // Tolerate the legacy bare-array shape so a stale gateway during
+    // rolling deploy doesn't break the studio mid-deploy.
+    if (Array.isArray(payload)) {
+      return { conversationId: '', messages: payload.map(normalizeAgentMessage) };
+    }
+    return {
+      conversationId: payload.conversation_id || '',
+      messages: (payload.messages || []).map(normalizeAgentMessage),
+    };
+  },
+
+  // POST /api/projects/:id/chat - Send message to agent.
   sendMessage: async (projectId: string, data: {
     content: string;
     mode?: 'suggest' | 'apply' | 'regenerate';
+    conversationId?: string;
     focusTarget?: {
       type: 'storyboard' | 'entity' | 'scene' | 'frame' | 'cast' | 'location' | 'prop';
       id: string;
@@ -1312,15 +1340,21 @@ export const AgentChatAPI = {
       id: string;
       name: string;
     }>;
-  }): Promise<{ response: AgentMessage }> => {
-    const payload = await fetchApi<{ response: AgentMessage }>(`/api/projects/${projectId}/chat`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-    return { response: normalizeAgentMessage(payload.response) };
+  }): Promise<{ response: AgentMessage; conversationId: string }> => {
+    const payload = await fetchApi<{ response: AgentMessage; conversation_id?: string }>(
+      `/api/projects/${projectId}/chat`,
+      {
+        method: 'POST',
+        body: JSON.stringify(data),
+      },
+    );
+    return {
+      response: normalizeAgentMessage(payload.response),
+      conversationId: payload.conversation_id || data.conversationId || '',
+    };
   },
 
-  // POST /api/projects/:id/chat/focus - Set focus context
+  // POST /api/projects/:id/chat/focus - Set focus context.
   setFocus: (projectId: string, focus: {
     type: string;
     id: string;
@@ -1331,9 +1365,56 @@ export const AgentChatAPI = {
       body: JSON.stringify({ focus }),
     }),
 
-  // DELETE /api/projects/:id/chat - Clear chat history
-  clear: (projectId: string): Promise<void> =>
-    fetchApi(`/api/projects/${projectId}/chat`, { method: 'DELETE' }),
+  // DELETE /api/projects/:id/chat - Clear current (or specified) conversation's messages.
+  clear: (projectId: string, conversationId?: string): Promise<void> => {
+    const qs = conversationId ? `?conversation_id=${encodeURIComponent(conversationId)}` : '';
+    return fetchApi(`/api/projects/${projectId}/chat${qs}`, { method: 'DELETE' });
+  },
+
+  // GET /api/projects/:id/chat/conversations - List all conversations for the project.
+  listConversations: async (projectId: string): Promise<ChatConversationSummary[]> => {
+    const payload = await fetchApi<{ conversations: ChatConversationSummary[] }>(
+      `/api/projects/${projectId}/chat/conversations`,
+    );
+    return payload.conversations || [];
+  },
+
+  // POST /api/projects/:id/chat/conversations - Create a new conversation slot.
+  createConversation: async (
+    projectId: string,
+    title?: string,
+  ): Promise<ChatConversationSummary> => {
+    const payload = await fetchApi<{ conversation: ChatConversationSummary }>(
+      `/api/projects/${projectId}/chat/conversations`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ title: title || null }),
+      },
+    );
+    return payload.conversation;
+  },
+
+  // PATCH /api/projects/:id/chat/conversations/:conv_id - Rename a conversation.
+  renameConversation: async (
+    projectId: string,
+    conversationId: string,
+    title: string,
+  ): Promise<ChatConversationSummary> => {
+    const payload = await fetchApi<{ conversation: ChatConversationSummary }>(
+      `/api/projects/${projectId}/chat/conversations/${encodeURIComponent(conversationId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ title }),
+      },
+    );
+    return payload.conversation;
+  },
+
+  // DELETE /api/projects/:id/chat/conversations/:conv_id - Remove a conversation entirely.
+  deleteConversation: (projectId: string, conversationId: string): Promise<void> =>
+    fetchApi(`/api/projects/${projectId}/chat/conversations/${encodeURIComponent(conversationId)}`, {
+      method: 'DELETE',
+    }),
 };
 
 // ============================================================================

@@ -755,8 +755,8 @@ export function useAgentChat(projectId: string | null) {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const data = await API.chat.getHistory(projectId);
-      setMessages(data);
+      const { messages } = await API.chat.getHistory(projectId);
+      setMessages(messages);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch history');
     } finally {

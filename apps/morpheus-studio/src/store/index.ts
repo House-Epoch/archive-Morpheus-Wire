@@ -99,6 +99,14 @@ interface MorpheusState {
   focusedItem: { type: string; id: string; name: string } | null;
   setFocusedItem: (item: { type: string; id: string; name: string } | null) => void;
 
+  // Conversations (multi-thread chat per project, LLM-standard pattern).
+  conversations: import('../services/api').ChatConversationSummary[];
+  setConversations: (conversations: import('../services/api').ChatConversationSummary[]) => void;
+  upsertConversation: (entry: import('../services/api').ChatConversationSummary) => void;
+  removeConversation: (conversationId: string) => void;
+  currentConversationId: string | null;
+  setCurrentConversationId: (id: string | null) => void;
+
   // Active Tab
   activeTab: TabType;
   setActiveTab: (tab: TabType) => void;
@@ -413,6 +421,30 @@ export const useMorpheusStore = create<MorpheusState>()(
         })),
       focusedItem: null,
       setFocusedItem: (item) => set({ focusedItem: item }),
+
+      // Conversations
+      conversations: [],
+      setConversations: (conversations) => set({ conversations }),
+      upsertConversation: (entry) =>
+        set((state) => {
+          const existing = state.conversations.findIndex((c) => c.id === entry.id);
+          if (existing < 0) {
+            return { conversations: [entry, ...state.conversations] };
+          }
+          const next = [...state.conversations];
+          next[existing] = entry;
+          // Re-sort by updated_at desc so the newly-touched one floats up.
+          next.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+          return { conversations: next };
+        }),
+      removeConversation: (conversationId) =>
+        set((state) => ({
+          conversations: state.conversations.filter((c) => c.id !== conversationId),
+          currentConversationId:
+            state.currentConversationId === conversationId ? null : state.currentConversationId,
+        })),
+      currentConversationId: null,
+      setCurrentConversationId: (id) => set({ currentConversationId: id }),
 
       // Active Tab
       activeTab: 'outline',

@@ -122,7 +122,7 @@ export function MobileAgentChat() {
         API.chat.getHistory(currentProject.id),
         API.workspace.get(currentProject.id),
       ]);
-      setMessages(history);
+      setMessages(history.messages);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to send mobile Morpheus message:', error);

@@ -1084,10 +1084,19 @@ class UIChatMessageRequest(BaseModel):
     mode: str = "suggest"
     focusTarget: Optional[dict[str, Any]] = None
     focusTargets: list[dict[str, Any]] = Field(default_factory=list)
+    conversationId: Optional[str] = None
 
 
 class UIFocusRequest(BaseModel):
     focus: Optional[dict[str, Any]] = None
+
+
+class UIConversationCreateRequest(BaseModel):
+    title: Optional[str] = None
+
+
+class UIConversationRenameRequest(BaseModel):
+    title: str
 
 
 class UIApprovalRequest(BaseModel):
@@ -1599,19 +1608,187 @@ async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
 
 
 def _chat_history_path() -> Path:
+    """Legacy single-conversation history path. Kept only for migration."""
     path = PROJECT_DIR / "logs" / "ui_chat_history.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
 
 
-def _load_chat_history() -> list[dict[str, Any]]:
-    data = load_json(_chat_history_path(), [])
+# Multi-conversation storage. The agent-chat surface used to keep one
+# flat list per project (logs/ui_chat_history.json). Operators reported
+# losing context when leaving and returning, plus no way to fork a new
+# topic without nuking the old. New layout:
+#
+#   logs/morpheus_conversations/
+#     index.json                  # [{id, title, created_at, updated_at,
+#                                 #   message_count, preview}, ...]
+#     <conversation_id>.json      # the per-conversation message list
+#
+# On first read after the migration ships, the legacy single-history
+# file is folded into one conversation labeled "Initial conversation"
+# so no message is lost.
+def _conversations_dir() -> Path:
+    path = PROJECT_DIR / "logs" / "morpheus_conversations"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _conversations_index_path() -> Path:
+    return _conversations_dir() / "index.json"
+
+
+def _conversation_path(conversation_id: str) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9_-]", "", conversation_id or "")
+    if not safe:
+        raise ValueError(f"invalid conversation_id: {conversation_id!r}")
+    return _conversations_dir() / f"{safe}.json"
+
+
+def _new_conversation_id() -> str:
+    return f"conv_{int(datetime.now(timezone.utc).timestamp() * 1000)}"
+
+
+def _load_conversations_index() -> list[dict[str, Any]]:
+    data = load_json(_conversations_index_path(), [])
     return data if isinstance(data, list) else []
 
 
-def _save_chat_history(history: list[dict[str, Any]]) -> None:
-    path = _chat_history_path()
+def _save_conversations_index(index: list[dict[str, Any]]) -> None:
+    path = _conversations_index_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
+
+
+def _load_conversation_history(conversation_id: str) -> list[dict[str, Any]]:
+    data = load_json(_conversation_path(conversation_id), [])
+    return data if isinstance(data, list) else []
+
+
+def _save_conversation_history(conversation_id: str, history: list[dict[str, Any]]) -> None:
+    path = _conversation_path(conversation_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
+
+
+def _conversation_preview(history: list[dict[str, Any]]) -> str:
+    for message in history:
+        if message.get("role") == "user":
+            content = str(message.get("content") or "").strip()
+            if content:
+                return content[:120]
+    return ""
+
+
+def _touch_conversation_in_index(
+    conversation_id: str,
+    *,
+    title: str | None = None,
+    preview: str | None = None,
+    message_count: int | None = None,
+) -> dict[str, Any]:
+    index = _load_conversations_index()
+    now = datetime.now(timezone.utc).isoformat()
+    for entry in index:
+        if entry.get("id") == conversation_id:
+            entry["updated_at"] = now
+            if title is not None:
+                entry["title"] = title
+            if preview is not None:
+                entry["preview"] = preview
+            if message_count is not None:
+                entry["message_count"] = int(message_count)
+            _save_conversations_index(index)
+            return entry
+    # Not in index → seed a new entry.
+    entry = {
+        "id": conversation_id,
+        "title": title or "New conversation",
+        "created_at": now,
+        "updated_at": now,
+        "message_count": int(message_count or 0),
+        "preview": preview or "",
+    }
+    index.append(entry)
+    _save_conversations_index(index)
+    return entry
+
+
+def _ensure_default_conversation() -> str:
+    """Return the id of an existing conversation, creating/migrating one if none.
+
+    Two seed paths:
+      1. Legacy ui_chat_history.json present, no conversations folder yet
+         → migrate that flat history into a single "Initial conversation".
+      2. Nothing present → create an empty "New conversation" so the UI
+         always has a current conversation to write into.
+    """
+    index = _load_conversations_index()
+    if index:
+        # Sort by updated_at descending so the most-recent is the default.
+        index_sorted = sorted(
+            index,
+            key=lambda entry: entry.get("updated_at") or "",
+            reverse=True,
+        )
+        return str(index_sorted[0].get("id"))
+
+    legacy_path = _chat_history_path()
+    legacy_history: list[dict[str, Any]] = []
+    if legacy_path.exists():
+        legacy_data = load_json(legacy_path, [])
+        if isinstance(legacy_data, list) and legacy_data:
+            legacy_history = legacy_data
+
+    conversation_id = _new_conversation_id()
+    if legacy_history:
+        _save_conversation_history(conversation_id, legacy_history)
+        _touch_conversation_in_index(
+            conversation_id,
+            title="Initial conversation",
+            preview=_conversation_preview(legacy_history),
+            message_count=len(legacy_history),
+        )
+    else:
+        _save_conversation_history(conversation_id, [])
+        _touch_conversation_in_index(
+            conversation_id,
+            title="New conversation",
+            preview="",
+            message_count=0,
+        )
+    return conversation_id
+
+
+def _resolve_conversation_id(conversation_id: str | None) -> str:
+    """Map an optional caller-provided conversation_id to a real one.
+
+    A null id seeds the default (which may be the legacy migration). An
+    id that doesn't exist on disk also falls back to the default — this
+    keeps the UI from getting stuck on a stale id from localStorage.
+    """
+    if conversation_id:
+        try:
+            if _conversation_path(conversation_id).exists():
+                return conversation_id
+        except ValueError:
+            pass
+    return _ensure_default_conversation()
+
+
+def _load_chat_history(conversation_id: str | None = None) -> list[dict[str, Any]]:
+    """Return the message list for the given (or default) conversation."""
+    conv_id = _resolve_conversation_id(conversation_id)
+    return _load_conversation_history(conv_id)
+
+
+def _save_chat_history(history: list[dict[str, Any]], conversation_id: str | None = None) -> None:
+    conv_id = _resolve_conversation_id(conversation_id)
+    _save_conversation_history(conv_id, history)
+    _touch_conversation_in_index(
+        conv_id,
+        preview=_conversation_preview(history),
+        message_count=len(history),
+    )
 
 
 def _chat_focus_path() -> Path:
@@ -6400,15 +6577,20 @@ async def retry_worker(project_id: str, worker_id: str):
 
 
 @app.get("/api/projects/{project_id}/chat")
-async def get_project_chat(project_id: str):
+async def get_project_chat(project_id: str, conversation_id: str | None = None):
     _assert_project(project_id)
-    return _load_chat_history()
+    conv_id = _resolve_conversation_id(conversation_id)
+    return {
+        "conversation_id": conv_id,
+        "messages": _load_conversation_history(conv_id),
+    }
 
 
 @app.post("/api/projects/{project_id}/chat")
 async def send_project_chat(project_id: str, req: UIChatMessageRequest):
     _assert_project(project_id)
-    history = _load_chat_history()
+    conv_id = _resolve_conversation_id(req.conversationId)
+    history = _load_conversation_history(conv_id)
     user_message = {
         "id": f"user-{int(datetime.now(timezone.utc).timestamp() * 1000)}",
         "role": "user",
@@ -6424,18 +6606,20 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
     # so we can see request-in-flight even if the LLM hangs forever.
     _chat_start = time.monotonic()
     LOGGER.info(
-        "morpheus_chat_request_received project=%s mode=%s content_len=%d focus=%s",
+        "morpheus_chat_request_received project=%s mode=%s content_len=%d focus=%s conv=%s",
         project_id,
         req.mode,
         len(req.content or ""),
         bool(req.focusTarget),
+        conv_id,
     )
     response_text = _run_morpheus_chat(req.content, req.focusTarget, req.focusTargets, req.mode)
     LOGGER.info(
-        "morpheus_chat_request_completed project=%s elapsed=%.2fs response_len=%d",
+        "morpheus_chat_request_completed project=%s elapsed=%.2fs response_len=%d conv=%s",
         project_id,
         time.monotonic() - _chat_start,
         len(response_text or ""),
+        conv_id,
     )
     display_text, attachments = extract_visual_references(response_text)
     agent_message = {
@@ -6447,8 +6631,24 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
         "attachments": attachments,
     }
     history.append(agent_message)
-    _save_chat_history(history)
-    return {"response": agent_message}
+    _save_conversation_history(conv_id, history)
+    # Auto-title from the first user message — only if title is still the
+    # placeholder. Keeps the dropdown readable without forcing the user
+    # to name every conversation by hand.
+    index = _load_conversations_index()
+    entry = next((e for e in index if e.get("id") == conv_id), None)
+    auto_title = None
+    if entry and entry.get("title") in {None, "", "New conversation"}:
+        first_user = next((m.get("content") for m in history if m.get("role") == "user"), "")
+        if first_user:
+            auto_title = str(first_user).strip().split("\n", 1)[0][:60]
+    _touch_conversation_in_index(
+        conv_id,
+        title=auto_title,
+        preview=_conversation_preview(history),
+        message_count=len(history),
+    )
+    return {"response": agent_message, "conversation_id": conv_id}
 
 
 @app.post("/api/projects/{project_id}/chat/focus")
@@ -6459,10 +6659,73 @@ async def set_project_chat_focus(project_id: str, req: UIFocusRequest):
 
 
 @app.delete("/api/projects/{project_id}/chat")
-async def clear_project_chat(project_id: str):
+async def clear_project_chat(project_id: str, conversation_id: str | None = None):
+    """Wipe one conversation's messages (defaults to current). Keeps the
+    conversation row in the index so the user doesn't lose its slot in
+    the dropdown — to remove entirely, hit DELETE on the conversation
+    resource itself."""
     _assert_project(project_id)
-    _save_chat_history([])
+    conv_id = _resolve_conversation_id(conversation_id)
+    _save_conversation_history(conv_id, [])
+    _touch_conversation_in_index(conv_id, preview="", message_count=0)
     _save_chat_focus(None)
+    return {"ok": True, "conversation_id": conv_id}
+
+
+@app.get("/api/projects/{project_id}/chat/conversations")
+async def list_project_chat_conversations(project_id: str):
+    _assert_project(project_id)
+    # Seed at least one conversation so the UI has something to render
+    # on first project open (also handles the legacy-history migration).
+    _ensure_default_conversation()
+    index = sorted(
+        _load_conversations_index(),
+        key=lambda entry: entry.get("updated_at") or "",
+        reverse=True,
+    )
+    return {"conversations": index}
+
+
+@app.post("/api/projects/{project_id}/chat/conversations")
+async def create_project_chat_conversation(project_id: str, req: UIConversationCreateRequest):
+    _assert_project(project_id)
+    conv_id = _new_conversation_id()
+    _save_conversation_history(conv_id, [])
+    entry = _touch_conversation_in_index(
+        conv_id,
+        title=(req.title or "").strip() or "New conversation",
+        preview="",
+        message_count=0,
+    )
+    return {"conversation": entry}
+
+
+@app.patch("/api/projects/{project_id}/chat/conversations/{conv_id}")
+async def rename_project_chat_conversation(
+    project_id: str,
+    conv_id: str,
+    req: UIConversationRenameRequest,
+):
+    _assert_project(project_id)
+    if not _conversation_path(conv_id).exists():
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    title = (req.title or "").strip() or "New conversation"
+    entry = _touch_conversation_in_index(conv_id, title=title)
+    return {"conversation": entry}
+
+
+@app.delete("/api/projects/{project_id}/chat/conversations/{conv_id}")
+async def delete_project_chat_conversation(project_id: str, conv_id: str):
+    _assert_project(project_id)
+    path = _conversation_path(conv_id)
+    if path.exists():
+        path.unlink()
+    index = [entry for entry in _load_conversations_index() if entry.get("id") != conv_id]
+    _save_conversations_index(index)
+    # If we deleted the last one, seed a fresh default so the UI never
+    # finds itself with zero conversations to render.
+    if not index:
+        _ensure_default_conversation()
     return {"ok": True}
 
 
