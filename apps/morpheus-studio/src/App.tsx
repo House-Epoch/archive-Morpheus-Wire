@@ -1,18 +1,30 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { EmailOtpType, Session, SupabaseClient } from '@supabase/supabase-js';
 import { useMorpheusStore } from './store';
 import { Navigation } from './components/Navigation';
 import { HomeScreen } from './components/HomeScreen';
 import { OnboardingWizard } from './components/OnboardingWizard';
-import { ProjectWorkspace } from './components/ProjectWorkspace';
 import { GrainOverlay } from './components/GrainOverlay';
-import { VideoExportWizard } from './components/VideoExportWizard';
 import { AccessPortal } from './components/AccessPortal';
 import { AuthActionPage } from './components/AuthActionPage';
 import { InvitationPage } from './components/InvitationPage';
-import { TeamConsoleWorkspace } from './components/TeamConsoleWorkspace';
 import { LoadingScreen } from './components/LoadingScreen';
 import { TutorialOverlay } from './components/TutorialOverlay';
+
+// Surfaces a typical authed home view doesn't need at first paint
+// are split into async chunks so the home cold-start ships ~200-300 KB
+// less. React.lazy needs a default export, but our components are all
+// named exports — wrap with `then(m => ({ default: m.X }))` to keep
+// the named exports intact for tests / storybook.
+const ProjectWorkspace = lazy(() =>
+  import('./components/ProjectWorkspace').then((m) => ({ default: m.ProjectWorkspace })),
+);
+const TeamConsoleWorkspace = lazy(() =>
+  import('./components/TeamConsoleWorkspace').then((m) => ({ default: m.TeamConsoleWorkspace })),
+);
+const VideoExportWizard = lazy(() =>
+  import('./components/VideoExportWizard').then((m) => ({ default: m.VideoExportWizard })),
+);
 import { bridgeService, setApiAccessToken, setAuthRefreshHandler, setBridgeAccessToken } from './services';
 import {
   AUTH_ACTION_PATH,
@@ -367,9 +379,15 @@ function StudioRuntime({
       <main className={`main-content ${showNavigation ? '' : 'without-navigation'}`.trim()}>
         {currentView === 'home' && <HomeScreen />}
         {currentView === 'onboarding' && <OnboardingWizard />}
-        {currentView === 'project' && <ProjectWorkspace />}
+        {currentView === 'project' && (
+          <Suspense fallback={<LoadingScreen message="Loading workspace…" />}>
+            <ProjectWorkspace />
+          </Suspense>
+        )}
       </main>
-      <VideoExportWizard />
+      <Suspense fallback={null}>
+        <VideoExportWizard />
+      </Suspense>
       {/* CONCURRENCY_ROADMAP E3 — minimal build-version footer.
           Reads the commit sha vite stamped at build time so "what's
           live?" is a one-glance check during incident triage.
@@ -1066,16 +1084,18 @@ function App() {
 
     if (surface === 'team_console' && bootstrap.viewer.canSeeAdminPanel) {
       return (
-        <TeamConsoleWorkspace
-          viewer={bootstrap.viewer}
-          supportEmail={supportEmail}
-          accessToken={session.access_token}
-          onBack={() => moveToSurface('studio')}
-          onOpenLanding={() => moveToSurface('landing')}
-          onSignOut={() => {
-            void resetAccessFlow();
-          }}
-        />
+        <Suspense fallback={<LoadingScreen message="Loading Team Console…" />}>
+          <TeamConsoleWorkspace
+            viewer={bootstrap.viewer}
+            supportEmail={supportEmail}
+            accessToken={session.access_token}
+            onBack={() => moveToSurface('studio')}
+            onOpenLanding={() => moveToSurface('landing')}
+            onSignOut={() => {
+              void resetAccessFlow();
+            }}
+          />
+        </Suspense>
       );
     }
 
