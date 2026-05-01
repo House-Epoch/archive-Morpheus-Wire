@@ -4849,13 +4849,12 @@
   object-position: center center;
 }
 
-/* Image-as-card layout: when the card has an image, it fills the
-   full card and the overlay carries the meta. Without an image the
-   info panel renders below the placeholder slot (existing layout).
-   Cast cards always show the overlay (no hover gate) — they're the
-   primary identity surface. */
+/* Image-as-card layout: image fills the full card; the overlay
+   carries name + caption + tag chips and is REVEALED ON HOVER so the
+   art reads first and the metadata layers in only when the operator
+   wants it. Card aspect ratio matches the underlying media (cast 1:1,
+   location 16/9, prop 3/4) so no padding or letterboxing. */
 .entity-card.has-image {
-  /* Card box equals the image box — no separate text panel below. */
   padding: 0;
 }
 
@@ -4863,14 +4862,52 @@
   height: 100%;
 }
 
-.entity-card-cast.has-image .entity-card-overlay,
-.entity-card.has-image:not(.entity-card-wide) .entity-card-overlay {
-  /* Always visible (no hover-reveal) — cast/prop overlays stay on so
-     the operator can read identity without hovering. Wide
-     (location) cards keep the existing hover-reveal pattern from
-     entity-card-wide above. */
+/* Hover-reveal overlay (every card type — cast, prop, wide
+   locations all share the same pattern). Default opacity 0 + slight
+   translateY for a subtle slide-up on enter. */
+.entity-card.has-image .entity-card-overlay {
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.entity-card.has-image:hover .entity-card-overlay,
+.entity-card.has-image:focus-within .entity-card-overlay,
+.entity-card.has-image.is-selected .entity-card-overlay {
   opacity: 1;
   transform: translateY(0);
+}
+
+/* State-tag chip strip — sits inside the hover overlay above the
+   description so the operator sees which clothing/condition states
+   exist for a cast at a glance. Variant cards highlight their own
+   tag; base cast lists every declared state_variant tag. */
+.entity-card-tag-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.entity-card-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(101, 211, 255, 0.18);
+  border: 1px solid rgba(101, 211, 255, 0.45);
+  color: var(--accent-strong);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 600;
+}
+
+.entity-card-tag.is-active {
+  background: rgba(245, 158, 11, 0.28);
+  border-color: rgba(245, 158, 11, 0.65);
+  color: #f59e0b;
 }
 
 /* Variant cards get a subtle outline so the operator can tell them

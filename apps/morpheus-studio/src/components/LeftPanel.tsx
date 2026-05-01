@@ -161,6 +161,22 @@ export function LeftPanel() {
             {cast.map((member) => {
               const hasImage = Boolean(member.thumbnailUrl || member.imageUrl);
               const isVariant = member.type === 'cast_variant';
+              // Tags shown on the hover overlay:
+              //   - Base cast: list every declared state_variant tag.
+              //   - Variant card: highlight its own tag (active) so the
+              //     operator can spot which state this card represents.
+              const variantOwnTag =
+                isVariant && (member.metadata as Record<string, unknown> | undefined)?.tag
+                  ? String((member.metadata as Record<string, unknown>).tag)
+                  : null;
+              const tagChips: Array<{ label: string; active: boolean }> = isVariant
+                ? variantOwnTag
+                  ? [{ label: variantOwnTag.replace(/_/g, ' '), active: true }]
+                  : []
+                : (member.stateVariants ?? []).map((v) => ({
+                    label: v.tag.replace(/_/g, ' '),
+                    active: false,
+                  }));
               return (
                 <div
                   key={member.id}
@@ -188,6 +204,18 @@ export function LeftPanel() {
                         <span className="entity-card-type entity-card-type-overlay">
                           {isVariant ? 'Cast variant' : 'Cast'}
                         </span>
+                        {tagChips.length > 0 && (
+                          <div className="entity-card-tag-strip">
+                            {tagChips.map((chip) => (
+                              <span
+                                key={chip.label}
+                                className={`entity-card-tag ${chip.active ? 'is-active' : ''}`.trim()}
+                              >
+                                {chip.label}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                         {member.description && (
                           <p className="entity-card-story-summary entity-card-story-summary-overlay">{member.description}</p>
                         )}
@@ -201,6 +229,18 @@ export function LeftPanel() {
                         {getStatusIcon(member.status)}
                       </div>
                       <span className="entity-card-type">{isVariant ? 'Cast variant' : 'Cast'}</span>
+                      {tagChips.length > 0 && (
+                        <div className="entity-card-tag-strip" style={{ marginTop: 6 }}>
+                          {tagChips.map((chip) => (
+                            <span
+                              key={chip.label}
+                              className={`entity-card-tag ${chip.active ? 'is-active' : ''}`.trim()}
+                            >
+                              {chip.label}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '6px', lineHeight: 1.4 }}>
                         {member.description}
                       </p>
