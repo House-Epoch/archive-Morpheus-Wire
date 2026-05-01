@@ -2654,6 +2654,7 @@ async def main() -> None:
         )
 
     last_rep_health_publish = 0.0
+    last_worker_heartbeat = 0.0
 
     async def _publish_rep_health_if_due() -> None:
         nonlocal last_rep_health_publish
@@ -2677,6 +2678,49 @@ async def main() -> None:
             log_exception(
                 LOGGER,
                 "worker_rep_health_coordination_failed",
+                exc,
+                level=logging.WARNING,
+                worker_name=WORKER_NAME,
+            )
+
+    async def _publish_worker_heartbeat_if_due() -> None:
+        """Periodic worker-process heartbeat into worker_health_signals.
+
+        SystemHealth hub (Team Console) reads worker_health_signals and
+        was rendering empty because only the per-Replicate-call rep
+        publisher fired — so an idle worker (no jobs, no Replicate
+        traffic) never appeared on the dashboard. This row is the
+        worker process itself: alive, in_flight, breaker (open if jobs
+        are misbehaving), so an operator can tell at a glance whether
+        the queue has consumers without grepping Railway logs.
+
+        Cheap upsert keyed by (worker_name, service_name='worker').
+        Interval matches REP_HEALTH_PUBLISH_INTERVAL_S so the row
+        never goes stale faster than the SystemHealth hub's freshness
+        threshold.
+        """
+        nonlocal last_worker_heartbeat
+        now = time.monotonic()
+        if now - last_worker_heartbeat < REP_HEALTH_PUBLISH_INTERVAL_SECONDS:
+            return
+        last_worker_heartbeat = now
+        try:
+            stats = {
+                "avg_latency_ms": 0.0,
+                "p99_latency_ms": 0.0,
+                "error_rate_60s": 0.0,
+            }
+            await publish_health_signal(
+                persistence,
+                WORKER_NAME,
+                "worker",
+                _REPLICATE_BREAKER,  # worker-level breaker proxy: open ⇒ workload distress
+                stats,
+            )
+        except Exception as exc:  # pragma: no cover - observability best-effort
+            log_exception(
+                LOGGER,
+                "worker_heartbeat_publish_failed",
                 exc,
                 level=logging.WARNING,
                 worker_name=WORKER_NAME,
@@ -2809,6 +2853,7 @@ async def main() -> None:
     try:
         while True:
             await _publish_rep_health_if_due()
+            await _publish_worker_heartbeat_if_due()
             if local_claims_blocked:
                 await asyncio.sleep(max(POLL_INTERVAL_SECONDS, 5.0))
                 continue
