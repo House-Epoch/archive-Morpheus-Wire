@@ -277,6 +277,19 @@ export function HomeScreen() {
     setOpeningProjectId(project.id);
     rememberProject(project.id);
     selectProject(project);
+    // Decide the destination view from the project's status here at
+    // click time — this is the user-driven intent path. The App.tsx
+    // auto-resume effect intentionally skips drafts on fresh loads to
+    // avoid ambushing operators back into stale wizards (commit
+    // 359b961). Without this explicit setCurrentView, clicking a
+    // draft card would silently no-op (live-reported regression on
+    // Windows: "clicking on a project fails to open").
+    const status = String(project.status || '').toLowerCase();
+    if (status === 'onboarding' || status === 'draft') {
+      setCurrentView('onboarding');
+    } else {
+      setCurrentView('project');
+    }
     try {
       const selected = await bridgeService.selectProject(project.id);
       if (!selected) {
