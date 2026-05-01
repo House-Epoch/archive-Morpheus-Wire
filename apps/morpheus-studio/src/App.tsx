@@ -12,6 +12,7 @@ import { AuthActionPage } from './components/AuthActionPage';
 import { InvitationPage } from './components/InvitationPage';
 import { TeamConsoleWorkspace } from './components/TeamConsoleWorkspace';
 import { LoadingScreen } from './components/LoadingScreen';
+import { BrandBackdrop } from './components/BrandBackdrop';
 // react-joyride v2 + react-floater both declare React peer 15-18 and
 // crash under React 19 (white-screens the whole app). Tour mount is
 // disabled until joyride v3 is wired in. Help menu's Tour button still
@@ -329,6 +330,7 @@ function StudioRuntime({
 
   return (
     <div className="app">
+      <BrandBackdrop />
       <GrainOverlay />
       {showNavigation ? (
         <Navigation
