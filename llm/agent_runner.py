@@ -95,7 +95,13 @@ def _run_print_mode(args: argparse.Namespace) -> int:
         content = client.generate_text_with_tools(
             prompt=args.prompt or "",
             system_prompt=system_prompt,
-            tools=build_project_tools(),
+            # Pipeline agents (creative_coordinator at Phase 1, prose
+            # workers at 1b, frame enrichers, etc) need raw
+            # write_project_file / append_project_file to create
+            # outputs from scratch — outline_skeleton.md doesn't exist
+            # before Phase 1 runs. The chat-mode operator agent
+            # (llm/morpheus_agent.py) does NOT use this code path.
+            tools=build_project_tools(allow_raw_writes=True),
             tool_executor=tool_executor,
             model=tool_model,
             task_hint=tool_task_hint,

@@ -56,9 +56,22 @@ _WRITE_ONLY_PROJECT_PREFIXES = (
 
 
 
-def build_project_tools() -> list[dict[str, Any]]:
-    """Return JSON-schema tool specs for project-scoped agent execution."""
-    return [
+def build_project_tools(*, allow_raw_writes: bool = False) -> list[dict[str, Any]]:
+    """Return JSON-schema tool specs for project-scoped agent execution.
+
+    `allow_raw_writes` (default False): chat-mode operator agent doesn't
+    get raw write_project_file / append_project_file tools — it must
+    use the structured edit_skeleton_section / edit_scene_draft skill
+    wrappers so every change is auto-stashed for restore.
+
+    Pipeline agents (creative_coordinator at Phase 1, prose workers at
+    Phase 1b, etc.) NEED to create files from scratch — outline_skeleton.
+    md doesn't exist before Phase 1 runs, so the structured editors
+    can't create it. They get allow_raw_writes=True. Live audit caught
+    Phase 1 hanging at "outline_skeleton.md missing after skeleton pass"
+    because the agent had no way to write it.
+    """
+    tools: list[dict[str, Any]] = [
         {
             "type": "function",
             "name": "query_graph_database",
@@ -420,6 +433,51 @@ def build_project_tools() -> list[dict[str, Any]]:
             },
         },
     ]
+    if allow_raw_writes:
+        tools.extend([
+            {
+                "type": "function",
+                "name": "write_project_file",
+                "description": (
+                    "Write a file in the project sandbox. Overwrites if it exists, "
+                    "creates intermediate directories. Use this for outputs that "
+                    "the structured editors don't cover — outline_skeleton.md, scene "
+                    "draft initial creation, manifest writes. The chat-mode operator "
+                    "agent does NOT have this tool; only pipeline agents do."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {
+                            "type": "string",
+                            "description": "Project-relative path.",
+                        },
+                        "content": {
+                            "type": "string",
+                            "description": "Full file contents.",
+                        },
+                    },
+                    "required": ["path", "content"],
+                },
+            },
+            {
+                "type": "function",
+                "name": "append_project_file",
+                "description": (
+                    "Append text to a project-sandbox file. Creates the file if "
+                    "missing. Pipeline-agent only."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string"},
+                        "content": {"type": "string"},
+                    },
+                    "required": ["path", "content"],
+                },
+            },
+        ])
+    return tools
 
 
 def make_project_tool_executor(
@@ -1263,6 +1321,15 @@ def make_project_tool_executor(
             start_line=kwargs.get("start_line"),
             end_line=kwargs.get("end_line"),
             max_chars=kwargs.get("max_chars"),
+        ),
+        # Raw writes — only surfaced when build_project_tools(
+        # allow_raw_writes=True). Chat-mode operator agent ignores
+        # these because they're never advertised on its tool list.
+        "write_project_file": lambda **kwargs: _write_file(
+            kwargs["path"], kwargs["content"]
+        ),
+        "append_project_file": lambda **kwargs: _append_file(
+            kwargs["path"], kwargs["content"]
         ),
         "read_pdf": lambda **kwargs: _read_pdf(
             kwargs["path"],
