@@ -2489,6 +2489,21 @@ async def auth_lookup(email: str) -> dict[str, Any]:
     }
 
 
+# Backwards-compat aliases for stale frontend bundles. Older builds called
+# /api/auth/email-status (singular path under /api). Without these, a tab
+# loaded against the prior bundle silently 200s with the SPA HTML body and
+# the email input shows a JSON-parse error. Both aliases proxy straight to
+# auth_lookup so the response shape is identical.
+@app.get("/api/auth/email-status")
+async def api_auth_email_status_alias(email: str) -> dict[str, Any]:
+    return await auth_lookup(email)
+
+
+@app.get("/api/auth/lookup")
+async def api_auth_lookup_alias(email: str) -> dict[str, Any]:
+    return await auth_lookup(email)
+
+
 @app.get("/auth/bootstrap")
 async def auth_bootstrap(request: Request) -> dict[str, Any]:
     if not auth_enabled():
