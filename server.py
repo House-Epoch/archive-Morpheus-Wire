@@ -2854,6 +2854,20 @@ def _build_pipeline_job_command(target_phase: int, *, skeleton_only: bool = Fals
     # than rewinding earlier "complete" phases based on reuse warnings.
     if skeleton_only:
         cmd.extend(["--resume", "--through-phase", "1", "--skeleton-only"])
+    elif target_phase == 6:
+        # Phase 6 (video clip generation) is the natural pair with Phase 7
+        # (ffmpeg stitch → video/export/<slug>_final.mp4). The Export Wizard
+        # has nothing to render until Phase 7 produces that file. Live audit
+        # caught a complete Phase 6 with empty video/export/ — operators
+        # had clips but no downloadable program. Run both phases under
+        # the same job_key so the user sees "Video Generation" complete
+        # only when the final mp4 lands.
+        cmd.extend(["--phase", "6"])
+        # Then add Phase 7 via --through-phase: with --phase set, the
+        # runner walks from the chosen phase forward, so we use --resume
+        # --through-phase 7 instead.
+        cmd = cmd[:-2]  # drop --phase 6
+        cmd.extend(["--resume", "--through-phase", "7"])
     elif target_phase >= 5:
         cmd.extend(["--phase", str(target_phase)])
     else:
