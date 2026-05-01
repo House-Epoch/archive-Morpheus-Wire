@@ -5601,9 +5601,44 @@ async def get_project_skeleton(project_id: str):
     return _workspace_snapshot(project_id)["skeletonPlan"]
 
 
+def _assert_skeleton_ready(project_dir: Path) -> None:
+    """Reject skeleton runs when no source script can be resolved.
+
+    Phase 0 (run_pipeline.py:3859) already does this check, but
+    skeleton-only invocations skip Phase 0 entirely — so a project shell
+    with no uploaded source burns ~2 min of agent runtime before the
+    Phase 1 validator catches the missing outline. Surface the failure
+    here so the UI gets an actionable 400 instead of a 2-min cloud
+    spin and an opaque pipeline_fail.
+
+    Resolution mirrors run_pipeline.phase_0_initialization: respect
+    onboarding_config.json:sourceFiles first, then fall back to the
+    legacy story_seed.txt / pitch.md defaults.
+    """
+    onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
+    declared = onboarding.get("sourceFiles") or []
+    for rel in declared:
+        if not isinstance(rel, str) or not rel:
+            continue
+        if (project_dir / rel).exists():
+            return
+    for legacy in ("source_files/story_seed.txt", "source_files/pitch.md"):
+        if (project_dir / legacy).exists():
+            return
+    raise HTTPException(
+        status_code=400,
+        detail=(
+            "No story source found. Upload a script, treatment, or seed "
+            "file (or set onboarding_config.json:sourceFiles) before "
+            "starting the creative outline."
+        ),
+    )
+
+
 @app.post("/api/projects/{project_id}/skeleton/generate")
 async def generate_project_skeleton(project_id: str):
-    _assert_project(project_id)
+    project_dir = _assert_project(project_id)
+    _assert_skeleton_ready(project_dir)
     job = await _spawn_pipeline_phase_job(
         "skeleton_generation",
         1,
