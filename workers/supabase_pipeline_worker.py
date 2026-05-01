@@ -770,6 +770,22 @@ _FAILURE_DISK_FULL_MARKERS: tuple[str, ...] = (
     "oserror: [errno 28]",
     "no space left on device",
 )
+# `run_pipeline.py:fail()` print()s "FAIL: ..." to stdout and sys.exit(1),
+# so these markers will only show up in the stdout corpus. The bucket
+# distinguishes a deterministic pipeline-level abort (missing skeleton,
+# unmet prerequisite, etc.) from a random Python exception — operators
+# should treat the message verbatim as the actionable diagnosis.
+_FAILURE_PIPELINE_FAIL_MARKERS: tuple[str, ...] = (
+    "fail: phase",
+    "fail: prerequisite not met",
+    "fail: cannot run phase",
+    "fail: project_manifest.json",
+    "fail: onboarding_config.json",
+    "fail: no story source",
+    "fail: could not detect any scenes",
+    "fail: prompt file not found",
+    "fail: server did not come up",
+)
 # Pydantic v2 error-header line: "<N> validation error[s] for <ClassName>".
 _PYDANTIC_HEADER_RE = re.compile(
     r"(\d+)\s+validation\s+error[s]?\s+for\s+([A-Za-z_][A-Za-z0-9_]*)",
@@ -796,14 +812,23 @@ _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _LOG_PREFIX_RE = re.compile(r"^\s*\[\d{2}:\d{2}:\d{2}\]\s*")
 
 
-def _last_stderr_line_summary(stderr_tail: list[str]) -> str:
-    """Pick the most diagnostic line from the subprocess's tail of stderr.
+def _last_stderr_line_summary(
+    stderr_tail: list[str],
+    stdout_tail: list[str] | None = None,
+) -> str:
+    """Pick the most diagnostic line from the subprocess's tails of output.
 
-    Heuristic: walk the tail in reverse and return the first non-empty
+    Heuristic: walk the tails in reverse and return the first non-empty
     line that isn't an ANSI escape, an httpx debug ping, or a stack-trace
     "File ..." frame. The intent is to surface the human-actionable
     sentence ("FAIL: Prerequisite not met...", "PaymentError: ...",
     "ValueError: ...") instead of structural noise.
+
+    `run_pipeline.py:fail()` writes "FAIL:" to stdout (not stderr) before
+    sys.exit(1), so a pure-stderr scan misses the operator's first-line
+    diagnostic on every pipeline-level abort. We prefer a "FAIL:" / known
+    error-prefix line from either stream when present, then fall back to
+    the last non-noise stderr line, then the last non-noise stdout line.
 
     Strips ANSI color codes and the run_pipeline.py timestamp prefix
     (`[19:11:45]`) so the message reads cleanly when surfaced into the
@@ -811,43 +836,89 @@ def _last_stderr_line_summary(stderr_tail: list[str]) -> str:
     so it stays readable in a one-line UI surface — full context still
     lives in `payload.stderr_tail_summary` and the events table.
     """
-    if not stderr_tail:
-        return ""
     skip_prefixes = ("File \"", "  File \"", "Traceback", "  ")
     skip_substrings = ("HTTP/1.1\" 200", "HTTP/1.1\" 201", "DEBUG ", "asyncio")
-    for raw in reversed(stderr_tail[-40:]):
+    diagnostic_prefixes = ("FAIL:", "ERROR:", "Error:", "Exception:")
+
+    def _clean(raw: str) -> str:
         line = _ANSI_ESCAPE_RE.sub("", raw or "").rstrip()
-        line = _LOG_PREFIX_RE.sub("", line)
-        if not line.strip():
-            continue
-        if any(line.startswith(p) for p in skip_prefixes):
-            continue
-        if any(s in line for s in skip_substrings):
-            continue
-        return line[:240]
+        return _LOG_PREFIX_RE.sub("", line)
+
+    streams: list[list[str]] = []
+    if stderr_tail:
+        streams.append(list(stderr_tail[-40:]))
+    if stdout_tail:
+        streams.append(list(stdout_tail[-40:]))
+
+    # Pass 1: a line that starts with a known diagnostic prefix, scanned
+    # from the end of either stream. This catches `FAIL: Phase 1 ...`
+    # printed to stdout right before sys.exit(1).
+    for stream in streams:
+        for raw in reversed(stream):
+            line = _clean(raw)
+            if any(line.startswith(p) for p in diagnostic_prefixes):
+                return line[:240]
+
+    # Pass 2: last non-noise line from stderr.
+    if stderr_tail:
+        for raw in reversed(stderr_tail[-40:]):
+            line = _clean(raw)
+            if not line.strip():
+                continue
+            if any(line.startswith(p) for p in skip_prefixes):
+                continue
+            if any(s in line for s in skip_substrings):
+                continue
+            return line[:240]
+
+    # Pass 3: last non-noise line from stdout.
+    if stdout_tail:
+        for raw in reversed(stdout_tail[-40:]):
+            line = _clean(raw)
+            if not line.strip():
+                continue
+            if any(line.startswith(p) for p in skip_prefixes):
+                continue
+            if any(s in line for s in skip_substrings):
+                continue
+            return line[:240]
+
     # Fall back to the last non-empty line if nothing matched the
     # filters — better to show stack-trace noise than nothing.
-    for raw in reversed(stderr_tail[-40:]):
-        line = _ANSI_ESCAPE_RE.sub("", raw or "").rstrip()
-        line = _LOG_PREFIX_RE.sub("", line)
-        if line.strip():
-            return line[:240]
+    for stream in streams:
+        for raw in reversed(stream):
+            line = _clean(raw)
+            if line.strip():
+                return line[:240]
     return ""
 
 
-def _classify_failure_cause(stderr_tail: list[str], return_code: int) -> str:
+def _classify_failure_cause(
+    stderr_tail: list[str],
+    return_code: int,
+    stdout_tail: list[str] | None = None,
+) -> str:
     """Classify a subprocess failure into a closed failure-bucket vocabulary.
 
     Returns one of ``phase_4_references_blocked`` |
     ``phase_6_video_generation_blocked`` | ``pydantic_validation`` |
     ``replicate_api`` | ``xai_api`` | ``oom`` | ``disk_full`` |
-    ``supabase_timeout`` | ``unknown``.
+    ``supabase_timeout`` | ``pipeline_fail`` | ``unknown``.
 
-    ``stderr_tail`` is the last N stderr lines captured by
-    ``_stream_subprocess_output``; only the final 40 are considered so a
-    legitimate warning from an earlier stage can't false-positive the final
-    cause of death. The match is case-insensitive substring on the joined
-    tail. Precedence is the declaration order above.
+    ``stderr_tail`` and ``stdout_tail`` are the last N lines from each
+    stream captured by ``_stream_subprocess_output``; only the final 40
+    of each are considered so a legitimate warning from an earlier stage
+    can't false-positive the final cause of death. The match is
+    case-insensitive substring on the joined tails. Precedence is the
+    declaration order above.
+
+    stdout is included because ``run_pipeline.py:fail()`` writes
+    ``FAIL: ...`` to stdout via print() before sys.exit(1). Without
+    scanning stdout, deterministic pipeline-level aborts (missing
+    skeleton, missing source script, unmet phase prerequisite) all
+    classify as ``unknown`` with an empty stderr signature, which makes
+    them invisible in the UI failure strip and breaks the
+    same-signature circuit breaker.
     """
     # The phase-N blocked exits happen via sys.exit(42 | 43) in run_pipeline.py
     # right after block_phase() writes the manifest. They're deterministic,
@@ -858,17 +929,20 @@ def _classify_failure_cause(stderr_tail: list[str], return_code: int) -> str:
     if return_code == _PHASE_6_VIDEO_BLOCKED_EXIT_CODE:
         return "phase_6_video_generation_blocked"
 
-    tail = list(stderr_tail[-40:]) if stderr_tail else []
-    non_empty = [line for line in tail if line.strip()]
-    joined = "\n".join(tail).lower()
+    err_tail = list(stderr_tail[-40:]) if stderr_tail else []
+    out_tail = list(stdout_tail[-40:]) if stdout_tail else []
+    non_empty = [line for line in err_tail if line.strip()]
+    joined_err = "\n".join(err_tail).lower()
+    joined_out = "\n".join(out_tail).lower()
+    joined_all = f"{joined_err}\n{joined_out}"
 
-    if any(marker in joined for marker in _FAILURE_PYDANTIC_MARKERS):
+    if any(marker in joined_all for marker in _FAILURE_PYDANTIC_MARKERS):
         return "pydantic_validation"
-    if any(marker in joined for marker in _FAILURE_REPLICATE_MARKERS):
+    if any(marker in joined_all for marker in _FAILURE_REPLICATE_MARKERS):
         return "replicate_api"
-    if any(marker in joined for marker in _FAILURE_XAI_MARKERS):
+    if any(marker in joined_all for marker in _FAILURE_XAI_MARKERS):
         return "xai_api"
-    if any(marker in joined for marker in _FAILURE_OOM_MARKERS):
+    if any(marker in joined_all for marker in _FAILURE_OOM_MARKERS):
         return "oom"
     # OOM via signal 9 / "Killed" with no other explanatory context. This
     # mirrors the Linux OOM-killer pattern: subprocess exits -9 and the only
@@ -878,13 +952,18 @@ def _classify_failure_cause(stderr_tail: list[str], return_code: int) -> str:
         or all(line.strip().lower() == "killed" for line in non_empty)
     ):
         return "oom"
-    if any(marker in joined for marker in _FAILURE_DISK_FULL_MARKERS):
+    if any(marker in joined_all for marker in _FAILURE_DISK_FULL_MARKERS):
         return "disk_full"
     # Supabase timeout requires BOTH the httpx.ReadTimeout marker AND a
     # supabase.co URL — a ReadTimeout against an unrelated host (xAI,
     # Replicate) is not a supabase timeout.
-    if "httpx.readtimeout" in joined and "supabase.co" in joined:
+    if "httpx.readtimeout" in joined_all and "supabase.co" in joined_all:
         return "supabase_timeout"
+    # Deterministic run_pipeline.fail() abort. Last-resort but distinct
+    # from "unknown" so the UI can render the FAIL line as a known
+    # actionable cause and the breaker can fingerprint it.
+    if any(marker in joined_all for marker in _FAILURE_PIPELINE_FAIL_MARKERS):
+        return "pipeline_fail"
     return "unknown"
 
 
@@ -1857,10 +1936,15 @@ async def _run_claimed_job_body(
     )
 
     progress_state = JobProgressState(target_phase=target_phase)
-    # Rolling stderr tail for the circuit breaker. The last ~40 lines are
-    # plenty to fingerprint a failure shape (stack trace + final error
-    # line); bigger windows just pick up noise from earlier stages.
+    # Rolling stderr/stdout tails for the circuit breaker + classifier.
+    # The last ~40 lines per stream are plenty to fingerprint a failure
+    # shape (stack trace + final error line); bigger windows just pick
+    # up noise from earlier stages. stdout is captured because
+    # run_pipeline.py:fail() prints "FAIL: ..." to stdout before
+    # sys.exit(1) — without it, deterministic pipeline aborts surface
+    # as failure_cause="unknown" with empty signature.
     stderr_tail: list[str] = []
+    stdout_tail: list[str] = []
 
     stdout_task = asyncio.create_task(
         _stream_subprocess_output(
@@ -1870,6 +1954,7 @@ async def _run_claimed_job_body(
             project_id=project_id,
             job_key=job_key,
             progress_state=progress_state,
+            tail_buffer=stdout_tail,
         )
     )
     stderr_task = asyncio.create_task(
@@ -2314,7 +2399,12 @@ async def _run_claimed_job_body(
             # but still increments total_count and distinct_signatures so
             # churning failures (e.g. MISSING_APPEARS_IN with different
             # cast×frame combos every time) also trigger quarantine.
+            # Fingerprint stderr first; fall back to stdout when stderr
+            # was empty (pipeline_fail abort path) so the same-signature
+            # breaker can still trip on a deterministic FAIL: loop.
             new_signature = _compute_stderr_signature(stderr_tail)
+            if not new_signature and stdout_tail:
+                new_signature = _compute_stderr_signature(stdout_tail)
             prior = existing_breaker
             prior_sigs = set(prior.get("signature_history") or [])
             if new_signature and new_signature == prior.get("signature"):
@@ -2344,7 +2434,7 @@ async def _run_claimed_job_body(
             # is populated only for pydantic_validation and may be None when
             # the stderr format doesn't match the v2 header regex.
             failure_cause = _classify_failure_cause(
-                stderr_tail, int(proc.returncode or 0)
+                stderr_tail, int(proc.returncode or 0), stdout_tail
             )
             failure_detail: dict[str, str | None] | None = None
             if failure_cause == "pydantic_validation":
@@ -2352,16 +2442,18 @@ async def _run_claimed_job_body(
             failure_payload["failure_cause"] = failure_cause
             if failure_detail is not None:
                 failure_payload["failure_detail"] = failure_detail
-            # The last meaningful line of stderr is the operator's first
-            # diagnostic ("FAIL: Prerequisite not met...", "Replicate
+            # The last meaningful line of either stream is the operator's
+            # first diagnostic ("FAIL: Prerequisite not met...", "Replicate
             # PaymentError: insufficient credit", etc.). Keep it short
             # enough to fit on the worker activity strip but long enough
             # to actually identify the failure. Without this, the user
             # only sees "Pipeline job failed with exit 1" and has to dig
             # into Supabase to find out what broke.
-            stderr_summary = _last_stderr_line_summary(stderr_tail)
+            stderr_summary = _last_stderr_line_summary(stderr_tail, stdout_tail)
             stderr_tail_snippet = "\n".join(stderr_tail[-5:]) if stderr_tail else ""
+            stdout_tail_snippet = "\n".join(stdout_tail[-5:]) if stdout_tail else ""
             failure_payload["stderr_tail_summary"] = stderr_tail_snippet[:2000] or None
+            failure_payload["stdout_tail_summary"] = stdout_tail_snippet[:2000] or None
             failure_message = (
                 f"Pipeline job failed (exit {proc.returncode}, {failure_cause})"
             )
@@ -2423,6 +2515,7 @@ async def _run_claimed_job_body(
                         "return_code": int(proc.returncode or 0),
                         "stderr_signature": new_signature,
                         "stderr_tail_summary": stderr_tail_snippet[:2000] or None,
+                        "stdout_tail_summary": stdout_tail_snippet[:2000] or None,
                         "failure_cause": failure_cause,
                         "failure_detail": failure_detail,
                         "circuit_breaker": breaker_state,
