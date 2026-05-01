@@ -2225,13 +2225,21 @@ async def _run_claimed_job_body(
                 worker_name=WORKER_NAME,
             )
 
-            # Generate Phase Translation Audit PDF report
+            # Generate Phase Translation Audit PDF report.
+            # The DB row write is decoupled from the PDF subprocess: even
+            # when generate_phase_comparison_report.py crashes (broken
+            # source structure, missing graph deps, timeout), the row
+            # still lands so the Reports hub reflects "this job
+            # completed" with `pdf_status`. Pre-fix the upsert was
+            # gated on returncode==0 → silent zero rows in production.
+            report_filename = f"phase_translation_audit_{job_key}_{_utc_iso()}.pdf"
+            report_dir = project_dir / "reports"
+            report_dir.mkdir(parents=True, exist_ok=True)
+            report_path = report_dir / report_filename
+            findings_summary: dict[str, Any] = {}
+            pdf_status: str = "skipped"
+            pdf_stderr_tail: str | None = None
             try:
-                report_filename = f"phase_translation_audit_{job_key}_{_utc_iso()}.pdf"
-                report_dir = project_dir / "reports"
-                report_dir.mkdir(parents=True, exist_ok=True)
-                report_path = report_dir / report_filename
-
                 pdf_cmd = [
                     sys.executable,
                     str(APP_DIR / "scripts" / "generate_phase_comparison_report.py"),
@@ -2245,21 +2253,11 @@ async def _run_claimed_job_body(
                     timeout=300,
                 )
                 if proc_pdf.returncode == 0 and report_path.exists():
-                    findings_summary: dict[str, Any] = {}
-                    # Try to parse the summary from stderr (our script logs findings counts)
+                    pdf_status = "ok"
                     for line in proc_pdf.stderr.splitlines():
                         if "Findings:" in line:
-                            # e.g. "Findings: 13 total (1 ERROR, 0 WARN, 12 INFO)"
                             findings_summary["raw"] = line.strip()
                             break
-                    await persistence.insert_pipeline_report(
-                        project_id=project_id,
-                        job_key=job_key,
-                        phase_completed=target_phase,
-                        report_path=str(report_path.relative_to(project_dir)),
-                        report_kind="phase_translation_audit",
-                        findings_summary=findings_summary,
-                    )
                     log_event(
                         LOGGER,
                         logging.INFO,
@@ -2269,15 +2267,29 @@ async def _run_claimed_job_body(
                         report_path=str(report_path),
                     )
                 else:
+                    pdf_status = "failed"
+                    pdf_stderr_tail = (proc_pdf.stderr or "")[-500:] or None
                     log_event(
                         LOGGER,
                         logging.WARNING,
                         "worker_pdf_report_failed",
                         project_id=project_id,
                         job_key=job_key,
-                        stderr=proc_pdf.stderr[-500:] if proc_pdf.stderr else None,
+                        returncode=proc_pdf.returncode,
+                        stderr=pdf_stderr_tail,
                     )
+            except subprocess.TimeoutExpired:
+                pdf_status = "timeout"
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "worker_pdf_report_timeout",
+                    project_id=project_id,
+                    job_key=job_key,
+                )
             except Exception as _pdf_exc:
+                pdf_status = "exception"
+                pdf_stderr_tail = str(_pdf_exc)[:500]
                 log_event(
                     LOGGER,
                     logging.WARNING,
@@ -2285,6 +2297,34 @@ async def _run_claimed_job_body(
                     project_id=project_id,
                     job_key=job_key,
                     error=str(_pdf_exc),
+                )
+
+            # Always upsert the report row on phase completion. The
+            # report_path points to the file even when PDF gen failed
+            # (the file may be partial / absent — operators can tell
+            # from pdf_status). Putting the row down means the Reports
+            # hub finally accumulates per-completed-job rows instead
+            # of staying perpetually empty.
+            findings_summary["pdf_status"] = pdf_status
+            if pdf_stderr_tail:
+                findings_summary["pdf_stderr_tail"] = pdf_stderr_tail
+            try:
+                await persistence.insert_pipeline_report(
+                    project_id=project_id,
+                    job_key=job_key,
+                    phase_completed=target_phase,
+                    report_path=str(report_path.relative_to(project_dir)),
+                    report_kind="phase_translation_audit",
+                    findings_summary=findings_summary,
+                )
+            except Exception as _row_exc:  # pragma: no cover — best-effort
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "worker_pdf_report_row_write_failed",
+                    project_id=project_id,
+                    job_key=job_key,
+                    error=str(_row_exc),
                 )
 
             if usage_handle is not None and tracker is not None:
