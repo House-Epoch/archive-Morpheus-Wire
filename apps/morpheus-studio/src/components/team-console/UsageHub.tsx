@@ -515,13 +515,34 @@ export function UsageHub({ accessToken }: UsageHubProps) {
                 <p className="team-console-eyebrow">Tier & plan</p>
                 <h3>{overview ? `${overview.tier.toUpperCase()} plan` : '—'}</h3>
               </div>
-              <a
-                className="team-console-usage-export-button"
-                href="mailto:support@morpheuswire.io?subject=Morpheus%20Wire%20plan%20upgrade"
-              >
-                <Download size={14} />
-                Request upgrade
-              </a>
+              {/* Internal / enterprise teams are operators, not customers —
+                  showing them an upgrade nag is wrong. Same for any team
+                  whose quotas are all unlimited (no caps to upgrade past).
+                  Other tiers still see the upgrade mailto link. */}
+              {(() => {
+                const isEnterprise = overview?.tier === 'enterprise';
+                const allUnlimited = overview
+                  ? overview.quota.jobs_limit_monthly == null
+                    && overview.quota.tokens_limit_monthly == null
+                    && overview.quota.cost_limit_monthly_usd == null
+                  : false;
+                if (isEnterprise || allUnlimited) {
+                  return (
+                    <span className="team-console-internal-badge" title="Internal Morpheus Wire account — no caps">
+                      Internal account
+                    </span>
+                  );
+                }
+                return (
+                  <a
+                    className="team-console-usage-export-button"
+                    href="mailto:support@morpheuswire.io?subject=Morpheus%20Wire%20plan%20upgrade"
+                  >
+                    <Download size={14} />
+                    Request upgrade
+                  </a>
+                );
+              })()}
             </div>
             <ul className="team-console-tier-features">
               <li>
