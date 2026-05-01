@@ -1,5 +1,6 @@
-import { useMemo, useState, type ImgHTMLAttributes } from 'react';
+import { useEffect, useMemo, useState, type ImgHTMLAttributes } from 'react';
 import { useInViewport } from '../hooks/useInViewport';
+import { loadImageBlobUrl } from '../lib/imageBlobCache';
 
 /**
  * <MediaImage> wraps <img> with an explicit load / error state so cells
@@ -57,6 +58,18 @@ export interface MediaImageProps
    * detail-pane preview when it's the active surface).
    */
   eager?: boolean;
+  /**
+   * Opt into the IndexedDB blob cache (lib/imageBlobCache). Use only
+   * for small, frequently re-rendered assets — project covers and
+   * thumbnails. Frame composites are too large (~18MB each) and
+   * shouldn't be cached client-side.
+   *
+   * On cache hit the blob is rendered via URL.createObjectURL; the
+   * blob URL is revoked on src change / unmount. On miss the fetch
+   * is one extra round-trip (vs. letting <img> handle it directly)
+   * but writes the result into the cache for next time.
+   */
+  useBlobCache?: boolean;
 }
 
 export function MediaImage({
@@ -67,6 +80,7 @@ export function MediaImage({
   wrapperClassName,
   forceOverlay,
   eager = false,
+  useBlobCache = false,
   className,
   alt = '',
   style,
@@ -78,12 +92,43 @@ export function MediaImage({
   );
   const [prevSrc, setPrevSrc] = useState(src);
   const [wrapperRef, hasEnteredViewport] = useInViewport<HTMLDivElement>({ eager });
+  // When useBlobCache is on, we serve from a blob URL minted off the
+  // IndexedDB cache. blobSrc=null means we haven't resolved yet (or
+  // the cache miss-write is still in flight) and the <img> falls back
+  // to the original src so we never block on the cache.
+  const [blobSrc, setBlobSrc] = useState<string | null>(null);
 
   // Render-time state adjustment: reset loading state when src changes.
   if (prevSrc !== src) {
     setPrevSrc(src);
     setState(src ? 'loading' : 'error');
+    setBlobSrc(null);
   }
+
+  // Hydrate from cache (or populate cache on miss) when blob caching
+  // is opted in. Effect cleanup revokes the blob URL on unmount/src
+  // change so we don't leak the in-memory blob.
+  useEffect(() => {
+    if (!useBlobCache || !src || !hasEnteredViewport) return;
+    let cancelled = false;
+    let issuedUrl: string | null = null;
+    void loadImageBlobUrl(src).then((url) => {
+      if (cancelled) {
+        if (url) URL.revokeObjectURL(url);
+        return;
+      }
+      if (url) {
+        issuedUrl = url;
+        setBlobSrc(url);
+      }
+    });
+    return () => {
+      cancelled = true;
+      if (issuedUrl) URL.revokeObjectURL(issuedUrl);
+    };
+  }, [useBlobCache, src, hasEnteredViewport]);
+
+  const effectiveSrc = useBlobCache ? blobSrc ?? src : src;
 
   const overlayVisible = forceOverlay || !src || !hasEnteredViewport || state === 'loading';
 
@@ -102,7 +147,7 @@ export function MediaImage({
       {src && hasEnteredViewport ? (
         <img
           {...imgProps}
-          src={src}
+          src={effectiveSrc ?? src}
           alt={alt}
           className={['media-image', className].filter(Boolean).join(' ')}
           onLoad={() => {

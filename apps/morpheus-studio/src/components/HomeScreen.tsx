@@ -363,6 +363,7 @@ export function HomeScreen() {
               src={coverForProject(project, index)}
               alt={project.name}
               className="directory-project-card-image"
+              useBlobCache
             />
             <div className="directory-project-card-gradient" />
             {isOpening ? (
@@ -470,6 +471,7 @@ export function HomeScreen() {
                   alt={featuredProject.name}
                   className="directory-feature-image"
                   eager
+                  useBlobCache
                 />
                 <div className="directory-feature-gradient" />
                 {openingProjectId === featuredProject.id ? (
