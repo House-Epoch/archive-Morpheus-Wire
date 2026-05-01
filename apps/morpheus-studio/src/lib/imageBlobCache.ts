@@ -26,8 +26,13 @@
 
 const DB_NAME = 'morpheus.image-cache';
 const STORE_NAME = 'covers';
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 const TTL_MS = 24 * 60 * 60 * 1000; // 24 h
+// LRU cap: keep at most this many cover entries; on a write that
+// would exceed the cap, evict oldest-by-fetchedAt until we're back
+// under. 100 covers ≈ a heavy operator session; bigger would risk
+// quota exceeded in browsers with stingy IDB allowances (Safari).
+const MAX_ENTRIES = 100;
 
 interface Entry {
   url: string;        // canonical key (no signed-token query)
@@ -54,7 +59,16 @@ function openDb(): Promise<IDBDatabase | null> {
     request.onupgradeneeded = (event) => {
       const db = (event.target as IDBOpenDBRequest).result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, { keyPath: 'url' });
+        const store = db.createObjectStore(STORE_NAME, { keyPath: 'url' });
+        store.createIndex('fetchedAt', 'fetchedAt', { unique: false });
+      } else {
+        const tx = (event.target as IDBOpenDBRequest).transaction;
+        if (tx) {
+          const store = tx.objectStore(STORE_NAME);
+          if (!store.indexNames.contains('fetchedAt')) {
+            store.createIndex('fetchedAt', 'fetchedAt', { unique: false });
+          }
+        }
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -127,7 +141,40 @@ export async function writeImageBlob(url: string, blob: Blob): Promise<void> {
     };
     const req = store.put(entry);
     req.onerror = () => resolve();
-    req.onsuccess = () => resolve();
+    req.onsuccess = () => {
+      // Best-effort prune of oldest entries when over cap. Runs in
+      // the same transaction so the write + prune commits atomically;
+      // if the cursor walk fails, the put still landed.
+      try {
+        const countReq = store.count();
+        countReq.onsuccess = () => {
+          const count = countReq.result;
+          if (count <= MAX_ENTRIES) {
+            resolve();
+            return;
+          }
+          const overflow = count - MAX_ENTRIES;
+          // Walk fetchedAt ASC, delete the first `overflow` entries.
+          let pruned = 0;
+          const idx = store.index('fetchedAt');
+          const cursorReq = idx.openCursor(null, 'next');
+          cursorReq.onsuccess = () => {
+            const cursor = cursorReq.result;
+            if (!cursor || pruned >= overflow) {
+              resolve();
+              return;
+            }
+            cursor.delete();
+            pruned += 1;
+            cursor.continue();
+          };
+          cursorReq.onerror = () => resolve();
+        };
+        countReq.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    };
   });
 }
 
