@@ -46,6 +46,8 @@ USAGE_JOBS_TABLE = "screenwire_usage_jobs"
 TOKEN_USAGE_TABLE = "screenwire_token_usage"
 USAGE_ALERTS_TABLE = "screenwire_usage_alerts"
 PROJECTS_TABLE = "screenwire_projects"
+USER_PROJECTS_TABLE = "user_projects"
+TEAM_MEMBERS_TABLE = "screenwire_team_members"
 
 _USAGE_DISABLED_UNTIL: float = 0.0
 _USAGE_COOLDOWN_SECONDS = 300
@@ -241,17 +243,46 @@ class UsageTracker:
         cached = self._team_cache.get(project_id)
         if cached is not None or project_id in self._team_cache:
             return cached
+        # Two-hop lookup: project_id → user_projects.owner_user_id →
+        # screenwire_team_members.team_id. The original implementation
+        # queried screenwire_projects.team_id, but that column is not
+        # present in this schema (verified — every write was silently
+        # producing team_id=NULL, hiding all usage from the Team Console).
+        # We try the legacy single-hop first in case a migration ever
+        # adds the column back, then fall back to the membership join.
+        team_id: str | None = None
         try:
             rows = await self._persistence.select_rows(
                 PROJECTS_TABLE,
                 filters={"id": f"eq.{project_id}", "select": "team_id"},
                 columns="team_id",
             )
+            if rows:
+                team_id = rows[0].get("team_id")
         except Exception:
             rows = []
-        team_id = None
-        if rows:
-            team_id = rows[0].get("team_id")
+        if not team_id:
+            try:
+                owner_rows = await self._persistence.select_rows(
+                    USER_PROJECTS_TABLE,
+                    filters={"id": f"eq.{project_id}", "select": "owner_user_id"},
+                    columns="owner_user_id",
+                )
+                owner_user_id = owner_rows[0].get("owner_user_id") if owner_rows else None
+                if owner_user_id:
+                    member_rows = await self._persistence.select_rows(
+                        TEAM_MEMBERS_TABLE,
+                        filters={
+                            "user_id": f"eq.{owner_user_id}",
+                            "select": "team_id",
+                            "limit": "1",
+                        },
+                        columns="team_id",
+                    )
+                    if member_rows:
+                        team_id = member_rows[0].get("team_id")
+            except Exception as exc:
+                logger.debug("usage_team_lookup_via_membership_failed: %s", exc)
         self._team_cache[project_id] = team_id
         return team_id
 

@@ -1348,7 +1348,79 @@ async def upsert_user_project_row(
         params={"on_conflict": "id"},
         prefer="resolution=merge-duplicates,return=representation",
     )
+    # Mirror the project into screenwire_projects with team_id stamped so
+    # the Team Console (Operations / Reports / Usage hubs) can roll up
+    # jobs + costs for this project. Without this mirror, every new
+    # project landed in user_projects only and silently disappeared from
+    # the Team Console — the day's work showed nothing tracked even
+    # though writes were happening. Best-effort: failures here log and
+    # don't abort project creation.
+    try:
+        await _mirror_project_to_team_console(
+            owner_user_id=owner_user_id,
+            project_id=project_id,
+            name=name,
+            status=status,
+        )
+    except Exception as exc:
+        gateway_log(
+            logging.WARNING,
+            "team_console_project_mirror_failed",
+            project_id=project_id,
+            error=str(exc),
+        )
     return rows[0] if rows else body
+
+
+async def _mirror_project_to_team_console(
+    *,
+    owner_user_id: str,
+    project_id: str,
+    name: str,
+    status: str,
+) -> None:
+    """Insert/update the screenwire_projects row that Team Console reads.
+
+    Resolves the owner's team via screenwire_team_members so jobs +
+    token usage roll up to the right team. No-op when the user has no
+    team membership yet (returns silently to keep solo-mode users
+    untouched).
+    """
+    if not owner_user_id or not project_id:
+        return
+    member_rows = await supabase_rest_select(
+        "screenwire_team_members",
+        params={
+            "user_id": f"eq.{owner_user_id}",
+            "select": "team_id",
+            "limit": "1",
+        },
+    )
+    team_id: str | None = None
+    if isinstance(member_rows, list) and member_rows:
+        team_id = member_rows[0].get("team_id")
+    if not team_id:
+        # Solo mode (no team yet) — skip the mirror; usage will still
+        # land on the project_id and a future team-bind backfill can
+        # stamp team_id retroactively.
+        return
+    payload = {
+        "id": project_id,
+        "slug": project_id,
+        "name": name or project_id,
+        "manifest_project_id": project_id,
+        "owner_user_id": owner_user_id,
+        "team_id": team_id,
+        "status": status or "ready",
+        "storage_prefix": project_id,
+    }
+    await supabase_rest_write(
+        "POST",
+        "screenwire_projects",
+        body=payload,
+        params={"on_conflict": "id"},
+        prefer="resolution=merge-duplicates,return=minimal",
+    )
 
 
 async def touch_user_project_row(
