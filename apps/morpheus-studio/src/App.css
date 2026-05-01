@@ -2,23 +2,11 @@
   position: relative;
   min-height: 100vh;
   color: var(--text-primary);
-  /* Establish a stacking context so .mw-brand-backdrop (z-index: 0)
-     stays beneath positioned children without leaking into surfaces
-     that don't expect ambient brand motion (e.g. fullscreen modal
-     overlays opt out by raising z-index above the backdrop). */
-  isolation: isolate;
 }
 
-/* Brand backdrop sits at the back of the app stack and never catches
-   pointer events. Surfaces that need to fully suppress it (e.g. a
-   pure-black video preview) can target .mw-brand-backdrop with
-   visibility:hidden in their own scope. */
-.mw-brand-backdrop {
-  /* Inline styles set position/inset/zIndex/pointerEvents in the
-     component; this rule just hands the backdrop a stable hook for
-     overrides and lets us tune the SVG glow at the CSS layer. */
-}
-
+/* BrandBackdrop is now scoped to LoadingScreen only — keep the SVG
+   sizing rule so the ribbon fills its container regardless of where
+   the component gets reused later. No app-root mount. */
 .mw-brand-backdrop svg {
   width: 100%;
   height: 100%;

@@ -264,11 +264,12 @@ export function LoadingScreen({
 
   return (
     <section className="mw-loader" aria-label="Loading Morpheus Wire" aria-live="polite">
-      {/* Branded animated backdrop — same AnimatedLogo torus ribbon used
-          across the studio, dialed up to 0.16 opacity here so the
-          loading splash reads as 'Morpheus is breathing' rather than
-          'static dark vignette'. Sits below the vignette/grid/noise
-          layers so the existing chrome still tints it. */}
+      {/* Branded animated backdrop — LOADING SCREEN ONLY. The rest of
+          the app keeps its plain backgrounds; only this splash surface
+          uses the AnimatedLogo torus ribbon as ambient backdrop so
+          the boot moment reads as 'Morpheus is breathing' instead of
+          a static dark vignette. Sits below the existing
+          vignette/grid/noise chrome layers so they tint it for depth. */}
       <BrandBackdrop opacity={0.16} scale={1.6} density="high" />
       <div className="mw-loader-bg-vignette" aria-hidden />
       <div className="mw-loader-bg-grid" aria-hidden />
