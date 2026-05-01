@@ -220,6 +220,19 @@ export function AgentChat() {
   const handleDeleteConversation = useCallback(
     async (conversationId: string) => {
       if (!projectId) return;
+      // Guard the destructive action: a stray click on the trash
+      // icon (icon buttons are tiny ~12px targets) would otherwise
+      // permanently lose conversation history with no undo. Native
+      // confirm() is fine here — modal style would be nicer but the
+      // browser's primitive is enough for an alpha-tester guard.
+      const conv = conversations.find((c) => c.id === conversationId);
+      const label = conv?.title || 'this conversation';
+      if (typeof window !== 'undefined') {
+        const proceed = window.confirm(
+          `Delete "${label}"? This permanently removes its message history.`,
+        );
+        if (!proceed) return;
+      }
       try {
         await API.chat.deleteConversation(projectId, conversationId);
         removeConversation(conversationId);
@@ -241,7 +254,7 @@ export function AgentChat() {
         toast.error('Could not delete that conversation.');
       }
     },
-    [projectId, currentConversationId, removeConversation, setConversations, setCurrentConversationId, setMessages],
+    [projectId, conversations, currentConversationId, removeConversation, setConversations, setCurrentConversationId, setMessages],
   );
 
   const currentConversation = conversations.find((c) => c.id === currentConversationId) || null;
