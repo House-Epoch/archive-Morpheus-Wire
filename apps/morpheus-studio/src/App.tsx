@@ -12,10 +12,7 @@ import { AuthActionPage } from './components/AuthActionPage';
 import { InvitationPage } from './components/InvitationPage';
 import { TeamConsoleWorkspace } from './components/TeamConsoleWorkspace';
 import { LoadingScreen } from './components/LoadingScreen';
-// react-joyride v2 + react-floater both declare React peer 15-18 and
-// crash under React 19 (white-screens the whole app). Tour mount is
-// disabled until joyride v3 is wired in. Help menu's Tour button still
-// surfaces — see HelpMenu's onStartTour wiring (currently a soft toast).
+import { TutorialOverlay } from './components/TutorialOverlay';
 import { bridgeService, setApiAccessToken, setAuthRefreshHandler, setBridgeAccessToken } from './services';
 import {
   AUTH_ACTION_PATH,
@@ -319,13 +316,14 @@ function StudioRuntime({
     }
   }, [currentProject, currentProjectId, currentProjectStatus, currentView, setCurrentView, selectProject, userDismissedAutoSelect]);
 
-  // Tour disabled — react-joyride v2 crashes under React 19. The
-  // Help menu's "Tour the studio" button still appears; clicking it
-  // currently shows a soft toast (see HelpMenu onStartTour). Will be
-  // re-wired with react-joyride v3 in a focused next session.
-  const handleStartTourPlaceholder = () => {
-    // No-op for now; HelpMenu shows a toast on click.
-  };
+  // Studio onboarding tour, react-joyride@3 (React 19 compatible).
+  // The Help menu's "Tour the studio" button calls handleStartTour
+  // which sets tourRunning=true; TutorialOverlay clears it from its
+  // finish callback. Surface ('home' vs 'project') decides which
+  // step set runs.
+  const [tourRunning, setTourRunning] = useState(false);
+  const handleStartTour = () => setTourRunning(true);
+  const handleTourFinish = () => setTourRunning(false);
 
   return (
     <div className="app">
@@ -335,9 +333,14 @@ function StudioRuntime({
           viewer={viewer}
           onOpenTeamConsole={onOpenTeamConsole}
           onOpenLanding={onOpenLanding}
-          onStartTour={handleStartTourPlaceholder}
+          onStartTour={handleStartTour}
         />
       ) : null}
+      <TutorialOverlay
+        surface={currentView === 'project' ? 'project' : 'home'}
+        run={tourRunning}
+        onFinish={handleTourFinish}
+      />
 
       <main className={`main-content ${showNavigation ? '' : 'without-navigation'}`.trim()}>
         {currentView === 'home' && <HomeScreen />}
