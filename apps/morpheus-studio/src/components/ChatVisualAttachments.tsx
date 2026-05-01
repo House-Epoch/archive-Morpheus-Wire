@@ -90,15 +90,23 @@ export function ChatVisualAttachments({ attachments }: ChatVisualAttachmentsProp
             key={`${attachment.type}:${attachment.id}`}
             className="chat-visual-card"
             type="button"
-            onClick={() => {
+            title="Click to navigate · Shift-click to focus the chat on this item"
+            onClick={(e) => {
               if (resolved.focusType === 'frame') {
                 setSelectedFrameId(attachment.id);
               }
-              setFocusedItem({
-                type: resolved.focusType,
-                id: attachment.id,
-                name: resolved.title,
-              });
+              // Focus is intentionally Shift-click only on desktop, mirroring
+              // the convention in DetailPanel + TimelineBar — plain click is
+              // navigate / select, Shift-click pins the agent's focus to
+              // this item. Mobile uses the long-press pattern instead
+              // (see useLongPress wiring in MobileDetailView).
+              if (e.shiftKey) {
+                setFocusedItem({
+                  type: resolved.focusType,
+                  id: attachment.id,
+                  name: resolved.title,
+                });
+              }
             }}
           >
             <div className="chat-visual-thumb">
