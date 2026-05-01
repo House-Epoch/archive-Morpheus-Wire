@@ -252,6 +252,47 @@ OPERATIONAL:
     def _compose_system_prompt(self, system_prompt: str) -> str:
         return "\n\n".join(part for part in (self.PERSONALITY_PROMPT, system_prompt.strip()) if part)
 
+    # Imperative action verbs that unambiguously mean "do something to the
+    # project graph or media", in any chat mode. The LLM-based intent
+    # classifier was too conservative — it routed natural-language commands
+    # like "switch Lyra back to base for scene_03" to the chat path,
+    # producing reassuring prose with zero tool calls. This deterministic
+    # heuristic short-circuits to execute when the prompt clearly issues an
+    # action, regardless of the UI mode pill. False positives (a question
+    # phrased imperatively) cost one extra LLM round-trip; false negatives
+    # mean the agent silently refuses to do work, which is much worse.
+    _ACTION_VERB_PATTERN = re.compile(
+        r"\b("
+        r"edit|edits|editing|"
+        r"change|changes|changing|"
+        r"update|updates|updating|"
+        r"replace|replaces|replacing|"
+        r"switch|switches|switching|"
+        r"swap|swaps|swapping|"
+        r"set|sets|setting|"
+        r"add|adds|adding|"
+        r"insert|inserts|inserting|"
+        r"remove|removes|removing|delete|deletes|deleting|drop|drops|"
+        r"rename|renames|renaming|"
+        r"fix|fixes|fixing|"
+        r"regenerate|regenerates|regenerating|regen|"
+        r"render|renders|rendering|re-render|"
+        r"rebuild|rebuilds|rebuilding|"
+        r"refresh|refreshes|refreshing|"
+        r"restore|restores|restoring|revert|reverts|reverting|undo|"
+        r"rehydrate|rehydrates|rehydrating|"
+        r"reassemble|reassembles|reassembling|"
+        r"mark|marks|marking|"
+        r"move|moves|moving|"
+        r"rewrite|rewrites|rewriting|"
+        r"trim|trims|trimming|"
+        r"crop|crops|cropping|"
+        r"upscale|extend|extends|extending|"
+        r"redo"
+        r")\b",
+        re.IGNORECASE,
+    )
+
     def _classify_intent(
         self,
         content: str,
@@ -268,10 +309,24 @@ OPERATIONAL:
                 task_steps=[content] if content else None,
             )
 
+        if content and self._ACTION_VERB_PATTERN.search(content):
+            return MorpheusIntent(
+                intent="execute",
+                reasoning="Imperative action verb detected; bypassing LLM classifier.",
+                execute_task=content,
+                task_steps=[content],
+            )
+
         classifier_prompt = (
             "Classify this Morpheus user request.\n"
-            "Return chat for questions, explanation, creative feedback, status, or planning.\n"
-            "Return execute for graph edits, file writes, image/video generation, regeneration, uploads, approvals, or pipeline actions.\n\n"
+            "Return execute when the user asks for ANY change to the project — outline edits,\n"
+            "scene-draft edits, state-tag changes, frame regeneration, image edits, video clip\n"
+            "regeneration, restoration of a prior version, or rehydration. When in doubt, prefer\n"
+            "execute — the agent owns the project sandbox and a missed-execute means the user's\n"
+            "request silently produces no change, which is much worse than an unnecessary tool round.\n"
+            "Return chat ONLY for pure questions / status reads / explanations where the user\n"
+            "explicitly asks 'what is X' / 'tell me about X' / 'show me X' without asking for any\n"
+            "modification.\n\n"
             "When returning execute, include task_steps as a short ordered implementation plan.\n\n"
             f"Request:\n{content}"
         )

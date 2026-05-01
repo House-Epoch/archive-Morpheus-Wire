@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shlex
@@ -1343,6 +1344,16 @@ def make_project_tool_executor(
             arguments = json.loads(arguments_json) if arguments_json else {}
         except json.JSONDecodeError as exc:
             raise ValueError(f"invalid tool arguments: {exc}") from exc
+        # Per-call structured log so operators can confirm via Railway/dev
+        # logs that the agent actually invoked a tool when the user asked
+        # for a change. Without this, "the agent didn't do anything" was
+        # indistinguishable from "the agent called a silent no-op".
+        logging.getLogger("llm.project_tools").info(
+            "morpheus_tool_call name=%s project_root=%s arg_keys=%s",
+            name,
+            project_root.name,
+            sorted(arguments.keys()),
+        )
         result = tool_map[name](**arguments)
         if isinstance(result, str):
             return result
