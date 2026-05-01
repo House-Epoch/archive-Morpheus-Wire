@@ -2839,4 +2839,17 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    finally:
+        # Quiesce the persistence module's background loop before the
+        # asyncio.run() context tears down its executor — otherwise a
+        # late checkpoint/manifest/graph-snapshot sync race fires
+        # RuntimeError("cannot schedule new futures after shutdown")
+        # on the way out (logged as `checkpoint_sync_failed`).
+        try:
+            from supabase_persistence import shutdown_persistence
+
+            shutdown_persistence()
+        except Exception:
+            pass

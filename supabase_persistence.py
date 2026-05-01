@@ -2745,6 +2745,15 @@ import threading as _bg_threading
 
 _background_loop: "asyncio.AbstractEventLoop | None" = None
 _background_loop_lock = _bg_threading.Lock()
+# Set True from shutdown_persistence() before the host loop closes.
+# Once True, _fire_and_forget becomes a no-op so we don't try to
+# schedule new HTTP work on an executor that's tearing down — the
+# observed RuntimeError("cannot schedule new futures after shutdown")
+# came from a checkpoint sync racing the worker's asyncio.run() exit.
+# All callers (schedule_graph_snapshot_sync / schedule_manifest_sync /
+# schedule_checkpoint_sync) are best-effort observability; the next
+# worker run's periodic sync_project_tree catches up.
+_shutting_down: bool = False
 
 
 def _get_background_loop() -> "asyncio.AbstractEventLoop":
@@ -2771,13 +2780,36 @@ def _get_background_loop() -> "asyncio.AbstractEventLoop":
         return _background_loop
 
 
+def shutdown_persistence() -> None:
+    """Mark persistence shutting down and stop the background loop.
+
+    Worker finally-blocks call this right before asyncio.run() returns.
+    Subsequent _fire_and_forget calls become no-ops, and the daemon
+    background loop is asked to stop so its run_forever() unwinds and
+    the thread exits cleanly. Idempotent.
+    """
+    global _shutting_down
+    _shutting_down = True
+    with _background_loop_lock:
+        loop = _background_loop
+        if loop is not None and not loop.is_closed():
+            try:
+                loop.call_soon_threadsafe(loop.stop)
+            except Exception:
+                pass
+
+
 def _fire_and_forget(coro_factory) -> None:
     """Schedule ``coro_factory()`` to run without blocking the caller.
 
     Uses the current running loop if there is one (web handlers / async
     code), otherwise the dedicated background loop. Exceptions are logged
-    by the coroutine itself — this helper never raises.
+    by the coroutine itself — this helper never raises. Becomes a no-op
+    once shutdown_persistence() has been called so we don't race the
+    host loop's executor teardown.
     """
+    if _shutting_down:
+        return
     try:
         loop = asyncio.get_running_loop()
         loop.create_task(coro_factory())
