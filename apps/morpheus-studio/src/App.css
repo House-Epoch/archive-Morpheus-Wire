@@ -395,20 +395,23 @@
   overflow: visible;
 }
 
-/* Brand graphic <img> swap-in. The Morpheus Wire icon SVG ships with
-   its own internal animations (gradient + glow filter); we just give
-   it the same square footprint as the prior inline ribbon and let it
-   float over the aura. */
-.access-ribbon-image {
+/* Brand graphic — fills the square ribbon visual block. The
+   AnimatedLogo component renders a full-size SVG inside this wrapper
+   that re-paths its torus ribbon every frame via useTime, so the art
+   actually moves. A subtle CSS breath layered on top adds aura-pulse
+   sync with the surrounding glow. */
+.access-ribbon-anim {
   width: 100%;
   height: 100%;
-  display: block;
-  object-fit: contain;
-  object-position: center center;
-  /* Slow ambient breath so the static loop feels alive. The internal
-     SVG already animates at the line level; this just adds a global
-     scale + opacity pulse the surrounding aura can pick up. */
+  display: grid;
+  place-items: center;
   animation: accessRibbonImageBreathe 9s ease-in-out infinite alternate;
+}
+
+.access-ribbon-anim svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
 }
 
 @keyframes accessRibbonImageBreathe {

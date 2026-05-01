@@ -1,5 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { getPasswordPolicyState } from '../lib/authSecurity';
+import { AnimatedLogo } from './MorpheusLogo';
+import { useTime } from '../hooks/useTime';
 
 type AccessPortalMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
 type CredentialTab = 'sign_in' | 'sign_up';
@@ -98,6 +100,10 @@ export function AccessPortal({
 }: AccessPortalProps) {
   const landingContactEmail = supportEmail || 'info@houseepoch.com';
   const isAuthenticatedLanding = Boolean(onEnterStudio);
+  // rAF clock that drives the landing hero ribbon animation. Mirrors the
+  // pattern Wordmark + LoadingScreen use so the brand motion stays in
+  // sync wherever the AnimatedLogo is rendered.
+  const animatedLogoTime = useTime(true);
   const [credentialTab, setCredentialTab] = useState<CredentialTab>(
     recommendedCredentialTab ?? 'sign_in',
   );
@@ -236,20 +242,24 @@ export function AccessPortal({
 
             <div className="access-ribbon-visual" aria-hidden="true">
               <div className="access-ribbon-aura" />
-              {/* Brand graphic: the canonical Morpheus Wire animated icon
-                  shipped from House Epoch's brand kit. The prior inline
-                  SVG (three curved lines + orbital circles) was a
-                  placeholder; the real artwork is an animated single-line
-                  loop logo that already carries its own internal SVG
-                  animations (gradient + glow filter), so we just embed it
-                  as an <img> and let the browser run it. Square viewBox
-                  matches the existing 420x420 wrapper aspect ratio. */}
-              <img
-                src="/morpheus-icon-animated.svg"
-                alt=""
-                className="access-ribbon-image"
-                loading="eager"
-              />
+              {/* Brand graphic: the same React-driven AnimatedLogo
+                  component used on the project workspace nav, scaled up
+                  to fill the landing hero. It runs a rAF-driven torus
+                  ribbon math at high density per frame, so the artwork
+                  actually moves (the prior <img src="…icon-animated.svg">
+                  was a still export from the brand kit — the file has
+                  zero <animate> / <style> tags and only renders one
+                  pose). Reusing the same component everywhere keeps the
+                  brand motion consistent. */}
+              <div className="access-ribbon-anim">
+                <AnimatedLogo
+                  time={animatedLogoTime}
+                  density="high"
+                  glow
+                  perspective
+                  size="100%"
+                />
+              </div>
               <div className="access-visual-card access-visual-card-top">
                 <span>Dream</span>
                 <strong>A woman enters a neon conservatory.</strong>
