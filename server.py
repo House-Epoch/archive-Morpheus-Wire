@@ -5611,9 +5611,17 @@ def _assert_skeleton_ready(project_dir: Path) -> None:
     here so the UI gets an actionable 400 instead of a 2-min cloud
     spin and an opaque pipeline_fail.
 
-    Resolution mirrors run_pipeline.phase_0_initialization: respect
-    onboarding_config.json:sourceFiles first, then fall back to the
-    legacy story_seed.txt / pitch.md defaults.
+    Resolution priority:
+      1. onboarding_config.json:sourceFiles (explicit declaration)
+      2. legacy story_seed.txt / pitch.md fallbacks
+      3. ANY file in source_files/ other than onboarding_config.json
+
+    The third path matters because the onboarding wizard's
+    /api/projects/.../concept/upload writes whatever the user dropped
+    into source_files/<filename>, but /api/projects/.../concept does
+    NOT update onboarding_config.json:sourceFiles to include it. Without
+    this fallback, a perfectly normal wizard run would 400 here even
+    though the user uploaded a real script.
     """
     onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
     declared = onboarding.get("sourceFiles") or []
@@ -5625,6 +5633,16 @@ def _assert_skeleton_ready(project_dir: Path) -> None:
     for legacy in ("source_files/story_seed.txt", "source_files/pitch.md"):
         if (project_dir / legacy).exists():
             return
+    source_dir = project_dir / "source_files"
+    if source_dir.is_dir():
+        for entry in source_dir.iterdir():
+            if not entry.is_file():
+                continue
+            if entry.name == "onboarding_config.json":
+                continue
+            if entry.stat().st_size == 0:
+                continue
+            return  # any non-empty user upload satisfies the gate
     raise HTTPException(
         status_code=400,
         detail=(
