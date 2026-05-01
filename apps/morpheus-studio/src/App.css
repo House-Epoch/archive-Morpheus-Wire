@@ -4833,12 +4833,67 @@
 .entity-card-image img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  /* Show the full media — Replicate's nano-banana cast portraits and
+     location landscapes are pre-cropped to their target aspect, and
+     cropping further (object-fit: cover) was hiding the rendered
+     output. The card's aspect-ratio matches the model's output ratio
+     (cast=1/1, location=16/9, prop=3/4) so 'contain' fits without
+     letterboxing. */
+  object-fit: contain;
+  object-position: center center;
+  background: var(--bg-tertiary);
 }
 
 .entity-card-img-cast {
   object-fit: contain;
   object-position: center center;
+}
+
+/* Image-as-card layout: when the card has an image, it fills the
+   full card and the overlay carries the meta. Without an image the
+   info panel renders below the placeholder slot (existing layout).
+   Cast cards always show the overlay (no hover gate) — they're the
+   primary identity surface. */
+.entity-card.has-image {
+  /* Card box equals the image box — no separate text panel below. */
+  padding: 0;
+}
+
+.entity-card.has-image .entity-card-image {
+  height: 100%;
+}
+
+.entity-card-cast.has-image .entity-card-overlay,
+.entity-card.has-image:not(.entity-card-wide) .entity-card-overlay {
+  /* Always visible (no hover-reveal) — cast/prop overlays stay on so
+     the operator can read identity without hovering. Wide
+     (location) cards keep the existing hover-reveal pattern from
+     entity-card-wide above. */
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Variant cards get a subtle outline so the operator can tell them
+   apart from base cast at a glance. */
+.entity-card.is-variant {
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.entity-card.is-variant::after {
+  content: 'VARIANT';
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 4;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.78);
+  color: #0b0e14;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-shadow: none;
 }
 
 .entity-card-upload-btn {

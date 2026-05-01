@@ -157,36 +157,58 @@ export function LeftPanel() {
 
       case 'cast':
         return (
-          <div className="entity-grid">
-            {cast.map((member) => (
-              <div key={member.id} className="entity-card">
-                <div className="entity-card-image">
-                  {member.thumbnailUrl || member.imageUrl ? (
-                    <img src={member.thumbnailUrl || member.imageUrl} alt={member.name} loading="lazy" />
-                  ) : (
-                    <div style={{ 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      justifyContent: 'center',
-                      height: '100%',
-                      background: 'var(--bg-tertiary)'
-                    }}>
-                      <Users size={32} style={{ color: 'var(--text-muted)' }} />
+          <div className="entity-grid entity-grid-cast">
+            {cast.map((member) => {
+              const hasImage = Boolean(member.thumbnailUrl || member.imageUrl);
+              const isVariant = member.type === 'cast_variant';
+              return (
+                <div
+                  key={member.id}
+                  className={`entity-card entity-card-cast ${hasImage ? 'has-image' : 'no-image'} ${isVariant ? 'is-variant' : ''}`.trim()}
+                >
+                  <div className="entity-card-image cast">
+                    {hasImage ? (
+                      <img
+                        src={member.thumbnailUrl || member.imageUrl}
+                        alt={member.name}
+                        className="entity-card-img-cast"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <div className="entity-card-empty-state" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', background: 'var(--bg-tertiary)' }}>
+                        <Users size={32} style={{ color: 'var(--text-muted)' }} />
+                      </div>
+                    )}
+                    {hasImage && (
+                      <div className="entity-card-overlay">
+                        <div className="entity-card-overlay-header">
+                          <span className="entity-card-name entity-card-name-overlay">{member.name}</span>
+                          {getStatusIcon(member.status)}
+                        </div>
+                        <span className="entity-card-type entity-card-type-overlay">
+                          {isVariant ? 'Cast variant' : 'Cast'}
+                        </span>
+                        {member.description && (
+                          <p className="entity-card-story-summary entity-card-story-summary-overlay">{member.description}</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  {!hasImage && (
+                    <div className="entity-card-info">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+                        <span className="entity-card-name">{member.name}</span>
+                        {getStatusIcon(member.status)}
+                      </div>
+                      <span className="entity-card-type">{isVariant ? 'Cast variant' : 'Cast'}</span>
+                      <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '6px', lineHeight: 1.4 }}>
+                        {member.description}
+                      </p>
                     </div>
                   )}
                 </div>
-                <div className="entity-card-info">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-                    <span className="entity-card-name">{member.name}</span>
-                    {getStatusIcon(member.status)}
-                  </div>
-                  <span className="entity-card-type">Cast</span>
-                  <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '6px', lineHeight: 1.4 }}>
-                    {member.description}
-                  </p>
-                </div>
-              </div>
-            ))}
+              );
+            })}
             <div 
               className="entity-card"
               style={{ 
@@ -208,36 +230,50 @@ export function LeftPanel() {
 
       case 'locations':
         return (
-          <div className="entity-grid">
-            {locations.map((location) => (
-              <div key={location.id} className="entity-card">
-                <div className="entity-card-image" style={{ aspectRatio: '16/9' }}>
-                  {location.thumbnailUrl || location.imageUrl ? (
-                    <img src={location.thumbnailUrl || location.imageUrl} alt={location.name} loading="lazy" />
-                  ) : (
-                    <div style={{ 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      justifyContent: 'center',
-                      height: '100%',
-                      background: 'var(--bg-tertiary)'
-                    }}>
-                      <MapPin size={32} style={{ color: 'var(--text-muted)' }} />
+          <div className="entity-grid entity-grid-wide">
+            {locations.map((location) => {
+              const hasImage = Boolean(location.thumbnailUrl || location.imageUrl);
+              return (
+                <div
+                  key={location.id}
+                  className={`entity-card entity-card-wide ${hasImage ? 'has-image' : 'no-image'}`.trim()}
+                >
+                  <div className="entity-card-image wide">
+                    {hasImage ? (
+                      <img src={location.thumbnailUrl || location.imageUrl} alt={location.name} loading="lazy" />
+                    ) : (
+                      <div className="entity-card-empty-state" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', background: 'var(--bg-tertiary)' }}>
+                        <MapPin size={32} style={{ color: 'var(--text-muted)' }} />
+                      </div>
+                    )}
+                    {hasImage && (
+                      <div className="entity-card-overlay">
+                        <div className="entity-card-overlay-header">
+                          <span className="entity-card-name entity-card-name-overlay">{location.name}</span>
+                          {getStatusIcon(location.status)}
+                        </div>
+                        <span className="entity-card-type entity-card-type-overlay">Location</span>
+                        {location.description && (
+                          <p className="entity-card-story-summary entity-card-story-summary-overlay">{location.description}</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  {!hasImage && (
+                    <div className="entity-card-info">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+                        <span className="entity-card-name">{location.name}</span>
+                        {getStatusIcon(location.status)}
+                      </div>
+                      <span className="entity-card-type">Location</span>
+                      <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '6px', lineHeight: 1.4 }}>
+                        {location.description}
+                      </p>
                     </div>
                   )}
                 </div>
-                <div className="entity-card-info">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-                    <span className="entity-card-name">{location.name}</span>
-                    {getStatusIcon(location.status)}
-                  </div>
-                  <span className="entity-card-type">Location</span>
-                  <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '6px', lineHeight: 1.4 }}>
-                    {location.description}
-                  </p>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         );
 
@@ -245,29 +281,43 @@ export function LeftPanel() {
         return (
           <div className="entity-grid">
             {props.length > 0 ? (
-              props.map((prop) => (
-                <div key={prop.id} className="entity-card">
-                  <div className="entity-card-image">
-                    {prop.thumbnailUrl || prop.imageUrl ? (
-                      <img src={prop.thumbnailUrl || prop.imageUrl} alt={prop.name} loading="lazy" />
-                    ) : (
-                      <div style={{ 
-                        display: 'flex', 
-                        alignItems: 'center', 
-                        justifyContent: 'center',
-                        height: '100%',
-                        background: 'var(--bg-tertiary)'
-                      }}>
-                        <Package size={32} style={{ color: 'var(--text-muted)' }} />
+              props.map((prop) => {
+                const hasImage = Boolean(prop.thumbnailUrl || prop.imageUrl);
+                return (
+                  <div
+                    key={prop.id}
+                    className={`entity-card ${hasImage ? 'has-image' : 'no-image'}`.trim()}
+                  >
+                    <div className="entity-card-image">
+                      {hasImage ? (
+                        <img src={prop.thumbnailUrl || prop.imageUrl} alt={prop.name} loading="lazy" />
+                      ) : (
+                        <div className="entity-card-empty-state" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', background: 'var(--bg-tertiary)' }}>
+                          <Package size={32} style={{ color: 'var(--text-muted)' }} />
+                        </div>
+                      )}
+                      {hasImage && (
+                        <div className="entity-card-overlay">
+                          <div className="entity-card-overlay-header">
+                            <span className="entity-card-name entity-card-name-overlay">{prop.name}</span>
+                            {getStatusIcon(prop.status)}
+                          </div>
+                          <span className="entity-card-type entity-card-type-overlay">Prop</span>
+                          {prop.description && (
+                            <p className="entity-card-story-summary entity-card-story-summary-overlay">{prop.description}</p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    {!hasImage && (
+                      <div className="entity-card-info">
+                        <span className="entity-card-name">{prop.name}</span>
+                        <span className="entity-card-type">Prop</span>
                       </div>
                     )}
                   </div>
-                  <div className="entity-card-info">
-                    <span className="entity-card-name">{prop.name}</span>
-                    <span className="entity-card-type">Prop</span>
-                  </div>
-                </div>
-              ))
+                );
+              })
             ) : (
               <div style={{ 
                 gridColumn: '1 / -1',
