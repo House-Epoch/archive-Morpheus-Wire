@@ -80,4 +80,36 @@ export default defineConfig({
       ]),
     ),
   },
+  // Manual chunking so the studio bundle (1.3 MB ungzipped) splits
+  // along stable vendor boundaries. Without this Vite Rollup threw
+  // every dep into one giant index.js and the home surface couldn't
+  // paint until the whole tour overlay + supabase auth + radix
+  // primitives had downloaded. Per-vendor chunks let the browser
+  // parallelize fetches and cache vendors independently of app code
+  // so a one-line studio change doesn't bust the React-19 cache.
+  build: {
+    chunkSizeWarningLimit: 700,
+    rollupOptions: {
+      output: {
+        // Pull large vendor families into named chunks so the browser
+        // can parallel-fetch and cache them independently of app code.
+        // React core stays in the catchall `vendor` chunk because
+        // splitting it into its own chunk causes a circular import
+        // with vendor-supabase / vendor-tour, which Rollup warns about
+        // and which costs us the HTTP/2 stream parallelism we wanted.
+        manualChunks: (id) => {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('react-joyride') || id.includes('react-floater') || id.includes('@gilbarbara'))
+            return 'vendor-tour';
+          if (id.includes('@supabase')) return 'vendor-supabase';
+          if (id.includes('@radix-ui')) return 'vendor-radix';
+          if (id.includes('framer-motion') || id.includes('motion-dom') || id.includes('motion-utils'))
+            return 'vendor-motion';
+          if (id.includes('lucide-react')) return 'vendor-icons';
+          if (id.includes('zustand') || id.includes('immer')) return 'vendor-state';
+          return 'vendor';
+        },
+      },
+    },
+  },
 });
