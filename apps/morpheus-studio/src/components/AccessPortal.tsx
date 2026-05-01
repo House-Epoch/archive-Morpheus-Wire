@@ -260,14 +260,6 @@ export function AccessPortal({
                   size="100%"
                 />
               </div>
-              <div className="access-visual-card access-visual-card-top">
-                <span>Dream</span>
-                <strong>A woman enters a neon conservatory.</strong>
-              </div>
-              <div className="access-visual-card access-visual-card-bottom">
-                <span>See</span>
-                <strong>Boards, references and timeline stay connected.</strong>
-              </div>
             </div>
           </div>
         </section>
