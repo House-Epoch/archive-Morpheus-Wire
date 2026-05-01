@@ -321,11 +321,15 @@ function StudioRuntime({
       selectProject(null);
       return;
     }
+    // Auto-resume only ACTIVE projects. Drafts and onboarding state
+    // are too easy to leave half-finished, and ambushing the user
+    // back into a months-old wizard step on a routine `/` visit
+    // hides the home / Team Console / New Build affordances. Stay on
+    // home in those cases so the user picks the card they want.
     if (currentProjectStatus === 'onboarding' || currentProjectStatus === 'draft') {
-      setCurrentView('onboarding');
-    } else {
-      setCurrentView('project');
+      return;
     }
+    setCurrentView('project');
   }, [currentProject, currentProjectId, currentProjectStatus, currentView, setCurrentView, selectProject, userDismissedAutoSelect]);
 
   // Studio onboarding tour, react-joyride@3 (React 19 compatible).
