@@ -3974,7 +3974,7 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
                 "video/export/*.mov",
                 "video/export/*.webm",
             ],
-            manifest.get("exportPath"),
+            (manifest.get("project") or {}).get("exportPath") or manifest.get("exportPath"),
         )
         cover_summary = project_dir / "reports" / "project_cover_summary.md"
         cover_image = project_dir / "reports" / "project_cover.png"
