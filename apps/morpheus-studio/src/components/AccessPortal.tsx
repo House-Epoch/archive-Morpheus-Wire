@@ -236,28 +236,20 @@ export function AccessPortal({
 
             <div className="access-ribbon-visual" aria-hidden="true">
               <div className="access-ribbon-aura" />
-              <svg viewBox="0 0 420 420">
-                <defs>
-                  <linearGradient id="accessRibbonGradient" x1="0%" y1="50%" x2="100%" y2="50%">
-                    <stop offset="0%" stopColor="#7b5cff" />
-                    <stop offset="100%" stopColor="#4dc9ff" />
-                  </linearGradient>
-                </defs>
-                <circle cx="210" cy="210" r="156" className="access-orbit access-orbit-one" />
-                <circle cx="210" cy="210" r="112" className="access-orbit access-orbit-two" />
-                <path
-                  className="access-ribbon-line access-ribbon-line-one"
-                  d="M28 210 C72 58 126 58 178 210 S284 362 338 210 392 58 420 210"
-                />
-                <path
-                  className="access-ribbon-line access-ribbon-line-two"
-                  d="M12 248 C72 126 128 126 180 248 S282 370 340 248 390 126 420 248"
-                />
-                <path
-                  className="access-ribbon-line access-ribbon-line-three"
-                  d="M22 172 C82 82 136 82 186 172 S282 262 338 172 388 82 420 172"
-                />
-              </svg>
+              {/* Brand graphic: the canonical Morpheus Wire animated icon
+                  shipped from House Epoch's brand kit. The prior inline
+                  SVG (three curved lines + orbital circles) was a
+                  placeholder; the real artwork is an animated single-line
+                  loop logo that already carries its own internal SVG
+                  animations (gradient + glow filter), so we just embed it
+                  as an <img> and let the browser run it. Square viewBox
+                  matches the existing 420x420 wrapper aspect ratio. */}
+              <img
+                src="/morpheus-icon-animated.svg"
+                alt=""
+                className="access-ribbon-image"
+                loading="eager"
+              />
               <div className="access-visual-card access-visual-card-top">
                 <span>Dream</span>
                 <strong>A woman enters a neon conservatory.</strong>
