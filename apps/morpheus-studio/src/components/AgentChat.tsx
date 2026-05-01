@@ -74,15 +74,28 @@ export function AgentChat() {
   }, [currentProject, focusedItem]);
 
   const handleSend = async () => {
+    // Re-entry guard FIRST so a stuck isSending=true (from a prior throw
+    // that escaped finally) cannot silently swallow a fresh send.
+    if (isSending) {
+      console.warn('[AgentChat] send blocked: previous request still in flight');
+      toast.warning('Hold on — Morpheus is still processing the previous message.');
+      return;
+    }
+    if (!inputValue.trim()) return;
+
+    // Checkpoint flow. If we're at a review gate, the chat surface routes
+    // through the checkpoint API instead of the morpheus chat. We only
+    // reach this branch when a non-empty input + active checkpoint coincide.
     if (activeCheckpoint) {
       await handleCheckpointAction(activeCheckpoint, 'edit');
       return;
     }
-    // Guard against re-entry. The button is also `disabled={isSending}`,
-    // but the textarea's Enter handler and unmount/remount races can
-    // still trigger a second call before React repaints.
-    if (isSending) return;
-    if (!inputValue.trim()) return;
+
+    if (!currentProject) {
+      console.error('[AgentChat] send blocked: no current project bound');
+      toast.error('No project is open. Open a project before chatting.');
+      return;
+    }
 
     const content = inputValue.trim();
     const focusTarget = focusedItem
@@ -92,11 +105,14 @@ export function AgentChat() {
           name: focusedItem.name,
         }
       : undefined;
+    // selectedItems may carry transient UI-only fields; project to a tight
+    // shape so JSON.stringify can never throw on a circular ref leaking in
+    // from store hydration.
     const focusTargets = selectedItems.length
       ? selectedItems.map((item) => ({
-          type: item.type,
-          id: item.id,
-          name: item.name,
+          type: String(item.type),
+          id: String(item.id),
+          name: String(item.name),
         }))
       : undefined;
 
@@ -110,11 +126,8 @@ export function AgentChat() {
     setInputValue('');
     setFocusedItem(null);
 
-    if (!currentProject) {
-      return;
-    }
-
     setIsSending(true);
+    console.info('[AgentChat] POST /chat', { projectId: currentProject.id, mode: chatMode, contentLen: content.length });
     try {
       await API.chat.sendMessage(currentProject.id, { content, mode: chatMode, focusTarget, focusTargets });
       const [history, snapshot] = await Promise.all([
@@ -124,7 +137,7 @@ export function AgentChat() {
       setMessages(history);
       hydrateWorkspace(snapshot);
     } catch (error) {
-      console.error('Failed to send Morpheus message:', error);
+      console.error('[AgentChat] send failed:', error);
       const message =
         error instanceof Error ? error.message : 'Unknown error sending message.';
       addMessage({
@@ -133,6 +146,9 @@ export function AgentChat() {
       });
       toast.error('Message not sent', { description: message });
     } finally {
+      // Belt-and-suspenders: ensure isSending is always cleared. If a
+      // synchronous throw escaped the try block (impossible by spec but
+      // defensive against future edits), this still runs.
       setIsSending(false);
     }
   };

@@ -1496,11 +1496,21 @@ export class WebSocketService {
       }
     }
 
-    const url = new URL(`${wsBaseUrl}/projects/${this.projectId}`);
+    // wsBaseUrl may be a relative path (e.g. "/runtime/<id>/ws") when the
+    // gateway returns same-origin paths after rebind. `new URL(relative)`
+    // throws "Failed to construct 'URL': Invalid URL" without an explicit
+    // base, so resolve against window.location.origin first, then swap
+    // the http(s) scheme to ws(s) for the WebSocket constructor.
+    const resolvedHttp = new URL(
+      `${wsBaseUrl}/projects/${this.projectId}`,
+      window.location.origin,
+    );
+    const wsUrl = new URL(resolvedHttp.toString());
+    wsUrl.protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     if (apiAccessToken) {
-      url.searchParams.set('access_token', apiAccessToken);
+      wsUrl.searchParams.set('access_token', apiAccessToken);
     }
-    const socket = new WebSocket(url.toString());
+    const socket = new WebSocket(wsUrl.toString());
     this.ws = socket;
 
     socket.onopen = () => {
