@@ -253,6 +253,15 @@ def guess_asset_kind(rel_path: str | Path) -> str:
         return "storyboard_asset"
     if rel.startswith(f"{frame_composed_dir()}/"):
         return "frame_image"
+    # r2v retroactive downsample siblings — bulk media, not scaffold.
+    # See media/downsample.py + POST /api/projects/{id}/r2v/downsample.
+    # Without an explicit kind these would default to `project_file`,
+    # which IS a scaffold kind, and the web pod would re-pull every
+    # downsampled JPEG on each scaffold refresh tick.
+    if rel.startswith("frames/composed_video_input/"):
+        return "frame_image"
+    if rel.startswith("cast/composites_video_input/"):
+        return "cast_asset"
     if rel.startswith("frames/prompts/"):
         return "frame_prompt"
     # Per-frame generation metadata — shot packets + reference pack

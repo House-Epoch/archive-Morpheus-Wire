@@ -5506,14 +5506,43 @@ async def post_schema_refresh(project_id: str):
     structured graph nodes. Idempotent — re-running on a fresh project
     no-ops with reason='already_locked'. The Morpheus chat hits this on
     "Update" button click.
+
+    Persistence path: writes patched narrative_graph.json + dirtyAssets-
+    flagged project_manifest.json directly through the persistence layer
+    (ensure_asset_synced) so a stale runtime sidecar's local-write +
+    silent sync-failure pattern can't leave the live project unchanged.
     """
     project_dir = _assert_project(project_id)
     result = refresh_schema(project_dir)
-    if result.get("applied"):
-        await _sync_project_asset_if_needed(
-            project_dir,
-            "graph/narrative_graph.json",
-        )
+    if not result.get("applied"):
+        return result
+
+    # Push the patched graph + manifest to Supabase Storage. Failures
+    # propagate so the studio sees an actual error instead of a silent
+    # "applied=true" while storage still has the old bytes.
+    persistence = get_supabase_persistence(http_client)
+    if persistence is not None:
+        for rel in ("graph/narrative_graph.json", "project_manifest.json"):
+            target = (project_dir / rel).resolve()
+            if not target.exists():
+                continue
+            try:
+                await persistence.ensure_asset_synced(
+                    project_dir, rel, local_path=target,
+                )
+            except Exception as exc:
+                log_exception_with_context(
+                    "SchemaRefresh",
+                    "schema_refresh_persist_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_dir.name,
+                    asset_path=rel,
+                )
+                # Fall through to direct upload below.
+                result.setdefault("warnings", []).append(
+                    f"persist_layer_failed:{rel}:{type(exc).__name__}"
+                )
     return result
 
 

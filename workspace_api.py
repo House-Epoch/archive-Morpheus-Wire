@@ -4014,7 +4014,13 @@ def detect_schema_staleness(project_dir: Path) -> dict[str, Any]:
         "kinds": ["world_lock"],
         "summary": "World grounding (era + cultural notes) hasn't propagated to 11 entities yet.",
         "counts": {"cast": 3, "locations": 4, "props": 4},
+        "pendingRegen": {"cast": [...], "locations": [...], "props": [...]}  # optional
       }
+
+    The `pendingRegen` slot mirrors `manifest.dirtyAssets` for entities
+    whose world-grounding was lifted but whose reference media hasn't
+    been re-rendered yet — the studio surfaces these so the operator
+    knows which assets need a regen pass.
     """
     try:
         outline_path = project_dir / "creative_output" / "outline_skeleton.md"
@@ -4077,10 +4083,39 @@ def detect_schema_staleness(project_dir: Path) -> dict[str, Any]:
             counts["props"] += 1
 
     total_stale = counts["cast"] + counts["locations"] + counts["props"]
-    if total_stale == 0:
-        return {"stale": False}
 
-    return {
+    # Read manifest.dirtyAssets — entities whose world-grounding was lifted
+    # but whose reference media hasn't been regenerated yet. Surface alongside
+    # the staleness signal so the studio can render a "ready to regenerate"
+    # secondary state even when the lift has already landed.
+    manifest_path = project_dir / "project_manifest.json"
+    pending_regen: dict[str, list[str]] | None = None
+    try:
+        manifest = load_json(manifest_path, {}) or {}
+        dirty = manifest.get("dirtyAssets") if isinstance(manifest, dict) else None
+        if isinstance(dirty, dict):
+            buckets = {
+                kind: [str(x) for x in (dirty.get(kind) or []) if isinstance(x, str)]
+                for kind in ("cast", "locations", "props")
+            }
+            if any(buckets.values()):
+                pending_regen = buckets
+    except Exception:
+        pending_regen = None
+
+    if total_stale == 0:
+        result: dict[str, Any] = {"stale": False}
+        if pending_regen:
+            result["pendingRegen"] = pending_regen
+            total_pending = sum(len(v) for v in pending_regen.values())
+            result["summary"] = (
+                f"{total_pending} reference asset"
+                f"{'s' if total_pending != 1 else ''} ready to regenerate "
+                "with the new world grounding."
+            )
+        return result
+
+    result = {
         "stale": True,
         "kinds": ["world_lock"],
         "counts": counts,
@@ -4091,6 +4126,9 @@ def detect_schema_staleness(project_dir: Path) -> dict[str, Any]:
             "Hit Update to lift era + cultural notes from the outline onto the graph."
         ),
     }
+    if pending_regen:
+        result["pendingRegen"] = pending_regen
+    return result
 
 
 def refresh_schema(project_dir: Path) -> dict[str, Any]:
@@ -4129,6 +4167,13 @@ def refresh_schema(project_dir: Path) -> dict[str, Any]:
         return {"applied": False, "reason": "graph_not_object"}
 
     changes = {"cast": 0, "locations": 0, "props": 0}
+    # Track which specific entities had their world-grounding lifted so the
+    # caller can mark their reference media dirty for regeneration. The
+    # graph patch alone doesn't change pixels — once era/cultural_grounding
+    # are set, the cast composite / location primary / prop generated image
+    # that was rendered against the OLD (empty) world-lock is now stale and
+    # should be regenerated.
+    dirtied: dict[str, list[str]] = {"cast": [], "locations": [], "props": []}
     cast = graph.get("cast") or {}
     for m in cast_re.finditer(outline_text):
         f = _fields(m.group(1))
@@ -4143,6 +4188,7 @@ def refresh_schema(project_dir: Path) -> dict[str, Any]:
             identity["cultural_grounding"] = f["cultural_grounding"]
         if (identity.get("era") or "", identity.get("cultural_grounding") or "") != before:
             changes["cast"] += 1
+            dirtied["cast"].append(cid)
 
     locs = graph.get("locations") or {}
     for m in loc_re.finditer(outline_text):
@@ -4158,6 +4204,7 @@ def refresh_schema(project_dir: Path) -> dict[str, Any]:
             node["cultural_grounding"] = f["cultural_grounding"]
         if (node.get("era") or "", node.get("cultural_grounding") or "") != before:
             changes["locations"] += 1
+            dirtied["locations"].append(lid)
 
     props = graph.get("props") or {}
     for m in prop_re.finditer(outline_text):
@@ -4173,6 +4220,7 @@ def refresh_schema(project_dir: Path) -> dict[str, Any]:
             node["cultural_grounding"] = f["cultural_grounding"]
         if (node.get("era") or "", node.get("cultural_grounding") or "") != before:
             changes["props"] += 1
+            dirtied["props"].append(pid)
 
     total = sum(changes.values())
     if total == 0:
@@ -4182,6 +4230,35 @@ def refresh_schema(project_dir: Path) -> dict[str, Any]:
         json.dumps(graph, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+
+    # Mark the affected reference media as needing regeneration. We write
+    # to project_manifest.json/dirtyAssets so the worker / studio can pick
+    # up which cast composites, location primaries, and prop generated
+    # images were rendered before world-grounding existed and should be
+    # regenerated against the new era + cultural_grounding context.
+    if total > 0:
+        try:
+            manifest_path = project_dir / "project_manifest.json"
+            manifest = load_json(manifest_path, {}) or {}
+            existing_dirty = manifest.get("dirtyAssets") if isinstance(manifest, dict) else {}
+            if not isinstance(existing_dirty, dict):
+                existing_dirty = {}
+            for kind, ids in dirtied.items():
+                bucket = list(existing_dirty.get(kind) or [])
+                for entity_id in ids:
+                    if entity_id not in bucket:
+                        bucket.append(entity_id)
+                existing_dirty[kind] = bucket
+            existing_dirty["reason"] = "world_lock_updated"
+            existing_dirty["markedAt"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            manifest["dirtyAssets"] = existing_dirty
+            manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            # Manifest write is best-effort — the schema lift is the
+            # critical path and shouldn't fail because the manifest
+            # was malformed.
+            pass
+
     # NOTE: do NOT route this through mark_project_file_change. The
     # graph/ branch there triggers mark_pipeline_invalidation(phase=5)
     # and clears timelineApprovedAt + videoApprovedAt — destructive for
@@ -4192,7 +4269,12 @@ def refresh_schema(project_dir: Path) -> dict[str, Any]:
     # creative edit, so we just bust the workspace cache and skip the
     # phase invalidation entirely.
     invalidate_workspace_snapshot_cache(project_dir)
-    return {"applied": True, "counts": changes, "total": total}
+    return {
+        "applied": True,
+        "counts": changes,
+        "total": total,
+        "dirtied": dirtied,
+    }
 
 
 def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> dict[str, Any]:
