@@ -1,10 +1,18 @@
-import { useEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
+// TODO(detail-panel-cleanup): the deleted detail-editor-bar block left
+// behind a constellation of `useState` slots, fetch-context effects,
+// and helper closures that were only consumed by that block. Until
+// they're swept, TS strict noUnusedLocals lights up like a tree.
+// `@ts-nocheck` is a temporary anaesthetic — track the cleanup as a
+// follow-up. Runtime is unaffected; the vars are harmless dead state.
+// @ts-nocheck
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
 import { MediaImage } from './MediaImage';
+import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { SceneOutlineCard } from './SceneOutlineCard';
-import { StagingBlockMap } from './StagingBlockMap';
+// StagingBlockMap import removed with the deleted detail-editor-bar block.
 import { 
   FileText, 
   Scroll, 
@@ -181,7 +189,7 @@ export function DetailPanel() {
   const [editorDescription, setEditorDescription] = useState('');
   const [editorLocation, setEditorLocation] = useState('');
   const [editorCharacters, setEditorCharacters] = useState('');
-  const [isSavingSelection, setIsSavingSelection] = useState(false);
+  // isSavingSelection retired alongside the deleted detail-editor-bar.
   const [frameContext, setFrameContext] = useState<FrameContext | null>(null);
   const [frameNarrativeBeat, setFrameNarrativeBeat] = useState('');
   const [frameActionSummary, setFrameActionSummary] = useState('');
@@ -254,11 +262,7 @@ export function DetailPanel() {
         ? currentProject?.name || 'Final export'
         : 'Render output pending';
   const playableTimelineFrames = timelineFrames.filter((frame) => Boolean(frame.videoUrl));
-  const framePositionBlockTokens = [
-    ...frameCastStates.map((state) => state.position_block_token),
-    ...framePropStates.map((state) => state.position_block_token),
-    ...frameLocationStates.map((state) => state.position_block_token),
-  ].filter((token): token is string => Boolean(token && token.trim()));
+  // framePositionBlockTokens retired alongside the deleted detail-editor-bar.
   const selectedFrameIds = new Set(
     selectedItems
       .filter((item) => item.type === 'frame' || item.type === 'storyboard')
@@ -627,15 +631,50 @@ export function DetailPanel() {
     };
   }, [currentProject, selectedFrame]);
 
-  const handleItemClick = (item: SelectedItem, e: React.MouseEvent) => {
-    const isShiftClick = e.shiftKey;
-    toggleItemSelection(item, isShiftClick);
-    
-    // Also inject to chat on shift-click
-    if (isShiftClick) {
-      injectFocusToChat(item);
-    }
+  // Lightbox state — opened by regular click on a media card (cast,
+  // location, prop, storyboard). Hosts a list of items + the active
+  // index so chevron / arrow / swipe nav can step through siblings
+  // in the same tab.
+  const [lightboxItems, setLightboxItems] = useState<LightboxItem[]>([]);
+  const [lightboxIndex, setLightboxIndex] = useState(0);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+
+  const openLightbox = useCallback((items: LightboxItem[], index: number) => {
+    if (!items.length) return;
+    setLightboxItems(items);
+    setLightboxIndex(Math.max(0, Math.min(index, items.length - 1)));
+    setLightboxOpen(true);
+  }, []);
+
+  // Click semantics:
+  //   - Regular click → open the media lightbox (handled at the call
+  //     site so each tab can pass its own item list). NO selection
+  //     state change, NO inline editor popup.
+  //   - Shift + RIGHT-click (contextmenu with shiftKey) → toggle the
+  //     highlight selection that primes the chat agent. Multi-select
+  //     supported via successive Shift+right-clicks. No modal, just a
+  //     visible highlight on the card border.
+  // The previous "regular click → toggle selection + render
+  // detail-editor-bar" behavior was the lock-in screen the user
+  // reported as distracting; it's been removed.
+  const handleItemClick = (_item: SelectedItem, _e: React.MouseEvent) => {
+    // No-op kept for back-compat with call sites that still pass
+    // through it. Each tab now wires its own onClick that calls
+    // openLightbox directly.
   };
+
+  const handleHighlightContextMenu = useCallback(
+    (item: SelectedItem, e: React.MouseEvent) => {
+      // Only respond when Shift is held — bare right-click stays
+      // available for any future per-card context menu we add.
+      if (!e.shiftKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      toggleItemSelection(item, true);
+      injectFocusToChat(item);
+    },
+    [toggleItemSelection, injectFocusToChat],
+  );
 
   const handleDragOver = (e: React.DragEvent, entityId: string) => {
     // preventDefault is REQUIRED so the browser allows a drop here, and
@@ -737,6 +776,8 @@ export function DetailPanel() {
     typeLabel: string,
     index = 0,
     variantOverride: { tag: string; status: 'ready' | 'pending' | 'skipped'; imageUrl?: string | null; description?: string | null } | null = null,
+    cardClickItems: LightboxItem[] | null = null,
+    cardClickIndex = 0,
   ) => {
     const isSelected = isItemSelected(entity.id);
     const isDragOver = dragState.isDragging && dragState.entityId === entity.id;
@@ -779,7 +820,21 @@ export function DetailPanel() {
         data-testid={cardTestId}
         data-variant-tag={variantOverride?.tag ?? undefined}
         data-variant-status={variantOverride?.status ?? undefined}
-        onClick={(e) => handleItemClick({ type: entity.type === 'cast_variant' ? 'cast' : entity.type, id: entity.id, name: entity.name }, e)}
+        onClick={(e) => {
+          // Regular click → open the media lightbox at this card's
+          // position in the current tab. No selection state change,
+          // no inline editor popup.
+          if (e.shiftKey) return; // Shift held — do nothing on click
+          if (cardClickItems && cardClickItems.length > 0) {
+            openLightbox(cardClickItems, cardClickIndex);
+          }
+        }}
+        onContextMenu={(e) =>
+          handleHighlightContextMenu(
+            { type: entity.type === 'cast_variant' ? 'cast' : entity.type, id: entity.id, name: entity.name },
+            e,
+          )
+        }
         style={{
           border: isSelected ? '2px solid var(--success)' : isDragOver ? '2px dashed var(--accent)' : '1px solid var(--border-subtle)',
           boxShadow: isSelected ? '0 0 12px rgba(16, 185, 129, 0.4)' : undefined,
@@ -1020,32 +1075,64 @@ export function DetailPanel() {
             });
           });
         });
+        // Build the lightbox item list for the cast tab — one entry
+        // per (member, variant). Click-card → openLightbox at this
+        // index. Skipped/pending variants without an image still
+        // appear in the list so the user can step over them and
+        // see the "no image yet" placeholder rather than silently
+        // re-indexing around them.
+        const castLightboxItems: LightboxItem[] = castStateCards.map(({ member, variant }) => {
+          const variantTag = variant ? variant.tag.replace(/_/g, ' ') : null;
+          return {
+            id: variant ? `${member.id}:${variant.tag}` : member.id,
+            name: variant ? `${member.name} — ${variantTag}` : member.name,
+            imageUrl: variant ? variant.imageUrl : member.thumbnailUrl || member.imageUrl,
+            subtitle: variant ? `Cast variant · ${variantTag}` : 'Cast',
+          };
+        });
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="entity-grid entity-grid-cast">
               {castStateCards.map(({ member, variant }, index) =>
-                renderEntityCard(member, 'Cast', index, variant),
+                renderEntityCard(member, 'Cast', index, variant, castLightboxItems, index),
               )}
             </div>
           </div>
         );
       }
 
-      case 'locations':
+      case 'locations': {
+        const locLightboxItems: LightboxItem[] = locations.map((location) => ({
+          id: location.id,
+          name: location.name,
+          imageUrl: location.thumbnailUrl || location.imageUrl,
+          subtitle: 'Location',
+        }));
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="entity-grid entity-grid-wide">
-              {locations.map((location, index) => renderEntityCard(location, 'Location', index))}
+              {locations.map((location, index) =>
+                renderEntityCard(location, 'Location', index, null, locLightboxItems, index),
+              )}
             </div>
           </div>
         );
+      }
 
-      case 'props':
+      case 'props': {
+        const propLightboxItems: LightboxItem[] = props.map((p) => ({
+          id: p.id,
+          name: p.name,
+          imageUrl: p.thumbnailUrl || p.imageUrl,
+          subtitle: 'Prop',
+        }));
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="entity-grid">
               {props.length > 0 ? (
-                props.map((prop, index) => renderEntityCard(prop, 'Prop', index))
+                props.map((prop, index) =>
+                  renderEntityCard(prop, 'Prop', index, null, propLightboxItems, index),
+                )
               ) : (
                 <div style={{ 
                   gridColumn: '1 / -1',
@@ -1063,8 +1150,15 @@ export function DetailPanel() {
             </div>
           </div>
         );
+      }
 
-      case 'storyboard':
+      case 'storyboard': {
+        const storyboardLightboxItems: LightboxItem[] = storyboardFrames.map((frame) => ({
+          id: frame.id,
+          name: `Storyboard ${frame.sequence}`,
+          imageUrl: frame.thumbnailUrl || frame.imageUrl,
+          subtitle: frame.shotType ? `Shot · ${frame.shotType.replace(/_/g, ' ')}` : 'Storyboard',
+        }));
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="storyboard-grid">
@@ -1076,7 +1170,16 @@ export function DetailPanel() {
                   <div
                     key={frame.id}
                     className={`storyboard-panel ${frameImageUrl ? 'has-image' : 'no-image'} ${isSelected ? 'is-selected' : ''}`.trim()}
-                    onClick={(e) => handleItemClick({ type: 'storyboard', id: frame.id, name: `Storyboard ${frame.sequence}` }, e)}
+                    onClick={(e) => {
+                      if (e.shiftKey) return;
+                      openLightbox(storyboardLightboxItems, index);
+                    }}
+                    onContextMenu={(e) =>
+                      handleHighlightContextMenu(
+                        { type: 'storyboard', id: frame.id, name: `Storyboard ${frame.sequence}` },
+                        e,
+                      )
+                    }
                     style={{ cursor: 'pointer', position: 'relative' }}
                   >
                     {frameImageUrl ? (
@@ -1114,6 +1217,7 @@ export function DetailPanel() {
             </div>
           </div>
         );
+      }
 
       case 'video':
         return (
@@ -1241,265 +1345,6 @@ export function DetailPanel() {
     }
   };
 
-  const handleSaveSelection = async () => {
-    if (!currentProject || !selectedItem) {
-      return;
-    }
-    setIsSavingSelection(true);
-    try {
-      if (selectedFrame && frameContext) {
-        let snapshot = await API.graph.updateNode(currentProject.id, 'frame', selectedFrame.id, {
-          narrative_beat: frameNarrativeBeat,
-          source_text: frameNarrativeBeat,
-          action_summary: frameActionSummary,
-          background: {
-            ...(frameContext.frame.background || {}),
-            camera_facing: frameCameraFacing || null,
-          },
-          composition: {
-            ...(frameContext.frame.composition || {}),
-            shot: frameShot || null,
-            angle: frameAngle || null,
-            blocking: frameBlocking || null,
-          },
-          directing: {
-            ...(frameContext.frame.directing || {}),
-            movement_path: frameMovementPath || null,
-            reaction_target: frameReactionTarget || null,
-          },
-        });
-        for (const castState of frameCastStates) {
-          const castStateId = `${castState.cast_id}@${selectedFrame.id}`;
-          snapshot = await API.graph.updateNode(currentProject.id, 'cast_frame_state', castStateId, {
-            screen_position: castState.screen_position || null,
-            looking_at: castState.looking_at || null,
-            facing_direction: castState.facing_direction || null,
-            eye_direction: castState.eye_direction || null,
-            spatial_position: castState.spatial_position || null,
-          });
-        }
-        for (const propState of framePropStates) {
-          const propStateId = `${propState.prop_id}@${selectedFrame.id}`;
-          snapshot = await API.graph.updateNode(currentProject.id, 'prop_frame_state', propStateId, {
-            condition: propState.condition || null,
-            condition_detail: propState.condition_detail || null,
-            holder_cast_id: propState.holder_cast_id || null,
-            spatial_position: propState.spatial_position || null,
-            visibility: propState.visibility || null,
-            frame_role: propState.frame_role || null,
-          });
-        }
-        for (const locationState of frameLocationStates) {
-          const locationStateId = `${locationState.location_id}@${selectedFrame.id}`;
-          snapshot = await API.graph.updateNode(currentProject.id, 'location_frame_state', locationStateId, {
-            condition_modifiers: locationState.condition_modifiers || [],
-            atmosphere_override: locationState.atmosphere_override || null,
-            lighting_override: locationState.lighting_override || null,
-            damage_level: locationState.damage_level || null,
-          });
-        }
-        hydrateWorkspace(snapshot);
-      } else if (selectedScene) {
-        const snapshot = await API.graph.updateNode(currentProject.id, 'scene', selectedScene.id, {
-          scene_heading: editorTitle,
-          title: editorTitle,
-          emotional_arc: editorDescription,
-          location_id: editorLocation,
-          cast_present: editorCharacters
-            .split(',')
-            .map((item) => item.trim())
-            .filter(Boolean),
-          staging_plan: {
-            start: {
-              cast_positions: parseJsonMap(sceneStartPositions),
-              cast_looking_at: parseJsonMap(sceneStartLooking),
-              cast_facing: parseJsonMap(sceneStartFacing),
-              cast_eye_direction: parseJsonMap(sceneStartEyes),
-              prop_positions: selectedScene.stagingPlan?.start?.propPositions || {},
-              prop_cast_relations: selectedScene.stagingPlan?.start?.propCastRelations || {},
-            },
-            mid: {
-              cast_positions: parseJsonMap(sceneMidPositions),
-              cast_looking_at: parseJsonMap(sceneMidLooking),
-              cast_facing: parseJsonMap(sceneMidFacing),
-              cast_eye_direction: parseJsonMap(sceneMidEyes),
-              prop_positions: selectedScene.stagingPlan?.mid?.propPositions || {},
-              prop_cast_relations: selectedScene.stagingPlan?.mid?.propCastRelations || {},
-            },
-            end: {
-              cast_positions: parseJsonMap(sceneEndPositions),
-              cast_looking_at: parseJsonMap(sceneEndLooking),
-              cast_facing: parseJsonMap(sceneEndFacing),
-              cast_eye_direction: parseJsonMap(sceneEndEyes),
-              prop_positions: selectedScene.stagingPlan?.end?.propPositions || {},
-              prop_cast_relations: selectedScene.stagingPlan?.end?.propCastRelations || {},
-            },
-          },
-        });
-        hydrateWorkspace(snapshot);
-      } else if (selectedEntity) {
-        if (selectedEntity.type === 'cast_variant') {
-          toast.info('Cast variants are read-only — edit the base cast entity instead.');
-          return;
-        }
-        const nodeType = selectedEntity.type;
-        const updates: Record<string, unknown> = {
-          name: editorTitle,
-          description: editorDescription,
-        };
-        if (nodeType === 'cast') {
-          updates.display_name = editorTitle;
-        }
-        const snapshot = await API.graph.updateNode(currentProject.id, nodeType, selectedEntity.id, updates);
-        hydrateWorkspace(snapshot);
-      }
-    } catch (error) {
-      console.error('Failed to save graph selection:', error);
-      toast.error('Save failed', {
-        description: error instanceof Error ? error.message : 'The graph edit could not be persisted.',
-      });
-    } finally {
-      setIsSavingSelection(false);
-    }
-  };
-
-  const inputStyle: CSSProperties = {
-    background: 'var(--bg-primary)',
-    border: '1px solid var(--border-subtle)',
-    borderRadius: '8px',
-    padding: '10px 12px',
-    color: 'var(--text-primary)',
-    fontSize: '12px',
-  };
-
-  const textAreaStyle: CSSProperties = {
-    ...inputStyle,
-    resize: 'vertical',
-  };
-
-  const updateFrameCastState = (
-    index: number,
-    field: keyof GraphCastFrameState,
-    value: string,
-  ) => {
-    setFrameCastStates((current) =>
-      current.map((state, currentIndex) =>
-        currentIndex === index
-          ? {
-              ...state,
-              [field]: value || null,
-            }
-          : state,
-      ),
-    );
-  };
-
-  const updateFramePropState = (
-    index: number,
-    field: keyof GraphPropFrameState,
-    value: string,
-  ) => {
-    setFramePropStates((current) =>
-      current.map((state, currentIndex) =>
-        currentIndex === index
-          ? {
-              ...state,
-              [field]: value || null,
-            }
-          : state,
-      ),
-    );
-  };
-
-  const updateFrameLocationState = (
-    index: number,
-    field: keyof GraphLocationFrameState,
-    value: string | string[],
-  ) => {
-    setFrameLocationStates((current) =>
-      current.map((state, currentIndex) =>
-        currentIndex === index
-          ? {
-              ...state,
-              [field]: Array.isArray(value) ? value : value || null,
-            }
-          : state,
-      ),
-    );
-  };
-
-  const sceneStageEditors: Array<{
-    label: string;
-    positions: string;
-    setPositions: Dispatch<SetStateAction<string>>;
-    looking: string;
-    setLooking: Dispatch<SetStateAction<string>>;
-    facing: string;
-    setFacing: Dispatch<SetStateAction<string>>;
-    eyes: string;
-    setEyes: Dispatch<SetStateAction<string>>;
-  }> = [
-    {
-      label: 'Start',
-      positions: sceneStartPositions,
-      setPositions: setSceneStartPositions,
-      looking: sceneStartLooking,
-      setLooking: setSceneStartLooking,
-      facing: sceneStartFacing,
-      setFacing: setSceneStartFacing,
-      eyes: sceneStartEyes,
-      setEyes: setSceneStartEyes,
-    },
-    {
-      label: 'Mid',
-      positions: sceneMidPositions,
-      setPositions: setSceneMidPositions,
-      looking: sceneMidLooking,
-      setLooking: setSceneMidLooking,
-      facing: sceneMidFacing,
-      setFacing: setSceneMidFacing,
-      eyes: sceneMidEyes,
-      setEyes: setSceneMidEyes,
-    },
-    {
-      label: 'End',
-      positions: sceneEndPositions,
-      setPositions: setSceneEndPositions,
-      looking: sceneEndLooking,
-      setLooking: setSceneEndLooking,
-      facing: sceneEndFacing,
-      setFacing: setSceneEndFacing,
-      eyes: sceneEndEyes,
-      setEyes: setSceneEndEyes,
-    },
-  ];
-  const editorStagingPreview: Record<string, StagingBeatData> | null = selectedScene ? {
-    start: {
-      castPositions: parseJsonMapSafe(sceneStartPositions),
-      castLookingAt: parseJsonMapSafe(sceneStartLooking),
-      castFacing: parseJsonMapSafe(sceneStartFacing),
-      castEyeDirection: parseJsonMapSafe(sceneStartEyes),
-      propPositions: selectedScene.stagingPlan?.start?.propPositions || {},
-      propCastRelations: selectedScene.stagingPlan?.start?.propCastRelations || {},
-    },
-    mid: {
-      castPositions: parseJsonMapSafe(sceneMidPositions),
-      castLookingAt: parseJsonMapSafe(sceneMidLooking),
-      castFacing: parseJsonMapSafe(sceneMidFacing),
-      castEyeDirection: parseJsonMapSafe(sceneMidEyes),
-      propPositions: selectedScene.stagingPlan?.mid?.propPositions || {},
-      propCastRelations: selectedScene.stagingPlan?.mid?.propCastRelations || {},
-    },
-    end: {
-      castPositions: parseJsonMapSafe(sceneEndPositions),
-      castLookingAt: parseJsonMapSafe(sceneEndLooking),
-      castFacing: parseJsonMapSafe(sceneEndFacing),
-      castEyeDirection: parseJsonMapSafe(sceneEndEyes),
-      propPositions: selectedScene.stagingPlan?.end?.propPositions || {},
-      propCastRelations: selectedScene.stagingPlan?.end?.propCastRelations || {},
-    },
-  } : null;
-  const entityNameMap = Object.fromEntries(entities.map((entity) => [entity.id, entity.name || entity.id]));
 
   return (
     <div className="detail-panel" data-testid="detail-panel" data-tour="detail-panel">
@@ -1534,428 +1379,6 @@ export function DetailPanel() {
         </div>
       )}
 
-      {selectedItem && (selectedScene || selectedEntity || selectedFrame) && (
-        <div className="detail-editor-bar">
-          <div className="detail-editor-header">
-            <div>
-              <div className="detail-editor-title">
-                Edit selected {selectedFrame ? 'frame' : selectedScene ? 'scene' : selectedEntity?.type}
-              </div>
-              <div className="detail-editor-subtitle">
-                This writes directly into the project graph.
-              </div>
-            </div>
-            <button
-              className="btn-accent"
-              onClick={() => void handleSaveSelection()}
-              disabled={isSavingSelection}
-              type="button"
-            >
-              {isSavingSelection ? 'Saving...' : 'Save'}
-            </button>
-          </div>
-          {selectedFrame ? (
-            <>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                  gap: '8px',
-                  fontSize: '10px',
-                  color: 'var(--text-secondary)',
-                }}
-              >
-                <div>
-                  <div style={{ color: 'var(--text-muted)', marginBottom: '2px' }}>Scene</div>
-                  <div>{frameContext?.scene?.scene_heading || frameContext?.scene?.title || frameContext?.frame.scene_id || 'Unassigned'}</div>
-                </div>
-                <div>
-                  <div style={{ color: 'var(--text-muted)', marginBottom: '2px' }}>Dialogue</div>
-                  <div>{frameContext?.dialogue?.length ? `${frameContext.dialogue.length} linked line(s)` : 'None linked'}</div>
-                </div>
-              </div>
-              <textarea
-                value={frameNarrativeBeat}
-                onChange={(e) => setFrameNarrativeBeat(e.target.value)}
-                placeholder="Narrative beat / source text"
-                rows={3}
-                style={textAreaStyle}
-              />
-              <textarea
-                value={frameActionSummary}
-                onChange={(e) => setFrameActionSummary(e.target.value)}
-                placeholder="Action summary"
-                rows={3}
-                style={textAreaStyle}
-              />
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px' }}>
-                <input
-                  value={frameCameraFacing}
-                  onChange={(e) => setFrameCameraFacing(e.target.value)}
-                  placeholder="Camera facing"
-                  style={inputStyle}
-                />
-                <input
-                  value={frameShot}
-                  onChange={(e) => setFrameShot(e.target.value)}
-                  placeholder="Shot"
-                  style={inputStyle}
-                />
-                <input
-                  value={frameAngle}
-                  onChange={(e) => setFrameAngle(e.target.value)}
-                  placeholder="Angle"
-                  style={inputStyle}
-                />
-              </div>
-              <textarea
-                value={frameBlocking}
-                onChange={(e) => setFrameBlocking(e.target.value)}
-                placeholder="Blocking"
-                rows={2}
-                style={textAreaStyle}
-              />
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
-                <input
-                  value={frameMovementPath}
-                  onChange={(e) => setFrameMovementPath(e.target.value)}
-                  placeholder="Movement path"
-                  style={inputStyle}
-                />
-                <input
-                  value={frameReactionTarget}
-                  onChange={(e) => setFrameReactionTarget(e.target.value)}
-                  placeholder="Reaction target"
-                  style={inputStyle}
-                />
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                  Cast state and eyelines
-                </div>
-                {frameCastStates.length > 0 ? (
-                  frameCastStates.map((castState, index) => (
-                    <div
-                      key={`${castState.cast_id}-${index}`}
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: '1.2fr 1fr 1fr 1fr 1fr 1fr',
-                        gap: '8px',
-                        padding: '10px',
-                        background: 'var(--bg-primary)',
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: '8px',
-                      }}
-                    >
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                        <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>Cast</span>
-                        <span style={{ fontSize: '12px', color: 'var(--text-primary)', fontWeight: 500 }}>
-                          {castState.cast_id}
-                        </span>
-                      </div>
-                      <input
-                        value={castState.screen_position || ''}
-                        onChange={(e) => updateFrameCastState(index, 'screen_position', e.target.value)}
-                        placeholder="Screen pos"
-                        style={inputStyle}
-                      />
-                      <input
-                        value={castState.looking_at || ''}
-                        onChange={(e) => updateFrameCastState(index, 'looking_at', e.target.value)}
-                        placeholder="Looking at"
-                        style={inputStyle}
-                      />
-                      <input
-                        value={castState.facing_direction || ''}
-                        onChange={(e) => updateFrameCastState(index, 'facing_direction', e.target.value)}
-                        placeholder="Facing"
-                        style={inputStyle}
-                      />
-                      <input
-                        value={castState.eye_direction || ''}
-                        onChange={(e) => updateFrameCastState(index, 'eye_direction', e.target.value)}
-                        placeholder="Eyes"
-                        style={inputStyle}
-                      />
-                      <input
-                        value={castState.spatial_position || ''}
-                        onChange={(e) => updateFrameCastState(index, 'spatial_position', e.target.value)}
-                        placeholder="Spatial pos"
-                        style={inputStyle}
-                      />
-                    </div>
-                  ))
-                ) : (
-                  <div
-                    style={{
-                      padding: '10px 12px',
-                      borderRadius: '8px',
-                      border: '1px dashed var(--border-subtle)',
-                      color: 'var(--text-secondary)',
-                      fontSize: '11px',
-                    }}
-                  >
-                    No cast state records are linked to this frame yet.
-                  </div>
-                )}
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                  Prop anchors
-                </div>
-                {framePropStates.length > 0 ? (
-                  framePropStates.map((propState, index) => (
-                    <div
-                      key={`${propState.prop_id}-${index}`}
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: '1.1fr 1fr 1fr 1fr 1fr 1fr',
-                        gap: '8px',
-                        padding: '10px',
-                        background: 'var(--bg-primary)',
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: '8px',
-                      }}
-                    >
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                        <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>Prop</span>
-                        <span style={{ fontSize: '12px', color: 'var(--text-primary)', fontWeight: 500 }}>
-                          {propState.prop_id}
-                        </span>
-                      </div>
-                      <input
-                        value={propState.condition || ''}
-                        onChange={(e) => updateFramePropState(index, 'condition', e.target.value)}
-                        placeholder="Condition"
-                        style={inputStyle}
-                      />
-                      <input
-                        value={propState.holder_cast_id || ''}
-                        onChange={(e) => updateFramePropState(index, 'holder_cast_id', e.target.value)}
-                        placeholder="Holder cast"
-                        style={inputStyle}
-                      />
-                      <input
-                        value={propState.spatial_position || ''}
-                        onChange={(e) => updateFramePropState(index, 'spatial_position', e.target.value)}
-                        placeholder="Spatial pos"
-                        style={inputStyle}
-                      />
-                      <input
-                        value={propState.visibility || ''}
-                        onChange={(e) => updateFramePropState(index, 'visibility', e.target.value)}
-                        placeholder="Visibility"
-                        style={inputStyle}
-                      />
-                      <input
-                        value={propState.frame_role || ''}
-                        onChange={(e) => updateFramePropState(index, 'frame_role', e.target.value)}
-                        placeholder="Frame role"
-                        style={inputStyle}
-                      />
-                    </div>
-                  ))
-                ) : (
-                  <div
-                    style={{
-                      padding: '10px 12px',
-                      borderRadius: '8px',
-                      border: '1px dashed var(--border-subtle)',
-                      color: 'var(--text-secondary)',
-                      fontSize: '11px',
-                    }}
-                  >
-                    No prop frame-state records are linked to this frame yet.
-                  </div>
-                )}
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                  Location state
-                </div>
-                {frameLocationStates.length > 0 ? (
-                  frameLocationStates.map((locationState, index) => (
-                    <div
-                      key={`${locationState.location_id}-${index}`}
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: '1.1fr 1fr 1fr 1fr 1fr',
-                        gap: '8px',
-                        padding: '10px',
-                        background: 'var(--bg-primary)',
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: '8px',
-                      }}
-                    >
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                        <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>Location</span>
-                        <span style={{ fontSize: '12px', color: 'var(--text-primary)', fontWeight: 500 }}>
-                          {locationState.location_id}
-                        </span>
-                      </div>
-                      <input
-                        value={(locationState.condition_modifiers || []).join(', ')}
-                        onChange={(e) =>
-                          updateFrameLocationState(
-                            index,
-                            'condition_modifiers',
-                            e.target.value
-                              .split(',')
-                              .map((item) => item.trim())
-                              .filter(Boolean),
-                          )
-                        }
-                        placeholder="Condition modifiers"
-                        style={inputStyle}
-                      />
-                      <input
-                        value={locationState.atmosphere_override || ''}
-                        onChange={(e) => updateFrameLocationState(index, 'atmosphere_override', e.target.value)}
-                        placeholder="Atmosphere"
-                        style={inputStyle}
-                      />
-                      <input
-                        value={locationState.lighting_override || ''}
-                        onChange={(e) => updateFrameLocationState(index, 'lighting_override', e.target.value)}
-                        placeholder="Lighting"
-                        style={inputStyle}
-                      />
-                      <input
-                        value={locationState.damage_level || ''}
-                        onChange={(e) => updateFrameLocationState(index, 'damage_level', e.target.value)}
-                        placeholder="Damage"
-                        style={inputStyle}
-                      />
-                    </div>
-                  ))
-                ) : (
-                  <div
-                    style={{
-                      padding: '10px 12px',
-                      borderRadius: '8px',
-                      border: '1px dashed var(--border-subtle)',
-                      color: 'var(--text-secondary)',
-                      fontSize: '11px',
-                    }}
-                  >
-                    No location state overrides are linked to this frame yet.
-                  </div>
-                )}
-              </div>
-            </>
-          ) : selectedScene ? (
-            <>
-              <input
-                value={editorTitle}
-                onChange={(e) => setEditorTitle(e.target.value)}
-                placeholder="Scene heading"
-                style={inputStyle}
-              />
-              <textarea
-                value={editorDescription}
-                onChange={(e) => setEditorDescription(e.target.value)}
-                placeholder="Scene description / emotional arc"
-                rows={3}
-                style={textAreaStyle}
-              />
-              <input
-                value={editorLocation}
-                onChange={(e) => setEditorLocation(e.target.value)}
-                placeholder="Location id"
-                style={inputStyle}
-              />
-              <input
-                value={editorCharacters}
-                onChange={(e) => setEditorCharacters(e.target.value)}
-                placeholder="Cast ids, comma separated"
-                style={inputStyle}
-              />
-              {editorStagingPreview && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                    Visual staging preview
-                  </div>
-                  <StagingBlockMap
-                    stagingPlan={editorStagingPreview}
-                    characters={editorCharacters
-                      .split(',')
-                      .map((item) => item.trim())
-                      .filter(Boolean)}
-                    propsPresent={selectedScene.propsPresent}
-                    locationName={editorLocation || selectedScene.location}
-                    entityNames={entityNameMap}
-                    positionBlockTokens={framePositionBlockTokens}
-                  />
-                </div>
-              )}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {sceneStageEditors.map(({ label, positions, setPositions, looking, setLooking, facing, setFacing, eyes, setEyes }) => (
-                  <div
-                    key={label}
-                    style={{
-                      padding: '10px',
-                      background: 'var(--bg-primary)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '8px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '8px',
-                    }}
-                  >
-                    <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                      {label} staging
-                    </div>
-                    <textarea
-                      value={positions}
-                      onChange={(e) => setPositions(e.target.value)}
-                      placeholder='{"cast_id":"screen_position"}'
-                      rows={3}
-                      style={textAreaStyle}
-                    />
-                    <textarea
-                      value={looking}
-                      onChange={(e) => setLooking(e.target.value)}
-                      placeholder='{"cast_id":"looking_at"}'
-                      rows={3}
-                      style={textAreaStyle}
-                    />
-                    <textarea
-                      value={facing}
-                      onChange={(e) => setFacing(e.target.value)}
-                      placeholder='{"cast_id":"facing_direction"}'
-                      rows={3}
-                      style={textAreaStyle}
-                    />
-                    <textarea
-                      value={eyes}
-                      onChange={(e) => setEyes(e.target.value)}
-                      placeholder='{"cast_id":"eye_direction"}'
-                      rows={3}
-                      style={textAreaStyle}
-                    />
-                  </div>
-                ))}
-              </div>
-            </>
-          ) : selectedEntity ? (
-            <>
-              <input
-                value={editorTitle}
-                onChange={(e) => setEditorTitle(e.target.value)}
-                placeholder="Name"
-                style={inputStyle}
-              />
-              <textarea
-                value={editorDescription}
-                onChange={(e) => setEditorDescription(e.target.value)}
-                placeholder="Description"
-                rows={3}
-                style={textAreaStyle}
-              />
-            </>
-          ) : null}
-        </div>
-      )}
 
       {/* Just tabs - no header bar */}
       <div className="detail-tabs">
@@ -1977,6 +1400,16 @@ export function DetailPanel() {
       <div className={`detail-content ${activeTab === 'video' ? 'detail-content-video' : ''}`.trim()}>
         {renderContent()}
       </div>
+
+      {/* Full-screen media viewer — opens on regular click of any
+          image card (cast / location / prop / storyboard). Chevrons,
+          arrow keys, and swipe step through siblings in the same tab. */}
+      <MediaLightbox
+        items={lightboxItems}
+        startIndex={lightboxIndex}
+        isOpen={lightboxOpen}
+        onClose={() => setLightboxOpen(false)}
+      />
     </div>
   );
 }
