@@ -54,6 +54,43 @@ function consumeSessionValue(key: string): string | null {
   return value;
 }
 
+// Map ProjectStatus → broad pipeline stage (0..7) so the project-card
+// glow ring can change color as a project progresses. Stages map to
+// classic 7-phase cuts:
+//   0  draft / onboarding
+//   1  skeleton_review
+//   2  generating_assets
+//   3  entity_review
+//   4  generating_references / reference_review
+//   5  generating_frames / timeline_review
+//   6  generating_video
+//   7  complete
+function projectPhaseStage(status: string): number {
+  switch (status) {
+    case 'draft':
+    case 'onboarding':
+      return 0;
+    case 'skeleton_review':
+      return 1;
+    case 'generating_assets':
+      return 2;
+    case 'entity_review':
+      return 3;
+    case 'generating_references':
+    case 'reference_review':
+      return 4;
+    case 'generating_frames':
+    case 'timeline_review':
+      return 5;
+    case 'generating_video':
+      return 6;
+    case 'complete':
+      return 7;
+    default:
+      return 0;
+  }
+}
+
 export function HomeScreen() {
   const { projects, selectProject, setCurrentView, currentProject } = useMorpheusStore();
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
@@ -361,15 +398,24 @@ export function HomeScreen() {
   const renderProjectCard = (project: Project, index: number) => {
     const isOpening = openingProjectId === project.id;
     const isDeletingThis = deletingProjectId === project.id;
+    // Phase-driven glow color matching the user's spec:
+    //   0–3 (draft → entity_review)        → red
+    //   4 (generating_references / review) → orange
+    //   5 (generating_frames / review)     → yellow
+    //   6 (generating_video)               → muted green
+    //   complete                           → bright neon green
+    const phaseStage = projectPhaseStage(project.status);
     return (
-      <div key={project.id} className="directory-project-card-wrap">
+      <div key={project.id} className={`directory-project-card-wrap stage-${phaseStage}`}>
         <button
           type="button"
-          className={`directory-project-card${isOpening ? ' is-opening' : ''}`}
+          className={`directory-project-card stage-${phaseStage}${isOpening ? ' is-opening' : ''}`}
           data-testid={`project-card-${project.id}`}
+          data-stage={phaseStage}
           onClick={() => void handleProjectClick(project)}
           disabled={(Boolean(openingProjectId) && !isOpening) || isDeletingThis}
           aria-busy={isOpening || isDeletingThis}
+          title={`${PROJECT_STATUS_LABELS[project.status]} · ${project.progress}%`}
         >
           <div className="directory-project-card-cover">
             <MediaImage
@@ -378,7 +424,6 @@ export function HomeScreen() {
               className="directory-project-card-image"
               useBlobCache
             />
-            <div className="directory-project-card-gradient" />
             {isOpening ? (
               <div className="directory-project-card-loading" aria-hidden>
                 <Loader2 size={18} className="btn-spinner" />
@@ -391,31 +436,12 @@ export function HomeScreen() {
                 <span>Deleting…</span>
               </div>
             ) : null}
-            <div className="directory-project-card-status">
-              <span
-                className="status-dot"
-                style={{
-                  background:
-                    project.status === 'complete'
-                      ? 'var(--success)'
-                      : project.status.includes('generating')
-                        ? 'var(--accent)'
-                        : 'var(--warning)',
-                }}
-              />
-              <span>{PROJECT_STATUS_LABELS[project.status]}</span>
-            </div>
           </div>
-          <div className="directory-project-card-body">
-            <div className="directory-project-card-head">
-              <span className="directory-project-card-title">{project.name}</span>
-              <span className="directory-project-card-progress">{project.progress}%</span>
-            </div>
-            <p className="directory-project-card-summary">{projectSummary(project)}</p>
-            <div className="directory-project-card-meta">
-              <span>{formatDate(project.updatedAt)}</span>
-              <span>{project.creativityLevel}</span>
-            </div>
+          {/* Bottom name strip — only the project name overlays the card,
+              matching the New Camelot reference. Phase + progress flow
+              into the outer glow ring instead. */}
+          <div className="directory-project-card-namebar">
+            <span className="directory-project-card-title">{project.name}</span>
           </div>
         </button>
         {/* Delete lives outside the card <button> so clicking the trash

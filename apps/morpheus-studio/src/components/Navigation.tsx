@@ -270,12 +270,11 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onStartTo
               Team Console
             </button>
           ) : null}
-          {/* Sign-out — visible whenever a viewer is authed. Lives next to
-              Team Console / New Build so users have a discoverable way out
-              of an authed session without digging through Help / Team
-              Console. Mirrors the same resetAccessFlow path that the
-              Team Console + Invitation pages already invoke. */}
-          {viewer?.email && onSignOut ? (
+          {/* Sign-out — visible only on the projects/home view; hidden
+              while inside a project's workspace so the project chrome
+              doesn't get cluttered. Operators always reach Sign out by
+              backing out to the projects list (or via Team Console). */}
+          {viewer?.email && onSignOut && !showProjectChrome ? (
             <button
               className="btn-secondary nav-signout-btn"
               type="button"

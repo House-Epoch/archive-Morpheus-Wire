@@ -4004,15 +4004,61 @@
 
 .directory-project-card {
   padding: 0;
-  border: none;
-  border-radius: 24px;
+  border-radius: 18px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(8, 12, 18, 0.86);
   color: inherit;
   text-align: left;
   cursor: pointer;
-  transition: transform 180ms ease, box-shadow 180ms ease;
   width: 100%;
+  display: flex;
+  flex-direction: column;
+  /* Phase-driven outer glow ring. Default (stage 0) — soft red glow.
+     Stage-specific overrides land below; the var(--stage-glow) lookup
+     keeps the rule generic for future stage colors. */
+  --stage-glow: rgba(239, 68, 68, 0.55);
+  --stage-glow-soft: rgba(239, 68, 68, 0.18);
+  border: 2px solid var(--stage-glow);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.04),
+    0 0 18px var(--stage-glow-soft),
+    0 12px 28px rgba(0, 0, 0, 0.42);
+  transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease;
+}
+
+/* Stages 0-3: red — start of the pipeline (draft/onboarding/skeleton/
+   creative writing/entity review). The card reads as "needs work". */
+.directory-project-card.stage-0,
+.directory-project-card.stage-1,
+.directory-project-card.stage-2,
+.directory-project-card.stage-3 {
+  --stage-glow: rgba(239, 68, 68, 0.6);
+  --stage-glow-soft: rgba(239, 68, 68, 0.22);
+}
+/* Stage 4: orange — references in motion. */
+.directory-project-card.stage-4 {
+  --stage-glow: rgba(249, 115, 22, 0.7);
+  --stage-glow-soft: rgba(249, 115, 22, 0.26);
+}
+/* Stage 5: yellow — frame work. */
+.directory-project-card.stage-5 {
+  --stage-glow: rgba(234, 179, 8, 0.78);
+  --stage-glow-soft: rgba(234, 179, 8, 0.3);
+}
+/* Stage 6: muted green — video on the way. */
+.directory-project-card.stage-6 {
+  --stage-glow: rgba(74, 222, 128, 0.6);
+  --stage-glow-soft: rgba(74, 222, 128, 0.22);
+}
+/* Stage 7 (complete): bright neon green — celebrate it. */
+.directory-project-card.stage-7 {
+  --stage-glow: rgba(34, 255, 120, 0.95);
+  --stage-glow-soft: rgba(34, 255, 120, 0.38);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 0 28px var(--stage-glow-soft),
+    0 0 56px rgba(34, 255, 120, 0.18),
+    0 12px 28px rgba(0, 0, 0, 0.42);
 }
 
 .directory-project-card-delete {
@@ -4051,8 +4097,29 @@
 }
 
 .directory-project-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.24);
+  transform: translateY(-3px);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 0 26px var(--stage-glow),
+    0 0 60px var(--stage-glow-soft),
+    0 18px 36px rgba(0, 0, 0, 0.36);
+}
+
+.directory-project-card-namebar {
+  padding: 12px 16px;
+  background: linear-gradient(180deg, rgba(8, 12, 18, 0.9), rgba(4, 7, 12, 0.96));
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  text-align: center;
+}
+.directory-project-card-namebar .directory-project-card-title {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: rgba(255, 255, 255, 0.96);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .directory-project-card-cover {
@@ -5144,6 +5211,50 @@
   line-height: 1.42;
   color: rgba(255, 255, 255, 0.92);
   -webkit-line-clamp: 2;
+}
+
+/* Top-center name pill on cast + prop cards. Always visible (not gated
+   on hover) — operator can scan a grid of cards by name without hovering.
+   Sits over the image's top edge so the picture is the hero. Matches the
+   "Lin" reference screenshot. */
+.entity-card-name-pill {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(8, 12, 18, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(14px) saturate(140%);
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+  max-width: calc(100% - 24px);
+}
+
+.entity-card-name-pill span {
+  display: block;
+  font-family: 'IBM Plex Sans', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: #fff;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+/* Cast + prop hover overlays now suppress the duplicate name (the pill
+   carries it) and surface the type chip + story summary instead, so
+   hovering reveals NEW info rather than repeating the pill. */
+.entity-card-cast .entity-card-overlay-header .entity-card-name-overlay,
+.entity-card:not(.entity-card-wide):not(.entity-card-cast) .entity-card-overlay-header .entity-card-name-overlay {
+  display: none;
 }
 
 .entity-card-overlay-header {

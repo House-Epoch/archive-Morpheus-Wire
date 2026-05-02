@@ -944,16 +944,27 @@ export function DetailPanel() {
           )}
 
           {entityImageUrl ? (
-            <div className="entity-card-overlay">
-              <div className="entity-card-overlay-header">
-                <span className="entity-card-name entity-card-name-overlay">{displayName}</span>
-                {getStatusIcon(entity.status)}
+            <>
+              {/* Top-center name pill — always visible on cast + prop
+                  cards (matches the Lin reference screenshot). Locations
+                  keep using the bottom hover-reveal overlay because the
+                  16:9 frame has more bottom canvas to work with. */}
+              {(isCastEntity || entity.type === 'prop') ? (
+                <div className="entity-card-name-pill">
+                  <span>{displayName}</span>
+                </div>
+              ) : null}
+              <div className="entity-card-overlay">
+                <div className="entity-card-overlay-header">
+                  <span className="entity-card-name entity-card-name-overlay">{displayName}</span>
+                  {getStatusIcon(entity.status)}
+                </div>
+                <span className="entity-card-type entity-card-type-overlay">
+                  {variantOverride ? `${typeLabel} • ${variantStatusLabel}` : typeLabel}
+                </span>
+                <p className="entity-card-story-summary entity-card-story-summary-overlay">{summaryText}</p>
               </div>
-              <span className="entity-card-type entity-card-type-overlay">
-                {variantOverride ? `${typeLabel} • ${variantStatusLabel}` : typeLabel}
-              </span>
-              <p className="entity-card-story-summary entity-card-story-summary-overlay">{summaryText}</p>
-            </div>
+            </>
           ) : null}
         </div>
         {!entityImageUrl ? (
