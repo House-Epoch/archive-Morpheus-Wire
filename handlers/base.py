@@ -129,11 +129,20 @@ def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[fl
         return max(1.0, duration), "video"
 
     if "nano-banana-pro" in lowered:
-        # Nano Banana Pro: 1K/2K is $0.15, 4K is $0.30. Base rate is 2K,
-        # so 4K doubles the multiplier.
+        # Nano Banana Pro: 1K/2K is $0.15, 4K is $0.30 per
+        # AGENT_READ_HERE_FIRST/replicate_nano-banana-pro.md.
+        # Base rate is 1K/2K; 4K doubles the multiplier.
         resolution = str(adapted_input.get("resolution") or "2K").upper()
         if resolution == "4K":
             return 2.0, "image"
+        return 1.0, "image"
+
+    if "nano-banana-2" in lowered:
+        # Nano Banana 2 (Flash): Replicate doesn't publish a tiered
+        # rate sheet (per replicate_nano-banana-2.md), but resolution
+        # is still recorded so analytics can split spend if a tier
+        # ever lands. Multiplier stays 1.0 across resolutions until
+        # we have authoritative per-tier numbers.
         return 1.0, "image"
 
     if "upscale" in lowered:
@@ -436,6 +445,7 @@ class BaseHandler(ABC):
         extra_headers: dict[str, str] | None = None,
         per_call_multiplier: float = 1.0,
         request_kind: str = "image",
+        billing_input: dict[str, Any] | None = None,
     ) -> None:
         """Fire-and-forget cost row for a successful Replicate prediction.
 
@@ -485,6 +495,33 @@ class BaseHandler(ABC):
             metadata["frame_id"] = trace["frame_id"]
         if trace.get("asset_id"):
             metadata["asset_id"] = trace["asset_id"]
+        # Stamp the billing-relevant request shape so downstream
+        # analytics (Team Console UsageHub, monthly expense reports)
+        # can split per-model spend by resolution / megapixels /
+        # duration without re-deriving from the prediction blob.
+        # User direction (post-facto from 2026-05-02): track 1K vs 2K
+        # vs 4K nano-banana cost separately so the per-resolution
+        # tier mix shows up in reports.
+        if billing_input:
+            resolution = billing_input.get("resolution")
+            if resolution:
+                metadata["resolution"] = str(resolution).upper()
+            aspect_ratio = billing_input.get("aspect_ratio")
+            if aspect_ratio:
+                metadata["aspect_ratio"] = str(aspect_ratio)
+            megapixels = billing_input.get("target_megapixels")
+            if megapixels is not None:
+                try:
+                    metadata["target_megapixels"] = float(megapixels)
+                except (TypeError, ValueError):
+                    pass
+            duration = billing_input.get("duration")
+            if duration is not None:
+                try:
+                    metadata["duration_seconds"] = float(duration)
+                except (TypeError, ValueError):
+                    pass
+            metadata["per_call_multiplier"] = per_call_multiplier
         try:
             coro = tracker.record_flat_rate_call(
                 provider="replicate",
@@ -754,6 +791,7 @@ class BaseHandler(ABC):
                         extra_headers=extra_headers,
                         per_call_multiplier=multiplier,
                         request_kind=kind,
+                        billing_input=adapted,
                     )
                     return prediction, model
 
@@ -859,6 +897,7 @@ class BaseHandler(ABC):
                     extra_headers=extra_headers,
                     per_call_multiplier=multiplier,
                     request_kind=kind,
+                    billing_input=adapted,
                 )
                 return prediction, model
         except Exception:

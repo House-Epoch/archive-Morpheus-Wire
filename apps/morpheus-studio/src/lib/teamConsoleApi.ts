@@ -77,6 +77,11 @@ export interface UsageJobRow {
   created_at: string;
 }
 
+export interface TokenBreakdownResolutionSlot {
+  requests: number;
+  cost_usd: number;
+}
+
 export interface TokenBreakdownItem {
   provider: string;
   model: string;
@@ -86,6 +91,10 @@ export interface TokenBreakdownItem {
   reasoning_tokens: number;
   cached_tokens: number;
   estimated_cost_usd: number;
+  // Resolution-tier mix (1K / 2K / 4K) for image-gen models. Empty
+  // for LLM models. Populated from the `metadata.resolution` field
+  // stamped by handlers/base.py:_track_replicate_cost.
+  by_resolution?: Record<string, TokenBreakdownResolutionSlot>;
 }
 
 export interface TrendDaily {

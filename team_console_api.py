@@ -595,7 +595,11 @@ async def team_tokens(
     params = {
         "team_id": f"eq.{team_id}",
         "created_at": f"gte.{since_dt.isoformat()}",
-        "select": "provider,model,request_kind,input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,estimated_cost_usd",
+        # `metadata` joined into the select so we can split per-model
+        # spend by resolution tier (1K vs 2K vs 4K) — the resolution
+        # is stamped into metadata at write time by handlers/base.py
+        # _track_replicate_cost.
+        "select": "provider,model,request_kind,input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,estimated_cost_usd,metadata",
         "order": "created_at.desc",
         "limit": "5000",
     }
@@ -615,6 +619,9 @@ async def team_tokens(
                 "reasoning_tokens": 0,
                 "cached_tokens": 0,
                 "estimated_cost_usd": 0.0,
+                # Resolution-tier mix lives here so the Studio can
+                # render a "1K · 2K · 4K" breakdown per model card.
+                "by_resolution": {},
             },
         )
         entry["request_count"] += 1
@@ -622,7 +629,19 @@ async def team_tokens(
         entry["output_tokens"] += int(row.get("output_tokens") or 0)
         entry["reasoning_tokens"] += int(row.get("reasoning_tokens") or 0)
         entry["cached_tokens"] += int(row.get("cached_input_tokens") or 0)
-        entry["estimated_cost_usd"] += float(row.get("estimated_cost_usd") or 0)
+        cost = float(row.get("estimated_cost_usd") or 0)
+        entry["estimated_cost_usd"] += cost
+
+        meta = row.get("metadata") or {}
+        if isinstance(meta, dict):
+            resolution = str(meta.get("resolution") or "").upper().strip()
+            if resolution:
+                slot = entry["by_resolution"].setdefault(
+                    resolution,
+                    {"requests": 0, "cost_usd": 0.0},
+                )
+                slot["requests"] += 1
+                slot["cost_usd"] += cost
 
     items = sorted(
         breakdown.values(),
@@ -631,6 +650,8 @@ async def team_tokens(
     )
     for item in items:
         item["estimated_cost_usd"] = round(item["estimated_cost_usd"], 4)
+        for slot in (item.get("by_resolution") or {}).values():
+            slot["cost_usd"] = round(slot["cost_usd"], 4)
     return JSONResponse({"days": days, "breakdown": items})
 
 

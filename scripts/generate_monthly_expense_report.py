@@ -171,14 +171,14 @@ def pool_period(
     iso_start = period_start.isoformat()
     iso_end = period_end.isoformat()
 
-    token_filter: dict[str, str] = {
-        "select": "provider,model,request_kind,input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,estimated_cost_usd",
-        "created_at": f"gte.{iso_start}",
-    }
-    token_filter["created_at_lt"] = f"lt.{iso_end}"
-    # PostgREST quirk: combine via two and-style params
+    # Pull metadata too — handlers/base.py:_track_replicate_cost stamps
+    # `metadata.resolution` (1K/2K/4K) on every Replicate row so we can
+    # split per-model spend by resolution tier in the monthly report.
     params = {
-        "select": token_filter["select"],
+        "select": (
+            "provider,model,request_kind,input_tokens,output_tokens,"
+            "reasoning_tokens,cached_input_tokens,estimated_cost_usd,metadata"
+        ),
         "and": f"(created_at.gte.{iso_start},created_at.lt.{iso_end})",
     }
     if team_id:
@@ -191,7 +191,11 @@ def pool_period(
         params=params,
     )
 
-    # Roll up token usage by canonical model.
+    # Roll up token usage by canonical model. For image-gen models we
+    # split out a separate LineItem per resolution tier (1K / 2K / 4K)
+    # so the monthly report itemises 1K spend separately from any
+    # legacy 4K rows. LLM rows have no resolution metadata so they
+    # collapse to a single LineItem per model.
     rollup: dict[str, LineItem] = {}
     for canonical in CANONICAL_MODELS:
         rollup[canonical.label] = LineItem(
@@ -199,6 +203,7 @@ def pool_period(
             label=canonical.label,
             detail=f"{canonical.family} · {canonical.unit}",
         )
+    rollup_by_res: dict[tuple[str, str], LineItem] = {}
     other_models: dict[tuple[str, str], LineItem] = {}
 
     for row in token_rows:
@@ -208,12 +213,35 @@ def pool_period(
         in_tok = int(row.get("input_tokens") or 0)
         out_tok = int(row.get("output_tokens") or 0)
         rea_tok = int(row.get("reasoning_tokens") or 0)
+        meta = row.get("metadata") or {}
+        resolution = ""
+        if isinstance(meta, dict):
+            resolution = str(meta.get("resolution") or "").upper().strip()
+
         canonical = match_canonical(provider, model)
         if canonical:
+            # Always update the parent rollup so the per-model totals
+            # cards stay accurate.
             slot = rollup[canonical.label]
             slot.requests += 1
             slot.usage += (in_tok + out_tok + rea_tok) if canonical.unit == "tokens" else 1
             slot.cost_usd += cost
+
+            # Add a per-(model, resolution) child line item if this row
+            # actually carried a resolution tier.
+            if resolution and canonical.family == "replicate":
+                child_key = (canonical.label, resolution)
+                child = rollup_by_res.setdefault(
+                    child_key,
+                    LineItem(
+                        kind="ai_model",
+                        label=f"{canonical.label} — {resolution}",
+                        detail=f"{canonical.family} · {resolution}",
+                    ),
+                )
+                child.requests += 1
+                child.usage += 1
+                child.cost_usd += cost
         else:
             key = (provider, model)
             slot = other_models.setdefault(
@@ -225,6 +253,14 @@ def pool_period(
             slot.cost_usd += cost
 
     line_items: list[LineItem] = list(rollup.values())
+    # Sort per-resolution children by their parent canonical order, then
+    # by tier name (1K first, 4K last).
+    canonical_order = {c.label: idx for idx, c in enumerate(CANONICAL_MODELS)}
+    sorted_children = sorted(
+        rollup_by_res.values(),
+        key=lambda li: (canonical_order.get(li.label.split(" — ")[0], 999), li.label),
+    )
+    line_items.extend(sorted_children)
     line_items.extend(other_models.values())
 
     # Infra costs from screenwire_infra_costs.

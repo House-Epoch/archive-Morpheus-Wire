@@ -137,6 +137,9 @@ interface CanonicalRollup {
   request_count: number;
   total_tokens: number;
   estimated_cost_usd: number;
+  // Per-resolution split for image-gen models (1K / 2K / 4K).
+  // Empty {} for LLMs.
+  by_resolution: Record<string, { requests: number; cost_usd: number }>;
 }
 
 function rollupByCanonicalModel(items: TokenBreakdownItem[]): CanonicalRollup[] {
@@ -149,6 +152,7 @@ function rollupByCanonicalModel(items: TokenBreakdownItem[]): CanonicalRollup[] 
       request_count: 0,
       total_tokens: 0,
       estimated_cost_usd: 0,
+      by_resolution: {},
     };
   }
   for (const item of items) {
@@ -159,6 +163,15 @@ function rollupByCanonicalModel(items: TokenBreakdownItem[]): CanonicalRollup[] 
     slot.total_tokens +=
       (item.input_tokens || 0) + (item.output_tokens || 0) + (item.reasoning_tokens || 0);
     slot.estimated_cost_usd += item.estimated_cost_usd || 0;
+    // Merge resolution tiers from each underlying breakdown row into
+    // the canonical-model bucket.
+    const tiers = item.by_resolution || {};
+    for (const [tier, tierSlot] of Object.entries(tiers)) {
+      const target = slot.by_resolution[tier] || { requests: 0, cost_usd: 0 };
+      target.requests += tierSlot.requests || 0;
+      target.cost_usd += tierSlot.cost_usd || 0;
+      slot.by_resolution[tier] = target;
+    }
   }
   return CANONICAL_MODELS.map((canonical) => seed[canonical.label]);
 }
@@ -600,6 +613,45 @@ export function UsageHub({ accessToken }: UsageHubProps) {
                       </div>
                       <span style={{ fontWeight: 600 }}>{formatUsd(item.estimated_cost_usd)}</span>
                     </li>
+                    {/* Resolution-tier breakdown — only renders for
+                        image-gen models that recorded a `metadata.resolution`
+                        on at least one call. Lets operators see the 1K
+                        vs 2K vs 4K spend mix per model now that we run
+                        all nano-banana calls at 1K but historical 4K
+                        rows still exist. */}
+                    {item.family === 'replicate' && Object.keys(item.by_resolution).length > 0 ? (
+                      <li
+                        style={{
+                          flexDirection: 'column',
+                          alignItems: 'flex-start',
+                          gap: 4,
+                          paddingTop: 6,
+                          borderTop: '1px dashed var(--border-subtle)',
+                        }}
+                      >
+                        <strong style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                          Resolution mix
+                        </strong>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 11 }}>
+                          {Object.entries(item.by_resolution)
+                            .sort((a, b) => b[1].cost_usd - a[1].cost_usd)
+                            .map(([tier, slot]) => (
+                              <span
+                                key={tier}
+                                title={`${slot.requests.toLocaleString()} call${slot.requests === 1 ? '' : 's'} at ${tier}`}
+                                style={{
+                                  padding: '2px 6px',
+                                  borderRadius: 4,
+                                  background: 'rgba(148,163,184,0.12)',
+                                  color: 'var(--text-primary)',
+                                }}
+                              >
+                                {tier}: {slot.requests}× · {formatUsd(slot.cost_usd)}
+                              </span>
+                            ))}
+                        </div>
+                      </li>
+                    ) : null}
                   </ul>
                 </article>
               );
