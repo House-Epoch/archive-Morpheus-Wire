@@ -4891,7 +4891,13 @@
 .entity-card.has-image .entity-card-image:not(.wide) img {
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  /* Fill the square card edge-to-edge. `contain` was leaving letterbox
+     bands whenever the model's portrait/landscape aspect didn't match
+     the 1:1 box, which read as "the image only takes half the card".
+     `cover` accepts a small edge crop in exchange for a fully-filled
+     hero card — and the hover overlay floats over the bottom either
+     way, so the cropped sliver isn't load-bearing. */
+  object-fit: cover;
   object-position: center center;
   display: block;
 }
@@ -4899,18 +4905,16 @@
 .entity-card-image img {
   width: 100%;
   height: 100%;
-  /* Show the full image — `cover` was cropping cast portraits + props
-     whose actual output aspect didn't match the card container. Use
-     `contain` and let the card grow to the image's intrinsic ratio
-     instead (handled by the height:auto rule below on .entity-card
-     when an image is loaded). */
-  object-fit: contain;
+  /* Default for image-cards: fill the box. Cast (1:1) and prop (1:1)
+     want full-bleed coverage; locations override below to flex to
+     intrinsic ratio. */
+  object-fit: cover;
   object-position: center center;
   background: var(--bg-tertiary);
 }
 
 .entity-card-img-cast {
-  object-fit: contain;
+  object-fit: cover;
   object-position: center center;
 }
 
