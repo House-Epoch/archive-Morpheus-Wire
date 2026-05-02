@@ -12,6 +12,7 @@ import API, { preloadMediaWindow } from '../services/api';
 import { MediaImage } from './MediaImage';
 import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { SceneOutlineCard } from './SceneOutlineCard';
+import { denoiseScript } from '../lib/scriptFormatter';
 // StagingBlockMap import removed with the deleted detail-editor-bar block.
 import { 
   FileText, 
@@ -170,6 +171,7 @@ export function DetailPanel() {
     setIsExportWizardOpen,
     skeletonPlan,
     scriptText,
+    dialogueBlocks,
     currentProject,
     hydrateWorkspace,
     toggleItemSelection,
@@ -182,6 +184,8 @@ export function DetailPanel() {
   } = useMorpheusStore();
 
   const [dragState, setDragState] = useState<DragState>({ isDragging: false, entityId: null });
+  // Script tab: prose view (denoised) by default, raw outline behind a toggle.
+  const [showRawScript, setShowRawScript] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoPreviewRefs = useRef<Array<HTMLVideoElement | null>>([null, null]);
   const [uploadTargetEntity, setUploadTargetEntity] = useState<string | null>(null);
@@ -1019,16 +1023,42 @@ export function DetailPanel() {
               borderRadius: '12px',
               border: '1px solid var(--border-subtle)'
             }}>
-              <p style={{ 
-                textAlign: 'center', 
-                textTransform: 'uppercase',
-                letterSpacing: '0.1em',
-                fontSize: '12px',
+              <div style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
                 marginBottom: '24px',
-                color: 'var(--text-muted)'
               }}>
-                SCRIPT
-              </p>
+                <p style={{
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.1em',
+                  fontSize: '12px',
+                  color: 'var(--text-muted)',
+                  margin: 0,
+                }}>
+                  SCRIPT
+                </p>
+                {scriptText ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowRawScript((v) => !v)}
+                    style={{
+                      background: 'transparent',
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: '999px',
+                      padding: '4px 10px',
+                      fontSize: '10px',
+                      letterSpacing: '0.05em',
+                      textTransform: 'uppercase',
+                      color: 'var(--text-muted)',
+                      cursor: 'pointer',
+                    }}
+                    title={showRawScript ? 'Show prose-only view' : 'Show full creative output with tags'}
+                  >
+                    {showRawScript ? 'Prose view' : 'Show raw'}
+                  </button>
+                ) : null}
+              </div>
               {scriptText ? (
                 <pre
                   style={{
@@ -1037,10 +1067,11 @@ export function DetailPanel() {
                     wordBreak: 'break-word',
                     fontFamily: 'IBM Plex Serif, serif',
                     fontSize: '13px',
+                    lineHeight: 1.7,
                     color: 'var(--text-primary)',
                   }}
                 >
-                  {scriptText}
+                  {showRawScript ? scriptText : denoiseScript(scriptText, dialogueBlocks)}
                 </pre>
               ) : (
                 <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>

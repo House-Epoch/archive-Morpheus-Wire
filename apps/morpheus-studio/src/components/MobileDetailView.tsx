@@ -14,6 +14,7 @@ import {
 import type { TabType, Entity, Scene, StoryboardFrame } from '../types';
 import { MediaImage } from './MediaImage';
 import { SceneOutlineCard } from './SceneOutlineCard';
+import { denoiseScript } from '../lib/scriptFormatter';
 
 const tabs: { id: TabType; label: string; icon: React.ElementType }[] = [
   { id: 'outline', label: 'Outline', icon: FileText },
@@ -269,12 +270,14 @@ export function MobileDetailView() {
     storyboardFrames,
     skeletonPlan,
     scriptText,
+    dialogueBlocks,
     setMobileView,
     injectFocusToChat,
     highlightedItem,
   } = useMorpheusStore();
 
   const [activeTabState, setActiveTabState] = useState<TabType>('outline');
+  const [showRawScript, setShowRawScript] = useState(false);
   // See LeftPanel.tsx — cast panel includes per-state-tag variant rows.
   const cast = entities.filter(
     (e): e is Entity & { type: 'cast' | 'cast_variant' } =>
@@ -377,19 +380,40 @@ export function MobileDetailView() {
             }}
           >
             {scriptText ? (
-              <pre
-                style={{
-                  margin: 0,
-                  whiteSpace: 'pre-wrap',
-                  wordBreak: 'break-word',
-                  fontFamily: 'IBM Plex Serif, serif',
-                  fontSize: '13px',
-                  lineHeight: 1.6,
-                  color: 'var(--text-primary)',
-                }}
-              >
-                {scriptText}
-              </pre>
+              <>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowRawScript((v) => !v)}
+                    style={{
+                      background: 'transparent',
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: '999px',
+                      padding: '3px 9px',
+                      fontSize: '10px',
+                      letterSpacing: '0.05em',
+                      textTransform: 'uppercase',
+                      color: 'var(--text-muted)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {showRawScript ? 'Prose view' : 'Show raw'}
+                  </button>
+                </div>
+                <pre
+                  style={{
+                    margin: 0,
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                    fontFamily: 'IBM Plex Serif, serif',
+                    fontSize: '13px',
+                    lineHeight: 1.7,
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  {showRawScript ? scriptText : denoiseScript(scriptText, dialogueBlocks)}
+                </pre>
+              </>
             ) : (
               <p style={{ fontSize: '13px', color: 'var(--text-secondary)', textAlign: 'center' }}>
                 Upload or paste script material to see the source text here.
