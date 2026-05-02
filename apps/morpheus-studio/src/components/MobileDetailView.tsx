@@ -411,7 +411,7 @@ export function MobileDetailView() {
                     color: 'var(--text-primary)',
                   }}
                 >
-                  {showRawScript ? scriptText : denoiseScript(scriptText, dialogueBlocks)}
+                  {showRawScript ? scriptText : denoiseScript(scriptText, dialogueBlocks, storyboardFrames)}
                 </pre>
               </>
             ) : (

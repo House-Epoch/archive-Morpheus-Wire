@@ -1071,7 +1071,7 @@ export function DetailPanel() {
                     color: 'var(--text-primary)',
                   }}
                 >
-                  {showRawScript ? scriptText : denoiseScript(scriptText, dialogueBlocks)}
+                  {showRawScript ? scriptText : denoiseScript(scriptText, dialogueBlocks, storyboardFrames)}
                 </pre>
               ) : (
                 <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>
