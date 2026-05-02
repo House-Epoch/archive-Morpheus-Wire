@@ -663,10 +663,12 @@ export function DetailPanel() {
     // openLightbox directly.
   };
 
-  const handleHighlightContextMenu = useCallback(
+  // Shift+left-click → toggle highlight + prime the chat agent.
+  // Multi-select via successive Shift+left-clicks. Bare left-click
+  // remains the lightbox-open gesture (handled inline at each card's
+  // onClick site).
+  const handleHighlightClick = useCallback(
     (item: SelectedItem, e: React.MouseEvent) => {
-      // Only respond when Shift is held — bare right-click stays
-      // available for any future per-card context menu we add.
       if (!e.shiftKey) return;
       e.preventDefault();
       e.stopPropagation();
@@ -821,20 +823,23 @@ export function DetailPanel() {
         data-variant-tag={variantOverride?.tag ?? undefined}
         data-variant-status={variantOverride?.status ?? undefined}
         onClick={(e) => {
-          // Regular click → open the media lightbox at this card's
-          // position in the current tab. No selection state change,
-          // no inline editor popup.
-          if (e.shiftKey) return; // Shift held — do nothing on click
+          const item: SelectedItem = {
+            type: entity.type === 'cast_variant' ? 'cast' : entity.type,
+            id: entity.id,
+            name: entity.name,
+          };
+          // Shift+left-click → toggle highlight + prime chat agent.
+          // No modal — just the green border on the card.
+          if (e.shiftKey) {
+            handleHighlightClick(item, e);
+            return;
+          }
+          // Bare left-click → open the media lightbox at this card's
+          // position in the current tab.
           if (cardClickItems && cardClickItems.length > 0) {
             openLightbox(cardClickItems, cardClickIndex);
           }
         }}
-        onContextMenu={(e) =>
-          handleHighlightContextMenu(
-            { type: entity.type === 'cast_variant' ? 'cast' : entity.type, id: entity.id, name: entity.name },
-            e,
-          )
-        }
         style={{
           border: isSelected ? '2px solid var(--success)' : isDragOver ? '2px dashed var(--accent)' : '1px solid var(--border-subtle)',
           boxShadow: isSelected ? '0 0 12px rgba(16, 185, 129, 0.4)' : undefined,
@@ -1171,15 +1176,17 @@ export function DetailPanel() {
                     key={frame.id}
                     className={`storyboard-panel ${frameImageUrl ? 'has-image' : 'no-image'} ${isSelected ? 'is-selected' : ''}`.trim()}
                     onClick={(e) => {
-                      if (e.shiftKey) return;
+                      const item: SelectedItem = {
+                        type: 'storyboard',
+                        id: frame.id,
+                        name: `Storyboard ${frame.sequence}`,
+                      };
+                      if (e.shiftKey) {
+                        handleHighlightClick(item, e);
+                        return;
+                      }
                       openLightbox(storyboardLightboxItems, index);
                     }}
-                    onContextMenu={(e) =>
-                      handleHighlightContextMenu(
-                        { type: 'storyboard', id: frame.id, name: `Storyboard ${frame.sequence}` },
-                        e,
-                      )
-                    }
                     style={{ cursor: 'pointer', position: 'relative' }}
                   >
                     {frameImageUrl ? (
