@@ -4865,21 +4865,34 @@
   aspect-ratio: 16 / 9;
 }
 
-/* When an image is present, drop the fixed aspect-ratio so the box
-   grows / shrinks to the image's intrinsic ratio. With object-fit:
-   contain on the <img>, this means: no crop AND no letterbox bands —
-   the card chrome ends right at the image's edges, and the metadata
-   overlay floats over the bottom of the picture. */
+/* Cast + prop cards lock to a 1:1 square; the image is fitted
+   (object-fit: contain) inside so the full picture is visible
+   regardless of its source aspect — letterbox bands are acceptable
+   here because the user wants a uniform grid of square cards.
+   Locations (.wide) keep their natural flex so 16:9 landscapes
+   read full-bleed. */
 .entity-card.has-image .entity-card-image,
-.entity-card.has-image .entity-card-image.cast,
+.entity-card.has-image .entity-card-image.cast {
+  aspect-ratio: 1 / 1;
+  background: var(--bg-tertiary);
+}
+
 .entity-card.has-image .entity-card-image.wide {
   aspect-ratio: auto;
   background: transparent;
 }
 
-.entity-card.has-image .entity-card-image img {
+.entity-card.has-image .entity-card-image.wide img {
   width: 100%;
   height: auto;
+  display: block;
+}
+
+.entity-card.has-image .entity-card-image:not(.wide) img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center center;
   display: block;
 }
 
