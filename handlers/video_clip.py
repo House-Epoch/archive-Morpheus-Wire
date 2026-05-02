@@ -139,6 +139,43 @@ class VideoClipHandler(BaseHandler):
 
         return prepared
 
+    def _normalize_reference_to_16x9(self, source: Path, output_dir: Path, frame_id: str, slot: str) -> Path:
+        """Normalize a reference image to 1280×720 16:9 JPEG.
+
+        Replicate r2v returns "Director: unexpected error handling
+        prediction (E9243)" when reference images don't match the
+        target output canvas. Cast composites are 1:1 square PNGs;
+        the prompt sheet is rendered at whatever the renderer chose;
+        the composed frame is already 16:9 — but the squares were
+        coming through unmodified and tripping E9243.
+
+        Center the source on a black 1280×720 canvas (letterbox /
+        pillarbox), preserve aspect, save as JPEG so dimensions and
+        format match the prepared composed frame exactly.
+        """
+        prepared = output_dir / "video" / "ref_packs" / frame_id / f"{slot}.jpg"
+        prepared.parent.mkdir(parents=True, exist_ok=True)
+
+        with Image.open(source) as im:
+            im = im.convert("RGB")
+            # Fit inside 1280×720 preserving aspect, then center on black canvas.
+            im.thumbnail((VIDEO_INPUT_MAX_WIDTH, VIDEO_INPUT_MAX_HEIGHT), Image.Resampling.LANCZOS)
+            canvas = Image.new("RGB", (VIDEO_INPUT_MAX_WIDTH, VIDEO_INPUT_MAX_HEIGHT), (0, 0, 0))
+            offset = (
+                (VIDEO_INPUT_MAX_WIDTH - im.width) // 2,
+                (VIDEO_INPUT_MAX_HEIGHT - im.height) // 2,
+            )
+            canvas.paste(im, offset)
+            canvas.save(
+                prepared,
+                format="JPEG",
+                quality=VIDEO_INPUT_QUALITY,
+                optimize=True,
+                progressive=True,
+            )
+
+        return prepared
+
     async def generate(self, inp: VideoClipInput) -> VideoClipOutput:
         t0 = time.monotonic()
         route = MODEL_ROUTES[self.handler_name]
@@ -223,14 +260,25 @@ class VideoClipHandler(BaseHandler):
         # upstream collector already strips locations/props but we double-
         # check here so a future caller can't reintroduce the regression.
         reference_paths: list[Path] = [prepared_frame]
+        # Normalized scratch files we'll clean up at end of the request.
+        scratch_normalized: list[Path] = []
         cast_only_refs = [
             p for p in inp.reference_images
             if p.exists() and "cast/composites" in p.as_posix()
         ]
         middle_limit = R2V_REFERENCE_IMAGE_LIMIT - 1 - (1 if prompt_sheet_path else 0)
-        reference_paths.extend(cast_only_refs[:max(0, middle_limit)])
+        for idx, cast_ref in enumerate(cast_only_refs[:max(0, middle_limit)]):
+            normalized = self._normalize_reference_to_16x9(
+                cast_ref, inp.output_dir, inp.frame_id, slot=f"cast_{idx:02d}",
+            )
+            scratch_normalized.append(normalized)
+            reference_paths.append(normalized)
         if prompt_sheet_path:
-            reference_paths.append(prompt_sheet_path)
+            normalized_sheet = self._normalize_reference_to_16x9(
+                prompt_sheet_path, inp.output_dir, inp.frame_id, slot="prompt_sheet",
+            )
+            scratch_normalized.append(normalized_sheet)
+            reference_paths.append(normalized_sheet)
 
         try:
             reference_uris = await self.upload_many(reference_paths)
@@ -247,6 +295,9 @@ class VideoClipHandler(BaseHandler):
             if prompt_sheet_path:
                 with suppress(OSError):
                     prompt_sheet_path.unlink()
+            for scratch in scratch_normalized:
+                with suppress(OSError):
+                    scratch.unlink()
 
         pred_input: dict = {
             "prompt": full_prompt,
