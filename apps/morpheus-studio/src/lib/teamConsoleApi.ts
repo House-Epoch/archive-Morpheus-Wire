@@ -495,6 +495,70 @@ export async function fetchAllPlatformProjects(
   return request(`/api/team/${encodeURIComponent(teamId)}/admin/all-projects${query}`, opts);
 }
 
+// ---------------------------------------------------------------------------
+// Monthly expense reports — auto-generated PDFs.
+// ---------------------------------------------------------------------------
+
+export interface ExpenseReportLineItem {
+  kind: string;          // "ai_model" | "infra_compute" | "infra_network" | "infra_storage"
+  label: string;
+  requests: number;
+  usage: number;
+  cost_usd: number;
+  detail?: string;
+}
+
+export interface ExpenseReport {
+  id: string;
+  team_id: string | null;
+  period_start: string;
+  period_end: string;
+  period_label: string;
+  total_usd: number;
+  ai_cost_usd: number;
+  infra_cost_usd: number;
+  line_items: ExpenseReportLineItem[];
+  pdf_storage_path: string | null;
+  pdf_size_bytes: number | null;
+  generated_at: string;
+  generated_by: string | null;
+}
+
+export async function fetchExpenseReports(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { limit?: number },
+): Promise<{ reports: ExpenseReport[]; limit: number }> {
+  const params = new URLSearchParams();
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/expense-reports${query}`, opts);
+}
+
+export async function fetchExpenseReportDownloadUrl(
+  teamId: string,
+  reportId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<{ download_url: string; expires_in: number }> {
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/expense-reports/${encodeURIComponent(reportId)}/download`,
+    opts,
+  );
+}
+
+export async function triggerExpenseReportGeneration(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { period?: string },
+): Promise<{ status: string; stdout: string; team_id: string; period: string | null }> {
+  const params = new URLSearchParams();
+  if (opts.period) params.set('period', opts.period);
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/expense-reports/generate${query}`,
+    opts,
+    { method: 'POST' },
+  );
+}
+
 export async function updateAdminProject(
   teamId: string,
   projectId: string,

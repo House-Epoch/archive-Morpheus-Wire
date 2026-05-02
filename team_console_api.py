@@ -24,10 +24,13 @@ gateway never trusts path params directly — RLS is the authoritative gate.
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import logging
+import os
 import re as _re_module
+import sys
 import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -2037,4 +2040,174 @@ async def team_error_report(
         "hourly_trend": hourly_trend,
         "recent_errors": recent_errors,
         "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+# ---------------------------------------------------------------------------
+# Expense Reports — monthly itemized PDF generation + listing.
+# ---------------------------------------------------------------------------
+
+@router.get("/{team_id}/expense-reports")
+async def list_expense_reports(
+    team_id: str,
+    request: Request,
+    limit: int = Query(24, ge=1, le=240),
+) -> JSONResponse:
+    """List monthly expense report rows for a team or platform-wide.
+
+    `team_id == 'platform'` returns rows where team_id IS NULL (the
+    super_admin platform-wide rollups). Anything else filters by the
+    given team UUID.
+    """
+    viewer = await _require_admin_viewer(request)
+    if team_id != "platform":
+        await _ensure_team_member(team_id, viewer["token"])
+
+    params: dict[str, Any] = {
+        "select": (
+            "id,team_id,period_start,period_end,period_label,"
+            "total_usd,ai_cost_usd,infra_cost_usd,line_items,"
+            "pdf_storage_path,pdf_size_bytes,generated_at,generated_by,metadata"
+        ),
+        "order": "period_start.desc",
+        "limit": str(limit),
+    }
+    if team_id == "platform":
+        params["team_id"] = "is.null"
+    else:
+        params["team_id"] = f"eq.{team_id}"
+
+    try:
+        rows = await _pgrest_service_get("screenwire_expense_reports", params=params)
+    except HTTPException:
+        rows = []
+
+    return JSONResponse({"reports": rows, "limit": limit})
+
+
+@router.get("/{team_id}/expense-reports/{report_id}/download")
+async def download_expense_report(
+    team_id: str,
+    report_id: str,
+    request: Request,
+    expires_in: int = Query(300, ge=30, le=3600),
+) -> JSONResponse:
+    """Return a short-TTL signed URL for the PDF in the expense-reports bucket.
+
+    The bucket is private; clients must download via the signed URL we
+    generate here using the service role.
+    """
+    viewer = await _require_admin_viewer(request)
+    if team_id != "platform":
+        await _ensure_team_member(team_id, viewer["token"])
+
+    rows = await _pgrest_service_get(
+        "screenwire_expense_reports",
+        params={
+            "select": "id,team_id,pdf_storage_path",
+            "id": f"eq.{report_id}",
+            "limit": "1",
+        },
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="report_not_found")
+    row = rows[0]
+    storage_path = (row.get("pdf_storage_path") or "").strip()
+    if not storage_path:
+        raise HTTPException(status_code=404, detail="report_pdf_not_yet_uploaded")
+
+    # Cross-check team scope: a team viewer must not pull a different
+    # team's report by guessing the id.
+    if team_id != "platform" and row.get("team_id") != team_id:
+        raise HTTPException(status_code=403, detail="cross_team_access_denied")
+
+    base_url, _ = _service_role_config()
+    sign_url = f"{base_url}/storage/v1/object/sign/expense-reports/{storage_path}"
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.post(
+            sign_url,
+            headers={**_service_headers(), "Content-Type": "application/json"},
+            json={"expiresIn": expires_in},
+        )
+    if response.status_code >= 400:
+        logger.warning(
+            "expense_report_sign_failed status=%s body=%s",
+            response.status_code, response.text[:300],
+        )
+        raise HTTPException(status_code=502, detail="storage_sign_failed")
+
+    payload = response.json() or {}
+    signed_path = str(payload.get("signedURL") or payload.get("signedUrl") or "")
+    if not signed_path:
+        raise HTTPException(status_code=502, detail="storage_sign_no_url")
+    if signed_path.startswith("/"):
+        download_url = f"{base_url}/storage/v1{signed_path}"
+    elif signed_path.startswith("http"):
+        download_url = signed_path
+    else:
+        download_url = f"{base_url}/storage/v1/{signed_path}"
+    return JSONResponse({"download_url": download_url, "expires_in": expires_in})
+
+
+@router.post("/{team_id}/expense-reports/generate")
+async def trigger_expense_report_generation(
+    team_id: str,
+    request: Request,
+    period: str = Query(None, description="YYYY-MM. Default = previous calendar month."),
+) -> JSONResponse:
+    """Manually trigger generation of a monthly expense report.
+
+    Wraps `scripts/generate_monthly_expense_report.py` as a subprocess so
+    the FastAPI worker doesn't block on PDF rendering. Re-running for the
+    same period replaces the existing PDF + row (idempotent). Restricted
+    to super_admin via _require_admin_viewer.
+
+    Use `team_id=platform` for a platform-wide rollup.
+    """
+    viewer = await _require_admin_viewer(request)
+    if team_id != "platform":
+        await _ensure_team_member(team_id, viewer["token"])
+
+    script = Path(__file__).resolve().parent / "scripts" / "generate_monthly_expense_report.py"
+    if not script.exists():
+        raise HTTPException(status_code=500, detail="generator_script_missing")
+
+    args = [sys.executable, str(script)]
+    if period:
+        args.extend(["--period", period])
+    if team_id != "platform":
+        args.extend(["--team-id", team_id])
+
+    env = {
+        **os.environ,
+        # Ensure the generator can reach Supabase even when web_gateway
+        # is started without a project-scoped env. The team_console_api
+        # is already authenticated via the same env vars.
+    }
+
+    proc = await asyncio.create_subprocess_exec(
+        *args,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        env=env,
+    )
+    stdout, stderr = await proc.communicate()
+    stdout_text = stdout.decode("utf-8", errors="replace")
+    stderr_text = stderr.decode("utf-8", errors="replace")
+
+    if proc.returncode != 0:
+        logger.warning(
+            "expense_report_generate_failed rc=%s stderr=%s",
+            proc.returncode, stderr_text[:600],
+        )
+        raise HTTPException(
+            status_code=500,
+            detail=f"generator_failed (rc={proc.returncode}): {stderr_text[:300]}",
+        )
+
+    return JSONResponse({
+        "status": "ok",
+        "stdout": stdout_text[-1500:],
+        "team_id": team_id,
+        "period": period,
     })

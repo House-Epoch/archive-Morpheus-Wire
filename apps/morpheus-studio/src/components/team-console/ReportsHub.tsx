@@ -1,6 +1,14 @@
-import { useEffect, useState } from 'react';
-import { FileText, AlertTriangle, CheckCircle, Info, Download } from 'lucide-react';
-import { fetchTeamReports, type PipelineReport } from '../../lib/teamConsoleApi';
+import { useCallback, useEffect, useState } from 'react';
+import { FileText, AlertTriangle, CheckCircle, Info, Download, Receipt, RefreshCw } from 'lucide-react';
+import {
+  fetchExpenseReportDownloadUrl,
+  fetchExpenseReports,
+  fetchTeamReports,
+  formatUsd,
+  triggerExpenseReportGeneration,
+  type ExpenseReport,
+  type PipelineReport,
+} from '../../lib/teamConsoleApi';
 
 interface ReportsHubProps {
   accessToken: string | null;
@@ -26,8 +34,10 @@ function severityLabel(summary: Record<string, unknown>) {
 
 export function ReportsHub({ accessToken }: ReportsHubProps) {
   const [reports, setReports] = useState<PipelineReport[]>([]);
+  const [expenseReports, setExpenseReports] = useState<ExpenseReport[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [generating, setGenerating] = useState(false);
 
   const [teamId, setTeamId] = useState<string | null>(null);
 
@@ -55,8 +65,16 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
         }
         const tid = teams[0].id;
         if (!cancelled) setTeamId(tid);
-        const payload = await fetchTeamReports(tid, { accessToken: accessToken!, limit: 50 });
-        if (!cancelled) setReports(payload.reports);
+        const [reportsResult, expenseResult] = await Promise.all([
+          fetchTeamReports(tid, { accessToken: accessToken!, limit: 50 }),
+          fetchExpenseReports(tid, { accessToken: accessToken!, limit: 24 }).catch(
+            () => ({ reports: [] as ExpenseReport[], limit: 0 }),
+          ),
+        ]);
+        if (!cancelled) {
+          setReports(reportsResult.reports);
+          setExpenseReports(expenseResult.reports);
+        }
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
       } finally {
@@ -67,6 +85,45 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
     load();
     return () => { cancelled = true; };
   }, [accessToken]);
+
+  // Reload expense reports only — used after triggering generation so
+  // the new PDF surfaces in the list without re-pulling pipeline reports.
+  const reloadExpenseReports = useCallback(async () => {
+    if (!accessToken || !teamId) return;
+    try {
+      const expenseResult = await fetchExpenseReports(teamId, {
+        accessToken,
+        limit: 24,
+      });
+      setExpenseReports(expenseResult.reports);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [accessToken, teamId]);
+
+  const handleGenerate = useCallback(async () => {
+    if (!accessToken || !teamId || generating) return;
+    setGenerating(true);
+    setError(null);
+    try {
+      await triggerExpenseReportGeneration(teamId, { accessToken });
+      await reloadExpenseReports();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setGenerating(false);
+    }
+  }, [accessToken, teamId, generating, reloadExpenseReports]);
+
+  const handleDownload = useCallback(async (reportId: string) => {
+    if (!accessToken || !teamId) return;
+    try {
+      const result = await fetchExpenseReportDownloadUrl(teamId, reportId, { accessToken });
+      window.open(result.download_url, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [accessToken, teamId]);
 
   if (!accessToken) {
     return (
@@ -94,58 +151,126 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
     );
   }
 
-  if (reports.length === 0) {
-    return (
-      <div className="team-console-usage-empty">
-        <FileText size={20} />
-        <p>No pipeline reports yet. Reports are generated automatically when pipeline jobs complete.</p>
-      </div>
-    );
-  }
-
   return (
-    <section className="team-console-card">
-      <div className="team-console-section-heading">
-        <div>
-          <p className="team-console-eyebrow">Platform audit</p>
-          <h3>Recent translation reports across morpheuswire.io</h3>
-        </div>
-        <span className="team-console-pill">
-          {reports.length} report{reports.length > 1 ? 's' : ''}
-        </span>
-      </div>
-
-      <div className="team-console-permission-table">
-        {reports.map((report) => (
-          <div className="team-console-permission-row" key={report.id}>
-            <div className="flex items-center gap-3">
-              {severityIcon(report.findings_summary)}
-              <div>
-                <strong>{report.project_title}</strong>
-                <span className="block text-sm text-gray-500">
-                  Job {report.job_key}
-                  {report.phase_completed != null ? ` · Phase ${report.phase_completed}` : ''}
-                  {' · '}
-                  {new Date(report.created_at).toLocaleString()}
-                </span>
-                <span className="inline-flex items-center gap-1 text-xs text-gray-500 mt-1">
-                  {severityLabel(report.findings_summary)}
-                  {report.report_kind ? ` · ${report.report_kind}` : ''}
-                </span>
-              </div>
-            </div>
-            <a
-              className="team-console-badge is-enabled inline-flex items-center gap-1"
-              href={teamId ? `/api/team/${encodeURIComponent(teamId)}/reports/${encodeURIComponent(report.id)}/download` : '#'}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <Download size={12} />
-              PDF
-            </a>
+    <div className="team-console-usage-hub">
+      {/* ─────────── Monthly expense reports ─────────── */}
+      <section className="team-console-card" data-testid="team-console-expense-reports">
+        <div className="team-console-section-heading">
+          <div>
+            <p className="team-console-eyebrow">Platform finance</p>
+            <h3>Monthly expense reports</h3>
+            <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
+              Itemized PDFs auto-generated on the 1st of each month — per-model AI spend, Railway compute, and platform totals.
+            </p>
           </div>
-        ))}
-      </div>
-    </section>
+          <button
+            type="button"
+            onClick={handleGenerate}
+            disabled={generating || !teamId}
+            className="team-console-usage-refresh"
+            title="Generate / regenerate the previous month's report"
+          >
+            <RefreshCw size={14} className={generating ? 'is-spinning' : ''} />
+            {generating ? 'Generating…' : 'Generate latest'}
+          </button>
+        </div>
+        {expenseReports.length === 0 ? (
+          <div className="team-console-usage-empty">
+            <Receipt size={20} />
+            <p>
+              No expense reports yet. Click <em>Generate latest</em> to build the previous calendar month's
+              report, or wait for the scheduled job on the 1st.
+            </p>
+          </div>
+        ) : (
+          <div className="team-console-permission-table">
+            {expenseReports.map((report) => (
+              <div className="team-console-permission-row" key={report.id}>
+                <div className="flex items-center gap-3">
+                  <Receipt size={16} className="text-emerald-500" />
+                  <div>
+                    <strong>{report.period_label}</strong>
+                    <span className="block text-sm text-gray-500">
+                      Total {formatUsd(report.total_usd)}
+                      {' · '}AI {formatUsd(report.ai_cost_usd)}
+                      {' · '}Railway {formatUsd(report.infra_cost_usd)}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-xs text-gray-500 mt-1">
+                      {(report.line_items || []).length} line item{(report.line_items || []).length === 1 ? '' : 's'}
+                      {' · generated '}{new Date(report.generated_at).toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="team-console-badge is-enabled inline-flex items-center gap-1"
+                  onClick={() => handleDownload(report.id)}
+                  disabled={!report.pdf_storage_path}
+                  title={report.pdf_storage_path ? 'Download PDF' : 'PDF not yet uploaded'}
+                  style={{ cursor: report.pdf_storage_path ? 'pointer' : 'not-allowed', border: 'none' }}
+                >
+                  <Download size={12} />
+                  PDF
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* ─────────── Pipeline translation reports ─────────── */}
+      {reports.length === 0 ? (
+        <section className="team-console-card">
+          <div className="team-console-usage-empty">
+            <FileText size={20} />
+            <p>No pipeline reports yet. Reports are generated automatically when pipeline jobs complete.</p>
+          </div>
+        </section>
+      ) : (
+        <section className="team-console-card">
+          <div className="team-console-section-heading">
+            <div>
+              <p className="team-console-eyebrow">Platform audit</p>
+              <h3>Recent translation reports across morpheuswire.io</h3>
+            </div>
+            <span className="team-console-pill">
+              {reports.length} report{reports.length > 1 ? 's' : ''}
+            </span>
+          </div>
+
+          <div className="team-console-permission-table">
+            {reports.map((report) => (
+              <div className="team-console-permission-row" key={report.id}>
+                <div className="flex items-center gap-3">
+                  {severityIcon(report.findings_summary)}
+                  <div>
+                    <strong>{report.project_title}</strong>
+                    <span className="block text-sm text-gray-500">
+                      Job {report.job_key}
+                      {report.phase_completed != null ? ` · Phase ${report.phase_completed}` : ''}
+                      {' · '}
+                      {new Date(report.created_at).toLocaleString()}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-xs text-gray-500 mt-1">
+                      {severityLabel(report.findings_summary)}
+                      {report.report_kind ? ` · ${report.report_kind}` : ''}
+                    </span>
+                  </div>
+                </div>
+                <a
+                  className="team-console-badge is-enabled inline-flex items-center gap-1"
+                  href={teamId ? `/api/team/${encodeURIComponent(teamId)}/reports/${encodeURIComponent(report.id)}/download` : '#'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <Download size={12} />
+                  PDF
+                </a>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
   );
 }
