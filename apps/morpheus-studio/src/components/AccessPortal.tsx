@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { getPasswordPolicyState } from '../lib/authSecurity';
-import { AnimatedLogo } from './MorpheusLogo';
+import { AnimatedLogo, Wordmark } from './MorpheusLogo';
 import { useTime } from '../hooks/useTime';
 
 type AccessPortalMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
@@ -173,17 +173,13 @@ export function AccessPortal({
       <div className="access-bg-noise" aria-hidden="true" />
 
       <nav className="access-top-nav" aria-label="Morpheus Wire landing navigation">
+        {/* Use the same Wordmark as the studio nav (Navigation.tsx) so the
+            landing surface and the rest of the app share one logo+text
+            mark. The previous hand-rolled three-squiggle SVG + inline
+            "Morpheus Wire" text drifted from the canonical toroidal
+            ribbon + "MorpheusWire.io" word mark used everywhere else. */}
         <a className="access-mark" href="#top" aria-label="Morpheus Wire home">
-          <span className="access-mark-glyph" aria-hidden="true">
-            <svg viewBox="0 0 64 64" role="img">
-              <path d="M6 32c7-21 16-21 26 0s19 21 26 0" />
-              <path d="M6 40c8-17 16-17 26 0s18 17 26 0" />
-              <path d="M6 24c8-17 16-17 26 0s18 17 26 0" />
-            </svg>
-          </span>
-          <span className="access-mark-word">
-            <span>Morpheus</span> Wire
-          </span>
+          <Wordmark size={36} />
         </a>
         <div className="access-nav-links" aria-label="Landing sections">
           <a href="#pipeline">Pipeline</a>
