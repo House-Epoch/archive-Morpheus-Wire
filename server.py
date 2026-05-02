@@ -73,6 +73,8 @@ from workspace_api import (
     build_frame_context,
     build_workspace_snapshot,
     classify_ui_gate,
+    detect_schema_staleness,
+    refresh_schema,
     clear_pipeline_invalidations,
     clear_review_entity_changes,
     create_graph_node,
@@ -5466,6 +5468,37 @@ async def get_project_scoped_thumbnail(
 async def get_workspace(project_id: str):
     await _ensure_pipeline_catchup(project_id)
     return await _workspace_snapshot_async(project_id)
+
+
+@app.get("/api/projects/{project_id}/schema/staleness")
+async def get_schema_staleness(project_id: str):
+    """Report whether the project's narrative_graph.json is missing
+    fields that the outline_skeleton.md already supplies.
+
+    Used by the studio's Morpheus chat to render an "Update" notification
+    when a user opens a project that pre-dates a schema addition.
+    Currently checks the world-lock fields (era + cultural_grounding on
+    cast/location/prop) introduced by AUDIT-2 from 2026-05-02.
+    """
+    project_dir = _assert_project(project_id)
+    return detect_schema_staleness(project_dir)
+
+
+@app.post("/api/projects/{project_id}/schema/refresh")
+async def post_schema_refresh(project_id: str):
+    """Lift any pending schema fields from outline_skeleton.md onto the
+    structured graph nodes. Idempotent — re-running on a fresh project
+    no-ops with reason='already_locked'. The Morpheus chat hits this on
+    "Update" button click.
+    """
+    project_dir = _assert_project(project_id)
+    result = refresh_schema(project_dir)
+    if result.get("applied"):
+        await _sync_project_asset_if_needed(
+            project_dir,
+            "graph/narrative_graph.json",
+        )
+    return result
 
 
 @app.get("/api/projects/{project_id}/diagnostics")

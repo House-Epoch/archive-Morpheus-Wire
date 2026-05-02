@@ -3971,6 +3971,206 @@ def _build_chat_history(project_dir: Path) -> list[dict[str, Any]]:
     return history if isinstance(history, list) else []
 
 
+# ─── Schema-staleness detector (AUDIT-2 / 2026-05-02) ────────────────────────
+#
+# When schema additions land (era + cultural_grounding on cast/loc/prop,
+# state_phase on variants, future fields), already-shipped projects keep their
+# old graphs in storage with the new fields empty. The backfill script in
+# scripts/backfill_world_lock_2026_05_02.py can lift the data on demand —
+# but the user has no shell access. The Morpheus chat needs to detect
+# staleness and offer an "Update" button that triggers the refresh
+# server-side.
+#
+# Detection logic: walk outline_skeleton.md for `era=` / `cultural_grounding=`
+# fields, walk narrative_graph.json for the same fields on the structured
+# nodes; staleness = outline has data, graph doesn't. Cheap, deterministic,
+# no model calls.
+
+def detect_schema_staleness(project_dir: Path) -> dict[str, Any]:
+    """Return a `schemaUpdate` payload describing what's stale, or None.
+
+    Shape:
+      {
+        "stale": True,
+        "kinds": ["world_lock"],
+        "summary": "World grounding (era + cultural notes) hasn't propagated to 11 entities yet.",
+        "counts": {"cast": 3, "locations": 4, "props": 4},
+      }
+    """
+    try:
+        outline_path = project_dir / "creative_output" / "outline_skeleton.md"
+        graph_path = project_dir / "graph" / "narrative_graph.json"
+        if not outline_path.exists() or not graph_path.exists():
+            return {"stale": False}
+        outline_text = outline_path.read_text(encoding="utf-8", errors="replace")
+        graph_data = load_json(graph_path, {})
+    except Exception:
+        return {"stale": False}
+
+    # Match the cc_parser's regex shape so we don't drift.
+    import re as _re
+    cast_re = _re.compile(r"^///CAST:\s*(.+)$", _re.MULTILINE)
+    loc_re = _re.compile(r"^///LOCATION:\s*(.+)$", _re.MULTILINE)
+    prop_re = _re.compile(r"^///PROP:\s*(.+)$", _re.MULTILINE)
+    kv_re = _re.compile(r"([\w\-]+)\s*=\s*(.*)$")
+
+    def _fields(line_body: str) -> dict[str, str]:
+        fields: dict[str, str] = {}
+        segs = line_body.split(" | ") if " | " in line_body else line_body.split("|")
+        for seg in segs:
+            seg = seg.strip()
+            m = kv_re.match(seg)
+            if m:
+                fields[m.group(1).strip()] = m.group(2).strip()
+        return fields
+
+    counts = {"cast": 0, "locations": 0, "props": 0}
+
+    cast_graph = (graph_data.get("cast") or {}) if isinstance(graph_data, dict) else {}
+    for m in cast_re.finditer(outline_text):
+        f = _fields(m.group(1))
+        cid = f.get("id") or ""
+        if not cid or not f.get("era"):
+            continue
+        node = cast_graph.get(cid) or {}
+        identity = node.get("identity") or {} if isinstance(node, dict) else {}
+        if not (identity.get("era") or "").strip():
+            counts["cast"] += 1
+
+    loc_graph = (graph_data.get("locations") or {}) if isinstance(graph_data, dict) else {}
+    for m in loc_re.finditer(outline_text):
+        f = _fields(m.group(1))
+        lid = f.get("id") or ""
+        if not lid or not f.get("era"):
+            continue
+        node = loc_graph.get(lid) or {}
+        if isinstance(node, dict) and not (node.get("era") or "").strip():
+            counts["locations"] += 1
+
+    prop_graph = (graph_data.get("props") or {}) if isinstance(graph_data, dict) else {}
+    for m in prop_re.finditer(outline_text):
+        f = _fields(m.group(1))
+        pid = f.get("id") or ""
+        if not pid or not f.get("era"):
+            continue
+        node = prop_graph.get(pid) or {}
+        if isinstance(node, dict) and not (node.get("era") or "").strip():
+            counts["props"] += 1
+
+    total_stale = counts["cast"] + counts["locations"] + counts["props"]
+    if total_stale == 0:
+        return {"stale": False}
+
+    return {
+        "stale": True,
+        "kinds": ["world_lock"],
+        "counts": counts,
+        "summary": (
+            f"World grounding hasn't propagated to {total_stale} "
+            f"entit{'y' if total_stale == 1 else 'ies'} yet "
+            f"({counts['cast']} cast · {counts['locations']} locations · {counts['props']} props). "
+            "Hit Update to lift era + cultural notes from the outline onto the graph."
+        ),
+    }
+
+
+def refresh_schema(project_dir: Path) -> dict[str, Any]:
+    """Apply pending schema lifts (currently: world-lock era + cultural_grounding).
+
+    Mirrors the logic in scripts/backfill_world_lock_2026_05_02.py but
+    operates on the local project_dir + uploads via the existing media
+    persistence layer rather than a fresh PUT. Idempotent — re-runs are
+    safe.
+    """
+    outline_path = project_dir / "creative_output" / "outline_skeleton.md"
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    if not outline_path.exists() or not graph_path.exists():
+        return {"applied": False, "reason": "missing_files"}
+
+    outline_text = outline_path.read_text(encoding="utf-8", errors="replace")
+
+    import re as _re
+    cast_re = _re.compile(r"^///CAST:\s*(.+)$", _re.MULTILINE)
+    loc_re = _re.compile(r"^///LOCATION:\s*(.+)$", _re.MULTILINE)
+    prop_re = _re.compile(r"^///PROP:\s*(.+)$", _re.MULTILINE)
+    kv_re = _re.compile(r"([\w\-]+)\s*=\s*(.*)$")
+
+    def _fields(line_body: str) -> dict[str, str]:
+        out: dict[str, str] = {}
+        segs = line_body.split(" | ") if " | " in line_body else line_body.split("|")
+        for seg in segs:
+            seg = seg.strip()
+            m = kv_re.match(seg)
+            if m:
+                out[m.group(1).strip()] = m.group(2).strip()
+        return out
+
+    graph = load_json(graph_path, {}) or {}
+    if not isinstance(graph, dict):
+        return {"applied": False, "reason": "graph_not_object"}
+
+    changes = {"cast": 0, "locations": 0, "props": 0}
+    cast = graph.get("cast") or {}
+    for m in cast_re.finditer(outline_text):
+        f = _fields(m.group(1))
+        cid = f.get("id")
+        if not cid or not isinstance(cast.get(cid), dict):
+            continue
+        identity = cast[cid].setdefault("identity", {})
+        before = (identity.get("era") or "", identity.get("cultural_grounding") or "")
+        if f.get("era"):
+            identity["era"] = f["era"]
+        if f.get("cultural_grounding"):
+            identity["cultural_grounding"] = f["cultural_grounding"]
+        if (identity.get("era") or "", identity.get("cultural_grounding") or "") != before:
+            changes["cast"] += 1
+
+    locs = graph.get("locations") or {}
+    for m in loc_re.finditer(outline_text):
+        f = _fields(m.group(1))
+        lid = f.get("id")
+        if not lid or not isinstance(locs.get(lid), dict):
+            continue
+        node = locs[lid]
+        before = (node.get("era") or "", node.get("cultural_grounding") or "")
+        if f.get("era"):
+            node["era"] = f["era"]
+        if f.get("cultural_grounding"):
+            node["cultural_grounding"] = f["cultural_grounding"]
+        if (node.get("era") or "", node.get("cultural_grounding") or "") != before:
+            changes["locations"] += 1
+
+    props = graph.get("props") or {}
+    for m in prop_re.finditer(outline_text):
+        f = _fields(m.group(1))
+        pid = f.get("id")
+        if not pid or not isinstance(props.get(pid), dict):
+            continue
+        node = props[pid]
+        before = (node.get("era") or "", node.get("cultural_grounding") or "")
+        if f.get("era"):
+            node["era"] = f["era"]
+        if f.get("cultural_grounding"):
+            node["cultural_grounding"] = f["cultural_grounding"]
+        if (node.get("era") or "", node.get("cultural_grounding") or "") != before:
+            changes["props"] += 1
+
+    total = sum(changes.values())
+    if total == 0:
+        return {"applied": False, "reason": "already_locked"}
+
+    graph_path.write_text(
+        json.dumps(graph, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    mark_project_file_change(
+        project_dir,
+        graph_path.relative_to(project_dir).as_posix(),
+        source="ui_schema_refresh",
+    )
+    return {"applied": True, "counts": changes, "total": total}
+
+
 def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> dict[str, Any]:
     try:
         manifest = load_json(project_dir / "project_manifest.json", {})
@@ -4024,6 +4224,12 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             # derive_pipeline_blocked so the gateway, sidecar, and any future
             # consumer agree on the shape — see also CONCURRENCY_ROADMAP B3.
             "pipelineBlocked": derive_pipeline_blocked(manifest, artifact_progress),
+            # AUDIT-2 follow-up: surface stale-schema notification so the
+            # Morpheus chat / studio can render an "Update" callout. Empty
+            # when the project is fully on-spec; carries counts + summary
+            # text when fields exist in the outline but aren't lifted onto
+            # the structured graph nodes.
+            "schemaUpdate": detect_schema_staleness(project_dir),
             "reports": {
                 "projectReport": _project_file_url(project_dir, report_path.relative_to(project_dir)) if report_path.exists() else None,
                 "videoPromptProjection": _project_file_url(project_dir, video_projection.relative_to(project_dir)) if video_projection.exists() else None,
@@ -4054,6 +4260,7 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "messages": [],
             "workflow": None,
             "pipelineBlocked": None,
+            "schemaUpdate": {"stale": False},
             "reports": {
                 "projectReport": None,
                 "videoPromptProjection": None,
