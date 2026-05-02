@@ -1414,25 +1414,29 @@ def _active_phase_detail(
     status_hint = pipeline_job_status if isinstance(pipeline_job_status, dict) else None
     if status_hint is not None:
         status_value = str(status_hint.get("status") or "").strip().lower()
+        cancel_flag = bool(status_hint.get("cancel_requested"))
+        message = str(status_hint.get("message") or "").strip()
+        # Pause-vs-fail split. A user cancel can land on the row in two
+        # shapes:
+        #   1. status="cancel_requested" (mid-flight — worker hasn't
+        #      finalized yet)
+        #   2. status="error" + cancel_requested=True (finalized — see
+        #      workers/supabase_pipeline_worker.py ~L2007)
+        # Both are user-initiated and should render yellow Paused with
+        # a Resume CTA, NOT red Failed with Retry.
+        if status_value == "cancel_requested" or (status_value == "error" and cancel_flag):
+            return (
+                _phase_progress_value(active_phase, 1.0),
+                message or "Paused by user",
+                {
+                    "kind": "paused",
+                    "retryable": True,
+                    "lastMessage": message,
+                },
+            )
         if status_value == "error":
             payload = status_hint.get("payload")
             payload = payload if isinstance(payload, dict) else {}
-            message = str(status_hint.get("message") or "").strip()
-            # Pause-vs-fail split. The worker finalizes a user cancel by
-            # setting status="error" + cancel_requested=True. That is NOT
-            # a real failure — the user did this on purpose — so emit a
-            # distinct "paused" sentinel that the studio renders in
-            # yellow with a Resume CTA instead of the red Failed/Retry.
-            if bool(status_hint.get("cancel_requested")):
-                return (
-                    _phase_progress_value(active_phase, 1.0),
-                    message or "Paused by user",
-                    {
-                        "kind": "paused",
-                        "retryable": True,
-                        "lastMessage": message,
-                    },
-                )
             failure_cause = str(payload.get("failure_cause") or "").strip() or "Build failed"
             return (
                 _phase_progress_value(active_phase, 1.0),

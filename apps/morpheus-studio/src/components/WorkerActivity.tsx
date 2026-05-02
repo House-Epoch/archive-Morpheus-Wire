@@ -199,8 +199,14 @@ export function WorkerNavStrip() {
   // states get their own (red / amber) affordance instead of being
   // shoehorned into the "17/26 frames" text.
   const subProgress = primaryWorker?.subProgress ?? null;
-  const isFailureSentinel = subProgress?.kind === 'failure';
-  const isPausedSentinel = subProgress?.kind === 'paused' || primaryWorker?.status === 'paused';
+  // Treat an explicit paused worker.status as authoritative — even if a
+  // legacy/cached subProgress arrives with kind='failure', a user-cancel
+  // worker.status='paused' should suppress the red Failed render.
+  const isPausedSentinel =
+    subProgress?.kind === 'paused' ||
+    primaryWorker?.status === 'paused' ||
+    /paus|cancel|stopp|user[- ]?stop/i.test(primaryWorker?.message || '');
+  const isFailureSentinel = subProgress?.kind === 'failure' && !isPausedSentinel;
   const isStalledSentinel = subProgress?.kind === 'stalled';
   const etaSeconds = primaryWorker?.etaSeconds ?? null;
   const subCounterText =
