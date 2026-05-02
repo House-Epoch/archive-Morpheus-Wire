@@ -16,6 +16,42 @@ import { MediaImage } from './MediaImage';
 import { SceneOutlineCard } from './SceneOutlineCard';
 import { denoiseScript } from '../lib/scriptFormatter';
 
+type TabPopCtx = {
+  skeletonPlan: { scenes?: Array<unknown>; markdown?: string | null } | null | undefined;
+  scriptText: string | null | undefined;
+  cast: Array<unknown>;
+  locations: Array<unknown>;
+  props: Array<unknown>;
+  storyboardFrames: Array<{ imageUrl?: string | null; thumbnailUrl?: string | null }>;
+  timelineFrames: Array<{ imageUrl?: string | null; videoUrl?: string | null }>;
+  finalExport: string | null | undefined;
+};
+
+function isMobileTabPopulated(tabId: TabType, ctx: TabPopCtx): boolean {
+  switch (tabId) {
+    case 'outline': {
+      const scenes = ctx.skeletonPlan?.scenes ?? [];
+      return Array.isArray(scenes) && scenes.length > 0
+        ? true
+        : Boolean((ctx.skeletonPlan?.markdown ?? '').trim());
+    }
+    case 'script':
+      return Boolean((ctx.scriptText ?? '').trim());
+    case 'cast':
+      return ctx.cast.length > 0;
+    case 'locations':
+      return ctx.locations.length > 0;
+    case 'props':
+      return ctx.props.length > 0;
+    case 'storyboard':
+      return ctx.storyboardFrames.some((f) => f.imageUrl || f.thumbnailUrl);
+    case 'video':
+      return Boolean(ctx.finalExport) || ctx.timelineFrames.some((f) => f.videoUrl);
+    default:
+      return true;
+  }
+}
+
 const tabs: { id: TabType; label: string; icon: React.ElementType }[] = [
   { id: 'outline', label: 'Outline', icon: FileText },
   { id: 'script', label: 'Script', icon: Scroll },
@@ -271,6 +307,8 @@ export function MobileDetailView() {
     skeletonPlan,
     scriptText,
     dialogueBlocks,
+    timelineFrames,
+    reports,
     setMobileView,
     injectFocusToChat,
     highlightedItem,
@@ -520,10 +558,25 @@ export function MobileDetailView() {
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTabState === tab.id;
+          // Mute tabs whose phase hasn't produced anything yet — same
+          // logic as the desktop LeftPanel, naturally guiding the user
+          // forward instead of into empty surfaces.
+          const populated = isMobileTabPopulated(tab.id, {
+            skeletonPlan,
+            scriptText,
+            cast,
+            locations,
+            props,
+            storyboardFrames,
+            timelineFrames,
+            finalExport: reports?.finalExport ?? null,
+          });
           return (
             <button
               key={tab.id}
               onClick={() => setActiveTabState(tab.id)}
+              data-populated={populated ? 'true' : 'false'}
+              title={populated ? tab.label : `${tab.label} — not populated yet`}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -536,6 +589,7 @@ export function MobileDetailView() {
                 fontSize: '12px',
                 fontWeight: isActive ? 500 : 400,
                 whiteSpace: 'nowrap',
+                opacity: !populated && !isActive ? 0.42 : 1,
               }}
             >
               <Icon size={14} />

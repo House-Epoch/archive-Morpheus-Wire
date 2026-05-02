@@ -24,14 +24,58 @@ const tabs: { id: TabType; label: string; icon: React.ElementType }[] = [
   { id: 'video', label: 'Video', icon: Play },
 ];
 
+// Decide whether a tab carries any content yet. Drives the muted-tab
+// styling so tabs whose phase hasn't run still render (the user can
+// see them in the bar) but read as "not yet" rather than empty
+// states they could click into pointlessly. Truthy = bright; falsy =
+// muted + low-opacity.
+type TabPopulationContext = {
+  skeletonPlan: { scenes?: Array<unknown>; markdown?: string | null } | null | undefined;
+  scriptText: string | null | undefined;
+  cast: Array<unknown>;
+  locations: Array<unknown>;
+  props: Array<unknown>;
+  storyboardFrames: Array<{ imageUrl?: string | null; thumbnailUrl?: string | null }>;
+  timelineFrames: Array<{ imageUrl?: string | null; videoUrl?: string | null }>;
+  finalExport: string | null | undefined;
+};
+
+function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boolean {
+  switch (tabId) {
+    case 'outline': {
+      const scenes = ctx.skeletonPlan?.scenes ?? [];
+      return Array.isArray(scenes) && scenes.length > 0
+        ? true
+        : Boolean((ctx.skeletonPlan?.markdown ?? '').trim());
+    }
+    case 'script':
+      return Boolean((ctx.scriptText ?? '').trim());
+    case 'cast':
+      return ctx.cast.length > 0;
+    case 'locations':
+      return ctx.locations.length > 0;
+    case 'props':
+      return ctx.props.length > 0;
+    case 'storyboard':
+      return ctx.storyboardFrames.some((f) => f.imageUrl || f.thumbnailUrl);
+    case 'video':
+      return Boolean(ctx.finalExport) || ctx.timelineFrames.some((f) => f.videoUrl);
+    default:
+      return true;
+  }
+}
+
 export function LeftPanel() {
-  const { 
-    activeTab, 
-    setActiveTab, 
-    entities, 
+  const {
+    activeTab,
+    setActiveTab,
+    entities,
     storyboardFrames,
+    timelineFrames,
+    scriptText,
     currentProject,
     skeletonPlan,
+    reports,
   } = useMorpheusStore();
 
   // Cast panel includes both base cast members and their per-state-tag
@@ -457,11 +501,31 @@ export function LeftPanel() {
       <div className="tabs-container">
         {tabs.map((tab) => {
           const Icon = tab.icon;
+          // A tab is "populated" once its phase has produced enough
+          // content for the user to do meaningful work in it. Tabs
+          // before the active one stay populated (you can flip back
+          // to review what's done); tabs that aren't populated yet
+          // mute out so the user is naturally guided to the next
+          // step instead of clicking into empty surfaces.
+          const populated = isTabPopulated(tab.id, {
+            skeletonPlan,
+            scriptText,
+            cast,
+            locations,
+            props,
+            storyboardFrames,
+            timelineFrames,
+            finalExport: reports?.finalExport ?? null,
+          });
+          const isActive = activeTab === tab.id;
+          const className = `tab${isActive ? ' active' : ''}${populated ? '' : ' is-muted'}`;
           return (
             <button
               key={tab.id}
-              className={`tab ${activeTab === tab.id ? 'active' : ''}`}
+              className={className}
               onClick={() => setActiveTab(tab.id)}
+              data-populated={populated ? 'true' : 'false'}
+              title={populated ? tab.label : `${tab.label} — not populated yet`}
             >
               <Icon size={12} style={{ marginRight: '4px', display: 'inline' }} />
               {tab.label}

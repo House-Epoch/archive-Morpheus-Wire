@@ -4003,6 +4003,7 @@
 }
 
 .directory-project-card {
+  position: relative;
   padding: 0;
   border-radius: 18px;
   overflow: hidden;
@@ -4011,8 +4012,7 @@
   text-align: left;
   cursor: pointer;
   width: 100%;
-  display: flex;
-  flex-direction: column;
+  display: block;
   /* Card chrome matches the reference screenshot: clean neutral light
      border, soft drop shadow, no colored glow ring. Stage color is
      surfaced as a tiny hairline accent only (set via --stage-accent
@@ -4083,25 +4083,44 @@
     0 18px 36px rgba(0, 0, 0, 0.42);
 }
 
+/* Name strip — overlays the bottom of the cover image rather than
+   sitting beneath it. Gradient fades from transparent at top to a
+   near-black scrim at the bottom so the name reads cleanly while the
+   picture stays visible the whole way down (matches the New Camelot
+   reference). */
 .directory-project-card-namebar {
-  position: relative;
-  padding: 14px 16px;
-  background: rgba(4, 7, 12, 0.98);
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-  text-align: center;
-}
-/* Hairline phase accent at the very top of the name bar — the only
-   place the stage color shows. 100% opaque on the accent so the eye
-   can pick it up at a glance, but it's just a 2px line. */
-.directory-project-card-namebar::before {
-  content: '';
   position: absolute;
   left: 0;
   right: 0;
-  top: 0;
+  bottom: 0;
+  z-index: 2;
+  padding: 28px 16px 14px;
+  text-align: center;
+  background: linear-gradient(
+    180deg,
+    rgba(4, 7, 12, 0) 0%,
+    rgba(4, 7, 12, 0.18) 22%,
+    rgba(4, 7, 12, 0.7) 62%,
+    rgba(4, 7, 12, 0.94) 100%
+  );
+  pointer-events: none;
+}
+.directory-project-card-namebar input,
+.directory-project-card-namebar > * {
+  pointer-events: auto;
+}
+/* Hairline phase accent inside the gradient overlay — sits just
+   above the name as a subtle progress hint. */
+.directory-project-card-namebar::before {
+  content: '';
+  position: absolute;
+  left: 18%;
+  right: 18%;
+  bottom: 44px;
   height: 2px;
   background: var(--stage-accent);
   opacity: 0.85;
+  border-radius: 2px;
 }
 .directory-project-card-namebar .directory-project-card-title {
   display: block;
@@ -4206,9 +4225,13 @@
 .directory-project-card-cover {
   position: relative;
   /* Match the generated cover artwork aspect — `portrait_2_3` from
-     nano-banana-2 → 2:3 portrait. The card fills without cropping. */
+     nano-banana-2 → 2:3 portrait. The card fills without cropping.
+     The image fills the WHOLE card; the bottom name strip rides on
+     top of the picture as a gradient overlay (see the .namebar rule
+     below) — matches the New Camelot reference. */
   aspect-ratio: 2 / 3;
   overflow: hidden;
+  flex: 1 1 100%;
 }
 
 .directory-project-card-image,
@@ -4864,6 +4887,21 @@
   color: var(--accent-strong);
   background: rgba(101, 211, 255, 0.1);
   border-color: var(--accent-border);
+}
+
+/* Unpopulated tabs render dim — drives the user toward the next
+   actionable phase instead of into empty surfaces. Active still
+   wins the cascade so a user who manually clicks into a muted tab
+   keeps a clear active indicator. */
+.tab.is-muted {
+  opacity: 0.42;
+  cursor: pointer;
+}
+.tab.is-muted:hover {
+  opacity: 0.7;
+}
+.tab.is-muted.active {
+  opacity: 1;
 }
 
 .detail-content {
