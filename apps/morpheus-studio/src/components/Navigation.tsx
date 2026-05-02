@@ -50,6 +50,12 @@ function formatBlockedReason(reason: string): string {
     reference_assets_incomplete: 'Reference assets did not finish — some cast, location, or prop images failed to render',
     video_clips_incomplete: 'Video clip generation finished but produced no clips — the model API likely rejected every frame',
     composed_frames_incomplete: 'Frame composition finished but produced no images — the model API likely rejected every frame',
+    // Soft, recoverable validator gates — phrased as "needs your input"
+    // so a user knows the pipeline is paused waiting on a fix, not crashed.
+    graph_validation: 'Validator needs your input — open chat in apply mode and ask Morpheus to fix the flagged item',
+    pipeline_fail: 'Pipeline blocked — open the activity feed for the actionable detail and ask Morpheus to repair',
+    phase_4_references_blocked: 'Reference build blocked — review the failed assets and re-run, or ask Morpheus to regenerate them',
+    phase_6_video_generation_blocked: 'Video generation blocked — every clip failed (likely Replicate outage); retry shortly',
     unknown: 'Pipeline blocked — see the activity feed for details',
   };
   if (mapping[reason]) {

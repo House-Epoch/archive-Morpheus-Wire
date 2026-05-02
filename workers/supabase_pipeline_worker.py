@@ -770,6 +770,24 @@ _FAILURE_DISK_FULL_MARKERS: tuple[str, ...] = (
     "oserror: [errno 28]",
     "no space left on device",
 )
+# Phase-3 graph validators raise RuntimeError("Phase 3 video-direction
+# validation failed...") and similar shapes (cast continuity, dialogue
+# duration, scene-pack alignment). These are RECOVERABLE gates, not
+# crashes — operator should fix the flagged content via chat agent and
+# re-approve. Bucket them under `graph_validation` so the UI can render
+# an actionable "needs your input" banner instead of "unknown failure".
+_FAILURE_GRAPH_VALIDATION_MARKERS: tuple[str, ...] = (
+    "phase 3 video-direction validation failed",
+    "phase 3 graph validation failed",
+    "phase 3 dialogue validation failed",
+    "phase 3 cast continuity validation failed",
+    "graph_validate_video_direction",
+    "graph_validate_dialogue",
+    "graph_validate_continuity",
+    "graph_validate_contracts",
+    "[pipeline halt]",
+    "validator reported:",
+)
 # `run_pipeline.py:fail()` print()s "FAIL: ..." to stdout and sys.exit(1),
 # so these markers will only show up in the stdout corpus. The bucket
 # distinguishes a deterministic pipeline-level abort (missing skeleton,
@@ -959,6 +977,13 @@ def _classify_failure_cause(
     # Replicate) is not a supabase timeout.
     if "httpx.readtimeout" in joined_all and "supabase.co" in joined_all:
         return "supabase_timeout"
+    # Recoverable graph/dialogue/continuity validator gates. These are
+    # operator-fixable (split a long dialogue, swap a duplicate pose,
+    # re-tag a cast member) and the chat agent's apply-mode can usually
+    # one-shot the fix. Distinct from a hard crash so the UI can render
+    # a "needs your input" banner instead of "unknown failure".
+    if any(marker in joined_all for marker in _FAILURE_GRAPH_VALIDATION_MARKERS):
+        return "graph_validation"
     # Deterministic run_pipeline.fail() abort. Last-resort but distinct
     # from "unknown" so the UI can render the FAIL line as a known
     # actionable cause and the breaker can fingerprint it.
@@ -2494,11 +2519,38 @@ async def _run_claimed_job_body(
             stdout_tail_snippet = "\n".join(stdout_tail[-5:]) if stdout_tail else ""
             failure_payload["stderr_tail_summary"] = stderr_tail_snippet[:2000] or None
             failure_payload["stdout_tail_summary"] = stdout_tail_snippet[:2000] or None
-            failure_message = (
-                f"Pipeline job failed (exit {proc.returncode}, {failure_cause})"
-            )
-            if stderr_summary:
-                failure_message = f"{failure_message}: {stderr_summary}"
+            # User-facing message — phrased by failure class. Recoverable
+            # validator gates (graph_validation, phase_4_references_blocked,
+            # phase_6_video_generation_blocked) read as "needs your input"
+            # so an operator doesn't think the system crashed. Hard
+            # failures (replicate_api, oom, pydantic_validation) keep the
+            # blunt "Pipeline job failed" framing.
+            soft_causes = {
+                "graph_validation",
+                "phase_4_references_blocked",
+                "phase_6_video_generation_blocked",
+                "pipeline_fail",
+            }
+            if failure_cause in soft_causes:
+                # Pull the actionable diagnostic line if we can find it.
+                detail = stderr_summary or "see project logs"
+                # Strip the "RuntimeError:" prefix when present so the
+                # message reads as a sentence the operator can act on.
+                detail = detail.removeprefix("RuntimeError:").strip()
+                if failure_cause == "graph_validation":
+                    failure_message = f"Phase {target_phase} validator needs your input — {detail}"
+                elif failure_cause == "phase_4_references_blocked":
+                    failure_message = f"Phase 4 reference build blocked — {detail}"
+                elif failure_cause == "phase_6_video_generation_blocked":
+                    failure_message = f"Phase 6 video generation blocked — {detail}"
+                else:  # pipeline_fail
+                    failure_message = f"Pipeline blocked — {detail}"
+            else:
+                failure_message = (
+                    f"Pipeline job failed (exit {proc.returncode}, {failure_cause})"
+                )
+                if stderr_summary:
+                    failure_message = f"{failure_message}: {stderr_summary}"
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_key,
