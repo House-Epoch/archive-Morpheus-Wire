@@ -5605,7 +5605,18 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
     # ── Step 3c: Mechanical continuity validation ─────────────────────────
     log_header("  STEP 3c — Mechanical Continuity Validation")
     t2c = Timer()
-    MAX_FIX_PASSES = 1
+    # Re-enrichment dispatches when `pass_num < MAX_FIX_PASSES`, so a value
+    # of 1 silently disables it: the loop runs once, finds errors, exits
+    # without ever calling the LLM to fix them, and the project hard-fails
+    # with a "Ask Morpheus to fill in missing camera direction" message
+    # the beta user has no way to act on. Bumping to 3 lets the system
+    # auto-recover in line with the "auto fix and align what it needs to
+    # fulfill the job 100%" directive — the stalled-set check inside the
+    # loop still breaks early if no progress is being made, so this won't
+    # spin on a stuck LLM. Override with MORPHEUSWIRE_PHASE3C_MAX_FIX_PASSES.
+    MAX_FIX_PASSES = max(
+        1, int(os.getenv("MORPHEUSWIRE_PHASE3C_MAX_FIX_PASSES", "3") or "3")
+    )
     if not dry_run:
         import asyncio as _asyncio_phase2c
         from graph.continuity_validator import validate_continuity
