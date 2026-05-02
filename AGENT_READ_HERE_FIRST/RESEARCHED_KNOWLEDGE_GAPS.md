@@ -89,30 +89,50 @@ explaining REP to a new agent or contributor, attribute the **core
 loop, message schema, and round-based aggregation** to MIT, and flag
 **schema-keepers / counter-waves / guiding-agents** as our additions.
 
-### Our chosen aggregation function φ
+### Model assignment — codified, repo-wide
 
-The MIT spec leaves φ pluggable. Their reference implementations use
-coordinate-wise median or a small LLM-judge over a structured field.
-**Our standard for any future REP loop in this codebase: φ = a single
-pass of `grok-4.20-multi-agent-0309`** acting as the LLM-judge across
-the round's collected sensitivities. Rationale:
+The MIT spec leaves φ pluggable; we pin two models with strict
+non-overlapping roles for **every REP loop in this codebase**.
 
-- Multi-agent variants of grok-4.20 are designed for exactly this
+**`grok-4-1-fast-reasoning` — primary model for ALL REP operations
+EXCEPT the judge.** This is the writer/specialist/sensitivity-emitter
+seat. Every parallel writer, every content-aware sensitivity agent,
+every per-axis specialist (world, cast, scenes, frames, prose, frame
+enricher) runs on `grok-4-1-fast-reasoning`. Its strengths — parallel
+JSON-schema-strict output, low latency, low cost, ~256k context —
+match exactly what the REP swarm needs at scale, and pinning a single
+writer model keeps the round-by-round comparison apples-to-apples
+inside the loop.
+
+**`grok-4.20-multi-agent-0309` — judge ONLY.** φ = one pass per round
+acting as the LLM-judge across the round's collected sensitivities.
+This is the *only* place in any REP loop that grok-4.20 should appear.
+Rationale:
+
+- The multi-agent variants of grok-4.20 are designed for exactly this
   arbitration role — surveying parallel agent outputs and emitting a
   reconciled decision with a justification.
 - Pinning `0309` (not the floating `multi-agent` alias) keeps the
-  aggregation deterministic enough for replay and cost-tracking.
-- `grok-4-1-fast-reasoning` is reserved for the **writer / specialist**
-  role inside the swarm, where its strengths (parallel JSON-schema-
-  strict output, low latency, low cost) shine. Putting it in the judge
-  seat under-serves the role; putting grok-4.20-multi-agent in the
-  writer seat overpays for the call.
+  judge call replay-deterministic and shows up as a distinct line in
+  cost tracking.
+- Putting grok-4.20 in a writer seat overpays the call; putting
+  grok-4-1-fast in the judge seat under-serves the arbitration. The
+  separation is load-bearing.
 
-This is the codified φ for Phase 1 outline redesign and any future REP
-loop wired in this repo unless explicitly overridden. Per-call cost is
-tracked via the existing pricing table (`xai/grok-4.20-multi-agent-0309`
-at $2.0/$6.0/M input/output tokens) so judge passes show up in the
-Team Console as a distinct line item.
+**Cost tracking.** The existing pricing table tags both models
+distinctly:
+- `xai/grok-4-1-fast-reasoning` at $0.20/$0.50/M input/output tokens
+- `xai/grok-4.20-multi-agent-0309` at $2.0/$6.0/M input/output tokens
+
+Resolution-tier metadata is stamped on every Replicate row already; we
+should add a `rep_role` metadata field (`"writer"` / `"judge"`) to
+xAI rows so Team Console can split REP spend by role too.
+
+**Override path.** If a future workload needs a different model in
+either seat, set it via env (`MORPHEUSWIRE_REP_WRITER_MODEL` /
+`MORPHEUSWIRE_REP_JUDGE_MODEL`) — but do not bake alternates into
+module code. The defaults above are the standing repo-wide
+convention.
 
 ### Implications for Phase 1 outline redesign
 
