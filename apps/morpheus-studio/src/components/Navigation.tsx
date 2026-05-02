@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
 import { bridgeService } from '../services';
-import { ChevronLeft, Loader2, Plus } from 'lucide-react';
+import { ChevronLeft, Loader2, LogOut, Plus } from 'lucide-react';
 import { WorkerNavStrip } from './WorkerActivity';
 import { Wordmark } from './MorpheusLogo';
 import { HelpMenu } from './HelpMenu';
@@ -38,6 +38,10 @@ interface NavigationProps {
   onOpenLanding?(): void;
   /** Boots the studio onboarding tour overlay (TutorialOverlay in App). */
   onStartTour?(): void;
+  /** Sign out + return to landing. Wired to App.resetAccessFlow which
+   *  clears the supabase session, broadcasts to other tabs, and routes
+   *  back to the access portal. */
+  onSignOut?(): void;
 }
 
 function formatBlockedReason(reason: string): string {
@@ -66,7 +70,7 @@ function formatBlockedReason(reason: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onStartTour }: NavigationProps) {
+export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onStartTour, onSignOut }: NavigationProps) {
   const {
     currentView,
     setCurrentView,
@@ -264,6 +268,25 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onStartTo
               onClick={onOpenTeamConsole}
             >
               Team Console
+            </button>
+          ) : null}
+          {/* Sign-out — visible whenever a viewer is authed. Lives next to
+              Team Console / New Build so users have a discoverable way out
+              of an authed session without digging through Help / Team
+              Console. Mirrors the same resetAccessFlow path that the
+              Team Console + Invitation pages already invoke. */}
+          {viewer?.email && onSignOut ? (
+            <button
+              className="btn-secondary nav-signout-btn"
+              type="button"
+              onClick={onSignOut}
+              title={`Sign out ${viewer.email}`}
+              aria-label={`Sign out ${viewer.email}`}
+              data-testid="nav-signout-btn"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              <LogOut size={14} />
+              <span>Sign out</span>
             </button>
           ) : null}
           {showCreateAction ? (

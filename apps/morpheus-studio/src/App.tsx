@@ -188,10 +188,12 @@ function StudioRuntime({
   viewer,
   onOpenTeamConsole,
   onOpenLanding,
+  onSignOut,
 }: {
   viewer: AuthViewerState;
   onOpenTeamConsole(): void;
   onOpenLanding(): void;
+  onSignOut(): void;
 }) {
   const {
     currentView,
@@ -357,6 +359,7 @@ function StudioRuntime({
           onOpenTeamConsole={onOpenTeamConsole}
           onOpenLanding={onOpenLanding}
           onStartTour={handleStartTour}
+          onSignOut={onSignOut}
         />
       ) : null}
       <TutorialOverlay
@@ -1108,6 +1111,9 @@ function App() {
         viewer={bootstrap.viewer}
         onOpenTeamConsole={() => moveToSurface('team_console')}
         onOpenLanding={() => moveToSurface('landing')}
+        onSignOut={() => {
+          void resetAccessFlow();
+        }}
       />
     );
   }
