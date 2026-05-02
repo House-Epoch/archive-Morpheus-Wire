@@ -3137,11 +3137,9 @@ def _build_cast_variant_entities(
         or graph_item.get("storage_object_path")
         or ""
     )
-    base_available = _asset_available(
-        project_dir,
-        graph_item.get("composite_path"),
-        graph_item.get("storage_object_path"),
-    )
+    # Same trust-the-graph rationale as _build_cast_state_variants —
+    # variant rows only carry image_path after a successful upload.
+    base_available = bool((base_composite_path or "").strip())
     rows: list[dict[str, Any]] = []
     for tag, raw in sorted(state_variants.items()):
         tag_clean = str(tag or "").strip()
@@ -3149,12 +3147,10 @@ def _build_cast_variant_entities(
             continue
         if not isinstance(raw, dict):
             continue
-        variant_image_path = raw.get("image_path") or None
-        variant_storage = raw.get("storage_object_path")
-        ready = _asset_available(project_dir, variant_image_path, variant_storage)
-        if ready:
+        variant_image_path = (raw.get("image_path") or "").strip() or None
+        if variant_image_path:
             status = "ready"
-        elif not base_available and not base_composite_path:
+        elif not base_available:
             status = "skipped"
         else:
             status = "pending"
@@ -3231,11 +3227,19 @@ def _build_cast_state_variants(
         or graph_item.get("storage_object_path")
         or ""
     )
-    base_available = _asset_available(
-        project_dir,
-        graph_item.get("composite_path"),
-        graph_item.get("storage_object_path"),
-    )
+    # Trust graph paths as authoritative. The cast variant generator only
+    # writes `image_path` (and the base `composite_path`) AFTER a
+    # successful Replicate response + Supabase Storage upload — see
+    # `mark_cast_variant_asset` in graph/runtime_state.py and the post-
+    # generation `mark_cast_variant_asset` calls in skills/graph_generate_assets.
+    # The only place a stale path can leak in is a local disk wipe between
+    # runs, which never happens in production. Previously this branch
+    # called `_asset_available` which checked local-disk-OR-storage_object
+    # path; the per-variant graph rows don't carry storage_object_path
+    # AND the gateway has no local disk copy, so every successful
+    # variant came back as `status: pending` and the Studio per-state
+    # cards rendered as placeholders forever.
+    base_available = bool((base_composite_path or "").strip())
     variants: list[dict[str, Any]] = []
     for tag, raw in sorted(state_variants.items()):
         tag_clean = str(tag or "").strip()
@@ -3243,11 +3247,10 @@ def _build_cast_state_variants(
             continue
         if not isinstance(raw, dict):
             continue
-        variant_image_path = raw.get("image_path") or None
-        ready = _asset_available(project_dir, variant_image_path, None)
-        if ready:
+        variant_image_path = (raw.get("image_path") or "").strip() or None
+        if variant_image_path:
             status = "ready"
-        elif not base_available and not base_composite_path:
+        elif not base_available:
             # No base composite path AT ALL means Phase 4 cast
             # generation never ran or the graph row hasn't been
             # back-filled yet. Variants can't generate without it.
