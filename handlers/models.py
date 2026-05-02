@@ -66,11 +66,24 @@ class ResolutionSpec(BaseModel):
     target_megapixels: Optional[float] = None
 
 
+# All nano-banana-pro and nano-banana-2 generations now run at 1K
+# resolution. The previous 2K/4K outputs (e.g. frame at 4K =
+# ~5504×3072) blew the Replicate gRPC payload limit when sent to
+# downstream r2v as conditioning images and contributed to E9243
+# "Director: unexpected error handling prediction" failures. 1K is
+# more than enough for r2v conditioning and storyboard/location
+# preview, and downstream frame compositing/upscaling can still
+# bump quality post-hoc when needed.
+#
+# Both nano-banana models accept the literal string "1K" in their
+# `resolution` parameter — see AGENT_READ_HERE_FIRST/replicate_nano-banana-{2,pro}.md.
+# cast_image stays on prunaai/p-image (not nano-banana) so its
+# target_megapixels-driven path is left alone.
 RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
-    "cast_image": ResolutionSpec(aspect_ratio="1:1", target_megapixels=2.0),
-    "location_grid": ResolutionSpec(aspect_ratio="16:9", resolution="2K"),
-    "storyboard": ResolutionSpec(aspect_ratio="1:1", resolution="2K"),
-    "frame": ResolutionSpec(aspect_ratio="16:9", resolution="4K"),
+    "cast_image": ResolutionSpec(aspect_ratio="1:1", target_megapixels=1.0),
+    "location_grid": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
+    "storyboard": ResolutionSpec(aspect_ratio="1:1", resolution="1K"),
+    "frame": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
     "video_clip": ResolutionSpec(resolution="720p"),
 }
 

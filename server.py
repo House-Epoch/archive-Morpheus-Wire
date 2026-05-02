@@ -7320,7 +7320,7 @@ async def edit_image(req: EditImageRequest):
         "prompt": req.prompt,
         "image_input": [source_uri],
         "aspect_ratio": aspect_ratio,
-        "resolution": "4K",
+        "resolution": "1K",
         "output_format": req.output_format if req.output_format in ("jpg", "png") else "png",
     }
     if req.seed is not None:
@@ -7380,7 +7380,7 @@ async def fresh_generation(req: FreshGenerationRequest):
     pred_input: dict[str, Any] = {
         "prompt": req.prompt,
         "aspect_ratio": aspect_ratio,
-        "resolution": "4K",
+        "resolution": "1K",
         "output_format": req.output_format if req.output_format in ("jpg", "png") else "png",
     }
     if req.seed is not None:
@@ -8253,9 +8253,15 @@ def _can_use_pro_capacity_rescue(model: str, pred_input: dict[str, Any], error_d
 
 
 def _build_pro_capacity_rescue_input(pred_input: dict[str, Any]) -> dict[str, Any]:
-    """Downshift a 4K Pro request so Replicate can use its fallback capacity path."""
+    """Downshift a 1K Pro request so Replicate can use its fallback capacity path.
+
+    Historically rescued 4K → 2K. Now generations start at 1K already
+    (RESOLUTION_SPECS) so the rescue stays at 1K and just toggles the
+    `allow_fallback_model` + permissive safety flag for the bytedance/seedream-5
+    rescue path.
+    """
     rescue = dict(pred_input)
-    rescue["resolution"] = "2K"
+    rescue["resolution"] = "1K"
     rescue["allow_fallback_model"] = True
     rescue.setdefault("safety_filter_level", "block_only_high")
     return rescue
