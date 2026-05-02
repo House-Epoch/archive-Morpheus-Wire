@@ -5032,6 +5032,88 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
         fail("Phase 2 quality gate failed after integrated creative/schema REP convergence")
 
     verify_files("2", [creative_output_path])
+
+    # Phase 2 tail — period / cultural / world grounding for cast, locations,
+    # props. Phase 1's outline emits visually thin entity tags (age, build,
+    # hair, clothing keywords) and Phase 4's reference build pipes those
+    # straight into nano-banana. The model has no era signal so it defaults
+    # toward generic Hollywood faces / generic Western interiors. Adding the
+    # grounding here at the end of Phase 2 — once we have both the outline
+    # AND prose drafts to infer setting from — fixes "the cast doesn't
+    # resemble the story" without disturbing any other phase.
+    enrich_enabled = os.getenv(
+        "MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE", "1"
+    ).strip().lower() not in {"0", "false", "no", "off"}
+    enrich_key = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
+    if enrich_enabled and enrich_key:
+        try:
+            from graph.entity_enricher import run_entity_enrichment
+
+            log("Phase 2 tail — enriching cast / locations / props with era + cultural grounding...")
+            enrich_result = run_entity_enrichment(
+                base,
+                api_key=enrich_key,
+                max_concurrent=int(
+                    os.getenv("MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_CONCURRENCY", "8") or "8"
+                ),
+            )
+            summary = enrich_result.summary()
+            if enrich_result.applied:
+                log_ok(
+                    "Phase 2 entity enrichment applied: "
+                    f"{summary['cast']} cast, {summary['location']} locations, "
+                    f"{summary['prop']} props"
+                    + (f" (skipped {summary['skipped_already_enriched']} already-enriched)"
+                       if summary['skipped_already_enriched'] else "")
+                )
+                try:
+                    manifest = read_manifest()
+                    auto_log = manifest.setdefault("autoResolved", [])
+                    sample_eras = sorted({
+                        a.get("era", "") for a in enrich_result.applied if a.get("era")
+                    })[:3]
+                    auto_log.append({
+                        "phase": 2,
+                        "at": datetime.now(timezone.utc).isoformat(),
+                        "kind": "entity_enrichment",
+                        "summary": summary,
+                        "sampleEras": sample_eras,
+                        "humanMessage": (
+                            "Cast, locations, and props were grounded in the story's "
+                            "period and culture so generated visuals match the world."
+                        ),
+                    })
+                    write_manifest(manifest)
+                except Exception as _stamp_exc:
+                    log_warn(
+                        f"Phase 2 entity enrichment manifest stamp failed: "
+                        f"{type(_stamp_exc).__name__}: {_stamp_exc}"
+                    )
+            else:
+                log_ok(
+                    "Phase 2 entity enrichment had nothing to do "
+                    f"(skipped {summary['skipped_already_enriched']} already-enriched)"
+                )
+            if enrich_result.errors:
+                log_warn(
+                    f"Phase 2 entity enrichment had {len(enrich_result.errors)} per-entity "
+                    "error(s); continuing (non-blocking)"
+                )
+                for err in enrich_result.errors[:6]:
+                    print(f"  - {err.get('kind')} {err.get('id')}: {err.get('error')}", flush=True)
+        except Exception as _enrich_exc:
+            # Non-blocking: enrichment is enhancement, not gating. The
+            # outline still has the original wardrobe/description fields,
+            # so Phase 4 can render — just without the period grounding.
+            log_warn(
+                f"Phase 2 entity enrichment skipped due to error: "
+                f"{type(_enrich_exc).__name__}: {_enrich_exc}"
+            )
+    elif enrich_enabled and not enrich_key:
+        log_warn(
+            "Phase 2 entity enrichment skipped — XAI_API_KEY/GROK_API_KEY not set"
+        )
+
     advance_phase(2, 3, dry_run)
     log_ok(f"Phase 2 Creative Writer Parallel (REP) complete in {timer.elapsed_str()}")
 

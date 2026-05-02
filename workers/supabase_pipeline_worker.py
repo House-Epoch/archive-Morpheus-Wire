@@ -788,6 +788,75 @@ _FAILURE_GRAPH_VALIDATION_MARKERS: tuple[str, ...] = (
     "[pipeline halt]",
     "validator reported:",
 )
+
+
+def _humanize_validator_message(detail: str) -> str:
+    """Translate validator-speak into plain English a beta user can act on.
+
+    The validators emit operator-targeted copy with internal node IDs
+    ("dlg_009"), Grok model specifics ("Grok model maximum of 10s"),
+    and CLI flags ("--fix"). End users have no shared vocabulary for
+    any of that. This catches the recognizable patterns and rewrites
+    them into "ask Morpheus to do X" copy. Falls back to the original
+    string if no pattern matches — better noise than nothing.
+    """
+    if not detail:
+        return ""
+    text = detail.strip()
+    lowered = text.lower()
+
+    # Dialogue-too-long: "Node ID: dlg_009 — Calculated duration 12s
+    # exceeds Grok model maximum of 10s by 2s..."
+    if "calculated duration" in lowered and "exceeds" in lowered:
+        # Try to extract the seconds-over count for natural framing.
+        import re as _re
+        over_match = _re.search(r"by\s*(\d+)s", text)
+        seconds_over = over_match.group(1) if over_match else None
+        node_match = _re.search(r"node\s*id[:\s]+([a-z0-9_]+)", text, _re.IGNORECASE)
+        node = node_match.group(1) if node_match else "a piece of dialogue"
+        over_phrase = f"about {seconds_over} second{'s' if seconds_over != '1' else ''} too long" if seconds_over else "longer than the video step allows"
+        return (
+            f"One dialogue line ({node}) is {over_phrase} for the video step. "
+            f"Open Morpheus chat in apply mode and ask it to shorten that dialogue, "
+            f"then approve the skeleton again."
+        )
+
+    # Pose / composition reuse
+    if "pose signature" in lowered and "reused" in lowered:
+        return (
+            "Two frames in one scene are using the exact same camera pose. "
+            "Ask Morpheus to vary one of them so the scene reads with motion."
+        )
+
+    # Missing composition / directing payloads
+    if "missing required video direction data" in lowered or "missing composition" in lowered:
+        return (
+            "One or more frames are missing camera/composition details. "
+            "Ask Morpheus to fill in the missing camera direction for the flagged frame, "
+            "then approve the skeleton again."
+        )
+
+    # Cast bible mismatch
+    if "cast" in lowered and ("bible" in lowered or "alignment" in lowered) and "fail" in lowered:
+        return (
+            "A character's description doesn't match between the outline and the bible. "
+            "Ask Morpheus to align the cast description across both, then approve again."
+        )
+
+    # No story source (Phase 0 / Phase 1 preflight)
+    if "no story source" in lowered:
+        return (
+            "No script or treatment was uploaded. Add a source file in onboarding, "
+            "then start the build again."
+        )
+
+    # Default: strip [PIPELINE HALT] prefix + Re-run with --fix… footer so
+    # the operator-only hints don't leak.
+    cleaned = text
+    cleaned = cleaned.replace("[PIPELINE HALT]", "").strip(" -—")
+    cleaned = re.sub(r"\s*Re-run with --fix.*$", "", cleaned, flags=re.IGNORECASE | re.DOTALL).strip()
+    cleaned = re.sub(r"\s*Validator reported:\s*", " ", cleaned, flags=re.IGNORECASE).strip()
+    return cleaned or text
 # `run_pipeline.py:fail()` print()s "FAIL: ..." to stdout and sys.exit(1),
 # so these markers will only show up in the stdout corpus. The bucket
 # distinguishes a deterministic pipeline-level abort (missing skeleton,
@@ -2532,19 +2601,24 @@ async def _run_claimed_job_body(
                 "pipeline_fail",
             }
             if failure_cause in soft_causes:
-                # Pull the actionable diagnostic line if we can find it.
+                # Pull the actionable diagnostic line, strip the
+                # RuntimeError prefix, then translate validator-speak
+                # into plain English ("dlg_009 12s exceeds Grok model
+                # maximum" → "One dialogue line is about 2 seconds too
+                # long for the video step. Ask Morpheus to shorten
+                # it.") so beta users get copy they can act on instead
+                # of internal node IDs and CLI flags.
                 detail = stderr_summary or "see project logs"
-                # Strip the "RuntimeError:" prefix when present so the
-                # message reads as a sentence the operator can act on.
                 detail = detail.removeprefix("RuntimeError:").strip()
+                detail = _humanize_validator_message(detail)
                 if failure_cause == "graph_validation":
-                    failure_message = f"Phase {target_phase} validator needs your input — {detail}"
+                    failure_message = detail
                 elif failure_cause == "phase_4_references_blocked":
-                    failure_message = f"Phase 4 reference build blocked — {detail}"
+                    failure_message = f"Reference build paused — {detail}"
                 elif failure_cause == "phase_6_video_generation_blocked":
-                    failure_message = f"Phase 6 video generation blocked — {detail}"
+                    failure_message = f"Video generation paused — {detail}"
                 else:  # pipeline_fail
-                    failure_message = f"Pipeline blocked — {detail}"
+                    failure_message = detail
             else:
                 failure_message = (
                     f"Pipeline job failed (exit {proc.returncode}, {failure_cause})"
