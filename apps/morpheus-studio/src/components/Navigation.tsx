@@ -79,7 +79,22 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onStartTo
     selectedFrameId,
     reports,
     pipelineBlocked,
+    workers,
   } = useMorpheusStore();
+  // Suppress the "blocked" banner while a worker is actively running.
+  // Reasoning: when the pipeline auto-heals (Phase 2 schema coerce,
+  // Phase 3 video-direction --fix), the prior failure briefly leaves
+  // a stale block in the manifest until the next phase completes and
+  // overwrites it. During that window, the worker strip shows
+  // progress moving forward AND the blocked banner shows red — two
+  // messages contradicting each other. The user's reading is "it's
+  // failed", which scares them off a healthy auto-recovery. Only
+  // surface the banner when nothing is in flight, so a fresh "needs
+  // your input" surfaces unambiguously.
+  const hasInflightWorker = (workers || []).some((w) => {
+    const status = String(w?.status || '').toLowerCase();
+    return status === 'running' || status === 'queued' || status === 'idle';
+  });
   const [isContinuing, setIsContinuing] = useState(false);
   // handleBackToProjects is now synchronous (no awaited backend), so
   // the transitional "Returning…" state is never visible. Keeping the
@@ -310,7 +325,7 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onStartTo
             {continueErrorLabel}
           </div>
         ) : null}
-        {showProjectChrome && pipelineBlocked ? (
+        {showProjectChrome && pipelineBlocked && !hasInflightWorker ? (
           <div
             className="nav-inline-error nav-pipeline-blocked"
             data-testid="pipeline-blocked-banner"
