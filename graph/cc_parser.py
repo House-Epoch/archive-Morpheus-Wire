@@ -541,6 +541,12 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
             accessories=_parse_csv(fields.get('accessories', '')),
             physical_description=physical_description,
             wardrobe_description=fields.get('wardrobe', ''),
+            # AUDIT-2 from 2026-05-02 audit — Phase 2 entity_enrichment
+            # writes era + cultural_grounding into the ///CAST tag; lift
+            # them onto the structured node so downstream consumers don't
+            # need to re-parse the skeleton text.
+            era=fields.get('era', '').strip(),
+            cultural_grounding=fields.get('cultural_grounding', '').strip(),
         )
 
         # state_tags: "base" always implied; each listed tag gets a CastStateVariant
@@ -616,6 +622,9 @@ def extract_location_tags(skeleton_text: str, warnings: list[str]) -> list[Locat
             architecture_keywords=_parse_csv(fields.get('architecture', '')),
             flora=fields.get('flora') or None,
             description=fields.get('description', ''),
+            # AUDIT-2 — lift Phase 2 enrichment world-lock fields.
+            era=fields.get('era', '').strip(),
+            cultural_grounding=fields.get('cultural_grounding', '').strip(),
             parent_location_id=parent_raw,
             provenance=_make_provenance(raw),
         )
@@ -683,6 +692,9 @@ def extract_prop_tags(skeleton_text: str, warnings: list[str]) -> list[PropNode]
             narrative_significance=fields.get('significance', ''),
             associated_cast=_parse_csv(fields.get('associated_cast', '')),
             material_context=_parse_csv(fields.get('materials', '')),
+            # AUDIT-2 — lift Phase 2 enrichment world-lock fields.
+            era=fields.get('era', '').strip(),
+            cultural_grounding=fields.get('cultural_grounding', '').strip(),
             provenance=_make_provenance(raw),
         )
         nodes.append(node)
@@ -1288,7 +1300,24 @@ def _derive_post_parse_fields(graph: "NarrativeGraph", warnings: list[str]) -> N
         if not cast_state.props_interacted:
             cast_state.props_interacted = interacted
 
-    # ── F2 — clothing_current default from CastNode.identity.clothing ────
+    # ── F2 — clothing_current default from CastNode.identity ─────────────
+    #
+    # AUDIT-1 from 2026-05-02 audit. Previously this seeded every frame's
+    # `clothing_current` with the legacy `identity.clothing` short list
+    # (e.g. ["silk kimono", "ribbon"]) regardless of whether Phase 2
+    # entity_enrichment had rewritten `wardrobe_description` into a richer
+    # period-grounded paragraph (e.g. "Layered silk hanfu ruqun in soft
+    # blues..."). Result: the legacy "silk kimono" tokens propagated into
+    # 15/15 frames in flower-courtesan, masking the world-lock everywhere
+    # downstream that read clothing_current.
+    #
+    # Fix: when an enriched wardrobe_description exists (>= 64 chars,
+    # the entity_enricher's lower bound), LEAVE `clothing_current` empty
+    # for that frame. The prompt assembler's `_build_cast_invariants` and
+    # the prompt-sheet builder already prefer wardrobe_description in that
+    # case (commit 2be9cd1) and emit the rich paragraph as the
+    # `wearing` field. Falling back to the legacy clothing list is only
+    # for entities that were never enriched.
     cast_nodes = graph.cast or {}
     for cast_state in cfs.values():
         if cast_state.clothing_current:
@@ -1296,10 +1325,16 @@ def _derive_post_parse_fields(graph: "NarrativeGraph", warnings: list[str]) -> N
         cast_node = cast_nodes.get(cast_state.cast_id)
         if cast_node is None:
             continue
-        # Try CastNode.identity.clothing first (the canonical bible
-        # location). Fall back to CastNode.clothing if a flat shape is
-        # in use.
         identity = getattr(cast_node, "identity", None)
+        wardrobe_desc = ""
+        if identity is not None:
+            wardrobe_desc = (getattr(identity, "wardrobe_description", "") or "").strip()
+        # Skip seeding clothing_current when the enricher has produced a
+        # rich wardrobe paragraph. Downstream consumers prefer
+        # wardrobe_description directly via _build_cast_invariants.
+        if wardrobe_desc and len(wardrobe_desc) >= 64:
+            continue
+        # Fallback path — entity not enriched, use legacy short list.
         clothing: list[str] = []
         if identity is not None:
             clothing = list(getattr(identity, "clothing", None) or [])

@@ -17,8 +17,10 @@ in numbered order on `dev` branch.
 | AUDIT-1 | Wardrobe single source of truth — deprecate `identity.clothing` legacy field; `wardrobe_description` becomes canonical | OPEN |
 | AUDIT-2 | World-lock propagation validator — assert every cast/location/prop carries `era == manifest.worldGrounding.era`; hard-gate Phase 5 | OPEN |
 | AUDIT-3 | `scene.lock` struct — `time_of_day` / `color_temp` / `lighting_quality` / `camera_anchor_direction` set at scene start; frames must justify deviation | OPEN |
-| AUDIT-4 | Reference-list unification — video JSON consumes `frame.refs_used` verbatim; assert equality at write time | OPEN |
+| AUDIT-4 | Reference-list unification — ~~video JSON consumes `frame.refs_used`~~ | WON'T FIX — see note below |
 | AUDIT-5 | State-variant semantics — require non-empty `description`; add `state_phase: pre|during|post` enum | OPEN |
+
+**AUDIT-4 closed as by-design.** The audit observed `frame.refs_used` (4 items) ≠ video JSON `reference_images` (2 items) in transfer f_001–f_008. Re-reading commit `acd9d75` (graph/reference_collector.py:get_video_reference_list trimmed to cast-only for r2v E9243 prevention), this drift is the *intentional* outcome of that fix — frame composer wants cast+location+props; video r2v rejects payloads that include location+props (the composed frame already shows them, the prompt sheet PNG encodes them as text). The two lists serve different stages and SHOULD differ. The audit captured data from both pre- and post-fix runs which made it look like inconsistency. Documented and closing.
 
 Bonus findings flagged for follow-up:
 - Dialogue hallucination: `dialogue.json:dlg_001` inserts a line into flower scene_01 even though outline says no dialogue

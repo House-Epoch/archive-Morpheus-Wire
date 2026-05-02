@@ -30,7 +30,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
@@ -242,13 +242,33 @@ class Provenance(BaseModel):
 
 
 class CastStateVariant(BaseModel):
-    """A named visual state variant for a cast member."""
+    """A named visual state variant for a cast member.
+
+    AUDIT-5 from 2026-05-02 audit additions:
+      - `description` should be non-empty by Phase 4. The variant
+        generator is expected to store the visible delta vs the base
+        (e.g. "ribbon untied, hair cascading down her back") so the
+        render prompt + UI subtitle have a semantic anchor instead
+        of just an image swap.
+      - `state_phase` resolves the trigger-frame off-by-one we found
+        on flower-courtesan f_007 (token said hair-tied, prose said
+        hair-tied, image attached was hair-untied variant, state
+        graph said hair_untied). "pre" = before the change, "during"
+        = the moment of change (the trigger frame), "post" = after.
+        Emitters that pick the state should agree on which phase the
+        trigger frame uses.
+    """
     state_tag: str = ""
     description: str = ""
     derived_from: str = "base"
     image_path: Optional[str] = None
     trigger_frame: Optional[str] = None
     active_through: Optional[str] = None
+    # When the variant takes effect relative to the trigger_frame.
+    # Default "during" preserves prior behavior for already-emitted
+    # variants. Validators introduced post-AUDIT-5 should set this
+    # explicitly.
+    state_phase: Literal["pre", "during", "post"] = "during"
 
 
 def _utc_now_iso() -> str:
@@ -494,6 +514,15 @@ class CastIdentity(BaseModel):
     # Full text description (for image generation prompts)
     physical_description: str = ""
     wardrobe_description: str = ""
+
+    # World-lock fields (AUDIT-2 from 2026-05-02 audit) — Phase 2
+    # entity_enrichment writes the era + cultural_grounding into the
+    # outline_skeleton.md ///CAST tag and now ALSO lifts them onto the
+    # structured CastIdentity so downstream consumers (prompt_assembler,
+    # reference_collector, validators) can read them without re-parsing
+    # the skeleton text. Empty-string sentinel = "not enriched yet".
+    era: str = ""
+    cultural_grounding: str = ""
 
 
 class CastVoice(BaseModel):
@@ -771,6 +800,11 @@ class LocationNode(BaseModel):
     flora: Optional[str] = None
     location_type: Optional[str] = "exterior"  # "interior" or "exterior" — drives location grid template selection
 
+    # World-lock fields (AUDIT-2 from 2026-05-02 audit) — see CastIdentity
+    # for rationale. Empty-string sentinel = not enriched yet.
+    era: str = ""
+    cultural_grounding: str = ""
+
     # Cardinal direction views
     directions: LocationDirections = Field(default_factory=LocationDirections)
 
@@ -806,6 +840,10 @@ class PropNode(BaseModel):
     narrative_significance: str = ""
     story_summary: str = ""
     material_context: list[str] = Field(default_factory=list)  # from Lucid Lines EntityFields
+
+    # World-lock fields (AUDIT-2 from 2026-05-02 audit) — see CastIdentity.
+    era: str = ""
+    cultural_grounding: str = ""
 
     # Ownership tracking (temporal)
     associated_cast: list[str] = Field(default_factory=list)   # cast_ids

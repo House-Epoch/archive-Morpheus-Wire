@@ -7046,6 +7046,37 @@ def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
     phase_timers["phase_5"] = timer
     base = PROJECT_DIR
 
+    # ── World-lock readiness gate (AUDIT-2 from 2026-05-02 fine-tuning audit) ──
+    # The orchid-gambit project completed Phase 4 with manifest.worldGrounding=null
+    # and silently composed 0 frames. Phase 5 SHOULD never run when world grounding
+    # is missing — without an era lock, the frame composer renders entities in a
+    # generic Hollywood envelope rather than the project's chosen world. Hard-gate
+    # at the entry of Phase 5 so the failure surfaces as a clear, recoverable
+    # blocker instead of mysterious unbranded output.
+    #
+    # Soft escape via env so a forced run can override (e.g. local debugging
+    # without entity_enricher available).
+    if not dry_run:
+        manifest = read_manifest()
+        world_grounding = manifest.get("worldGrounding") or {}
+        world_era = (world_grounding.get("era") or "").strip()
+        force_skip = os.getenv("MORPHEUSWIRE_PHASE5_SKIP_WORLD_LOCK_CHECK", "0").strip().lower() in {"1", "true", "yes"}
+        if not world_era and not force_skip:
+            log_err(
+                "Phase 5 hard-gate: manifest.worldGrounding is missing or empty. "
+                "Phase 2 entity_enrichment did not establish a world lock — frames "
+                "would render in a generic envelope. Re-run Phase 2 with the "
+                "entity enricher enabled (MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE=1 "
+                "and XAI_API_KEY set) to populate worldGrounding before Phase 5."
+            )
+            fail(
+                "Phase 5 blocked by missing world lock — Phase 2 entity_enrichment "
+                "must populate manifest.worldGrounding.era. Set "
+                "MORPHEUSWIRE_PHASE5_SKIP_WORLD_LOCK_CHECK=1 to bypass for debugging."
+            )
+        if world_era:
+            log_ok(f"Phase 5 world-lock check passed — era: {world_era}")
+
     # ── Asset readiness gate — core reference assets must exist ──
     if not dry_run:
         from graph.store import GraphStore
