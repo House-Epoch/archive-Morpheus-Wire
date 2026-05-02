@@ -4368,6 +4368,173 @@ def _run_prose_batch(
     return prose_results
 
 
+_SCENE_DRAFT_RE = re.compile(r"scene_(\d+)_draft\.md$")
+
+
+def _auto_coerce_phase_2_schema_misses(
+    project_dir: Path,
+    final_issues: list[str],
+) -> list[str]:
+    """Apply mechanical schema-aligning fixes to scene drafts after the
+    Phase 2 REP loop fails to converge.
+
+    Schema is authoritative — prose adapts to schema, never the other
+    way around. When the writer leaves a frame tagged
+    ``dialogue.coverage: primary`` but no ``| dlg`` marker (and no
+    screenplay line), the right move isn't to ask the LLM again — it's
+    to flip the coverage to ``reaction`` so the frame becomes a
+    valid reaction shot. Same shape applies to other mechanical
+    misses; this function is the single seam where new patterns can
+    be added.
+
+    Returns a list of human-readable adjustment notes (e.g. "scene_03
+    frame 3: dialogue.coverage primary → reaction") so the caller can
+    log them and stamp the manifest's autoResolved trail.
+    """
+    notes: list[str] = []
+    scenes_dir = project_dir / "creative_output" / "scenes"
+    if not scenes_dir.is_dir():
+        return notes
+
+    # Pattern A: "primary_dialogue_missing_marker" — coverage='primary'
+    # but no dialogue line. Flip coverage to 'reaction'.
+    pattern_a = re.compile(
+        r"(scene_(\d+))\s+frame\s+(\d+)\s+primary_dialogue_missing_marker",
+        re.IGNORECASE,
+    )
+    targets: dict[tuple[str, str], set[str]] = {}  # (scene_id, frame_num) -> kinds
+    for issue in final_issues:
+        m = pattern_a.search(str(issue))
+        if m:
+            scene_id = m.group(1).lower()
+            frame_num = m.group(3)
+            targets.setdefault((scene_id, frame_num), set()).add("dialogue_to_reaction")
+
+    if not targets:
+        return notes
+
+    for (scene_id, frame_num), kinds in sorted(targets.items()):
+        # scene_id like "scene_03" → file scene_03_draft.md
+        draft_path = scenes_dir / f"{scene_id}_draft.md"
+        if not draft_path.exists():
+            # Try the unpadded form too just in case.
+            try:
+                num = int(scene_id.split("_", 1)[-1])
+                draft_path = scenes_dir / f"scene_{num:02d}_draft.md"
+            except (ValueError, IndexError):
+                continue
+        if not draft_path.exists():
+            continue
+
+        original = draft_path.read_text(encoding="utf-8", errors="ignore")
+        updated = _flip_dialogue_coverage_for_frame(original, frame_num, "reaction")
+        if updated and updated != original:
+            draft_path.write_text(updated, encoding="utf-8")
+            notes.append(
+                f"{scene_id} frame {frame_num}: dialogue.coverage 'primary' → 'reaction' "
+                f"(no dialogue line written; auto-classified as reaction shot)"
+            )
+            mark_project_file_change(
+                project_dir,
+                draft_path.relative_to(project_dir).as_posix(),
+                source="phase_2_auto_coerce",
+            )
+
+    # If we modified any scene drafts, regenerate creative_output.md so
+    # the downstream parser sees the coerced state.
+    if notes:
+        try:
+            from llm.project_tools import _reassemble_creative_output_for_path  # noqa: WPS433
+        except ImportError:
+            _reassemble_creative_output_for_path = None
+        if _reassemble_creative_output_for_path:
+            try:
+                _reassemble_creative_output_for_path(project_dir)
+            except Exception:
+                # Falling back to the in-pipeline reassembler — the
+                # Phase 2 path always reassembles before the gate, so
+                # the next quality_gate call will pick up our edits
+                # via the per-scene draft reads either way.
+                pass
+
+    return notes
+
+
+def _flip_dialogue_coverage_for_frame(
+    text: str,
+    frame_number: str,
+    new_coverage: str,
+) -> str:
+    """Find the FRAME_CONTRACT block whose header references the given
+    frame number and rewrite its ``| dialogue.coverage:`` line.
+
+    The frame number embedded in headers can appear as ``frame_03``,
+    ``frame=3``, ``f_003`` etc. — match any digit-based form. Only
+    rewrites the coverage value; leaves all other prose untouched so
+    no creative content is lost.
+    """
+    try:
+        target = int(frame_number)
+    except (TypeError, ValueError):
+        return text
+
+    lines = text.splitlines()
+    out: list[str] = []
+    in_target_block = False
+    coverage_replaced_in_block = False
+    any_replacement = False  # cumulative across blocks — return-decision flag
+    block_start_idx = -1
+
+    def _header_matches(header: str) -> bool:
+        # Match the frame number specifically — anchored on the
+        # `frame=` / `frame_=` token so we don't pick up the scene
+        # number's digits and false-match adjacent frames. Falls back
+        # to a `f_NNN` token form (frame_id) which the parser also
+        # accepts. Both forms used in real headers; either is fine.
+        frame_eq_match = re.search(r"\bframe[\s=:_]+(\d+)", header, re.IGNORECASE)
+        if frame_eq_match:
+            try:
+                return int(frame_eq_match.group(1)) == target
+            except ValueError:
+                return False
+        frame_id_match = re.search(r"\bf_0*(\d+)\b", header, re.IGNORECASE)
+        if frame_id_match:
+            try:
+                return int(frame_id_match.group(1)) == target
+            except ValueError:
+                return False
+        return False
+
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("///FRAME_CONTRACT:"):
+            in_target_block = _header_matches(stripped)
+            coverage_replaced_in_block = False
+            block_start_idx = len(out)
+            out.append(line)
+            continue
+        if stripped.startswith("///") and in_target_block:
+            in_target_block = False
+        if (
+            in_target_block
+            and not coverage_replaced_in_block
+            and stripped.startswith("|")
+            and "dialogue.coverage" in stripped
+            and ":" in stripped
+        ):
+            # Preserve the leading whitespace + pipe, replace value.
+            prefix_match = re.match(r"^(\s*\|\s*dialogue\.coverage\s*:\s*)", line)
+            if prefix_match:
+                out.append(f"{prefix_match.group(1)}{new_coverage}")
+                coverage_replaced_in_block = True
+                any_replacement = True
+                continue
+        out.append(line)
+    if not any_replacement:
+        return text
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
+
+
 def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
     """Phase 2 -- REP-coordinated parallel prose writing."""
     log_header("PHASE 2 -- Creative Writer Parallel (REP)")
@@ -4770,9 +4937,51 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
 
     created_files = collect_files_in(creative_dir)
     save_phase_report(2, timer, "phase_2_creative_writer_rep", None, created_files)
+    # Schema is the source of truth — prose adapts to schema, never the
+    # other way around. After the REP convergence loop gives up, walk
+    # the residual issues and apply mechanical coercions that bring the
+    # prose into compliance without an LLM round. The user-facing
+    # alternative was a hard fail with operator-targeted vocabulary
+    # ("primary_dialogue_missing_marker at parser_frame_marker") that
+    # no beta user could act on, plus a 5-10 min round-trip via chat
+    # agent every time the writer omitted a dialogue marker.
     if final_issues:
-        run_quality_gate(2, base)
-        fail("Phase 2 integrated creative/schema REP did not converge; refusing to advance parse-invalid creative output")
+        coerced = _auto_coerce_phase_2_schema_misses(base, final_issues)
+        if coerced:
+            log_warn(
+                f"Schema auto-coerce applied {len(coerced)} adjustment(s) to bring "
+                f"prose into compliance:"
+            )
+            for note in coerced[:8]:
+                print(f"  - {note}", flush=True)
+            # Re-run the quality gate against the coerced drafts to see
+            # whether the residual issue set is now empty (or only soft
+            # warnings). If it is, we advance silently. If hard issues
+            # remain, the gate's own log_err will fire and we still
+            # fail — but the user-facing message is now the actual
+            # remaining problem, not the one we just fixed.
+            if run_quality_gate(2, base):
+                # Stamp the manifest so the UI / Team Console can show
+                # an "auto-resolved by pipeline" badge for transparency
+                # without forcing the user through a chat repair.
+                try:
+                    manifest = read_manifest()
+                    auto_log = manifest.setdefault("autoResolved", [])
+                    auto_log.append({
+                        "phase": 2,
+                        "at": datetime.now(timezone.utc).isoformat(),
+                        "kind": "schema_coerce",
+                        "adjustments": coerced[:32],
+                    })
+                    write_manifest(manifest)
+                except Exception as _exc:
+                    pass
+                # Skip the "REP did not converge" fail — we're aligned
+                # with schema now.
+                final_issues = []
+        if final_issues:
+            run_quality_gate(2, base)
+            fail("Phase 2 integrated creative/schema REP did not converge; refusing to advance parse-invalid creative output")
 
     if not run_quality_gate(2, base):
         fail("Phase 2 quality gate failed after integrated creative/schema REP convergence")
