@@ -5966,9 +5966,34 @@ async def upload_entity_image(project_id: str, entity_id: str, image: UploadFile
     _assert_project(project_id)
     entity = _project_entity_by_id(project_id, entity_id)
 
-    target = entity_upload_path(PROJECT_DIR, entity_id, entity["type"], image.filename or ".png")
+    # Normalize every upload to the canonical PNG path. Previously we
+    # honoured the original filename suffix — a .jpeg upload landed at
+    # `cast_<id>_ref.jpeg` while the pipeline kept generating
+    # `cast_<id>_ref.png` next to it. The two files coexisted; Phase 4
+    # reference_build (kicked off by `_ensure_pipeline_catchup` below)
+    # regenerated the .png variant, which the frontend's signed-URL
+    # resolver then preferred — making the user's uploaded image
+    # "disappear" ~20 seconds after upload (the user-visible bug).
+    #
+    # Force every upload to the canonical .png path so it OVERWRITES
+    # any prior generated composite. PIL handles JPEG/WEBP/etc. → PNG
+    # transparently. Pure-PNG uploads round-trip with no quality loss.
+    target = entity_upload_path(PROJECT_DIR, entity_id, entity["type"], ".png")
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(await image.read())
+    raw_bytes = await image.read()
+    try:
+        from io import BytesIO
+        from PIL import Image as _PILImage
+        with _PILImage.open(BytesIO(raw_bytes)) as _img:
+            if _img.mode not in {"RGB", "RGBA"}:
+                _img = _img.convert("RGBA" if "A" in _img.mode else "RGB")
+            _img.save(target, format="PNG")
+    except Exception:
+        # If PIL can't open it (corrupt / unsupported format) write the
+        # raw bytes anyway so the user at least sees what they uploaded;
+        # the next pipeline phase will surface a friendlier error than
+        # silently swallowing the upload.
+        target.write_bytes(raw_bytes)
 
     # Tag the uploaded image with the entity name IN-LINE, before the
     # Supabase sync. The Sentinel watcher is race-prone (watchdog fires

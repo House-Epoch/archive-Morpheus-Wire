@@ -486,15 +486,21 @@ def attach_entity_image(
     modified_by: str = "ui_upload",
 ) -> dict[str, Any]:
     rel_path = target_path.relative_to(project_dir).as_posix()
+    is_user_upload = modified_by.startswith("ui_") or modified_by == "user_upload"
+    # `user_uploaded` is a sentinel status that the Phase 4 asset
+    # generator honours to skip regeneration — uploads should
+    # OVERRIDE generation, not be overwritten by it. Default
+    # generated assets stay marked "complete" as before.
+    composite_status = "user_uploaded" if is_user_upload else "complete"
     if entity_type == "cast":
         updates = {
             "composite_path": rel_path,
-            "composite_status": "complete",
+            "composite_status": composite_status,
         }
     elif entity_type == "location":
         updates = {
             "primary_image_path": rel_path,
-            "image_status": "complete",
+            "image_status": composite_status,
         }
     else:
         updates = {
@@ -502,15 +508,23 @@ def attach_entity_image(
         }
     updated = patch_graph_node(project_dir, entity_type, entity_id, updates, modified_by=modified_by)
     record_review_entity_change(project_dir, entity_type, entity_id, action="image_updated", image_path=rel_path)
-    mark_pipeline_invalidation(
-        project_dir,
-        4,
-        "entity_reference_image_updated",
-        source=modified_by,
-        subject_type=entity_type,
-        subject_id=entity_id,
-        clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
-    )
+    # User uploads should NOT trigger Phase 4 regen — they ARE the
+    # reference. Only invalidate Phase 4 when a non-upload (e.g. a
+    # programmatic regen request) attaches a new image. This is the
+    # bug the user reported as "uploaded image disappears after 20s":
+    # the previous unconditional invalidate kicked off Phase 4 ref
+    # build, which regenerated the canonical composite and replaced
+    # the upload.
+    if not is_user_upload:
+        mark_pipeline_invalidation(
+            project_dir,
+            4,
+            "entity_reference_image_updated",
+            source=modified_by,
+            subject_type=entity_type,
+            subject_id=entity_id,
+            clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+        )
     return updated
 
 

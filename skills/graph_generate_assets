@@ -672,6 +672,36 @@ def main() -> None:
             out_abs: Path = item["out_abs"]
             total += 1
 
+            # Honour user uploads — never regenerate over them.
+            # `attach_entity_image` (workspace_api.py) marks composites
+            # as composite_status="user_uploaded" / image_status=
+            # "user_uploaded" when an operator drops their own
+            # reference. Without this gate, Phase 4 reference_build
+            # rolls in seconds later and overwrites the upload — the
+            # user-visible "image disappears 20 seconds after upload"
+            # bug.
+            entity_obj = None
+            if category == "cast":
+                entity_obj = graph.cast.get(entity_id)
+                if entity_obj and getattr(entity_obj, "composite_status", "") == "user_uploaded":
+                    if out_abs.exists() and out_abs.stat().st_size >= MIN_VALID_SIZE:
+                        projected_results.append(
+                            {"success": True, "existing": True, "user_uploaded": True,
+                             "category": category, "entity_id": entity_id,
+                             "path": str(out_abs)},
+                        )
+                        continue
+            elif category == "locations":
+                entity_obj = graph.locations.get(entity_id)
+                if entity_obj and getattr(entity_obj, "image_status", "") == "user_uploaded":
+                    if out_abs.exists() and out_abs.stat().st_size >= MIN_VALID_SIZE:
+                        projected_results.append(
+                            {"success": True, "existing": True, "user_uploaded": True,
+                             "category": category, "entity_id": entity_id,
+                             "path": str(out_abs)},
+                        )
+                        continue
+
             if args.skip_existing and out_abs.exists() and out_abs.stat().st_size >= MIN_VALID_SIZE:
                 projected_results.append(
                     {
