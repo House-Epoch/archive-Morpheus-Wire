@@ -6693,6 +6693,28 @@ def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
         except Exception as _gate_err:
             log_warn(f"Reference asset gate check failed unexpectedly: {_gate_err}")
 
+    # Re-materialize cast/location/prop profile JSON after Phase 4 so the
+    # newly-generated composite + state-variant image paths land in
+    # cast/{cast_id}.json. The first materialize pass ran at the tail of
+    # Phase 3 — before any reference images existed — so cast_mei.json
+    # (and friends) shipped with `compositePath: None` and every
+    # `stateVariants[*].imagePath: None`. Studio's per-state cast cards
+    # then had nothing to display even though the PNGs were sitting in
+    # storage. Run materialize again here so the JSON catches up.
+    if not dry_run:
+        try:
+            _post_phase4_materialize = _stream_subprocess(
+                [sys.executable, str(SKILLS_DIR / "graph_materialize"),
+                 "--project-dir", str(PROJECT_DIR)],
+                cwd=PROJECT_DIR, label="phase_4_post_materialize")
+            if _post_phase4_materialize.returncode != 0:
+                log_warn(
+                    "phase_4_post_materialize: graph_materialize returned non-zero; "
+                    "cast/location/prop JSON may not reflect the latest Phase 4 paths"
+                )
+        except Exception as _mat_err:
+            log_warn(f"phase_4_post_materialize raised {type(_mat_err).__name__}: {_mat_err}")
+
     advance_phase(4, 5, dry_run)
     log_ok(f"Phase 4 complete in {timer.elapsed_str()}")
 

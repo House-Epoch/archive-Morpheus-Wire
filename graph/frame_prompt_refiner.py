@@ -246,13 +246,25 @@ async def refine_video_prompt(
 
     elapsed = round(time.monotonic() - t0, 1)
 
+    # Reject empty or near-empty refines — Grok occasionally returns a
+    # bare safety-refusal blank or a short ack that, when written back
+    # to video_prompt["prompt"], would propagate as an empty payload to
+    # Replicate r2v and trip "prediction aborted (PA)". Keep the
+    # original graph prompt in that case and tag the failure so the
+    # worker can warn but still ship something.
+    refined_text = (refined or "").strip()
+    if len(refined_text) < 80:
+        _log(frame_id, f"Refiner returned only {len(refined_text)} chars — keeping graph prompt")
+        video_prompt["refined_by"] = "skipped:refined_too_short"
+        return video_prompt
+
     video_prompt["original_graph_prompt"] = graph_prompt
-    video_prompt["prompt"] = refined
+    video_prompt["prompt"] = refined_text
     video_prompt["refined_by"] = "grok-vision"
     video_prompt["refine_model"] = GROK_VISION_MODEL
     video_prompt["refine_elapsed_s"] = elapsed
 
-    _log(frame_id, f"Refined: {len(graph_prompt)} → {len(refined)} chars ({elapsed}s)")
+    _log(frame_id, f"Refined: {len(graph_prompt)} → {len(refined_text)} chars ({elapsed}s)")
     return video_prompt
 
 

@@ -1252,14 +1252,32 @@ def _build_cast_invariants(graph: NarrativeGraph, cast_states: list[CastFrameSta
         cast = graph.cast.get(state.cast_id)
         if cast is None:
             continue
-        appearance = cast.identity.physical_description or cast.identity.wardrobe_description
+        # Prefer the canonical physical_description for `appearance`. If a
+        # world-grounded wardrobe paragraph is available (Phase 2 entity
+        # enricher rewrote `wardrobe_description` to a period/cultural
+        # block ~120-320 chars), use that for the `wearing` slot instead
+        # of the short per-frame clothing_current list. Per-frame clothing
+        # comes from frame enrichment which only knows the original
+        # ///CAST clothing= tokens — it never sees the enrichment, so
+        # using it would leak pre-enrichment "silk kimono, ribbon" copy
+        # into Phase 6 prompt sheets even after Phase 2 locked the
+        # project to Tang Dynasty hanfu. The 64-char threshold separates
+        # "rewritten by enricher" from "raw clothing tokens joined".
+        appearance = cast.identity.physical_description or ""
+        wardrobe_text = (cast.identity.wardrobe_description or "").strip()
         bits = [cast.name]
         if appearance:
             bits.append(appearance)
-        if state.clothing_current:
+        if wardrobe_text and len(wardrobe_text) >= 64:
+            # Enriched wardrobe — use as-is. Trim to 320 chars to keep
+            # the prompt sheet from blowing past the model's tolerance.
+            if len(wardrobe_text) > 320:
+                wardrobe_text = wardrobe_text[:320].rstrip()
+            bits.append("wearing " + wardrobe_text)
+        elif state.clothing_current:
             bits.append("wearing " + ", ".join(state.clothing_current[:3]))
-        elif cast.identity.wardrobe_description:
-            bits.append("wearing " + cast.identity.wardrobe_description)
+        elif wardrobe_text:
+            bits.append("wearing " + wardrobe_text)
         if state.active_state_tag and state.active_state_tag != "base":
             bits.append(f"state {state.active_state_tag}")
         if state.injury:

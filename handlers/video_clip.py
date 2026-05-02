@@ -44,6 +44,61 @@ VIDEO_INPUT_MAX_HEIGHT = 720
 VIDEO_INPUT_QUALITY = 82
 R2V_REFERENCE_IMAGE_LIMIT = 7
 
+# Sections of the assembled motion prompt that are already rendered into
+# prompt_sheet_video.png and uploaded as a reference image — sending them
+# again as text doubles the payload and pushes Grok r2v into "prediction
+# aborted (PA)" territory. The text prompt should carry intent (motion,
+# mood, end-of-clip cut) and let the prompt-sheet PNG carry the static
+# structured state (positions, facing, props, location detail, camera
+# specs, negative constraints).
+_SECTIONS_ON_PROMPT_SHEET: set[str] = {
+    "POSITION BLOCKS",
+    "ACTING",
+    "CAMERA",
+    "NEGATIVE CONSTRAINTS",
+    "CAST",
+    "PROPS",
+    "LOCATION_BACKGROUND",
+    "LOCATION BACKGROUND",
+}
+
+import re as _re
+
+_SECTION_RE = _re.compile(r"(?m)^([A-Z][A-Z /_-]+):\n")
+
+
+def _slim_motion_prompt(prompt: str) -> str:
+    """Drop sections already rendered onto prompt_sheet_video.png.
+
+    Keeps the lead paragraph (mood/intent) and any sections NOT in
+    `_SECTIONS_ON_PROMPT_SHEET`. This typically leaves DIALOGUE (kept
+    so r2v can attempt lip-sync) and MOTION (the temporal intent) plus
+    the lead. Roughly halves the text-prompt size on a typical frame.
+    """
+    if not prompt or not prompt.strip():
+        return ""
+    matches = list(_SECTION_RE.finditer(prompt))
+    if not matches:
+        return prompt.strip()
+
+    rebuilt: list[str] = []
+    lead = prompt[:matches[0].start()].strip()
+    if lead:
+        rebuilt.append(lead)
+
+    for index, match in enumerate(matches):
+        title = match.group(1).strip().upper()
+        start = match.end()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(prompt)
+        body = prompt[start:end].strip()
+        if not body:
+            continue
+        if title in _SECTIONS_ON_PROMPT_SHEET:
+            continue
+        rebuilt.append(f"{title}:\n{body}")
+
+    return "\n\n".join(chunk for chunk in rebuilt if chunk.strip())
+
 
 class VideoClipHandler(BaseHandler):
     """
@@ -112,13 +167,39 @@ class VideoClipHandler(BaseHandler):
         )
 
         # Build prompt: dialogue prefix + motion prompt
-        # Dialogue comes first so Grok can attempt lip-sync
+        # Dialogue comes first so Grok can attempt lip-sync. The structured
+        # detail (POSITION BLOCKS, ACTING, CAMERA, NEGATIVE CONSTRAINTS) is
+        # already rendered into prompt_sheet_video.png and uploaded as a
+        # reference image — sending it AGAIN as text doubles the payload
+        # and pushes the model into prediction-aborted (PA) territory.
+        # Slim the text prompt to dialogue + motion intent so the
+        # prompt-sheet PNG can do its job.
         prompt_parts: list[str] = []
         if inp.dialogue_text and inp.dialogue_text.strip():
             prompt_parts.append(inp.dialogue_text.strip())
         if inp.motion_prompt and inp.motion_prompt.strip():
-            prompt_parts.append(inp.motion_prompt.strip())
-        full_prompt = "\n\n".join(prompt_parts) or inp.motion_prompt
+            slim = _slim_motion_prompt(inp.motion_prompt.strip())
+            if slim:
+                prompt_parts.append(slim)
+        # Last-resort safety net — never POST an empty prompt to Replicate.
+        # Empty/whitespace prompts trip the content-policy filter and
+        # surface as "prediction interrupted (PA)" with no actionable
+        # signal. We've seen this fire in 5 distinct paths:
+        #   1. refiner overwrites prompt_state["prompt"] with "" on a
+        #      Grok safety-refusal or token-limit-cutoff
+        #   2. _strip_audio_dialogue_lines strips everything if the
+        #      prompt has only AUDIO/DIALOGUE sections
+        #   3. assemble_video_prompt returns sparse stub for special
+        #      prompt_modes (pure_black, loading_wheel, title_card)
+        #   4. extension-segment plans inheriting empty extension_prompt
+        #   5. dialogue-only frames where motion is not authored
+        # The fallback wording is deliberately bland so the prompt-sheet
+        # PNG + reference images carry all signal.
+        full_prompt = (
+            "\n\n".join(prompt_parts).strip()
+            or (inp.motion_prompt or "").strip()
+            or "Cinematic motion clip with native audio."
+        )
 
         prompt_sheet_path: Path | None = None
         if inp.prompt_sheet_video_text.strip():
