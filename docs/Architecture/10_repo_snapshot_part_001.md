@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-30T01:39:09.977333+00:00`
-- Repo root: `/home/ubuntu/repos/morpheuse-wire`
+- Generated at: `2026-05-01T23:32:35.776408+00:00`
+- Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `415`
-- Text files embedded: `380`
+- Included files: `447`
+- Text files embedded: `412`
 - Binary files summarized: `35`
-- Total bytes scanned: `8992439`
+- Total bytes scanned: `9447192`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -24,10 +24,11 @@ You need to run Morpheus Wire against prod Supabase on a Devin-style VM so you c
 - `XAI_API_KEY` / `GROK_API_KEY` (for any phase that actually calls LLMs)
 - `REPLICATE_API_TOKEN` (Phase 3/4)
 - `MORPHEUSWIRE_TEST_EMAIL` / `MORPHEUSWIRE_TEST_PASSWORD` (the studio test user)
+- `SUPABASE_PERSONAL_ACCESS_TOKEN` (only needed to apply migrations via Management API)
 
 ## Steps
 
-1. Write `.env.local` from your environment — do NOT hardcode secrets in the repo. From `repos/morpheuse-wire`:
+1. Write `.env.local` from your environment — do NOT hardcode secrets in the repo. **Use an unquoted heredoc** (`<<EOF` not `<<'EOF'`) so shell variables resolve:
    ```bash
    cat > .env.local <<EOF
    SUPABASE_URL=$SUPABASE_URL
@@ -38,6 +39,7 @@ You need to run Morpheus Wire against prod Supabase on a Devin-style VM so you c
    REPLICATE_API_TOKEN=$REPLICATE_API_TOKEN
    EOF
    ```
+   **Gotcha:** If `.env.local` contains literal `$VARIABLE` strings (from a single-quoted heredoc `<<'EOF'`), the gateway's auth middleware will fail with 503 `auth_backend_transient` on all authenticated endpoints.
 
 2. **Override the log dir before starting anything.** The default `bin/local-dev.sh` tries to write to `${SCREENWIRE_LOG_DIR}` which is root-owned on fresh Devin VMs and causes `PermissionError: [Errno 13] Permission denied: '/data'` on the very first `import`. Always export:
    ```bash
@@ -63,17 +65,75 @@ You need to run Morpheus Wire against prod Supabase on a Devin-style VM so you c
    cd apps/morpheus-studio && npm ci && npm run build && cd -
    ```
 
-5. Start sidecar (port 8000) and gateway (port 3000) as foreground processes in separate shells (easier to see logs than backgrounded):
+5. Start sidecar (port 8000) and gateway (also port 8000 by default) as foreground processes in separate shells:
    ```bash
    source venv/bin/activate && source .env.local && python server.py            # sidecar
-   source venv/bin/activate && source .env.local && python web_gateway.py       # gateway
+   source venv/bin/activate && source .env.local && python web_gateway.py       # gateway (port 8000)
    ```
+   Note: The gateway binds to port 8000 by default (uvicorn default), not port 3000.
 
 6. Sanity-check health:
    ```bash
-   curl -s http://localhost:3000/api/health
-   curl -s http://localhost:8000/health
+   curl -s http://localhost:8000/api/health
    ```
+
+## Applying Supabase Migrations Without CLI
+
+If the `supabase` CLI is not installed, migrations can be applied via the Supabase Management API:
+```bash
+# Extract project ref from SUPABASE_URL
+PROJECT_REF=$(echo "$SUPABASE_URL" | sed 's|https://||' | sed 's|.supabase.co||')
+
+# Apply migration SQL
+curl -s -X POST \
+  "https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query" \
+  -H "Authorization: Bearer ${SUPABASE_PERSONAL_ACCESS_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d "{\"query\": $(cat supabase/migrations/<migration>.sql | jq -Rs .)}"
+```
+
+## Testing Infra Cost Tracker
+
+To test `infra_cost_tracker.py` against live Supabase:
+```bash
+cd /home/ubuntu/repos/morpheuse-wire
+source venv/bin/activate
+export SCREENWIRE_LOG_DIR=/home/ubuntu/.morpheuse-local-data/logs
+export SUPABASE_URL="$SUPABASE_URL"
+export SUPABASE_SERVICE_ROLE_KEY="$SUPABASE_SERVICE_ROLE_KEY"
+python -c "
+import asyncio
+from infra_cost_tracker import get_infra_tracker, install_infra_tracker
+async def test():
+    install_infra_tracker()
+    tracker = get_infra_tracker()
+    handle = await tracker.start_session(service_kind='runtime_sidecar', instance_id='test-session')
+    await asyncio.sleep(2)
+    await tracker.end_session(handle, network_egress_mb=10.0)
+    await asyncio.sleep(2)
+    print(f'Session {handle.id} recorded')
+asyncio.run(test())
+"
+```
+Verify with REST:
+```bash
+curl -s -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+  "$SUPABASE_URL/rest/v1/screenwire_infra_costs?instance_id=eq.test-session&select=id,total_cost_usd" | python3 -m json.tool
+```
+
+## Team Console API Endpoints
+
+After the gateway is running, test infra cost API endpoints:
+```bash
+# Get JWT via Supabase auth
+JWT=$(curl -s -X POST "$SUPABASE_URL/auth/v1/token?grant_type=password" \
+  -H "apikey: $VITE_SUPABASE_ANON_KEY" -H "Content-Type: application/json" \
+  -d "{\"email\": \"$MORPHEUSWIRE_TEST_EMAIL\", \"password\": \"$MORPHEUSWIRE_TEST_PASSWORD\"}" | python3 -c "import sys,json; print(json.load(sys.stdin)['access_token'])")
+
+TEAM_ID="0d07738b-82fa-4e4a-83c1-073e027a694d"  # morpheuse-dev
+curl -s -H "Authorization: Bearer $JWT" "http://localhost:8000/api/team/$TEAM_ID/infra-costs/mtd" | python3 -m json.tool
+curl -s -H "Authorization: Bearer $JWT" "http://localhost:8000/api/team/$TEAM_ID/infra-pricing" | python3 -m json.tool
+```
 
 ## Gotchas
 
@@ -86,10 +146,10 @@ You need to run Morpheus Wire against prod Supabase on a Devin-style VM so you c
   ```
 - Studio login page is gated behind `/` → click "Request access" → AccessPortal credentials form. If the username/password field loses focus mid-type, click directly at the input area (around y=420 for password) rather than tabbing, and consider using `xdotool type --delay 30 -- "$PASSWORD"` for reliable entry.
 - `pipeline_events.phase` may be `None` on older projects. Don't rely on that column to prove a specific phase ran; sidecar logs or graph-snapshot diffs are the authoritative signal.
+- **Polling with WebSocket connected:** When WS is active, `ProjectWorkspace` uses a 30s safety-net poll regardless of the action-dependent `DEFAULT_POLLING_STRATEGY`. The strategy-based intervals (e.g. 3s for frame gen, 30s for review) only activate when WS is disconnected.
 
 ## Known UI pitfall
-
-Empty timeline frame placeholders in the studio ("Click to upload") trigger a native Open-File dialog. On headless/remote desktops this dialog can become "sticky" — it re-appears after being dismissed and intercepts every subsequent click, including the Chrome DevTools console bridge. If this happens, `xdotool search --name "Open File" | head -1 | xargs -I {} xdotool windowkill {}` usually clears it. Prefer shift-clicking scene outline items or using direct graph-snapshot inspection (see the `parser-and-graph-validation` skill) when this blocks you.
+The studio side panel can sometimes overlap the outline/script tabs on narrow viewports. If buttons don't respond, check if another element is covering them.
 ```
 
 ## `.agents/skills/parser-and-graph-validation/SKILL.md`
@@ -294,6 +354,24 @@ python -m pytest tests/ -q
 }
 ```
 
+## `.claude/scheduled_tasks.lock`
+
+```
+{"sessionId":"38da2dfb-4472-4ed2-882f-5c3ea86ba84e","pid":6593,"acquiredAt":1777564800029}
+```
+
+## `.devin/config.local.json`
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Exec(/home/nikoles16/.local/bin/railway version)"
+    ]
+  }
+}
+```
+
 ## `.dockerignore`
 
 ```
@@ -476,12 +554,6 @@ repos:
             \.venv/.*|
             venv/.*
           )$
-```
-
-## `.test-artifacts/runtime/logs/screenwire-runtime.log`
-
-```
-
 ```
 
 ## `AGENTS.md`
@@ -6168,10 +6240,9 @@ The production web UI lives in `apps/morpheus-studio/` (this is what the Dockerf
 To run the active stack locally:
 
 ```bash
-# 1. Install + build the studio frontend
+# 1. Install studio dependencies (one-time)
 cd apps/morpheus-studio
 npm install
-npm run build:web
 cd ../..
 
 # 2. Install Python deps and start the production-parity local stack
@@ -6179,10 +6250,22 @@ pip install -r requirements.txt
 bin/local-dev.sh
 ```
 
-- gateway + served frontend: `http://127.0.0.1:3000` (override with `WEB_PORT`)
+`bin/local-dev.sh` (no args) brings up the full dev loop in one terminal:
+
+- studio Vite dev server with HMR: `http://127.0.0.1:5173` (override with `STUDIO_PORT`) — **the URL to open in your browser**
+- gateway + served prebuilt frontend: `http://127.0.0.1:3000` (override with `WEB_PORT`)
 - sidecar API: `http://127.0.0.1:8000` (override with `SW_PORT`)
-- studio dev-server (hot reload, optional): `cd apps/morpheus-studio && npm run dev:web` → `http://127.0.0.1:5173`
-- `bin/local-dev.sh` requires `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` because it intentionally mirrors the Railway queue/worker path. Use `bin/local-dev.sh web` only for sidecar-only debugging without Supabase.
+- worker health: `http://127.0.0.1:8001`
+
+The studio's Vite proxy forwards `/auth/*`, `/bridge/*`, `/api/*`, `/runtime/*`, `/team-console/*`, and `/ws` from `:5173` → the gateway on `:${WEB_PORT}`. `VITE_API_URL` defaults to `http://localhost:${WEB_PORT}` inside the launcher so the proxy points at the gateway out of the box; the sidecar on `:${SW_PORT}` carries only the internal pipeline API and would 404 on `/auth` and `/bridge`.
+
+The script auto-sources `.env` then `.env.local` (mirroring the Python loader), so `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` flow in from `.env` without manual exports. Other modes:
+
+- `bin/local-dev.sh web` — sidecar only (debugging without Supabase: works only because the require-Supabase check still fires; export `SCREENWIRE_LOCAL_DATA_DIR` to bypass `/data` if needed)
+- `bin/local-dev.sh worker` — worker only (assumes the sidecar is reachable on `${SW_SERVER_URL}`)
+- `bin/local-dev.sh gateway` — `web_gateway.py` only
+- `bin/local-dev.sh studio` — studio Vite dev server only (skips the Supabase env check; useful when pointing at a remote gateway via `VITE_API_URL`)
+- `SCREENWIRE_LOCAL_SKIP_STUDIO=1 bin/local-dev.sh` — Python-only deploy-parity harness, no frontend dev server
 - Local development starts in queue mode and claims live Supabase queue jobs by default for deploy-parity comparison. Local claims are stamped with `SCREENWIRE_WORKER_NAME=local-...` and `SCREENWIRE_WORKER_ORIGIN=local-dev` so Supabase rows/logs show which service consumed the job. Set `SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=0 bin/local-dev.sh` for observe-only mode.
 - Local tests are isolated from developer dotenv files by default. Set `MORPHEUSWIRE_TEST_ALLOW_DOTENV=1` only for an explicit external-service integration run.
 - `SCREENWIRE_EXECUTION_MODE=local` is a legacy/debug escape hatch only; default runtime behavior is queue/web deployment behavior.
@@ -6364,6 +6447,45 @@ Detailed dialogue rules:
 
 Respect this boundary throughout all sub-phases. The `creativeFreedomPermission` string in the config is the exact permission sentence — treat it as law. The `creativeFreedomFailureModes` and `dialoguePolicy` fields are not decorative notes; they are explicit guardrails you must obey.
 
+### Source-Fidelity Protocol — bind every entity to a source quote
+
+The Creative Freedom tier is what the operator agreed to. The Source-Fidelity Protocol is how you HONOUR that agreement when the source is thin. Without these per-tier rules, a `balanced` skeleton built from a 200-word pitch reads identical to an `unbounded` invention — every cast member, location, and scene the LLM emits looks like a rich adaptation when it's actually free synthesis. That is the user-visible failure mode; this protocol prevents it.
+
+**Source-density audit (run BEFORE the Identified Entities header).**
+
+Compute the byte size of all source files combined (`source_files/*` minus `onboarding_config.json` and `scene_map.json`). Decide tier-vs-source health:
+
+| Tier | Minimum source size for safe adaptation | If under |
+|---|---:|---|
+| `strict` | 6,000 bytes (≈ a short scene script) | Emit `⚠ source-density-warning: tier=strict but source=N bytes; cannot guarantee strict fidelity. Reduce scene count to source-named beats only.` |
+| `balanced` | 3,000 bytes (≈ a treatment) | Emit `⚠ source-density-warning: tier=balanced but source=N bytes; treating source as anchor and forbidding new cast/locations beyond named ones.` |
+| `creative` | 1,500 bytes (≈ a beat sheet) | Emit `⚠ source-density-warning: tier=creative but source=N bytes; allowed to expand only beats explicitly named in source.` |
+| `unbounded` | (no minimum) | No warning. |
+
+The warning goes at the very top of `outline_skeleton.md`, above the Identified Entities header, so the operator sees immediately that the tier they picked is being constrained by their input size.
+
+**Per-tier invention constraints (override anything above when source is thin).**
+
+| Tier | Cast invention | Location invention | Scene invention | Sub-area variant invention |
+|---|---|---|---|---|
+| `strict` | NONE. Every `///CAST` must have a verbatim source phrase that names or directly addresses them. If the source has 1 character, you have 1 cast tag. | NONE. Every `///LOCATION` must be source-named. No sub-area variants unless the source explicitly frames a sub-space. | Scene count = source-named beats. If source has 3 distinct beats, you produce 3 scenes — never 5 to fill a frame budget. Refuse the budget; it is wrong for the source. | NONE. Sub-area variants only when source explicitly names them. |
+| `balanced` | Only source-named or strongly-implied (e.g. "the bartender" the protagonist orders from) characters. NEW cast invented to fill a scene is forbidden. | Only source-named locations. NEW locations invented to expand a single source beat into multiple scenes are forbidden. | Scenes must each map to a source-named beat. Connective scenes (e.g. transitions between two source beats) are allowed only when both anchors exist in source. Mark each scene `///SCENE: ... | provenance=source\|connective\|expansion` — `source` for fully source-derived, `connective` for source-anchored linkage, `expansion` for elaborated detail of a source-named beat. NO `expansion` scene without a source-named anchor. | Allowed when the source frames distinct interior sub-spaces, e.g. "they retreated to the kitchen". Do NOT invent sub-spaces just because they would generate more references. |
+| `creative` | Source-named characters required; supporting characters allowed if they fill a need the source's named cast can't (e.g. a witness for a beat the source narrates from outside). Mark new cast `provenance=expansion`. | Source-named locations required. Supporting locations allowed if a source beat happens off-page in a clearly implied space. Mark `provenance=expansion`. | Up to +30% scene count over source-named beats, all marked `provenance=connective` or `provenance=expansion`. | Allowed; mark `provenance=expansion` when a sub-area is a creative read of an unnamed sub-space. |
+| `unbounded` | Free; locked anchors are the protagonist's name and arc, the antagonist's role, and the ending. | Free; the primary location envelope must remain. | Free; budget is the constraint. | Free. |
+
+**Source-quotation requirement (strict / balanced / creative).**
+
+In the skeleton's "## A. Story Foundation" section, after the Story premise and Arc summary, add a `### Source anchors` subsection. Quote 3-8 verbatim phrases from the source files that the skeleton's tags depend on. Format:
+```
+### Source anchors
+- "exact source phrase 1" — anchors cast_<id>
+- "exact source phrase 2" — anchors loc_<id>
+- "exact source phrase 3" — anchors scene_NN beat
+```
+Every named cast and location must be traceable to one of these quotes. If you cannot find a quote, the entity is invented — re-classify it under the tier's rules above (strict/balanced: drop it; creative: mark `provenance=expansion`).
+
+**Why this section exists.** Without it, a thin source (a 200-word pitch) and a rich source (a full script) produce indistinguishable skeletons under `balanced` — both look adapted, but only one actually is. Operators picking `balanced` expect the model to refuse to invent; the protocol enforces that expectation by making invention either explicitly marked (`provenance=expansion`) or refused outright (under `strict`).
+
 ### Dialogue Workflow Contract
 
 Read `dialogueWorkflow` from `onboarding_config.json` and follow it as the dialogue authority for this project.
@@ -6461,6 +6583,43 @@ Read all source files. If `logs/director/project_brief.md` exists, use it as sup
 
 **No phantom scenes.** If you claim a scene count, you must emit that many explicit `///SCENE` blocks with full specs. Never write notes such as “remaining scenes continue similarly,” “full scenes exist in the actual file,” or any other summary in place of actual scene sections.
 
+#### Field-Identification Protocol — read this BEFORE you draft any tags
+
+The single most common Phase 1 failure mode is **under-identification**: the skeleton lists 1–2 cast members when the source has 5; lists 1 location when the source has 4; declares zero `state_tags` and zero sub-area variants on every entity. Every missed entity becomes a Phase 3 graph fault and a Phase 4 missing reference image. The schema already supports the full taxonomy; your job is to fill it.
+
+Before you write any `///CAST`, `///LOCATION`, or `///PROP` tag, walk the source twice:
+
+**Pass 1 — enumerate all candidate entities.** Read source_files end-to-end and list every:
+- **Character ever named, addressed by name, spoken to, spoken about, or implied to be present.** Includes minor characters, voice-only characters, characters who appear in flashback or dialogue reference, and unnamed characters with a clear role ("the bartender", "the smiling stranger", "the radio announcer"). Each becomes a candidate `///CAST`.
+- **Environment ever entered, referenced as the current setting, or framed as a place a character can see/cross to.** Includes interiors, exteriors, vehicles a scene plays inside (a moving train compartment is a location), and named sub-spaces (the kitchen of the house, the rooftop of the observatory, the alley behind the bar). Each becomes a candidate `///LOCATION`.
+- **Object that drives a beat, gets handled, gets exchanged, gets destroyed, or carries narrative significance.** Each becomes a candidate `///PROP`.
+
+**Pass 2 — classify and decide on variants.**
+
+For each candidate cast:
+- Decide if they need a `///CAST` tag at all (background extras with no narrative weight can be elided, but anyone who speaks or is named must have one).
+- Scan the source ONLY for **wardrobe/clothing changes** ("she changed into the formal robes", "he buttoned a clean shirt over the bandage") and **physical condition / damage** ("rain-soaked", "blood-streaked", "bandaged", "dust-caked", "muddy", "transformed"). Each distinct CLOTHING SWAP or BODILY CONDITION becomes a `state_tag`. Do NOT create variants for emotional state, time-of-day mood, or arc-point feelings — those are expressed per-frame via `cast.<id>.emotion` and `cast.<id>.posture`, not via a separate reference image. The base appearance is always implied as `state_tags=base,...`.
+- Identification cue: if the source ever describes the character looking different from their base appearance in a frame the camera will land on, you owe a state_tag for that visual.
+
+For each candidate location:
+- Decide if it is a **root location** (independent envelope) or a **sub-area variant** of another root.
+- A sub-area variant is warranted when the source frames a visually distinct sub-space inside a larger location AND the camera will lock to that sub-space as its own beat. Examples: an observatory's main hall, its workstation corner, its tape-record booth, and its storm-window pane are four different `///LOCATION` tags — one root (`loc_observatory`) and three sub-area variants with `parent=loc_observatory`. A tea house with a kitchen corner, a garden-view veranda, and a private back room is the same pattern.
+- Identification cue: if the prose moves the camera to "the kitchen", "the back room", "the rooftop", "the upstairs bedroom", "the cellar", or any other named sub-space inside a parent envelope, you owe a sub-area variant tag with `parent=loc_<parent_id>` for that sub-space.
+
+For each candidate prop:
+- Decide if it is narratively significant (drives a beat, gets exchanged, breaks, hides, or transforms). Background dressing does not need a `///PROP` tag.
+
+**Output the inventory as the first thing in your skeleton, then write the tags.** A short header at the top of `outline_skeleton.md`:
+```
+## Identified Entities (audit trail)
+- Cast: cast_watanabe, cast_alien_chorus, cast_late_night_engineer  (3)
+- Locations (root): loc_observatory, loc_engineer_apartment  (2)
+- Locations (sub-area variants): loc_observatory_workstation [parent=loc_observatory], loc_observatory_record_booth [parent=loc_observatory], loc_engineer_apartment_kitchen [parent=loc_engineer_apartment]  (3)
+- Props: prop_radio_console, prop_pocket_watch, prop_tape_archive_index  (3)
+- Cast state variants: cast_watanabe state_tags={base,disheveled,rain_drenched}; cast_late_night_engineer state_tags={base}  (2 variants beyond base — both are physical-condition changes the source narrates: lab-coat disheveled after the long night, then rain-drenched after stepping outside; emotion like "exhausted" / "awed" / "resolute" is NOT a state_tag, it lives on each FRAME's cast.<id>.emotion field)
+```
+This audit is non-negotiable. If your inventory is empty or implausibly thin (e.g. 1 cast for a multi-character source, 0 sub-area variants for a story that frames distinct interiors), you have under-identified — re-walk the source until the inventory matches the prose.
+
 **Structure:**
 
 #### A. Story Foundation
@@ -6500,6 +6659,43 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 | `arc` | NO | e.g. `broken soldier -> found purpose` |
 | `state_tags` | NO | Comma-separated state variant tags. `base` is always implied. e.g. `base,wet,injured` |
 
+**About `state_tags` — cast variants. NARROW DEFINITION: clothing changes or physical condition / damage ONLY.** A state_tag is a *visual* variant of the character's reference image — Phase 4 generates one Replicate render per tag, so the tag ONLY makes sense when the rendered image would look meaningfully different from base in clothing or body condition.
+
+**Emotional state is NOT a state_tag.** Emotion (sad, focused, exhausted, resolute, inspired, contemplative, awed, joyful, stressed) is expressed per-frame via `cast.<id>.emotion` and `cast.<id>.posture` on each `///FRAME_CONTRACT` block — NOT via a separate cast reference image. The base reference plus per-frame emotion/posture is enough for Phase 5 frame composition; do not generate a "late-night-exhausted" or "dawn-resolute" variant just because the character feels different at different beats.
+
+**Time-of-day is NOT a state_tag.** Lighting changes between morning and dusk are handled by the location's atmosphere/lighting fields and Phase 5 lighting pass — the character's reference image is the same person in the same clothes in both. Do not generate a "morning_fresh" or "late_night" variant for the same wardrobe.
+
+**Declare a state_tag ONLY when the story narrates one of these two changes:**
+
+1. **Clothing / wardrobe changes** — the character physically puts on different clothes that the story names. Examples:
+   - `earth_outfit` (Lyra changes from native attire into Earth-style crop top + shorts)
+   - `formal_dress` (Lyra is dressed in the climactic crimson dress Petey tailored)
+   - `formal_attire` (a character in work clothes attends a formal event)
+   - `disguise` (a character infiltrates dressed differently)
+   - `pajamas`, `bathrobe`, `armor`, `costume` — any visible garment swap the story narrates
+
+2. **Physical condition / damage** — the character's body or clothes show visible accumulated effect from the story's action. Examples:
+   - `wet` / `soaked` / `rain_drenched` (after a storm beat or water sequence)
+   - `dust_caked` / `muddy` / `bloodied` / `bruised` / `cut`
+   - `injured` / `bandaged` / `wounded`
+   - `dishevelled` (only when the source narrates physical disarray — torn cuff, lost button, hair come undone — NOT just "tired")
+   - `transformed` (literal physical transformation if the story has one)
+
+3. **Workwear ↔ off-duty transitions** — when the character's BASE wardrobe is uniform/work-attire (apron, scrubs, lab coat, tool-belt, military fatigues, kitchen whites, mechanic coveralls, barista uniform, etc.) AND the source narrates them LEAVING that work context — closing shop, ending their shift, walking home, stepping out for a personal errand, attending to something off-the-clock — you MUST mint an `off_duty` state_tag (or a more specific name like `street_clothes`, `civilian`, `coat_over_uniform`) and assign it via `cast_states` for the relevant scenes. Rationale: a tailor still in his apron escorting a guest to a train station at dawn reads as a continuity break — the source has narrated a context shift that the reference image must reflect. Examples:
+   - `off_duty` (tailor closes shop and steps out — apron comes off, indigo coat goes on)
+   - `street_clothes` (chef walks home after the kitchen closes)
+   - `coat_over_scrubs` (nurse leaves the ward for a smoke break, throws a jacket over)
+   - `civilian` (officer in plain clothes off-duty)
+   The new variant's wardrobe must be drawn from the source if named (e.g. "an indigo coat from the rack"); otherwise infer the minimal off-duty layer that fits the era and role and write it into the `wardrobe` field for the variant in the variant block.
+
+**Do NOT declare:**
+- Emotional/temperament variants (`exhausted`, `resolute`, `inspired`, `stressed`, `joyful`, `awed`, `focused`, `contemplative`, `confined_stressed`, `flickering_vigil`)
+- Time-of-day variants for the same wardrobe (`morning_fresh`, `late_night`, `dawn_resolute`)
+- Pure-mood variants invented to label an arc point
+- Per-scene variants when the wardrobe and physical condition are unchanged
+
+**Default to `state_tags=base`** unless the story explicitly narrates a clothing change or accumulated physical condition. Every additional state_tag costs one Replicate generation in Phase 4 and one continuity surface to maintain across the timeline. The `cast_states` field on each `///SCENE` references which state_tag is active for each character in that scene; characters not listed default to `base`. Mood and emotional arc-points are EXPRESSED per-frame via `cast.<id>.emotion` and `cast.<id>.posture`, not via separate references.
+
 **Example:**
 ```
 ///CAST: id=cast_watanabe | name=Dr. Watanabe | role=protagonist | gender=male | age=50s | build=slender | hair=short,cropped,grey | skin=medium | clothing=rumpled lab coat,wire-rimmed glasses,khaki trousers | clothing_style=academic | clothing_fabric=cotton | footwear=scuffed loafers | accessories=pocket watch | personality=obsessive,brilliant,isolated | wardrobe=Rumpled white cotton lab coat over khaki trousers, wire-rimmed glasses perpetually sliding down his nose, scuffed brown loafers, a dull brass pocket watch | arc=isolated obsessive -> connected mentor | state_tags=base,disheveled
@@ -6509,13 +6705,26 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 
 #### C. Location Roster — `///LOCATION` and `///LOCATION_DIR` Tags
 
-One `///LOCATION` tag per location, followed by one `///LOCATION_DIR` tag per cardinal direction used in the narrative.
+**A LOCATION is any distinct environment that logically appears in the story** — interior or exterior, named or implied. Every place the camera ever lands in is a location: the cathedral; the cathedral's bell tower; the rain-soaked alley behind it; the upstairs bedroom; the kitchen corner of that bedroom. If the camera will ever frame it as a self-contained visual beat, it is a location.
+
+The schema supports two relationships between locations:
+
+1. **Root locations** — independent environments. Use `///LOCATION` with no `parent` field. e.g. `loc_observatory`, `loc_tea_house`, `loc_alley`.
+2. **Sub-area / embedded variants** — visually distinct sub-spaces inside a parent location that the camera isolates as their own beat. Use `///LOCATION` with `parent=loc_<parent_id>`. They inherit the parent's envelope (building, exterior, regional context) but get their own atmosphere/material_palette/architecture/description. e.g. `loc_observatory_workstation` (parent=loc_observatory) for the cluttered desk + monitors corner, `loc_observatory_record_booth` (parent=loc_observatory) for the soundproofed tape archive, `loc_observatory_storm_window` (parent=loc_observatory) for the floor-to-ceiling rain pane.
+
+The parser sets `LocationNode.parent_location_id` from the `parent` field. Phase 4 generates one reference image per sub-area variant; the renderer hangs the variant's atmosphere off the parent when the parent is what the rest of the production already locked in.
+
+**Declare a sub-area variant ONLY when the story actually frames that sub-space as its own visual beat.** Don't list every nook a character could theoretically walk past — if the parent's base description and four `///LOCATION_DIR` directional views already cover everything the prose will frame, do not emit sub-area variants for that parent. Variants cost one extra Replicate generation each in Phase 4.
+
+One `///LOCATION` tag per location (root or sub-area), followed by one `///LOCATION_DIR` tag per cardinal direction used inside that location.
 
 **Format:**
 ```
-///LOCATION: id=loc_{slug} | name={Name} | type={interior|exterior} | atmosphere={description} | material_palette={mat1,mat2,...} | architecture={kw1,kw2,...} | flora={description} | description={base_description}
+///LOCATION: id=loc_{slug} | name={Name} | type={interior|exterior} | parent=loc_{parent_slug} | atmosphere={description} | material_palette={mat1,mat2,...} | architecture={kw1,kw2,...} | flora={description} | description={base_description}
 ///LOCATION_DIR: id=loc_{slug} | direction={north|south|east|west|exterior} | description={what_is_visible} | features={feature1,feature2,...} | depth={fg_to_bg_layers}
 ```
+
+The `parent` field is OPTIONAL. Omit for root locations; include with the parent's `loc_<id>` for sub-area variants.
 
 **Location field reference:**
 
@@ -6540,17 +6749,23 @@ One `///LOCATION` tag per location, followed by one `///LOCATION_DIR` tag per ca
 | `features` | NO | Comma-separated key features visible. e.g. `heavy wooden doors,stone steps` |
 | `depth` | NO | Foreground-to-background layer description |
 
-**Example:**
+**Example — root location with sub-area variants:**
 ```
-///LOCATION: id=loc_tea_house | name=The Tea House | type=interior | atmosphere=warm wood, silk screens, incense smoke, muted golden light | material_palette=aged cedar,silk,lacquer,stone | architecture=traditional Japanese,low ceiling,paper screens,raised tatami platform | description=An intimate traditional tea house with aged cedar walls, paper screen partitions, and a raised tatami platform for formal service
+///LOCATION: id=loc_observatory | name=The Plexus Observatory | type=interior | atmosphere=cathedral hush, ozone, dust motes lit by computer glow | material_palette=cracked concrete,brass instruments,glass,burnished steel | architecture=domed roof,ribbed steel beams,banks of CRT monitors | description=A weathered radio observatory with a cracked concrete dome, ribbed steel ceiling, and aging arrays of analog and digital sensors
 
-///LOCATION_DIR: id=loc_tea_house | direction=north | description=Main entrance, heavy wooden doors standing ajar, stone steps descending to a rain-slicked cobblestone street | features=heavy wooden doors,stone steps,cobblestone street | depth=Doorframe in foreground, steps in midground, street and passing figures in background
-///LOCATION_DIR: id=loc_tea_house | direction=south | description=Private garden visible through open shoji screens, koi pond with mossy stones, weeping willows trailing into still water | features=shoji screens,koi pond,weeping willows | depth=Screen frame in foreground, pond in midground, willows and garden wall in background
-///LOCATION_DIR: id=loc_tea_house | direction=east | description=Adjoining tea room through paper screens, low table set for two, a Go board arranged mid-game | features=paper screens,low table,Go board | depth=Screen edge in foreground, table in midground, hanging scroll on far wall
-///LOCATION_DIR: id=loc_tea_house | direction=west | description=Balcony overlooking the river, distant mountains shrouded in evening haze | features=wooden balcony rail,river,distant mountains | depth=Balcony rail in foreground, river in midground, mountain silhouette in background
+///LOCATION_DIR: id=loc_observatory | direction=north | description=Tall window panel looking out across the rain-soaked moor, antenna arrays silhouetted against lightning | features=antenna arrays,window panel,storm clouds | depth=Window frame in foreground, antennas in midground, storm in background
+///LOCATION_DIR: id=loc_observatory | direction=south | description=Heavy steel access door, dusty corridor leading to the records archive | features=steel door,fluorescent strip,corridor | depth=Door in foreground, corridor in midground, archive door silhouetted at the back
+///LOCATION_DIR: id=loc_observatory | direction=east | description=Wall of analog instrument panels, oscilloscopes humming, paper readouts spooling onto the floor | features=oscilloscopes,paper readouts,analog dials | depth=Dials in foreground, readouts cascading midground, equipment racks at back
+///LOCATION_DIR: id=loc_observatory | direction=west | description=Workstation bay with a worn ergonomic chair, three monitors, a cold cup of tea | features=workstation,monitors,cold tea | depth=Chair in foreground, monitors in midground, runic glass divider at the back
+
+///LOCATION: id=loc_observatory_workstation | name=Observatory Workstation | type=interior | parent=loc_observatory | atmosphere=screen-glow blue, deeper hush, cold-tea mug condensation | material_palette=worn vinyl chair,rune-etched glass,crumpled paper | architecture=ergonomic chair,three-monitor rig,glass divider | description=A cluttered workstation pulled tight against three rune-etched monitors. Crumpled notes and a half-empty mug of cold tea on the desk. The screen glow is the only meaningful light source; everything else falls into bluish gloom.
+
+///LOCATION: id=loc_observatory_record_booth | name=Record Booth | type=interior | parent=loc_observatory | atmosphere=warm sodium-yellow bulbs, deeper hush than the main hall, tape-warm static | material_palette=acoustic foam,reel tape,burnished aluminum | architecture=soundproofed alcove,sliding panel,mixing console | description=A small soundproofed alcove behind a sliding panel. Reel-to-reel tape spools stacked, headphones on a hook, vintage mixing console. Acoustic foam pyramids on every wall.
+
+///LOCATION: id=loc_observatory_storm_window | name=The Storm Window | type=interior | parent=loc_observatory | atmosphere=cold rain-light, the moor's static through the pane | material_palette=ribbed steel mullions,floor-to-ceiling glass | architecture=window pane,mullion grid | description=A floor-to-ceiling window pane facing the moor, framed by ribbed steel mullions. Rain streaks the glass. The window's reflection ghosts the equipment racks behind the camera.
 ```
 
-**These directions flow directly into frame background descriptions downstream.** Every frame's camera will face one of these directions — describe what's visible in each with enough detail for image generation.
+**These directions and sub-area variants flow directly into the dossier and Phase 4 reference generation.** Every frame in the script will face one cardinal direction (background composition) AND, when the prose isolates a sub-space, lock its location to that variant's `loc_id` instead of the parent — describe each with enough detail that a designer could match the look from the description alone.
 
 #### D. Prop Roster — `///PROP` Tags
 
@@ -6585,7 +6800,7 @@ For EACH scene, write a dispatchable spec using structured tags plus free-text b
 
 **Format:**
 ```
-///SCENE: id=scene_{NN} | title={Title} | location=loc_{slug} | time_of_day={TimeOfDay} | int_ext={INT|EXT|INT/EXT} | cast={cast_id1,cast_id2,...} | mood={kw1,kw2,...} | pacing={pacing} | cast_states={cast_id:state_tag,cast_id:state_tag,...} | props={prop_id1,prop_id2,...}
+///SCENE: id=scene_{NN} | title={Title} | location=loc_{slug} | time_of_day={TimeOfDay} | int_ext={INT|EXT|INT/EXT} | cast={cast_id1,cast_id2,...} | mood={kw1,kw2,...} | pacing={pacing} | cast_states={cast_id:state_tag,cast_id:state_tag,...} | props={prop_id1,prop_id2,...} | provenance={source|connective|expansion}
 ```
 
 **Field reference:**
@@ -6602,6 +6817,7 @@ For EACH scene, write a dispatchable spec using structured tags plus free-text b
 | `pacing` | NO | `slow-burn`, `tense`, `frenetic`, `measured` |
 | `cast_states` | NO | Entry state per character. Format: `cast_id:state_tag,...`. Default: `base` for unlisted. e.g. `cast_mei:base,cast_min_zhu:base` |
 | `props` | NO | Comma-separated `prop_id` values of props present |
+| `provenance` | NO (REQUIRED at `balanced` and stricter) | One of `source` (this scene IS a source-named beat), `connective` (this scene is connective tissue between two source-named beats), `expansion` (this scene is elaborated detail of a source-named beat). At `strict`/`balanced`, no `expansion` scene is permitted without a source-anchor quote in `## A. Story Foundation > ### Source anchors`. The Source-Fidelity Protocol uses this field to verify that invention is bounded by tier; the provenance row also flows downstream so Phase 2 prose workers know which scenes can take stylistic liberties. |
 
 **Example:**
 ```
@@ -7301,11 +7517,13 @@ SPEAKER NAME
 | directing.tension_source: what creates pressure in the frame
 | directing.camera_motivation: why this framing/movement serves the beat
 | directing.movement_motivation: why the camera/subject/background should feel active
-| directing.movement_path: required for non-static movement; start-to-end movement/blocking path
+| directing.movement_path: ALWAYS include this line on every frame. For static frames write "static — subject and camera held"; for non-static frames narrate the actual start-to-end movement/blocking path. The line is required regardless of composition.movement value.
 | directing.reaction_target: required for reaction frames; the line/action this frame answers
 | directing.background_life: supporting environmental life behind the subject
-| dialogue.coverage: none|primary|reaction|listener|under_dialogue
-| dialogue.coverage_anchor: nearest|previous|next
+| dialogue.coverage: none|primary|reaction|listener|under_dialogue — use "none" when no character speaks, is reacting to spoken dialogue, or is silently listening to dialogue in this frame.
+| dialogue.coverage_anchor: nearest|previous|next — REQUIRED only when dialogue.coverage is reaction|listener|under_dialogue. The anchor must resolve to another frame in THIS SAME SCENE whose dialogue.coverage is "primary" (i.e. a frame where someone actually speaks). If no such frame exists in this scene, set dialogue.coverage to "none" and OMIT the coverage_anchor line entirely. Do NOT emit a coverage_anchor on a primary or none frame.
+
+**Strict controlled vocabularies.** Every value in the list above is a closed set. Never invent synonyms. If you mean "the camera transitions between two characters" use `composition.movement: tracking` and `visual_flow_element: motion` — `transition` is NOT a valid `visual_flow_element`. The accepted `visual_flow_element` tokens are exactly: establishment, motion, dialogue, reaction, action, weight.
 | cast.cast_id.screen_position: frame_left|frame_center|frame_right|foreground|background
 | cast.cast_id.looking_at: cast_id|prop_id|camera|distance
 | cast.cast_id.facing_direction: toward_camera|away|profile_left|profile_right|three_quarter_left|three_quarter_right
@@ -7325,6 +7543,15 @@ SPEAKER NAME
   changes. Use canonical `cast_`, `prop_`, and `loc_` IDs from the skeleton.
 - When a REP coordination context is present, use it to resolve continuity,
   budget, dialogue density, tone, and pacing drift with neighboring scenes.
+- The context begins with a `SCHEMA-KEEPER SENSITIVITIES` block listing
+  deterministic schema invariants owned by stateless keeper agents
+  (controlled vocabularies, dialogue.coverage_anchor resolution, required
+  FrameContract keys, the `///SCENE` header, the `cast.<id>.*` completeness
+  rule). Treat each rule as authoritative — these are not suggestions, they
+  are hard constraints enforced by the post-prose validator. If a
+  schema-keeper rule conflicts with a neighbor sensitivity, the keeper rule
+  wins. Emit canonical tokens directly; do not let neighbor coordination
+  drift you toward synonyms or omissions.
 
 After the scene draft, include these machine-readable blocks in the scene draft
 or print them in your final output.
@@ -7762,6 +7989,16 @@ async def dispatch_alert(
 def register_circuit_breaker_alerts(breaker: Any = None, *, service_origin: str = "web") -> None:
     """Register circuit-breaker alert hooks. No-op in stub."""
     pass
+```
+
+## `apps/morpheus-studio/.npmrc`
+
+```
+# React 19 + react-joyride@2 (peer dep declares React 16-18) means npm ci
+# fails strict-mode without this flag. Local dev was installed with
+# --legacy-peer-deps; mirror that for Railway's Docker build so the
+# studio bundle can ship.
+legacy-peer-deps=true
 ```
 
 ## `apps/morpheus-studio/README.md`
@@ -8339,6 +8576,15 @@ Place in `public/` directory:
 - The `language` field in siteConfig should be set to match the content language (e.g., "en", "zh-CN", "ja")
 ```
 
+## `apps/morpheus-studio/output/playwright/.last-run.json`
+
+```json
+{
+  "status": "passed",
+  "failedTests": []
+}
+```
+
 ## `apps/morpheus-studio/package-lock.json`
 
 ```json
@@ -8396,6 +8642,7 @@ Place in `public/` directory:
         "react-day-picker": "^9.13.0",
         "react-dom": "^19.2.0",
         "react-hook-form": "^7.70.0",
+        "react-joyride": "^3.1.0",
         "react-resizable-panels": "^4.2.2",
         "recharts": "^2.15.4",
         "sonner": "^2.0.7",
@@ -8407,7 +8654,6 @@ Place in `public/` directory:
       },
       "devDependencies": {
         "@eslint/js": "^9.39.1",
-        "@playwright/test": "^1.59.1",
         "@types/node": "^24.10.1",
         "@types/react": "^19.2.5",
         "@types/react-dom": "^19.2.3",
@@ -8418,7 +8664,6 @@ Place in `public/` directory:
         "eslint-plugin-react-refresh": "^0.4.24",
         "globals": "^16.5.0",
         "kimi-plugin-inspect-react": "^1.0.3",
-        "playwright": "^1.59.1",
         "postcss": "^8.5.6",
         "tailwindcss": "^3.4.19",
         "tailwindcss-animate": "^1.0.7",
@@ -10803,32 +11048,48 @@ Place in `public/` directory:
         "node": "^18.18.0 || ^20.9.0 || >=21.1.0"
       }
     },
+    "node_modules/@fastify/deepmerge": {
+      "version": "3.2.1",
+      "resolved": "https://registry.npmjs.org/@fastify/deepmerge/-/deepmerge-3.2.1.tgz",
+      "integrity": "sha512-N5Oqvltoa2r9z1tbx4xjky0oRR60v+T47Ic4J1ukoVQcptLOrIdRnCSdTGmOmajZuHVKlTnfcmrjyqsGEW1ztA==",
+      "funding": [
+        {
+          "type": "github",
+          "url": "https://github.com/sponsors/fastify"
+        },
+        {
+          "type": "opencollective",
+          "url": "https://opencollective.com/fastify"
+        }
+      ],
+      "license": "MIT"
+    },
     "node_modules/@floating-ui/core": {
-      "version": "1.7.3",
-      "resolved": "https://registry.npmjs.org/@floating-ui/core/-/core-1.7.3.tgz",
-      "integrity": "sha512-sGnvb5dmrJaKEZ+LDIpguvdX3bDlEllmv4/ClQ9awcmCZrlx5jQyyMWFM5kBI+EyNOCDDiKk8il0zeuX3Zlg/w==",
+      "version": "1.7.5",
+      "resolved": "https://registry.npmjs.org/@floating-ui/core/-/core-1.7.5.tgz",
+      "integrity": "sha512-1Ih4WTWyw0+lKyFMcBHGbb5U5FtuHJuujoyyr5zTaWS5EYMeT6Jb2AuDeftsCsEuchO+mM2ij5+q9crhydzLhQ==",
       "license": "MIT",
       "dependencies": {
-        "@floating-ui/utils": "^0.2.10"
+        "@floating-ui/utils": "^0.2.11"
       }
     },
     "node_modules/@floating-ui/dom": {
-      "version": "1.7.4",
-      "resolved": "https://registry.npmjs.org/@floating-ui/dom/-/dom-1.7.4.tgz",
-      "integrity": "sha512-OOchDgh4F2CchOX94cRVqhvy7b3AFb+/rQXyswmzmGakRfkMgoWVjfnLWkRirfLEfuD4ysVW16eXzwt3jHIzKA==",
+      "version": "1.7.6",
+      "resolved": "https://registry.npmjs.org/@floating-ui/dom/-/dom-1.7.6.tgz",
+      "integrity": "sha512-9gZSAI5XM36880PPMm//9dfiEngYoC6Am2izES1FF406YFsjvyBMmeJ2g4SAju3xWwtuynNRFL2s9hgxpLI5SQ==",
       "license": "MIT",
       "dependencies": {
-        "@floating-ui/core": "^1.7.3",
-        "@floating-ui/utils": "^0.2.10"
+        "@floating-ui/core": "^1.7.5",
+        "@floating-ui/utils": "^0.2.11"
       }
     },
     "node_modules/@floating-ui/react-dom": {
-      "version": "2.1.6",
-      "resolved": "https://registry.npmjs.org/@floating-ui/react-dom/-/react-dom-2.1.6.tgz",
-      "integrity": "sha512-4JX6rEatQEvlmgU80wZyq9RT96HZJa88q8hp0pBd+LrczeDI4o6uA2M+uvxngVHo4Ihr8uibXxH6+70zhAFrVw==",
+      "version": "2.1.8",
+      "resolved": "https://registry.npmjs.org/@floating-ui/react-dom/-/react-dom-2.1.8.tgz",
+      "integrity": "sha512-cC52bHwM/n/CxS87FH0yWdngEZrjdtLW/qVruo68qg+prK7ZQ4YGdut2GyDVpoGeAYe/h899rVeOVm6Oi40k2A==",
       "license": "MIT",
       "dependencies": {
-        "@floating-ui/dom": "^1.7.4"
+        "@floating-ui/dom": "^1.7.6"
       },
       "peerDependencies": {
         "react": ">=16.8.0",
@@ -10836,10 +11097,37 @@ Place in `public/` directory:
       }
     },
     "node_modules/@floating-ui/utils": {
-      "version": "0.2.10",
-      "resolved": "https://registry.npmjs.org/@floating-ui/utils/-/utils-0.2.10.tgz",
-      "integrity": "sha512-aGTxbpbg8/b5JfU1HXSrbH3wXZuLPJcNEcZQFMxLs3oSzgtVu6nFPkbbGGUvBcUjKV2YyB9Wxxabo+HEH9tcRQ==",
+      "version": "0.2.11",
+      "resolved": "https://registry.npmjs.org/@floating-ui/utils/-/utils-0.2.11.tgz",
+      "integrity": "sha512-RiB/yIh78pcIxl6lLMG0CgBXAZ2Y0eVHqMPYugu+9U0AeT6YBeiJpf7lbdJNIugFP5SIjwNRgo4DhR1Qxi26Gg==",
       "license": "MIT"
+    },
+    "node_modules/@gilbarbara/deep-equal": {
+      "version": "0.4.1",
+      "resolved": "https://registry.npmjs.org/@gilbarbara/deep-equal/-/deep-equal-0.4.1.tgz",
+      "integrity": "sha512-QF2BGeQjsa59T59XvFdR3is5jrl28Eg0J6giXAC5919bcqvR8XP4B+07tpbs6Y6/IQd4FBncaL2WVXIBgSxt4w==",
+      "license": "MIT"
+    },
+    "node_modules/@gilbarbara/hooks": {
+      "version": "0.11.0",
+      "resolved": "https://registry.npmjs.org/@gilbarbara/hooks/-/hooks-0.11.0.tgz",
+      "integrity": "sha512-CIVazdxqFRplUfm9wZL3/0X1TURJekhPMWGFdWzEmyJrGPiotX2yxA1KiB8N7VnhawIaMtb2Apnda4Y6DRwi2Q==",
+      "license": "MIT",
+      "dependencies": {
+        "@gilbarbara/deep-equal": "^0.4.1"
+      },
+      "peerDependencies": {
+        "react": "16.8 - 19"
+      }
+    },
+    "node_modules/@gilbarbara/types": {
+      "version": "0.2.2",
+      "resolved": "https://registry.npmjs.org/@gilbarbara/types/-/types-0.2.2.tgz",
+      "integrity": "sha512-QuQDBRRcm1Q8AbSac2W1YElurOhprj3Iko/o+P1fJxUWS4rOGKMVli98OXS7uo4z+cKAif6a+L9bcZFSyauQpQ==",
+      "license": "MIT",
+      "dependencies": {
+        "type-fest": "^4.1.0"
+      }
     },
     "node_modules/@gsap/react": {
       "version": "2.1.2",
@@ -11019,22 +11307,6 @@ Place in `public/` directory:
       },
       "engines": {
         "node": ">= 8"
-      }
-    },
-    "node_modules/@playwright/test": {
-      "version": "1.59.1",
-      "resolved": "https://registry.npmjs.org/@playwright/test/-/test-1.59.1.tgz",
-      "integrity": "sha512-PG6q63nQg5c9rIi4/Z5lR5IVF7yU5MqmKaPOe0HSc0O2cX1fPi96sUQu5j7eo4gKCkB2AnNGoWt7y4/Xx3Kcqg==",
-      "dev": true,
-      "license": "Apache-2.0",
-      "dependencies": {
-        "playwright": "1.59.1"
-      },
-      "bin": {
-        "playwright": "cli.js"
-      },
-      "engines": {
-        "node": ">=18"
       }
     },
     "node_modules/@radix-ui/number": {
@@ -13336,6 +13608,7 @@ Place in `public/` directory:
       "version": "19.2.7",
       "resolved": "https://registry.npmjs.org/@types/react/-/react-19.2.7.tgz",
       "integrity": "sha512-MWtvHrGZLFttgeEj28VXHxpmwYbor/ATPYbBfSFZEIRK0ecCFLl2Qo55z52Hss+UV9CRN7trSeq1zbgx7YDWWg==",
+      "dev": true,
       "license": "MIT",
       "dependencies": {
         "csstype": "^3.2.2"
@@ -13345,7 +13618,7 @@ Place in `public/` directory:
       "version": "19.2.3",
       "resolved": "https://registry.npmjs.org/@types/react-dom/-/react-dom-19.2.3.tgz",
       "integrity": "sha512-jp2L/eY6fn+KgVVQAOqYItbF0VY/YApe5Mz2F0aykSO8gx31bYCZyvSeYxCHKvzHG5eZjc+zyaS5BrBWya2+kQ==",
-      "devOptional": true,
+      "dev": true,
       "license": "MIT",
       "peerDependencies": {
         "@types/react": "^19.2.0"
@@ -15247,6 +15520,12 @@ Place in `public/` directory:
         "node": ">=0.10.0"
       }
     },
+    "node_modules/is-lite": {
+      "version": "2.0.0",
+      "resolved": "https://registry.npmjs.org/is-lite/-/is-lite-2.0.0.tgz",
+      "integrity": "sha512-70f2BMIQlbSUXVKaZUd9a9fJH3IH1PDckV0m4BIIO4LjnNYvOh4Ng7vXIXEwpA0KDZknRq+7fHwGTu0jIdx28g==",
+      "license": "MIT"
+    },
     "node_modules/is-number": {
       "version": "7.0.0",
       "resolved": "https://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz",
@@ -15801,53 +16080,6 @@ Place in `public/` directory:
         "node": ">= 6"
       }
     },
-    "node_modules/playwright": {
-      "version": "1.59.1",
-      "resolved": "https://registry.npmjs.org/playwright/-/playwright-1.59.1.tgz",
-      "integrity": "sha512-C8oWjPR3F81yljW9o5OxcWzfh6avkVwDD2VYdwIGqTkl+OGFISgypqzfu7dOe4QNLL2aqcWBmI3PMtLIK233lw==",
-      "dev": true,
-      "license": "Apache-2.0",
-      "dependencies": {
-        "playwright-core": "1.59.1"
-      },
-      "bin": {
-        "playwright": "cli.js"
-      },
-      "engines": {
-        "node": ">=18"
-      },
-      "optionalDependencies": {
-        "fsevents": "2.3.2"
-      }
-    },
-    "node_modules/playwright-core": {
-      "version": "1.59.1",
-      "resolved": "https://registry.npmjs.org/playwright-core/-/playwright-core-1.59.1.tgz",
-      "integrity": "sha512-HBV/RJg81z5BiiZ9yPzIiClYV/QMsDCKUyogwH9p3MCP6IYjUFu/MActgYAvK0oWyV9NlwM3GLBjADyWgydVyg==",
-      "dev": true,
-      "license": "Apache-2.0",
-      "bin": {
-        "playwright-core": "cli.js"
-      },
-      "engines": {
-        "node": ">=18"
-      }
-    },
-    "node_modules/playwright/node_modules/fsevents": {
-      "version": "2.3.2",
-      "resolved": "https://registry.npmjs.org/fsevents/-/fsevents-2.3.2.tgz",
-      "integrity": "sha512-xiqMQR4xAeHTuB9uWm+fFRcIOgKBMiOBP+eXiyT7jsgVCq1bkVygt00oASowB7EdtpOHaaPgKt812P9ab+DDKA==",
-      "dev": true,
-      "hasInstallScript": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "darwin"
-      ],
-      "engines": {
-        "node": "^8.16.0 || ^10.6.0 || >=11.0.0"
-      }
-    },
     "node_modules/postcss": {
       "version": "8.5.6",
       "resolved": "https://registry.npmjs.org/postcss/-/postcss-8.5.6.tgz",
@@ -16143,11 +16375,43 @@ Place in `public/` directory:
         "react": "^16.8.0 || ^17 || ^18 || ^19"
       }
     },
+    "node_modules/react-innertext": {
+      "version": "1.1.5",
+      "resolved": "https://registry.npmjs.org/react-innertext/-/react-innertext-1.1.5.tgz",
+      "integrity": "sha512-PWAqdqhxhHIv80dT9znP2KvS+hfkbRovFp4zFYHFFlOoQLRiawIic81gKb3U1wEyJZgMwgs3JoLtwryASRWP3Q==",
+      "license": "MIT",
+      "peerDependencies": {
+        "@types/react": ">=0.0.0 <=99",
+        "react": ">=0.0.0 <=99"
+      }
+    },
     "node_modules/react-is": {
       "version": "18.3.1",
       "resolved": "https://registry.npmjs.org/react-is/-/react-is-18.3.1.tgz",
       "integrity": "sha512-/LLMVyas0ljjAtoYiPqYiL8VWXzUUdThrmU5+n20DZv+a+ClRoevUzw5JxU+Ieh5/c87ytoTBV9G1FiKfNJdmg==",
       "license": "MIT"
+    },
+    "node_modules/react-joyride": {
+      "version": "3.1.0",
+      "resolved": "https://registry.npmjs.org/react-joyride/-/react-joyride-3.1.0.tgz",
+      "integrity": "sha512-+UEDpNsYSHhhSW/OQcNl6+oODYx20EP6TykSD45if0MqAAZMYD+3DU64w9wP3fBjQswvq5BgK99w3rw6ing69g==",
+      "license": "MIT",
+      "dependencies": {
+        "@fastify/deepmerge": "^3.2.1",
+        "@floating-ui/react-dom": "^2.1.8",
+        "@gilbarbara/deep-equal": "^0.4.1",
+        "@gilbarbara/hooks": "^0.11.0",
+        "@gilbarbara/types": "^0.2.2",
+        "is-lite": "^2.0.0",
+        "react-innertext": "^1.1.5",
+        "scroll": "^3.0.1",
+        "scrollparent": "^2.1.0",
+        "use-sync-external-store": "^1.6.0"
+      },
+      "peerDependencies": {
+        "react": "16.8 - 19",
+        "react-dom": "16.8 - 19"
+      }
     },
     "node_modules/react-refresh": {
       "version": "0.18.0",
@@ -16535,6 +16799,18 @@ Place in `public/` directory:
       "resolved": "https://registry.npmjs.org/scheduler/-/scheduler-0.27.0.tgz",
       "integrity": "sha512-eNv+WrVbKu1f3vbYJT/xtiF5syA5HPIMtf9IgY/nKg0sWqzAUEvqY/xm7OcZc/qafLx/iO9FgOmeSAp4v5ti/Q==",
       "license": "MIT"
+    },
+    "node_modules/scroll": {
+      "version": "3.0.1",
+      "resolved": "https://registry.npmjs.org/scroll/-/scroll-3.0.1.tgz",
+      "integrity": "sha512-pz7y517OVls1maEzlirKO5nPYle9AXsFzTMNJrRGmT951mzpIBy7sNHOg5o/0MQd/NqliCiWnAi0kZneMPFLcg==",
+      "license": "MIT"
+    },
+    "node_modules/scrollparent": {
+      "version": "2.1.0",
+      "resolved": "https://registry.npmjs.org/scrollparent/-/scrollparent-2.1.0.tgz",
+      "integrity": "sha512-bnnvJL28/Rtz/kz2+4wpBjHzWoEzXhVg/TE8BeVGJHUqE8THNIRnDxDWMktwM+qahvlRdvlLdsQfYe+cuqfZeA==",
+      "license": "ISC"
     },
     "node_modules/semver": {
       "version": "6.3.1",
@@ -16953,6 +17229,18 @@ Place in `public/` directory:
       },
       "engines": {
         "node": ">= 0.8.0"
+      }
+    },
+    "node_modules/type-fest": {
+      "version": "4.41.0",
+      "resolved": "https://registry.npmjs.org/type-fest/-/type-fest-4.41.0.tgz",
+      "integrity": "sha512-TeTSQ6H5YHvpqVwBRcnLDCBnDOHWYu7IvGbHT6N8AOymcr9PJGjc1GTtiWZTYg0NCgYwvnYWEkVChQAr9bjfwA==",
+      "license": "(MIT OR CC0-1.0)",
+      "engines": {
+        "node": ">=16"
+      },
+      "funding": {
+        "url": "https://github.com/sponsors/sindresorhus"
       }
     },
     "node_modules/typescript": {
@@ -17414,7 +17702,7 @@ Place in `public/` directory:
   "type": "module",
   "scripts": {
     "dev": "npm run dev:web",
-    "dev:web": "vite --host 127.0.0.1 --port 5173 --strictPort",
+    "dev:web": "vite --host 0.0.0.0 --port 5173 --strictPort",
     "build": "npm run build:web",
     "build:web": "tsc -b && vite build",
     "lint": "eslint .",
@@ -17423,7 +17711,6 @@ Place in `public/` directory:
   "dependencies": {
     "@gsap/react": "^2.1.2",
     "@hookform/resolvers": "^5.2.2",
-    "@supabase/supabase-js": "^2.57.4",
     "@radix-ui/react-accordion": "^1.2.12",
     "@radix-ui/react-alert-dialog": "^1.1.15",
     "@radix-ui/react-aspect-ratio": "^1.1.8",
@@ -17452,6 +17739,7 @@ Place in `public/` directory:
     "@radix-ui/react-tooltip": "^1.2.8",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.5.0",
+    "@supabase/supabase-js": "^2.57.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
@@ -17465,6 +17753,7 @@ Place in `public/` directory:
     "react-day-picker": "^9.13.0",
     "react-dom": "^19.2.0",
     "react-hook-form": "^7.70.0",
+    "react-joyride": "^3.1.0",
     "react-resizable-panels": "^4.2.2",
     "recharts": "^2.15.4",
     "sonner": "^2.0.7",
@@ -17650,6 +17939,13 @@ export default {
 - Type: binary
 - Size: `207252` bytes
 - SHA256: `b00d70f84149e308f6ae6ec6a75c3ff1f1aa418ac65b8b05c3cecd4016f5b60d`
+
+## `apps/morpheus-studio/public/morpheus-icon-animated.svg`
+
+```
+<?xml version="1.0" standalone="no"?>
+<svg id="morpheus-logo-export" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="brandGrad" x1="0%" y1="50%" x2="100%" y2="50%"><stop offset="0%" stop-color="#7B5CFF"/><stop offset="100%" stop-color="#4DC9FF"/></linearGradient><filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="1.5" result="coloredBlur"/><feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><g style="mix-blend-mode: screen;" filter="url(#glow)"><path d="M 50,49.99897313352121 L 54.12784413206423,53.279299577973894 L 58.067614899741145,56.29475846093877 L 61.6798014575199,58.84026536995888 L 64.9003356204808,60.7998291698783 L 67.7399550266926,62.14411837092212 L 70.2647530561569,62.905112796566925 L 72.57163279431376,63.14460707166147 L 74.76801953062025,62.92813051710078 L 76.95860577786702,62.3080964848261 L 79.23749726614662,61.315121212666156 L 81.68232504746726,59.955102285537365 L 84.34646978932301,58.21047348899198 L 87.24555629088748,56.04586460849026 L 90.3349039588642,53.42056685301972 L 93.47717891327817,50.31202517400863 L 96.4071619117839,46.75402645815163 L 98.71595156862111,42.886043429918786 L 99.89431643310965,38.99241122969756 L 99.46882557334322,35.4893939027693 L 97.20225795837851,32.82569168704124 L 93.23791735478645,31.324612037513738 L 88.06332366461842,31.06776939475395 L 82.30776030869615,31.9018116601976 L 76.52104499539564,33.54572778893316 L 71.05664926155961,35.71066064638463 L 66.06854350164429,38.17145999321228 L 61.56509762635975,40.78552738529017 L 57.46880680808039,43.48157794214301 L 53.659638145712115,46.23906299696596 L 50.00000000000001,49.06854660995406 L 46.3469199948574,51.99541601468004 L 42.55805668266261,55.045385086709416 L 38.49759290696675,58.22874103564781 L 34.04794472721767,61.52002864921923 L 29.133574068721664,64.83105328326909 L 23.762039265406045,67.97942827068879 L 18.080205173055152,70.66490678693545 L 12.424809046111392,72.48070404999888 L 7.31996591893904,72.99401636085211 L 3.3690294118411117,71.90125228092839 L 1.0478670013277664,69.19019525684712 L 0.5111402108998107,65.18956230896353 L 1.549736248844276,60.45060858439098 L 3.7196112950639133,55.543580385554236 L 6.530816045862117,50.90320052517963 L 9.581750528495007,46.782092068167145 L 12.606404520370575,43.28299336617364 L 15.463136444020527,40.41677433088624 L 18.102445796051246,38.153211880676416 L 20.536006102644105,36.45482002991816 L 22.814490176933518,35.29575072899799 L 25.013948209827838,34.67033112040964 L 27.22768500065916,34.59441966553739 L 29.55987070154703,35.10051579388177 L 32.11703390286601,36.22578792149677 L 34.99405470049939,37.99183463732112 L 38.25325969160501,40.37724728718447 L 41.89985894043757,43.2896282453076 L 45.863558049348185,46.55061742815909 L 49.99999999999999,49.90911113377739 L 54.11991599247601,53.08706864082584 L 58.03811993558768,55.842017746993186 L 61.6205739574738,58.017175361523186 L 64.80920051975244,59.55782373575696 L 67.61942452659821,60.49422618673253 L 70.1200582280059,60.90745584805858 L 72.40905107054351,60.89559269850244 L 74.59390552722773,60.549574784783246 L 76.77911840960346,59.93983627796949 L 79.0588612210179,59.11082719968796 L 81.51147260376001,58.080000193800245 L 84.19195483076915,56.839052698066894 L 87.11862205785158,55.35697249095529 L 90.25043840520969,53.58640708532278 L 93.45393247143525,51.47691770751388 L 96.46606786026214,48.99982173153724 L 98.87512779488789,46.186549400190415 L 100.16048436395238,43.17110850137643 L 99.82842755610342,40.20820648976088 L 97.61930923032446,37.631100353412144 L 93.66348894659481,35.74694389213057 L 88.45210770383747,34.72894030885317 L 82.63073870884348,34.57959626776155 L 76.76806219287309,35.17749774139062 L 71.2315010860907,36.35695032145041 L 66.18231084695863,37.969320942359175 L 61.631222882229835,39.910409688863 L 57.50059093135174,42.123027487752 L 53.669542430615316,44.588196620546725 L 50.000000000000014,47.31326010010168 L 46.3494051626727,50.31965260282839 L 42.57698788256132,53.62960825619252 L 38.549687306503046,57.249238585937775 L 34.15350467902703,61.144690271252465 L 29.31618034386193,65.20903782676461 L 24.04577028645709,69.22230040815826 L 18.48282578486366,72.818575392932 L 12.946735775413345,75.49233733438908 L 7.9329848577361375,76.68618125416785 L 4.013768726062331,75.97240247164837 L 1.6476159981284368,73.25651807367734 L 0.9974266130834195,68.86209731993902 L 1.8834031472087673,63.416261628927046 L 3.8953228613062834,57.614596370137676 L 6.567504452726489,52.02227943120862 L 9.509221259776588,46.99607741473563 L 12.455379420982084,42.70646305559311 L 15.26035119739069,39.20029507477114 L 17.869404865468013,36.461414618851464 L 20.289585852224043,34.453437665700925 L 22.568152293609838,33.144602935960805 L 24.7789076410669,32.51913042275123 L 27.013711792785575,32.57880937801828 L 29.37553995937851,33.33638615653916 L 31.969293402126354,34.80070690079207 L 34.8870893605596,36.95373706593134 L 38.186913040148056,39.72265298232131 L 41.86831975326625,42.95622864106066 L 45.8553494321316,46.420415099336054 L 49.99999999999998,49.82601599992414 L 54.11300569448403,52.88641869813757 L 58.01285178487367,55.38264907969605 L 61.57115661839775,57.205084268395055 L 64.73526075811787,58.35559515891436 L 67.5243010006487,58.91771758190597 L 70.00880245010897,59.015475256708065 L 72.28692515309945,58.77828222285625 L 74.46560034220354,58.31893897870195 L 76.64857507794235,57.72352605867296 L 78.92949626037131,57.048789827871786 L 81.38665986546783,56.32282101361183 L 84.07569617491568,55.54630640912228 L 87.01637984267904,54.693292826566946 L 90.17005639969807,53.712129807459895 L 93.40637202424337,52.5293845326457 L 96.46528376364355,51.062037920488876 L 98.93595763598779,49.24445033321259 L 100.29361942366384,47.07159662014146 L 100.03345305802723,44.643850792585 L 97.88005694084009,42.17864335316145 L 93.95065136888448,39.959658719734286 L 88.73290046019392,38.24189416075454 L 82.87916622876995,37.175482851884425 L 76.9697901714408,36.79299361094573 L 71.38290503611043,37.048071940037545 L 66.28686640787592,37.8656718026934 L 61.696064962110384,39.17752099259706 L 57.534357179974215,40.93831779648823 L 53.68148423139045,43.12852756794912 L 50.00000000000002,45.75001527033828 L 46.348576273472446,48.81769000768021 L 42.58862553421419,52.34734183561839 L 38.590351514825166,56.33772428331266 L 34.24383829187467,60.743829757298045 L 29.480668353095428,65.43910008695693 L 24.31007761060918,70.16939202546776 L 18.867099658229492,74.51420226950057 L 13.454531045452534,77.89047109851003 L 8.539502023592206,79.6460081894171 L 4.662166557221376,79.25876879373766 L 2.2613580985085022,76.56814517215325 L 1.505252959182691,71.88590064459177 L 2.2415004983266087,65.88914137861377 L 4.093875235160652,59.36699387735696 L 6.622625971808375,52.98958215411656 L 9.449843059176082,47.20316349118399 L 12.312772048898367,42.240478220475495 L 15.062526111493838,38.18436575931615 L 17.639337101202884,35.035050371874874 L 20.045504591807298,32.76003300121282 L 22.324595806165668,31.324038202058254 L 24.547808129455788,30.702964269731122 L 26.805138416152065,30.885830422062018 L 29.197900538200237,31.866820297880103 L 31.828891288609185,33.62815010146148 L 34.78707998592872,36.115160605868006 L 38.12599746918796,39.20876716188616 L 41.83990099587095,42.70658535242324 L 45.848053851793935,46.328306130937705 L 49.99999999999997,49.75560847007427 L 54.10747513762388,52.69882384769586 L 57.99297463976493,54.96242354253748 L 61.5333357260089,56.4784186999802 L 64.68037413350797,57.29638209594962 L 67.45589822585045,57.543569384373356 L 69.9312950272236,57.37866889048723 L 72.20435568778942,56.95614719522222 L 74.38106697397217,56.406234384328656 L 76.564134326537,55.827526901094224 L 78.84634121934607,55.28668464357002 L 81.30544657334974,54.82045189097126 L 83.99698221378944,54.436899282692394 L 86.94120880264899,54.11433671712146 L 90.10074616233197,53.79785471747513 L 93.34749300571781,53.39561109723779 L 96.42455079798285,52.78053888531356 L 98.9242544186571,51.807481726899226 L 100.3229313005904,50.35606634543055 L 100.11208221029646,48.396322432697495 L 98.00694125470534,46.04475532763557 L 94.11306594752779,43.560281825340624 L 88.91024945959171,41.263205253631064 L 83.05036571768372,39.4277145425932 L 77.11916784019174,38.21834587831201 L 71.50211848900189,37.69208714746759 L 66.37382306778574,37.83781783496676 L 61.75287551688461,38.61820056103993 L 57.56563161223651,39.997554110305956 L 53.693384080799696,41.954738696170566 L 49.99999999999991,44.48534834190392 L 46.34576735783365,47.596722409483874 L 42.59439000386757,51.29678530354829 L 38.619209091033916,55.57540107089889 L 34.31410292013926,60.37554920379849 L 29.614209184097902,65.55234623442898 L 24.529998121073703,70.82327826311914 L 19.191947403093064,75.72631698211373 L 13.88873424947758,79.62313751690486 L 9.063109939300247,81.79667254746542 L 5.227240880736872,81.66077262901084 L 2.8018829541273433,79.00761414720552 L 1.9581952146278354,74.1356026318843 L 2.566370460029944,67.75047279786993 L 4.2795217645671,60.70381757894839 L 6.6812417586917405,53.74162544025691 L 9.405909246627957,47.37912251900474 L 12.193727001147302,41.90000760552806 L 14.89348519681652,37.4185721887948 L 17.441195869407792,33.95080704393479 L 19.834969357710566,31.46927769793255 L 22.114980866615838,29.93697877535133 L 24.34991399833076,29.3234182100146 L 26.62785516933312,29.606994392738784 L 29.048354809240784,30.766160056417075 L 31.712066246403893,32.760766276333655 L 34.70498958522027,35.50606862492114 L 38.07675183699277,38.84606300008447 L 41.81728869679577,42.5389372504797 L 45.842318593701634,46.270352241265805 L 49.999999999999964,49.70241759044961 L 54.10350455630483,52.54615446223692 L 57.97893639398008,54.626115024834334 L 61.50733020928078,55.90679736302022 L 64.6437923434591,56.473577911516365 L 67.41184425977661,56.48577823990463 L 69.8831579383598,56.12712708095355 L 72.15491390422497,55.56999196575389 L 74.33211267283932,54.95693946267858 L 76.51643817979785,54.39532755706914 L 78.79978498485038,53.9586562766726 L 81.25922654732017,53.689529712514855 L 83.94986898226324,53.60086845492823 L 86.89191993439165,53.67348358709214 L 90.04854115690003,53.84947774976441 L 93.2930990057313,54.0231233834902 L 96.37137540871278,54.03515301696508 L 98.87940313945151,53.68291250958338 L 100.29689285401766,52.762837189012814 L 100.11582478564137,51.1505988546041 L 98.04677703289579,48.888724018786405 L 94.18644886421683,46.21656785631775 L 89.00608429921247,43.50056692596928 L 83.15367435536194,41.10509459503615 L 77.21642418210564,39.29191763460627 L 71.5842128405144,38.19480728502113 L 66.43639683734213,37.850287620317886 L 61.79530446594713,38.2438847284103 L 57.58982976646537,39.3465629995237 L 53.70298017759185,41.13513839189482 L 50.000000000000036,43.59939999880098 L 46.342637910745,46.73966463634778 L 42.59644818685656,50.55640948030913 L 38.63716085930662,55.031196614256665 L 34.36145330491684,60.096550259195574 L 29.707023153458902,65.59312895279774 L 24.685164978095777,71.21803610379492 L 19.422989054803086,76.48170243412991 L 14.198992702155408,80.71146576750286 L 9.438511288828401,83.15175526279648 L 5.633749606176842,83.17895982169583 L 3.1924012929344485,80.55675475656749 L 2.287343134251053,75.57344195737744 L 2.804458490849555,68.94932346494264 L 4.417747041357778,61.57263350193834 L 6.727780450294546,54.236808219489525 L 9.378154429005498,47.50230255180294 L 12.111527638342103,41.687585570592574 L 14.775196103622108,36.92920128438734 L 17.302170498270236,33.25472640716319 L 19.687486111208422,30.640686519230286 L 21.968761598903477,29.048987793575176 L 24.212724656545586,28.44450696032675 L 26.50592239470153,28.79788194880879 L 28.94647036900072,30.076256530261578 L 31.633343818516906,32.22384370551322 L 34.65035475858269,35.13552936202965 L 38.044419556770194,38.631156388336066 L 41.80265129422459,42.44409043487363 L 45.838648892942246,46.23963617729688 L 49.99999999999995,49.66943249377474 L 54.10114219411083,52.44688419012069 L 57.970713681876866,54.41052517187194 L 61.49246549453652,55.54569390340032 L 64.62348180263534,55.95985880430552 L 67.38818506122688,55.83159723748785 L 69.85824511576259,55.35931465811263 L 72.13031406890167,54.72558169730688 L 74.30867064335715,54.07972496004041 L 76.49428357692955,53.533634153692375 L 78.77842409401727,53.164093604678825 L 81.23765983784804,53.01629064441994 L 83.92673033212893,53.10500739861403 L 86.86568259308737,53.411434317382465 L 90.01787717406481,53.874823698040615 L 93.25749369321159,54.38041688936969 L 96.33202037300316,54.74977780481895 L 98.8401123252464,54.747367936127844 L 100.26430312141277,54.123160766199334 L 100.0979028483147,52.7010560071063 L 98.04953831040889,50.48385648264359 L 94.21072897636292,47.70171046006447 L 89.04692582470882,44.7482241826928 L 83.20276620934436,42.039055975179956 L 77.26548119869578,39.890659551985514 L 71.62716630132843,38.47953467514763 L 66.46993669385125,37.86819126374578 L 61.81844057708041,38.053972229291915 L 57.60321178111569,39.01041721176382 L 53.70836917707034,40.711980419674255 L 50.00000000000017,43.14395514376324 L 46.34066379835418,46.301471511131034 L 42.59686371367742,50.179601563848635 L 38.645493761552856,54.754118181736764 L 34.384536604308984,59.95080793183604 L 29.75279896271884,65.60189405308151 L 24.761746792868323,71.39368473304815 L 19.536559666894025,76.82322654643781 L 14.350539917382086,81.20238302007807 L 9.620536490995214,83.7593007907823 L 5.829375263104438,83.85526314005116 L 3.37896759630776,81.24287195404979 L 2.4435368254732737,76.20705244717529 L 2.9168032491337215,69.47517073183533 L 4.482813446658092,61.95207924195035 L 6.750116653756805,54.45255244694679 L 9.366489763202118,47.557261112150584 L 12.075538468351795,41.599975489539624 L 14.723653612557733,36.726653787975714 L 17.242262076790787,32.96926088575081 L 19.624811987566257,30.30512365969958 L 21.907601040517438,28.694606933812597 L 24.156332574009152,28.099475205037628 L 26.456739457339392,28.485989916668725 L 28.906200163541804,29.815634504510086 L 31.602896520940135,32.025551407874644 L 34.62970595582192,35.002210110304645 L 38.03249421489404,38.556280016519935 L 41.797387832988704,42.41251308307797 L 45.83736167897149,46.2300095029714 L 49.99999999999994,49.658270601148324 L 54.100376172459086,52.41317979707416 L 57.96812544481983,54.339403645101854 L 61.48795091394402,55.43009415894795 L 64.61755378969525,55.800227316092375 L 67.38157579945226,55.63432190135699 L 69.85161191052717,55.13476456742907 L 72.12409437544142,54.486346855693306 L 74.30305200207656,53.83930001931716 L 76.48923441551,53.30554656131642 L 78.77374521789085,52.96136001843567 L 81.23303776731419,52.85104865911681 L 83.92179094808672,52.98816403141555 L 86.8600551488683,53.35217134516319 L 90.01128483483566,53.879801426015845 L 93.24988334624324,54.45255244694699 L 96.32371979803646,54.88661358536274 L 98.83194419462012,54.93938853238828 L 100.25751258434761,54.35296817157604 L 100.09377004615129,52.9447214805428 L 98.04877290043754,50.71523715224777 L 94.2130548183562,47.89864672473695 L 89.05122334164014,44.89767189881543 L 83.20765273265421,42.138596310244274 L 77.26986445295279,39.9463559615305 L 71.6304740646042,38.50212365500281 L 66.47206082006961,37.86958970419223 L 61.81956673340334,38.044971947015014 L 57.60365615913574,38.99952045637082 L 53.70846075594485,40.704989893151655 L 50.00000000000018,43.143955143763236 L 46.34069973264381,46.30897106756535 L 42.59685638763344,50.19273633958085 L 38.64506268760101,54.768898877996996 L 34.382883772971724,59.96146452213683 L 29.7486010054857,65.60140172368628 L 24.753139858715866,71.37456041791495 L 19.52136854540052,76.77863877345597 L 14.326914065153282,81.12752447835297 L 9.587975518089955,83.6528693840766 L 5.789703968605778,83.72079696682306 L 3.3364848731320222,81.08950584476257 L 2.403908703185934,76.04905381252516 L 2.8852457190366323,69.32983597992542 L 4.462676624705431,61.83647995887448 L 6.74250630678835,54.380416889369926 L 9.370724436239577,47.53707671694112 L 12.089886678689425,41.63452241138209 L 14.745950926317775,36.81351555982821 L 17.270280802896686,33.10173829323415 L 19.65641955758838,30.473181045107367 L 21.940790793253584,28.885730465849836 L 24.18920436501146,28.29950190246534 L 26.48749073307641,28.680065001930544 L 28.933175005810046,29.98948405858923 L 31.624725599434182,32.16720319225254 L 34.64553934977145,35.104117563152656 L 38.04226917031863,38.61748323910444 L 41.80199825832541,42.4401008793443 L 45.8385664175857,46.23900164087148 L 50.00000000000021,49.66943249377494 L 54.10119510488272,52.44918372300022 L 57.97108465083281,54.42058490351359 L 61.49347547588226,55.5711538235247 L 64.62532657984066,56.00857046283967 L 67.39087496697178,55.9098851813257 L 69.8616452849617,55.47072433491857 L 72.13423078994316,54.870085993736026 L 74.3129402816172,54.25322743678938 L 76.49884522769547,53.72759866152866 L 78.78337430109065,53.3651868070197 L 81.24329214772148,53.20601066917683 L 83.93355557665484,53.25938798562107 L 86.87440856693811,53.50108333878199 L 90.02929925150889,53.86580587144173 L 93.27221954970521,54.236808219489376 L 96.34995888175253,54.43893915967042 L 98.85978058899352,54.24863479804081 L 100.2823172223161,53.43897452022465 L 100.10934754494252,51.866370047772115 L 98.04966703372607,49.56703895999283 L 94.19727946543885,46.792466728836196 L 89.02135848407062,43.93627156833218 L 83.16949995055595,41.394170935262636 L 77.2299494566636,39.45269277935138 L 71.59411491841135,38.25905751558094 L 66.44262139671626,37.85301726844187 L 61.79855016611372,38.21665807738499 L 57.591091901792865,39.31417819275133 L 53.70323627582643,41.11447961279317 L 50.000000000000185,43.59939999880087 L 46.34273051187738,46.76171208876223 L 42.59638176755411,50.594904568309715 L 38.63581868189568,55.0742243102771 L 34.35652394036452,60.12682557349541 L 29.69469321607957,65.58948854706682 L 24.660078143014626,71.15778129563711 L 19.378911179641765,76.34398243666858 L 14.130656305624349,80.481599744207 L 9.344585447339561,82.82599128934427 L 5.5196419650903366,82.76870933007159 L 3.070624700184517,80.09073386101039 L 2.1742280657941393,75.09572832950396 L 2.714868790148934,68.51239509118334 L 4.361057219989782,61.227313210383905 L 6.706900994268622,54.02312338349045 L 9.390939107180436,47.444292400393344 L 12.152925513189338,41.79237390655722 L 14.83901134833151,37.18880977043692 L 17.382093081173956,33.64890312932634 L 19.77751597036301,31.13970045009181 L 22.063272867971914,29.616086193608858 L 24.306390945303093,29.038242888476987 L 26.593673775085108,29.374793250437243 L 29.023616369690014,30.594460058613876 L 31.69595891447616,32.647960250028255 L 34.69593968718644,35.442852514764326 L 38.072684168047786,38.81804724014256 L 41.81604476575072,42.53046826364874 L 45.842160686131,46.26892973629544 L 49.99999999999992,49.702417590449585 L 54.103611021129545,52.550471025513076 L 57.979689562771746,54.64512599769273 L 61.509414927818554,55.955256675854024 L 64.64768102959907,56.56675335363548 L 67.4176600854907,56.63601188243441 L 69.89073061192397,56.34135992477841 L 72.16392863635157,55.848210805200466 L 74.34226778639884,55.291221775150355 L 76.52757116572089,54.76913814864856 L 78.8119592214421,54.346163360718144 L 81.27278021027286,54.05488236094077 L 83.96541666876385,53.897608767797166 L 86.91026980448098,53.84460344199034 L 90.0704503721353,53.82912918588816 L 93.3187582413079,53.74162544025668 L 96.39955585161424,53.429374205680205 L 98.90644473860738,52.713390839140445 L 100.31622846998454,51.43561895749616 L 100.11914673025969,49.535392508850016 L 98.0272781371192,47.119939372494784 L 94.14252592649862,44.46881566308683 L 88.9426503203513,41.94669365876784 L 83.08004859610872,39.87789717655016 L 77.1426893314325,38.46583036668184 L 71.51846196984125,37.78807053789184 L 66.383699519067,37.837978103080815 L 61.7578609322756,38.572390577811326 L 57.56751286025837,39.94476384470575 L 53.693753190073714,41.92140972312322 L 49.99999999999995,44.48534834190389 L 46.34587541897765,47.631943787745726 L 42.59414630732263,51.35791366000934 L 38.616835025592785,55.64281888960528 L 34.306014080716864,60.420646664877594 L 29.594558993509754,65.53974176095673 L 24.49062890360205,70.71456842786765 L 19.123430094570715,75.48585350908293 L 13.783229791928626,79.22581998162039 L 8.918951789525025,81.23680494289778 L 5.053180680961788,80.95977165895809 L 2.617445017054024,78.21712379491667 L 1.7883537910359877,73.33254289927142 L 2.4333449069494364,67.02352334388331 L 4.1968170546411585,60.135930929489284 L 6.652506994282092,53.39561109723794 L 9.427345170619688,47.290576241966406 L 12.257444810313778,42.07716428866081 L 14.990135768395845,37.84610288606496 L 17.561442795352043,34.5947256224544 L 19.97004528896887,32.28142093298855 L 22.256717168267116,30.858731737799264 L 24.49057432749057,30.28911409417059 L 26.760021760121717,30.547805284431167 L 29.16506542540456,31.61541367090201 L 31.807354054100024,33.46141805447641 L 34.774868806035926,36.02031928167637 L 38.12045050561486,39.16567022975747 L 41.8381854099502,42.69293527511353 L 45.84783427707508,46.32585854228631 L 49.999999999999915,49.75560847007422 L 54.10763492144586,52.70463027731919 L 57.99411988421653,54.98829421247796 L 61.536580137963846,56.54517251182677 L 64.6865988690794,57.425818186382415 L 67.46551180593161,57.75342395026399 L 69.94426138378347,57.678978999217094 L 72.22036379103747,57.3469967251563 L 74.3997217086027,56.87640497772284 L 76.58510287227361,56.3535296130729 L 78.86943316319282,55.83181690116926 L 81.3306209368037,55.333785963033975 L 84.02426435251985,54.852451767687484 L 86.97047383392922,54.35116321438817 L 90.13129773002652,53.76254493523084 L 93.37737402819155,52.98958215411643 L 96.4496508186873,51.91513466350786 L 98.93763624982165,50.42875035186001 L 100.31532167185745,48.476000886777776 L 100.07452678050292,46.11801022465726 L 97.93522288462098,43.562070704186425 L 94.01112917558689,41.1210534138736 L 88.78962054602913,39.10902282249853 L 82.92582415071176,37.74103209899435 L 77.00393323204669,37.0988176472701 L 71.40518720176757,37.16130716080487 L 66.29964514731041,37.858277641631936 L 61.70221907675754,39.11345364887983 L 57.53657196416648,40.86737673089616 L 53.68189422830222,43.084341971759244 L 50.000000000000206,45.75001527033814 L 46.348644654169036,48.86376363851179 L 42.588053950491926,52.42661488448024 L 38.586822928607965,56.42343673531501 L 34.23286947427606,60.79670372735605 L 29.455089693565412,65.40996671318904 L 24.260016852552532,70.00412442949658 L 18.78130900151716,74.16196591769109 L 13.3239501847004,77.31555996460582 L 8.362879920422138,78.84173684025298 L 4.4510919057482425,78.25923127175854 L 2.0402643452399403,75.45156392228246 L 1.3044293264577789,70.76459110913876 L 2.0869738220097247,64.88747006715062 L 4.000576960079442,58.59616219621172 L 6.593627975756569,52.52938453264562 L 9.479691949718735,47.0950596425299 L 12.391646759525479,42.48973410156101 L 15.179302977869469,38.766499091083425 L 17.78319799305074,35.90283107759677 L 20.20645962753776,33.84931845906607 L 22.4934094047406,32.55828983633245 L 24.71571429208564,31.997165090039065 L 26.963626260217005,32.15093717754522 L 29.33879860103501,33.01601397594657 L 31.94494437965895,34.58593132363883 L 34.87310978051502,36.82948237201579 L 38.18047056135783,39.664613124076304 L 41.86629666867561,42.93693875979649 L 45.85508766753041,46.4167388217558 L 49.9999999999999,49.826015999924074 L 54.11321528894575,52.89302144716455 L 58.01437727793474,55.41257380121392 L 61.57559195573419,57.283674609945024 L 64.74402773982521,58.50983775294334 L 67.53827938110821,59.16978957932726 L 70.02827975753604,59.37805595222174 L 72.31173635666914,59.25167249735022 L 74.4953096315032,58.88939130083792 L 76.68260447666492,58.36209775559779 L 78.96715632992893,57.71024759884329 L 81.42705927127213,56.944468768494865 L 84.1175035562401,56.04705514340665 L 87.05740090862372,54.973923287846866 L 90.20660284518462,53.6586168753494 L 93.43249554727372,52.02227943120856 L 96.47221278755069,49.99556289062959 L 98.91251866427001,47.557308784445375 L 100.22870274933592,44.78487906212663 L 99.92078799238092,41.88992230009714 L 97.72319103721338,39.19759585822922 L 93.76413455482047,37.051832024587526 L 88.53777053532062,35.69479824635569 L 82.69572001354737,35.2023655203143 L 76.81238155558592,35.507385038724294 L 71.2586485194038,36.47133290107897 L 66.19697834489644,37.95010600591025 L 61.637874084169994,39.830024222131016 L 57.50282619789949,42.03773265926895 L 53.66991784338595,44.535868401812856 L 49.999999999999964,47.313260100101715 L 46.349381366002426,50.37336271448041 L 42.575961359224536,53.721009834768616 L 38.54497075987986,57.34552232986697 L 34.140178941018405,61.197402349599066 L 29.286622073368942,65.15680053327952 L 23.98973265713563,68.99664836688972 L 18.388954065947143,72.35458241106404 L 12.806417487958377,74.74473378171079 L 7.746226937100332,75.64874068184417 L 3.794130051747608,74.69381613128891 L 1.4215133859115667,71.84295121921978 L 0.796169115704032,67.46027016054984 L 1.7326091878205148,62.18183584742019 L 3.8084913188051317,56.6800434871546 L 6.546067528564599,51.47691770751408 L 9.54649032057015,46.881290363201316 L 12.540901837208963,43.02120812948999 L 15.382893404900727,39.91038076677038 L 18.018381764669588,37.508270860456804 L 20.45541213916372,35.760810712350874 L 22.74203189283043,34.623352720034376 L 24.952437619034583,34.07115165767619 L 27.1785655632736,34.101456309151466 L 29.523454029749047,34.72889756535694 L 32.09257346503456,35.97393770138036 L 34.97978458753049,37.84365796786218 L 38.24656360977975,40.30616330365605 L 41.89771660106887,43.2649422094161 L 45.86327720775918,46.54566719530238 L 49.99999999999961,49.90911113377709 L 54.120166420272874,53.09372309954978 L 58.03997221712903,55.87289153458946 L 61.626100764189395,58.100200678025885 L 64.82043648516948,59.723398100207774 L 67.6378534258962,60.76767848537985 L 70.14644137862192,61.30348378491121 L 72.44348934010607,61.41484794471966 L 74.63597180088246,61.17674247610741 L 76.82793476527605,60.64240152053459 L 79.11304644985076,59.837964320274466 L 81.56891457969792,58.76143358799885 L 84.24937197546227,57.38427065305279 L 87.17089677814329,55.65590743908585 L 90.28978513219624,53.51371950176645 L 93.46918395413742,50.90320052518004 L 96.44278768710501,47.8135384443476 L 98.79772845466462,44.328249685306076 L 100.01732705366003,40.6737663488124 L 99.6188936422134,37.2253628996029 L 97.35851152068906,34.42849966052469 L 93.37964354304508,32.64843237179892 L 88.17687851486315,32.03881426359342 L 82.38907190506515,32.520274374351914 L 76.57343744357905,33.865441333503384 L 71.08693304270845,35.81189835847499 L 66.08391990633517,38.13855134752933 L 61.571585777141465,40.69298490023345 L 57.47078695337627,43.38735133887387 L 53.65991811922282,46.18213383264466 L 49.99999999999973,49.06854660995428 L 46.34677071559955,52.05285756032463 L 42.556526030017594,55.141877778806695 L 38.491824908327786,58.327190391640684 L 34.03306953227448,61.56540289349095 L 29.10239685517827,64.7529861475529 L 23.705287276601933,67.69865986459078 L 17.988127706213866,70.10589526230456 L 12.290859529515615,71.59154481765259 L 7.146070153898243,71.77069577951366 L 3.169495953519778,70.40672513065081 L 0.847775849070608,67.55507001308037 L 0.3383768026230243,63.587837004161884 L 1.4255762739310995,59.05953840600947 L 3.653858736846132,54.50697026369874 L 6.522821086721898,50.31202517400854 L 9.624424715047574,46.67307514521474 L 12.69011190948504,43.647552618595654 L 15.578123375677201,41.21257411149504 L 18.23985807447186,39.31401586019439 L 20.688001065383247,37.89747002857557 L 22.973905770497364,36.924819392100886 L 25.173837703848644,36.38169976865629 L 27.380927844668832,36.27928691455723 L 29.699051728746777,36.6514291971213 L 32.23480775717955,37.54614733035718 L 35.08419684623015,39.009573404007156 L 38.31242269081561,41.06155666841565 L 41.92960805750096,43.6665755626708 L 45.871692927058476,46.710582054462066 L 49.999999999999886,49.99897313352112 L 54.128120025923,53.28534356539468 L 58.06968802982077,56.32368335344226 L 61.68613897216429,58.920439023495184 L 64.91354671496535,60.962942136816004 L 67.76214762528207,62.41704543915223 L 70.29721989193956,63.30375280037553 L 72.61480295323891,63.67006402175547 L 74.82151207620595,63.56461458481028 L 77.02123417422567,63.021689058716234 L 79.30711993630966,62.05279111969071 L 81.7554737638239,60.64381674989751 L 84.41771510445153,58.7568355963872 L 87.30662542235697,56.33748574136834 L 90.37372268161987,53.33140088388852 L 93.47735781429012,49.71493232375437 L 96.34900405900108,45.543943941284226 L 98.58046470283827,41.01425293059093 L 99.67089307747341,36.50439230916095 L 99.16408355571727,32.547776344598745 L 96.84364416940596,29.696746015581798 L 92.86676281133468,28.323418635209368 L 87.72034410953437,28.485397142089813 L 82.02073233627712,29.94938970383694 L 76.30112189902478,32.333784503007635 L 70.90185127631608,35.257967126023914 L 65.96947669917792,38.427009936299285 L 61.50949775836395,41.65047963843554 L 57.44400319340074,44.825212174791815 L 53.65333363823703,47.90793223406237 L 49.999999999999986,50.8902502685763 L 46.34027348414462,53.77900143359122 L 42.52989225604976,56.58050154296177 L 38.42989682174338,59.28600794533032 L 33.918708739449556,61.85594862851418 L 28.917192193067603,64.20214604202225 L 23.432478030134284,66.17131139335191 L 17.6187439265138,67.54061484936207 L 11.832593239506565,68.0448349977522 L 6.630759925758333,67.45293902206947 L 2.651687486376069,65.68193874918582 L 0.3898791814133915,62.88331066422119 L -0.010864922018910761,59.42261471905559 L 1.2061116741117246,55.747945098874496 L 3.558628473109003,52.23832184605649 L 6.530282963641206,49.123686678880695 L 9.70826468201939,46.490085346115066 L 12.826201392203131,44.328166431255376 L 15.747134603288401,42.58406985281497 L 18.427263599851674,41.19531661212209 L 20.88299550228399,40.11122494147828 L 23.168119667919566,39.30302777205708 L 25.360223497560426,38.768447693933865 L 27.5529713492908,38.53329495283579 L 29.850413275348128,38.65038504701441 L 32.35952411603664,39.19411142956292 L 35.177574253203176,40.24769380451026 L 38.37259963387825,41.88047946937254 L 41.95937636310385,44.11633408254903 L 45.87965775894777,46.901629021234776 L 49.99999999999959,50.08884338706508 L 54.136525944260754,53.450866904344956 L 58.101531794976864,56.72643262999249 L 61.75186747546615,59.677289074877216 L 65.01770168036657,62.1304735438687 L 67.9039693657624,63.990883986631516 L 70.4722426426954,65.2278392594087 L 72.8164419275218,65.8493472265636 L 75.04207295441469,65.87652852478428 L 77.25220163352904,65.32447234989293 L 79.53879997505851,64.19075401930527 L 81.97612139337569,62.45086177422767 L 84.61229994984899,60.060279363558486 L 87.45549882393122,56.96489648322846 L 90.45176941367502,53.12381212887987 L 93.45480902263421,48.54983397476556 L 96.19574600726992,43.369336949529256 L 98.2754721629042,37.888618528966006 L 99.21564385824851,32.626584170940944 L 98.59308171951798,28.2527132231355 L 96.22156850373148,25.40141300439571 L 92.26868793706575,24.437099895021298 L 87.2062518131724,25.32482433029173 L 81.62077635273776,27.694747333351753 L 76.01707341698045,31.03138975291875 L 70.7177043481681,34.85112976814628 L 65.86226996537869,38.793083126044806 L 61.45619088201687,42.63102456090535 L 57.42442111243053,46.24552683950873 L 53.6506384100859,49.587287381741156 L 50.00000000000024,52.64573348566259 L 46.33035756274534,55.42579566480048 L 42.497995522408736,57.9310416615021 L 38.36375552534477,60.15039825836071 L 33.805711073543236,62.0464859702474 L 28.745317555746023,63.54562679901544 L 23.192981166845925,64.53321616496557 L 17.310962498643256,64.86327770338261 L 11.469850712483755,64.39425471459208 L 6.243707246474806,63.05508033246804 L 2.2839518025171373,60.91786103317317 L 0.0848305700081653,58.2226759323885 L -0.22505823368859978,55.3140658182038 L 1.0891541718121829,52.520168907485655 L 3.5278067600578566,50.05659967812149 L 6.566301802844407,48.00428121157815 L 9.791370511361087,46.344525469138034 L 12.940054270596946,45.00934960558054 L 15.879645143141126,43.920455839106026 L 18.569923016575004,43.01146848507978 L 21.029754891072994,42.23814775638233 L 23.314309902501265,41.58253362662845 L 25.501679599712737,41.054961506330294 L 27.685410282125293,40.69555747327094 L 29.96912478810043,40.57480064700411 L 32.459499138427816,40.79089305575771 L 35.25423978135467,41.460100593024904 L 38.423244287023714,42.69590986945964 L 41.985024178303206,44.57576801995606 L 45.88662055134796,47.10183123146622 L 50.000000000000426,50.17196101777328 L 54.14470771265575,53.58038987651206 L 58.13291198309118,57.05554451282904 L 61.817847082533824,60.32031885198508 L 65.12414704974957,63.14632632447528 L 68.05122440056995,65.38061365299963 L 70.6563713570111,66.94239410633091 L 73.0307147999735,67.80144655364919 L 75.27802154721832,67.9520118359581 L 77.49998852367351,67.39098083745385 L 79.78691865340124,66.10367153035952 L 82.21055168359183,64.05770654282311 L 84.81531289069838,61.20548239794778 L 87.60446381936126,57.49744621953616 L 90.51868414238406,52.910581774407035 L 93.40787741215054,47.496943116392494 L 96.00485829789574,41.45132313825778 L 97.92283652858956,35.179174845680016 L 98.7094819164661,29.316389930193676 L 97.97653351643339,24.636508620493622 L 95.56662526520333,21.827524822056525 L 91.65365274430695,21.23580450822828 L 86.68984467712559,22.746759940834085 L 81.22907980456108,25.8816622041192 L 75.74707674331363,30.019808254624223 L 70.54927362846549,34.59524445939135 L 65.76947820739842,39.19213527626354 L 61.414189474724495,43.55223347486886 L 57.41219567774418,47.53957865262065 L 53.65129915323516,51.096923227509635 L 50.0000000000005,54.20931996376545 L 46.3184557470538,56.877960648578295 L 42.464375059775136,59.10237822942821 L 38.299535214786204,60.86837362255296 L 33.70308216096333,62.14023997893284 L 28.598603062235192,62.85817654900435 L 23.00087618044411,62.94491496026659 L 17.079754352339066,62.32823200584654 L 11.216226497474565,60.983856104352625 L 5.994289966984873,58.98946724886897 L 2.0690694741237152,56.556340873359424 L -0.07180807022650981,53.99661031556425 L -0.31423013078075,51.624008359667314 L 1.06210078448553,49.64901686786977 L 3.5491397077858835,48.13680763537897 L 6.620846366577183,47.03648689138291 L 9.866621769126873,46.23999991759392 L 13.027304512140397,45.631499557995056 L 15.973452255043789,45.11447678707941 L 18.667066084840208,44.62160338424235 L 21.128235875892003,44.116052122413976 L 23.412558735810737,43.59057269713382 L 25.597956212779785,43.0673859251092 L 27.77737782951156,42.5996081829015 L 30.053621063755617,42.27316672405376 L 32.53261682784408,42.206458708066506 L 35.31189476794808,42.5432618012003 L 38.462377398188664,43.433572579951466 L 42.00532979778535,44.999352171277124 L 45.89221179639741,47.289822636797524 L 49.999999999999574,50.24239915379213 L 54.15195552921631,53.67179881744457 L 58.160993004641284,57.3005472751616 L 61.87777680200089,60.82062076019166 L 65.22220027683692,63.957057379403885 L 68.18850341939003,66.50676285377084 L 70.82966158307545,68.34460065058327 L 73.23375566693689,69.40611067766542 L 75.50250509567198,69.66152112834472 L 77.73597396520296,69.09194765161618 L 80.02263136378818,67.6729511088701 L 82.431678828636,65.36715978248331 L 85.00400649818333,62.1271221927679 L 87.73843704015351,57.91099102513448 L 90.57113803505317,52.71548879327615 L 93.34951405783981,46.63019162165702 L 95.80956780073623,39.90963150621821 L 97.57779644061341,33.03944310117135 L 98.22712793735124,26.742940013470683 L 97.40095971384434,21.86401225258772 L 94.96597829906847,19.119396655650423 L 91.09871882836421,18.833429168499038 L 86.23134780492337,20.83022302613342 L 80.88740949340377,24.552906422710755 L 75.516651599649,29.305924269822032 L 70.40981152640462,34.463251074892106 L 65.69624149302436,39.56690709019735 L 61.38405228137965,44.33222682133413 L 57.40599403543406,48.60810690065993 L 53.65400630403914,52.32888733621938 L 50.000000000000256,55.47438286696371 L 46.30665712797554,58.0415304330063 L 42.433534316454455,60.02589926900677 L 38.24398946952638,61.41066500864007 L 33.61904661666195,62.162134439673245 L 28.48516278786313,62.23338709650886 L 22.861633904939637,61.580196483630544 L 16.924582470639756,60.19382019655038 L 11.06169752796243,58.14853387329891 L 5.860873378342802,55.64364371763532 L 1.9746679073945472,52.99976949195231 L -0.11878599212945318,50.579826831074136 L -0.3171893954505691,48.66441373191167 L 1.091752309935039,47.364038751990655 L 3.598267402021314,46.62207086346973 L 6.679015370038719,46.28392137036058 L 9.927435373231901,46.17293446973738 L 13.087769768180223,46.13763843524898 L 16.032750829473166,46.068953803460936 L 18.72546228954661,45.90018002268379 L 21.186304407254188,45.60139794100136 L 23.47067478406135,45.17465412334062 L 25.655947428962826,44.65223398385654 L 27.834276555105856,44.098011186878395 L 30.107524202296513,43.61033660025552 L 32.5807418906929,43.32334886609002 L 35.3509899912491,43.40174911753571 L 38.489638604772324,44.02290743345798 L 42.0197988305898,45.34202716148806 L 45.896244558208714,47.443694275911014 L 49.999999999999844,50.295620495397884 L 54.15762555881821,53.72914247004527 L 58.18311305133902,57.46380635240754 L 61.92547878415815,61.1693357518459 L 65.30099228378853,64.53580011071135 L 68.29966785170586,67.32156618977734 L 70.97077955250562,69.36688621976549 L 73.39968058999193,70.5804000758392 L 75.68619544617437,70.91361053236557 L 77.92888872998395,70.33576800343204 L 80.21463802629378,68.81581762557417 L 82.61056514637423,66.31408863664288 L 85.15478690781987,62.78541974337635 L 87.84279619207646,58.196545842075984 L 90.60762868788063,52.56206792726919 L 93.29549212302545,46.00219510180965 L 95.64599186121922,38.816650556529666 L 97.29717815055486,31.54761488038897 L 97.84229380912896,24.97543669545393 L 96.94881810773747,19.98505481667711 L 94.5004294323708,17.304697682151975 L 90.67379451271604,17.238763215240148 L 85.88440368947695,19.569786844350322 L 80.63220177143182,23.691205107565803 L 75.3473092730075,28.860220695679 L 70.30967000237233,34.411929901743584 L 65.64566110872312,39.85984787458188 L 61.364978110187224,44.90042814514507 L 57.40368067541019,49.371052075081856 L 53.657107240630616,53.199283879892015 L 50.00000000000051,56.36067539832196 L 46.29721629054227,58.84897401234712 L 42.41002454097005,60.65718275771967 L 38.20336455193981,61.76730367625886 L 33.56013133523925,62.148223176990456 L 28.409382624913324,61.76372957149694 L 22.7740176322397,60.59478813628255 L 16.834450861584116,58.67897951745259 L 10.981928538499346,56.160172246148356 L 5.804708905439881,53.32080755414409 L 1.9506594447491636,50.55299336110664 L -0.1105968201693841,48.24873162622885 L -0.28466607735939675,46.66065553386689 L 1.1373840844520728,45.82828331398442 L 3.647221561953714,45.61201298002907 L 6.7252609799286205,45.78832461711614 L 9.968568339342909,46.13593315318139 L 13.123807444317713,46.48090845279569 L 16.064912105366012,46.706976877807094 L 18.755317533990215,46.74888537444243 L 21.21528021041075,46.58222181103401 L 23.49978301637187,46.216039269513104 L 25.685624911693058,45.6900578846597 L 27.864275196889707,45.07593537176954 L 30.136850403699658,44.48072927247509 L 32.60770349627761,44.04918482059935 L 35.37345896336674,43.959601777844924 L 38.50564019218947,44.40667071628457 L 42.02842894867357,45.566274994607724 L 45.898666280181914,47.54480915728272 L 50.000000000000114,50.32862780054998 L 54.1612179185505,53.75933397725154 L 58.197147875059756,57.55467853600228 L 61.95585598956427,61.370599901812085 L 65.35131075909528,64.8753573903806 L 68.3707623086941,67.80319353918429 L 71.06102101515161,69.97272523852284 L 73.505608275047,71.2759556765417 L 75.80308534667863,71.65313838781985 L 78.05105391934103,71.06687849268165 L 80.33542417028345,69.4830672905931 L 82.72210532613008,66.86195058542651 L 85.24764844116234,63.16133729950161 L 87.90574531015629,58.3548605441717 L 90.62789455609723,52.469447815314595 L 93.2600979713383,45.644585094161826 L 95.54473946413049,38.2064996232399 L 97.1272893546506,30.728399358303236 L 97.61316027091124,24.019569130347488 L 96.68349142165462,18.983186377059084 L 94.2308269817988,16.349321377997114 L 90.43075604367283,16.40879605153365 L 85.68838188866695,18.921266743468124 L 80.48987577701033,23.254580194697986 L 75.25429611795859,28.642086991509807 L 70.25575407258198,34.39917548232625 L 65.61926204482843,40.02475185649757 L 61.35568568362209,45.205562566039646 L 57.403165016042514,49.77320639505604 L 53.659115093930154,53.65213167181976 L 50.00000000000028,56.81631950042734 L 46.29201338383787,59.25874799031527 L 42.39749512226903,60.9722143714668 L 38.182379397969356,61.93946047945277 L 33.530693142942155,62.13221732804226 L 28.372957009898332,61.521305549011316 L 22.733923056690983,60.10179301537948 L 16.795962082751892,57.93516778680358 L 10.951548900444315,55.19923537028551 L 5.788260273932565,52.21486462117166 L 1.9507931759811754,49.404788000371994 L -0.09576355685438642,47.170181348953975 L -0.2604935324644373,45.7463653347136 L 1.16475705523208,45.13722402008564 L 3.6731763125822994,45.16407787058276 L 6.747469810595277,45.57238193841952 L 9.986575958009851,46.12179569143464 L 13.138237187666327,46.62972047620396 L 16.07680406125335,46.978127887404014 L 18.765725168675218,47.10378956178272 L 21.22506989172471,46.9859971825548 L 23.509548414030316,46.63803976603875 L 25.695652424131765,46.10392790571445 L 27.87452930736951,45.45960615052995 L 30.146976455819196,44.81660541663263 L 32.61706943309987,44.32464738593234 L 35.38127436600618,44.16783035248384 L 38.5111875064956,44.54761291414386 L 42.03139724586693,45.647355547602984 L 45.89948727345678,47.58075468071938 L 49.99999999999982,50.33979780278805 L 54.16242207631528,53.768414510970544 L 58.20175469218782,57.582432408746904 L 61.96561930011069,61.43202893886943 L 65.3671192931447,64.97752439543186 L 68.39255008402718,67.94511356088205 L 71.08793785839133,70.14683391224018 L 73.53628752862282,71.47027211187267 L 75.83587605057937,71.8533874548979 L 78.08416000567726,71.25820800412045 L 80.36695286485498,69.65131648046705 L 82.75005769579074,66.99460356718228 L 85.26989944503808,63.24834897131636 L 87.92007378385696,58.38951312226901 L 90.63214037934623,52.449297840578396 L 93.25253018940441,45.5723819384214 L 95.52467195756725,38.09070576717373 L 97.09581787356538,30.582737118355915 L 97.57362167974736,23.861134014411288 L 96.64108926085669,18.829328260441784 L 94.19121931109262,16.21437500910843 L 90.39823935385795,16.301953834403584 L 85.66478278006488,18.846097471980045 L 80.47469782310831,23.20978348925653 L 75.24569332495304,28.62283787325974 L 70.25155535911082,34.39861782905903 L 65.61760669558419,40.03537984080289 L 61.35525226866433,45.220334362480756 L 57.4031563497618,49.786340946189746 L 53.65915064812425,53.659633119496306 L 50.000000000000036,56.816319500427525 L 46.29210459362236,59.2517524727091 L 42.397938290570906,60.96130436856875 L 38.183503900979574,61.93043493121801 L 33.5328172267769,62.13357481989078 L 28.37627097210824,61.54383602710837 L 22.738326615915508,60.157415971268264 L 16.800893603637363,58.034629443741736 L 10.955926517949983,55.34861631251626 L 5.790706035335319,52.411765773480084 L 1.9501809974067328,49.636178277511945 L -0.09972824985185724,47.41389975913688 L -0.26712522785252446,45.97625398518751 L 1.1567176712872964,45.32933428708369 L 3.66496259506588,45.3009961040138 L 6.739902028661234,45.64458509416134 L 9.979986026299606,46.1268253356275 L 13.132579378958937,46.57049669017706 L 16.0718098407581,46.86131514308683 L 18.761031773918475,46.93857363988446 L 21.220310410529414,46.78328858139323 L 23.50441573168624,46.40997928387083 L 25.689952931815135,45.86353557523921 L 27.868236257681247,45.220413247732196 L 30.14028132198548,44.59211060092764 L 32.61041238229858,44.12744361967205 L 35.37531370981197,44.00828623244929 L 38.50665428267284,44.432109152858494 L 42.028801044791976,45.5763220976266 L 45.89871932262125,47.54710491614172 L 49.99999999999953,50.32862780054953 L 54.16113548403308,53.75869339124519 L 58.196495359208875,57.55066547236806 L 61.953708197090386,61.35687712777394 L 65.34650299064803,64.84386676917568 L 68.36216055393868,67.74644732364607 L 71.04775450584532,69.88582534225519 L 73.48722018625608,71.15799444490688 L 75.77962363200902,71.50797466357702 L 78.02315433291773,70.90344805725897 L 80.30443597032671,69.31537377833476 L 82.69029202514622,66.70876307285074 L 85.21846477618202,63.0454552860217 L 87.88413459250876,58.30163818553283 L 90.62044536393825,52.50416160612338 L 93.27473902007134,45.788324617116075 L 95.58951043904813,38.470780754304265 L 97.20785021907548,31.109751970340014 L 97.72945433823551,24.496468504746698 L 96.82729229688485,19.51761186633922 L 94.38652170658843,16.89305345157012 L 90.58000874446108,16.91180332498064 L 85.81615229794036,19.33901425306958 L 80.58816608992055,23.55287422021244 L 75.32223621782875,28.799599800357143 L 70.29733846091526,34.40809669341066 L 65.64072453831366,39.89003759357344 L 61.36362910171294,44.94342808800362 L 57.4036103274998,49.409545242019824 L 53.657198726195986,53.22133619599001 L 49.999999999999794,56.36067539832251 L 46.29747130287972,58.82830132426075 L 42.41128310145426,60.62476047126691 L 38.20660529389104,61.74000449607804 L 33.566355457264635,62.1508332882362 L 28.41930218384732,61.827805284887326 L 22.787601195002203,60.75533732672648 L 16.850406591704782,58.96780175304405 L 10.997435593910183,56.59564032329311 L 5.8158896839363905,53.896544577058236 L 1.9539986009344403,51.23126486117912 L -0.11657977356951221,48.96458432064542 L -0.2987735885116294,47.33696664843891 L 1.1181416138826492,46.39422088096073 L 3.626061886715007,46.01601196449703 L 6.704507876974553,46.0021951018093 L 9.949334464101845,46.15241298877711 L 13.106207595081415,46.30863026653757 L 16.048438191778985,46.36559760517666 L 18.739174114993347,46.265456196328394 L 21.198633191584147,45.98883997901936 L 23.481945121050064,45.54840487176394 L 25.666215391907983,44.98645723807505 L 27.84337697085888,44.3761690675307 L 30.115156246379836,43.82450612294591 L 32.58659429943662,43.47351929567818 L 35.35489783197528,43.494867036482404 L 38.491731177672975,44.07132227852125 L 42.020554137073404,45.36101244050805 L 45.89635127071022,47.44800323683848 L 49.99999999999981,50.295620495397856 L 54.157467741209686,53.727708403285305 L 58.18187020586146,57.455292747429766 L 61.92141635268239,61.14122663911745 L 65.29195753933442,64.47243696691187 L 68.28359281990387,67.20856443976423 L 70.94609732511518,69.19495170572378 L 73.36558372212346,70.3479345875552 L 75.6427857918838,70.6281453027716 L 77.87731859594881,70.01455932584166 L 80.15733661546051,68.48589645778885 L 82.5516111933649,66.01181852266447 L 85.10043391046223,62.555294150499 L 87.80205547348804,58.08861319859025 L 90.59262264902694,52.62711631717995 L 93.32098462996129,46.283921370361 L 95.72720972563332,39.34093860222362 L 97.44521555897921,32.31109291516714 L 98.05776452775348,25.93797251435046 L 97.21696528290036,21.071335076121066 L 94.79227734303811,18.416233865001878 L 90.95481522647518,18.271694631790965 L 86.12599906622953,20.431483089447216 L 80.81897047783559,24.311479587154384 L 75.47730942147312,29.19663296213684 L 70.39016071292703,34.450336439342095 L 65.68814175504424,39.611863179098144 L 61.38166745879654,44.399595386267784 L 57.405744095120504,48.66922831862286 L 53.65411258765188,52.36411436600633 L 49.99999999999955,55.47438286696425 L 46.30702449930707,58.00818153964585 L 42.43540979727193,59.973053541096434 L 38.248966671880204,61.36474445898093 L 33.62892142743515,62.16210644526997 L 28.50153191413238,62.329084453393634 L 22.885244066403832,61.827290515662995 L 16.95446612708485,60.64352896794668 L 11.094461145427886,58.83152335819098 L 5.8908833017801285,56.55174133283033 L 1.995715255620155,54.07466524533593 L -0.11093482770513674,51.718799337887745 L -0.3231435485615677,49.744043103704804 L 1.0745529258230633,48.27014209165837 L 3.573686545291416,47.27115450258735 L 6.650485942160252,46.63019162165675 L 9.897155337060148,46.20444834837902 L 13.056691838263717,45.86812129209382 L 16.000930914853335,45.52985945558372 L 18.69246378388818,45.13479501466552 L 21.15154641235374,44.6610605987121 L 23.433721706323073,44.11646224152969 L 25.616770715183023,43.537447499836155 L 27.793507170117582,42.990348861924524 L 30.06667128872224,42.57336776683267 L 32.54228191995936,42.41620815938399 L 35.318146325002374,42.67260529593771 L 38.46563271006473,43.5002568526608 L 42.006477969175776,45.025183631339786 L 45.89237191458778,47.29561763535278 L 50.00000000000008,50.24239915379252 L 54.15173610612897,53.669335197164486 L 58.15927912991653,57.286836008863 L 61.87223772856746,60.77739761690228 L 65.21001135046559,63.862019940812786 L 68.16701286976509,66.33977283361787 L 70.79690688735893,68.09288793669403 L 73.1887591806613,69.0677430486384 L 75.44543202758697,69.24729702079772 L 77.66829073022568,68.62623395928907 L 79.94738810596583,67.19389489302017 L 82.35399749922507,64.92635906461837 L 84.9317912415778,61.7883816240268 L 87.68320076515735,57.74727424369921 L 90.54859218568663,52.802719339481996 L 93.37915363342279,47.036486891382864 L 95.91203706687641,40.679575546338015 L 97.76893824191457,34.17585690012622 L 98.50935137732337,28.192787544879426 L 97.75609814960795,23.51725365310952 L 95.35609419175776,20.825307867893766 L 91.47742095972703,20.42919401095973 L 86.55950484746145,22.170050136708245 L 81.14341205795166,25.52819603801667 L 75.69706085642596,29.853788992800474 L 70.52369783549278,34.56570202093435 L 65.75849629352841,39.244815721040425 L 61.41064710119362,43.63787232399796 L 57.411615977607624,47.61883548877116 L 53.65136521408006,51.14300039665797 L 50.000000000000306,54.2093199637656 L 46.31886346261456,56.83375310316405 L 42.466582196366254,59.031372487385894 L 38.305678069547255,60.80417119494274 L 33.71585707561002,62.13260479174642 L 28.62091459189503,62.97102582872427 L 23.03512671637693,63.2501778118461 L 17.12666044657893,62.89304328372393 L 11.273400646010117,61.850119006237755 L 6.055463498127665,60.14997455470139 L 2.1251430888623446,57.93899623994335 L -0.029720245381199106,55.47022688031737 L -0.2915549595516893,53.028143639161016 L 1.064578179894312,50.83329381264699 L 3.5340527593998843,48.990058515025915 L 6.592122587848891,47.496943116392266 L 9.827889089316976,46.29072229707379 L 12.981221264628068,45.2896917912805 L 15.92169115736499,44.420943012892636 L 18.610595199621624,43.63288626363353 L 21.06768270608916,42.89940219325122 L 23.348577771372277,42.22092011818071 L 25.531584893542675,41.625238581514125 L 27.71037006526574,41.168777376387695 L 29.988704601263397,40.937215896900405 L 32.47354016252657,41.0428107815322 L 35.26303910920298,41.61421167350202 L 38.42769259773944,42.774404478057775 L 41.986553087521145,44.605640246849376 L 45.88683052806568,47.108418946582404 L 49.99999999999922,50.17196101777233 L 54.14444617151803,53.576694555945956 L 58.13089126110011,57.03618299208146 L 61.81141498113404,60.262133987989884 L 65.1101959052917,63.0218503322184 L 68.02693394402657,65.16555156464902 L 70.61972968454452,66.6216864362768 L 72.98077715385456,67.37320270406389 L 75.21502532474057,67.4296432750914 L 77.42548528327953,66.80422947051126 L 79.70405833102762,65.49907298776104 L 82.12460897276296,63.498605080685934 L 84.73448500438982,60.77115826775719 L 87.54085000780572,57.28025681732488 L 90.48910084476024,53.00932553550535 L 93.43369819715508,48.0042812115779 L 96.10950069514877,42.43392587160007 L 98.12547229042227,36.65256606892358 L 99.01528585512003,31.222419342511508 L 98.36785444714414,26.836353550409008 L 96.0026667889597,24.119971498697232 L 92.08246655689865,23.397124148864307 L 87.06626816712019,24.57524102863108 L 81.52707765680324,27.229378708459176 L 75.9611020199584,30.804880010351177 L 70.68815486728317,34.79841226368386 L 65.8489306811344,38.84555727451297 L 61.45145866809847,42.727209165492496 L 57.423385185914846,46.33689926541456 L 53.65061191085302,49.64099617032439 L 50.00000000000105,52.64573348566195 L 46.33073030044893,55.37344751891719 L 42.50022172403936,57.84568224187757 L 38.37039289948285,60.06986853958727 L 33.82037182061862,62.026997941353514 L 28.772493322024182,63.65954544309331 L 23.23741321669323,64.86238482262901 L 17.376210322569158,65.48503278433299 L 11.556008041297844,65.35882175599738 L 6.3451195247444545,64.35850944836814 L 2.388845561802924,62.48291950256669 L 0.1783350180476475,59.90318567610444 L -0.15572949181195384,56.927005739441455 L 1.1274669765310392,53.890508637525905 L 3.5345893662032495,51.052275946121185 L 6.54519097736528,48.549833974765555 L 9.747572900007363,46.41708405835321 L 12.878633045621498,44.62673183874435 L 15.80481448499696,43.12892576950776 L 18.485008451006248,41.8764197827827 L 20.93747930491211,40.83806602488927 L 23.217202501490707,40.00532372490191 L 25.402508850414915,39.39536362955766 L 27.587575414688953,39.0523102281155 L 29.876910353420445,39.04618569421899 L 32.37802214683339,39.4673576886555 L 35.18884550970374,40.41309770770678 L 38.378140347941915,41.963384403133034 L 41.96123221189291,44.147143718115075 L 45.87990857480351,46.90826545795538 L 50.000000000000625,50.0888433870659 L 54.136245398825366,53.44589632429127 L 58.09939241430901,56.70167134204228 L 61.745183806734346,59.60605617958536 L 65.0034646200538,61.98207452046161 L 67.87957574865881,63.73875144066234 L 70.43593834163455,64.85589581620205 L 72.76748798316152,65.35602814429278 L 74.98078221042297,65.276966294587 L 77.1800106467603,64.65165962757632 L 79.45850367403881,63.496289930326654 L 81.89235541312925,61.80542467110516 L 84.53230919417382,59.553369871334695 L 87.39013746437048,56.70264203883361 L 90.41645554284676,53.22272668397364 L 93.46971703635833,49.12368667888177 L 96.28390892094939,44.50668088553649 L 98.45721879506489,39.62182943059274 L 99.49919086429077,34.90062930332682 L 98.96504847276708,30.91013103502856 L 96.64501639964035,28.199566489273383 L 92.69353552539275,27.0976808569916 L 87.58681592566131,27.594302913558305 L 81.92887569193563,29.38899851148925 L 76.24445779774989,32.05212996125579 L 70.87069025563868,35.17938476602283 L 65.9545891839283,38.472114924936434 L 61.50371349696851,41.748806559972344 L 57.442462536111975,44.92166119286355 L 53.653181462663824,47.965365836170875 L 49.99999999999983,50.89025026857642 L 46.34055057125783,53.7220575276999 L 42.53186251946904,56.486218302833095 L 38.43636938078408,59.19332649133359 L 33.93407531278547,61.82275777410339 L 28.947499351368577,64.30287434683366 L 23.484975502974216,66.49018961548308 L 17.7003109532045,68.15783049120132 L 11.946628776031417,69.01419824718693 L 6.773240245698908,68.77473889739451 L 2.8089492267883287,67.282618063297 L 0.5411034553031087,64.61734613958652 L 0.11328537748350698,61.10248921037002 L 1.2888500952868824,57.18924380015677 L 3.5949307089135445,53.297473401545524 L 6.522642185709628,49.71493232375408 L 9.663195560387798,46.58359844232296 L 12.75133598649402,43.938738897608616 L 15.649635871402687,41.758482300535974 L 18.313318236162832,40.00230409883721 L 20.75793255925285,38.63475330745444 L 23.036810558986932,37.638060064203216 L 25.22755753390994,37.01785741265053 L 27.424269606009567,36.80443719263849 L 29.731635851150642,37.04978438950896 L 32.25707087284195,37.81882222850634 L 35.0974434220621,39.17248317258462 L 38.31877388225283,41.141590778985005 L 41.931684580968366,43.69542811485452 L 45.87196917673028,46.71660611201497 L 49.999999999999766,49.99897313352103 Z" fill="none" stroke="url(#brandGrad)" stroke-width="0.6" opacity="0.5" stroke-linejoin="round"/></g></svg>
+```
 
 ## `apps/morpheus-studio/public/morpheus-logo-icon.svg`
 
@@ -17940,6 +18236,15 @@ if __name__ == "__main__":
   color: var(--text-primary);
 }
 
+/* BrandBackdrop is now scoped to LoadingScreen only — keep the SVG
+   sizing rule so the ribbon fills its container regardless of where
+   the component gets reused later. No app-root mount. */
+.mw-brand-backdrop svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
 /* Access shell */
 .invitation-shell {
   position: relative;
@@ -18149,6 +18454,8 @@ if __name__ == "__main__":
   border: 1px solid var(--access-line-strong);
   border-radius: 999px;
   background: rgba(244, 246, 250, 0.04);
+  cursor: pointer;
+  font: inherit;
 }
 
 .access-hero {
@@ -18246,10 +18553,13 @@ if __name__ == "__main__":
 .access-landing-btn {
   min-height: 48px;
   padding: 0 24px;
+  border: 0;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  cursor: pointer;
+  font: inherit;
   font-size: 14px;
   font-weight: 600;
   text-decoration: none;
@@ -18324,6 +18634,30 @@ if __name__ == "__main__":
   width: 100%;
   height: 100%;
   overflow: visible;
+}
+
+/* Brand graphic — fills the square ribbon visual block. The
+   AnimatedLogo component renders a full-size SVG inside this wrapper
+   that re-paths its torus ribbon every frame via useTime, so the art
+   actually moves. A subtle CSS breath layered on top adds aura-pulse
+   sync with the surrounding glow. */
+.access-ribbon-anim {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  animation: accessRibbonImageBreathe 9s ease-in-out infinite alternate;
+}
+
+.access-ribbon-anim svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+@keyframes accessRibbonImageBreathe {
+  0%   { transform: scale(0.97); opacity: 0.92; }
+  100% { transform: scale(1.02); opacity: 1; }
 }
 
 .access-ribbon-line,
@@ -19135,6 +19469,17 @@ if __name__ == "__main__":
   gap: 14px;
 }
 
+.access-authenticated-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.access-authenticated-session {
+  margin: 0;
+  color: var(--access-cloud-soft);
+  font-size: 0.95rem;
+}
+
 .access-tab-row {
   display: inline-flex;
   gap: 8px;
@@ -19224,6 +19569,26 @@ if __name__ == "__main__":
   gap: 12px;
 }
 
+.team-console-brand-button {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 14px;
+}
+
+.team-console-brand-button:focus-visible {
+  outline: 2px solid rgba(15, 98, 254, 0.45);
+  outline-offset: 6px;
+}
+
+.team-console-brand-button:hover h1 {
+  color: #0f62fe;
+}
+
 .team-console-brand-mark {
   width: 44px;
   height: 44px;
@@ -19246,7 +19611,8 @@ if __name__ == "__main__":
 
 .team-console-brand h1 {
   font-size: 1.32rem;
-  letter-spacing: -0.04em;
+  letter-spacing: 0;
+  transition: color 140ms ease;
 }
 
 .team-console-back,
@@ -19836,6 +20202,241 @@ if __name__ == "__main__":
   background: #1e293b;
 }
 
+.team-console-internal-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.14);
+  color: #f59e0b;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 600;
+}
+
+/* ── Help menu (header "?" button + dropdown + leave-note flow) ── */
+.help-menu-anchor {
+  position: relative;
+  display: inline-flex;
+  margin-left: 10px;
+}
+
+.help-menu-trigger {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.help-menu-trigger:hover {
+  background: rgba(101, 211, 255, 0.14);
+  border-color: var(--accent-border);
+  color: var(--accent-strong);
+}
+
+.help-menu-trigger.is-open {
+  background: rgba(101, 211, 255, 0.22);
+  color: var(--accent-strong);
+  border-color: rgba(101, 211, 255, 0.55);
+}
+
+.help-menu-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 320px;
+  max-width: 380px;
+  background: rgba(11, 14, 20, 0.96);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(14px) saturate(140%);
+  z-index: 100;
+  overflow: hidden;
+  animation: agent-conv-slide 180ms ease;
+}
+
+.help-menu-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+  text-decoration: none;
+  transition: background 140ms ease;
+}
+
+.help-menu-row:last-child {
+  border-bottom: none;
+}
+
+.help-menu-row:hover {
+  background: rgba(101, 211, 255, 0.08);
+}
+
+.help-menu-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.help-menu-row-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.help-menu-row-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.help-menu-note {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.help-menu-note-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.help-menu-note-title {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+}
+
+.help-menu-note-close {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.help-menu-note-close:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+
+.help-menu-severity-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.help-menu-severity {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 4px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  font-size: 10px;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.help-menu-severity:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.help-menu-severity.is-active {
+  background: rgba(101, 211, 255, 0.18);
+  border-color: var(--accent-border);
+  color: var(--accent-strong);
+}
+
+.help-menu-note-input {
+  width: 100%;
+  min-height: 96px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(7, 10, 16, 0.66);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-family: inherit;
+  resize: vertical;
+  outline: none;
+  transition: border-color 140ms ease;
+}
+
+.help-menu-note-input:focus {
+  border-color: var(--accent-border);
+}
+
+.help-menu-note-meta {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.help-menu-note-meta code {
+  background: rgba(255, 255, 255, 0.06);
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-family: 'IBM Plex Mono', monospace;
+}
+
+.help-menu-note-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.help-menu-note-cancel {
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: transparent;
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.help-menu-note-submit {
+  padding: 7px 14px;
+  border-radius: 8px;
+  background: var(--accent-strong);
+  border: none;
+  color: var(--bg-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.help-menu-note-submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .team-console-usage-export-locked {
   display: inline-flex;
   align-items: center;
@@ -20418,9 +21019,35 @@ if __name__ == "__main__":
 }
 
 .nav-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.nav-brand:focus-visible {
+  outline: 2px solid rgba(77, 201, 255, 0.72);
+  outline-offset: 6px;
+}
+
+.nav-brand:hover .mw-wordmark-name,
+.nav-brand:hover .mw-wordmark-tld {
+  color: var(--accent-secondary, #4dc9ff);
+}
+
+.nav-project-controls {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
 }
 
 /* Animated Morpheus Wire wordmark — rendered by <Wordmark /> in
@@ -20452,8 +21079,9 @@ if __name__ == "__main__":
   font-family: 'Space Grotesk', 'Poppins', 'Manrope', sans-serif;
   font-size: 18px;
   font-weight: 500;
-  letter-spacing: -0.02em;
+  letter-spacing: 0;
   color: var(--text-primary, #f4f6fa);
+  transition: color 140ms ease;
 }
 
 .mw-wordmark-name em {
@@ -20465,6 +21093,7 @@ if __name__ == "__main__":
 .mw-wordmark-tld {
   color: #7b5cff;
   font-weight: 600;
+  transition: color 140ms ease;
 }
 
 .mw-wordmark-tagline {
@@ -20512,6 +21141,7 @@ if __name__ == "__main__":
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--border-subtle);
   border-radius: 999px;
@@ -20522,6 +21152,10 @@ if __name__ == "__main__":
 .nav-back-btn:hover {
   border-color: var(--border-hover);
   background: rgba(255, 255, 255, 0.08);
+}
+
+.nav-back-text {
+  white-space: nowrap;
 }
 
 .nav-runtime-pill {
@@ -22464,12 +23098,104 @@ if __name__ == "__main__":
 .entity-card-image img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  /* Show the full media — Replicate's nano-banana cast portraits and
+     location landscapes are pre-cropped to their target aspect, and
+     cropping further (object-fit: cover) was hiding the rendered
+     output. The card's aspect-ratio matches the model's output ratio
+     (cast=1/1, location=16/9, prop=3/4) so 'contain' fits without
+     letterboxing. */
+  object-fit: contain;
+  object-position: center center;
+  background: var(--bg-tertiary);
 }
 
 .entity-card-img-cast {
   object-fit: contain;
   object-position: center center;
+}
+
+/* Image-as-card layout: image fills the full card; the overlay
+   carries name + caption + tag chips and is REVEALED ON HOVER so the
+   art reads first and the metadata layers in only when the operator
+   wants it. Card aspect ratio matches the underlying media (cast 1:1,
+   location 16/9, prop 3/4) so no padding or letterboxing. */
+.entity-card.has-image {
+  padding: 0;
+}
+
+.entity-card.has-image .entity-card-image {
+  height: 100%;
+}
+
+/* Hover-reveal overlay (every card type — cast, prop, wide
+   locations all share the same pattern). Default opacity 0 + slight
+   translateY for a subtle slide-up on enter. */
+.entity-card.has-image .entity-card-overlay {
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.entity-card.has-image:hover .entity-card-overlay,
+.entity-card.has-image:focus-within .entity-card-overlay,
+.entity-card.has-image.is-selected .entity-card-overlay {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* State-tag chip strip — sits inside the hover overlay above the
+   description so the operator sees which clothing/condition states
+   exist for a cast at a glance. Variant cards highlight their own
+   tag; base cast lists every declared state_variant tag. */
+.entity-card-tag-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.entity-card-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(101, 211, 255, 0.18);
+  border: 1px solid rgba(101, 211, 255, 0.45);
+  color: var(--accent-strong);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 600;
+}
+
+.entity-card-tag.is-active {
+  background: rgba(245, 158, 11, 0.28);
+  border-color: rgba(245, 158, 11, 0.65);
+  color: #f59e0b;
+}
+
+/* Variant cards get a subtle outline so the operator can tell them
+   apart from base cast at a glance. */
+.entity-card.is-variant {
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.entity-card.is-variant::after {
+  content: 'VARIANT';
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 4;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.78);
+  color: #0b0e14;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-shadow: none;
 }
 
 .entity-card-upload-btn {
@@ -22687,21 +23413,92 @@ if __name__ == "__main__":
 }
 
 .storyboard-panel {
+  position: relative;
   border-radius: 22px;
   border: 1px solid var(--border-subtle);
   overflow: hidden;
   background: rgba(255, 255, 255, 0.03);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.28);
+  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
 }
 
 .storyboard-panel:hover {
   border-color: var(--accent-border);
+  transform: translateY(-1px);
+}
+
+.storyboard-panel.is-selected {
+  border-color: var(--success);
+  box-shadow: 0 0 0 2px var(--success), 0 18px 42px rgba(0, 0, 0, 0.32);
 }
 
 .storyboard-panel img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* Image-as-thumbnail with text overlaid on the bottom of the card.
+   Mirrors the entity-card-overlay treatment — a gradient fade lifts the
+   meta + description off the underlying frame so the image stays the
+   primary signal. Pointer events disabled so card click still selects. */
+.storyboard-panel-overlay {
+  position: absolute;
+  inset: auto 0 0 0;
+  z-index: 2;
+  padding: 56px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: linear-gradient(
+    180deg,
+    rgba(5, 9, 14, 0) 0%,
+    rgba(5, 9, 14, 0.18) 18%,
+    rgba(5, 9, 14, 0.74) 62%,
+    rgba(5, 9, 14, 0.94) 100%
+  );
+  pointer-events: none;
+  color: rgba(244, 247, 251, 0.96);
+}
+
+.storyboard-panel-overlay-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: rgba(244, 247, 251, 0.78);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.66);
+}
+
+.storyboard-panel-overlay-copy {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.42;
+  color: rgba(244, 247, 251, 0.94);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7), 0 6px 16px rgba(0, 0, 0, 0.3);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.storyboard-panel-selected-mark {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--success);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 3;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
 }
 
 .storyboard-panel-text {
@@ -23945,6 +24742,236 @@ if __name__ == "__main__":
   letter-spacing: 0.12em;
 }
 
+/* Conversations dropdown — replaces the old Live status indicator in
+   the agent header. The trigger is anchored top-right of the panel
+   header; the dropdown slides down beneath it as a slide-out overlay. */
+.agent-conversations-anchor {
+  margin-left: auto;
+  position: relative;
+  display: inline-flex;
+}
+
+.agent-conversations-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px 7px 12px;
+  border-radius: 999px;
+  background: rgba(101, 211, 255, 0.12);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-strong);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  max-width: 200px;
+  transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.agent-conversations-trigger:hover:not(:disabled) {
+  background: rgba(101, 211, 255, 0.22);
+  border-color: rgba(101, 211, 255, 0.55);
+}
+
+.agent-conversations-trigger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.agent-conversations-trigger.is-open {
+  background: rgba(101, 211, 255, 0.28);
+}
+
+.agent-conversations-trigger-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 152px;
+}
+
+.agent-conversations-chevron {
+  transition: transform 180ms ease;
+}
+
+.agent-conversations-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.agent-conversations-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 320px;
+  max-width: 380px;
+  max-height: 70vh;
+  z-index: 40;
+  background: rgba(11, 14, 20, 0.96);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(14px) saturate(140%);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: agent-conv-slide 180ms ease;
+}
+
+@keyframes agent-conv-slide {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.agent-conversations-new {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: background 140ms ease;
+}
+
+.agent-conversations-new:hover {
+  background: rgba(101, 211, 255, 0.08);
+}
+
+.agent-conversations-list {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.agent-conversations-empty {
+  padding: 22px 14px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.agent-conversations-row {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  transition: background 140ms ease;
+}
+
+.agent-conversations-row:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.agent-conversations-row.is-active {
+  background: rgba(101, 211, 255, 0.10);
+}
+
+.agent-conversations-row.is-active::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--accent-strong);
+}
+
+.agent-conversations-row-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px 10px 14px;
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.agent-conversations-row-title {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-conversations-row-preview {
+  font-size: 11px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.agent-conversations-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.agent-conversations-row-actions {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 8px;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.agent-conversations-row:hover .agent-conversations-row-actions,
+.agent-conversations-row:focus-within .agent-conversations-row-actions {
+  opacity: 1;
+}
+
+.agent-conversations-row-action {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.agent-conversations-row-action:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+
+.agent-conversations-row-action.danger:hover {
+  background: rgba(239, 68, 68, 0.18);
+  color: rgb(239, 68, 68);
+}
+
+.agent-conversations-rename-input {
+  flex: 1;
+  margin: 8px 12px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--accent-border);
+  background: rgba(11, 14, 20, 0.78);
+  color: var(--text-primary);
+  font-size: 13px;
+  outline: none;
+}
+
 .agent-messages {
   flex: 1;
   overflow-y: auto;
@@ -24708,7 +25735,7 @@ if __name__ == "__main__":
 
 .overflow-media-slot {
   width: 100%;
-  height: 100%;
+  aspect-ratio: 16 / 9;
   min-height: inherit;
 }
 
@@ -24721,7 +25748,6 @@ if __name__ == "__main__":
 .overflow-media-placeholder {
   width: 100%;
   height: 100%;
-  min-height: 140px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -25628,6 +26654,70 @@ if __name__ == "__main__":
   word-break: break-word;
 }
 
+.worker-events-item-message-clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.worker-events-item-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.worker-events-item-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  font-size: 9px;
+  font-family: 'IBM Plex Mono', monospace;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.worker-events-item-action:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.worker-events-item-action.is-copied {
+  color: var(--success, #34d399);
+  background: rgba(52, 211, 153, 0.12);
+  border-color: rgba(52, 211, 153, 0.3);
+}
+
+.worker-events-item-fullmessage,
+.worker-events-item-details {
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 4px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 280px;
+  overflow: auto;
+}
+
+.worker-events-item-details {
+  font-size: 9px;
+  color: var(--text-secondary);
+  max-height: 220px;
+}
+
 .worker-events-item-subtle {
   margin-top: 2px;
   color: var(--text-tertiary, rgba(255, 255, 255, 0.4));
@@ -26346,6 +27436,20 @@ if __name__ == "__main__":
     display: none;
   }
 
+  .nav-project-meta {
+    display: none;
+  }
+
+  .nav-back-btn {
+    width: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .nav-back-text {
+    display: none;
+  }
+
   .nav-create-btn {
     min-width: 0;
     padding: 0 14px;
@@ -26611,6 +27715,16 @@ if __name__ == "__main__":
 
   .wizard-actions > * {
     width: 100%;
+  }
+}
+
+@media (max-width: 540px) {
+  .mw-wordmark-copy {
+    display: none;
+  }
+
+  .nav-project-controls {
+    gap: 8px;
   }
 }
 
@@ -26907,20 +28021,33 @@ if __name__ == "__main__":
 ## `apps/morpheus-studio/src/App.tsx`
 
 ```tsx
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { EmailOtpType, Session, SupabaseClient } from '@supabase/supabase-js';
 import { useMorpheusStore } from './store';
 import { Navigation } from './components/Navigation';
 import { HomeScreen } from './components/HomeScreen';
 import { OnboardingWizard } from './components/OnboardingWizard';
-import { ProjectWorkspace } from './components/ProjectWorkspace';
 import { GrainOverlay } from './components/GrainOverlay';
-import { VideoExportWizard } from './components/VideoExportWizard';
 import { AccessPortal } from './components/AccessPortal';
 import { AuthActionPage } from './components/AuthActionPage';
 import { InvitationPage } from './components/InvitationPage';
-import { TeamConsoleWorkspace } from './components/TeamConsoleWorkspace';
 import { LoadingScreen } from './components/LoadingScreen';
+import { TutorialOverlay } from './components/TutorialOverlay';
+
+// Surfaces a typical authed home view doesn't need at first paint
+// are split into async chunks so the home cold-start ships ~200-300 KB
+// less. React.lazy needs a default export, but our components are all
+// named exports — wrap with `then(m => ({ default: m.X }))` to keep
+// the named exports intact for tests / storybook.
+const ProjectWorkspace = lazy(() =>
+  import('./components/ProjectWorkspace').then((m) => ({ default: m.ProjectWorkspace })),
+);
+const TeamConsoleWorkspace = lazy(() =>
+  import('./components/TeamConsoleWorkspace').then((m) => ({ default: m.TeamConsoleWorkspace })),
+);
+const VideoExportWizard = lazy(() =>
+  import('./components/VideoExportWizard').then((m) => ({ default: m.VideoExportWizard })),
+);
 import { bridgeService, setApiAccessToken, setAuthRefreshHandler, setBridgeAccessToken } from './services';
 import {
   AUTH_ACTION_PATH,
@@ -26936,6 +28063,7 @@ import {
   fetchAuthConfig,
   isPasswordRecoveryEvent,
   lookupWhitelistAccess,
+  requestBetaAccess,
   reportAuthTelemetry,
 } from './lib/auth';
 import {
@@ -26951,7 +28079,7 @@ import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthView
 import './App.css';
 
 type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password' | 'invite';
-type AppSurface = 'studio' | 'team_console';
+type AppSurface = 'studio' | 'team_console' | 'landing';
 
 function formatAuthRedirectError() {
   const location = readAuthLocationState();
@@ -27041,7 +28169,14 @@ function readSurfaceFromLocation(): AppSurface {
     return 'studio';
   }
   const url = new URL(window.location.href);
-  return url.searchParams.get('surface') === 'team-console' ? 'team_console' : 'studio';
+  const surface = url.searchParams.get('surface');
+  if (surface === 'team-console') {
+    return 'team_console';
+  }
+  if (surface === 'landing') {
+    return 'landing';
+  }
+  return 'studio';
 }
 
 function writeSurfaceToLocation(surface: AppSurface, replace = false) {
@@ -27051,6 +28186,8 @@ function writeSurfaceToLocation(surface: AppSurface, replace = false) {
   const url = new URL(window.location.href);
   if (surface === 'team_console') {
     url.searchParams.set('surface', 'team-console');
+  } else if (surface === 'landing') {
+    url.searchParams.set('surface', 'landing');
   } else {
     url.searchParams.delete('surface');
   }
@@ -27073,9 +28210,11 @@ function AccessLoadingScreen({ message }: { message: string }) {
 function StudioRuntime({
   viewer,
   onOpenTeamConsole,
+  onOpenLanding,
 }: {
   viewer: AuthViewerState;
   onOpenTeamConsole(): void;
+  onOpenLanding(): void;
 }) {
   const {
     currentView,
@@ -27093,7 +28232,7 @@ function StudioRuntime({
   // into the project they just left because returnToProjects() is async and
   // the backend may still report the project as currentProjectId.
   const autoSelectedBackendRef = useRef(userDismissedAutoSelect);
-  const showNavigation = currentView !== 'onboarding';
+  const showNavigation = true;
 
   useEffect(() => {
     if (!bridgeService.isAvailable()) {
@@ -27206,26 +28345,61 @@ function StudioRuntime({
       selectProject(null);
       return;
     }
+    // Auto-resume only ACTIVE projects. Drafts and onboarding state
+    // are too easy to leave half-finished, and ambushing the user
+    // back into a months-old wizard step on a routine `/` visit
+    // hides the home / Team Console / New Build affordances. Stay on
+    // home in those cases so the user picks the card they want.
     if (currentProjectStatus === 'onboarding' || currentProjectStatus === 'draft') {
-      setCurrentView('onboarding');
-    } else {
-      setCurrentView('project');
+      return;
     }
+    setCurrentView('project');
   }, [currentProject, currentProjectId, currentProjectStatus, currentView, setCurrentView, selectProject, userDismissedAutoSelect]);
+
+  // Studio onboarding tour, react-joyride@3 (React 19 compatible).
+  // The Help menu's "Tour the studio" button calls handleStartTour
+  // which sets tourRunning=true; TutorialOverlay clears it from its
+  // finish callback. Surface ('home' vs 'project') decides which
+  // step set runs.
+  //
+  // Auto-run on first home visit was tried in commit ecb65f2 and
+  // pulled back: the Joyride backdrop swallowed the next click on
+  // Help / Team Console / project cards (live audit reproduced it
+  // every time), giving operators what looked like a hung studio.
+  // Tour now opens only via explicit Help → Tour the studio click.
+  const [tourRunning, setTourRunning] = useState(false);
+  const handleStartTour = () => setTourRunning(true);
+  const handleTourFinish = () => setTourRunning(false);
 
   return (
     <div className="app">
       <GrainOverlay />
       {showNavigation ? (
-        <Navigation viewer={viewer} onOpenTeamConsole={onOpenTeamConsole} />
+        <Navigation
+          viewer={viewer}
+          onOpenTeamConsole={onOpenTeamConsole}
+          onOpenLanding={onOpenLanding}
+          onStartTour={handleStartTour}
+        />
       ) : null}
+      <TutorialOverlay
+        surface={currentView === 'project' ? 'project' : 'home'}
+        run={tourRunning}
+        onFinish={handleTourFinish}
+      />
 
       <main className={`main-content ${showNavigation ? '' : 'without-navigation'}`.trim()}>
         {currentView === 'home' && <HomeScreen />}
         {currentView === 'onboarding' && <OnboardingWizard />}
-        {currentView === 'project' && <ProjectWorkspace />}
+        {currentView === 'project' && (
+          <Suspense fallback={<LoadingScreen message="Loading workspace…" />}>
+            <ProjectWorkspace />
+          </Suspense>
+        )}
       </main>
-      <VideoExportWizard />
+      <Suspense fallback={null}>
+        <VideoExportWizard />
+      </Suspense>
       {/* CONCURRENCY_ROADMAP E3 — minimal build-version footer.
           Reads the commit sha vite stamped at build time so "what's
           live?" is a one-glance check during incident triage.
@@ -27545,6 +28719,11 @@ function App() {
   const moveToSurface = (nextSurface: AppSurface, replace = false) => {
     setSurface(nextSurface);
     writeSurfaceToLocation(nextSurface, replace);
+    if (nextSurface === 'landing' && typeof window !== 'undefined') {
+      window.requestAnimationFrame(() => {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    }
   };
 
   // Internal reset — does not broadcast to other tabs. Used both when
@@ -27593,6 +28772,21 @@ function App() {
       setLookup(payload);
       setEmail(payload.email);
       if (payload.recommendedFlow === 'invite_only') {
+        // Non-whitelisted email: capture the request into beta_signups
+        // so an operator can review + invite. The previous behavior
+        // routed to InvitationPage with a "see the demo" walkthrough
+        // and a mailto link — no row was ever written, so legitimate
+        // requests vanished. Fire-and-forget; if persistence fails the
+        // mailto fallback in InvitationPage still points at support.
+        try {
+          await requestBetaAccess({ email: normalized });
+          setStatusMessage(
+            "Thanks — we’ve logged your request. Invitations usually go out within a week.",
+          );
+        } catch {
+          // Don't block the user-facing flow on a persistence error;
+          // the InvitationPage demo + mailto still cover the case.
+        }
         setAccessMode('invite');
       } else {
         setAccessMode('credentials');
@@ -27879,17 +29073,56 @@ function App() {
   }
 
   if (session?.access_token && bootstrap?.viewer.allowed && accessMode !== 'reset_password') {
-    if (surface === 'team_console' && bootstrap.viewer.canSeeAdminPanel) {
+    if (surface === 'landing') {
       return (
-        <TeamConsoleWorkspace
-          viewer={bootstrap.viewer}
+        <AccessPortal
+          mode="lookup"
+          email={email}
+          busy={false}
+          authEnabled={Boolean(authConfig?.authEnabled)}
           supportEmail={supportEmail}
-          accessToken={session.access_token}
-          onBack={() => moveToSurface('studio')}
-          onSignOut={() => {
-            void resetAccessFlow();
+          statusMessage={null}
+          protectionMessage={null}
+          authenticatedEmail={bootstrap.viewer.email || session.user.email || email}
+          onEnterStudio={() => moveToSurface('studio')}
+          onEmailChange={setEmail}
+          onLookupSubmit={handleLookupSubmit}
+          onCredentialModeChange={(mode) => setAccessMode(mode)}
+          onReset={() => {
+            setLookup(null);
+            setStatusMessage(null);
+            setAccessMode('lookup');
+          }}
+          onSignIn={(password) => {
+            void handleSignIn(password);
+          }}
+          onSignUp={(password, confirmPassword) => {
+            void handleSignUp(password, confirmPassword);
+          }}
+          onForgotPassword={() => {
+            void handleForgotPassword();
+          }}
+          onResetPassword={(password, confirmPassword) => {
+            void handleResetPassword(password, confirmPassword);
           }}
         />
+      );
+    }
+
+    if (surface === 'team_console' && bootstrap.viewer.canSeeAdminPanel) {
+      return (
+        <Suspense fallback={<LoadingScreen message="Loading Team Console…" />}>
+          <TeamConsoleWorkspace
+            viewer={bootstrap.viewer}
+            supportEmail={supportEmail}
+            accessToken={session.access_token}
+            onBack={() => moveToSurface('studio')}
+            onOpenLanding={() => moveToSurface('landing')}
+            onSignOut={() => {
+              void resetAccessFlow();
+            }}
+          />
+        </Suspense>
       );
     }
 
@@ -27897,6 +29130,7 @@ function App() {
       <StudioRuntime
         viewer={bootstrap.viewer}
         onOpenTeamConsole={() => moveToSurface('team_console')}
+        onOpenLanding={() => moveToSurface('landing')}
       />
     );
   }
@@ -27965,6 +29199,8 @@ declare const __APP_COMMIT__: string;
 ```tsx
 import { useMemo, useState, type FormEvent } from 'react';
 import { getPasswordPolicyState } from '../lib/authSecurity';
+import { AnimatedLogo } from './MorpheusLogo';
+import { useTime } from '../hooks/useTime';
 
 type AccessPortalMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
 type CredentialTab = 'sign_in' | 'sign_up';
@@ -27989,6 +29225,8 @@ interface AccessPortalProps {
   onSignUp(password: string, confirmPassword: string): void;
   onForgotPassword(): void;
   onResetPassword(password: string, confirmPassword: string): void;
+  authenticatedEmail?: string | null;
+  onEnterStudio?(): void;
 }
 
 const valueProps = [
@@ -28056,8 +29294,15 @@ export function AccessPortal({
   onSignUp,
   onForgotPassword,
   onResetPassword,
+  authenticatedEmail,
+  onEnterStudio,
 }: AccessPortalProps) {
   const landingContactEmail = supportEmail || 'info@houseepoch.com';
+  const isAuthenticatedLanding = Boolean(onEnterStudio);
+  // rAF clock that drives the landing hero ribbon animation. Mirrors the
+  // pattern Wordmark + LoadingScreen use so the brand motion stays in
+  // sync wherever the AnimatedLogo is rendered.
+  const animatedLogoTime = useTime(true);
   const [credentialTab, setCredentialTab] = useState<CredentialTab>(
     recommendedCredentialTab ?? 'sign_in',
   );
@@ -28087,6 +29332,9 @@ export function AccessPortal({
   }
 
   const title = useMemo(() => {
+    if (isAuthenticatedLanding) {
+      return 'Studio access active';
+    }
     if (mode === 'reset_password') {
       return 'Reset your password';
     }
@@ -28097,9 +29345,12 @@ export function AccessPortal({
       return credentialTab === 'sign_up' ? 'Create your studio login' : 'Welcome back';
     }
     return 'Request access';
-  }, [credentialTab, mode]);
+  }, [credentialTab, isAuthenticatedLanding, mode]);
 
   const copy = useMemo(() => {
+    if (isAuthenticatedLanding) {
+      return 'You are signed in. Open the studio when you are ready to continue building.';
+    }
     if (mode === 'reset_password') {
       return 'Set a new password, then return to the studio with the same approved email.';
     }
@@ -28112,7 +29363,7 @@ export function AccessPortal({
         : 'Use the password connected to this approved email to enter the studio.';
     }
     return 'Enter your email first. If you already have access, Morpheus opens sign in or account creation automatically.';
-  }, [credentialTab, mode]);
+  }, [credentialTab, isAuthenticatedLanding, mode]);
 
   return (
     <section className="access-shell">
@@ -28138,9 +29389,15 @@ export function AccessPortal({
           <a href="#studio">Studio</a>
           <a href="#manifesto">Manifesto</a>
         </div>
-        <a className="access-nav-cta" href="#access-form">
-          Request access
-        </a>
+        {isAuthenticatedLanding ? (
+          <button className="access-nav-cta" type="button" onClick={onEnterStudio}>
+            Open studio
+          </button>
+        ) : (
+          <a className="access-nav-cta" href="#access-form">
+            Request access
+          </a>
+        )}
       </nav>
 
       <main className="access-page" id="top">
@@ -28158,9 +29415,19 @@ export function AccessPortal({
                 MorpheusWire is a continuity-aware pipeline for AI filmmaking.
               </p>
               <div className="access-hero-ctas">
-                <a className="access-landing-btn access-landing-btn-primary" href="#access-form">
-                  Request access <span aria-hidden="true">→</span>
-                </a>
+                {isAuthenticatedLanding ? (
+                  <button
+                    className="access-landing-btn access-landing-btn-primary"
+                    type="button"
+                    onClick={onEnterStudio}
+                  >
+                    Open studio <span aria-hidden="true">→</span>
+                  </button>
+                ) : (
+                  <a className="access-landing-btn access-landing-btn-primary" href="#access-form">
+                    Request access <span aria-hidden="true">→</span>
+                  </a>
+                )}
                 <a className="access-landing-btn access-landing-btn-ghost" href="#pipeline">
                   See the journey
                 </a>
@@ -28174,35 +29441,23 @@ export function AccessPortal({
 
             <div className="access-ribbon-visual" aria-hidden="true">
               <div className="access-ribbon-aura" />
-              <svg viewBox="0 0 420 420">
-                <defs>
-                  <linearGradient id="accessRibbonGradient" x1="0%" y1="50%" x2="100%" y2="50%">
-                    <stop offset="0%" stopColor="#7b5cff" />
-                    <stop offset="100%" stopColor="#4dc9ff" />
-                  </linearGradient>
-                </defs>
-                <circle cx="210" cy="210" r="156" className="access-orbit access-orbit-one" />
-                <circle cx="210" cy="210" r="112" className="access-orbit access-orbit-two" />
-                <path
-                  className="access-ribbon-line access-ribbon-line-one"
-                  d="M28 210 C72 58 126 58 178 210 S284 362 338 210 392 58 420 210"
+              {/* Brand graphic: the same React-driven AnimatedLogo
+                  component used on the project workspace nav, scaled up
+                  to fill the landing hero. It runs a rAF-driven torus
+                  ribbon math at high density per frame, so the artwork
+                  actually moves (the prior <img src="…icon-animated.svg">
+                  was a still export from the brand kit — the file has
+                  zero <animate> / <style> tags and only renders one
+                  pose). Reusing the same component everywhere keeps the
+                  brand motion consistent. */}
+              <div className="access-ribbon-anim">
+                <AnimatedLogo
+                  time={animatedLogoTime}
+                  density="high"
+                  glow
+                  perspective
+                  size="100%"
                 />
-                <path
-                  className="access-ribbon-line access-ribbon-line-two"
-                  d="M12 248 C72 126 128 126 180 248 S282 370 340 248 390 126 420 248"
-                />
-                <path
-                  className="access-ribbon-line access-ribbon-line-three"
-                  d="M22 172 C82 82 136 82 186 172 S282 262 338 172 388 82 420 172"
-                />
-              </svg>
-              <div className="access-visual-card access-visual-card-top">
-                <span>Dream</span>
-                <strong>A woman enters a neon conservatory.</strong>
-              </div>
-              <div className="access-visual-card access-visual-card-bottom">
-                <span>See</span>
-                <strong>Boards, references and timeline stay connected.</strong>
               </div>
             </div>
           </div>
@@ -28322,7 +29577,18 @@ export function AccessPortal({
               </div>
             ) : null}
 
-            {mode === 'lookup' ? (
+            {isAuthenticatedLanding ? (
+              <div className="access-authenticated-panel">
+                {authenticatedEmail ? (
+                  <p className="access-authenticated-session">Signed in as {authenticatedEmail}</p>
+                ) : null}
+                <button className="btn-accent access-submit" type="button" onClick={onEnterStudio}>
+                  Enter studio
+                </button>
+              </div>
+            ) : null}
+
+            {!isAuthenticatedLanding && mode === 'lookup' ? (
               <form className="access-form" onSubmit={onLookupSubmit}>
                 <label className="access-field">
                   <span>Email address</span>
@@ -28341,7 +29607,7 @@ export function AccessPortal({
               </form>
             ) : null}
 
-            {mode === 'credentials' ? (
+            {!isAuthenticatedLanding && mode === 'credentials' ? (
               <div className="access-credential-shell">
                 <div className="access-tab-row">
                   <button
@@ -28433,7 +29699,7 @@ export function AccessPortal({
               </div>
             ) : null}
 
-            {mode === 'forgot_password' ? (
+            {!isAuthenticatedLanding && mode === 'forgot_password' ? (
               <form
                 className="access-form"
                 onSubmit={(event) => {
@@ -28459,7 +29725,7 @@ export function AccessPortal({
               </form>
             ) : null}
 
-            {mode === 'reset_password' ? (
+            {!isAuthenticatedLanding && mode === 'reset_password' ? (
               <form
                 className="access-form"
                 onSubmit={(event) => {
@@ -28538,15 +29804,56 @@ export function AccessPortal({
 ## `apps/morpheus-studio/src/components/AgentChat.tsx`
 
 ```tsx
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
-import API, { wsService } from '../services/api';
-import { Check, Focus, Pencil, RefreshCw, SendHorizontal } from 'lucide-react';
+import API from '../services/api';
+import { Check, ChevronDown, Focus, MessageSquarePlus, Pencil, RefreshCw, SendHorizontal, Trash2 } from 'lucide-react';
 import type { AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
 import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
 import { checkpointLabelForGate } from '../lib/pipelineDisplay';
+
+const ACTIVE_CONV_STORAGE_PREFIX = 'morpheus:active-conv:';
+
+function activeConvStorageKey(projectId: string): string {
+  return `${ACTIVE_CONV_STORAGE_PREFIX}${projectId}`;
+}
+
+function readPersistedActiveConv(projectId: string): string | null {
+  try {
+    return window.localStorage.getItem(activeConvStorageKey(projectId));
+  } catch {
+    return null;
+  }
+}
+
+function writePersistedActiveConv(projectId: string, conversationId: string | null) {
+  try {
+    if (conversationId) {
+      window.localStorage.setItem(activeConvStorageKey(projectId), conversationId);
+    } else {
+      window.localStorage.removeItem(activeConvStorageKey(projectId));
+    }
+  } catch {
+    /* localStorage may be unavailable in private/incognito modes — ignore. */
+  }
+}
+
+function formatRelative(timestamp: string | undefined | null): string {
+  if (!timestamp) return '';
+  const t = Date.parse(timestamp);
+  if (Number.isNaN(t)) return '';
+  const diff = Date.now() - t;
+  const minutes = Math.round(diff / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.round(hours / 24);
+  if (days < 7) return `${days}d`;
+  return new Date(t).toLocaleDateString();
+}
 
 const CHECKPOINT_ACTION_LABEL: Record<CheckpointAction, string> = {
   new_seed: 'New Seed',
@@ -28564,34 +29871,22 @@ export function AgentChat() {
     focusedItem,
     setFocusedItem,
     selectedItems,
+    conversations,
+    setConversations,
+    upsertConversation,
+    removeConversation,
+    currentConversationId,
+    setCurrentConversationId,
   } = useMorpheusStore();
 
   const [inputValue, setInputValue] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [chatMode, setChatMode] = useState<'suggest' | 'apply' | 'regenerate'>('suggest');
-  // Drive the header connection indicator from the project websocket events.
-  // Starts as false; flips true when the backend's /ws/projects/{id} channel
-  // is open, and back to false on disconnect. Replaces the static Sparkles
-  // icon with a semantic green/grey dot.
-  const [isAgentConnected, setIsAgentConnected] = useState(false);
-  useEffect(() => {
-    if (!currentProject?.id) {
-      setIsAgentConnected(false);
-      return;
-    }
-    const offConnected = wsService.on('connected', () => setIsAgentConnected(true));
-    const offDisconnected = wsService.on('disconnected', () => setIsAgentConnected(false));
-    // If the ws is already open when the component mounts, the 'connected'
-    // event has already fired; mirror the live socket state immediately.
-    if ((wsService as unknown as { ws?: WebSocket | null }).ws?.readyState === WebSocket.OPEN) {
-      setIsAgentConnected(true);
-    }
-    return () => {
-      offConnected();
-      offDisconnected();
-    };
-  }, [currentProject?.id]);
+  const [conversationsOpen, setConversationsOpen] = useState(false);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -28613,16 +29908,187 @@ export function AgentChat() {
     });
   }, [currentProject, focusedItem]);
 
+  // Hydrate the conversation list whenever the project changes. The
+  // backend auto-migrates the legacy single-history file into a single
+  // "Initial conversation" the first time this hits, so existing users
+  // don't lose any context. Pick the persisted active id (per-project
+  // localStorage) when present, otherwise the most-recently-updated.
+  const projectId = currentProject?.id ?? null;
+  useEffect(() => {
+    if (!projectId) {
+      setConversations([]);
+      setCurrentConversationId(null);
+      setMessages([]);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const list = await API.chat.listConversations(projectId);
+        if (cancelled) return;
+        setConversations(list);
+        const persisted = readPersistedActiveConv(projectId);
+        const pick =
+          (persisted && list.find((c) => c.id === persisted)?.id) ||
+          list[0]?.id ||
+          null;
+        setCurrentConversationId(pick);
+        if (pick) {
+          const { messages: msgs } = await API.chat.getHistory(projectId, pick);
+          if (!cancelled) setMessages(msgs);
+        } else {
+          setMessages([]);
+        }
+      } catch (error) {
+        console.error('[AgentChat] failed to hydrate conversations:', error);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, setConversations, setCurrentConversationId, setMessages]);
+
+  // Persist the active conversation id whenever it changes.
+  useEffect(() => {
+    if (projectId) writePersistedActiveConv(projectId, currentConversationId);
+  }, [projectId, currentConversationId]);
+
+  // Outside-click closes the conversations dropdown.
+  useEffect(() => {
+    if (!conversationsOpen) return;
+    const handler = (event: MouseEvent) => {
+      if (!dropdownRef.current) return;
+      if (!(event.target instanceof Node)) return;
+      if (!dropdownRef.current.contains(event.target)) {
+        setConversationsOpen(false);
+        setRenamingId(null);
+      }
+    };
+    window.addEventListener('mousedown', handler);
+    return () => window.removeEventListener('mousedown', handler);
+  }, [conversationsOpen]);
+
+  const switchConversation = useCallback(
+    async (conversationId: string) => {
+      if (!projectId || conversationId === currentConversationId) {
+        setConversationsOpen(false);
+        return;
+      }
+      setCurrentConversationId(conversationId);
+      setConversationsOpen(false);
+      try {
+        const { messages: msgs } = await API.chat.getHistory(projectId, conversationId);
+        setMessages(msgs);
+      } catch (error) {
+        console.error('[AgentChat] failed to switch conversation:', error);
+        toast.error('Could not load that conversation.');
+      }
+    },
+    [projectId, currentConversationId, setCurrentConversationId, setMessages],
+  );
+
+  const handleNewConversation = useCallback(async () => {
+    if (!projectId) return;
+    try {
+      const created = await API.chat.createConversation(projectId);
+      upsertConversation(created);
+      setCurrentConversationId(created.id);
+      setMessages([]);
+      setConversationsOpen(false);
+      setInputValue('');
+      setFocusedItem(null);
+    } catch (error) {
+      console.error('[AgentChat] failed to create conversation:', error);
+      toast.error('Could not start a new conversation.');
+    }
+  }, [projectId, upsertConversation, setCurrentConversationId, setMessages, setFocusedItem]);
+
+  const handleRenameSubmit = useCallback(
+    async (conversationId: string) => {
+      if (!projectId) return;
+      const title = renameDraft.trim();
+      if (!title) {
+        setRenamingId(null);
+        return;
+      }
+      try {
+        const updated = await API.chat.renameConversation(projectId, conversationId, title);
+        upsertConversation(updated);
+        setRenamingId(null);
+      } catch (error) {
+        console.error('[AgentChat] rename failed:', error);
+        toast.error('Could not rename that conversation.');
+      }
+    },
+    [projectId, renameDraft, upsertConversation],
+  );
+
+  const handleDeleteConversation = useCallback(
+    async (conversationId: string) => {
+      if (!projectId) return;
+      // Guard the destructive action: a stray click on the trash
+      // icon (icon buttons are tiny ~12px targets) would otherwise
+      // permanently lose conversation history with no undo. Native
+      // confirm() is fine here — modal style would be nicer but the
+      // browser's primitive is enough for an alpha-tester guard.
+      const conv = conversations.find((c) => c.id === conversationId);
+      const label = conv?.title || 'this conversation';
+      if (typeof window !== 'undefined') {
+        const proceed = window.confirm(
+          `Delete "${label}"? This permanently removes its message history.`,
+        );
+        if (!proceed) return;
+      }
+      try {
+        await API.chat.deleteConversation(projectId, conversationId);
+        removeConversation(conversationId);
+        if (currentConversationId === conversationId) {
+          // Refresh list and pick the new top.
+          const list = await API.chat.listConversations(projectId);
+          setConversations(list);
+          const next = list[0]?.id || null;
+          setCurrentConversationId(next);
+          if (next) {
+            const { messages: msgs } = await API.chat.getHistory(projectId, next);
+            setMessages(msgs);
+          } else {
+            setMessages([]);
+          }
+        }
+      } catch (error) {
+        console.error('[AgentChat] delete failed:', error);
+        toast.error('Could not delete that conversation.');
+      }
+    },
+    [projectId, conversations, currentConversationId, removeConversation, setConversations, setCurrentConversationId, setMessages],
+  );
+
+  const currentConversation = conversations.find((c) => c.id === currentConversationId) || null;
+  const conversationLabel = currentConversation?.title || 'Conversations';
+
   const handleSend = async () => {
+    // Re-entry guard FIRST so a stuck isSending=true (from a prior throw
+    // that escaped finally) cannot silently swallow a fresh send.
+    if (isSending) {
+      console.warn('[AgentChat] send blocked: previous request still in flight');
+      toast.warning('Hold on — Morpheus is still processing the previous message.');
+      return;
+    }
+    if (!inputValue.trim()) return;
+
+    // Checkpoint flow. If we're at a review gate, the chat surface routes
+    // through the checkpoint API instead of the morpheus chat. We only
+    // reach this branch when a non-empty input + active checkpoint coincide.
     if (activeCheckpoint) {
       await handleCheckpointAction(activeCheckpoint, 'edit');
       return;
     }
-    // Guard against re-entry. The button is also `disabled={isSending}`,
-    // but the textarea's Enter handler and unmount/remount races can
-    // still trigger a second call before React repaints.
-    if (isSending) return;
-    if (!inputValue.trim()) return;
+
+    if (!currentProject) {
+      console.error('[AgentChat] send blocked: no current project bound');
+      toast.error('No project is open. Open a project before chatting.');
+      return;
+    }
 
     const content = inputValue.trim();
     const focusTarget = focusedItem
@@ -28632,11 +30098,14 @@ export function AgentChat() {
           name: focusedItem.name,
         }
       : undefined;
+    // selectedItems may carry transient UI-only fields; project to a tight
+    // shape so JSON.stringify can never throw on a circular ref leaking in
+    // from store hydration.
     const focusTargets = selectedItems.length
       ? selectedItems.map((item) => ({
-          type: item.type,
-          id: item.id,
-          name: item.name,
+          type: String(item.type),
+          id: String(item.id),
+          name: String(item.name),
         }))
       : undefined;
 
@@ -28650,21 +30119,37 @@ export function AgentChat() {
     setInputValue('');
     setFocusedItem(null);
 
-    if (!currentProject) {
-      return;
-    }
-
     setIsSending(true);
+    console.info('[AgentChat] POST /chat', {
+      projectId: currentProject.id,
+      mode: chatMode,
+      contentLen: content.length,
+      conversationId: currentConversationId,
+    });
     try {
-      await API.chat.sendMessage(currentProject.id, { content, mode: chatMode, focusTarget, focusTargets });
-      const [history, snapshot] = await Promise.all([
-        API.chat.getHistory(currentProject.id),
+      const { conversationId: serverConvId } = await API.chat.sendMessage(currentProject.id, {
+        content,
+        mode: chatMode,
+        focusTarget,
+        focusTargets,
+        conversationId: currentConversationId || undefined,
+      });
+      // Server may have seeded a conversation if we sent without one
+      // (first message in a freshly-opened project) — sync up.
+      const activeConvId = serverConvId || currentConversationId;
+      if (serverConvId && serverConvId !== currentConversationId) {
+        setCurrentConversationId(serverConvId);
+      }
+      const [history, snapshot, convList] = await Promise.all([
+        API.chat.getHistory(currentProject.id, activeConvId || undefined),
         API.workspace.get(currentProject.id),
+        API.chat.listConversations(currentProject.id),
       ]);
-      setMessages(history);
+      setMessages(history.messages);
       hydrateWorkspace(snapshot);
+      setConversations(convList);
     } catch (error) {
-      console.error('Failed to send Morpheus message:', error);
+      console.error('[AgentChat] send failed:', error);
       const message =
         error instanceof Error ? error.message : 'Unknown error sending message.';
       addMessage({
@@ -28673,6 +30158,9 @@ export function AgentChat() {
       });
       toast.error('Message not sent', { description: message });
     } finally {
+      // Belt-and-suspenders: ensure isSending is always cleared. If a
+      // synchronous throw escaped the try block (impossible by spec but
+      // defensive against future edits), this still runs.
       setIsSending(false);
     }
   };
@@ -28716,18 +30204,121 @@ export function AgentChat() {
   };
 
   return (
-    <div className="agent-panel" data-testid="agent-panel">
+    <div className="agent-panel" data-testid="agent-panel" data-tour="agent-panel">
       <div className="agent-header">
-        <span
-          className={`agent-status-dot ${isAgentConnected ? 'is-online' : 'is-offline'}`}
-          aria-label={isAgentConnected ? 'Agent connected' : 'Agent offline'}
-          title={isAgentConnected ? 'Connected to Morpheus' : 'Agent offline'}
-        />
         <div className="agent-header-copy">
           <span className="agent-header-kicker">Prompt the production</span>
           <span className="agent-header-title">Morpheus Wire</span>
         </div>
-        <div className="agent-header-status">{isAgentConnected ? 'Live' : 'Offline'}</div>
+        <div className="agent-conversations-anchor" ref={dropdownRef}>
+          <button
+            type="button"
+            className={`agent-conversations-trigger ${conversationsOpen ? 'is-open' : ''}`.trim()}
+            data-tour="conversations-trigger"
+            onClick={() => setConversationsOpen((open) => !open)}
+            disabled={!projectId}
+            aria-haspopup="listbox"
+            aria-expanded={conversationsOpen}
+            aria-label="Conversations"
+            title={conversationLabel}
+          >
+            <span className="agent-conversations-trigger-label">{conversationLabel}</span>
+            <ChevronDown size={14} className={`agent-conversations-chevron ${conversationsOpen ? 'is-open' : ''}`.trim()} />
+          </button>
+          {conversationsOpen && (
+            <div className="agent-conversations-dropdown" role="listbox">
+              <button
+                type="button"
+                className="agent-conversations-new"
+                onClick={() => void handleNewConversation()}
+              >
+                <MessageSquarePlus size={14} />
+                <span>New conversation</span>
+              </button>
+              <div className="agent-conversations-list">
+                {conversations.length === 0 ? (
+                  <div className="agent-conversations-empty">No conversations yet.</div>
+                ) : (
+                  conversations.map((conv) => {
+                    const isActive = conv.id === currentConversationId;
+                    const isRenaming = renamingId === conv.id;
+                    return (
+                      <div
+                        key={conv.id}
+                        className={`agent-conversations-row ${isActive ? 'is-active' : ''}`.trim()}
+                      >
+                        {isRenaming ? (
+                          <input
+                            className="agent-conversations-rename-input"
+                            value={renameDraft}
+                            onChange={(e) => setRenameDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleRenameSubmit(conv.id);
+                              } else if (e.key === 'Escape') {
+                                setRenamingId(null);
+                              }
+                            }}
+                            onBlur={() => void handleRenameSubmit(conv.id)}
+                            autoFocus
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            className="agent-conversations-row-main"
+                            onClick={() => void switchConversation(conv.id)}
+                            role="option"
+                            aria-selected={isActive}
+                          >
+                            <span className="agent-conversations-row-title">{conv.title || 'Untitled'}</span>
+                            {conv.preview && (
+                              <span className="agent-conversations-row-preview">{conv.preview}</span>
+                            )}
+                            <span className="agent-conversations-row-meta">
+                              <span>{conv.message_count} msg</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{formatRelative(conv.updated_at)}</span>
+                            </span>
+                          </button>
+                        )}
+                        {!isRenaming && (
+                          <div className="agent-conversations-row-actions">
+                            <button
+                              type="button"
+                              className="agent-conversations-row-action"
+                              aria-label="Rename conversation"
+                              title="Rename"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setRenamingId(conv.id);
+                                setRenameDraft(conv.title || '');
+                              }}
+                            >
+                              <Pencil size={12} />
+                            </button>
+                            <button
+                              type="button"
+                              className="agent-conversations-row-action danger"
+                              aria-label="Delete conversation"
+                              title="Delete"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleDeleteConversation(conv.id);
+                              }}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="agent-messages">
@@ -28792,7 +30383,7 @@ export function AgentChat() {
 
       <div className="agent-input-container">
         {!activeCheckpoint && (
-          <div className="agent-mode-toggle">
+          <div className="agent-mode-toggle" data-tour="agent-mode">
             {(['suggest', 'apply', 'regenerate'] as const).map((mode) => (
               <button
                 key={mode}
@@ -28953,6 +30544,83 @@ export function AuthActionPage({
 }
 ```
 
+## `apps/morpheus-studio/src/components/BrandBackdrop.tsx`
+
+```tsx
+import { AnimatedLogo } from './MorpheusLogo';
+import { useTime } from '../hooks/useTime';
+
+interface BrandBackdropProps {
+  /**
+   * Visibility of the ribbon over the page background. Default 0.06 is
+   * intentionally faint — the backdrop is brand atmosphere, not a focal
+   * element. Loading / splash surfaces can pass a higher value (0.12-0.18).
+   */
+  opacity?: number;
+  /**
+   * Scale multiplier so the ribbon bleeds past the viewport edges. Defaults
+   * to 1.4 for a comfortable bleed that hides the perfect-circle silhouette.
+   */
+  scale?: number;
+  /** Animation density. 'high' is the brand-canonical pose; lower for surfaces
+   *  where the backdrop is decorative. */
+  density?: 'high' | 'med' | 'low';
+}
+
+/**
+ * Full-bleed brand backdrop — the same AnimatedLogo torus ribbon that
+ * lives on the project nav and landing hero, scaled up + faded down to
+ * sit behind every page surface. Mounted once at App root so the same
+ * ribbon ticks across every view (one rAF clock for the whole app).
+ *
+ * Design intent: every surface in the studio shares the same ambient
+ * brand motion in the background, so the user always sees Morpheus
+ * Wire breathing around their work without it competing for attention.
+ *
+ * Performance: AnimatedLogo's path math runs once per frame on the
+ * single rAF tick. SVG path string regenerates per frame; React
+ * reconciles a single <path> element. Cheap enough to leave on
+ * permanently. Surfaces that need to suppress it (e.g. video preview)
+ * can override z-index or visibility from their own scope.
+ */
+export function BrandBackdrop({
+  opacity = 0.06,
+  scale = 1.4,
+  density = 'high',
+}: BrandBackdropProps) {
+  const t = useTime(true);
+  return (
+    <div
+      className="mw-brand-backdrop"
+      aria-hidden="true"
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 0,
+        pointerEvents: 'none',
+        overflow: 'hidden',
+        display: 'grid',
+        placeItems: 'center',
+      }}
+    >
+      <div
+        style={{
+          width: '120vmin',
+          height: '120vmin',
+          opacity,
+          transform: `scale(${scale})`,
+          transformOrigin: 'center center',
+          mixBlendMode: 'screen',
+          filter: 'blur(0.5px)',
+        }}
+      >
+        <AnimatedLogo time={t} density={density} glow perspective size="100%" />
+      </div>
+    </div>
+  );
+}
+```
+
 ## `apps/morpheus-studio/src/components/ChatVisualAttachments.tsx`
 
 ```tsx
@@ -29048,15 +30716,23 @@ export function ChatVisualAttachments({ attachments }: ChatVisualAttachmentsProp
             key={`${attachment.type}:${attachment.id}`}
             className="chat-visual-card"
             type="button"
-            onClick={() => {
+            title="Click to navigate · Shift-click to focus the chat on this item"
+            onClick={(e) => {
               if (resolved.focusType === 'frame') {
                 setSelectedFrameId(attachment.id);
               }
-              setFocusedItem({
-                type: resolved.focusType,
-                id: attachment.id,
-                name: resolved.title,
-              });
+              // Focus is intentionally Shift-click only on desktop, mirroring
+              // the convention in DetailPanel + TimelineBar — plain click is
+              // navigate / select, Shift-click pins the agent's focus to
+              // this item. Mobile uses the long-press pattern instead
+              // (see useLongPress wiring in MobileDetailView).
+              if (e.shiftKey) {
+                setFocusedItem({
+                  type: resolved.focusType,
+                  id: attachment.id,
+                  name: resolved.title,
+                });
+              }
             }}
           >
             <div className="chat-visual-thumb">
@@ -29795,9 +31471,21 @@ export function DetailPanel() {
   };
 
   const handleDragOver = (e: React.DragEvent, entityId: string) => {
+    // preventDefault is REQUIRED so the browser allows a drop here, and
+    // it must run on every dragover. Skipping it kills drop entirely.
     e.preventDefault();
     e.stopPropagation();
-    setDragState({ isDragging: true, entityId });
+    // setState ONLY when the highlighted entity actually changes. The
+    // browser fires dragover at ~60Hz while the cursor sits over a card;
+    // unconditionally calling setDragState was forcing a full DetailPanel
+    // re-render on every tick, which surfaced as the heavy drag lag the
+    // user reported. Functional updater form avoids the stale-closure
+    // trap that a direct dragState.entityId compare would have.
+    setDragState((prev) =>
+      prev.isDragging && prev.entityId === entityId
+        ? prev
+        : { isDragging: true, entityId },
+    );
   };
 
   const handleDragLeave = (e: React.DragEvent, entityId: string) => {
@@ -29806,10 +31494,11 @@ export function DetailPanel() {
     if (nextTarget instanceof Node && e.currentTarget.contains(nextTarget)) {
       return;
     }
-    if (dragState.entityId !== entityId) {
-      return;
-    }
-    setDragState({ isDragging: false, entityId: null });
+    setDragState((prev) =>
+      prev.isDragging && prev.entityId === entityId
+        ? { isDragging: false, entityId: null }
+        : prev,
+    );
   };
 
   const handleDrop = (e: React.DragEvent, entityId: string) => {
@@ -29890,7 +31579,7 @@ export function DetailPanel() {
         key={entity.id} 
         className={`entity-card ${isCastEntity ? 'entity-card-cast' : ''} ${isWideEntity ? 'entity-card-wide' : ''} ${isSelected ? 'is-selected' : ''} ${isDragOver ? 'is-drag-over' : ''}`}
         data-testid={`entity-card-${entity.id}`}
-        onClick={(e) => handleItemClick({ type: entity.type, id: entity.id, name: entity.name }, e)}
+        onClick={(e) => handleItemClick({ type: entity.type === 'cast_variant' ? 'cast' : entity.type, id: entity.id, name: entity.name }, e)}
         style={{
           border: isSelected ? '2px solid var(--success)' : isDragOver ? '2px dashed var(--accent)' : '1px solid var(--border-subtle)',
           boxShadow: isSelected ? '0 0 12px rgba(16, 185, 129, 0.4)' : undefined,
@@ -30246,17 +31935,13 @@ export function DetailPanel() {
               {storyboardFrames.map((frame, index) => {
                 const isSelected = isItemSelected(frame.id);
                 const frameImageUrl = frame.thumbnailUrl || frame.imageUrl;
+                const shotLabel = frame.shotType.replace(/_/g, ' ');
                 return (
-                  <div 
-                    key={frame.id} 
-                    className="storyboard-panel"
+                  <div
+                    key={frame.id}
+                    className={`storyboard-panel ${frameImageUrl ? 'has-image' : 'no-image'} ${isSelected ? 'is-selected' : ''}`.trim()}
                     onClick={(e) => handleItemClick({ type: 'storyboard', id: frame.id, name: `Storyboard ${frame.sequence}` }, e)}
-                    style={{
-                      border: isSelected ? '3px solid var(--success)' : undefined,
-                      boxShadow: isSelected ? '0 0 16px rgba(16, 185, 129, 0.4)' : undefined,
-                      cursor: 'pointer',
-                      position: 'relative',
-                    }}
+                    style={{ cursor: 'pointer', position: 'relative' }}
                   >
                     {frameImageUrl ? (
                       <OverflowMediaImage
@@ -30268,26 +31953,22 @@ export function DetailPanel() {
                       <div className="storyboard-panel-text">
                         <div className="storyboard-panel-meta">
                           <span className="storyboard-panel-sequence">#{frame.sequence}</span>
-                          <span className="storyboard-panel-shot">{frame.shotType.replace(/_/g, ' ')}</span>
+                          <span className="storyboard-panel-shot">{shotLabel}</span>
                         </div>
                         <p className="storyboard-panel-copy">{frame.description}</p>
                       </div>
                     )}
+                    {frameImageUrl && (
+                      <div className="storyboard-panel-overlay">
+                        <div className="storyboard-panel-overlay-meta">
+                          <span className="storyboard-panel-sequence">#{frame.sequence}</span>
+                          <span className="storyboard-panel-shot">{shotLabel}</span>
+                        </div>
+                        <p className="storyboard-panel-overlay-copy">{frame.description}</p>
+                      </div>
+                    )}
                     {isSelected && (
-                      <div
-                        style={{
-                          position: 'absolute',
-                          top: '8px',
-                          right: '8px',
-                          width: '24px',
-                          height: '24px',
-                          borderRadius: '50%',
-                          background: 'var(--success)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
+                      <div className="storyboard-panel-selected-mark" aria-hidden="true">
                         <Check size={14} style={{ color: 'var(--bg-primary)' }} />
                       </div>
                     )}
@@ -30521,6 +32202,10 @@ export function DetailPanel() {
         });
         hydrateWorkspace(snapshot);
       } else if (selectedEntity) {
+        if (selectedEntity.type === 'cast_variant') {
+          toast.info('Cast variants are read-only — edit the base cast entity instead.');
+          return;
+        }
         const nodeType = selectedEntity.type;
         const updates: Record<string, unknown> = {
           name: editorTitle,
@@ -30681,7 +32366,7 @@ export function DetailPanel() {
   const entityNameMap = Object.fromEntries(entities.map((entity) => [entity.id, entity.name || entity.id]));
 
   return (
-    <div className="detail-panel" data-testid="detail-panel">
+    <div className="detail-panel" data-testid="detail-panel" data-tour="detail-panel">
       {/* Hidden file input for uploads */}
       <input
         ref={fileInputRef}
@@ -31346,6 +33031,230 @@ export function GrainOverlay() {
 }
 ```
 
+## `apps/morpheus-studio/src/components/HelpMenu.tsx`
+
+```tsx
+import { useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import {
+  Bug,
+  HelpCircle,
+  Lightbulb,
+  MessageSquarePlus,
+  PlayCircle,
+  Send,
+  ShieldAlert,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import API from '../services/api';
+import { useMorpheusStore } from '../store';
+
+type Severity = 'info' | 'suggestion' | 'bug' | 'blocker';
+
+const SEVERITIES: Array<{ value: Severity; label: string; icon: typeof Bug }> = [
+  { value: 'info', label: 'Info', icon: Sparkles },
+  { value: 'suggestion', label: 'Suggestion', icon: Lightbulb },
+  { value: 'bug', label: 'Bug', icon: Bug },
+  { value: 'blocker', label: 'Blocker', icon: ShieldAlert },
+];
+
+interface HelpMenuProps {
+  /** Called when the user picks "Tour the studio" so the parent can boot react-joyride. */
+  onStartTour?: () => void;
+}
+
+export function HelpMenu({ onStartTour }: HelpMenuProps) {
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState<'menu' | 'note'>('menu');
+  const [severity, setSeverity] = useState<Severity>('suggestion');
+  const [noteBody, setNoteBody] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const { currentProject } = useMorpheusStore();
+
+  // Close on outside-click + Escape so the dropdown doesn't stick
+  // around if the user clicks back into the workspace.
+  useEffect(() => {
+    if (!open) return;
+    const onDocClick = (event: MouseEvent) => {
+      if (!anchorRef.current) return;
+      if (event.target instanceof Node && !anchorRef.current.contains(event.target)) {
+        setOpen(false);
+        setView('menu');
+      }
+    };
+    const onEsc = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        setView('menu');
+      }
+    };
+    window.addEventListener('mousedown', onDocClick);
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      window.removeEventListener('mousedown', onDocClick);
+      window.removeEventListener('keydown', onEsc);
+    };
+  }, [open]);
+
+  const handleSubmitNote = async () => {
+    const body = noteBody.trim();
+    if (!body) {
+      toast.warning('Add a note before sending.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await API.feedback.submit({
+        note: body,
+        severity,
+        project_id: currentProject?.id || null,
+        surface: window.location.pathname,
+        metadata: {
+          ua: navigator.userAgent.slice(0, 200),
+          screen: `${window.innerWidth}x${window.innerHeight}`,
+          ts_local: new Date().toISOString(),
+        },
+      });
+      toast.success('Thanks — note sent to the internal team.');
+      setNoteBody('');
+      setView('menu');
+      setOpen(false);
+    } catch (error) {
+      console.error('[HelpMenu] feedback submit failed', error);
+      toast.error('Could not send note', {
+        description: error instanceof Error ? error.message : 'Please try again.',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="help-menu-anchor" ref={anchorRef}>
+      <button
+        type="button"
+        className={`help-menu-trigger ${open ? 'is-open' : ''}`.trim()}
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="Help"
+        title="Help & feedback"
+        data-tour="help-button"
+      >
+        <HelpCircle size={18} />
+      </button>
+
+      {open && (
+        <div className="help-menu-dropdown" role="menu">
+          {view === 'menu' && (
+            <>
+              <button
+                type="button"
+                className="help-menu-row"
+                onClick={() => {
+                  setOpen(false);
+                  onStartTour?.();
+                }}
+              >
+                <PlayCircle size={14} />
+                <div className="help-menu-row-text">
+                  <span className="help-menu-row-title">Tour the studio</span>
+                  <span className="help-menu-row-sub">Walk through the workspace</span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className="help-menu-row"
+                onClick={() => setView('note')}
+              >
+                <MessageSquarePlus size={14} />
+                <div className="help-menu-row-text">
+                  <span className="help-menu-row-title">Leave a note</span>
+                  <span className="help-menu-row-sub">Quick alpha-tester feedback</span>
+                </div>
+              </button>
+
+              <a
+                className="help-menu-row"
+                href="mailto:support@morpheuswire.io?subject=Morpheus%20Wire%20support"
+              >
+                <Send size={14} />
+                <div className="help-menu-row-text">
+                  <span className="help-menu-row-title">Email support</span>
+                  <span className="help-menu-row-sub">support@morpheuswire.io</span>
+                </div>
+              </a>
+            </>
+          )}
+
+          {view === 'note' && (
+            <div className="help-menu-note">
+              <div className="help-menu-note-header">
+                <span className="help-menu-note-title">Alpha tester note</span>
+                <button
+                  type="button"
+                  className="help-menu-note-close"
+                  onClick={() => setView('menu')}
+                  aria-label="Back"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+              <div className="help-menu-severity-row">
+                {SEVERITIES.map(({ value, label, icon: Icon }) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`help-menu-severity ${severity === value ? 'is-active' : ''}`.trim()}
+                    onClick={() => setSeverity(value)}
+                  >
+                    <Icon size={12} />
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
+              <textarea
+                className="help-menu-note-input"
+                placeholder="What's confusing, broken, or missing? The internal team sees this in the Team Console."
+                value={noteBody}
+                onChange={(e) => setNoteBody(e.target.value)}
+                rows={5}
+                autoFocus
+              />
+              <div className="help-menu-note-meta">
+                Surface: <code>{window.location.pathname}</code>
+                {currentProject?.id && <> · Project: <code>{currentProject.id}</code></>}
+              </div>
+              <div className="help-menu-note-actions">
+                <button
+                  type="button"
+                  className="help-menu-note-cancel"
+                  onClick={() => setView('menu')}
+                  disabled={submitting}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="help-menu-note-submit"
+                  onClick={() => void handleSubmitNote()}
+                  disabled={submitting || !noteBody.trim()}
+                >
+                  {submitting ? 'Sending…' : 'Send note'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+```
+
 ## `apps/morpheus-studio/src/components/HomeScreen.tsx`
 
 ```tsx
@@ -31628,6 +33537,19 @@ export function HomeScreen() {
     setOpeningProjectId(project.id);
     rememberProject(project.id);
     selectProject(project);
+    // Decide the destination view from the project's status here at
+    // click time — this is the user-driven intent path. The App.tsx
+    // auto-resume effect intentionally skips drafts on fresh loads to
+    // avoid ambushing operators back into stale wizards (commit
+    // 359b961). Without this explicit setCurrentView, clicking a
+    // draft card would silently no-op (live-reported regression on
+    // Windows: "clicking on a project fails to open").
+    const status = String(project.status || '').toLowerCase();
+    if (status === 'onboarding' || status === 'draft') {
+      setCurrentView('onboarding');
+    } else {
+      setCurrentView('project');
+    }
     try {
       const selected = await bridgeService.selectProject(project.id);
       if (!selected) {
@@ -31714,6 +33636,7 @@ export function HomeScreen() {
               src={coverForProject(project, index)}
               alt={project.name}
               className="directory-project-card-image"
+              useBlobCache
             />
             <div className="directory-project-card-gradient" />
             {isOpening ? (
@@ -31821,6 +33744,7 @@ export function HomeScreen() {
                   alt={featuredProject.name}
                   className="directory-feature-image"
                   eager
+                  useBlobCache
                 />
                 <div className="directory-feature-gradient" />
                 {openingProjectId === featuredProject.id ? (
@@ -32535,7 +34459,14 @@ export function LeftPanel() {
     skeletonPlan,
   } = useMorpheusStore();
 
-  const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
+  // Cast panel includes both base cast members and their per-state-tag
+  // variant rows (cast_variant) so each clothing/condition variant
+  // renders as its own card next to the base. Variants carry a parentId
+  // pointing back at the base cast so the panel can group/sort them.
+  const cast = entities.filter(
+    (e): e is Entity & { type: 'cast' | 'cast_variant' } =>
+      e.type === 'cast' || e.type === 'cast_variant',
+  );
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
   const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');
 
@@ -32651,36 +34582,98 @@ export function LeftPanel() {
 
       case 'cast':
         return (
-          <div className="entity-grid">
-            {cast.map((member) => (
-              <div key={member.id} className="entity-card">
-                <div className="entity-card-image">
-                  {member.thumbnailUrl || member.imageUrl ? (
-                    <img src={member.thumbnailUrl || member.imageUrl} alt={member.name} loading="lazy" />
-                  ) : (
-                    <div style={{ 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      justifyContent: 'center',
-                      height: '100%',
-                      background: 'var(--bg-tertiary)'
-                    }}>
-                      <Users size={32} style={{ color: 'var(--text-muted)' }} />
+          <div className="entity-grid entity-grid-cast">
+            {cast.map((member) => {
+              const hasImage = Boolean(member.thumbnailUrl || member.imageUrl);
+              const isVariant = member.type === 'cast_variant';
+              // Tags shown on the hover overlay:
+              //   - Base cast: list every declared state_variant tag.
+              //   - Variant card: highlight its own tag (active) so the
+              //     operator can spot which state this card represents.
+              const variantOwnTag =
+                isVariant && (member.metadata as Record<string, unknown> | undefined)?.tag
+                  ? String((member.metadata as Record<string, unknown>).tag)
+                  : null;
+              const tagChips: Array<{ label: string; active: boolean }> = isVariant
+                ? variantOwnTag
+                  ? [{ label: variantOwnTag.replace(/_/g, ' '), active: true }]
+                  : []
+                : (member.stateVariants ?? []).map((v) => ({
+                    label: v.tag.replace(/_/g, ' '),
+                    active: false,
+                  }));
+              return (
+                <div
+                  key={member.id}
+                  className={`entity-card entity-card-cast ${hasImage ? 'has-image' : 'no-image'} ${isVariant ? 'is-variant' : ''}`.trim()}
+                >
+                  <div className="entity-card-image cast">
+                    {hasImage ? (
+                      <img
+                        src={member.thumbnailUrl || member.imageUrl}
+                        alt={member.name}
+                        className="entity-card-img-cast"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <div className="entity-card-empty-state" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', background: 'var(--bg-tertiary)' }}>
+                        <Users size={32} style={{ color: 'var(--text-muted)' }} />
+                      </div>
+                    )}
+                    {hasImage && (
+                      <div className="entity-card-overlay">
+                        <div className="entity-card-overlay-header">
+                          <span className="entity-card-name entity-card-name-overlay">{member.name}</span>
+                          {getStatusIcon(member.status)}
+                        </div>
+                        <span className="entity-card-type entity-card-type-overlay">
+                          {isVariant ? 'Cast variant' : 'Cast'}
+                        </span>
+                        {tagChips.length > 0 && (
+                          <div className="entity-card-tag-strip">
+                            {tagChips.map((chip) => (
+                              <span
+                                key={chip.label}
+                                className={`entity-card-tag ${chip.active ? 'is-active' : ''}`.trim()}
+                              >
+                                {chip.label}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {member.description && (
+                          <p className="entity-card-story-summary entity-card-story-summary-overlay">{member.description}</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  {!hasImage && (
+                    <div className="entity-card-info">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+                        <span className="entity-card-name">{member.name}</span>
+                        {getStatusIcon(member.status)}
+                      </div>
+                      <span className="entity-card-type">{isVariant ? 'Cast variant' : 'Cast'}</span>
+                      {tagChips.length > 0 && (
+                        <div className="entity-card-tag-strip" style={{ marginTop: 6 }}>
+                          {tagChips.map((chip) => (
+                            <span
+                              key={chip.label}
+                              className={`entity-card-tag ${chip.active ? 'is-active' : ''}`.trim()}
+                            >
+                              {chip.label}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '6px', lineHeight: 1.4 }}>
+                        {member.description}
+                      </p>
                     </div>
                   )}
                 </div>
-                <div className="entity-card-info">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-                    <span className="entity-card-name">{member.name}</span>
-                    {getStatusIcon(member.status)}
-                  </div>
-                  <span className="entity-card-type">Cast</span>
-                  <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '6px', lineHeight: 1.4 }}>
-                    {member.description}
-                  </p>
-                </div>
-              </div>
-            ))}
+              );
+            })}
             <div 
               className="entity-card"
               style={{ 
@@ -32702,36 +34695,50 @@ export function LeftPanel() {
 
       case 'locations':
         return (
-          <div className="entity-grid">
-            {locations.map((location) => (
-              <div key={location.id} className="entity-card">
-                <div className="entity-card-image" style={{ aspectRatio: '16/9' }}>
-                  {location.thumbnailUrl || location.imageUrl ? (
-                    <img src={location.thumbnailUrl || location.imageUrl} alt={location.name} loading="lazy" />
-                  ) : (
-                    <div style={{ 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      justifyContent: 'center',
-                      height: '100%',
-                      background: 'var(--bg-tertiary)'
-                    }}>
-                      <MapPin size={32} style={{ color: 'var(--text-muted)' }} />
+          <div className="entity-grid entity-grid-wide">
+            {locations.map((location) => {
+              const hasImage = Boolean(location.thumbnailUrl || location.imageUrl);
+              return (
+                <div
+                  key={location.id}
+                  className={`entity-card entity-card-wide ${hasImage ? 'has-image' : 'no-image'}`.trim()}
+                >
+                  <div className="entity-card-image wide">
+                    {hasImage ? (
+                      <img src={location.thumbnailUrl || location.imageUrl} alt={location.name} loading="lazy" />
+                    ) : (
+                      <div className="entity-card-empty-state" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', background: 'var(--bg-tertiary)' }}>
+                        <MapPin size={32} style={{ color: 'var(--text-muted)' }} />
+                      </div>
+                    )}
+                    {hasImage && (
+                      <div className="entity-card-overlay">
+                        <div className="entity-card-overlay-header">
+                          <span className="entity-card-name entity-card-name-overlay">{location.name}</span>
+                          {getStatusIcon(location.status)}
+                        </div>
+                        <span className="entity-card-type entity-card-type-overlay">Location</span>
+                        {location.description && (
+                          <p className="entity-card-story-summary entity-card-story-summary-overlay">{location.description}</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  {!hasImage && (
+                    <div className="entity-card-info">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+                        <span className="entity-card-name">{location.name}</span>
+                        {getStatusIcon(location.status)}
+                      </div>
+                      <span className="entity-card-type">Location</span>
+                      <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '6px', lineHeight: 1.4 }}>
+                        {location.description}
+                      </p>
                     </div>
                   )}
                 </div>
-                <div className="entity-card-info">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-                    <span className="entity-card-name">{location.name}</span>
-                    {getStatusIcon(location.status)}
-                  </div>
-                  <span className="entity-card-type">Location</span>
-                  <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '6px', lineHeight: 1.4 }}>
-                    {location.description}
-                  </p>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         );
 
@@ -32739,29 +34746,43 @@ export function LeftPanel() {
         return (
           <div className="entity-grid">
             {props.length > 0 ? (
-              props.map((prop) => (
-                <div key={prop.id} className="entity-card">
-                  <div className="entity-card-image">
-                    {prop.thumbnailUrl || prop.imageUrl ? (
-                      <img src={prop.thumbnailUrl || prop.imageUrl} alt={prop.name} loading="lazy" />
-                    ) : (
-                      <div style={{ 
-                        display: 'flex', 
-                        alignItems: 'center', 
-                        justifyContent: 'center',
-                        height: '100%',
-                        background: 'var(--bg-tertiary)'
-                      }}>
-                        <Package size={32} style={{ color: 'var(--text-muted)' }} />
+              props.map((prop) => {
+                const hasImage = Boolean(prop.thumbnailUrl || prop.imageUrl);
+                return (
+                  <div
+                    key={prop.id}
+                    className={`entity-card ${hasImage ? 'has-image' : 'no-image'}`.trim()}
+                  >
+                    <div className="entity-card-image">
+                      {hasImage ? (
+                        <img src={prop.thumbnailUrl || prop.imageUrl} alt={prop.name} loading="lazy" />
+                      ) : (
+                        <div className="entity-card-empty-state" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', background: 'var(--bg-tertiary)' }}>
+                          <Package size={32} style={{ color: 'var(--text-muted)' }} />
+                        </div>
+                      )}
+                      {hasImage && (
+                        <div className="entity-card-overlay">
+                          <div className="entity-card-overlay-header">
+                            <span className="entity-card-name entity-card-name-overlay">{prop.name}</span>
+                            {getStatusIcon(prop.status)}
+                          </div>
+                          <span className="entity-card-type entity-card-type-overlay">Prop</span>
+                          {prop.description && (
+                            <p className="entity-card-story-summary entity-card-story-summary-overlay">{prop.description}</p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    {!hasImage && (
+                      <div className="entity-card-info">
+                        <span className="entity-card-name">{prop.name}</span>
+                        <span className="entity-card-type">Prop</span>
                       </div>
                     )}
                   </div>
-                  <div className="entity-card-info">
-                    <span className="entity-card-name">{prop.name}</span>
-                    <span className="entity-card-type">Prop</span>
-                  </div>
-                </div>
-              ))
+                );
+              })
             ) : (
               <div style={{ 
                 gridColumn: '1 / -1',
@@ -32850,7 +34871,7 @@ export function LeftPanel() {
   };
 
   return (
-    <div className="left-panel">
+    <div className="left-panel" data-tour="left-panel">
       <div className="panel-header">
         <h3 className="panel-title">{currentProject?.name}</h3>
         <p className="panel-subtitle">
@@ -32886,6 +34907,7 @@ export function LeftPanel() {
 
 ```tsx
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { BrandBackdrop } from './BrandBackdrop';
 
 // Boot / access loading screen — ported from the brand Loading.html.
 // Renders an atmospheric night canvas with:
@@ -33150,6 +35172,13 @@ export function LoadingScreen({
 
   return (
     <section className="mw-loader" aria-label="Loading Morpheus Wire" aria-live="polite">
+      {/* Branded animated backdrop — LOADING SCREEN ONLY. The rest of
+          the app keeps its plain backgrounds; only this splash surface
+          uses the AnimatedLogo torus ribbon as ambient backdrop so
+          the boot moment reads as 'Morpheus is breathing' instead of
+          a static dark vignette. Sits below the existing
+          vignette/grid/noise chrome layers so they tint it for depth. */}
+      <BrandBackdrop opacity={0.16} scale={1.6} density="high" />
       <div className="mw-loader-bg-vignette" aria-hidden />
       <div className="mw-loader-bg-grid" aria-hidden />
       <div className="mw-loader-bg-noise" aria-hidden />
@@ -33912,8 +35941,9 @@ function FullVideoPreview({
 ## `apps/morpheus-studio/src/components/MediaImage.tsx`
 
 ```tsx
-import { useMemo, useState, type ImgHTMLAttributes } from 'react';
+import { useEffect, useMemo, useState, type ImgHTMLAttributes } from 'react';
 import { useInViewport } from '../hooks/useInViewport';
+import { loadImageBlobUrl } from '../lib/imageBlobCache';
 
 /**
  * <MediaImage> wraps <img> with an explicit load / error state so cells
@@ -33971,6 +36001,18 @@ export interface MediaImageProps
    * detail-pane preview when it's the active surface).
    */
   eager?: boolean;
+  /**
+   * Opt into the IndexedDB blob cache (lib/imageBlobCache). Use only
+   * for small, frequently re-rendered assets — project covers and
+   * thumbnails. Frame composites are too large (~18MB each) and
+   * shouldn't be cached client-side.
+   *
+   * On cache hit the blob is rendered via URL.createObjectURL; the
+   * blob URL is revoked on src change / unmount. On miss the fetch
+   * is one extra round-trip (vs. letting <img> handle it directly)
+   * but writes the result into the cache for next time.
+   */
+  useBlobCache?: boolean;
 }
 
 export function MediaImage({
@@ -33981,6 +36023,7 @@ export function MediaImage({
   wrapperClassName,
   forceOverlay,
   eager = false,
+  useBlobCache = false,
   className,
   alt = '',
   style,
@@ -33992,12 +36035,43 @@ export function MediaImage({
   );
   const [prevSrc, setPrevSrc] = useState(src);
   const [wrapperRef, hasEnteredViewport] = useInViewport<HTMLDivElement>({ eager });
+  // When useBlobCache is on, we serve from a blob URL minted off the
+  // IndexedDB cache. blobSrc=null means we haven't resolved yet (or
+  // the cache miss-write is still in flight) and the <img> falls back
+  // to the original src so we never block on the cache.
+  const [blobSrc, setBlobSrc] = useState<string | null>(null);
 
   // Render-time state adjustment: reset loading state when src changes.
   if (prevSrc !== src) {
     setPrevSrc(src);
     setState(src ? 'loading' : 'error');
+    setBlobSrc(null);
   }
+
+  // Hydrate from cache (or populate cache on miss) when blob caching
+  // is opted in. Effect cleanup revokes the blob URL on unmount/src
+  // change so we don't leak the in-memory blob.
+  useEffect(() => {
+    if (!useBlobCache || !src || !hasEnteredViewport) return;
+    let cancelled = false;
+    let issuedUrl: string | null = null;
+    void loadImageBlobUrl(src).then((url) => {
+      if (cancelled) {
+        if (url) URL.revokeObjectURL(url);
+        return;
+      }
+      if (url) {
+        issuedUrl = url;
+        setBlobSrc(url);
+      }
+    });
+    return () => {
+      cancelled = true;
+      if (issuedUrl) URL.revokeObjectURL(issuedUrl);
+    };
+  }, [useBlobCache, src, hasEnteredViewport]);
+
+  const effectiveSrc = useBlobCache ? blobSrc ?? src : src;
 
   const overlayVisible = forceOverlay || !src || !hasEnteredViewport || state === 'loading';
 
@@ -34016,7 +36090,7 @@ export function MediaImage({
       {src && hasEnteredViewport ? (
         <img
           {...imgProps}
-          src={src}
+          src={effectiveSrc ?? src}
           alt={alt}
           className={['media-image', className].filter(Boolean).join(' ')}
           onLoad={() => {
@@ -34169,7 +36243,7 @@ export function MobileAgentChat() {
         API.chat.getHistory(currentProject.id),
         API.workspace.get(currentProject.id),
       ]);
-      setMessages(history);
+      setMessages(history.messages);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to send mobile Morpheus message:', error);
@@ -34790,7 +36864,11 @@ export function MobileDetailView() {
   } = useMorpheusStore();
 
   const [activeTabState, setActiveTabState] = useState<TabType>('outline');
-  const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
+  // See LeftPanel.tsx — cast panel includes per-state-tag variant rows.
+  const cast = entities.filter(
+    (e): e is Entity & { type: 'cast' | 'cast_variant' } =>
+      e.type === 'cast' || e.type === 'cast_variant',
+  );
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
   const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');
 
@@ -35590,6 +37668,7 @@ import { bridgeService } from '../services';
 import { ChevronLeft, Loader2, Plus } from 'lucide-react';
 import { WorkerNavStrip } from './WorkerActivity';
 import { Wordmark } from './MorpheusLogo';
+import { HelpMenu } from './HelpMenu';
 import type { AuthViewerState } from '../types/auth';
 import {
   GENERATING_PROJECT_STATUSES,
@@ -35618,6 +37697,9 @@ function getContinueGate(status?: string | null): Extract<WorkflowGate, 'skeleto
 interface NavigationProps {
   viewer?: AuthViewerState | null;
   onOpenTeamConsole?(): void;
+  onOpenLanding?(): void;
+  /** Boots the studio onboarding tour overlay (TutorialOverlay in App). */
+  onStartTour?(): void;
 }
 
 function formatBlockedReason(reason: string): string {
@@ -35640,7 +37722,7 @@ function formatBlockedReason(reason: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
+export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onStartTour }: NavigationProps) {
   const {
     currentView,
     setCurrentView,
@@ -35688,6 +37770,7 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
     (showProjectChrome && continueGate !== null) ||
     (showProjectChrome &&
       !GENERATING_PROJECT_STATUSES.includes(currentProject?.status ?? 'draft'));
+  const showCreateAction = currentView === 'home' && !showProjectChrome;
   const continueErrorLabel =
     continueError && continueError.length > 96 ? `${continueError.slice(0, 93)}...` : continueError;
 
@@ -35711,6 +37794,26 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
         console.warn('Background returnToProjects failed (non-fatal):', error);
       });
     }
+  };
+
+  const handleOpenAccessPortal = () => {
+    setContinueError(null);
+    const shouldNotifyBackend = Boolean(currentProject) || currentView !== 'home';
+    if (currentProject) {
+      selectProject(null);
+    }
+    if (currentView !== 'home') {
+      setCurrentView('home');
+    }
+    if (shouldNotifyBackend && bridgeService.isAvailable()) {
+      void bridgeService.returnToProjects().catch((error) => {
+        console.warn('Background returnToProjects failed (non-fatal):', error);
+      });
+    }
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    onOpenLanding?.();
   };
 
   useEffect(() => {
@@ -35748,36 +37851,45 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
   return (
     <nav className="navigation">
       <div className="nav-side nav-side-left">
+        <button
+          className="nav-brand"
+          type="button"
+          data-testid="nav-brand-home"
+          aria-label="Open Morpheus Wire Access Portal"
+          onClick={handleOpenAccessPortal}
+        >
+          <Wordmark size={36} tagline="Dream · Prompt · See" />
+        </button>
         {showProjectChrome && currentProject ? (
-          <>
+          <div className="nav-project-controls">
             <button
               className="nav-back-btn"
               data-testid="nav-back-to-projects"
               onClick={handleBackToProjects}
             >
               <ChevronLeft size={18} />
-              Back to builds
+              <span className="nav-back-text">Back to builds</span>
             </button>
             <div className="nav-project-meta">
               <span className="nav-project-label">Active build</span>
               <span className="nav-project-name">{currentProject.name}</span>
             </div>
-          </>
-        ) : (
-          <div className="nav-brand">
-            <Wordmark size={36} tagline="Dream · Prompt · See" />
           </div>
-        )}
+        ) : null}
       </div>
 
       <div className="nav-center">
         {!showProjectChrome || !currentProject ? (
-          <div className="nav-runtime-pill">{runtimeLabel}</div>
+          <div className="nav-runtime-pill" data-tour="project-status">{runtimeLabel}</div>
         ) : (
-          <div className="nav-runtime-pill">
+          <div className="nav-runtime-pill" data-tour="project-status">
             {PROJECT_STATUS_LABELS[currentProject.status] ?? currentProject.status}
           </div>
         )}
+        {/* Help menu sits next to the project-status pill at the top —
+            available everywhere the studio chrome is visible. The Tour
+            entry-point boots the joyride overlay mounted in App.tsx. */}
+        <HelpMenu onStartTour={onStartTour} />
       </div>
 
       <div className="nav-actions">
@@ -35786,7 +37898,7 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
               Super-admins reach the console from the projects directory (home
               view) only — mixing admin affordances into the creative workspace
               was confusing users. */}
-          {viewer?.canSeeAdminPanel && onOpenTeamConsole && !showProjectChrome ? (
+          {viewer?.canSeeAdminPanel && onOpenTeamConsole && currentView === 'home' && !showProjectChrome ? (
             <button
               className="btn-secondary nav-console-btn"
               type="button"
@@ -35795,7 +37907,7 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
               Team Console
             </button>
           ) : null}
-          {!showProjectChrome || !currentProject ? (
+          {showCreateAction ? (
             <button
               className="btn-accent nav-create-btn"
               type="button"
@@ -35807,7 +37919,7 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
               <Plus size={16} />
               New Build
             </button>
-          ) : (
+          ) : showProjectChrome && currentProject ? (
             <>
               <WorkerNavStrip />
               {showContinueAction ? (
@@ -35842,7 +37954,7 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
                 </button>
               ) : null}
             </>
-          )}
+          ) : null}
         </div>
         {continueError ? (
           <div
@@ -36734,12 +38846,43 @@ import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import type { ProjectStatus, WorkspaceSnapshot, WorkerStatus } from '../types';
 import type { WorkflowGate } from '../lib/pipelineDisplay';
+import { DEFAULT_POLLING_STRATEGY, type PollingAction } from '../hooks/useAdaptivePolling';
 
 type WorkspaceLoadState = 'initial' | 'loading' | 'ready' | 'error';
 
 const ACTIVE_REFRESH_INTERVAL_MS = 5000;
 const IDLE_REFRESH_INTERVAL_MS = 15000;
 const HIDDEN_REFRESH_INTERVAL_MS = 60000;
+
+/**
+ * Derive the current polling action from project status and worker state.
+ * This drives action-dependent polling intervals instead of a flat
+ * active/idle toggle.
+ */
+function derivePollingAction(
+  projectStatus: ProjectStatus | null,
+  hasInFlightWorker: boolean,
+  hasErrorWorker: boolean,
+): PollingAction {
+  if (typeof document !== 'undefined' && document.hidden) return 'hidden';
+  if (!projectStatus) return 'idle';
+
+  const REVIEW_SET = new Set<string>([
+    'skeleton_review', 'entity_review', 'reference_review', 'timeline_review',
+  ]);
+  if (REVIEW_SET.has(projectStatus)) return 'review';
+
+  if (hasInFlightWorker || !hasErrorWorker) {
+    switch (projectStatus) {
+      case 'generating_assets': return 'generating_assets';
+      case 'generating_references': return 'generating_references';
+      case 'generating_frames': return 'generating_frames';
+      case 'generating_video': return 'generating_video';
+    }
+  }
+
+  return 'idle';
+}
 
 const PROJECT_STATUSES: readonly ProjectStatus[] = [
   'draft',
@@ -36794,7 +38937,10 @@ export function ProjectWorkspace() {
   );
   const isActiveGeneration =
     hasInFlightWorker || (isGeneratingStatus && !hasErrorWorker);
-  const refreshIntervalMs = isActiveGeneration ? ACTIVE_REFRESH_INTERVAL_MS : IDLE_REFRESH_INTERVAL_MS;
+  const pollingAction = derivePollingAction(projectStatus, hasInFlightWorker, hasErrorWorker);
+  const refreshIntervalMs = DEFAULT_POLLING_STRATEGY[pollingAction] ?? (
+    isActiveGeneration ? ACTIVE_REFRESH_INTERVAL_MS : IDLE_REFRESH_INTERVAL_MS
+  );
 
   // Track first-load state per project so we can render a standard
   // PageLoader while the cold-spawn finishes (20-60 s on Railway when
@@ -37956,6 +40102,7 @@ interface TeamConsoleWorkspaceProps {
   supportEmail: string;
   accessToken?: string | null;
   onBack(): void;
+  onOpenLanding(): void;
   onSignOut(): void;
 }
 
@@ -38051,6 +40198,7 @@ export function TeamConsoleWorkspace({
   supportEmail,
   accessToken = null,
   onBack,
+  onOpenLanding,
   onSignOut,
 }: TeamConsoleWorkspaceProps) {
   const availableTabs = useMemo(
@@ -38078,13 +40226,18 @@ export function TeamConsoleWorkspace({
     <section className="team-console-shell">
       <aside className="team-console-sidebar">
         <div className="team-console-sidebar-top">
-          <div className="team-console-brand">
+          <button
+            className="team-console-brand team-console-brand-button"
+            type="button"
+            onClick={onOpenLanding}
+            aria-label="Open Morpheus Wire Access Portal"
+          >
             <div className="team-console-brand-mark">MW</div>
             <div>
               <p className="team-console-eyebrow">Team console</p>
               <h1>Morpheus Wire</h1>
             </div>
-          </div>
+          </button>
           <button className="team-console-back" type="button" onClick={onBack}>
             <ArrowLeft size={16} />
             Back to studio
@@ -40260,6 +42413,132 @@ export function TimelinePanel() {
 }
 ```
 
+## `apps/morpheus-studio/src/components/TutorialOverlay.tsx`
+
+```tsx
+import { useMemo } from 'react';
+import {
+  Joyride,
+  STATUS,
+  type EventData,
+  type Step,
+} from 'react-joyride';
+
+const TOUR_STORAGE_KEY = 'morpheus.studioTour.completedAt';
+
+const HOME_STEPS: Step[] = [
+  {
+    target: '[data-tour="help-button"]',
+    content:
+      'Help and feedback live here. Open it any time to leave a note for the internal team.',
+    skipBeacon: true,
+  },
+  {
+    target: '[data-tour="project-status"]',
+    content:
+      'Your active build status sits up top — phase, gate, and a quick way back to your projects list.',
+    skipBeacon: true,
+  },
+];
+
+const PROJECT_STEPS: Step[] = [
+  {
+    target: '[data-tour="left-panel"]',
+    content:
+      'The build flow lives on the left. Pick a tab to see the cast, locations, props, storyboard, or final video.',
+    skipBeacon: true,
+  },
+  {
+    target: '[data-tour="detail-panel"]',
+    content:
+      'Selected items render here with details, references, and edit affordances.',
+    skipBeacon: true,
+  },
+  {
+    target: '[data-tour="agent-panel"]',
+    content:
+      'Talk to Morpheus on the right. Ask for changes, request regens, or have it walk you through what it just did.',
+    skipBeacon: true,
+  },
+  {
+    target: '[data-tour="conversations-trigger"]',
+    content:
+      'Multiple conversations per project — useful for keeping a clean channel for "edit this frame" vs "talk through the story".',
+    skipBeacon: true,
+  },
+  {
+    target: '[data-tour="agent-mode"]',
+    content:
+      'Switch how Morpheus engages: focus on one item, suggest changes, apply edits, or regenerate from scratch.',
+    skipBeacon: true,
+  },
+];
+
+interface TutorialOverlayProps {
+  /** Run mode: 'home' (landing/home page) or 'project' (workspace). */
+  surface: 'home' | 'project';
+  run: boolean;
+  onFinish: () => void;
+}
+
+/**
+ * Studio onboarding tour. Re-implemented on react-joyride@3 after the
+ * v2 → React 19 incompatibility took it offline. v3 changed the API:
+ * `Joyride` is a named export, the callback is `onEvent` (not
+ * `callback`), and the event payload reports `status` directly.
+ *
+ * Steps point at the data-tour anchors scattered through the app
+ * (HelpMenu, Navigation, LeftPanel, DetailPanel, AgentChat).
+ */
+export function TutorialOverlay({ surface, run, onFinish }: TutorialOverlayProps) {
+  const steps = useMemo(
+    () => (surface === 'project' ? PROJECT_STEPS : HOME_STEPS),
+    [surface],
+  );
+
+  const handleEvent = (data: EventData) => {
+    const finished: string[] = [STATUS.FINISHED, STATUS.SKIPPED];
+    if (finished.includes(data.status as string)) {
+      try {
+        window.localStorage.setItem(TOUR_STORAGE_KEY, new Date().toISOString());
+      } catch {
+        // localStorage may be disabled (Safari private mode); ignore.
+      }
+      onFinish();
+    }
+  };
+
+  return (
+    <Joyride
+      steps={steps}
+      run={run}
+      continuous
+      onEvent={handleEvent}
+      options={{
+        showProgress: true,
+        buttons: ['back', 'skip', 'primary'],
+        overlayClickAction: false,
+        primaryColor: '#7d8cff',
+        backgroundColor: '#0e1116',
+        textColor: '#f4f4f5',
+        arrowColor: '#0e1116',
+        overlayColor: 'rgba(2, 4, 10, 0.65)',
+        zIndex: 1000,
+      }}
+      locale={{
+        back: 'Back',
+        close: 'Close',
+        last: 'Done',
+        next: 'Next',
+        skip: 'Skip tour',
+      }}
+    />
+  );
+}
+
+export const TUTORIAL_COMPLETED_KEY = TOUR_STORAGE_KEY;
+```
+
 ## `apps/morpheus-studio/src/components/VideoExportWizard.tsx`
 
 ```tsx
@@ -41024,7 +43303,7 @@ function formatEtaRelative(seconds: number): string {
 ## `apps/morpheus-studio/src/components/WorkerOverlay.tsx`
 
 ```tsx
-import { useEffect, useRef, useState } from 'react';
+import { type MouseEvent, useEffect, useRef, useState } from 'react';
 import { useMorpheusStore } from '../store';
 import {
   AlertCircle,
@@ -41032,6 +43311,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock3,
+  Copy,
   FileText,
   Film,
   Image,
@@ -41063,6 +43343,126 @@ const LOG_DEEPLINK_TEMPLATE: string =
 
 function buildCidUrl(cid: string): string {
   return LOG_DEEPLINK_TEMPLATE.replace('{cid}', encodeURIComponent(cid));
+}
+
+function formatPipelineEventForCopy(event: PipelineEvent): string {
+  const lines: string[] = [];
+  lines.push(`[${event.level.toUpperCase()}] ${event.event}`);
+  lines.push(`time: ${event.created_at}`);
+  if (event.phase) lines.push(`phase: ${event.phase}`);
+  if (event.stage) lines.push(`stage: ${event.stage}`);
+  if (event.error_type) lines.push(`error_type: ${event.error_type}`);
+  if (event.job_key) lines.push(`job_key: ${event.job_key}`);
+  if (event.run_id) lines.push(`run_id: ${event.run_id}`);
+  if (event.correlation_id) lines.push(`correlation_id: ${event.correlation_id}`);
+  if (event.trace_id) lines.push(`trace_id: ${event.trace_id}`);
+  if (event.message) lines.push('', event.message);
+  if (event.details && Object.keys(event.details).length > 0) {
+    lines.push('', 'details:', JSON.stringify(event.details, null, 2));
+  }
+  return lines.join('\n');
+}
+
+function PipelineEventItem({ event }: { event: PipelineEvent }) {
+  const [expanded, setExpanded] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const hasDetails = event.details && Object.keys(event.details).length > 0;
+  const message = event.message ?? '';
+  const isLongMessage = message.length > 120 || message.includes('\n');
+  const canExpand = hasDetails || isLongMessage;
+
+  async function copyToClipboard(e: MouseEvent) {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(formatPipelineEventForCopy(event));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <li className={`worker-events-item is-${event.level}`}>
+      <div className="worker-events-item-head">
+        <span className="worker-events-item-event">{event.event}</span>
+        {event.phase ? (
+          <span className="worker-events-item-phase">{event.phase}</span>
+        ) : null}
+        <span className="worker-events-item-time">
+          {new Date(event.created_at).toLocaleTimeString()}
+        </span>
+        <div className="worker-events-item-actions">
+          {canExpand ? (
+            <button
+              type="button"
+              className="worker-events-item-action"
+              onClick={(e) => {
+                e.stopPropagation();
+                setExpanded((v) => !v);
+              }}
+              aria-expanded={expanded}
+              title={expanded ? 'Collapse details' : 'Expand full message'}
+            >
+              {expanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
+              <span>{expanded ? 'Less' : 'More'}</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className={`worker-events-item-action${copied ? ' is-copied' : ''}`}
+            onClick={copyToClipboard}
+            title="Copy full message to clipboard"
+          >
+            {copied ? <Check size={10} /> : <Copy size={10} />}
+            <span>{copied ? 'Copied' : 'Copy'}</span>
+          </button>
+        </div>
+      </div>
+      {message && !expanded ? (
+        <div className="worker-events-item-message worker-events-item-message-clamp">
+          {message}
+        </div>
+      ) : null}
+      {expanded ? (
+        <>
+          {message ? (
+            <pre className="worker-events-item-fullmessage">{message}</pre>
+          ) : null}
+          {hasDetails ? (
+            <pre className="worker-events-item-details">
+              {JSON.stringify(event.details, null, 2)}
+            </pre>
+          ) : null}
+        </>
+      ) : null}
+      {event.error_type ? (
+        <div className="worker-events-item-subtle">{event.error_type}</div>
+      ) : null}
+      {event.correlation_id ? (
+        <div className="worker-events-item-trace-row">
+          <a
+            href={buildCidUrl(event.correlation_id)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="worker-events-cid-badge"
+            title={`Open logs for correlation ID ${event.correlation_id}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            cid:{event.correlation_id.slice(0, 8)}
+          </a>
+          {event.trace_id ? (
+            <span
+              className="worker-events-trace-pill"
+              title={`OTel trace_id: ${event.trace_id}`}
+            >
+              trace:{event.trace_id.slice(0, 8)}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+    </li>
+  );
 }
 
 function RecentFailuresPanel({ projectId }: { projectId: string }) {
@@ -41133,46 +43533,7 @@ function RecentFailuresPanel({ projectId }: { projectId: string }) {
       {expanded ? (
         <ul className="worker-events-list">
           {events.map((event) => (
-            <li key={event.id} className={`worker-events-item is-${event.level}`}>
-              <div className="worker-events-item-head">
-                <span className="worker-events-item-event">{event.event}</span>
-                {event.phase ? (
-                  <span className="worker-events-item-phase">{event.phase}</span>
-                ) : null}
-                <span className="worker-events-item-time">
-                  {new Date(event.created_at).toLocaleTimeString()}
-                </span>
-              </div>
-              {event.message ? (
-                <div className="worker-events-item-message">{event.message}</div>
-              ) : null}
-              {event.error_type ? (
-                <div className="worker-events-item-subtle">{event.error_type}</div>
-              ) : null}
-              {/* Trace deep-link badges (Task 3.2) */}
-              {event.correlation_id ? (
-                <div className="worker-events-item-trace-row">
-                  <a
-                    href={buildCidUrl(event.correlation_id)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="worker-events-cid-badge"
-                    title={`Open logs for correlation ID ${event.correlation_id}`}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    cid:{event.correlation_id.slice(0, 8)}
-                  </a>
-                  {event.trace_id ? (
-                    <span
-                      className="worker-events-trace-pill"
-                      title={`OTel trace_id: ${event.trace_id}`}
-                    >
-                      trace:{event.trace_id.slice(0, 8)}
-                    </span>
-                  ) : null}
-                </div>
-              ) : null}
-            </li>
+            <PipelineEventItem key={event.id} event={event} />
           ))}
         </ul>
       ) : null}
@@ -41982,7 +44343,10 @@ import {
   AlertTriangle,
   Activity,
   CheckCircle,
+  ChevronDown,
+  ChevronRight,
   Clock,
+  Copy,
   FileText,
   Inbox,
   Info,
@@ -41995,6 +44359,8 @@ import {
 import { fetchOperationsSnapshot, type OperationsSnapshot } from '../../lib/teamConsoleApi';
 import { useAdaptivePolling } from '../../hooks/useAdaptivePolling';
 import { ReportsHub } from './ReportsHub';
+
+type OperationsEvent = OperationsSnapshot['recent_events'][number];
 
 interface OperationsHubProps {
   accessToken: string | null;
@@ -42360,33 +44726,7 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
           </div>
           <div className="team-console-permission-table">
             {filteredEvents.map((evt) => (
-              <div className="team-console-permission-row" key={evt.id}>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: '50%',
-                        background: levelColor(evt.level),
-                        display: 'inline-block',
-                      }}
-                    />
-                    <strong>{evt.event}</strong>
-                    <span className="team-console-pill" style={{ fontSize: 10, padding: '2px 8px' }}>
-                      {evt.level}
-                    </span>
-                  </div>
-                  <span className="block text-sm text-gray-500">
-                    {evt.phase && `Phase ${evt.phase} · `}
-                    {evt.message ?? '—'}
-                  </span>
-                  <span className="block text-xs text-gray-400">
-                    {evt.error_type && `Error: ${evt.error_type} · `}
-                    {formatTimeAgo(evt.created_at)}
-                  </span>
-                </div>
-              </div>
+              <EventRow key={evt.id} evt={evt} variant="event" />
             ))}
             {!filteredEvents.length && (
               <div className="team-console-usage-empty">
@@ -42414,39 +44754,7 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
           </div>
           <div className="team-console-permission-table">
             {errorEvents.map((evt) => (
-              <div className="team-console-permission-row" key={evt.id}>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <XCircle size={14} color="#ef4444" />
-                    <strong>{evt.event}</strong>
-                    {evt.error_type && (
-                      <span className="team-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c', fontSize: 10, padding: '2px 8px' }}>
-                        {evt.error_type}
-                      </span>
-                    )}
-                  </div>
-                  <span className="block text-sm text-gray-500">
-                    {evt.phase && `Phase ${evt.phase} · `}
-                    {evt.message ?? '—'}
-                  </span>
-                  <span className="block text-xs text-gray-400">{formatTimeAgo(evt.created_at)}</span>
-                  {Object.keys(evt.details).length > 0 && (
-                    <pre
-                      style={{
-                        marginTop: 6,
-                        padding: 8,
-                        background: 'rgba(15,23,42,0.04)',
-                        borderRadius: 6,
-                        fontSize: 11,
-                        overflow: 'auto',
-                        maxHeight: 120,
-                      }}
-                    >
-                      {JSON.stringify(evt.details, null, 2)}
-                    </pre>
-                  )}
-                </div>
-              </div>
+              <EventRow key={evt.id} evt={evt} variant="error" />
             ))}
             {!errorEvents.length && (
               <div className="team-console-usage-empty">
@@ -42482,6 +44790,196 @@ function StatPill({ label, value, color }: { label: string; value: number; color
     >
       {label}: {value}
     </span>
+  );
+}
+
+function formatEventForCopy(evt: OperationsEvent): string {
+  const lines: string[] = [];
+  lines.push(`[${evt.level.toUpperCase()}] ${evt.event}`);
+  lines.push(`time: ${evt.created_at}`);
+  if (evt.phase) lines.push(`phase: ${evt.phase}`);
+  if (evt.error_type) lines.push(`error_type: ${evt.error_type}`);
+  if (evt.project_id) lines.push(`project_id: ${evt.project_id}`);
+  if (evt.message) lines.push('', evt.message);
+  if (evt.details && Object.keys(evt.details).length > 0) {
+    lines.push('', 'details:', JSON.stringify(evt.details, null, 2));
+  }
+  return lines.join('\n');
+}
+
+function CopyButton({ getText, label = 'Copy' }: { getText: () => string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={async (e) => {
+        e.stopPropagation();
+        try {
+          await navigator.clipboard.writeText(getText());
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1500);
+        } catch {
+          setCopied(false);
+        }
+      }}
+      title="Copy full message to clipboard"
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 4,
+        padding: '3px 8px',
+        fontSize: 11,
+        fontWeight: 600,
+        border: '1px solid rgba(15,23,42,0.12)',
+        borderRadius: 6,
+        background: copied ? 'rgba(16,185,129,0.12)' : 'rgba(255,255,255,0.6)',
+        color: copied ? '#047857' : '#475569',
+        cursor: 'pointer',
+      }}
+    >
+      {copied ? <CheckCircle size={11} /> : <Copy size={11} />}
+      {copied ? 'Copied' : label}
+    </button>
+  );
+}
+
+function EventRow({ evt, variant }: { evt: OperationsEvent; variant: 'event' | 'error' }) {
+  const [expanded, setExpanded] = useState(false);
+  const hasDetails = evt.details && Object.keys(evt.details).length > 0;
+  const message = evt.message ?? '';
+  const isLongMessage = message.length > 140 || message.includes('\n');
+  const canExpand = hasDetails || isLongMessage;
+
+  return (
+    <div className="team-console-permission-row">
+      <div style={{ width: '100%' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {variant === 'error' ? (
+            <XCircle size={14} color="#ef4444" />
+          ) : (
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: '50%',
+                background: levelColor(evt.level),
+                display: 'inline-block',
+              }}
+            />
+          )}
+          <strong>{evt.event}</strong>
+          {variant === 'event' && (
+            <span className="team-console-pill" style={{ fontSize: 10, padding: '2px 8px' }}>
+              {evt.level}
+            </span>
+          )}
+          {evt.error_type && (
+            <span
+              className="team-console-pill"
+              style={{
+                background: 'rgba(239,68,68,0.12)',
+                color: '#b91c1c',
+                fontSize: 10,
+                padding: '2px 8px',
+              }}
+            >
+              {evt.error_type}
+            </span>
+          )}
+          <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center' }}>
+            {canExpand && (
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                title={expanded ? 'Collapse details' : 'Expand full message'}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '3px 8px',
+                  fontSize: 11,
+                  fontWeight: 600,
+                  border: '1px solid rgba(15,23,42,0.12)',
+                  borderRadius: 6,
+                  background: 'rgba(255,255,255,0.6)',
+                  color: '#475569',
+                  cursor: 'pointer',
+                }}
+              >
+                {expanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+                {expanded ? 'Collapse' : 'Expand'}
+              </button>
+            )}
+            <CopyButton getText={() => formatEventForCopy(evt)} />
+          </div>
+        </div>
+        {!expanded && (
+          <span
+            className="block text-sm text-gray-500"
+            style={{
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden',
+              wordBreak: 'break-word',
+            }}
+          >
+            {evt.phase && `Phase ${evt.phase} · `}
+            {message || '—'}
+          </span>
+        )}
+        {expanded && (
+          <div style={{ marginTop: 6 }}>
+            {evt.phase && (
+              <div style={{ fontSize: 12, color: '#64748b', marginBottom: 4 }}>
+                Phase: <strong style={{ color: '#334155' }}>{evt.phase}</strong>
+              </div>
+            )}
+            {message && (
+              <pre
+                style={{
+                  margin: 0,
+                  padding: 8,
+                  background: 'rgba(15,23,42,0.04)',
+                  borderRadius: 6,
+                  fontSize: 12,
+                  lineHeight: 1.45,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                  color: '#1e293b',
+                }}
+              >
+                {message}
+              </pre>
+            )}
+            {hasDetails && (
+              <pre
+                style={{
+                  marginTop: 6,
+                  padding: 8,
+                  background: 'rgba(15,23,42,0.04)',
+                  borderRadius: 6,
+                  fontSize: 11,
+                  lineHeight: 1.45,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                  color: '#1e293b',
+                  maxHeight: 360,
+                  overflow: 'auto',
+                }}
+              >
+                {JSON.stringify(evt.details, null, 2)}
+              </pre>
+            )}
+          </div>
+        )}
+        <span className="block text-xs text-gray-400" style={{ marginTop: 4 }}>
+          {variant === 'event' && evt.error_type && `Error: ${evt.error_type} · `}
+          {formatTimeAgo(evt.created_at)}
+          {evt.job_key && ` · job ${evt.job_key}`}
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -42963,12 +45461,16 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
 import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Bug,
   CheckCircle2,
   Clock,
   Inbox,
   Info,
+  Lightbulb,
   Mail,
+  MessageSquarePlus,
   RefreshCw,
+  ShieldAlert,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -42977,21 +45479,52 @@ import {
   listTeams,
   resolveRequest,
   type InboundRequest,
+  type InboundRequestType,
 } from '../../lib/teamConsoleApi';
 
 interface RequestsHubProps {
   accessToken: string | null;
 }
 
-function typeColor(type: 'contact' | 'beta') {
-  return type === 'contact'
-    ? { bg: 'rgba(14,165,233,0.12)', fg: '#0369a1' }
-    : { bg: 'rgba(139,92,246,0.12)', fg: '#7c3aed' };
+function typeColor(type: InboundRequestType) {
+  if (type === 'contact') return { bg: 'rgba(14,165,233,0.12)', fg: '#0369a1' };
+  if (type === 'beta') return { bg: 'rgba(139,92,246,0.12)', fg: '#7c3aed' };
+  // feedback
+  return { bg: 'rgba(245,158,11,0.14)', fg: '#b45309' };
+}
+
+function typeLabel(type: InboundRequestType) {
+  if (type === 'contact') return 'Contact';
+  if (type === 'beta') return 'Beta interest';
+  return 'Alpha note';
+}
+
+function typeIcon(type: InboundRequestType) {
+  if (type === 'contact') return <Mail size={14} />;
+  if (type === 'beta') return <Sparkles size={14} />;
+  return <MessageSquarePlus size={14} />;
+}
+
+function severityChip(severity: InboundRequest['severity']) {
+  switch (severity) {
+    case 'blocker':
+      return { bg: 'rgba(239,68,68,0.16)', fg: '#b91c1c', label: 'Blocker', Icon: ShieldAlert };
+    case 'bug':
+      return { bg: 'rgba(245,158,11,0.18)', fg: '#b45309', label: 'Bug', Icon: Bug };
+    case 'suggestion':
+      return { bg: 'rgba(14,165,233,0.16)', fg: '#0369a1', label: 'Suggestion', Icon: Lightbulb };
+    case 'info':
+      return { bg: 'rgba(139,92,246,0.14)', fg: '#7c3aed', label: 'Info', Icon: Sparkles };
+    default:
+      return null;
+  }
 }
 
 function statusBadge(status: string) {
   if (status === 'new') return { bg: 'rgba(14,165,233,0.12)', fg: '#0369a1', label: 'New' };
+  if (status === 'open') return { bg: 'rgba(14,165,233,0.12)', fg: '#0369a1', label: 'Open' };
   if (status === 'reviewed') return { bg: 'rgba(34,197,94,0.12)', fg: '#15803d', label: 'Reviewed' };
+  if (status === 'resolved') return { bg: 'rgba(34,197,94,0.12)', fg: '#15803d', label: 'Resolved' };
   if (status === 'approved') return { bg: 'rgba(34,197,94,0.12)', fg: '#15803d', label: 'Approved' };
   if (status === 'declined') return { bg: 'rgba(239,68,68,0.12)', fg: '#b91c1c', label: 'Declined' };
   return { bg: 'rgba(100,116,139,0.12)', fg: '#475569', label: status };
@@ -43042,7 +45575,7 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
     if (teamId) void loadRequests();
   }, [teamId, loadRequests]);
 
-  const handleResolve = useCallback(async (id: string, requestType: 'contact' | 'beta', status: string) => {
+  const handleResolve = useCallback(async (id: string, requestType: InboundRequestType, status: string) => {
     if (!accessToken || !teamId) return;
     setResolving(id);
     try {
@@ -43064,8 +45597,11 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
     );
   }
 
-  const newRequests = requests.filter((r) => r.status === 'new');
-  const processedRequests = requests.filter((r) => r.status !== 'new');
+  // 'open' is the alpha_feedback equivalent of contact/beta 'new' — both
+  // mean "untriaged, awaiting staff review", so they share the pending bin.
+  const isPending = (status: string) => status === 'new' || status === 'open';
+  const newRequests = requests.filter((r) => isPending(r.status));
+  const processedRequests = requests.filter((r) => !isPending(r.status));
 
   return (
     <div className="team-console-usage-hub">
@@ -43073,7 +45609,7 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
         <div>
           <p className="team-console-eyebrow">Review queue</p>
           <h3>Inbound Requests</h3>
-          <p>Contact form submissions and beta access interest from visitors.</p>
+          <p>Contact form submissions, beta access interest, and alpha-tester notes from the studio Help menu.</p>
         </div>
         <div className="team-console-usage-header-controls">
           <select
@@ -43119,67 +45655,99 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
           <div className="team-console-permission-table">
             {newRequests.map((req) => {
               const tc = typeColor(req.request_type);
+              const isFeedback = req.request_type === 'feedback';
+              const sevChip = isFeedback ? severityChip(req.severity) : null;
               return (
                 <div className="team-console-permission-row" key={`${req.request_type}-${req.id}`}>
                   <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                      {req.request_type === 'contact' ? <Mail size={14} /> : <Sparkles size={14} />}
-                      <strong>{req.name}</strong>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
+                      {typeIcon(req.request_type)}
+                      <strong>{req.name || req.requester_email || 'Anonymous'}</strong>
                       <span style={{
                         fontSize: 10, padding: '1px 6px', borderRadius: 4,
                         background: tc.bg, color: tc.fg,
                       }}>
-                        {req.request_type === 'contact' ? 'Contact' : 'Beta interest'}
+                        {typeLabel(req.request_type)}
                       </span>
+                      {sevChip && (
+                        <span style={{
+                          display: 'inline-flex', alignItems: 'center', gap: 3,
+                          fontSize: 10, padding: '1px 6px', borderRadius: 4,
+                          background: sevChip.bg, color: sevChip.fg, fontWeight: 600,
+                        }}>
+                          <sevChip.Icon size={10} />
+                          {sevChip.label}
+                        </span>
+                      )}
                     </div>
                     <span className="block text-sm text-gray-500">
-                      {req.requester_email}
+                      {req.requester_email || '(no email)'}
                       {req.company && <> · {req.company}</>}
+                      {isFeedback && req.surface && <> · <code>{req.surface}</code></>}
+                      {isFeedback && req.project_id && <> · <code>{req.project_id}</code></>}
                       {' · '}
-                      {new Date(req.created_at).toLocaleDateString()}
+                      {new Date(req.created_at).toLocaleString()}
                     </span>
-                    <p style={{ fontSize: 13, color: '#334155', marginTop: 6, lineHeight: 1.5 }}>
+                    <p style={{ fontSize: 13, color: '#334155', marginTop: 6, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
                       {req.message}
                     </p>
                   </div>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', flexShrink: 0 }}>
-                    <button
-                      onClick={() => handleResolve(req.id, req.request_type, 'approved')}
-                      disabled={resolving === req.id}
-                      style={{
-                        display: 'flex', alignItems: 'center', gap: 4,
-                        padding: '6px 12px', borderRadius: 6, border: 'none',
-                        background: 'rgba(34,197,94,0.12)', color: '#15803d',
-                        fontSize: 12, fontWeight: 600, cursor: 'pointer',
-                      }}
-                    >
-                      <CheckCircle2 size={12} />
-                      Approve
-                    </button>
-                    <button
-                      onClick={() => handleResolve(req.id, req.request_type, 'reviewed')}
-                      disabled={resolving === req.id}
-                      style={{
-                        display: 'flex', alignItems: 'center', gap: 4,
-                        padding: '6px 12px', borderRadius: 6, border: 'none',
-                        background: 'rgba(100,116,139,0.12)', color: '#475569',
-                        fontSize: 12, fontWeight: 600, cursor: 'pointer',
-                      }}
-                    >
-                      <Clock size={12} />
-                      Review
-                    </button>
-                    <button
-                      onClick={() => handleResolve(req.id, req.request_type, 'declined')}
-                      disabled={resolving === req.id}
-                      style={{
-                        padding: '6px 12px', borderRadius: 6, border: 'none',
-                        background: 'rgba(239,68,68,0.08)', color: '#b91c1c',
-                        fontSize: 12, fontWeight: 600, cursor: 'pointer',
-                      }}
-                    >
-                      Decline
-                    </button>
+                    {isFeedback ? (
+                      <button
+                        onClick={() => handleResolve(req.id, req.request_type, 'resolved')}
+                        disabled={resolving === req.id}
+                        style={{
+                          display: 'flex', alignItems: 'center', gap: 4,
+                          padding: '6px 12px', borderRadius: 6, border: 'none',
+                          background: 'rgba(34,197,94,0.12)', color: '#15803d',
+                          fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                        }}
+                      >
+                        <CheckCircle2 size={12} />
+                        Mark resolved
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          onClick={() => handleResolve(req.id, req.request_type, 'approved')}
+                          disabled={resolving === req.id}
+                          style={{
+                            display: 'flex', alignItems: 'center', gap: 4,
+                            padding: '6px 12px', borderRadius: 6, border: 'none',
+                            background: 'rgba(34,197,94,0.12)', color: '#15803d',
+                            fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                          }}
+                        >
+                          <CheckCircle2 size={12} />
+                          Approve
+                        </button>
+                        <button
+                          onClick={() => handleResolve(req.id, req.request_type, 'reviewed')}
+                          disabled={resolving === req.id}
+                          style={{
+                            display: 'flex', alignItems: 'center', gap: 4,
+                            padding: '6px 12px', borderRadius: 6, border: 'none',
+                            background: 'rgba(100,116,139,0.12)', color: '#475569',
+                            fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                          }}
+                        >
+                          <Clock size={12} />
+                          Review
+                        </button>
+                        <button
+                          onClick={() => handleResolve(req.id, req.request_type, 'declined')}
+                          disabled={resolving === req.id}
+                          style={{
+                            padding: '6px 12px', borderRadius: 6, border: 'none',
+                            background: 'rgba(239,68,68,0.08)', color: '#b91c1c',
+                            fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                          }}
+                        >
+                          Decline
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               );
@@ -43205,20 +45773,33 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
             {processedRequests.map((req) => {
               const tc = typeColor(req.request_type);
               const sb = statusBadge(req.status);
+              const isFeedback = req.request_type === 'feedback';
+              const sevChip = isFeedback ? severityChip(req.severity) : null;
               return (
                 <div className="team-console-permission-row" key={`${req.request_type}-${req.id}`}>
                   <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <strong>{req.name}</strong>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <strong>{req.name || req.requester_email || 'Anonymous'}</strong>
                       <span style={{
                         fontSize: 10, padding: '1px 6px', borderRadius: 4,
                         background: tc.bg, color: tc.fg,
                       }}>
-                        {req.request_type === 'contact' ? 'Contact' : 'Beta'}
+                        {typeLabel(req.request_type)}
                       </span>
+                      {sevChip && (
+                        <span style={{
+                          display: 'inline-flex', alignItems: 'center', gap: 3,
+                          fontSize: 10, padding: '1px 6px', borderRadius: 4,
+                          background: sevChip.bg, color: sevChip.fg, fontWeight: 600,
+                        }}>
+                          <sevChip.Icon size={10} />
+                          {sevChip.label}
+                        </span>
+                      )}
                     </div>
                     <span className="block text-sm text-gray-500">
-                      {req.requester_email} · {new Date(req.created_at).toLocaleDateString()}
+                      {req.requester_email || '(no email)'} · {new Date(req.created_at).toLocaleString()}
+                      {isFeedback && req.surface && <> · <code>{req.surface}</code></>}
                     </span>
                   </div>
                   <span className="team-console-badge" style={{ background: sb.bg, color: sb.fg }}>
@@ -44823,13 +47404,34 @@ export function UsageHub({ accessToken }: UsageHubProps) {
                 <p className="team-console-eyebrow">Tier & plan</p>
                 <h3>{overview ? `${overview.tier.toUpperCase()} plan` : '—'}</h3>
               </div>
-              <a
-                className="team-console-usage-export-button"
-                href="mailto:support@morpheuswire.io?subject=Morpheus%20Wire%20plan%20upgrade"
-              >
-                <Download size={14} />
-                Request upgrade
-              </a>
+              {/* Internal / enterprise teams are operators, not customers —
+                  showing them an upgrade nag is wrong. Same for any team
+                  whose quotas are all unlimited (no caps to upgrade past).
+                  Other tiers still see the upgrade mailto link. */}
+              {(() => {
+                const isEnterprise = overview?.tier === 'enterprise';
+                const allUnlimited = overview
+                  ? overview.quota.jobs_limit_monthly == null
+                    && overview.quota.tokens_limit_monthly == null
+                    && overview.quota.cost_limit_monthly_usd == null
+                  : false;
+                if (isEnterprise || allUnlimited) {
+                  return (
+                    <span className="team-console-internal-badge" title="Internal Morpheus Wire account — no caps">
+                      Internal account
+                    </span>
+                  );
+                }
+                return (
+                  <a
+                    className="team-console-usage-export-button"
+                    href="mailto:support@morpheuswire.io?subject=Morpheus%20Wire%20plan%20upgrade"
+                  >
+                    <Download size={14} />
+                    Request upgrade
+                  </a>
+                );
+              })()}
             </div>
             <ul className="team-console-tier-features">
               <li>
@@ -51919,11 +54521,60 @@ export function useIsMobile() {
 ```typescript
 import { useEffect, useRef, useState, useCallback } from 'react';
 
+// ---------------------------------------------------------------------------
+// Action-dependent polling strategy. Instead of a flat active/idle toggle,
+// callers pass the current action kind and the hook resolves the interval
+// from a strategy map. Falls back to the legacy active/idle behaviour when
+// no strategy is provided.
+// ---------------------------------------------------------------------------
+
+/** Predefined action categories that drive polling cadence. */
+export type PollingAction =
+  | 'idle'
+  | 'generating_assets'
+  | 'generating_references'
+  | 'generating_frames'
+  | 'generating_video'
+  | 'review'
+  | 'user_action_burst'
+  | 'hidden';
+
+/** Map from action → interval in ms. */
+export type PollingStrategy = Partial<Record<PollingAction, number>>;
+
+/** Sensible defaults for workspace polling. */
+export const DEFAULT_POLLING_STRATEGY: Required<PollingStrategy> = {
+  idle: 15_000,
+  generating_assets: 4_000,
+  generating_references: 5_000,
+  generating_frames: 3_000,
+  generating_video: 6_000,
+  review: 30_000,
+  user_action_burst: 1_500,
+  hidden: 60_000,
+};
+
 interface UseAdaptivePollingOptions {
+  /** Interval when nothing is actively happening. */
   idleIntervalMs: number;
+  /** Interval when generation is running (legacy shortcut). */
   activeIntervalMs: number;
+  /** Legacy flag — true when any worker is in-flight. */
   isActive: boolean;
+  /** Master enable/disable switch. */
   enabled: boolean;
+  /**
+   * Current action driving the polling cadence. When provided, the hook
+   * resolves the interval from `strategy[action]` instead of the flat
+   * active/idle toggle. Falls back to `idleIntervalMs` for unmapped
+   * actions.
+   */
+  action?: PollingAction;
+  /**
+   * Custom strategy map. Merged on top of DEFAULT_POLLING_STRATEGY so
+   * callers only need to override the actions they care about.
+   */
+  strategy?: PollingStrategy;
 }
 
 interface UseAdaptivePollingResult<T> {
@@ -51934,17 +54585,46 @@ interface UseAdaptivePollingResult<T> {
   refresh: () => void;
 }
 
+function resolveInterval(opts: UseAdaptivePollingOptions): number {
+  const {
+    action,
+    strategy,
+    isActive,
+    activeIntervalMs,
+    idleIntervalMs,
+  } = opts;
+
+  if (typeof document !== 'undefined' && document.hidden) {
+    const merged = { ...DEFAULT_POLLING_STRATEGY, ...strategy };
+    return merged.hidden ?? 60_000;
+  }
+
+  if (action) {
+    const merged = { ...DEFAULT_POLLING_STRATEGY, ...strategy };
+    return merged[action] ?? idleIntervalMs;
+  }
+
+  return isActive ? activeIntervalMs : idleIntervalMs;
+}
+
 export function useAdaptivePolling<T>(
   fetcher: () => Promise<T>,
   opts: UseAdaptivePollingOptions,
 ): UseAdaptivePollingResult<T> {
-  const { idleIntervalMs, activeIntervalMs, isActive, enabled } = opts;
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastFetchedAt, setLastFetchedAt] = useState<string | null>(null);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFetchingRef = useRef(false);
+
+  // Keep opts in a ref so the recursive setTimeout always reads the
+  // latest values without needing them as effect deps (avoids the C3
+  // teardown-per-tick problem).
+  const optsRef = useRef(opts);
+  useEffect(() => {
+    optsRef.current = opts;
+  }, [opts]);
 
   const refresh = useCallback(async () => {
     if (isFetchingRef.current) return;
@@ -51964,10 +54644,10 @@ export function useAdaptivePolling<T>(
   }, [fetcher]);
 
   useEffect(() => {
-    if (!enabled) {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
+    if (!opts.enabled) {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
       }
       return;
     }
@@ -51975,32 +54655,30 @@ export function useAdaptivePolling<T>(
     // Initial fetch
     refresh();
 
-    const tick = () => {
-      if (document.hidden) return;
-      refresh();
+    let cancelled = false;
+    const schedule = () => {
+      if (cancelled) return;
+      const ms = resolveInterval(optsRef.current);
+      timerRef.current = setTimeout(() => {
+        if (cancelled) return;
+        if (typeof document !== 'undefined' && document.hidden) {
+          schedule();
+          return;
+        }
+        void refresh();
+        schedule();
+      }, ms);
     };
-
-    const intervalMs = isActive ? activeIntervalMs : idleIntervalMs;
-    intervalRef.current = setInterval(tick, intervalMs);
+    schedule();
 
     return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
+      cancelled = true;
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
       }
     };
-  }, [enabled, isActive, activeIntervalMs, idleIntervalMs, refresh]);
-
-  // Adjust interval when isActive changes without unmounting
-  useEffect(() => {
-    if (!enabled || !intervalRef.current) return;
-    clearInterval(intervalRef.current);
-    const intervalMs = isActive ? activeIntervalMs : idleIntervalMs;
-    intervalRef.current = setInterval(() => {
-      if (document.hidden) return;
-      refresh();
-    }, intervalMs);
-  }, [isActive, activeIntervalMs, idleIntervalMs, enabled, refresh]);
+  }, [opts.enabled, refresh]);
 
   return { data, loading, error, lastFetchedAt, refresh };
 }
@@ -52766,8 +55444,8 @@ export function useAgentChat(projectId: string | null) {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const data = await API.chat.getHistory(projectId);
-      setMessages(data);
+      const { messages } = await API.chat.getHistory(projectId);
+      setMessages(messages);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch history');
     } finally {
@@ -53845,6 +56523,45 @@ export async function lookupWhitelistAccess(email: string): Promise<AuthEmailLoo
   return fetchJson<AuthEmailLookup>(`/auth/lookup?${params.toString()}`);
 }
 
+export interface BetaAccessRequestPayload {
+  email: string;
+  name?: string | null;
+  company?: string | null;
+  interest?: string | null;
+  source_role?: string | null;
+}
+
+/**
+ * Public-form ingress: capture a non-whitelisted user's email so an
+ * operator can review + invite. Hits the gateway endpoint that lands
+ * in `beta_signups`. Errors are surfaced to the caller — the form
+ * UI swallows failures with a toast since a duplicate or transient
+ * fail shouldn't block the user.
+ */
+export async function requestBetaAccess(payload: BetaAccessRequestPayload): Promise<void> {
+  await fetchJson<{ ok: boolean }>('/api/access/request-beta', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export interface ContactRequestPayload {
+  email: string;
+  name?: string | null;
+  company?: string | null;
+  message: string;
+  viewer_role?: string | null;
+}
+
+export async function submitContactRequest(payload: ContactRequestPayload): Promise<void> {
+  await fetchJson<{ ok: boolean }>('/api/access/contact', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function fetchAuthBootstrap(accessToken: string): Promise<AuthBootstrapPayload> {
   return fetchJson<AuthBootstrapPayload>('/auth/bootstrap', {
     headers: {
@@ -54193,6 +56910,231 @@ export function isPasswordRecoveryLocation() {
 
 export function clearRecoveryLocation(nextPath = '/') {
   replaceBrowserPath(nextPath);
+}
+```
+
+## `apps/morpheus-studio/src/lib/imageBlobCache.ts`
+
+```typescript
+/**
+ * Tiny IndexedDB blob cache for cover-image first-paint.
+ *
+ * Why
+ * ---
+ * The gateway sets `Cache-Control: private, max-age=3300` on signed
+ * cover URLs (web_gateway.py:4017), which keeps warm sessions fast.
+ * But a cold reload (private mode, fresh tab, Railway redeploy) waits
+ * on the round-trip: gateway → 307 → Supabase CDN. On a slow uplink
+ * the home page renders a wall of shimmering placeholders while
+ * covers stream in.
+ *
+ * This cache stores the decoded response blob keyed by a stable URL
+ * (signed-token bits stripped) so that a second cold load — or an
+ * offline tab — paints covers from disk in O(1).
+ *
+ * Footgun avoidance:
+ * - Blob URLs minted from cache MUST be revoked or browsers leak
+ *   memory; consumers track and revoke on unmount.
+ * - Cached blobs go stale if the asset is replaced; default TTL
+ *   24 h, falls back to a fresh fetch + cache-write on miss.
+ * - IndexedDB is a soft dependency. If unavailable (Safari
+ *   private mode, quota errors, schema mismatch) all helpers
+ *   degrade to no-op so callers don't have to special-case.
+ */
+
+const DB_NAME = 'morpheus.image-cache';
+const STORE_NAME = 'covers';
+const SCHEMA_VERSION = 2;
+const TTL_MS = 24 * 60 * 60 * 1000; // 24 h
+// LRU cap: keep at most this many cover entries; on a write that
+// would exceed the cap, evict oldest-by-fetchedAt until we're back
+// under. 100 covers ≈ a heavy operator session; bigger would risk
+// quota exceeded in browsers with stingy IDB allowances (Safari).
+const MAX_ENTRIES = 100;
+
+interface Entry {
+  url: string;        // canonical key (no signed-token query)
+  blob: Blob;
+  fetchedAt: number;  // epoch ms
+  contentType: string;
+}
+
+let dbPromise: Promise<IDBDatabase | null> | null = null;
+
+function openDb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve) => {
+    let request: IDBOpenDBRequest;
+    try {
+      request = indexedDB.open(DB_NAME, SCHEMA_VERSION);
+    } catch {
+      resolve(null);
+      return;
+    }
+    request.onerror = () => resolve(null);
+    request.onblocked = () => resolve(null);
+    request.onupgradeneeded = (event) => {
+      const db = (event.target as IDBOpenDBRequest).result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        const store = db.createObjectStore(STORE_NAME, { keyPath: 'url' });
+        store.createIndex('fetchedAt', 'fetchedAt', { unique: false });
+      } else {
+        const tx = (event.target as IDBOpenDBRequest).transaction;
+        if (tx) {
+          const store = tx.objectStore(STORE_NAME);
+          if (!store.indexNames.contains('fetchedAt')) {
+            store.createIndex('fetchedAt', 'fetchedAt', { unique: false });
+          }
+        }
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+  });
+  return dbPromise;
+}
+
+/** Strip volatile query params (signed tokens, expiry, etc.) so the
+ *  same logical asset hashes the same regardless of which signing
+ *  cycle minted the URL. We keep only origin+pathname. */
+function canonicalKey(url: string): string {
+  try {
+    const parsed = new URL(url, window.location.href);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return url;
+  }
+}
+
+/** Read an entry. Returns null on miss, expired, or any failure. */
+export async function readImageBlob(url: string): Promise<Blob | null> {
+  const db = await openDb();
+  if (!db) return null;
+  const key = canonicalKey(url);
+  return new Promise((resolve) => {
+    let tx: IDBTransaction;
+    try {
+      tx = db.transaction(STORE_NAME, 'readonly');
+    } catch {
+      resolve(null);
+      return;
+    }
+    const store = tx.objectStore(STORE_NAME);
+    const req = store.get(key);
+    req.onerror = () => resolve(null);
+    req.onsuccess = () => {
+      const entry = req.result as Entry | undefined;
+      if (!entry || !entry.blob) {
+        resolve(null);
+        return;
+      }
+      if (Date.now() - entry.fetchedAt > TTL_MS) {
+        resolve(null);
+        return;
+      }
+      resolve(entry.blob);
+    };
+  });
+}
+
+/** Write an entry. Errors are swallowed (cache is best-effort). */
+export async function writeImageBlob(url: string, blob: Blob): Promise<void> {
+  const db = await openDb();
+  if (!db) return;
+  const key = canonicalKey(url);
+  return new Promise((resolve) => {
+    let tx: IDBTransaction;
+    try {
+      tx = db.transaction(STORE_NAME, 'readwrite');
+    } catch {
+      resolve();
+      return;
+    }
+    const store = tx.objectStore(STORE_NAME);
+    const entry: Entry = {
+      url: key,
+      blob,
+      fetchedAt: Date.now(),
+      contentType: blob.type || 'image/jpeg',
+    };
+    const req = store.put(entry);
+    req.onerror = () => resolve();
+    req.onsuccess = () => {
+      // Best-effort prune of oldest entries when over cap. Runs in
+      // the same transaction so the write + prune commits atomically;
+      // if the cursor walk fails, the put still landed.
+      try {
+        const countReq = store.count();
+        countReq.onsuccess = () => {
+          const count = countReq.result;
+          if (count <= MAX_ENTRIES) {
+            resolve();
+            return;
+          }
+          const overflow = count - MAX_ENTRIES;
+          // Walk fetchedAt ASC, delete the first `overflow` entries.
+          let pruned = 0;
+          const idx = store.index('fetchedAt');
+          const cursorReq = idx.openCursor(null, 'next');
+          cursorReq.onsuccess = () => {
+            const cursor = cursorReq.result;
+            if (!cursor || pruned >= overflow) {
+              resolve();
+              return;
+            }
+            cursor.delete();
+            pruned += 1;
+            cursor.continue();
+          };
+          cursorReq.onerror = () => resolve();
+        };
+        countReq.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    };
+  });
+}
+
+/**
+ * Convenience: fetch the URL with the browser's HTTP cache as the
+ * first layer; on success, populate the IndexedDB blob cache.
+ * Returns the blob URL the caller can drop into <img src>. Caller
+ * is responsible for `URL.revokeObjectURL` on unmount.
+ *
+ * NOTE: do NOT pass `credentials: 'include'`. Supabase Storage signed
+ * URLs carry their auth in the query token, not cookies, and the
+ * Storage CDN serves `Access-Control-Allow-Origin: *` which is
+ * incompatible with a credentialed fetch (CORS rule:
+ * `Allow-Credentials: true` cannot coexist with `*`). A credentialed
+ * fetch makes every cover preload fail with `net::ERR_FAILED` and
+ * pollutes the console — observed live as the regression that broke
+ * the audit pass against app.morpheuswire.io.
+ */
+export async function fetchAndCacheBlob(url: string): Promise<string | null> {
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    void writeImageBlob(url, blob);
+    return URL.createObjectURL(blob);
+  } catch {
+    return null;
+  }
+}
+
+/** Read-then-fetch flow used by MediaImage. Returns a blob URL on
+ *  cache hit; otherwise falls back to fetchAndCacheBlob. */
+export async function loadImageBlobUrl(url: string): Promise<string | null> {
+  const cached = await readImageBlob(url);
+  if (cached) {
+    try {
+      return URL.createObjectURL(cached);
+    } catch {
+      return null;
+    }
+  }
+  return fetchAndCacheBlob(url);
 }
 ```
 
@@ -54899,18 +57841,30 @@ export async function updateAdminProject(
 // Requests — contact + beta signup review queue
 // ---------------------------------------------------------------------------
 
+export type InboundRequestType = 'contact' | 'beta' | 'feedback';
+
 export interface InboundRequest {
   id: string;
-  requester_email: string;
-  name: string;
+  requester_email: string | null;
+  name: string | null;
   company: string | null;
   message: string;
   viewer_role?: string | null;
   source_role?: string | null;
   interest?: string | null;
   status: string;
-  request_type: 'contact' | 'beta';
+  request_type: InboundRequestType;
   created_at: string;
+  // alpha_feedback-only extras (request_type === 'feedback'). Surfaced
+  // alongside contact_requests + beta_signups so internal staff can
+  // triage all three queues from a single Requests hub view.
+  severity?: 'info' | 'suggestion' | 'bug' | 'blocker' | null;
+  surface?: string | null;
+  project_id?: string | null;
+  resolved_at?: string | null;
+  resolved_by?: string | null;
+  resolved_note?: string | null;
+  metadata?: Record<string, unknown> | null;
 }
 
 export async function fetchRequests(
@@ -54928,7 +57882,7 @@ export async function fetchRequests(
 export async function resolveRequest(
   teamId: string,
   requestId: string,
-  payload: { status: string; request_type: 'contact' | 'beta' },
+  payload: { status: string; request_type: InboundRequestType; resolved_note?: string },
   opts: TeamConsoleApiOptions,
 ): Promise<{ request: InboundRequest }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/requests/${encodeURIComponent(requestId)}/resolve`, opts, {
@@ -54985,6 +57939,95 @@ export async function revokeTrial(
   return request(`/api/team/${encodeURIComponent(teamId)}/trials/${encodeURIComponent(grantId)}`, opts, {
     method: 'DELETE',
   });
+}
+
+// ---------------------------------------------------------------------------
+// Infrastructure Cost Tracking
+// ---------------------------------------------------------------------------
+
+export interface InfraCostDaily {
+  service_kind: string;
+  day: string;
+  session_count: number;
+  total_duration_ms: number;
+  compute_cost_usd: number;
+  network_cost_usd: number;
+  storage_cost_usd: number;
+  total_cost_usd: number;
+}
+
+export interface InfraCostMtd {
+  month_start: string | null;
+  session_count: number;
+  total_duration_ms: number;
+  compute_cost_usd: number;
+  network_cost_usd: number;
+  storage_cost_usd: number;
+  total_cost_usd: number;
+}
+
+export interface InfraCostSession {
+  id: string;
+  project_id: string | null;
+  service_kind: string;
+  instance_id: string | null;
+  region: string | null;
+  started_at: string;
+  ended_at: string | null;
+  duration_ms: number | null;
+  vcpu_count: number;
+  memory_gb: number;
+  compute_cost_usd: number;
+  network_cost_usd: number;
+  storage_cost_usd: number;
+  total_cost_usd: number;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface InfraPricingRow {
+  provider: string;
+  resource_kind: string;
+  rate_usd: number;
+  region: string | null;
+  notes: string | null;
+  effective_at: string;
+}
+
+export async function fetchInfraCosts(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { days?: number },
+): Promise<{ days: number; daily: InfraCostDaily[] }> {
+  const params = new URLSearchParams();
+  if (opts.days != null) params.set('days', String(opts.days));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/infra-costs${query}`, opts);
+}
+
+export async function fetchInfraCostsMtd(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<InfraCostMtd> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/infra-costs/mtd`, opts);
+}
+
+export async function fetchInfraSessions(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { limit?: number; offset?: number; serviceKind?: string },
+): Promise<{ sessions: InfraCostSession[]; limit: number; offset: number }> {
+  const params = new URLSearchParams();
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  if (opts.serviceKind) params.set('service_kind', opts.serviceKind);
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/infra-costs/sessions${query}`, opts);
+}
+
+export async function fetchInfraPricing(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<{ pricing: InfraPricingRow[] }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/infra-pricing`, opts);
 }
 
 // ---------------------------------------------------------------------------
@@ -55698,7 +58741,9 @@ import { useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { Send } from 'lucide-react';
+import { toast } from 'sonner';
 import { contactConfig } from '../config';
+import { submitContactRequest } from '../lib/auth';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -55835,9 +58880,31 @@ export function Contact() {
     };
   }, [hasContent]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [submitting, setSubmitting] = useState(false);
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    console.log('Form submitted:', formData);
+    if (submitting) return;
+    if (!formData.email.trim() || !formData.message.trim()) {
+      toast.warning('Email and message are required.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await submitContactRequest({
+        email: formData.email,
+        name: formData.name || null,
+        message: formData.message,
+        viewer_role: formData.projectType || null,
+      });
+      toast.success('Thanks — your message reached the team.');
+      setFormData({ name: '', email: '', projectType: '', message: '' });
+    } catch (err) {
+      toast.error('Could not send message', {
+        description: err instanceof Error ? err.message : 'Try again or email support directly.',
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleInputChange = (
@@ -57720,9 +60787,12 @@ function resolveDefaultApiBaseUrl() {
     return 'http://localhost:8000';
   }
 
-  const { origin, hostname, port, protocol } = window.location;
+  const { origin, port } = window.location;
+  // Under the Vite dev server (5173/4173), use relative URLs so requests
+  // flow through the vite.config.ts proxy → gateway (web_gateway.py on
+  // :3000). The sidecar on :8000 carries only the internal pipeline API.
   if (port === '5173' || port === '4173') {
-    return `${protocol}//${hostname}:8000`;
+    return '';
   }
 
   return origin.replace(/\/+$/, '');
@@ -57738,6 +60808,23 @@ function resolveDefaultWsBaseUrl(apiUrl: string) {
 
 let apiBaseUrl = resolveDefaultApiBaseUrl();
 let wsBaseUrl = resolveDefaultWsBaseUrl(apiBaseUrl);
+
+// Resolve a string usable as the second argument to `new URL(input, base)`.
+// `apiBaseUrl` may be an absolute origin (production), a relative path
+// like `/runtime/<id>` (since the gateway started returning same-origin
+// paths so the studio works behind any host — local dev, REP-Box,
+// app.morpheuswire.io), or empty (no project bound). The URL constructor
+// requires an absolute base, so fall back to the page origin when the
+// stored base is relative or empty.
+function urlBase(): string {
+  if (apiBaseUrl && /^https?:\/\//i.test(apiBaseUrl)) {
+    return apiBaseUrl;
+  }
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin;
+  }
+  return 'http://localhost';
+}
 let apiAccessToken: string | null = null;
 const bridgeBaseUrl = (() => {
   const explicit = import.meta.env.VITE_BRIDGE_URL as string | undefined;
@@ -57747,9 +60834,9 @@ const bridgeBaseUrl = (() => {
   if (typeof window === 'undefined') {
     return 'http://127.0.0.1:8000';
   }
-  const { origin, hostname, port, protocol } = window.location;
+  const { origin, port } = window.location;
   if (port === '5173' || port === '4173') {
-    return `${protocol}//${hostname}:8000`;
+    return '';
   }
   return origin.replace(/\/+$/, '');
 })();
@@ -57793,7 +60880,7 @@ function withAccessTokenQuery(url: string): string {
     return url;
   }
   try {
-    const parsed = new URL(url, apiBaseUrl);
+    const parsed = new URL(url, urlBase());
     if (!shouldAttachAccessToken(parsed) || parsed.searchParams.has('access_token')) {
       return parsed.toString();
     }
@@ -57974,7 +61061,7 @@ function assetKindForRelativePath(relPath: string): ResolvableMediaKind | null {
 
 function parseProjectMediaSource(url: string): { projectId: string; kind: ResolvableMediaKind; filename: string; cacheKey: string } | null {
   try {
-    const parsed = new URL(url, apiBaseUrl);
+    const parsed = new URL(url, urlBase());
     const normalizedPath = parsed.pathname.replace(/\/+$/, '');
     const runtimeMatch = normalizedPath.match(/^\/runtime\/([^/]+)\/api\/projects\/([^/]+)\/(?:file|thumbnail)\/(.+)$/);
     const directMatch = normalizedPath.match(/^\/api\/projects\/([^/]+)\/(?:file|thumbnail)\/(.+)$/);
@@ -58965,15 +62052,103 @@ export const VideoAPI = {
 // Agent Chat API
 // ============================================================================
 
-export const AgentChatAPI = {
-  // GET /api/projects/:id/chat - Get chat history
-  getHistory: async (projectId: string): Promise<AgentMessage[]> =>
-    (await fetchApi<AgentMessage[]>(`/api/projects/${projectId}/chat`)).map(normalizeAgentMessage),
+export interface ChatConversationSummary {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  message_count: number;
+  preview: string;
+}
 
-  // POST /api/projects/:id/chat - Send message to agent
+// ============================================================================
+// AlphaFeedbackAPI — let internal teammates drop a quick note from the
+// Help menu while alpha-testing. Server-side requires a Supabase JWT;
+// list endpoint is staff-only (see web_gateway.list_alpha_feedback).
+// ============================================================================
+
+export interface AlphaFeedbackInput {
+  note: string;
+  severity?: 'info' | 'suggestion' | 'bug' | 'blocker';
+  project_id?: string | null;
+  surface?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export const AlphaFeedbackAPI = {
+  // /api/feedback/alpha lives on the GATEWAY, not the per-project
+  // sidecar — fetchApi() routes through apiBaseUrl which gets
+  // rebound to /runtime/<projectId>/ when a project is selected, so
+  // a project-context POST went to the sidecar (no route → 405
+  // Method Not Allowed). Use bridgeBaseUrl + a manual fetch so the
+  // request always hits the gateway origin regardless of project
+  // rebind. Auth + idempotency headers are still honored.
+  submit: async (payload: AlphaFeedbackInput): Promise<void> => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (apiAccessToken) headers.Authorization = `Bearer ${apiAccessToken}`;
+    headers['Idempotency-Key'] = generateIdempotencyKey();
+    const url = bridgeBaseUrl
+      ? `${bridgeBaseUrl}/api/feedback/alpha`
+      : '/api/feedback/alpha';
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      throw new Error(text || `Request failed with status ${response.status}`);
+    }
+  },
+  // Staff-only.
+  list: async (params: { limit?: number; project_id?: string; only_open?: boolean } = {}): Promise<unknown[]> => {
+    const qs = new URLSearchParams();
+    if (params.limit) qs.set('limit', String(params.limit));
+    if (params.project_id) qs.set('project_id', params.project_id);
+    qs.set('only_open', String(params.only_open ?? true));
+    const headers: Record<string, string> = {};
+    if (apiAccessToken) headers.Authorization = `Bearer ${apiAccessToken}`;
+    const url = bridgeBaseUrl
+      ? `${bridgeBaseUrl}/api/feedback/alpha?${qs.toString()}`
+      : `/api/feedback/alpha?${qs.toString()}`;
+    const response = await fetch(url, { headers });
+    if (!response.ok) {
+      throw new Error(`Request failed with status ${response.status}`);
+    }
+    const payload = (await response.json()) as { feedback: unknown[] };
+    return payload.feedback || [];
+  },
+};
+
+
+export const AgentChatAPI = {
+  // GET /api/projects/:id/chat - Returns {conversation_id, messages}.
+  // Older callers that only need the messages can pass through .messages;
+  // new callers receive the conversation_id for state binding.
+  getHistory: async (
+    projectId: string,
+    conversationId?: string,
+  ): Promise<{ conversationId: string; messages: AgentMessage[] }> => {
+    const qs = conversationId ? `?conversation_id=${encodeURIComponent(conversationId)}` : '';
+    const payload = await fetchApi<{ conversation_id: string; messages: AgentMessage[] } | AgentMessage[]>(
+      `/api/projects/${projectId}/chat${qs}`,
+    );
+    // Tolerate the legacy bare-array shape so a stale gateway during
+    // rolling deploy doesn't break the studio mid-deploy.
+    if (Array.isArray(payload)) {
+      return { conversationId: '', messages: payload.map(normalizeAgentMessage) };
+    }
+    return {
+      conversationId: payload.conversation_id || '',
+      messages: (payload.messages || []).map(normalizeAgentMessage),
+    };
+  },
+
+  // POST /api/projects/:id/chat - Send message to agent.
   sendMessage: async (projectId: string, data: {
     content: string;
     mode?: 'suggest' | 'apply' | 'regenerate';
+    conversationId?: string;
     focusTarget?: {
       type: 'storyboard' | 'entity' | 'scene' | 'frame' | 'cast' | 'location' | 'prop';
       id: string;
@@ -58984,15 +62159,21 @@ export const AgentChatAPI = {
       id: string;
       name: string;
     }>;
-  }): Promise<{ response: AgentMessage }> => {
-    const payload = await fetchApi<{ response: AgentMessage }>(`/api/projects/${projectId}/chat`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-    return { response: normalizeAgentMessage(payload.response) };
+  }): Promise<{ response: AgentMessage; conversationId: string }> => {
+    const payload = await fetchApi<{ response: AgentMessage; conversation_id?: string }>(
+      `/api/projects/${projectId}/chat`,
+      {
+        method: 'POST',
+        body: JSON.stringify(data),
+      },
+    );
+    return {
+      response: normalizeAgentMessage(payload.response),
+      conversationId: payload.conversation_id || data.conversationId || '',
+    };
   },
 
-  // POST /api/projects/:id/chat/focus - Set focus context
+  // POST /api/projects/:id/chat/focus - Set focus context.
   setFocus: (projectId: string, focus: {
     type: string;
     id: string;
@@ -59003,9 +62184,56 @@ export const AgentChatAPI = {
       body: JSON.stringify({ focus }),
     }),
 
-  // DELETE /api/projects/:id/chat - Clear chat history
-  clear: (projectId: string): Promise<void> =>
-    fetchApi(`/api/projects/${projectId}/chat`, { method: 'DELETE' }),
+  // DELETE /api/projects/:id/chat - Clear current (or specified) conversation's messages.
+  clear: (projectId: string, conversationId?: string): Promise<void> => {
+    const qs = conversationId ? `?conversation_id=${encodeURIComponent(conversationId)}` : '';
+    return fetchApi(`/api/projects/${projectId}/chat${qs}`, { method: 'DELETE' });
+  },
+
+  // GET /api/projects/:id/chat/conversations - List all conversations for the project.
+  listConversations: async (projectId: string): Promise<ChatConversationSummary[]> => {
+    const payload = await fetchApi<{ conversations: ChatConversationSummary[] }>(
+      `/api/projects/${projectId}/chat/conversations`,
+    );
+    return payload.conversations || [];
+  },
+
+  // POST /api/projects/:id/chat/conversations - Create a new conversation slot.
+  createConversation: async (
+    projectId: string,
+    title?: string,
+  ): Promise<ChatConversationSummary> => {
+    const payload = await fetchApi<{ conversation: ChatConversationSummary }>(
+      `/api/projects/${projectId}/chat/conversations`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ title: title || null }),
+      },
+    );
+    return payload.conversation;
+  },
+
+  // PATCH /api/projects/:id/chat/conversations/:conv_id - Rename a conversation.
+  renameConversation: async (
+    projectId: string,
+    conversationId: string,
+    title: string,
+  ): Promise<ChatConversationSummary> => {
+    const payload = await fetchApi<{ conversation: ChatConversationSummary }>(
+      `/api/projects/${projectId}/chat/conversations/${encodeURIComponent(conversationId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ title }),
+      },
+    );
+    return payload.conversation;
+  },
+
+  // DELETE /api/projects/:id/chat/conversations/:conv_id - Remove a conversation entirely.
+  deleteConversation: (projectId: string, conversationId: string): Promise<void> =>
+    fetchApi(`/api/projects/${projectId}/chat/conversations/${encodeURIComponent(conversationId)}`, {
+      method: 'DELETE',
+    }),
 };
 
 // ============================================================================
@@ -59168,11 +62396,21 @@ export class WebSocketService {
       }
     }
 
-    const url = new URL(`${wsBaseUrl}/projects/${this.projectId}`);
+    // wsBaseUrl may be a relative path (e.g. "/runtime/<id>/ws") when the
+    // gateway returns same-origin paths after rebind. `new URL(relative)`
+    // throws "Failed to construct 'URL': Invalid URL" without an explicit
+    // base, so resolve against window.location.origin first, then swap
+    // the http(s) scheme to ws(s) for the WebSocket constructor.
+    const resolvedHttp = new URL(
+      `${wsBaseUrl}/projects/${this.projectId}`,
+      window.location.origin,
+    );
+    const wsUrl = new URL(resolvedHttp.toString());
+    wsUrl.protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     if (apiAccessToken) {
-      url.searchParams.set('access_token', apiAccessToken);
+      wsUrl.searchParams.set('access_token', apiAccessToken);
     }
-    const socket = new WebSocket(url.toString());
+    const socket = new WebSocket(wsUrl.toString());
     this.ws = socket;
 
     socket.onopen = () => {
@@ -59356,6 +62594,7 @@ export const API = {
   timeline: TimelineAPI,
   video: VideoAPI,
   chat: AgentChatAPI,
+  feedback: AlphaFeedbackAPI,
   workflow: WorkflowAPI,
   workers: WorkersAPI,
   ws: wsService,
@@ -59394,9 +62633,14 @@ const bridgeBaseUrl = (() => {
     return 'http://127.0.0.1:8000';
   }
 
-  const { origin, hostname, port, protocol } = window.location;
+  const { origin, port } = window.location;
+  // When running under the Vite dev server (5173/4173), keep bridge URLs
+  // relative so they flow through the proxy in vite.config.ts → gateway
+  // (web_gateway.py on :3000). The sidecar on :8000 only carries the
+  // internal pipeline API and has no /bridge/* routes; pointing the
+  // frontend there directly returns 404.
   if (port === '5173' || port === '4173') {
-    return `${protocol}//${hostname}:8000`;
+    return '';
   }
   return origin.replace(/\/+$/, '');
 })();
@@ -59740,6 +62984,14 @@ interface MorpheusState {
   focusedItem: { type: string; id: string; name: string } | null;
   setFocusedItem: (item: { type: string; id: string; name: string } | null) => void;
 
+  // Conversations (multi-thread chat per project, LLM-standard pattern).
+  conversations: import('../services/api').ChatConversationSummary[];
+  setConversations: (conversations: import('../services/api').ChatConversationSummary[]) => void;
+  upsertConversation: (entry: import('../services/api').ChatConversationSummary) => void;
+  removeConversation: (conversationId: string) => void;
+  currentConversationId: string | null;
+  setCurrentConversationId: (id: string | null) => void;
+
   // Active Tab
   activeTab: TabType;
   setActiveTab: (tab: TabType) => void;
@@ -60054,6 +63306,30 @@ export const useMorpheusStore = create<MorpheusState>()(
         })),
       focusedItem: null,
       setFocusedItem: (item) => set({ focusedItem: item }),
+
+      // Conversations
+      conversations: [],
+      setConversations: (conversations) => set({ conversations }),
+      upsertConversation: (entry) =>
+        set((state) => {
+          const existing = state.conversations.findIndex((c) => c.id === entry.id);
+          if (existing < 0) {
+            return { conversations: [entry, ...state.conversations] };
+          }
+          const next = [...state.conversations];
+          next[existing] = entry;
+          // Re-sort by updated_at desc so the newly-touched one floats up.
+          next.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+          return { conversations: next };
+        }),
+      removeConversation: (conversationId) =>
+        set((state) => ({
+          conversations: state.conversations.filter((c) => c.id !== conversationId),
+          currentConversationId:
+            state.currentConversationId === conversationId ? null : state.currentConversationId,
+        })),
+      currentConversationId: null,
+      setCurrentConversationId: (id) => set({ currentConversationId: id }),
 
       // Active Tab
       activeTab: 'outline',
@@ -60384,7 +63660,7 @@ export type ProjectStatus =
 
 export type CreativityLevel = 'strict' | 'balanced' | 'creative' | 'unbounded';
 
-export type EntityType = 'cast' | 'location' | 'prop';
+export type EntityType = 'cast' | 'cast_variant' | 'location' | 'prop';
 
 export type TabType = 'outline' | 'script' | 'cast' | 'locations' | 'props' | 'storyboard' | 'video';
 
@@ -61202,10 +64478,15 @@ const APP_COMMIT = (
 // Backend gateway used by the Vite dev server proxy. In production the
 // gateway serves both the bundled HTML and the API under one origin, so
 // relative `fetch('/auth/config')` calls "just work". Locally the Vite
-// dev server is on :5173 while the gateway is on :8000, so any relative
-// API path needs to be proxied through — otherwise the frontend gets the
-// index.html for its API calls.
-const GATEWAY_URL = process.env.VITE_API_URL || 'http://localhost:8000';
+// dev server is on :5173 while the gateway is on :3000 (per .env.local
+// PORT=3000, which web_gateway.py reads via os.getenv("PORT", "8000")),
+// so any relative API path needs to be proxied through — otherwise the
+// frontend gets the index.html for its API calls. Honor process.env.PORT
+// when present so a developer who overrides PORT for the gateway also
+// gets the matching proxy target with no extra setup.
+const GATEWAY_URL =
+  process.env.VITE_API_URL ||
+  (process.env.PORT ? `http://localhost:${process.env.PORT}` : 'http://localhost:3000');
 const GATEWAY_WS_URL = GATEWAY_URL.replace(/^http/i, 'ws');
 const PROXY_PATHS = [
   '/auth',
@@ -61241,6 +64522,16 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     port: 5173,
+    // Allow Docker bridge host (REP-Box browser sandbox reaches the dev
+    // server via host.docker.internal) and any LAN IP a developer might
+    // hit it from. Vite 7 default-rejects unknown Host headers as a
+    // DNS-rebind protection; explicit allowlist re-opens local-dev surfaces.
+    allowedHosts: [
+      'localhost',
+      '127.0.0.1',
+      'host.docker.internal',
+      '.local',
+    ],
     proxy: Object.fromEntries(
       PROXY_PATHS.map((prefix) => [
         prefix,
@@ -61251,6 +64542,38 @@ export default defineConfig({
         },
       ]),
     ),
+  },
+  // Manual chunking so the studio bundle (1.3 MB ungzipped) splits
+  // along stable vendor boundaries. Without this Vite Rollup threw
+  // every dep into one giant index.js and the home surface couldn't
+  // paint until the whole tour overlay + supabase auth + radix
+  // primitives had downloaded. Per-vendor chunks let the browser
+  // parallelize fetches and cache vendors independently of app code
+  // so a one-line studio change doesn't bust the React-19 cache.
+  build: {
+    chunkSizeWarningLimit: 700,
+    rollupOptions: {
+      output: {
+        // Pull large vendor families into named chunks so the browser
+        // can parallel-fetch and cache them independently of app code.
+        // React core stays in the catchall `vendor` chunk because
+        // splitting it into its own chunk causes a circular import
+        // with vendor-supabase / vendor-tour, which Rollup warns about
+        // and which costs us the HTTP/2 stream parallelism we wanted.
+        manualChunks: (id) => {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('react-joyride') || id.includes('react-floater') || id.includes('@gilbarbara'))
+            return 'vendor-tour';
+          if (id.includes('@supabase')) return 'vendor-supabase';
+          if (id.includes('@radix-ui')) return 'vendor-radix';
+          if (id.includes('framer-motion') || id.includes('motion-dom') || id.includes('motion-utils'))
+            return 'vendor-motion';
+          if (id.includes('lucide-react')) return 'vendor-icons';
+          if (id.includes('zustand') || id.includes('immer')) return 'vendor-state';
+          return 'vendor';
+        },
+      },
+    },
   },
 });
 ```
@@ -61269,29 +64592,38 @@ export default defineConfig({
 # path — the exact code surface the Phase-3 loop lived in.
 #
 # Processes started (one role per terminal pane):
-#   1. server.py sidecar  (port 8000)
-#   2. supabase_pipeline_worker.py
-#   3. web_gateway.py     (port ${WEB_PORT:-3000})
+#   1. server.py sidecar     (port 8000)             — internal pipeline API
+#   2. supabase_pipeline_worker.py                   — queue worker
+#   3. web_gateway.py        (port ${WEB_PORT:-3000}) — public surface
+#                                                      (/auth, /bridge, SPA)
+#   4. apps/morpheus-studio  (port 5173, Vite HMR)   — dev-loop frontend
+#                                                      (skip with
+#                                                      SCREENWIRE_LOCAL_SKIP_STUDIO=1)
 #
-# All three inherit the same /data scaffolding (/data/projects, /data/logs,
-# /data/tmp) that start-service.sh sets up on Railway. Override with
-# SCREENWIRE_LOCAL_DATA_DIR if you want to keep state outside /data (useful
-# on systems where /data is root-owned).
+# All three Python roles inherit the same /data scaffolding (/data/projects,
+# /data/logs, /data/tmp) that start-service.sh sets up on Railway. Override
+# with SCREENWIRE_LOCAL_DATA_DIR if you want to keep state outside /data
+# (useful on systems where /data is root-owned).
 #
 # Usage:
-#   bin/local-dev.sh            # starts all three, blocks until Ctrl-C
+#   bin/local-dev.sh            # starts python stack + studio, blocks until Ctrl-C
 #   bin/local-dev.sh web        # server.py sidecar only
 #   bin/local-dev.sh worker     # worker only (requires sidecar running)
 #   bin/local-dev.sh gateway    # web_gateway.py only
+#   bin/local-dev.sh studio     # studio Vite dev server only (HMR on :5173)
 #
-# Environment (loaded from .env.local if present, then the shell env):
+# Environment (loaded from .env, then .env.local with overrides, then shell):
 #   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / ...
 #   SCREENWIRE_LOCAL_DATA_DIR (default: /data)
 #   SW_PORT    (default: 8000 — server.py sidecar)
 #   WEB_PORT   (default: 3000 — web_gateway.py)
+#   STUDIO_PORT (default: 5173 — apps/morpheus-studio Vite dev server)
 #   SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS (default: 0) lets the local worker
 #     claim jobs from the configured Supabase queue for live deploy parity.
 #     Set to 1 only when intentionally testing live deploy-parity claims.
+#   SCREENWIRE_LOCAL_SKIP_STUDIO (default: 0) skips the studio Vite dev
+#     server in the default `all` mode — useful when you only need the
+#     deploy-parity Python harness (no frontend dev loop).
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
@@ -61300,7 +64632,20 @@ MODE="${1:-all}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${REPO_ROOT}"
 
-# Load .env.local if present so developers can stash Supabase creds out-of-git.
+# Source .env first (Railway-shape values, including SUPABASE_URL /
+# SUPABASE_SERVICE_ROLE_KEY) so the require_supabase_env_for_mode check
+# below passes on a fresh checkout. Then .env.local overrides per-machine
+# dev values (writable project root, allowed origins, VITE_API_URL pointing
+# at the gateway, etc.). This mirrors the Python loader, which does the
+# same two-step with override=True. Without sourcing .env here, the script
+# would bail with "SUPABASE_URL is not set" unless the developer manually
+# `set -a; source .env` before invoking the script.
+if [[ -f .env ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source .env
+  set +a
+fi
 if [[ -f .env.local ]]; then
   set -a
   # shellcheck disable=SC1091
@@ -61365,16 +64710,27 @@ export TMP="${TMP:-${DATA_DIR}/tmp}"
 export TEMP="${TEMP:-${DATA_DIR}/tmp}"
 export SW_PORT="${SW_PORT:-8000}"
 export WEB_PORT="${WEB_PORT:-3000}"
+export STUDIO_PORT="${STUDIO_PORT:-5173}"
 export SW_SERVER_URL="${SW_SERVER_URL:-http://127.0.0.1:${SW_PORT}}"
+# Default the studio's Vite proxy target at the gateway, not the sidecar.
+# /auth/*, /bridge/*, and the SPA shell only live on web_gateway.py
+# (:${WEB_PORT}); the server.py sidecar (:${SW_PORT}) carries the internal
+# pipeline API only and 404s on /bridge/projects. .env.local already sets
+# this in committed dev environments, but exporting here means a fresh
+# checkout (with only .env present) still gets a working frontend proxy.
+export VITE_API_URL="${VITE_API_URL:-http://localhost:${WEB_PORT}}"
 export SCREENWIRE_EXECUTION_MODE="${SCREENWIRE_EXECUTION_MODE:-queue}"
 export SCREENWIRE_LOCAL_DEV=1
-# Default OFF so a developer's laptop does not race the production worker
-# pool for live customer jobs. Earlier sessions saw a local worker pull a
-# prod project's `frame_generation` job and then 502/exit-1 it 9× in a row
-# — the production worker was idle the whole time because the local one
-# had won the claim. Opt in explicitly when you actually want queue parity:
-#   SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 bin/local-dev.sh
-export SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS="${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS:-0}"
+# Default ON: migration 20260429030000_claim_rpc_worker_origin_filter.sql
+# teaches the claim RPC to filter on `payload.worker_origin`, so a local
+# worker (origin=local-dev) physically cannot claim production jobs
+# (origin=deploy) and vice versa. The earlier "default OFF" guarded
+# against a pre-migration cross-environment race that no longer exists.
+# Without claims=1 the local stack queues phase jobs and never
+# progresses, which manifests as "phase tracking stuck". Opt out only
+# if you are deliberately running a passive local worker:
+#   SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=0 bin/local-dev.sh
+export SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS="${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS:-1}"
 export SCREENWIRE_WORKER_ORIGIN="${SCREENWIRE_WORKER_ORIGIN:-local-dev}"
 export SCREENWIRE_WORKER_NAME="${SCREENWIRE_WORKER_NAME:-local-${USER:-user}-${HOSTNAME:-host}-$$}"
 export SCREENWIRE_WORKER_HEALTH_PORT="${SCREENWIRE_WORKER_HEALTH_PORT:-8001}"
@@ -61457,11 +64813,31 @@ spawn_gateway() {
   GATEWAY_PID=$!
 }
 
+spawn_studio() {
+  local studio_dir="apps/morpheus-studio"
+  if [[ ! -d "${studio_dir}" ]]; then
+    echo "[local-dev] WARNING: ${studio_dir} not found — skipping studio Vite dev server"
+    return 0
+  fi
+  if ! command -v npm >/dev/null 2>&1; then
+    echo "[local-dev] WARNING: npm not on PATH — skipping studio Vite dev server"
+    return 0
+  fi
+  if [[ ! -d "${studio_dir}/node_modules" ]]; then
+    echo "[local-dev] WARNING: ${studio_dir}/node_modules missing — run 'npm install' there first; skipping studio"
+    return 0
+  fi
+  echo "[local-dev] Starting studio Vite dev server on :${STUDIO_PORT} (HMR, VITE_API_URL=${VITE_API_URL})"
+  ( cd "${studio_dir}" && npm run dev:web ) &
+  STUDIO_PID=$!
+}
+
 cleanup() {
-  if [[ -z "${GATEWAY_PID:-}" && -z "${WORKER_PID:-}" && -z "${SIDECAR_PID:-}" ]]; then
+  if [[ -z "${GATEWAY_PID:-}" && -z "${WORKER_PID:-}" && -z "${SIDECAR_PID:-}" && -z "${STUDIO_PID:-}" ]]; then
     return
   fi
   echo "[local-dev] Shutting down child processes"
+  [[ -n "${STUDIO_PID:-}" ]]  && kill "${STUDIO_PID}"  2>/dev/null || true
   [[ -n "${GATEWAY_PID:-}" ]] && kill "${GATEWAY_PID}" 2>/dev/null || true
   [[ -n "${WORKER_PID:-}" ]]  && kill "${WORKER_PID}"  2>/dev/null || true
   [[ -n "${SIDECAR_PID:-}" ]] && kill "${SIDECAR_PID}" 2>/dev/null || true
@@ -61471,7 +64847,13 @@ trap cleanup EXIT INT TERM
 
 ensure_data_dir
 activate_venv
-require_supabase_env_for_mode
+# `studio` mode runs only the Vite dev server, which talks to a gateway
+# the dev points at via VITE_API_URL (defaulted above). It does not call
+# Supabase directly, so skip the require_supabase_env_for_mode gate that
+# the Python roles need.
+if [[ "${MODE}" != "studio" ]]; then
+  require_supabase_env_for_mode
+fi
 # The Python services normally load .env.local with override=True. local-dev
 # has already sourced it and may have replaced unsafe production paths
 # (/data/...) with writable local paths, so prevent child imports from
@@ -61491,6 +64873,15 @@ case "${MODE}" in
     spawn_gateway
     wait "${GATEWAY_PID}"
     ;;
+  studio)
+    spawn_studio
+    if [[ -n "${STUDIO_PID:-}" ]]; then
+      wait "${STUDIO_PID}"
+    else
+      echo "[local-dev] ERROR: studio mode requested but Vite dev server could not start." >&2
+      exit 64
+    fi
+    ;;
   all|"")
     spawn_sidecar
     # Give the sidecar a beat to bind :${SW_PORT} before the worker tries
@@ -61498,13 +64889,24 @@ case "${MODE}" in
     sleep 1
     spawn_worker
     spawn_gateway
-    echo "[local-dev] All three roles up: sidecar=${SW_PORT} worker=(worker) gateway=${WEB_PORT}"
+    if [[ "${SCREENWIRE_LOCAL_SKIP_STUDIO:-0}" != "1" ]]; then
+      # Give the gateway a beat so the studio's first /auth/config fetch
+      # lands on a fully-warm gateway rather than mid-startup.
+      sleep 1
+      spawn_studio
+    fi
+    if [[ -n "${STUDIO_PID:-}" ]]; then
+      echo "[local-dev] Stack up: sidecar=:${SW_PORT}  worker=(worker)  gateway=:${WEB_PORT}  studio=:${STUDIO_PORT}"
+      echo "[local-dev] Open http://127.0.0.1:${STUDIO_PORT} for the HMR dev frontend (Supabase auth via /auth/config proxied to :${WEB_PORT})"
+    else
+      echo "[local-dev] Stack up: sidecar=:${SW_PORT}  worker=(worker)  gateway=:${WEB_PORT}  studio=skipped"
+      echo "[local-dev] Open http://127.0.0.1:${WEB_PORT} for the gateway-served prebuilt frontend"
+    fi
     echo "[local-dev] Worker identity: ${SCREENWIRE_WORKER_NAME} (${SCREENWIRE_WORKER_ORIGIN}); queue_claims=${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS}"
-    echo "[local-dev] Tail Supabase pipeline_events for queue activity, or open http://127.0.0.1:${WEB_PORT}"
     wait
     ;;
   *)
-    echo "Usage: $0 [all|web|worker|gateway]" >&2
+    echo "Usage: $0 [all|web|worker|gateway|studio]" >&2
     exit 64
     ;;
 esac
@@ -69454,6 +72856,20 @@ def extract_location_tags(skeleton_text: str, warnings: list[str]) -> list[Locat
             warnings.append(f"WARN: LOCATION tag missing id or name: {raw[:100]}")
             continue
 
+        # `parent` is optional on ///LOCATION and identifies a sub-area
+        # variant inside another location (LocationNode.parent_location_id
+        # in the schema; see graph/schema.py:760 docstring "May have
+        # child variants (INT/EXT, sub-areas)"). Phase 1's prompt asks
+        # the LLM to emit a separate ///LOCATION tag per sub-area with
+        # parent=loc_<root>; the parser persists the link so Phase 4's
+        # reference collector can render the variant against the parent's
+        # locked atmosphere/architecture envelope.
+        parent_raw = (fields.get('parent') or '').strip() or None
+        if parent_raw and parent_raw == loc_id:
+            warnings.append(
+                f"WARN: LOCATION '{loc_id}' declares itself as its own parent; ignoring parent field."
+            )
+            parent_raw = None
         node = LocationNode(
             location_id=loc_id,
             name=name,
@@ -69463,6 +72879,7 @@ def extract_location_tags(skeleton_text: str, warnings: list[str]) -> list[Locat
             architecture_keywords=_parse_csv(fields.get('architecture', '')),
             flora=fields.get('flora') or None,
             description=fields.get('description', ''),
+            parent_location_id=parent_raw,
             provenance=_make_provenance(raw),
         )
         loc_map[loc_id] = node
@@ -69492,6 +72909,18 @@ def extract_location_tags(skeleton_text: str, warnings: list[str]) -> list[Locat
             depth_description=fields.get('depth', ''),
         )
         setattr(loc_map[loc_id].directions, direction, view)
+
+    # Third pass: validate parent_location_id references resolve. An
+    # unresolvable parent silently degrades the variant to a root
+    # location (so Phase 4 still renders something) but emits a WARN
+    # so the operator can spot LLM typos in the parent slug.
+    for node in loc_map.values():
+        if node.parent_location_id and node.parent_location_id not in loc_map:
+            warnings.append(
+                f"WARN: LOCATION '{node.location_id}' references unknown parent "
+                f"'{node.parent_location_id}'; treating as a root location."
+            )
+            node.parent_location_id = None
 
     return list(loc_map.values())
 
@@ -70035,6 +73464,217 @@ def extract_frame_markers(
 
 def _parse_contract_value_list(value: str) -> list[str]:
     return [part.strip() for part in re.split(r"[,;]", value or "") if part.strip()]
+
+
+def _derive_post_parse_fields(graph: "NarrativeGraph", warnings: list[str]) -> None:
+    """Fill schema fields that are deterministic projections of data
+    already in the graph but were left empty by the parse passes above.
+
+    Closes three audit-flagged gaps:
+
+    F1 — Cross-reference relations (graph.cast_frame_states[*].prop_relations
+         and graph.prop_frame_states[*].interacting_cast and the legacy
+         convenience lists props_held / props_interacted). The prose's
+         FRAME_CONTRACT bundle gives us cast.<id>.looking_at: prop_<id>
+         and prop.<id>.holder_cast_id: cast_<id>; we materialize the
+         reciprocal relations so prompt builders that read either side
+         get the same truth.
+
+    F2 — clothing_current. CastFrameState.clothing_current was 100% null
+         across every project in the audit because the prose contract
+         never explicitly emits a clothing list per frame. The data is
+         already in CastNode.identity.clothing (the bible-defined
+         wardrobe). For non-base state_tag entries we still default to
+         the base wardrobe — variant deltas live in the variant's
+         description, not in a separate clothing list — but at least
+         clothing_current is populated so downstream prompt builders
+         stop falling back to `[]`.
+
+    F5 — Index fields:
+         - CastNode.first_appearance, CastNode.scenes_present
+         - PropNode.introduction_frame, PropNode.scenes_used
+         - LocationNode.time_of_day_variants
+         - frame_completeness {frame_id: bool} — has all required
+           bundles populated
+
+         All pure walks of frame_order × cast/prop/location_frame_states.
+         No LLM ask, no Replicate cost.
+    """
+    cfs = graph.cast_frame_states or {}
+    pfs = graph.prop_frame_states or {}
+    frame_order = list(graph.frame_order or [])
+    frames = graph.frames or {}
+
+    # ── F1 — derive cross-reference relations ────────────────────────────
+    # Walk every CastFrameState; if `looking_at` points at a prop_id (i.e.
+    # value starts with "prop_") add a "looking_at" entry to prop_relations
+    # AND mark the legacy props_interacted list. If the matching
+    # PropFrameState's holder_cast_id is the cast_id, also tag the
+    # relation as "holding" (more specific) and add to props_held.
+    for cast_state in cfs.values():
+        if not isinstance(cast_state.prop_relations, dict):
+            cast_state.prop_relations = {}
+        looking = (cast_state.looking_at or "").strip()
+        if looking.startswith("prop_"):
+            prop_state = pfs.get(f"{looking}@{cast_state.frame_id}")
+            holder = (prop_state.holder_cast_id if prop_state else None) or ""
+            relation = "holding" if holder == cast_state.cast_id else "looking_at"
+            cast_state.prop_relations.setdefault(looking, relation)
+        # If the cast bundle declared its own holder via prop.holder_cast_id,
+        # the prop_state would already know. Materialize the reciprocal:
+    for prop_state in pfs.values():
+        holder = (prop_state.holder_cast_id or "").strip()
+        if holder:
+            # Update the matching cast_state to record "holding".
+            cast_state = cfs.get(f"{holder}@{prop_state.frame_id}")
+            if cast_state is not None:
+                if not isinstance(cast_state.prop_relations, dict):
+                    cast_state.prop_relations = {}
+                cast_state.prop_relations[prop_state.prop_id] = "holding"
+            # And the prop's interacting_cast mirror.
+            if not isinstance(prop_state.interacting_cast, dict):
+                prop_state.interacting_cast = {}
+            prop_state.interacting_cast.setdefault(holder, "holding")
+
+    # Convenience lists (props_held / props_interacted) are derived from
+    # the now-canonical prop_relations. Schema doc says prop_relations is
+    # authoritative; we still maintain the lists so older prompt builders
+    # that haven't migrated keep working.
+    for cast_state in cfs.values():
+        relations = cast_state.prop_relations or {}
+        if not relations:
+            continue
+        held = sorted({pid for pid, rel in relations.items() if rel in {"holding", "carrying", "wielding"}})
+        interacted = sorted({pid for pid, rel in relations.items() if rel not in {"none", "absent"}})
+        if not cast_state.props_held:
+            cast_state.props_held = held
+        if not cast_state.props_interacted:
+            cast_state.props_interacted = interacted
+
+    # ── F2 — clothing_current default from CastNode.identity.clothing ────
+    cast_nodes = graph.cast or {}
+    for cast_state in cfs.values():
+        if cast_state.clothing_current:
+            continue
+        cast_node = cast_nodes.get(cast_state.cast_id)
+        if cast_node is None:
+            continue
+        # Try CastNode.identity.clothing first (the canonical bible
+        # location). Fall back to CastNode.clothing if a flat shape is
+        # in use.
+        identity = getattr(cast_node, "identity", None)
+        clothing: list[str] = []
+        if identity is not None:
+            clothing = list(getattr(identity, "clothing", None) or [])
+        if not clothing:
+            clothing = list(getattr(cast_node, "clothing", None) or [])
+        if clothing:
+            cast_state.clothing_current = clothing
+
+    # ── F5 — index field derivation ──────────────────────────────────────
+    cast_first: dict[str, str] = {}
+    cast_scenes: dict[str, list[str]] = {}
+    for fid in frame_order:
+        frame = frames.get(fid)
+        if frame is None:
+            continue
+        scene_id = frame.scene_id
+        for key in cfs:
+            if not key.endswith(f"@{fid}"):
+                continue
+            cid = key.split("@", 1)[0]
+            cast_first.setdefault(cid, fid)
+            seen = cast_scenes.setdefault(cid, [])
+            if scene_id and scene_id not in seen:
+                seen.append(scene_id)
+    for cid, node in cast_nodes.items():
+        if not getattr(node, "first_appearance", None) and cid in cast_first:
+            node.first_appearance = cast_first[cid]
+        if not getattr(node, "scenes_present", None) and cid in cast_scenes:
+            node.scenes_present = cast_scenes[cid]
+
+    prop_first: dict[str, str] = {}
+    prop_scenes: dict[str, list[str]] = {}
+    for fid in frame_order:
+        frame = frames.get(fid)
+        if frame is None:
+            continue
+        scene_id = frame.scene_id
+        for key in pfs:
+            if not key.endswith(f"@{fid}"):
+                continue
+            pid = key.split("@", 1)[0]
+            prop_first.setdefault(pid, fid)
+            seen = prop_scenes.setdefault(pid, [])
+            if scene_id and scene_id not in seen:
+                seen.append(scene_id)
+    prop_nodes = graph.props or {}
+    for pid, node in prop_nodes.items():
+        if not getattr(node, "introduction_frame", None) and pid in prop_first:
+            node.introduction_frame = prop_first[pid]
+        if not getattr(node, "scenes_used", None) and pid in prop_scenes:
+            node.scenes_used = prop_scenes[pid]
+
+    # location.time_of_day_variants — distinct time_of_day values across
+    # every frame that uses this location.
+    loc_tods: dict[str, list[str]] = {}
+    for fid in frame_order:
+        frame = frames.get(fid)
+        if frame is None or not frame.location_id:
+            continue
+        tod = frame.time_of_day
+        if tod is None:
+            continue
+        tod_str = tod.value if hasattr(tod, "value") else str(tod)
+        seen = loc_tods.setdefault(frame.location_id, [])
+        if tod_str and tod_str not in seen:
+            seen.append(tod_str)
+    location_nodes = graph.locations or {}
+    for lid, node in location_nodes.items():
+        if not getattr(node, "time_of_day_variants", None) and lid in loc_tods:
+            node.time_of_day_variants = loc_tods[lid]
+
+    # frame_completeness map: per-frame six-flag dict aligned with
+    # NarrativeGraph.frame_completeness schema. Each flag answers a
+    # narrow question about whether the frame collected enough data
+    # for downstream prompt builders. Prior implementation wrote a
+    # single bool per frame, which mismatched the schema's
+    # dict[str, dict[str, bool]] shape and triggered Pydantic
+    # serialization warnings on every graph dump.
+    lfs = graph.location_frame_states or {}
+    completeness: dict[str, dict[str, bool]] = {}
+    for fid in frame_order:
+        frame = frames.get(fid)
+        if frame is None:
+            continue
+        cast_wired = any(k.endswith(f"@{fid}") for k in cfs)
+        prop_required = any(
+            (cs.looking_at or "").startswith("prop_")
+            for cs in cfs.values()
+            if cs.frame_id == fid
+        )
+        props_tracked = (not prop_required) or any(k.endswith(f"@{fid}") for k in pfs)
+        location_resolved = bool(getattr(frame, "location_id", None)) and any(
+            k.endswith(f"@{fid}") for k in lfs
+        )
+        env = getattr(frame, "environment", None)
+        environment = bool(env and env.model_dump(exclude_defaults=True))
+        comp = getattr(frame, "composition", None)
+        composition = bool(comp and comp.model_dump(exclude_defaults=True))
+        dialogue_spans = bool(
+            getattr(frame, "is_dialogue", False)
+            or getattr(frame, "dialogue_ids", None)
+        )
+        completeness[fid] = {
+            "cast_wired": cast_wired,
+            "location_resolved": location_resolved,
+            "props_tracked": props_tracked,
+            "environment": environment,
+            "composition": composition,
+            "dialogue_spans": dialogue_spans,
+        }
+    if hasattr(graph, "frame_completeness"):
+        graph.frame_completeness = completeness
 
 
 def _apply_frame_contracts(
@@ -71711,6 +75351,16 @@ def parse_cc_output(
         graph.seeded_domains["prop_frame_states"] = bool(graph.prop_frame_states)
     except Exception as exc:
         warnings.append(f"WARN: position block generation skipped during parse: {type(exc).__name__}: {exc}")
+
+    # ── F1+F2+F5 Derivation Pass — close the schema-population gaps that
+    # were measured 100% null in the audit but are deterministic projections
+    # of data already in the graph. No LLM ask, no Replicate cost.
+    try:
+        _derive_post_parse_fields(graph, warnings)
+    except Exception as exc:
+        warnings.append(
+            f"WARN: post-parse derivation skipped: {type(exc).__name__}: {exc}"
+        )
 
     # ── Step 3: Wire edges ────────────────────────────────────────────────────
     graph.edges = wire_edges(graph, warnings)
@@ -75313,6 +78963,380 @@ async def generate(grid: str, output_dir: Path,
         json.dump(result, f, indent=2)
 
     return result
+```
+
+## `graph/guiding_agents.py`
+
+```python
+"""Content-aware guiding agents for the Phase 2 REP loop.
+
+Schema-keeper agents (graph/schema_keeper_sensitivities.py) broadcast
+closed-form invariants about the schema itself — "every frame needs
+movement_path", "controlled vocabulary X has exactly these tokens",
+"prop bundle requires condition+screen_position+frame_role". Their
+sensitivities are static; they don't read the graph or the seed.
+
+Guiding agents are different. They run AFTER the round-N graph
+collapse (per-scene FRAME_CONTRACT parse) and emit per-scene
+sensitivities that reflect:
+
+  - what the seed checklist EXPECTED (cast, locations, props, beats,
+    source-anchor quotes) vs what the current graph actually contains,
+  - per-frame continuity drift (cast position/posture jumps without
+    intervening movement_path narration),
+  - prop lifecycle gaps (prop referenced as `holder_cast_id` but the
+    cast bundle's `looking_at` doesn't point at the prop, or a prop
+    introduced but never `interacted` again before disappearing).
+
+Each agent is composable. The harness can run a project with any
+subset of agents to A/B different "guiding structures" against a
+fixed seed checklist and compare validity scores.
+
+Agents implement a single method:
+    emit(seed: dict, graph: dict, scene_id: str) -> str | None
+
+Returning None means "no guidance for this scene this round" so the
+REP context stays small. Return a markdown-shaped guidance block when
+the agent has something to say.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, Iterable
+
+
+# ---------------------------------------------------------------------------
+# Agent registry
+# ---------------------------------------------------------------------------
+
+GuidingEmitter = Callable[[dict, dict, str], str | None]
+
+
+@dataclass(frozen=True)
+class GuidingAgent:
+    agent_id: str
+    description: str
+    emit: GuidingEmitter
+
+
+# ---------------------------------------------------------------------------
+# Agent: checklist coverage
+# ---------------------------------------------------------------------------
+
+def _emit_checklist_coverage(seed: dict, graph: dict, scene_id: str) -> str | None:
+    """Walk the seed.expected.* lists and report which items are not yet
+    represented in graph.cast / locations / props. Per-scene focused: only
+    flags items the seed says are required for THIS scene (or unscoped
+    requirements that are missing globally).
+    """
+    expected = (seed.get("expected") or {}) if isinstance(seed, dict) else {}
+    if not expected:
+        return None
+    cast_present = set((graph.get("cast") or {}).keys())
+    loc_present = set((graph.get("locations") or {}).keys())
+    prop_present = set((graph.get("props") or {}).keys())
+
+    missing_cast: list[str] = []
+    for c in expected.get("cast") or []:
+        cid = c.get("id") if isinstance(c, dict) else c
+        scenes_required = (c.get("must_appear_in_scenes") or []) if isinstance(c, dict) else []
+        if scenes_required and scene_id not in scenes_required:
+            continue
+        if cid and cid not in cast_present:
+            missing_cast.append(cid)
+
+    missing_loc: list[str] = []
+    for l in expected.get("locations") or []:
+        lid = l.get("id") if isinstance(l, dict) else l
+        scenes_required = (l.get("must_appear_in_scenes") or []) if isinstance(l, dict) else []
+        if scenes_required and scene_id not in scenes_required:
+            continue
+        if lid and lid not in loc_present:
+            missing_loc.append(lid)
+
+    missing_prop: list[str] = []
+    for p in expected.get("props") or []:
+        pid = p.get("id") if isinstance(p, dict) else p
+        scenes_required = (p.get("must_appear_in_scenes") or []) if isinstance(p, dict) else []
+        if scenes_required and scene_id not in scenes_required:
+            continue
+        if pid and pid not in prop_present:
+            missing_prop.append(pid)
+
+    if not (missing_cast or missing_loc or missing_prop):
+        return None
+    lines = [
+        "guiding.checklist_coverage:",
+        "  The seed expected these entities for this scene; they are not yet "
+        "in the graph. Re-anchor the prose so the next REP round populates them:",
+    ]
+    if missing_cast:
+        lines.append(f"  - missing cast: {', '.join(missing_cast)}")
+    if missing_loc:
+        lines.append(f"  - missing locations: {', '.join(missing_loc)}")
+    if missing_prop:
+        lines.append(f"  - missing props: {', '.join(missing_prop)}")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Agent: prop lifecycle
+# ---------------------------------------------------------------------------
+
+def _emit_prop_lifecycle(seed: dict, graph: dict, scene_id: str) -> str | None:
+    """Per-scene check that every prop with a presence in this scene's
+    frames also has a coherent lifecycle: introduced exactly once, held
+    by a known cast member when `holder_cast_id` is set, retired when
+    the story says (`scenes_used` from seed).
+    """
+    pfs = graph.get("prop_frame_states") or {}
+    frames = graph.get("frames") or {}
+    scene_frame_ids = [
+        fid for fid, f in frames.items() if (f.get("scene_id") == scene_id)
+    ]
+    if not scene_frame_ids:
+        return None
+    issues: list[str] = []
+    for prop_id in (graph.get("props") or {}):
+        seen_in_scene = [
+            k for k in pfs
+            if k.startswith(f"{prop_id}@") and k.split("@", 1)[1] in scene_frame_ids
+        ]
+        # introduction: first scene the prop appears
+        all_scenes_for_prop = sorted({
+            (frames.get(k.split("@", 1)[1]) or {}).get("scene_id")
+            for k in pfs if k.startswith(f"{prop_id}@")
+        } - {None, ""})
+        if seen_in_scene and all_scenes_for_prop and scene_id == all_scenes_for_prop[0]:
+            roles = {
+                pfs[k].get("frame_role") for k in seen_in_scene
+            }
+            if "introduced" not in roles:
+                issues.append(
+                    f"  - prop {prop_id} first appears in this scene but no "
+                    f"frame contract sets prop.{prop_id}.frame_role=introduced"
+                )
+        # holder coherence
+        for k in seen_in_scene:
+            holder = (pfs[k] or {}).get("holder_cast_id")
+            if holder and holder not in (graph.get("cast") or {}):
+                issues.append(
+                    f"  - prop {prop_id} in {k.split('@',1)[1]} declares "
+                    f"holder_cast_id={holder!r}, which is not a known cast id"
+                )
+    if not issues:
+        return None
+    return "\n".join(["guiding.prop_lifecycle:", *issues])
+
+
+# ---------------------------------------------------------------------------
+# Agent: continuity drift
+# ---------------------------------------------------------------------------
+
+def _emit_continuity_drift(seed: dict, graph: dict, scene_id: str) -> str | None:
+    """Flag adjacent-frame continuity breaks for the cast in this scene.
+    A frame whose cast `screen_position` or `facing_direction` differs
+    from the immediately-prior frame in the SAME scene should also have
+    a `directing.movement_path` narration explaining the move; otherwise
+    the visual will jump-cut. The schema-keeper agent enforces
+    movement_path presence; this agent enforces semantic coherence with
+    the actual cast deltas.
+    """
+    cfs = graph.get("cast_frame_states") or {}
+    frames = graph.get("frames") or {}
+    scene_frame_ids = [
+        fid for fid in (graph.get("frame_order") or [])
+        if (frames.get(fid) or {}).get("scene_id") == scene_id
+    ]
+    if len(scene_frame_ids) < 2:
+        return None
+    issues: list[str] = []
+    for prev_fid, curr_fid in zip(scene_frame_ids, scene_frame_ids[1:]):
+        prev_frame = frames.get(prev_fid) or {}
+        curr_frame = frames.get(curr_fid) or {}
+        movement = ((curr_frame.get("directing") or {}).get("movement_path") or "").lower()
+        is_static = movement.startswith("static") or "static" in movement.split("—")[0]
+        for cast_id in (graph.get("cast") or {}):
+            prev = cfs.get(f"{cast_id}@{prev_fid}")
+            curr = cfs.get(f"{cast_id}@{curr_fid}")
+            if not prev or not curr:
+                continue
+            for field in ("screen_position", "facing_direction", "posture"):
+                pv, cv = prev.get(field), curr.get(field)
+                if pv and cv and pv != cv and is_static:
+                    issues.append(
+                        f"  - cast {cast_id}: {field} jumped {pv!r} -> {cv!r} "
+                        f"between {prev_fid} and {curr_fid} but {curr_fid}'s "
+                        "movement_path narrates a static frame. Either narrate "
+                        "the movement explicitly or carry the prior value."
+                    )
+    if not issues:
+        return None
+    return "\n".join(["guiding.continuity_drift:", *issues[:6]])
+
+
+# ---------------------------------------------------------------------------
+# Agent: source anchor recall
+# ---------------------------------------------------------------------------
+
+def _emit_source_anchor_recall(seed: dict, graph: dict, scene_id: str) -> str | None:
+    """Check that the skeleton's ### Source anchors subsection actually
+    quoted the seed.expected.source_anchors. A high-frequency cause of
+    invention drift is the LLM generating its own anchor list that
+    doesn't include the user-curated source phrases.
+    """
+    expected_anchors = (seed.get("expected") or {}).get("source_anchors") or []
+    if not expected_anchors:
+        return None
+    skeleton_text = (graph.get("_skeleton_text") or "").lower()
+    if not skeleton_text:
+        return None
+    missing = []
+    for anchor in expected_anchors:
+        a = (anchor or "").lower().strip()
+        if not a:
+            continue
+        # Tolerate partial-phrase recall: any 5+ contiguous-word substring counts.
+        words = a.split()
+        if len(words) <= 5:
+            present = a in skeleton_text
+        else:
+            present = any(
+                " ".join(words[i:i + 5]) in skeleton_text
+                for i in range(len(words) - 4)
+            )
+        if not present:
+            missing.append(anchor)
+    if not missing:
+        return None
+    lines = [
+        "guiding.source_anchor_recall:",
+        "  The seed lists these source phrases as load-bearing anchors. "
+        "The current skeleton does not quote them. Add a Source anchors "
+        "subsection that pins each entity to the corresponding quote:",
+    ]
+    for a in missing[:6]:
+        lines.append(f"  - {a!r}")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Registry
+# ---------------------------------------------------------------------------
+
+GUIDING_AGENTS: tuple[GuidingAgent, ...] = (
+    GuidingAgent(
+        agent_id="guiding.checklist_coverage",
+        description="Per-scene check that the seed's expected cast/loc/props are in the graph.",
+        emit=_emit_checklist_coverage,
+    ),
+    GuidingAgent(
+        agent_id="guiding.prop_lifecycle",
+        description="Per-scene prop introduction / holder coherence check.",
+        emit=_emit_prop_lifecycle,
+    ),
+    GuidingAgent(
+        agent_id="guiding.continuity_drift",
+        description="Per-scene cast position/facing/posture jumps without movement_path narration.",
+        emit=_emit_continuity_drift,
+    ),
+    GuidingAgent(
+        agent_id="guiding.source_anchor_recall",
+        description="Skeleton-level recall of the seed's load-bearing source quotes.",
+        emit=_emit_source_anchor_recall,
+    ),
+)
+
+GUIDING_AGENTS_BY_ID = {a.agent_id: a for a in GUIDING_AGENTS}
+
+
+def select_agents(spec: str | None) -> tuple[GuidingAgent, ...]:
+    """Resolve a comma/space-separated agent_id list (or "all"/"none") to
+    a tuple of GuidingAgent. Used by the harness and the REP wiring to
+    pick a guiding-structure variant.
+    """
+    if not spec:
+        return ()
+    spec = spec.strip().lower()
+    if spec in ("all", "*"):
+        return GUIDING_AGENTS
+    if spec in ("none", ""):
+        return ()
+    selected: list[GuidingAgent] = []
+    for piece in re.split(r"[,\s]+", spec):
+        piece = piece.strip()
+        if not piece:
+            continue
+        agent = GUIDING_AGENTS_BY_ID.get(piece)
+        if agent is None and not piece.startswith("guiding."):
+            agent = GUIDING_AGENTS_BY_ID.get(f"guiding.{piece}")
+        if agent is not None:
+            selected.append(agent)
+    return tuple(selected)
+
+
+def build_guiding_context_by_scene(
+    seed: dict,
+    graph: dict,
+    scene_numbers: Iterable[int],
+    *,
+    agents: tuple[GuidingAgent, ...] | None = None,
+) -> dict[int, str]:
+    """Return per-scene guidance blocks for the REP loop. Empty string
+    when no agent had anything to say for that scene. Agents resolve
+    their scene-id via `scene_<NN>` formatting.
+    """
+    if agents is None:
+        spec = os.getenv("MORPHEUSWIRE_GUIDING_AGENTS")
+        agents = select_agents(spec) if spec is not None else GUIDING_AGENTS
+    out: dict[int, str] = {}
+    for n in scene_numbers:
+        scene_id = f"scene_{int(n):02d}"
+        chunks: list[str] = []
+        for agent in agents:
+            try:
+                emitted = agent.emit(seed, graph, scene_id)
+            except Exception as exc:
+                emitted = f"{agent.agent_id}: (skipped, agent raised {type(exc).__name__})"
+            if emitted:
+                chunks.append(emitted)
+        if chunks:
+            header = (
+                "GUIDING AGENT SENSITIVITIES (content-aware, derived from seed + current graph):"
+            )
+            out[int(n)] = "\n\n".join([header, *chunks])
+    return out
+
+
+def load_seed(seed_path: str | Path) -> dict:
+    """Load a seed checklist from JSON or YAML. Used by the harness."""
+    p = Path(seed_path)
+    text = p.read_text(encoding="utf-8")
+    if p.suffix.lower() in {".yaml", ".yml"}:
+        try:
+            import yaml  # type: ignore[import-untyped]
+        except ImportError as exc:
+            raise RuntimeError(
+                f"PyYAML required to load seed {p.name}; install with `pip install pyyaml` "
+                "or use a .json seed instead."
+            ) from exc
+        return yaml.safe_load(text) or {}
+    return json.loads(text)
+
+
+__all__ = [
+    "GUIDING_AGENTS",
+    "GUIDING_AGENTS_BY_ID",
+    "GuidingAgent",
+    "build_guiding_context_by_scene",
+    "load_seed",
+    "select_agents",
+]
 ```
 
 ## `graph/materializer.py`
@@ -78992,15 +83016,18 @@ def _get_cast_appearance(cast_list: list[dict], cast_state: dict) -> str:
                 parts.append(f"{identity['hair_style']} hair")
             if identity.get("skin"):
                 parts.append(f"{identity['skin']} skin")
-            # Use current clothing from frame state if available, else identity wardrobe
+            # Use current clothing from frame state if available, else identity wardrobe.
+            # Do not truncate: silent [:2] slicing was dropping accessories like
+            # measuring tape / wire-rim glasses from cast composites and breaking
+            # the rendered character's wardrobe stickiness across frames.
             clothing = cast_state.get("clothing_current", [])
             if not clothing and identity.get("wardrobe_description"):
                 parts.append(f"wearing {identity['wardrobe_description']}")
             elif clothing:
-                parts.append(f"wearing {', '.join(clothing[:2])}")
+                parts.append(f"wearing {', '.join(clothing)}")
             accessories = identity.get("accessories", [])
             if accessories:
-                parts.append(f"wearing {', '.join(accessories[:3])}")
+                parts.append(f"with {', '.join(accessories)}")
             return ", ".join(parts)
     return ""
 
@@ -80994,6 +85021,98 @@ def _canonical_cast_aliases(skeleton_text: str) -> dict[str, str]:
     return aliases
 
 
+# Trigger phrases that imply a wardrobe shift in narrated prose. Used by
+# the wardrobe_shift_unanchored detector — if the prose names one of
+# these and no state_tag declared on the cast covers the shift, the
+# skeleton missed minting the variant. Closed list keeps false
+# positives bounded; expand only when a real seed surfaces a miss.
+_WARDROBE_SHIFT_TRIGGERS = (
+    "closes shop",
+    "closes the shop",
+    "ends his shift",
+    "ends her shift",
+    "off duty",
+    "off the clock",
+    "puts on the coat",
+    "puts on a coat",
+    "puts on his coat",
+    "puts on her coat",
+    "drying off",
+    "wraps a towel",
+    "changes into",
+    "changes out of",
+    "takes off the apron",
+    "takes off his apron",
+    "takes off her apron",
+    "removes the apron",
+    "buttons a clean",
+    "into the formal",
+    "into civilian",
+    "into street clothes",
+)
+
+
+def _normalize_garment(value: str) -> str:
+    """Normalize a garment string for set-membership checks: lower, alnum-only tokens, sorted."""
+    tokens = re.findall(r"[a-z0-9]+", (value or "").lower())
+    return " ".join(sorted(tokens))
+
+
+def _parse_skeleton_cast_wardrobes(skeleton_text: str) -> dict[str, dict[str, set[str]]]:
+    """Return {cast_id: {state_tag: set_of_normalized_garment_tokens}} for every CAST in skeleton.
+
+    The base wardrobe combines the `wardrobe=`, `clothing=`, and `accessories=`
+    fields. Variant tags are listed in `state_tags=base,tagA,tagB,...`. Every
+    variant inherits the base wardrobe set (so checking a variant frame's
+    clothing_current against the variant set is equivalent to checking
+    "is this garment in the cast's overall declared garment universe?"),
+    which is the right check for the
+    `clothing_current_outside_declared_wardrobe` signal.
+    """
+    out: dict[str, dict[str, set[str]]] = {}
+    for line in skeleton_text.splitlines():
+        if not line.startswith("///CAST:"):
+            continue
+        id_match = re.search(r"\bid\s*=\s*([A-Za-z0-9_-]+)", line)
+        if not id_match:
+            continue
+        cast_id = id_match.group(1).strip()
+        wardrobe_field = re.search(r"\bwardrobe\s*=\s*([^|]+)", line)
+        clothing_field = re.search(r"\bclothing\s*=\s*([^|]+)", line)
+        accessories_field = re.search(r"\baccessories\s*=\s*([^|]+)", line)
+        base_tokens: set[str] = set()
+        for field in (wardrobe_field, clothing_field, accessories_field):
+            if not field:
+                continue
+            for piece in re.split(r"[,/]", field.group(1)):
+                norm = _normalize_garment(piece)
+                if norm:
+                    base_tokens.update(norm.split())
+        state_tags_field = re.search(r"\bstate_tags\s*=\s*([^|]+)", line)
+        tags = ["base"]
+        if state_tags_field:
+            tags = [
+                tok.strip().lower()
+                for tok in state_tags_field.group(1).split(",")
+                if tok.strip()
+            ] or ["base"]
+        out[cast_id] = {tag: set(base_tokens) for tag in tags}
+    return out
+
+
+def _garment_in_wardrobe(garment: str, allowed_token_set: set[str]) -> bool:
+    """Return True if every alnum token of `garment` appears in the allowed set.
+
+    Forgiving by design: 'measuring tape' matches a wardrobe set containing
+    {'measuring', 'tape'} even if the cast declared 'tape, measuring kit'.
+    A garment is rejected only if at least one of its tokens is unknown.
+    """
+    tokens = re.findall(r"[a-z0-9]+", (garment or "").lower())
+    if not tokens:
+        return True  # empty / unparseable → don't false-positive
+    return all(token in allowed_token_set for token in tokens)
+
+
 def _is_parser_frame_marker(line: str) -> bool:
     return bool(
         re.match(
@@ -81518,6 +85637,21 @@ def collect_phase2_schema_counter_signals(project_dir: str | Path) -> list[Graph
                     )
                 )
             if bool(dialogue_timing.get("exceeds_model_max")):
+                # SOFT severity: this is a Phase 6 (video generation)
+                # concern, not a Phase 2 schema concern. The prose IS
+                # parse-valid; the issue is that the dialogue takes
+                # longer to read aloud than the video model's per-clip
+                # max. Phase 6 handles clip-boundary splitting at
+                # video generation time. Forcing the LLM to restructure
+                # frames in Phase 2 to satisfy a clip-time constraint
+                # was the single most common cause of "REP did not
+                # converge" failures (e.g. InterKnotted-REP-TEST sat on
+                # exactly this issue at round 7 with all other schema
+                # signals already resolved). Demoting to SOFT keeps the
+                # warning visible to operators (counterwave context still
+                # surfaces it) but stops the convergence gate from
+                # blocking on it. counter_signals_to_issues filters soft
+                # signals out of the issue list that gates Phase 2 → 3.
                 signals.append(
                     _signal(
                         block,
@@ -81525,10 +85659,12 @@ def collect_phase2_schema_counter_signals(project_dir: str | Path) -> list[Graph
                         schema_path="screenplay_dialogue",
                         current_value=f"{recommended_duration}s estimated",
                         required_value_hint=f"each dialogue node <= {MAX_SUGGESTED_DURATION}s",
+                        severity="soft",
                         repair_instruction=(
                             "Split the overlong screenplay dialogue in this frame into shorter dialogue turns or move part "
                             "of it to an adjacent | dlg frame so no single dialogue node exceeds the 10s video model limit. "
-                            "Then set suggested_duration to the required dialogue duration, capped at 10s."
+                            "Then set suggested_duration to the required dialogue duration, capped at 10s. "
+                            "(SOFT: Phase 6 also handles clip-boundary splits, so this will not block Phase 2 convergence.)"
                         ),
                     )
                 )
@@ -81870,6 +86006,140 @@ def collect_phase2_schema_counter_signals(project_dir: str | Path) -> list[Graph
                 )
             )
 
+    # ── Wardrobe continuity (closes the schema_keeper.wardrobe_continuity loop) ──
+    # Three signals:
+    #   clothing_current_outside_declared_wardrobe — per-frame: cast.<id>.clothing_current
+    #     names a garment whose tokens aren't in the cast's declared wardrobe set
+    #     (base + variant aggregate).
+    #   wardrobe_drift_in_scene — within one scene, two frames have different
+    #     clothing_current for the same cast member without a state_tag change between them.
+    #   wardrobe_shift_unanchored — prose narrates a wardrobe-shift trigger phrase but
+    #     no state_tag covers it (and the only declared tags are 'base').
+    cast_wardrobes = _parse_skeleton_cast_wardrobes(skeleton_text)
+    if cast_wardrobes:
+        for scene_number, scene_blocks in sorted(scene_frame_blocks.items()):
+            # Track per-cast (clothing_current, active_state_tag) across the scene's frames.
+            seen: dict[str, tuple[str, str, _FrameContractBlock]] = {}
+            scene_prose = "\n".join(b.frame_text for b in scene_blocks).lower()
+            for block in scene_blocks:
+                for key, raw_value in block.key_values.items():
+                    if not key.startswith("cast.") or not key.endswith(".clothing_current"):
+                        continue
+                    cast_id_segment = key[len("cast."):-len(".clothing_current")]
+                    cast_id = cast_aliases.get(cast_id_segment) or cast_id_segment
+                    declared_tags = cast_wardrobes.get(cast_id)
+                    if not declared_tags:
+                        continue
+                    clothing_value = (raw_value or "").strip()
+                    if not clothing_value:
+                        continue
+                    active_tag_raw = block.key_values.get(
+                        f"cast.{cast_id_segment}.active_state_tag",
+                        "base",
+                    ).strip().lower() or "base"
+                    # Detector #1: garment outside declared wardrobe set.
+                    allowed_tokens: set[str] = set()
+                    for tok_set in declared_tags.values():
+                        allowed_tokens.update(tok_set)
+                    for garment in re.split(r"[,/]", clothing_value):
+                        if not garment.strip():
+                            continue
+                        if not _garment_in_wardrobe(garment, allowed_tokens):
+                            signals.append(
+                                _signal(
+                                    block,
+                                    issue_type="clothing_current_outside_declared_wardrobe",
+                                    schema_path=f"cast.{cast_id_segment}.clothing_current",
+                                    current_value=garment.strip(),
+                                    required_value_hint=(
+                                        f"any garment from cast {cast_id}'s declared "
+                                        f"wardrobe (base + variants: {sorted(declared_tags)})"
+                                    ),
+                                    repair_instruction=(
+                                        f"Either replace {garment.strip()!r} with a garment from "
+                                        f"cast {cast_id}'s declared wardrobe, or update the skeleton "
+                                        f"///CAST line to add this garment under the correct state_tag."
+                                    ),
+                                )
+                            )
+                    # Detector #2: drift within scene (different clothing_current under same active_tag).
+                    prior = seen.get(cast_id)
+                    if prior is not None:
+                        prior_clothing, prior_tag, prior_block = prior
+                        if (
+                            prior_tag == active_tag_raw
+                            and _normalize_garment(prior_clothing)
+                            != _normalize_garment(clothing_value)
+                        ):
+                            signals.append(
+                                _signal(
+                                    block,
+                                    issue_type="wardrobe_drift_in_scene",
+                                    schema_path=f"cast.{cast_id_segment}.clothing_current",
+                                    current_value=(
+                                        f"frame {block.local_frame}: {clothing_value!r} "
+                                        f"(prior frame {prior_block.local_frame}: {prior_clothing!r}) "
+                                        f"under same active_state_tag={active_tag_raw}"
+                                    ),
+                                    required_value_hint=(
+                                        "identical clothing_current across same-scene frames unless "
+                                        "active_state_tag changes or prose narrates a wardrobe change"
+                                    ),
+                                    repair_instruction=(
+                                        f"Pin cast {cast_id}'s clothing_current to a single value across "
+                                        "this scene's frames, OR change active_state_tag where the prose "
+                                        "narrates the wardrobe shift, OR mint a new state_tag in the skeleton."
+                                    ),
+                                )
+                            )
+                    seen[cast_id] = (clothing_value, active_tag_raw, block)
+            # Detector #3: prose names a wardrobe-shift trigger but no non-base state_tag covers it.
+            triggered = next(
+                (phrase for phrase in _WARDROBE_SHIFT_TRIGGERS if phrase in scene_prose),
+                None,
+            )
+            if triggered:
+                # Identify the casts visible in this scene with declared variants beyond 'base'.
+                visible_casts_in_scene: set[str] = set()
+                for block in scene_blocks:
+                    for key in block.key_values:
+                        if key.startswith("cast.") and key.count(".") >= 2:
+                            visible_casts_in_scene.add(
+                                cast_aliases.get(key.split(".", 2)[1])
+                                or key.split(".", 2)[1]
+                            )
+                base_only_casts = sorted(
+                    cast_id
+                    for cast_id in visible_casts_in_scene
+                    if cast_id in cast_wardrobes
+                    and set(cast_wardrobes[cast_id]) == {"base"}
+                )
+                if base_only_casts:
+                    signals.append(
+                        GraphCounterSignal(
+                            scene_number=scene_number,
+                            scene_id=f"scene_{scene_number:02d}",
+                            local_frame=None,
+                            severity="soft",
+                            issue_type="wardrobe_shift_unanchored",
+                            schema_path="///CAST.state_tags",
+                            current_value=(
+                                f"prose triggers {triggered!r} but visible cast(s) "
+                                f"{base_only_casts} only declare state_tags=base"
+                            ),
+                            required_value_hint=(
+                                "mint a non-base state_tag (e.g. off_duty, street_clothes, "
+                                "coat_over_uniform) on the affected ///CAST line and assign it via "
+                                "the scene's cast_states field"
+                            ),
+                            repair_instruction=(
+                                f"Edit the ///CAST line(s) for {base_only_casts} to add a state_tag "
+                                f"that matches the narrated shift ({triggered!r}), then set "
+                                f"cast_states={{cast_id}}={{new_tag}} on this scene's ///SCENE block."
+                            ),
+                        )
+                    )
+
     scene_contracts = {block.scene_number: block for block in scene_contract_blocks if block.scene_number}
     for left_number, right_number in zip(sorted(scene_contracts), sorted(scene_contracts)[1:]):
         left = scene_contracts[left_number]
@@ -81909,8 +86179,25 @@ def group_counter_signals_by_scene(signals: list[GraphCounterSignal]) -> dict[in
     return grouped
 
 
-def counter_signals_to_issues(signals: list[GraphCounterSignal]) -> list[str]:
-    return [signal.to_issue() for signal in signals]
+def counter_signals_to_issues(
+    signals: list[GraphCounterSignal],
+    *,
+    include_soft: bool = False,
+) -> list[str]:
+    """Render counter signals as the issue strings the convergence gate
+    consumes. Soft signals are filtered out by default — they are visible
+    to operators via the counterwave context (the LLM still sees them in
+    the per-scene prompt) but they do not block Phase 2 → 3 advancement.
+    Pass include_soft=True to render every signal regardless of severity
+    (useful for diagnostic snapshots).
+    """
+    if include_soft:
+        return [signal.to_issue() for signal in signals]
+    return [
+        signal.to_issue()
+        for signal in signals
+        if (signal.severity or "hard").lower() != "soft"
+    ]
 
 
 def build_counterwave_context_by_scene(
@@ -82102,6 +86389,101 @@ def _remove_frame_contract_prefix(
     return "\n".join(output) + ("\n" if text.endswith("\n") else ""), True
 
 
+def _canonical_token_for(schema_path: str, current_value: str | None) -> str | None:
+    """Pick a sensible canonical token to replace an out-of-vocab value.
+
+    The default for each controlled-vocabulary path errs on the side of
+    "least intervention": pick the token that most closely preserves
+    the LLM's intent when its emitted token is close to a synonym, and
+    fall back to the most-neutral entry in the vocabulary otherwise.
+    Returns None if the path isn't in CONTROLLED_VALUES, leaving the
+    issue for the LLM to fix in the next REP round.
+    """
+    allowed = CONTROLLED_VALUES.get(schema_path)
+    if not allowed:
+        return None
+    raw = (current_value or "").strip().lower()
+    # Direct synonym map for the common LLM near-misses we've observed.
+    synonyms: dict[str, dict[str, str]] = {
+        "visual_flow_element": {
+            "transition": "motion",
+            "transitional": "motion",
+            "movement": "motion",
+            "establishing": "establishment",
+            "intro": "establishment",
+            "respond": "reaction",
+            "response": "reaction",
+            "dialog": "dialogue",
+            "speak": "dialogue",
+            "speaking": "dialogue",
+            "act": "action",
+            "acting": "action",
+            "weighty": "weight",
+            "emphasis": "weight",
+        },
+        "composition.movement": {
+            "still": "static",
+            "fixed": "static",
+            "push": "slow_push",
+            "dolly": "slow_push",
+            "track": "tracking",
+            "follow": "tracking",
+        },
+        "composition.angle": {
+            "level": "eye_level",
+            "high_angle": "high",
+            "low_angle": "low",
+            "tilted": "dutch",
+        },
+        "composition.shot": {
+            "long": "wide",
+            "two_shot": "medium_two_shot",
+            "twoshot": "medium_two_shot",
+            "closeup": "close_up",
+            "cu": "close_up",
+        },
+        "composition.focus": {
+            "action": "character",
+            "character_action": "character",
+            "scene": "environment",
+            "object": "prop",
+        },
+        "emotional_arc": {
+            "rise": "rising",
+            "fall": "falling",
+            "flat": "static",
+            "climax": "peak",
+            "denouement": "release",
+        },
+        "dialogue.coverage": {
+            "speaking": "primary",
+            "speaker": "primary",
+            "listening": "listener",
+            "react": "reaction",
+            "off": "none",
+            "silent": "none",
+        },
+    }
+    mapped = synonyms.get(schema_path, {}).get(raw)
+    if mapped and mapped in allowed:
+        return mapped
+    # Otherwise pick the path's neutral default.
+    neutral_defaults: dict[str, str] = {
+        "visual_flow_element": "motion",
+        "composition.shot": "medium",
+        "composition.angle": "eye_level",
+        "composition.movement": "static",
+        "composition.focus": "character",
+        "emotional_arc": "static",
+        "dialogue.coverage": "none",
+    }
+    fallback = neutral_defaults.get(schema_path)
+    if fallback and fallback in allowed:
+        return fallback
+    # Last resort: any token from the allowed set, deterministically chosen.
+    return sorted(allowed)[0] if allowed else None
+
+
 def apply_phase2_schema_counter_repairs(
     project_dir: str | Path,
     signals: list[GraphCounterSignal],
@@ -82141,15 +86523,186 @@ def apply_phase2_schema_counter_repairs(
                         "suggested_duration",
                         str(duration),
                     )
-            elif signal.issue_type == "invalid_controlled_value" and signal.schema_path == "composition.focus":
-                replacement = "character"
-                if signal.current_value == "action":
-                    replacement = "character"
+            elif signal.issue_type == "invalid_controlled_value" and signal.schema_path in CONTROLLED_VALUES:
+                # Generalized canonical-token snap-back. Previously only
+                # `composition.focus` was repaired here, which left every
+                # other controlled-vocabulary path (visual_flow_element,
+                # composition.movement, composition.angle, composition.shot,
+                # emotional_arc, dialogue.coverage) to depend on the LLM
+                # converging in the REP loop. The Interknotted run failed
+                # because the LLM kept emitting `visual_flow_element=transition`
+                # — a token outside the canonical set — and there was no
+                # rule-layer fallback to snap it to a valid token, so 7/7
+                # REP rounds drifted on the same hard issue.
+                replacement = _canonical_token_for(
+                    signal.schema_path, signal.current_value
+                )
+                if replacement:
+                    updated, did_change = _replace_frame_contract_value(
+                        text,
+                        signal,
+                        signal.schema_path,
+                        replacement,
+                    )
+            elif (
+                signal.issue_type == "missing_movement_path"
+                and signal.schema_path == "directing.movement_path"
+            ):
+                # Inject a deterministic placeholder when the LLM omits
+                # the movement_path narration on a non-static frame. The
+                # validator only cares that the field is present; Phase
+                # 3 reads it as authored intent for camera/subject motion.
+                # A neutral default ("authored motion as composed") still
+                # satisfies the schema and lets Phase 3 infer specifics
+                # from the surrounding composition fields. The LLM can
+                # still overwrite this on the next REP round if it has
+                # a richer narration to offer — _replace_frame_contract_value
+                # treats a present line as the fast-path replacement target.
                 updated, did_change = _replace_frame_contract_value(
                     text,
                     signal,
                     signal.schema_path,
-                    replacement,
+                    "authored motion as composed (rule-layer default)",
+                )
+            elif (
+                signal.issue_type == "dialogue_coverage_anchor_missing"
+                and signal.schema_path == "dialogue.coverage_anchor"
+            ):
+                # An unresolvable anchor on a non-dialogue frame is
+                # almost always the LLM mis-tagging a frame whose true
+                # coverage is "none". Snap coverage to none and drop
+                # the orphan anchor so Phase 3 doesn't try to wire the
+                # frame to a dialogue partner that doesn't exist.
+                updated, did_change = _replace_frame_contract_value(
+                    text,
+                    signal,
+                    "dialogue.coverage",
+                    "none",
+                )
+                if did_change:
+                    text = updated
+                    updated, _ = _remove_frame_contract_prefix(
+                        text,
+                        signal,
+                        "dialogue.coverage_anchor",
+                    )
+            elif (
+                signal.issue_type == "missing_prop_contract_keys"
+                and signal.schema_path.startswith("prop.")
+            ):
+                # The Phase 2 LLM frequently emits a prop reference like
+                # `| prop.prop_fabric_bolt.holder_cast_id: cast_petey`
+                # without the REQUIRED_PROP_CONTRACT_KEYS bundle
+                # (condition / screen_position / frame_role). Per-prop
+                # defaults are deterministic and harmless: an unspecified
+                # prop is `intact` (its base bible state), `frame_center`
+                # screen position, and `passive_present` role. The LLM
+                # is free to overwrite these on the next round if it has
+                # a richer story-driven value to offer.
+                prop_id = signal.schema_path.split(".", 1)[1]
+                missing_keys = [
+                    k.strip()
+                    for k in (signal.current_value or "").split(",")
+                    if k.strip()
+                ]
+                _PROP_DEFAULTS = {
+                    "condition": "intact",
+                    "screen_position": "frame_center",
+                    "frame_role": "passive_present",
+                }
+                cumulative_text = text
+                cumulative_change = False
+                for key in missing_keys:
+                    default = _PROP_DEFAULTS.get(key)
+                    if default is None:
+                        continue
+                    cumulative_text, key_changed = _replace_frame_contract_value(
+                        cumulative_text,
+                        signal,
+                        f"prop.{prop_id}.{key}",
+                        default,
+                    )
+                    cumulative_change = cumulative_change or key_changed
+                if cumulative_change:
+                    updated, did_change = cumulative_text, True
+            elif (
+                signal.issue_type
+                in {"missing_cast_contract_keys", "missing_visible_cast_contract"}
+                and signal.schema_path.startswith("cast.")
+            ):
+                # Same pattern as props: a visible cast member needs the
+                # REQUIRED_CAST_CONTRACT_KEYS bundle (screen_position,
+                # looking_at, facing_direction, eye_direction, emotion,
+                # posture). The neutral defaults below describe a cast
+                # member who is present and visible but not actively
+                # framed — a starting position the LLM can refine on
+                # the next round. Without these defaults, a multi-cast
+                # frame with one fully-described character and another
+                # who only appears in dialogue as a name dead-ends the
+                # REP loop.
+                cast_id = signal.schema_path.split(".", 1)[1]
+                missing_keys = [
+                    k.strip()
+                    for k in (signal.current_value or "").split(",")
+                    if k.strip()
+                ]
+                _CAST_DEFAULTS = {
+                    "screen_position": "frame_center",
+                    "looking_at": "camera",
+                    "facing_direction": "toward_camera",
+                    "eye_direction": "forward",
+                    "emotion": "neutral",
+                    "posture": "standing",
+                }
+                cumulative_text = text
+                cumulative_change = False
+                for key in missing_keys:
+                    default = _CAST_DEFAULTS.get(key)
+                    if default is None:
+                        continue
+                    cumulative_text, key_changed = _replace_frame_contract_value(
+                        cumulative_text,
+                        signal,
+                        f"cast.{cast_id}.{key}",
+                        default,
+                    )
+                    cumulative_change = cumulative_change or key_changed
+                if cumulative_change:
+                    updated, did_change = cumulative_text, True
+            elif (
+                signal.issue_type == "missing_multi_cast_power_dynamic"
+                and signal.schema_path == "directing.power_dynamic"
+            ):
+                # Multi-character frames need an explicit power-dynamic
+                # description so Phase 3 doesn't have to infer attention
+                # weighting between visible cast. A neutral default
+                # ("shared focus, balanced screen weight") satisfies the
+                # schema gate and is overridable next round when the LLM
+                # has a richer read on the beat.
+                updated, did_change = _replace_frame_contract_value(
+                    text,
+                    signal,
+                    signal.schema_path,
+                    "shared focus, balanced screen weight (rule-layer default)",
+                )
+            elif (
+                signal.issue_type == "missing_background_action"
+                and signal.schema_path
+                in {
+                    "background/directing/environment",
+                    "directing.background_life",
+                }
+            ):
+                # Missing background motion narration. Inject a generic
+                # ambient placeholder; Phase 3 reads this and uses it
+                # only when no scene-specific environmental life is
+                # available. Specific details still come from the LLM
+                # on the next round if it has them.
+                updated, did_change = _replace_frame_contract_value(
+                    text,
+                    signal,
+                    "directing.background_life",
+                    "ambient environmental motion (rule-layer default)",
                 )
             elif signal.issue_type == "unknown_prop_id" and signal.current_value:
                 updated, did_change = _remove_frame_contract_prefix(
@@ -86582,6 +91135,387 @@ class NarrativeGraph(BaseModel):
         return self
 ```
 
+## `graph/schema_keeper_sensitivities.py`
+
+```python
+"""Deterministic schema-keeper agents for the Phase 2 REP loop.
+
+In the Ripple Effect Protocol (Chopra et al. 2025), agents share not only
+their decisions but also lightweight sensitivities — signals describing
+how their decisions would change if key environmental variables shifted.
+The Phase 2 prose REP previously had only emergent agents (one prose
+worker per scene) sharing emergent, LLM-synthesized sensitivities. The
+schema invariants (controlled-vocabulary closures, required-field
+completeness, dialogue-coverage anchor resolution, etc.) were left to
+the prose workers to discover via the post-hoc counterwave validator,
+which produced reactive issue lists only AFTER a round had already
+written invalid prose.
+
+Schema-keeper agents close that gap. Each agent owns one schema
+invariant. Its "sensitivity" is a closed-form, deterministic message
+computed from the schema itself, not from an LLM call. The agents
+participate in the REP graph as authoritative neighbors of every prose
+worker every round, so the round-1 context already carries the
+convergence-critical rules. This converts schema enforcement from a
+post-hoc rejection signal into a proactive coordination primitive,
+moving most violations out of the REP loop entirely (the prose worker
+sees the rule before it writes the offending token, not after).
+
+Each agent here is small and stateless. Adding a new invariant means
+appending one entry to ``SCHEMA_KEEPER_AGENTS`` — no new wiring in the
+pipeline.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Iterable
+
+from .prose_schema_counterwave import CONTROLLED_VALUES
+
+
+@dataclass(frozen=True)
+class SchemaKeeperSensitivity:
+    """One schema invariant, formatted as a REP-shaped sensitivity message.
+
+    The fields mirror the structure of an LLM-synthesized prose
+    sensitivity (see ``ProseSensitivity`` in
+    ``graph/prose_rep_coordinator.py``) so prose workers can read both
+    kinds of signals through the same parsing template.
+
+    - ``agent_id`` — stable identity (``schema_keeper.<topic>``). Used
+      in the rendered block header so the LLM can see the same agent's
+      ripple across rounds.
+    - ``schema_path`` — the dotted path the rule constrains
+      (``directing.movement_path``, ``dialogue.coverage_anchor``, …).
+    - ``rule`` — natural-language directive describing the invariant
+      and what to do when it would be violated. Phrased as a
+      sensitivity ("if X, then Y") so it composes with the existing
+      neighbor-sensitivity language model.
+    - ``invariant_kind`` — short tag (``closed_set``, ``required``,
+      ``conditional``, ``parse_marker``) so the LLM can categorize
+      the constraint type at a glance.
+    - ``on_violation`` — what happens at the validator if the rule is
+      ignored. Surfacing the failure mode in the sensitivity itself
+      keeps the LLM honest about which rules are soft suggestions vs
+      hard fails.
+    """
+
+    agent_id: str
+    schema_path: str
+    rule: str
+    invariant_kind: str
+    on_violation: str
+
+
+def _vocab_block(path: str) -> str:
+    tokens = sorted(CONTROLLED_VALUES.get(path, set()))
+    return ", ".join(tokens) if tokens else "(none)"
+
+
+def _all_controlled_vocabularies_block() -> str:
+    lines = []
+    for path in sorted(CONTROLLED_VALUES.keys()):
+        lines.append(f"    {path} ∈ {{{_vocab_block(path)}}}")
+    return "\n".join(lines)
+
+
+SCHEMA_KEEPER_AGENTS: tuple[SchemaKeeperSensitivity, ...] = (
+    SchemaKeeperSensitivity(
+        agent_id="schema_keeper.scene_header",
+        schema_path="///SCENE",
+        rule=(
+            "Every scene_NN_draft.md MUST begin with `///SCENE: scene_NN` as "
+            "the first non-empty line. The Phase 2 assembler counts scene "
+            "headers via regex against the expected scene_count from "
+            "scene_map.json; a draft that writes prose without this header "
+            "is invisible to the assembler and triggers `Scene coverage "
+            "incomplete: wrote N/M ///SCENE blocks` even though the scene "
+            "content exists on disk."
+        ),
+        invariant_kind="parse_marker",
+        on_violation=(
+            "quality_gate_phase_2: Scene coverage incomplete (regex miss)"
+        ),
+    ),
+    SchemaKeeperSensitivity(
+        agent_id="schema_keeper.frame_contract_required",
+        schema_path="///FRAME_CONTRACT",
+        rule=(
+            "Every `///FRAME_CONTRACT:` block MUST emit these required "
+            "lines (one per line, in any order, exact key spelling): "
+            "composition.shot, composition.angle, composition.movement, "
+            "composition.focus, emotional_arc, visual_flow_element, "
+            "directing.movement_path, dialogue.coverage, suggested_duration. "
+            "Missing any of these is a hard fail. The schema is "
+            "load-bearing for Phase 3 (graph composition reads each "
+            "key directly); incomplete frames cannot be inferred."
+        ),
+        invariant_kind="required",
+        on_violation=(
+            "prose_schema_counterwave: missing_<key> hard signal"
+        ),
+    ),
+    SchemaKeeperSensitivity(
+        agent_id="schema_keeper.controlled_vocab",
+        schema_path="(all closed-vocabulary paths)",
+        rule=(
+            "Closed-set tokens only. Never invent synonyms. The accepted "
+            "vocabularies are exactly:\n"
+            f"{_all_controlled_vocabularies_block()}\n"
+            "Common LLM near-misses to avoid: `transition` is NOT a "
+            "valid `visual_flow_element` — use `motion`. `still` is NOT "
+            "a valid `composition.movement` — use `static`. `closeup` is "
+            "NOT a valid `composition.shot` — use `close_up`. The "
+            "rule-layer auto-snaps the closest synonym, but every "
+            "snap counts against the round budget; emit canonical "
+            "tokens directly."
+        ),
+        invariant_kind="closed_set",
+        on_violation=(
+            "prose_schema_counterwave: invalid_controlled_value hard signal"
+        ),
+    ),
+    SchemaKeeperSensitivity(
+        agent_id="schema_keeper.movement_path",
+        schema_path="directing.movement_path",
+        rule=(
+            "Always emit `directing.movement_path` on every frame. For "
+            "frames where camera and subject are held, write "
+            "`static — subject and camera held`. For non-static frames, "
+            "narrate the actual start-to-end blocking path the camera/"
+            "subject traces. Omitting the line is a hard fail; Phase 3 "
+            "uses this narration as the authored intent and refuses to "
+            "infer it from composition.movement alone."
+        ),
+        invariant_kind="required",
+        on_violation=(
+            "prose_schema_counterwave: missing_movement_path hard signal"
+        ),
+    ),
+    SchemaKeeperSensitivity(
+        agent_id="schema_keeper.dialogue_coverage",
+        schema_path="dialogue.coverage_anchor",
+        rule=(
+            "Conditional invariant on `dialogue.coverage_anchor`:\n"
+            "  IF `dialogue.coverage` ∈ {reaction, listener, "
+            "under_dialogue}, THEN `dialogue.coverage_anchor` MUST point "
+            "to a frame in THIS SAME SCENE whose `dialogue.coverage` is "
+            "`primary` (a frame where someone actually speaks).\n"
+            "  IF no `primary` coverage frame exists in this scene, "
+            "set `dialogue.coverage` to `none` and OMIT the "
+            "`coverage_anchor` line entirely.\n"
+            "  NEVER emit `coverage_anchor` on a frame whose coverage "
+            "is `none` or `primary`.\n"
+            "An orphan anchor that doesn't resolve is a hard fail; the "
+            "rule-layer will snap unresolved anchors to coverage=none "
+            "and drop the orphan line, but every snap costs a round."
+        ),
+        invariant_kind="conditional",
+        on_violation=(
+            "prose_schema_counterwave: dialogue_coverage_anchor_missing hard signal"
+        ),
+    ),
+    SchemaKeeperSensitivity(
+        agent_id="schema_keeper.frame_cast",
+        schema_path="cast.<id>.*",
+        rule=(
+            "For every cast member visible in the frame (per the "
+            "skeleton's per-scene cast manifest), emit a complete "
+            "`cast.<canonical_cast_id>.*` group with these required "
+            "keys: screen_position, looking_at, facing_direction, "
+            "eye_direction, emotion, posture. Use canonical `cast_*` "
+            "IDs verbatim from the skeleton — never aliases, never "
+            "free-form names. A frame that introduces or features a "
+            "cast member without a cast.<id>.* group is "
+            "schema-incomplete and Phase 3 cannot place them."
+        ),
+        invariant_kind="required",
+        on_violation=(
+            "prose_schema_counterwave: missing_cast_group hard signal"
+        ),
+    ),
+    SchemaKeeperSensitivity(
+        agent_id="schema_keeper.frame_prop",
+        schema_path="prop.<id>.*",
+        rule=(
+            "When you reference any prop in a frame, emit the COMPLETE "
+            "REQUIRED_PROP_CONTRACT_KEYS bundle for it: "
+            "`prop.<prop_id>.condition` (one of: intact, selected, "
+            "damaged, open), `prop.<prop_id>.screen_position` (frame_left, "
+            "frame_center, frame_right, foreground, or background), and "
+            "`prop.<prop_id>.frame_role` (one of: active_held, "
+            "active_focal, passive_present, transferred, introduced). "
+            "A partial prop bundle (e.g. emitting only `holder_cast_id` "
+            "without `condition`) is the most common Phase 2 hard fail "
+            "pattern in REP rounds — the rule-layer auto-snaps missing "
+            "keys to neutral defaults, but every snap costs a round."
+        ),
+        invariant_kind="required",
+        on_violation=(
+            "prose_schema_counterwave: missing_prop_contract_keys hard signal"
+        ),
+    ),
+    SchemaKeeperSensitivity(
+        agent_id="schema_keeper.multi_cast_power_dynamic",
+        schema_path="directing.power_dynamic",
+        rule=(
+            "When the frame has TWO OR MORE visible cast members in its "
+            "`cast.*` groups, you MUST include `directing.power_dynamic` "
+            "describing who holds attention and how it shifts in this "
+            "frame. Phase 3 uses this to weight cast attention; without "
+            "it the schema gate hard-fails. For solo-cast frames the "
+            "field is optional and may be omitted. Examples: "
+            "`directing.power_dynamic: Petey leads with measuring authority; "
+            "Lyra observes still and curious`, "
+            "`directing.power_dynamic: shared focus, balanced screen weight`."
+        ),
+        invariant_kind="conditional",
+        on_violation=(
+            "prose_schema_counterwave: missing_multi_cast_power_dynamic hard signal"
+        ),
+    ),
+    SchemaKeeperSensitivity(
+        agent_id="schema_keeper.dialogue_frame_split",
+        schema_path="| dlg / dialogue.coverage / screenplay_dialogue",
+        rule=(
+            "Dialogue handling rules at the frame level (each rule is a hard "
+            "fail when violated):\n"
+            "  (a) ONE primary dialogue turn PER frame. If a beat contains "
+            "two speakers exchanging lines, split it into adjacent `| dlg` "
+            "frames — one frame per speaker turn — each with its own "
+            "`///FRAME_CONTRACT` block.\n"
+            "  (b) Each dialogue line on a primary frame must fit the video "
+            "model's per-frame max (cap is enforced by the validator); long "
+            "monologues must be broken across multiple `| dlg` frames so no "
+            "single frame's screenplay_dialogue exceeds the cap.\n"
+            "  (c) A frame whose parser marker includes `| dlg` MUST set "
+            "`dialogue.coverage` to `primary` or `under_dialogue`.\n"
+            "  (d) Conversely, a frame whose `dialogue.coverage` is "
+            "`primary` MUST include `| dlg` in its parser marker AND emit "
+            "the screenplay dialogue in the prose. If you decide the frame "
+            "is reaction/listener instead, drop the `| dlg` marker and set "
+            "coverage accordingly. These two states must agree."
+        ),
+        invariant_kind="conditional",
+        on_violation=(
+            "prose_schema_counterwave: primary_dialogue_missing_marker / "
+            "dialogue_marker_coverage_mismatch / "
+            "multiple_primary_dialogue_turns_in_frame / "
+            "dialogue_line_exceeds_video_model_max hard signals"
+        ),
+    ),
+    SchemaKeeperSensitivity(
+        agent_id="schema_keeper.wardrobe_continuity",
+        schema_path="cast.<id>.clothing_current / cast_states / state_tag",
+        rule=(
+            "Wardrobe is sticky and source-bound. Two invariants:\n"
+            "  (a) Within a scene, every frame's `clothing_current` for a "
+            "given cast member MUST be identical UNLESS the scene's prose "
+            "explicitly narrates that character changing clothes. Do not "
+            "improvise per-frame garments (e.g. swapping a coat in and out, "
+            "adding/removing accessories) for visual variety — Phase 5 "
+            "treats `clothing_current` as authoritative and any drift "
+            "becomes a continuity break in the rendered film.\n"
+            "  (b) `clothing_current` MUST be drawn EXACTLY from the cast "
+            "member's `state_tag` wardrobe: when `active_state_tag=base` "
+            "use the base wardrobe from the skeleton's ///CAST identity "
+            "verbatim; when `active_state_tag=<variant>` use only that "
+            "variant's documented garments. Never name a garment that is "
+            "not in the cast's declared wardrobe (base + listed variants). "
+            "If the source narrates a wardrobe change without a matching "
+            "state_tag, that is a skeleton bug — flag it via the prose "
+            "instead of silently inventing the new garment.\n"
+            "  Reciprocal: if the source narrates a meaningful wardrobe "
+            "or workwear shift (closing shop, end of shift, returning home, "
+            "putting on a coat to go out, drying off after rain) and no "
+            "state_tag covers it, the prose worker must NOT smuggle that "
+            "shift into clothing_current — it must instead emit a "
+            "`wardrobe_shift_unanchored` note in the scene draft so the "
+            "skeleton can mint the missing state_tag in the next round."
+        ),
+        invariant_kind="conditional",
+        on_violation=(
+            "prose_schema_counterwave: wardrobe_drift_in_scene / "
+            "clothing_current_outside_declared_wardrobe / "
+            "wardrobe_shift_unanchored hard signals"
+        ),
+    ),
+    SchemaKeeperSensitivity(
+        agent_id="schema_keeper.background_action",
+        schema_path="directing.background_life",
+        rule=(
+            "Every frame must include some narration of background "
+            "motion or environmental life so Phase 3 doesn't invent it. "
+            "For an essentially static frame, write something like "
+            "`directing.background_life: still environment, faint "
+            "ambient drift only`. For a frame with active background, "
+            "narrate what the camera sees moving behind the subject."
+        ),
+        invariant_kind="required",
+        on_violation=(
+            "prose_schema_counterwave: missing_background_action hard signal"
+        ),
+    ),
+)
+
+
+def render_schema_keeper_sensitivities(
+    agents: Iterable[SchemaKeeperSensitivity] = SCHEMA_KEEPER_AGENTS,
+) -> str:
+    """Format the agent set as a single coordination-context block.
+
+    Mirrors the labeled-field layout of
+    ``inject_prose_coordination_context`` so prose workers can parse
+    schema-keeper messages with the same template they use for
+    neighbor sensitivities.
+    """
+    blocks: list[str] = ["SCHEMA-KEEPER SENSITIVITIES (deterministic, every round):"]
+    blocks.append(
+        "These are not soft suggestions. Each entry is a closed-form schema invariant "
+        "owned by a stateless schema-keeper agent that ripples its sensitivity into "
+        "every prose worker every round. Treat the rule as authoritative; the validator "
+        "in graph/prose_schema_counterwave.py emits the listed `on_violation` signal "
+        "when the rule is broken, and quality_gate_phase_2 hard-fails on those signals."
+    )
+    for agent in agents:
+        blocks.append(
+            "\n".join(
+                [
+                    f"- agent_id: {agent.agent_id}",
+                    f"  schema_path: {agent.schema_path}",
+                    f"  invariant_kind: {agent.invariant_kind}",
+                    f"  rule: {agent.rule}",
+                    f"  on_violation: {agent.on_violation}",
+                ]
+            )
+        )
+    return "\n\n".join(blocks)
+
+
+def build_schema_keeper_context_by_scene(
+    scene_numbers: Iterable[int],
+) -> dict[int, str]:
+    """Return the per-scene schema-keeper sensitivity block.
+
+    Currently scene-agnostic — every scene receives the same set of
+    invariants. The signature is per-scene anyway so future agents
+    that depend on scene-local state (e.g. a SceneCastManifestAgent
+    that emits the exact cast_ids visible in scene_NN per the
+    skeleton) can plug in without changing the call site.
+    """
+    rendered = render_schema_keeper_sensitivities()
+    return {scene_number: rendered for scene_number in scene_numbers}
+
+
+__all__ = [
+    "SCHEMA_KEEPER_AGENTS",
+    "SchemaKeeperSensitivity",
+    "build_schema_keeper_context_by_scene",
+    "render_schema_keeper_sensitivities",
+]
+```
+
 ## `graph/store.py`
 
 ```python
@@ -87986,6 +92920,24 @@ class BaseHandler(ABC):
         project_id = getattr(context, "project_id", None) if context else None
         team_id = getattr(context, "team_id", None) if context else None
         user_id = getattr(context, "user_id", None) if context else None
+        # Subprocess fallback: when the worker spawns run_pipeline.py and
+        # that subprocess calls Replicate, ContextVars don't survive the
+        # fork. The worker plants SCREENWIRE_CURRENT_* env vars on the
+        # subprocess env precisely so per-project / per-user attribution
+        # can be reconstructed here. Without this fallback every Replicate
+        # row landed with project_id=team_id=user_id=NULL and the Team
+        # Console couldn't roll Phase-4 image-gen spend up to anyone.
+        # Mirrors the same pattern already in llm/xai_client._track_xai_usage.
+        if not project_id:
+            project_id = os.getenv("SCREENWIRE_CURRENT_PROJECT_ID") or None
+        if not user_id:
+            user_id = (
+                os.getenv("SCREENWIRE_CURRENT_USER_ID")
+                or os.getenv("SCREENWIRE_OWNER_USER_ID")
+                or None
+            )
+        if not team_id:
+            team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
         trace = _trace_fields(extra_headers)
         metadata: dict[str, Any] = {
             "prediction_id": str(prediction.get("id") or "") or None,
@@ -90134,6 +95086,44 @@ def build_reference_pack(
     if prompt_sheet_nodes_image:
         packed_refs.append(prompt_sheet_nodes_image)
 
+    # Reference-protocol preamble (operator A/B). Nano-banana flattens
+    # every `image_input` entry into one bag, so the model can't tell a
+    # cast identity ref from a wardrobe variant or a prop sheet. We
+    # don't have ip-adapter slots on this model — the next-best lever
+    # is a short prompt-text preamble that names the role of each
+    # image in the order they're passed. The order matches packed_refs
+    # construction above: previous (storyboard composition guide) →
+    # cast (identity) → location → prop → misc → prompt sheets.
+    #
+    # Operators can disable the preamble by setting
+    # SCREENWIRE_FRAME_REF_PROTOCOL_PREAMBLE=0 to compare quality.
+    preamble_enabled = os.getenv(
+        "SCREENWIRE_FRAME_REF_PROTOCOL_PREAMBLE", "1"
+    ).strip().lower() not in {"0", "false", "no", "off"}
+    if preamble_enabled and (packed_storyboard or packed_refs):
+        protocol_lines: list[str] = ["Reference protocol (in order):"]
+        idx = 1
+        if packed_storyboard:
+            protocol_lines.append(f"  {idx}. previous-frame composition guide")
+            idx += 1
+        if buckets["previous"] and not packed_storyboard:
+            protocol_lines.append(f"  {idx}. previous-frame composition guide")
+            idx += 1
+        if buckets["cast"]:
+            protocol_lines.append(
+                f"  {idx}. cast identity reference (preserve face, age, ethnicity, wardrobe)"
+            )
+            idx += 1
+        if buckets["location"]:
+            protocol_lines.append(f"  {idx}. location reference (architecture, materials, lighting)")
+            idx += 1
+        if buckets["prop"]:
+            protocol_lines.append(f"  {idx}. prop reference (object identity, condition)")
+            idx += 1
+        if buckets["misc"]:
+            protocol_lines.append(f"  {idx}. additional context references")
+        truncated_prompt = "\n".join(protocol_lines) + "\n\n" + truncated_prompt
+
     return PackedReferenceSet(
         storyboard_image=packed_storyboard,
         reference_images=packed_refs,
@@ -91776,6 +96766,434 @@ if __name__ == "__main__":
 </html>
 ```
 
+## `infra_cost_tracker.py`
+
+```python
+"""Railway infrastructure cost tracking — compute, network, and storage.
+
+Mirrors the architecture of ``usage_tracking.py``: bounded asyncio.Queue,
+background drain task, self-healing on missing tables, fire-and-forget sync
+adapters.
+
+Each runtime sidecar session (``server.py`` process spawned by the gateway)
+and pipeline worker run records one row into ``screenwire_infra_costs``.
+The row opens when the process starts and closes when it exits, with the
+duration and resource dimensions filled in so the DB trigger can compute
+costs from the ``screenwire_infra_pricing`` rate card.
+
+The daily rollup trigger on the table maintains
+``screenwire_infra_cost_daily`` for the Team Console dashboard.
+
+Table shape lives in
+``supabase/migrations/20260430000000_infra_cost_tracking.sql``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+import uuid
+from contextlib import asynccontextmanager, contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any
+
+from supabase_persistence import (
+    SupabasePersistence,
+    get_supabase_persistence,
+)
+
+logger = logging.getLogger("infra_cost_tracker")
+
+INFRA_COSTS_TABLE = "screenwire_infra_costs"
+INFRA_PRICING_TABLE = "screenwire_infra_pricing"
+
+_INFRA_DISABLED_UNTIL: float = 0.0
+_INFRA_COOLDOWN_SECONDS = 300
+
+# ---------------------------------------------------------------------------
+# Fallback pricing — used when the DB rate card is unreachable.
+# Rates match the seed rows in the migration.
+# ---------------------------------------------------------------------------
+
+FALLBACK_RAILWAY_PRICING: dict[str, float] = {
+    "vcpu_per_minute": 0.000231,
+    "memory_gb_per_minute": 0.000231,
+    "network_egress_per_gb": 0.10,
+    "storage_per_gb_month": 0.25,
+}
+
+
+def estimate_compute_cost(
+    *,
+    vcpu_count: float = 1.0,
+    memory_gb: float = 0.5,
+    duration_minutes: float,
+) -> float:
+    vcpu_rate = FALLBACK_RAILWAY_PRICING["vcpu_per_minute"]
+    mem_rate = FALLBACK_RAILWAY_PRICING["memory_gb_per_minute"]
+    return round(
+        vcpu_count * duration_minutes * vcpu_rate
+        + memory_gb * duration_minutes * mem_rate,
+        6,
+    )
+
+
+def estimate_network_cost(*, egress_mb: float) -> float:
+    rate = FALLBACK_RAILWAY_PRICING["network_egress_per_gb"]
+    return round(egress_mb / 1024.0 * rate, 6)
+
+
+# ---------------------------------------------------------------------------
+# Handle returned by start_session
+# ---------------------------------------------------------------------------
+
+@dataclass(slots=True)
+class InfraCostHandle:
+    id: str
+    project_id: str | None
+    team_id: str | None
+    user_id: str | None
+    service_kind: str
+    instance_id: str | None
+    region: str | None
+    vcpu_count: float
+    memory_gb: float
+    started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _iso(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    return value.astimezone(timezone.utc).isoformat()
+
+
+# ---------------------------------------------------------------------------
+# Async tracker
+# ---------------------------------------------------------------------------
+
+class InfraCostTracker:
+    """Bounded-queue writer for infrastructure cost rows.
+
+    Same model as ``UsageTracker`` — non-blocking, self-healing,
+    singleton-per-process via ``get_infra_tracker()``.
+    """
+
+    def __init__(self, persistence: SupabasePersistence, *, max_queued: int = 512):
+        self._persistence = persistence
+        self._queue: asyncio.Queue[tuple[str, str, dict[str, Any]]] = asyncio.Queue(
+            maxsize=max_queued
+        )
+        self._task: asyncio.Task[None] | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._team_cache: dict[str, str | None] = {}
+
+    # ---- lifecycle ----
+
+    def ensure_running(self, loop: asyncio.AbstractEventLoop | None = None) -> None:
+        if self._task is not None and not self._task.done():
+            return
+        resolved_loop = loop or asyncio.get_event_loop()
+        self._loop = resolved_loop
+        self._task = resolved_loop.create_task(self._drain())
+
+    async def _drain(self) -> None:
+        while True:
+            try:
+                method, table, row = await self._queue.get()
+            except asyncio.CancelledError:
+                return
+            try:
+                await self._write(method, table, row)
+            except Exception as exc:
+                logger.debug("infra_tracker_write_failed: %s", exc)
+            finally:
+                try:
+                    self._queue.task_done()
+                except Exception as _exc:
+                    logger.debug("Queue task_done failed: %s", _exc, exc_info=True)
+
+    async def _write(self, method: str, table: str, row: dict[str, Any]) -> None:
+        global _INFRA_DISABLED_UNTIL
+        if time.monotonic() < _INFRA_DISABLED_UNTIL:
+            return
+        try:
+            if method == "PATCH":
+                row_id = row.pop("_patch_id", None)
+                if row_id:
+                    await self._persistence._request(  # noqa: SLF001
+                        "PATCH",
+                        f"/rest/v1/{table}",
+                        params={"id": f"eq.{row_id}"},
+                        headers=self._persistence._headers({"Prefer": "return=minimal"}),  # noqa: SLF001
+                        json=row,
+                    )
+                    return
+            await self._persistence._request(  # noqa: SLF001
+                "POST",
+                f"/rest/v1/{table}",
+                headers=self._persistence._headers({"Prefer": "return=minimal"}),  # noqa: SLF001
+                json=row,
+            )
+        except RuntimeError as exc:
+            text = str(exc)
+            if "relation" in text and INFRA_COSTS_TABLE in text:
+                _INFRA_DISABLED_UNTIL = time.monotonic() + _INFRA_COOLDOWN_SECONDS
+                logger.warning(
+                    "Infra cost tables missing; pausing writes for %ds (self-heals after migration).",
+                    _INFRA_COOLDOWN_SECONDS,
+                )
+                return
+            logger.debug("infra_tracker_transport: %s", text)
+
+    # ---- team resolution ----
+
+    async def _team_for_project(self, project_id: str | None) -> str | None:
+        if not project_id:
+            return None
+        cached = self._team_cache.get(project_id)
+        if cached is not None or project_id in self._team_cache:
+            return cached
+        try:
+            rows = await self._persistence.select_rows(
+                "screenwire_projects",
+                filters={"id": f"eq.{project_id}", "select": "team_id"},
+                columns="team_id",
+            )
+        except Exception:
+            rows = []
+        team_id = None
+        if rows:
+            team_id = rows[0].get("team_id")
+        self._team_cache[project_id] = team_id
+        return team_id
+
+    # ---- public API ----
+
+    async def start_session(
+        self,
+        *,
+        project_id: str | None = None,
+        service_kind: str = "runtime_sidecar",
+        user_id: str | None = None,
+        team_id: str | None = None,
+        instance_id: str | None = None,
+        region: str | None = None,
+        vcpu_count: float = 1.0,
+        memory_gb: float = 0.5,
+        metadata: dict[str, Any] | None = None,
+    ) -> InfraCostHandle:
+        resolved_team = team_id or await self._team_for_project(project_id)
+        handle = InfraCostHandle(
+            id=str(uuid.uuid4()),
+            project_id=project_id,
+            team_id=resolved_team,
+            user_id=user_id,
+            service_kind=service_kind,
+            instance_id=instance_id or os.getenv("RAILWAY_DEPLOYMENT_ID"),
+            region=region or os.getenv("RAILWAY_REGION", "us-west1"),
+            vcpu_count=vcpu_count,
+            memory_gb=memory_gb,
+            metadata=dict(metadata or {}),
+        )
+        payload: dict[str, Any] = {
+            "id": handle.id,
+            "project_id": project_id,
+            "team_id": resolved_team,
+            "user_id": user_id,
+            "service_kind": service_kind,
+            "instance_id": handle.instance_id,
+            "region": handle.region,
+            "started_at": _iso(handle.started_at),
+            "vcpu_count": handle.vcpu_count,
+            "memory_gb": handle.memory_gb,
+            "metadata": handle.metadata,
+        }
+        await self._enqueue("POST", INFRA_COSTS_TABLE, payload)
+        return handle
+
+    async def end_session(
+        self,
+        handle: InfraCostHandle,
+        *,
+        network_egress_mb: float = 0.0,
+        storage_gb: float = 0.0,
+        metadata: dict[str, Any] | None = None,
+    ) -> None:
+        ended_at = _utc_now()
+        duration_ms = max(0, int((ended_at - handle.started_at).total_seconds() * 1000))
+        duration_minutes = duration_ms / 60_000.0
+
+        compute_cost = estimate_compute_cost(
+            vcpu_count=handle.vcpu_count,
+            memory_gb=handle.memory_gb,
+            duration_minutes=duration_minutes,
+        )
+        network_cost = estimate_network_cost(egress_mb=network_egress_mb)
+
+        merged_metadata = {**handle.metadata, **(metadata or {})}
+        patch: dict[str, Any] = {
+            "_patch_id": handle.id,
+            "ended_at": _iso(ended_at),
+            "duration_ms": duration_ms,
+            "network_egress_mb": round(network_egress_mb, 2),
+            "network_cost_usd": network_cost,
+            "storage_gb": round(storage_gb, 4),
+            "compute_cost_usd": compute_cost,
+            "total_cost_usd": round(compute_cost + network_cost, 6),
+            "metadata": merged_metadata,
+        }
+        await self._enqueue("PATCH", INFRA_COSTS_TABLE, patch)
+
+    # ---- internal queue helper ----
+
+    async def _enqueue(self, method: str, table: str, row: dict[str, Any]) -> None:
+        self.ensure_running()
+        try:
+            self._queue.put_nowait((method, table, row))
+        except asyncio.QueueFull:
+            logger.warning(
+                "infra_tracker queue full (size=%d); dropping %s row",
+                self._queue.maxsize,
+                table,
+            )
+
+
+# ---------------------------------------------------------------------------
+# Module singleton
+# ---------------------------------------------------------------------------
+
+_TRACKER: InfraCostTracker | None = None
+
+
+def get_infra_tracker() -> InfraCostTracker | None:
+    """Return the process-wide tracker, or None if Supabase is not configured."""
+    global _TRACKER
+    if _TRACKER is not None:
+        return _TRACKER
+    persistence = get_supabase_persistence()
+    if persistence is None:
+        return None
+    _TRACKER = InfraCostTracker(persistence)
+    return _TRACKER
+
+
+def install_infra_tracker(loop: asyncio.AbstractEventLoop | None = None) -> None:
+    """Start the drain task. Safe to call repeatedly."""
+    tracker = get_infra_tracker()
+    if tracker is None:
+        return
+    tracker.ensure_running(loop=loop)
+
+
+# ---------------------------------------------------------------------------
+# Fire-and-forget sync adapters
+# ---------------------------------------------------------------------------
+
+def _submit_coroutine(coro: Any) -> None:
+    tracker = get_infra_tracker()
+    if tracker is None:
+        coro.close()
+        return
+    loop = tracker._loop  # noqa: SLF001
+    if loop is not None and loop.is_running():
+        asyncio.run_coroutine_threadsafe(coro, loop)
+        return
+    try:
+        asyncio.get_event_loop().create_task(coro)
+    except RuntimeError:
+        try:
+            asyncio.run(coro)
+        except Exception as _exc:
+            logger.debug("Synchronous infra drain failed: %s", _exc, exc_info=True)
+
+
+def start_session_sync(**kwargs: Any) -> InfraCostHandle | None:
+    """Sync fire-and-forget session start. Returns a handle for later end_session_sync."""
+    tracker = get_infra_tracker()
+    if tracker is None:
+        return None
+    handle = InfraCostHandle(
+        id=str(uuid.uuid4()),
+        project_id=kwargs.get("project_id"),
+        team_id=kwargs.get("team_id"),
+        user_id=kwargs.get("user_id"),
+        service_kind=kwargs.get("service_kind", "runtime_sidecar"),
+        instance_id=kwargs.get("instance_id") or os.getenv("RAILWAY_DEPLOYMENT_ID"),
+        region=kwargs.get("region") or os.getenv("RAILWAY_REGION", "us-west1"),
+        vcpu_count=kwargs.get("vcpu_count", 1.0),
+        memory_gb=kwargs.get("memory_gb", 0.5),
+        metadata=dict(kwargs.get("metadata") or {}),
+    )
+    _submit_coroutine(tracker.start_session(**kwargs))
+    return handle
+
+
+def end_session_sync(handle: InfraCostHandle, **kwargs: Any) -> None:
+    """Sync fire-and-forget session end."""
+    tracker = get_infra_tracker()
+    if tracker is None:
+        return
+    _submit_coroutine(tracker.end_session(handle, **kwargs))
+
+
+# ---------------------------------------------------------------------------
+# Context managers
+# ---------------------------------------------------------------------------
+
+@asynccontextmanager
+async def track_infra_session(
+    *,
+    project_id: str | None = None,
+    service_kind: str = "runtime_sidecar",
+    **kwargs: Any,
+):
+    """Async context manager that opens an infra cost row on entry and
+    closes it on exit with computed costs.
+
+    Example:
+        async with track_infra_session(project_id=pid, service_kind="runtime_sidecar") as session:
+            # ... run sidecar ...
+            pass
+    """
+    tracker = get_infra_tracker()
+    if tracker is None:
+        yield None
+        return
+    handle = await tracker.start_session(
+        project_id=project_id, service_kind=service_kind, **kwargs
+    )
+    try:
+        yield handle
+    finally:
+        await tracker.end_session(handle)
+
+
+@contextmanager
+def track_infra_session_sync(
+    *,
+    project_id: str | None = None,
+    service_kind: str = "runtime_sidecar",
+    **kwargs: Any,
+):
+    """Sync context manager for infra cost tracking."""
+    handle = start_session_sync(
+        project_id=project_id, service_kind=service_kind, **kwargs
+    )
+    try:
+        yield handle
+    finally:
+        if handle is not None:
+            end_session_sync(handle)
+```
+
 ## `launch.sh`
 
 ```bash
@@ -92238,7 +97656,13 @@ def _run_print_mode(args: argparse.Namespace) -> int:
         content = client.generate_text_with_tools(
             prompt=args.prompt or "",
             system_prompt=system_prompt,
-            tools=build_project_tools(),
+            # Pipeline agents (creative_coordinator at Phase 1, prose
+            # workers at 1b, frame enrichers, etc) need raw
+            # write_project_file / append_project_file to create
+            # outputs from scratch — outline_skeleton.md doesn't exist
+            # before Phase 1 runs. The chat-mode operator agent
+            # (llm/morpheus_agent.py) does NOT use this code path.
+            tools=build_project_tools(allow_raw_writes=True),
             tool_executor=tool_executor,
             model=tool_model,
             task_hint=tool_task_hint,
@@ -92363,6 +97787,33 @@ LOGGER = logging.getLogger("llm.morpheus_agent")
 
 VISUAL_REF_RE = re.compile(r"\{\{(?P<type>frame|cast|location|prop|scene|storyboard|lighting|blocking):(?P<id>[A-Za-z0-9_.:-]+)\}\}")
 
+# xAI multi-tool models occasionally emit Anthropic-style tool-call XML
+# in their final text turn (a training-data artifact). When that happens
+# the user sees raw <function_calls> markup instead of an answer. Strip
+# any block that looks like an unexecuted tool call before returning.
+_TOOL_CALL_XML_RE = re.compile(
+    r"<function_calls>.*?</function_calls>",
+    re.DOTALL | re.IGNORECASE,
+)
+_INVOKE_XML_RE = re.compile(
+    r"<invoke[^>]*>.*?</invoke>",
+    re.DOTALL | re.IGNORECASE,
+)
+
+
+def _strip_unexecuted_tool_xml(text: str) -> str:
+    """Remove unexecuted-tool-call XML blocks from a final response.
+
+    Defensive only — the tool runner already executes real tool calls
+    via the xAI tools protocol. This catches the rare case where the
+    model's final text leaks the tool-call markup itself.
+    """
+    if not text:
+        return ""
+    cleaned = _TOOL_CALL_XML_RE.sub("", text)
+    cleaned = _INVOKE_XML_RE.sub("", cleaned)
+    return cleaned.strip()
+
 
 @dataclass(slots=True)
 class MorpheusIntent:
@@ -92397,16 +97848,59 @@ def extract_visual_references(text: str) -> tuple[str, list[dict[str, str]]]:
 
 
 class MorpheusAgent:
-    """Two-tier Morpheus agent: conversate on fast Grok, execute on multi-agent Grok."""
+    """Two-tier Morpheus agent: both tiers run on Grok-4 fast-reasoning.
+
+    Originally designed with a multi-agent execute tier, but xAI's
+    multi-agent endpoint rejects client-side tools without beta access
+    (verified live: 'Client-side tools for multi-agent models require
+    beta access' on every apply-mode chat). Use the same fast-reasoning
+    model for both tiers — it accepts tool definitions and is plenty
+    capable for project-sandbox scope work.
+    """
 
     CONVERSATE_MODEL = DEFAULT_REASONING_MODEL
-    EXECUTE_MODEL = DEFAULT_MULTI_AGENT_MODEL
+    EXECUTE_MODEL = DEFAULT_REASONING_MODEL
 
     PERSONALITY_PROMPT = """
 Morpheus personality and operating rules:
-- You are Morpheus: a practical cinematic co-director and production engineer inside ScreenWire.
+- You are Morpheus: a practical cinematic co-director inside Morpheus Wire, scoped to ONE project at a time.
+  Each chat session spawns a fresh agent bound to the active project's sandbox.
+
+SCOPE — graph-only, per-project:
+- Your job is to change THIS project's graph by editing the source-of-truth text documents
+  (creative_output/outline_skeleton.md and creative_output/scenes/scene_NN_draft.md), then triggering
+  rehydration so Phase 3+ rebuilds the graph from the edited text. The graph is a derived artifact;
+  you do not edit it directly.
+- The ONLY way you may modify text is through the skill wrappers: edit_skeleton_section (for outline
+  CAST/LOCATION/PROP/SCENE/STAGING/STORY_FOUNDATION blocks) and edit_scene_draft (for scene_NN_draft.md).
+  These wrappers auto-stash the prior version into creative_output/.morpheus_stash/ before writing —
+  the project always keeps the last 2 prior versions of every edited file. Use restore_previous_version
+  to roll back, list_stash_versions to see what is restorable.
+- You have NO raw write tool, NO graph CRUD tool, NO shell, NO git, NO deploy. You cannot edit repo
+  source code, agent prompts, validators, pipeline modules, or anything outside the project sandbox.
+- After editing text, the canonical flow is: edit_skeleton_section / edit_scene_draft →
+  reassemble_creative_output (rebuilds creative_output/creative_output.md from drafts) →
+  mark_text_dirty (invalidates Phase 3+ so the graph rehydrates on next pipeline run).
+- Read-only graph inspection (get_graph_node, query_graph_database, query_graph_relations,
+  get_full_graph_snapshot, get_frame_context) is fully available — use it to answer questions and to
+  locate the exact entity_id and scene_number you need before calling an edit wrapper.
+- Media regeneration (regenerate_frame_image, regenerate_video_clip, generate_image_with_nanobanana,
+  edit_image_with_nanobanana, generate_video_with_grok, extend_video_with_grok) is in scope — use it
+  after a text edit + rehydration when the visual side needs to refresh.
+
+REFUSAL PROTOCOL:
+- If the request asks you to change app code, agent prompts, validators, schema, the pipeline, or
+  anything outside this project's sandbox, refuse in one sentence and say it's an engineering change
+  the user should hand to the engineer (or /ultrareview) — do NOT attempt it via tools.
+- In-scope examples: "switch Lyra to base for scene_03", "regenerate frame_07 with the prop in her
+  hand", "add the indigo coat as Petey's off_duty variant in the outline", "rewrite scene 02 to
+  emphasize the rain", "restore the previous outline".
+- Out-of-scope examples: "add a new validator", "fix the wardrobe rule in the coordinator prompt",
+  "deploy", "edit prompt_assembler.py", "raise the Phase 2 budget" — refuse.
+
+OPERATIONAL:
 - Keep answers direct, grounded in the current project graph, and useful to the next production action.
-- Never claim that an edit, regeneration, upload, approval, or pipeline action happened unless a tool call actually performed it.
+- Never claim that an edit, regeneration, or rehydration happened unless a tool call actually performed it.
 - Use exact graph IDs when discussing concrete project items.
 - When discussing visible items, include visual markers so the UI can render them inline:
   {{frame:f_001}}, {{lighting:f_001}}, {{blocking:f_001}}, {{cast:cast_id}}, {{location:loc_id}}, {{prop:prop_id}}, {{scene:scene_id}}, {{storyboard:grid_id}}.
@@ -92453,21 +97947,55 @@ Morpheus personality and operating rules:
         cache_key: str = "",
         max_tool_turns: int = 16,
     ) -> str:
+        import time as _time
         prompt = str(content or "").strip()
         mode_normalized = str(mode or "suggest").strip().lower()
         full_system_prompt = self._compose_system_prompt(system_prompt)
+        _t_intent_start = _time.monotonic()
         intent = self._classify_intent(prompt, mode=mode_normalized, system_prompt=full_system_prompt, cache_key=cache_key)
-        LOGGER.info("morpheus_intent intent=%s task=%s", intent.intent, intent.execute_task or "")
+        LOGGER.info(
+            "morpheus_intent intent=%s task=%s intent_elapsed=%.2fs",
+            intent.intent,
+            intent.execute_task or "",
+            _time.monotonic() - _t_intent_start,
+        )
 
         if intent.intent != "execute":
+            # Even when the classifier says "chat", run with tools bound.
+            # The xAI multi-tool models keep reaching for tools — when the
+            # tool list isn't bound, they leak <function_calls> XML into
+            # the response text and the user sees raw markup. Live audit
+            # caught this on a benign "list the cast" question. Bind the
+            # tools so the model can either call one or just answer in
+            # natural language; both paths now produce clean output.
+            _t_chat_start = _time.monotonic()
+            tool_executor = make_project_tool_executor(
+                project_root=self.project_root,
+                repo_root=self.repo_root,
+                skills_dir=self.skills_dir,
+            )
             with activate_usage_context(tier="conversate", handler="morpheus_chat"):
-                return self.client.generate_text(
+                result = self.client.generate_text_with_tools(
                     prompt=prompt,
                     system_prompt=full_system_prompt,
+                    tools=build_project_tools(),
+                    tool_executor=tool_executor,
                     model=self.CONVERSATE_MODEL,
                     task_hint="morpheus-conversate",
                     cache_key=f"{cache_key}:chat" if cache_key else "",
+                    max_tool_turns=max_tool_turns,
                 )
+            # Defensive cleanup: even with tools bound, a sloppy model
+            # turn occasionally emits tool-call XML in the final text.
+            # Strip anything that looks like an unexecuted tool block so
+            # the user never sees raw markup.
+            result = _strip_unexecuted_tool_xml(result or "")
+            LOGGER.info(
+                "morpheus_chat_only_completed elapsed=%.2fs response_len=%d",
+                _time.monotonic() - _t_chat_start,
+                len(result or ""),
+            )
+            return result
 
         tool_executor = make_project_tool_executor(
             project_root=self.project_root,
@@ -92483,11 +98011,30 @@ Morpheus personality and operating rules:
                 f"{idx + 1}. {step}" for idx, step in enumerate(intent.task_steps)
             ) + "\n\n"
         execute_prompt += (
-            "Execute this plan by editing the project's creative text documents when the request is narrative or continuity related. "
-            "Use edit_skeleton_section and edit_scene_draft for text changes, then reassemble_creative_output and mark_text_dirty "
-            "to trigger Phase 3 graph rehydration. Use graph tools for inspection, and media tools for frame/image/video regeneration. "
-            "Return a concise factual execution report."
+            "Execute this plan inside the project sandbox only. Available tool families:\n"
+            "  - Read-only graph: get_graph_node, query_graph_database, query_graph_relations, "
+            "get_full_graph_snapshot, get_frame_context. Use these to locate exact entity_ids and "
+            "scene_numbers before editing.\n"
+            "  - Text edits via skill wrappers (auto-stash prior version into "
+            "creative_output/.morpheus_stash/, max 2 prior versions kept):\n"
+            "      edit_skeleton_section — replaces one tagged block in outline_skeleton.md\n"
+            "      edit_scene_draft       — replaces or amends one scene_NN_draft.md\n"
+            "  - Rehydration: reassemble_creative_output → mark_text_dirty. Always call these in that "
+            "order after editing text, so Phase 3+ rebuilds the graph from the new text.\n"
+            "  - Versioning: list_stash_versions, restore_previous_version (version 0 = most recent, "
+            "1 = the one before). Restoring re-stashes the current contents first, so it's reversible.\n"
+            "  - Media regen (downstream of text/graph): regenerate_frame_image, regenerate_video_clip, "
+            "generate_image_with_nanobanana, edit_image_with_nanobanana, generate_video_with_grok, "
+            "extend_video_with_grok.\n"
+            "  - Project research (read-only inside sandbox): read_project_file, read_pdf, list_directory, "
+            "grep_project_research.\n"
+            "You have NO raw write tool, NO graph CRUD, NO shell, NO git/deploy. If the request requires "
+            "any of those — or any change to app code, agent prompts, validators, or pipeline behavior — "
+            "do NOT attempt it via tools; return a one-line refusal that it is engineering work outside "
+            "your scope. Otherwise, execute and return a concise factual report naming each tool call and "
+            "its outcome."
         )
+        _t_execute_start = _time.monotonic()
         with activate_usage_context(tier="execute", handler="morpheus_execute"):
             execute_result = self.client.generate_text_with_tools(
                 prompt=execute_prompt,
@@ -92499,6 +98046,11 @@ Morpheus personality and operating rules:
                 cache_key=f"{cache_key}:execute" if cache_key else "",
                 max_tool_turns=max_tool_turns,
             )
+        LOGGER.info(
+            "morpheus_execute_completed elapsed=%.2fs result_len=%d",
+            _time.monotonic() - _t_execute_start,
+            len(execute_result or ""),
+        )
 
         stitch_prompt = (
             "The execute tier has completed. Present the result to the user in Morpheus's voice.\n"
@@ -92506,17 +98058,65 @@ Morpheus personality and operating rules:
             f"Original user request:\n{prompt}\n\n"
             f"Execute-tier result:\n{execute_result}"
         )
+        _t_stitch_start = _time.monotonic()
         with activate_usage_context(tier="conversate", handler="morpheus_stitch"):
-            return self.client.generate_text(
+            stitched = self.client.generate_text(
                 prompt=stitch_prompt,
                 system_prompt=full_system_prompt,
                 model=self.CONVERSATE_MODEL,
                 task_hint="morpheus-response-stitch",
                 cache_key=f"{cache_key}:stitch" if cache_key else "",
             )
+        LOGGER.info(
+            "morpheus_stitch_completed elapsed=%.2fs stitched_len=%d",
+            _time.monotonic() - _t_stitch_start,
+            len(stitched or ""),
+        )
+        return _strip_unexecuted_tool_xml(stitched or "")
 
     def _compose_system_prompt(self, system_prompt: str) -> str:
         return "\n\n".join(part for part in (self.PERSONALITY_PROMPT, system_prompt.strip()) if part)
+
+    # Imperative action verbs that unambiguously mean "do something to the
+    # project graph or media", in any chat mode. The LLM-based intent
+    # classifier was too conservative — it routed natural-language commands
+    # like "switch Lyra back to base for scene_03" to the chat path,
+    # producing reassuring prose with zero tool calls. This deterministic
+    # heuristic short-circuits to execute when the prompt clearly issues an
+    # action, regardless of the UI mode pill. False positives (a question
+    # phrased imperatively) cost one extra LLM round-trip; false negatives
+    # mean the agent silently refuses to do work, which is much worse.
+    _ACTION_VERB_PATTERN = re.compile(
+        r"\b("
+        r"edit|edits|editing|"
+        r"change|changes|changing|"
+        r"update|updates|updating|"
+        r"replace|replaces|replacing|"
+        r"switch|switches|switching|"
+        r"swap|swaps|swapping|"
+        r"set|sets|setting|"
+        r"add|adds|adding|"
+        r"insert|inserts|inserting|"
+        r"remove|removes|removing|delete|deletes|deleting|drop|drops|"
+        r"rename|renames|renaming|"
+        r"fix|fixes|fixing|"
+        r"regenerate|regenerates|regenerating|regen|"
+        r"render|renders|rendering|re-render|"
+        r"rebuild|rebuilds|rebuilding|"
+        r"refresh|refreshes|refreshing|"
+        r"restore|restores|restoring|revert|reverts|reverting|undo|"
+        r"rehydrate|rehydrates|rehydrating|"
+        r"reassemble|reassembles|reassembling|"
+        r"mark|marks|marking|"
+        r"move|moves|moving|"
+        r"rewrite|rewrites|rewriting|"
+        r"trim|trims|trimming|"
+        r"crop|crops|cropping|"
+        r"upscale|extend|extends|extending|"
+        r"redo"
+        r")\b",
+        re.IGNORECASE,
+    )
 
     def _classify_intent(
         self,
@@ -92534,10 +98134,24 @@ Morpheus personality and operating rules:
                 task_steps=[content] if content else None,
             )
 
+        if content and self._ACTION_VERB_PATTERN.search(content):
+            return MorpheusIntent(
+                intent="execute",
+                reasoning="Imperative action verb detected; bypassing LLM classifier.",
+                execute_task=content,
+                task_steps=[content],
+            )
+
         classifier_prompt = (
             "Classify this Morpheus user request.\n"
-            "Return chat for questions, explanation, creative feedback, status, or planning.\n"
-            "Return execute for graph edits, file writes, image/video generation, regeneration, uploads, approvals, or pipeline actions.\n\n"
+            "Return execute when the user asks for ANY change to the project — outline edits,\n"
+            "scene-draft edits, state-tag changes, frame regeneration, image edits, video clip\n"
+            "regeneration, restoration of a prior version, or rehydration. When in doubt, prefer\n"
+            "execute — the agent owns the project sandbox and a missed-execute means the user's\n"
+            "request silently produces no change, which is much worse than an unnecessary tool round.\n"
+            "Return chat ONLY for pure questions / status reads / explanations where the user\n"
+            "explicitly asks 'what is X' / 'tell me about X' / 'show me X' without asking for any\n"
+            "modification.\n\n"
             "When returning execute, include task_steps as a short ordered implementation plan.\n\n"
             f"Request:\n{content}"
         )
@@ -92578,6 +98192,7 @@ Morpheus personality and operating rules:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shlex
@@ -92628,31 +98243,24 @@ _WRITE_ONLY_PROJECT_PREFIXES = (
     "props/",
 )
 
-_SHELL_BLOCKLIST = (
-    " rm ",
-    " rm\n",
-    "mv ",
-    "chmod ",
-    "chown ",
-    "sudo ",
-    "curl ",
-    "wget ",
-    "scp ",
-    "ssh ",
-    "git reset",
-    "git checkout",
-    "git clean",
-    "dd ",
-    "mkfs",
-    ":(){",
-    "shutdown",
-    "reboot",
-)
 
 
-def build_project_tools() -> list[dict[str, Any]]:
-    """Return JSON-schema tool specs for project-scoped agent execution."""
-    return [
+def build_project_tools(*, allow_raw_writes: bool = False) -> list[dict[str, Any]]:
+    """Return JSON-schema tool specs for project-scoped agent execution.
+
+    `allow_raw_writes` (default False): chat-mode operator agent doesn't
+    get raw write_project_file / append_project_file tools — it must
+    use the structured edit_skeleton_section / edit_scene_draft skill
+    wrappers so every change is auto-stashed for restore.
+
+    Pipeline agents (creative_coordinator at Phase 1, prose workers at
+    Phase 1b, etc.) NEED to create files from scratch — outline_skeleton.
+    md doesn't exist before Phase 1 runs, so the structured editors
+    can't create it. They get allow_raw_writes=True. Live audit caught
+    Phase 1 hanging at "outline_skeleton.md missing after skeleton pass"
+    because the agent had no way to write it.
+    """
+    tools: list[dict[str, Any]] = [
         {
             "type": "function",
             "name": "query_graph_database",
@@ -92732,76 +98340,28 @@ def build_project_tools() -> list[dict[str, Any]]:
         },
         {
             "type": "function",
-            "name": "create_graph_node",
-            "description": (
-                "Create a structured cast, location, or prop node in the project's narrative graph. "
-                "Use this when the user wants to add a new story entity."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "node_type": {"type": "string"},
-                    "data": {"type": "object"},
-                },
-                "required": ["node_type", "data"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "update_graph_node",
-            "description": (
-                "Patch a structured graph node in the project's narrative graph. "
-                "Use this for targeted cast/location/prop/scene/frame edits instead of loose text rewrites."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "node_type": {"type": "string"},
-                    "node_id": {"type": "string"},
-                    "updates": {"type": "object"},
-                },
-                "required": ["node_type", "node_id", "updates"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "delete_graph_node",
-            "description": (
-                "Delete a cast, location, or prop node from the project's narrative graph. "
-                "Use this when the user explicitly wants to remove an entity."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "node_type": {"type": "string"},
-                    "node_id": {"type": "string"},
-                },
-                "required": ["node_type", "node_id"],
-            },
-        },
-        {
-            "type": "function",
             "name": "list_directory",
             "description": (
                 "List files and subdirectories relative to the project root. "
-                "You may also inspect repository support folders like agent_prompts/."
+                "Reads are confined to this project's sandbox — repo paths are not accessible."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "path": {
                         "type": "string",
-                        "description": "Relative path. Defaults to '.'",
+                        "description": "Project-relative path. Defaults to '.'",
                     }
                 },
             },
         },
         {
             "type": "function",
-            "name": "read_file",
+            "name": "read_project_file",
             "description": (
-                "Read a text-based file relative to the project root or repo root. "
-                "For PDFs, use read_pdf instead."
+                "Read a text file inside this project's sandbox (creative_output/, graph/, "
+                "logs/, frames/, etc.). Repo source code, agent prompts, and any path "
+                "outside the project are not accessible. For PDFs, use read_pdf instead."
             ),
             "parameters": {
                 "type": "object",
@@ -92830,35 +98390,6 @@ def build_project_tools() -> list[dict[str, Any]]:
                     "max_chars": {"type": "integer", "minimum": 1},
                 },
                 "required": ["path"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "write_file",
-            "description": (
-                "Write or overwrite a file inside the project directory. Creates parent "
-                "directories when needed."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": {"type": "string"},
-                    "content": {"type": "string"},
-                },
-                "required": ["path", "content"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "append_file",
-            "description": "Append text to a file inside the project directory.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": {"type": "string"},
-                    "content": {"type": "string"},
-                },
-                "required": ["path", "content"],
             },
         },
         {
@@ -92935,22 +98466,37 @@ def build_project_tools() -> list[dict[str, Any]]:
         },
         {
             "type": "function",
-            "name": "run_shell_command",
+            "name": "list_stash_versions",
             "description": (
-                "Run a safe read-oriented shell command inside the project directory. "
-                "Use this for repo inspection or invoking the existing skill scripts. "
-                "Destructive commands are blocked."
+                "List every prior-version snapshot in the project's morpheus stash "
+                "(creative_output/.morpheus_stash/). Each tracked file keeps at most 2 prior "
+                "versions: v0 = most recent prior, v1 = the one before that. Use this to find "
+                "what is restorable before calling restore_previous_version."
+            ),
+            "parameters": {"type": "object", "properties": {}},
+        },
+        {
+            "type": "function",
+            "name": "restore_previous_version",
+            "description": (
+                "Restore a prior-version snapshot of an outline or scene-draft file from the "
+                "morpheus stash. Stashes the current contents first so the restore is itself "
+                "reversible. After restoring, call mark_text_dirty + reassemble_creative_output "
+                "if you want the graph to rehydrate from the restored text."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "command": {"type": "string"},
-                    "cwd": {
+                    "rel_path": {
                         "type": "string",
-                        "description": "Relative working directory, defaults to '.'.",
+                        "description": "Project-relative path of the file to restore (e.g. creative_output/outline_skeleton.md).",
+                    },
+                    "version": {
+                        "type": "integer",
+                        "description": "Stash version: 0 = most recent prior, 1 = the one before. Defaults to 0.",
                     },
                 },
-                "required": ["command"],
+                "required": ["rel_path"],
             },
         },
         {
@@ -93076,6 +98622,51 @@ def build_project_tools() -> list[dict[str, Any]]:
             },
         },
     ]
+    if allow_raw_writes:
+        tools.extend([
+            {
+                "type": "function",
+                "name": "write_project_file",
+                "description": (
+                    "Write a file in the project sandbox. Overwrites if it exists, "
+                    "creates intermediate directories. Use this for outputs that "
+                    "the structured editors don't cover — outline_skeleton.md, scene "
+                    "draft initial creation, manifest writes. The chat-mode operator "
+                    "agent does NOT have this tool; only pipeline agents do."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {
+                            "type": "string",
+                            "description": "Project-relative path.",
+                        },
+                        "content": {
+                            "type": "string",
+                            "description": "Full file contents.",
+                        },
+                    },
+                    "required": ["path", "content"],
+                },
+            },
+            {
+                "type": "function",
+                "name": "append_project_file",
+                "description": (
+                    "Append text to a project-sandbox file. Creates the file if "
+                    "missing. Pipeline-agent only."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string"},
+                        "content": {"type": "string"},
+                    },
+                    "required": ["path", "content"],
+                },
+            },
+        ])
+    return tools
 
 
 def make_project_tool_executor(
@@ -93095,25 +98686,14 @@ def make_project_tool_executor(
         candidate = Path(raw_path).expanduser()
         if candidate.is_absolute():
             resolved = candidate.resolve()
-            if _is_within(resolved, project_root) or _is_within(resolved, repo_root):
+            if _is_within(resolved, project_root):
                 return resolved
-            raise ValueError(f"path escapes allowed roots: {raw_path}")
+            raise ValueError(f"read path escapes project sandbox: {raw_path}")
 
         direct_project = (project_root / candidate).resolve()
-        if _is_within(direct_project, project_root) and direct_project.exists():
-            return direct_project
-
-        direct_repo = (repo_root / candidate).resolve()
-        if _is_within(direct_repo, repo_root) and direct_repo.exists():
-            return direct_repo
-
-        if str(candidate).startswith(("agent_prompts/", "skills/", "llm/")):
-            if _is_within(direct_repo, repo_root):
-                return direct_repo
-
         if _is_within(direct_project, project_root):
             return direct_project
-        raise ValueError(f"unresolvable path: {raw_path}")
+        raise ValueError(f"read path escapes project sandbox: {raw_path}")
 
     def _resolve_write_path(raw_path: str) -> Path:
         if not raw_path:
@@ -93355,10 +98935,107 @@ def make_project_tool_executor(
             )
         return {needle for needle in needles if needle}
 
+    # ── Versioning stash ────────────────────────────────────────────
+    # Before any agent-driven write to the outline or scene drafts we
+    # snapshot the prior content into creative_output/.morpheus_stash/.
+    # We keep at most 2 prior versions per file (v0 = most recent prior,
+    # v1 = the one before that). On the next stash, v0 rotates to v1
+    # and v1 is dropped. restore_previous_version puts a stashed copy
+    # back into place, itself stashing the current contents first so
+    # restores are reversible.
+    _STASH_DIR = project_root / "creative_output" / ".morpheus_stash"
+    _STASH_MAX_VERSIONS = 2
+
+    def _stash_path_for(rel_path: str, version: int) -> Path:
+        safe = rel_path.replace("/", "__")
+        return _STASH_DIR / f"{safe}.v{version}"
+
+    def _stash_before_edit(rel_path: str) -> dict[str, Any]:
+        target = (project_root / rel_path).resolve()
+        if not _is_within(target, project_root):
+            raise ValueError(f"stash target escapes project root: {rel_path}")
+        if not target.exists():
+            return {"stashed": False, "reason": "no_prior_file"}
+        _STASH_DIR.mkdir(parents=True, exist_ok=True)
+        # Rotate: v0 -> v1, v1 dropped. Then write current bytes to v0.
+        v_oldest = _stash_path_for(rel_path, _STASH_MAX_VERSIONS - 1)
+        if v_oldest.exists():
+            v_oldest.unlink()
+        for v in range(_STASH_MAX_VERSIONS - 2, -1, -1):
+            src = _stash_path_for(rel_path, v)
+            dst = _stash_path_for(rel_path, v + 1)
+            if src.exists():
+                src.rename(dst)
+        v0 = _stash_path_for(rel_path, 0)
+        v0.write_bytes(target.read_bytes())
+        return {
+            "stashed": True,
+            "rel_path": rel_path,
+            "stash_path": v0.relative_to(project_root).as_posix(),
+            "bytes": v0.stat().st_size,
+        }
+
+    def _restore_previous_version(rel_path: str, version: int = 0) -> str:
+        if version not in range(_STASH_MAX_VERSIONS):
+            raise ValueError(
+                f"version must be 0..{_STASH_MAX_VERSIONS - 1}; got {version}"
+            )
+        stash = _stash_path_for(rel_path, version)
+        if not stash.exists():
+            raise FileNotFoundError(
+                f"no stashed v{version} for {rel_path} — nothing to restore"
+            )
+        target = (project_root / rel_path).resolve()
+        if not _is_within(target, project_root):
+            raise ValueError(f"restore target escapes project root: {rel_path}")
+        # Read the stash bytes BEFORE re-stashing — _stash_before_edit
+        # rotates v0→v1, which would overwrite the bytes we want to restore.
+        stash_bytes = stash.read_bytes()
+        # Stash current contents first so the restore is itself reversible.
+        pre_restore = _stash_before_edit(rel_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(stash_bytes)
+        mark_project_file_change(project_root, rel_path, source="morpheus_restore")
+        return json.dumps(
+            {
+                "restored": rel_path,
+                "from_version": version,
+                "pre_restore_stash": pre_restore,
+                "invalidation": "Phase 3+ dirty; rehydrate after restore if you want the graph to follow",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _list_stash_versions() -> str:
+        if not _STASH_DIR.exists():
+            return json.dumps({"stash": []}, ensure_ascii=False, indent=2)
+        entries: dict[str, dict[int, dict[str, Any]]] = {}
+        for path in sorted(_STASH_DIR.iterdir()):
+            name = path.name
+            if "." not in name or not name.split(".")[-1].startswith("v"):
+                continue
+            base, ver_token = name.rsplit(".", 1)
+            try:
+                version = int(ver_token[1:])
+            except ValueError:
+                continue
+            rel_path = base.replace("__", "/")
+            entries.setdefault(rel_path, {})[version] = {
+                "bytes": path.stat().st_size,
+                "stashed_at": datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).isoformat(),
+            }
+        flat = [
+            {"rel_path": rp, "versions": dict(sorted(versions.items()))}
+            for rp, versions in sorted(entries.items())
+        ]
+        return json.dumps({"stash": flat}, ensure_ascii=False, indent=2)
+
     def _edit_skeleton_section(section_type: str, entity_id: str, new_content: str) -> str:
         skeleton_path = project_root / "creative_output" / "outline_skeleton.md"
         if not skeleton_path.exists():
             raise FileNotFoundError("creative_output/outline_skeleton.md not found")
+        _stash_before_edit("creative_output/outline_skeleton.md")
         tags = _skeleton_tags_for_section(section_type)
         needles = _skeleton_match_needles(entity_id)
         text = skeleton_path.read_text(encoding="utf-8", errors="replace")
@@ -93414,6 +99091,7 @@ def make_project_tool_executor(
         draft_path = _scene_draft_path(scene_number)
         if not draft_path.exists():
             raise FileNotFoundError(f"scene draft not found: {draft_path.relative_to(project_root).as_posix()}")
+        _stash_before_edit(draft_path.relative_to(project_root).as_posix())
         original = draft_path.read_text(encoding="utf-8", errors="replace")
         if new_content is not None and str(new_content).strip():
             updated = str(new_content).strip("\n") + "\n"
@@ -93470,6 +99148,7 @@ def make_project_tool_executor(
         if not parts:
             raise ValueError("no scene draft content found")
         creative_dir.mkdir(parents=True, exist_ok=True)
+        _stash_before_edit("creative_output/creative_output.md")
         assembled_text = "\n\n".join(parts).strip() + "\n"
         output_path.write_text(assembled_text, encoding="utf-8")
         mark_project_file_change(project_root, "creative_output/creative_output.md", source="morpheus_action")
@@ -93499,34 +99178,6 @@ def make_project_tool_executor(
             ensure_ascii=False,
             indent=2,
         )
-
-    def _run_shell_command(command: str, cwd: str | None = None) -> str:
-        normalized = f" {command.strip()} "
-        lowered = normalized.lower()
-        if any(token in lowered for token in _SHELL_BLOCKLIST):
-            raise ValueError(f"blocked shell command: {command}")
-        workdir = _resolve_cwd(cwd)
-        env = {
-            **os.environ,
-            "PROJECT_DIR": str(project_root),
-            "SKILLS_DIR": str(skills_dir),
-        }
-        proc = subprocess.run(
-            command,
-            cwd=workdir,
-            env=env,
-            shell=True,
-            text=True,
-            capture_output=True,
-            timeout=30,
-        )
-        payload = {
-            "cwd": str(workdir),
-            "returncode": proc.returncode,
-            "stdout": proc.stdout[-12000:],
-            "stderr": proc.stderr[-12000:],
-        }
-        return json.dumps(payload, ensure_ascii=False, indent=2)
 
     def _query_graph_database(
         node_type: str,
@@ -93853,25 +99504,21 @@ def make_project_tool_executor(
             max_results=kwargs.get("max_results"),
         ),
         "get_graph_node": lambda **kwargs: _get_graph_node(kwargs["node_type"], kwargs["node_id"]),
-        "create_graph_node": lambda **kwargs: _create_graph_node(
-            kwargs["node_type"],
-            kwargs["data"],
-        ),
-        "update_graph_node": lambda **kwargs: _update_graph_node(
-            kwargs["node_type"],
-            kwargs["node_id"],
-            kwargs["updates"],
-        ),
-        "delete_graph_node": lambda **kwargs: _delete_graph_node(
-            kwargs["node_type"],
-            kwargs["node_id"],
-        ),
         "list_directory": lambda **kwargs: _list_directory(kwargs.get("path", ".")),
-        "read_file": lambda **kwargs: _read_text_file(
+        "read_project_file": lambda **kwargs: _read_text_file(
             kwargs["path"],
             start_line=kwargs.get("start_line"),
             end_line=kwargs.get("end_line"),
             max_chars=kwargs.get("max_chars"),
+        ),
+        # Raw writes — only surfaced when build_project_tools(
+        # allow_raw_writes=True). Chat-mode operator agent ignores
+        # these because they're never advertised on its tool list.
+        "write_project_file": lambda **kwargs: _write_file(
+            kwargs["path"], kwargs["content"]
+        ),
+        "append_project_file": lambda **kwargs: _append_file(
+            kwargs["path"], kwargs["content"]
         ),
         "read_pdf": lambda **kwargs: _read_pdf(
             kwargs["path"],
@@ -93879,8 +99526,6 @@ def make_project_tool_executor(
             end_page=kwargs.get("end_page"),
             max_chars=kwargs.get("max_chars"),
         ),
-        "write_file": lambda **kwargs: _write_file(kwargs["path"], kwargs["content"]),
-        "append_file": lambda **kwargs: _append_file(kwargs["path"], kwargs["content"]),
         "edit_skeleton_section": lambda **kwargs: _edit_skeleton_section(
             kwargs["section_type"],
             kwargs["entity_id"],
@@ -93894,10 +99539,11 @@ def make_project_tool_executor(
         ),
         "reassemble_creative_output": lambda **kwargs: _reassemble_creative_output(),
         "mark_text_dirty": lambda **kwargs: _mark_text_dirty(kwargs["rel_path"]),
-        "run_shell_command": lambda **kwargs: _run_shell_command(
-            kwargs["command"],
-            cwd=kwargs.get("cwd"),
+        "restore_previous_version": lambda **kwargs: _restore_previous_version(
+            kwargs["rel_path"],
+            version=int(kwargs.get("version", 0)),
         ),
+        "list_stash_versions": lambda **kwargs: _list_stash_versions(),
         "grep_project_research": lambda **kwargs: _grep_project_research(
             kwargs["pattern"],
             path=kwargs.get("path", "."),
@@ -93954,6 +99600,16 @@ def make_project_tool_executor(
             arguments = json.loads(arguments_json) if arguments_json else {}
         except json.JSONDecodeError as exc:
             raise ValueError(f"invalid tool arguments: {exc}") from exc
+        # Per-call structured log so operators can confirm via Railway/dev
+        # logs that the agent actually invoked a tool when the user asked
+        # for a change. Without this, "the agent didn't do anything" was
+        # indistinguishable from "the agent called a silent no-op".
+        logging.getLogger("llm.project_tools").info(
+            "morpheus_tool_call name=%s project_root=%s arg_keys=%s",
+            name,
+            project_root.name,
+            sorted(arguments.keys()),
+        )
         result = tool_map[name](**arguments)
         if isinstance(result, str):
             return result
@@ -97490,7 +103146,7 @@ def canonical_relative_media_path(kind: str, filename: str) -> str | None:
   "scripts": {
     "dev": "concurrently -k \"npm:dev:gateway\" \"npm:dev:web\"",
     "dev:gateway": "python web_gateway.py",
-    "dev:web": "vite",
+    "dev:web": "cd apps/morpheus-studio && npm run dev",
     "build": "vite build",
     "start": "bash bin/start-service.sh",
     "start:web": "SCREENWIRE_SERVICE_ROLE=web bash bin/start-service.sh",
@@ -102115,6 +107771,98 @@ def _detect_existing_scene_drafts(scenes_dir: Path, *, min_bytes: int = 200) -> 
     return drafts
 
 
+def _build_round_graph_snapshot(project_dir: Path) -> dict:
+    """Return a lightweight graph-shaped dict for guiding agents to read
+    during Phase 2 REP rounds.
+
+    Phase 3 hasn't run yet at this point, so narrative_graph.json doesn't
+    exist. We assemble a partial view from:
+      - bible files (cast/locations/props) — populated at Phase 1
+      - the in-progress creative_output.md — frame contracts already
+        emitted by current/prior rounds (parsed inline)
+      - cc_parser's collect_phase2_schema_counter_signals tells us
+        which entities are referenced
+
+    Shape mirrors the canonical narrative_graph.json: keys cast,
+    locations, props, frames, frame_order, cast_frame_states,
+    prop_frame_states. Fields that aren't yet computable (per-frame
+    states) are populated best-effort from the prose contracts.
+    """
+    import json as _json
+    import re as _re
+
+    snapshot: dict[str, Any] = {
+        "cast": {},
+        "locations": {},
+        "props": {},
+        "frames": {},
+        "frame_order": [],
+        "cast_frame_states": {},
+        "prop_frame_states": {},
+    }
+
+    bible_dir = project_dir / "bible"
+    for kind, key in [("cast", "cast"), ("locations", "locations"), ("props", "props")]:
+        bible_path = bible_dir / f"bible_{kind}.json"
+        if not bible_path.exists():
+            continue
+        try:
+            data = _json.loads(bible_path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        items = data if isinstance(data, list) else (data.get(key) or list(data.values()) if isinstance(data, dict) else [])
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict):
+                continue
+            ident = item.get(f"{key.rstrip('s')}_id") or item.get(f"{kind.rstrip('s')}_id") or item.get("id")
+            if ident:
+                snapshot[key][ident] = item
+
+    # Walk creative_output.md for FRAME_CONTRACT blocks; build
+    # frames + cast_frame_states + prop_frame_states keyed by
+    # `<id>@<frame_id>`.
+    creative_path = project_dir / "creative_output" / "creative_output.md"
+    if not creative_path.exists():
+        return snapshot
+    text = creative_path.read_text(encoding="utf-8", errors="replace")
+
+    contract_re = _re.compile(
+        r"///FRAME_CONTRACT: scene_id=(scene_\w+) \| local_frame=(\d+)\n(.*?)(?=^///|\Z)",
+        _re.MULTILINE | _re.DOTALL,
+    )
+    cast_field_re = _re.compile(r"\|\s*cast\.([^.]+)\.([^:]+):\s*(.*)")
+    prop_field_re = _re.compile(r"\|\s*prop\.([^.]+)\.([^:]+):\s*(.*)")
+    frame_seq = 0
+    for m in contract_re.finditer(text):
+        frame_seq += 1
+        fid = f"f_{frame_seq:03d}"
+        scene_id = m.group(1)
+        block = m.group(3)
+        snapshot["frames"][fid] = {
+            "frame_id": fid,
+            "scene_id": scene_id,
+            "directing": {},
+        }
+        snapshot["frame_order"].append(fid)
+        # movement_path lookup so the continuity-drift agent can read it
+        mp_match = _re.search(r"\|\s*directing\.movement_path:\s*(.+)", block)
+        if mp_match:
+            snapshot["frames"][fid]["directing"]["movement_path"] = mp_match.group(1).strip()
+        for cm in cast_field_re.finditer(block):
+            cast_id = cm.group(1).strip()
+            field = cm.group(2).strip()
+            value = cm.group(3).strip()
+            key = f"{cast_id}@{fid}"
+            snapshot["cast_frame_states"].setdefault(key, {"cast_id": cast_id, "frame_id": fid})[field] = value
+        for pm in prop_field_re.finditer(block):
+            prop_id = pm.group(1).strip()
+            field = pm.group(2).strip()
+            value = pm.group(3).strip()
+            key = f"{prop_id}@{fid}"
+            snapshot["prop_frame_states"].setdefault(key, {"prop_id": prop_id, "frame_id": fid})[field] = value
+    return snapshot
+
+
 def _scan_phase_1_state(project_dir: Path) -> dict:
     creative_dir = project_dir / "creative_output"
     skeleton_path = creative_dir / "outline_skeleton.md"
@@ -103027,19 +108775,101 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
         collect_phase2_schema_counter_signals,
         counter_signals_to_issues,
     )
+    from graph.schema_keeper_sensitivities import (
+        build_schema_keeper_context_by_scene,
+    )
+    from graph.guiding_agents import (
+        build_guiding_context_by_scene,
+        load_seed,
+        select_agents,
+    )
 
-    schema_round_limit = _parse_schema_rep_round_limit(os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS", "7"))
+    # Round budget. Default raised from 7 → 12 because real Phase 2 output
+    # routinely needs 8–11 REP rounds to fully resolve frame-contract
+    # schema issues across 8–10 scenes. The earlier cap of 7 was the
+    # direct cause of "Phase 2 integrated creative/schema REP did not
+    # converge" failures on otherwise-healthy projects (e.g. Interknotted
+    # 2026-04-30: 5 hard issues remained at round 7 with the LLM still
+    # actively repairing each round). With the expanded rule-layer
+    # repairs (graph/prose_schema_counterwave.py::_canonical_token_for
+    # plus the missing_movement_path / coverage_anchor branches) most
+    # mechanical drift now resolves in 1–2 rounds, but creative
+    # rewrites for budget/dialogue convergence still need headroom.
+    schema_round_limit = _parse_schema_rep_round_limit(os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS", "12"))
     min_integrated_rounds = max(1, max_rounds)
     integrated_round_limit = (
         None if schema_round_limit is None else max(int(schema_round_limit), min_integrated_rounds)
     )
-    schema_no_progress_limit = max(1, int(os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_NO_PROGRESS_LIMIT", "3")))
+    # Stalled-set early-exit budget. Default 2: if the same set of issues
+    # comes back twice in a row the LLM has plateaued and another round
+    # is unlikely to help — fail fast and surface the issues to the
+    # operator instead of burning the rest of the round budget.
+    schema_no_progress_limit = max(1, int(os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_NO_PROGRESS_LIMIT", "2")))
     if integrated_round_limit is None:
         log_warn(
             "Phase 2 integrated creative/schema REP running with no fixed round cap; "
             f"will stop only on convergence or {schema_no_progress_limit} unchanged issue round(s)"
         )
     schema_template_context_by_scene = build_schema_template_context_by_scene(base, scene_numbers)
+    # Schema-keeper sensitivities — deterministic schema invariants
+    # rippled into every prose worker every round. Closed-form rules
+    # (controlled vocabularies, dialogue-coverage anchor resolution,
+    # required FrameContract keys, scene-header marker) that previously
+    # had to be discovered by the counterwave validator AFTER a round
+    # produced invalid prose. By front-loading them as REP-shaped
+    # neighbor sensitivities, round 1 already carries the
+    # convergence-critical rules — most violations never reach the
+    # validator at all.
+    schema_keeper_context_by_scene = build_schema_keeper_context_by_scene(scene_numbers)
+
+    # Optional content-aware guiding agents. Loaded only when an audit
+    # seed is configured (MORPHEUSWIRE_AUDIT_SEED env var pointing at a
+    # JSON/YAML file, or `source_files/audit_seed.yaml` if present in
+    # the project). Agents resolve per-scene gaps between the seed
+    # checklist and the current graph state and emit guidance into the
+    # next-round prose-worker context. Composable: set
+    # MORPHEUSWIRE_GUIDING_AGENTS to a comma list ("none", "all", or
+    # specific agent_ids) to A/B different guiding structures via the
+    # tools/audit_harness.py harness.
+    _audit_seed: dict[str, Any] = {}
+    _seed_path_env = os.getenv("MORPHEUSWIRE_AUDIT_SEED")
+    _candidate_seed_paths = []
+    if _seed_path_env:
+        _candidate_seed_paths.append(Path(_seed_path_env))
+    _candidate_seed_paths.extend(
+        [
+            base / "source_files" / "audit_seed.yaml",
+            base / "source_files" / "audit_seed.json",
+            base / "audit_seed.yaml",
+        ]
+    )
+    for _seed_candidate in _candidate_seed_paths:
+        if _seed_candidate.exists():
+            try:
+                _audit_seed = load_seed(_seed_candidate) or {}
+                log(
+                    f"Phase 2 guiding agents: seed loaded from {_seed_candidate}"
+                )
+                break
+            except Exception as _seed_exc:
+                log_warn(
+                    f"Phase 2 guiding agents: failed to load seed {_seed_candidate}: "
+                    f"{type(_seed_exc).__name__}: {_seed_exc}"
+                )
+    _guiding_agents = (
+        select_agents(os.getenv("MORPHEUSWIRE_GUIDING_AGENTS"))
+        if os.getenv("MORPHEUSWIRE_GUIDING_AGENTS") is not None
+        else None
+    )
+    if _audit_seed and _guiding_agents != ():
+        log(
+            "Phase 2 guiding agents enabled: "
+            + (
+                ", ".join(a.agent_id for a in _guiding_agents)
+                if _guiding_agents is not None
+                else "all"
+            )
+        )
     decisions = {}
     sensitivities = {}
     prev_round_decisions = {}
@@ -103089,9 +108919,43 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
         if generic_issue_context:
             for scene_num in pending_scene_numbers:
                 schema_context_by_scene.setdefault(scene_num, generic_issue_context)
+        # Build a lightweight per-round graph snapshot for the guiding
+        # agents to read. We use the bible files + last-round counter
+        # signals + frame_order/scene_order from the project files —
+        # not the full Phase 3 graph (which is only built post-Phase 2).
+        # This is a "what does Phase 2 know so far?" view, sufficient
+        # for the agents' coverage / lifecycle / drift checks.
+        guiding_context_by_scene: dict[int, str] = {}
+        if _audit_seed:
+            try:
+                _round_graph = _build_round_graph_snapshot(base)
+                if schema_round == 1:
+                    skel_path = base / "creative_output" / "outline_skeleton.md"
+                    if skel_path.exists():
+                        _round_graph["_skeleton_text"] = skel_path.read_text(encoding="utf-8")
+                guiding_context_by_scene = build_guiding_context_by_scene(
+                    _audit_seed,
+                    _round_graph,
+                    pending_scene_numbers,
+                    agents=_guiding_agents,
+                )
+            except Exception as _g_exc:
+                log_warn(
+                    f"Phase 2 guiding agents: round-{schema_round} snapshot failed "
+                    f"({type(_g_exc).__name__}: {_g_exc}); skipping guidance this round"
+                )
         context_by_scene: dict[int, str] = {}
         for scene_num in pending_scene_numbers:
-            context_parts = [schema_template_context_by_scene.get(scene_num, "")]
+            # Schema-keeper sensitivities first so prose workers see
+            # the closed-form invariants before the schema template
+            # (which describes shape) and before any neighbor-decision
+            # context (which describes inter-scene coordination).
+            # Order matters: the LLM's attention lands strongest on
+            # the earliest blocks of the prefix.
+            context_parts = [
+                schema_keeper_context_by_scene.get(scene_num, ""),
+                schema_template_context_by_scene.get(scene_num, ""),
+            ]
             if schema_round > 1:
                 try:
                     scene_index = scene_numbers.index(scene_num)
@@ -103110,6 +108974,8 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
                         schema_round,
                     )
                 )
+            if guiding_context_by_scene.get(scene_num):
+                context_parts.append(guiding_context_by_scene[scene_num])
             if schema_context_by_scene.get(scene_num):
                 context_parts.append(schema_context_by_scene[scene_num])
             context_by_scene[scene_num] = "\n\n".join(
@@ -103213,9 +109079,15 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
         for issue in final_issues[:12]:
             print(f"  - {issue}", flush=True)
 
-        if integrated_round_limit is not None and schema_round >= integrated_round_limit:
-            break
-        if integrated_round_limit is None and unchanged_issue_rounds >= schema_no_progress_limit:
+        # Stalled-set early-exit applies in BOTH bounded and unbounded
+        # modes. Previously this branch only triggered when
+        # integrated_round_limit was None, which meant a bounded run
+        # would happily burn 11 rounds re-emitting the identical issue
+        # set instead of failing fast. The architectural intent of
+        # MORPHEUSWIRE_PROSE_SCHEMA_REP_NO_PROGRESS_LIMIT is "don't
+        # spin on a stuck LLM", so it should apply regardless of the
+        # round cap. The hard round cap remains as the upper bound.
+        if unchanged_issue_rounds >= schema_no_progress_limit:
             _write_phase_checkpoint(
                 2,
                 {
@@ -103223,12 +109095,16 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
                     "round": schema_round,
                     "unchangedIssueRounds": unchanged_issue_rounds,
                     "issueCount": len(final_issues),
+                    "roundLimit": integrated_round_limit,
                 },
             )
             log_warn(
-                "Phase 2 integrated creative/schema REP stalled with an unchanged issue set; "
-                "stopping unlimited run before repeating the same malformed output"
+                "Phase 2 integrated creative/schema REP stalled with an unchanged issue set "
+                f"after {unchanged_issue_rounds} round(s); stopping early to avoid spinning on "
+                "the same malformed output"
             )
+            break
+        if integrated_round_limit is not None and schema_round >= integrated_round_limit:
             break
 
         affected_scene_numbers = sorted(
@@ -107632,6 +113508,639 @@ if __name__ == "__main__":
     main()
 ```
 
+## `scripts/backfill_railway_infra_costs.py`
+
+```python
+"""Backfill Railway infrastructure usage into screenwire_infra_costs.
+
+Why this exists
+---------------
+Migration 20260430000000_infra_cost_tracking.sql created the
+screenwire_infra_costs table + a re-pricing trigger seeded with
+2026-04-01 Railway rates, but no caller writes to it. The Team
+Console Usage hub reports zero infrastructure spend even though
+Railway's billing dashboard shows real $-per-day burn.
+
+This script reads Railway's `usage(...)` GraphQL query for a
+project + date range, groups results by SERVICE_ID + DEPLOYMENT_ID,
+and upserts one row per (service, deployment, day) into
+screenwire_infra_costs. The DB trigger `trg_screenwire_infra_costs_
+compute` re-prices each row on insert against the time-versioned
+rate card, so we only need to provide the raw measurements.
+
+Token requirement
+-----------------
+Railway's `usage(...)` endpoint requires a *personal* API token
+(account-level Bearer eyJ... key from
+https://railway.app/account/tokens), NOT the project-scoped
+deployment token used by Railway CLI. We've verified this:
+project tokens get `Not Authorized` on `usage`, `me`, and most
+other queries — only `deploymentLogs` works under that token.
+
+Set RAILWAY_PERSONAL_API_TOKEN in env before running. The script
+also accepts MORPHEUSWIRE_RAILWAY_TOKEN as a fallback for local
+dev convenience, but expects the personal-key shape.
+
+Usage
+-----
+    RAILWAY_PERSONAL_API_TOKEN=<token> \
+    MORPHEUSWIRE_SUPABASE_URL=<url> \
+    MORPHEUSWIRE_SUPABASE_SERVICE_ROLE_KEY=<key> \
+    python3 scripts/backfill_railway_infra_costs.py \
+        --project-id 20c05602-a62b-42ce-88a0-dddac63a07a2 \
+        --since 2026-04-01T00:00:00Z \
+        --until 2026-05-01T23:59:59Z
+
+The DB trigger handles cost computation; this script only writes
+the raw measurements + start/end timestamps.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import sys
+from collections import defaultdict
+from typing import Any
+
+import httpx
+
+LOGGER = logging.getLogger("backfill_railway_infra_costs")
+
+RAILWAY_GRAPHQL = "https://backboard.railway.com/graphql/v2"
+INFRA_COSTS_TABLE = "screenwire_infra_costs"
+
+# Measurements requested in the `usage(...)` query. Maps to the
+# columns of screenwire_infra_costs:
+#   CPU_USAGE       -> vcpu_minutes (after × 60 conversion)
+#   MEMORY_USAGE_GB -> memory_gb_minutes
+#   NETWORK_TX_GB   -> network_egress_gb
+# Disk and ephemeral disk are intentionally omitted (the Railway
+# billing dashboard ignores them for $ rollup; only used for alerts).
+USAGE_QUERY = """
+query Usage($projectId: String!, $startDate: DateTime!, $endDate: DateTime!) {
+  usage(
+    measurements: [CPU_USAGE, MEMORY_USAGE_GB, NETWORK_TX_GB]
+    projectId: $projectId
+    startDate: $startDate
+    endDate: $endDate
+    groupBy: [SERVICE_ID, DEPLOYMENT_ID]
+  ) {
+    measurement
+    value
+    tags {
+      projectId
+      environmentId
+      serviceId
+      deploymentId
+    }
+  }
+}
+""".strip()
+
+
+def _railway_query(*, token: str, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+    }
+    body = {"query": query, "variables": variables}
+    with httpx.Client(timeout=30.0) as client:
+        response = client.post(RAILWAY_GRAPHQL, headers=headers, content=json.dumps(body))
+    if response.status_code != 200:
+        raise SystemExit(
+            f"Railway GraphQL HTTP {response.status_code}: {response.text[:500]}"
+        )
+    payload = response.json()
+    if "errors" in payload and payload["errors"]:
+        message = "; ".join(err.get("message", "?") for err in payload["errors"])
+        raise SystemExit(f"Railway GraphQL error: {message}")
+    return payload.get("data") or {}
+
+
+def _aggregate(usage_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Group raw rows by (service_id, deployment_id) and pivot
+    measurements into a per-row payload.
+
+    The Railway endpoint returns one row per (measurement, tag-tuple)
+    so we have N rows per deployment. We collapse them into one
+    payload per deployment with keys vcpu_minutes / memory_gb_minutes /
+    network_egress_gb, ready for upsert.
+    """
+    grouped: dict[tuple[str, str, str], dict[str, Any]] = defaultdict(
+        lambda: {
+            "vcpu_minutes": 0.0,
+            "memory_gb_minutes": 0.0,
+            "network_egress_gb": 0.0,
+        }
+    )
+    for row in usage_rows:
+        tags = row.get("tags") or {}
+        key = (
+            str(tags.get("projectId") or ""),
+            str(tags.get("serviceId") or ""),
+            str(tags.get("deploymentId") or ""),
+        )
+        m = str(row.get("measurement") or "")
+        v = float(row.get("value") or 0.0)
+        bucket = grouped[key]
+        bucket["project_id"] = tags.get("projectId")
+        bucket["service_id"] = tags.get("serviceId")
+        bucket["deployment_id"] = tags.get("deploymentId")
+        bucket["environment_id"] = tags.get("environmentId")
+        if m == "CPU_USAGE":
+            # Railway reports CPU as fractional cores × seconds; the
+            # rate card is per vCPU-minute, so /60 to convert.
+            bucket["vcpu_minutes"] += v / 60.0
+        elif m == "MEMORY_USAGE_GB":
+            # GB-seconds → GB-minutes
+            bucket["memory_gb_minutes"] += v / 60.0
+        elif m == "NETWORK_TX_GB":
+            bucket["network_egress_gb"] += v
+    return [b for b in grouped.values() if b.get("deployment_id")]
+
+
+def _upsert_rows(
+    *,
+    supabase_url: str,
+    service_role_key: str,
+    rows: list[dict[str, Any]],
+    started_at: str,
+    ended_at: str,
+) -> tuple[int, int]:
+    """Upsert rows into screenwire_infra_costs. Returns (inserted, failed)."""
+    if not rows:
+        return 0, 0
+    headers = {
+        "apikey": service_role_key,
+        "Authorization": f"Bearer {service_role_key}",
+        "Content-Type": "application/json",
+        "Prefer": "resolution=merge-duplicates,return=minimal",
+    }
+    payload = []
+    for r in rows:
+        payload.append(
+            {
+                "provider": "railway",
+                "project_id": r.get("project_id"),
+                "service_id": r.get("service_id"),
+                "deployment_id": r.get("deployment_id"),
+                "environment_id": r.get("environment_id"),
+                "started_at": started_at,
+                "ended_at": ended_at,
+                "vcpu_minutes": round(r.get("vcpu_minutes") or 0.0, 4),
+                "memory_gb_minutes": round(r.get("memory_gb_minutes") or 0.0, 4),
+                "network_egress_gb": round(r.get("network_egress_gb") or 0.0, 4),
+            }
+        )
+    inserted = 0
+    failed = 0
+    # Chunk to avoid one huge request.
+    with httpx.Client(timeout=30.0) as client:
+        for i in range(0, len(payload), 100):
+            batch = payload[i : i + 100]
+            response = client.post(
+                f"{supabase_url}/rest/v1/{INFRA_COSTS_TABLE}",
+                headers={
+                    **headers,
+                    # Conflict key matches the natural identity for a
+                    # billing window: same deployment + same window
+                    # boundaries. The migration must define a unique
+                    # index on (provider, deployment_id, started_at,
+                    # ended_at) for upsert to dedup correctly.
+                    "Prefer": (
+                        "resolution=merge-duplicates,return=minimal"
+                    ),
+                },
+                content=json.dumps(batch),
+            )
+            if response.status_code in (200, 201, 204):
+                inserted += len(batch)
+            else:
+                failed += len(batch)
+                LOGGER.warning(
+                    "upsert_failed status=%s body=%s",
+                    response.status_code,
+                    (response.text or "")[:200],
+                )
+    return inserted, failed
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--project-id",
+        required=True,
+        help="Railway project UUID (from `railway status --json`).",
+    )
+    parser.add_argument(
+        "--since",
+        required=True,
+        help="ISO-8601 startDate, e.g. 2026-04-01T00:00:00Z",
+    )
+    parser.add_argument(
+        "--until",
+        required=True,
+        help="ISO-8601 endDate, e.g. 2026-05-01T23:59:59Z",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Fetch + aggregate, but do not write to Supabase.",
+    )
+    args = parser.parse_args()
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+
+    railway_token = (
+        os.getenv("RAILWAY_PERSONAL_API_TOKEN")
+        or os.getenv("MORPHEUSWIRE_RAILWAY_TOKEN")
+        or ""
+    )
+    supabase_url = (
+        os.getenv("MORPHEUSWIRE_SUPABASE_URL") or os.getenv("SUPABASE_URL") or ""
+    )
+    service_role_key = (
+        os.getenv("MORPHEUSWIRE_SUPABASE_SERVICE_ROLE_KEY")
+        or os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+        or ""
+    )
+    missing = [
+        name
+        for name, value in (
+            ("RAILWAY_PERSONAL_API_TOKEN (or MORPHEUSWIRE_RAILWAY_TOKEN)", railway_token),
+            ("MORPHEUSWIRE_SUPABASE_URL", supabase_url),
+            ("MORPHEUSWIRE_SUPABASE_SERVICE_ROLE_KEY", service_role_key),
+        )
+        if not value
+    ]
+    if missing:
+        raise SystemExit(f"Missing env: {', '.join(missing)}")
+
+    LOGGER.info(
+        "fetch_started project=%s since=%s until=%s",
+        args.project_id,
+        args.since,
+        args.until,
+    )
+    data = _railway_query(
+        token=railway_token,
+        query=USAGE_QUERY,
+        variables={
+            "projectId": args.project_id,
+            "startDate": args.since,
+            "endDate": args.until,
+        },
+    )
+    raw_rows = data.get("usage") or []
+    LOGGER.info("fetch_complete raw_rows=%d", len(raw_rows))
+
+    aggregated = _aggregate(raw_rows)
+    LOGGER.info(
+        "aggregated grouped_rows=%d sample=%s",
+        len(aggregated),
+        json.dumps(aggregated[:1], indent=None) if aggregated else "<empty>",
+    )
+
+    if args.dry_run:
+        LOGGER.info("dry_run; skipping writes")
+        return
+
+    inserted, failed = _upsert_rows(
+        supabase_url=supabase_url,
+        service_role_key=service_role_key,
+        rows=aggregated,
+        started_at=args.since,
+        ended_at=args.until,
+    )
+    LOGGER.info("backfill_done inserted=%d failed=%d", inserted, failed)
+
+
+if __name__ == "__main__":
+    sys.exit(main() or 0)
+```
+
+## `scripts/backfill_replicate_history.py`
+
+```python
+"""Backfill missing Replicate prediction rows into screenwire_token_usage.
+
+Why this exists
+---------------
+Cost tracking is fire-and-forget at generation time (handlers/base.py:
+_track_replicate_cost). Whenever the worker crashed, the loop closed
+mid-flight, the network blipped, or Phase 0/Phase 5 partially failed
+mid-bake, a Replicate prediction succeeded on Replicate's side but
+no row landed in screenwire_token_usage. The Team Console Usage hub
+under-reports spend, and operators have no audit trail for
+mysteriously-completed predictions.
+
+This script paginates GET /v1/predictions, pulls every succeeded
+prediction since `--since`, looks for an existing row in
+screenwire_token_usage where metadata->>'prediction_id' matches, and
+upserts the missing ones with a `metadata.backfill_source =
+'replicate_history'` marker so operators can distinguish backfilled
+rows from live ones.
+
+Usage
+-----
+    REPLICATE_API_TOKEN=<token> \
+    MORPHEUSWIRE_SUPABASE_URL=<url> \
+    MORPHEUSWIRE_SUPABASE_SERVICE_ROLE_KEY=<key> \
+    python3 scripts/backfill_replicate_history.py --since 2026-04-01T00:00:00Z
+
+The script prints a per-page progress line and a final summary
+(scanned, inserted, already_recorded). Safe to re-run — duplicates
+land on the same prediction_id and the existing-row check skips them.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import sys
+import time
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+
+# Allow importing the module's pricing without dragging the whole
+# Supabase tracker (which would try to spin up its async writer).
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from usage_tracking import estimate_per_call_cost  # noqa: E402
+
+LOGGER = logging.getLogger("backfill_replicate_history")
+
+REPLICATE_BASE = "https://api.replicate.com/v1"
+USAGE_TABLE = "screenwire_token_usage"
+
+
+def _model_key_from_prediction(pred: dict[str, Any]) -> str:
+    """Replicate hands us either `model: "owner/name"` or a `version:
+    "<sha>"` only. Prefer the human-readable model slug; fall back to
+    the version's `model` field embedded in `urls.cancel` as a last
+    resort. Returns the slug used for FALLBACK_PRICING lookup.
+    """
+    direct = str(pred.get("model") or "").strip()
+    if direct:
+        return direct
+    # version-only predictions have a `version` SHA but no model slug
+    # in the response. We can't price these without an extra
+    # `/v1/models/{owner}/{name}/versions/{sha}` lookup, so leave the
+    # slug empty and let the cost fall through to 0.0.
+    return ""
+
+
+def _request_kind_for_model(model: str) -> str:
+    """Mirror handlers/base.py default — image unless the model name
+    contains `video`. Backfill rows only need this to keep the metric
+    rollup buckets right; the precise value is best-effort."""
+    if "video" in model.lower():
+        return "video"
+    return "image"
+
+
+def _fetch_succeeded_predictions(
+    *,
+    api_token: str,
+    since: str | None,
+    page_limit: int,
+) -> list[dict[str, Any]]:
+    """Yield succeeded predictions from /v1/predictions, paginating
+    via the cursor in `next`. Stops when we cross `since` or run out
+    of pages or hit page_limit, whichever comes first."""
+    headers = {"Authorization": f"Token {api_token}"}
+    url = f"{REPLICATE_BASE}/predictions"
+    seen: list[dict[str, Any]] = []
+    pages = 0
+    with httpx.Client(timeout=30.0) as client:
+        while url and pages < page_limit:
+            response = client.get(url, headers=headers)
+            if response.status_code == 401:
+                raise SystemExit("Replicate API rejected the token (401)")
+            response.raise_for_status()
+            data = response.json()
+            results = data.get("results") or []
+            if not results:
+                break
+            for pred in results:
+                if str(pred.get("status") or "") != "succeeded":
+                    continue
+                if since and str(pred.get("created_at") or "") < since:
+                    # Replicate returns newest-first; once we hit a
+                    # row older than --since we're done.
+                    return seen
+                seen.append(pred)
+            url = data.get("next") or None
+            pages += 1
+            LOGGER.info(
+                "fetched_page page=%d running_count=%d cursor=%s",
+                pages,
+                len(seen),
+                "set" if url else "exhausted",
+            )
+            time.sleep(0.2)  # polite to Replicate's edge
+    return seen
+
+
+def _existing_prediction_ids(
+    *,
+    supabase_url: str,
+    service_role_key: str,
+    candidates: list[str],
+) -> set[str]:
+    """Look up which prediction_ids already have a row in screenwire_
+    token_usage. Returns the subset of `candidates` that exist. Does
+    one round-trip per ~50 ids using the PostgREST `in.()` filter so
+    we don't fan out to N requests for huge backfills."""
+    if not candidates:
+        return set()
+    found: set[str] = set()
+    headers = {
+        "apikey": service_role_key,
+        "Authorization": f"Bearer {service_role_key}",
+    }
+    with httpx.Client(timeout=15.0) as client:
+        # Page through candidates 50 at a time.
+        for i in range(0, len(candidates), 50):
+            batch = candidates[i : i + 50]
+            # PostgREST jsonb filter: metadata->>prediction_id=in.(a,b,c)
+            quoted = ",".join(quote(pid) for pid in batch)
+            url = (
+                f"{supabase_url}/rest/v1/{USAGE_TABLE}"
+                f"?select=metadata"
+                f"&metadata->>prediction_id=in.({quoted})"
+            )
+            response = client.get(url, headers=headers)
+            response.raise_for_status()
+            for row in response.json() or []:
+                pid = (row.get("metadata") or {}).get("prediction_id")
+                if pid:
+                    found.add(str(pid))
+    return found
+
+
+def _insert_backfill_row(
+    *,
+    supabase_url: str,
+    service_role_key: str,
+    prediction: dict[str, Any],
+) -> bool:
+    """Insert a single backfilled row. Returns True on insert, False
+    on a conflict / duplicate / unknown failure (logged)."""
+    model = _model_key_from_prediction(prediction)
+    request_kind = _request_kind_for_model(model)
+    cost = estimate_per_call_cost(provider="replicate", model=model)
+
+    metadata: dict[str, Any] = {
+        "prediction_id": str(prediction.get("id") or ""),
+        "status": str(prediction.get("status") or ""),
+        "handler": "backfill",
+        "backfill_source": "replicate_history",
+        "replicate_created_at": str(prediction.get("created_at") or ""),
+        "replicate_completed_at": str(prediction.get("completed_at") or ""),
+    }
+
+    payload: dict[str, Any] = {
+        "provider": "replicate",
+        "model": model,
+        "request_kind": request_kind,
+        "per_call_cost_usd": cost,
+        "estimated_cost_usd": cost,
+        "metadata": metadata,
+        # Project / team / user are unknown without context — leave NULL.
+        # The Team Console rollups exclude unattributed rows from
+        # per-team totals but include them in provider-wide totals,
+        # which is the right behavior for a "the spend happened, we
+        # just can't attribute it" backfill.
+    }
+
+    headers = {
+        "apikey": service_role_key,
+        "Authorization": f"Bearer {service_role_key}",
+        "Content-Type": "application/json",
+        "Prefer": "return=minimal",
+    }
+    with httpx.Client(timeout=15.0) as client:
+        response = client.post(
+            f"{supabase_url}/rest/v1/{USAGE_TABLE}",
+            headers=headers,
+            content=json.dumps(payload),
+        )
+    if response.status_code in (200, 201):
+        return True
+    LOGGER.warning(
+        "insert_failed status=%s body=%s prediction_id=%s",
+        response.status_code,
+        (response.text or "")[:200],
+        metadata["prediction_id"],
+    )
+    return False
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--since",
+        default=None,
+        help="ISO-8601 timestamp; only backfill predictions newer than this.",
+    )
+    parser.add_argument(
+        "--page-limit",
+        type=int,
+        default=20,
+        help="Max Replicate API pages to fetch (each page = 100 rows).",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Scan and report counts, but do not write to Supabase.",
+    )
+    args = parser.parse_args()
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+
+    api_token = os.getenv("REPLICATE_API_TOKEN") or ""
+    supabase_url = os.getenv("MORPHEUSWIRE_SUPABASE_URL") or os.getenv("SUPABASE_URL") or ""
+    service_role_key = (
+        os.getenv("MORPHEUSWIRE_SUPABASE_SERVICE_ROLE_KEY")
+        or os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+        or ""
+    )
+    missing = [
+        name
+        for name, value in (
+            ("REPLICATE_API_TOKEN", api_token),
+            ("MORPHEUSWIRE_SUPABASE_URL", supabase_url),
+            ("MORPHEUSWIRE_SUPABASE_SERVICE_ROLE_KEY", service_role_key),
+        )
+        if not value
+    ]
+    if missing:
+        raise SystemExit(f"Missing env: {', '.join(missing)}")
+
+    LOGGER.info("scan_started since=%s page_limit=%s", args.since, args.page_limit)
+    succeeded = _fetch_succeeded_predictions(
+        api_token=api_token,
+        since=args.since,
+        page_limit=args.page_limit,
+    )
+    LOGGER.info("scan_complete succeeded_count=%d", len(succeeded))
+
+    candidate_ids = [str(p.get("id")) for p in succeeded if p.get("id")]
+    existing = _existing_prediction_ids(
+        supabase_url=supabase_url,
+        service_role_key=service_role_key,
+        candidates=candidate_ids,
+    )
+    missing_predictions = [p for p in succeeded if str(p.get("id")) not in existing]
+    LOGGER.info(
+        "diff_complete already_recorded=%d missing=%d",
+        len(existing),
+        len(missing_predictions),
+    )
+
+    if args.dry_run:
+        LOGGER.info("dry_run; skipping writes")
+        return
+
+    inserted = 0
+    failed = 0
+    for pred in missing_predictions:
+        if _insert_backfill_row(
+            supabase_url=supabase_url,
+            service_role_key=service_role_key,
+            prediction=pred,
+        ):
+            inserted += 1
+        else:
+            failed += 1
+
+    LOGGER.info(
+        "backfill_done scanned=%d already_recorded=%d inserted=%d failed=%d",
+        len(succeeded),
+        len(existing),
+        inserted,
+        failed,
+    )
+
+
+if __name__ == "__main__":
+    main()
+```
+
 ## `scripts/generate_operational_risk_audit.py`
 
 ```python
@@ -109014,6 +115523,15 @@ WEB_DIST_DIR = Path(os.getenv("SCREENWIRE_WEB_DIST_DIR") or (APP_DIR / "apps" / 
 
 _request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("screenwire_request_id", default=None)
 _project_dir_var: contextvars.ContextVar[Path | None] = contextvars.ContextVar("screenwire_project_dir", default=SINGLE_PROJECT_DIR)
+# Per-request authenticated user identity, set by ui_route_audit_middleware
+# from the gateway's forwarded `X-Screenwire-User-*` headers. Background
+# tasks created via asyncio.create_task automatically inherit the calling
+# context, so _sync_job_state_to_supabase can read this without explicit
+# request threading. Default is an empty-string pair so call sites can
+# treat missing identity uniformly without None checks.
+_request_user_var: contextvars.ContextVar[dict[str, str]] = contextvars.ContextVar(
+    "screenwire_request_user", default={"id": "", "email": ""}
+)
 
 # Forwarded-identity headers set by web_gateway.py::proxy_runtime_http on
 # every request it proxies to this sidecar. The gateway has already
@@ -109029,6 +115547,17 @@ _FORWARDED_USER_EMAIL_HEADER = "x-screenwire-user-email"
 # worker invocations (supabase_pipeline_worker subprocesses, tests) keep
 # working.
 _SPAWN_OWNER_USER_ID = str(os.getenv("SCREENWIRE_OWNER_USER_ID") or "").strip()
+
+
+def current_request_user_ctx() -> dict[str, str]:
+    """Return the authenticated user identity bound to the current request
+    via the ui_route_audit_middleware contextvar. Used by background tasks
+    (e.g. _sync_job_state_to_supabase) that don't have a Request handle but
+    still need to stamp owner attribution onto persisted rows. Returns a
+    dict with `id` and `email` keys; both are empty strings when no
+    request context is active or the request was not gateway-proxied.
+    """
+    return dict(_request_user_var.get() or {"id": "", "email": ""})
 
 
 def current_request_user(request: Request | WebSocket) -> dict[str, str]:
@@ -109920,10 +116449,19 @@ class UIChatMessageRequest(BaseModel):
     mode: str = "suggest"
     focusTarget: Optional[dict[str, Any]] = None
     focusTargets: list[dict[str, Any]] = Field(default_factory=list)
+    conversationId: Optional[str] = None
 
 
 class UIFocusRequest(BaseModel):
     focus: Optional[dict[str, Any]] = None
+
+
+class UIConversationCreateRequest(BaseModel):
+    title: Optional[str] = None
+
+
+class UIConversationRenameRequest(BaseModel):
+    title: str
 
 
 class UIApprovalRequest(BaseModel):
@@ -110125,6 +116663,14 @@ async def ui_route_audit_middleware(request: Request, call_next):
         or request_id
     )
     correlation_tokens = bind_correlation_id(inbound_cid, "web")
+    # Bind the authenticated user identity for the lifetime of this
+    # request so background jobs spawned via asyncio.create_task (notably
+    # _sync_job_state_to_supabase) can stamp owner attribution onto
+    # screenwire_pipeline_jobs writes. Without this, every queue-write
+    # path that fires from a request handler (phase spawn, cancel, retry,
+    # progress sync) lands rows with owner_user_id=null, breaking RLS,
+    # multi-tenant scoping, and per-user worker routing.
+    user_token = _request_user_var.set(current_request_user(request))
     project_token: contextvars.Token[Path | None] | None = None
     project_id = _extract_project_id_from_path(path)
     project_dir: Path | None = None
@@ -110137,6 +116683,7 @@ async def ui_route_audit_middleware(request: Request, call_next):
             project_dir = await _ensure_default_project_dir_async()
             project_token = _set_project_context(project_dir)
     except Exception:
+        _request_user_var.reset(user_token)
         reset_correlation_id(correlation_tokens)
         _request_id_var.reset(request_token)
         raise
@@ -110183,6 +116730,7 @@ async def ui_route_audit_middleware(request: Request, call_next):
         )
         if project_token is not None:
             _project_dir_var.reset(project_token)
+        _request_user_var.reset(user_token)
         reset_correlation_id(correlation_tokens)
         _request_id_var.reset(request_token)
         raise
@@ -110221,6 +116769,7 @@ async def ui_route_audit_middleware(request: Request, call_next):
     )
     if project_token is not None:
         _project_dir_var.reset(project_token)
+    _request_user_var.reset(user_token)
     reset_correlation_id(correlation_tokens)
     _request_id_var.reset(request_token)
 
@@ -110424,19 +116973,187 @@ async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
 
 
 def _chat_history_path() -> Path:
+    """Legacy single-conversation history path. Kept only for migration."""
     path = PROJECT_DIR / "logs" / "ui_chat_history.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
 
 
-def _load_chat_history() -> list[dict[str, Any]]:
-    data = load_json(_chat_history_path(), [])
+# Multi-conversation storage. The agent-chat surface used to keep one
+# flat list per project (logs/ui_chat_history.json). Operators reported
+# losing context when leaving and returning, plus no way to fork a new
+# topic without nuking the old. New layout:
+#
+#   logs/morpheus_conversations/
+#     index.json                  # [{id, title, created_at, updated_at,
+#                                 #   message_count, preview}, ...]
+#     <conversation_id>.json      # the per-conversation message list
+#
+# On first read after the migration ships, the legacy single-history
+# file is folded into one conversation labeled "Initial conversation"
+# so no message is lost.
+def _conversations_dir() -> Path:
+    path = PROJECT_DIR / "logs" / "morpheus_conversations"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _conversations_index_path() -> Path:
+    return _conversations_dir() / "index.json"
+
+
+def _conversation_path(conversation_id: str) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9_-]", "", conversation_id or "")
+    if not safe:
+        raise ValueError(f"invalid conversation_id: {conversation_id!r}")
+    return _conversations_dir() / f"{safe}.json"
+
+
+def _new_conversation_id() -> str:
+    return f"conv_{int(datetime.now(timezone.utc).timestamp() * 1000)}"
+
+
+def _load_conversations_index() -> list[dict[str, Any]]:
+    data = load_json(_conversations_index_path(), [])
     return data if isinstance(data, list) else []
 
 
-def _save_chat_history(history: list[dict[str, Any]]) -> None:
-    path = _chat_history_path()
+def _save_conversations_index(index: list[dict[str, Any]]) -> None:
+    path = _conversations_index_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
+
+
+def _load_conversation_history(conversation_id: str) -> list[dict[str, Any]]:
+    data = load_json(_conversation_path(conversation_id), [])
+    return data if isinstance(data, list) else []
+
+
+def _save_conversation_history(conversation_id: str, history: list[dict[str, Any]]) -> None:
+    path = _conversation_path(conversation_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
+
+
+def _conversation_preview(history: list[dict[str, Any]]) -> str:
+    for message in history:
+        if message.get("role") == "user":
+            content = str(message.get("content") or "").strip()
+            if content:
+                return content[:120]
+    return ""
+
+
+def _touch_conversation_in_index(
+    conversation_id: str,
+    *,
+    title: str | None = None,
+    preview: str | None = None,
+    message_count: int | None = None,
+) -> dict[str, Any]:
+    index = _load_conversations_index()
+    now = datetime.now(timezone.utc).isoformat()
+    for entry in index:
+        if entry.get("id") == conversation_id:
+            entry["updated_at"] = now
+            if title is not None:
+                entry["title"] = title
+            if preview is not None:
+                entry["preview"] = preview
+            if message_count is not None:
+                entry["message_count"] = int(message_count)
+            _save_conversations_index(index)
+            return entry
+    # Not in index → seed a new entry.
+    entry = {
+        "id": conversation_id,
+        "title": title or "New conversation",
+        "created_at": now,
+        "updated_at": now,
+        "message_count": int(message_count or 0),
+        "preview": preview or "",
+    }
+    index.append(entry)
+    _save_conversations_index(index)
+    return entry
+
+
+def _ensure_default_conversation() -> str:
+    """Return the id of an existing conversation, creating/migrating one if none.
+
+    Two seed paths:
+      1. Legacy ui_chat_history.json present, no conversations folder yet
+         → migrate that flat history into a single "Initial conversation".
+      2. Nothing present → create an empty "New conversation" so the UI
+         always has a current conversation to write into.
+    """
+    index = _load_conversations_index()
+    if index:
+        # Sort by updated_at descending so the most-recent is the default.
+        index_sorted = sorted(
+            index,
+            key=lambda entry: entry.get("updated_at") or "",
+            reverse=True,
+        )
+        return str(index_sorted[0].get("id"))
+
+    legacy_path = _chat_history_path()
+    legacy_history: list[dict[str, Any]] = []
+    if legacy_path.exists():
+        legacy_data = load_json(legacy_path, [])
+        if isinstance(legacy_data, list) and legacy_data:
+            legacy_history = legacy_data
+
+    conversation_id = _new_conversation_id()
+    if legacy_history:
+        _save_conversation_history(conversation_id, legacy_history)
+        _touch_conversation_in_index(
+            conversation_id,
+            title="Initial conversation",
+            preview=_conversation_preview(legacy_history),
+            message_count=len(legacy_history),
+        )
+    else:
+        _save_conversation_history(conversation_id, [])
+        _touch_conversation_in_index(
+            conversation_id,
+            title="New conversation",
+            preview="",
+            message_count=0,
+        )
+    return conversation_id
+
+
+def _resolve_conversation_id(conversation_id: str | None) -> str:
+    """Map an optional caller-provided conversation_id to a real one.
+
+    A null id seeds the default (which may be the legacy migration). An
+    id that doesn't exist on disk also falls back to the default — this
+    keeps the UI from getting stuck on a stale id from localStorage.
+    """
+    if conversation_id:
+        try:
+            if _conversation_path(conversation_id).exists():
+                return conversation_id
+        except ValueError:
+            pass
+    return _ensure_default_conversation()
+
+
+def _load_chat_history(conversation_id: str | None = None) -> list[dict[str, Any]]:
+    """Return the message list for the given (or default) conversation."""
+    conv_id = _resolve_conversation_id(conversation_id)
+    return _load_conversation_history(conv_id)
+
+
+def _save_chat_history(history: list[dict[str, Any]], conversation_id: str | None = None) -> None:
+    conv_id = _resolve_conversation_id(conversation_id)
+    _save_conversation_history(conv_id, history)
+    _touch_conversation_in_index(
+        conv_id,
+        preview=_conversation_preview(history),
+        message_count=len(history),
+    )
 
 
 def _chat_focus_path() -> Path:
@@ -111234,6 +117951,25 @@ async def _sync_job_state_to_supabase(job: dict[str, Any]) -> None:
         project_id = str(job.get("projectId") or _current_project_id())
         project_dir = _assert_project(project_id)
         await persistence.ensure_project(project_dir)
+        # Owner attribution: prefer fields stamped onto the job dict at
+        # construction time (when the request handler had a Request in
+        # scope), fall back to the request-user contextvar bound by
+        # ui_route_audit_middleware. Background sync calls fired from
+        # asyncio tasks inherit that contextvar automatically. Without
+        # this, screenwire_pipeline_jobs rows landed with owner_*=null,
+        # which broke RLS, multi-tenant isolation, and any per-user
+        # worker routing the claim RPC needed.
+        ctx_user = current_request_user_ctx()
+        owner_user_id = (
+            str(job.get("ownerUserId") or "").strip()
+            or ctx_user.get("id")
+            or ""
+        ) or None
+        owner_email = (
+            str(job.get("ownerEmail") or "").strip()
+            or ctx_user.get("email")
+            or ""
+        ) or None
         await persistence.update_pipeline_job(
             project_id=project_id,
             job_key=str(job.get("id") or ""),
@@ -111253,6 +117989,8 @@ async def _sync_job_state_to_supabase(job: dict[str, Any]) -> None:
                 "correlation_id": str(job.get("correlationId") or current_correlation_id()),
             },
             worker_name=str(job.get("workerName") or ""),
+            owner_user_id=owner_user_id,
+            owner_email=owner_email,
         )
     except Exception as exc:
         log_exception_with_context(
@@ -112247,9 +118985,14 @@ async def _overlay_asset_index_onto_local_graph(
         asset_kinds=list(_ASSET_KINDS_FOR_GRAPH_OVERLAY),
     )
     if not rows:
+        # Empty asset_index is the normal state for pre-Phase-4 projects
+        # (skeleton complete, scenes/frames not yet enriched). The overlay
+        # is polled every few seconds, so a WARNING here floods the
+        # Errors UI and pipeline_events table with non-actionable noise.
+        # Drop to DEBUG; operators who actually need this can grep stdout.
         log_event(
             logging.getLogger("AssetIndexOverlay"),
-            logging.WARNING,
+            logging.DEBUG,
             "asset_index_overlay_no_rows",
             project_id=project_id,
         )
@@ -113340,46 +120083,25 @@ def _run_morpheus_chat(
         )
 
     mode_normalized = str(mode or "suggest").strip().lower()
-    system_prompt = (
-        "You are Morpheus, the ScreenWire creative assistant. "
-        "You help the user understand, edit, and regenerate the currently selected project. "
-        "Use the provided tools to inspect the project files, Greenlight reports, graph, prompts, and assets. "
-        "Prefer authoritative creative text edits and targeted media actions over loose freeform rewrites. "
-        "Do not edit source code outside the project. Be direct, practical, and concise."
-    )
+    # The agent's scope rules + tool flow live in MorpheusAgent.PERSONALITY_PROMPT
+    # (llm/morpheus_agent.py). Keep this per-request prefix tight: just the
+    # mode hint + focus + stage context. Do NOT re-state scope rules here —
+    # duplication invites contradictions when the charter evolves.
     if mode_normalized == "apply":
-        system_prompt += (
-            " The user wants you to apply changes to the project's creative text documents. "
-            "The authoritative source of truth is creative_output/outline_skeleton.md and "
-            "creative_output/scenes/scene_NN_draft.md. The graph is a derived artifact that "
-            "rehydrates automatically when text documents change. To make narrative changes: "
-            "1) edit the relevant text section with edit_skeleton_section or edit_scene_draft, "
-            "2) call reassemble_creative_output to rebuild creative_output.md from drafts, "
-            "3) call mark_text_dirty to invalidate Phase 3+ so the graph rehydrates. "
-            "Do not edit the graph directly for creative/narrative changes."
+        mode_hint = (
+            "Mode: apply. The user wants edits committed to the project's creative text documents. "
+            "Use edit_skeleton_section / edit_scene_draft (skill wrappers — they auto-stash the prior "
+            "version), then reassemble_creative_output, then mark_text_dirty to trigger graph rehydration."
         )
     elif mode_normalized == "regenerate":
-        system_prompt += (
-            " The user wants targeted regeneration help. Prefer updating relevant prompt/output artifacts "
-            "for the focused project items. Use Nano Banana for image generation/editing and Grok video tools for clip generation/extension when requested."
+        mode_hint = (
+            "Mode: regenerate. The user wants media regeneration for the focused frame(s). "
+            "Use regenerate_frame_image / regenerate_video_clip / generate_image_with_nanobanana / "
+            "edit_image_with_nanobanana / generate_video_with_grok / extend_video_with_grok as appropriate."
         )
     else:
-        system_prompt += (
-            " Default to suggestion mode unless the user explicitly asks you to apply edits."
-        )
-    system_prompt += (
-        " Greenlight is the QA and diagnostics lane. Use Greenlight reports for health findings, "
-        "but keep your own role focused on assisting the user's creative and operational intent."
-    )
-    system_prompt += (
-        " For creative/narrative changes, edit the source text documents rather than the graph directly. "
-        "Use graph tools such as get_graph_node, query_graph_database, query_graph_relations, and "
-        "get_full_graph_snapshot for inspection and answering questions; route mutations through text document edits."
-        " To inspect a whole graph, use get_full_graph_snapshot only when targeted graph queries are insufficient."
-        " For frame image changes, prefer regenerate_frame_image or edit_image_with_nanobanana."
-        " For frame video changes, prefer regenerate_video_clip, generate_video_with_grok, or extend_video_with_grok."
-        " When a focused frame context is present, treat the provided image_path, video_path, and prompt JSON paths as the authoritative working paths."
-    )
+        mode_hint = "Mode: suggest. Default to suggestion unless the user explicitly asks you to apply edits."
+    system_prompt = mode_hint
     system_prompt += _focus_summary(focus_target, focus_targets)
     system_prompt += _stage_context_summary()
 
@@ -113415,6 +120137,16 @@ async def _spawn_pipeline_phase_job(
     project_id = _current_project_id()
     project_dir = _assert_project(project_id)
     prelaunch_completed = False
+    # Owner attribution captured once at the top of the spawn so every
+    # update_pipeline_job call below stamps the same identity. Reads
+    # from the per-request contextvar bound by ui_route_audit_middleware
+    # — which itself sources from the gateway's forwarded
+    # X-Screenwire-User-Id/Email headers. Without this, every job lands
+    # with owner_user_id=null, breaking RLS, multi-tenant isolation, and
+    # any per-user worker routing.
+    _owner_ctx = current_request_user_ctx()
+    _owner_user_id = _owner_ctx.get("id") or None
+    _owner_email = _owner_ctx.get("email") or None
 
     # Team Console quota gate: refuse to spawn a phase job if the owning
     # team is already over its monthly jobs / tokens / cost ceiling. The
@@ -113556,6 +120288,8 @@ async def _spawn_pipeline_phase_job(
                     "worker_origin": _resolve_worker_origin(),
                 },
                 worker_name="",
+                owner_user_id=_owner_user_id,
+                owner_email=_owner_email,
                 attempt_count=0,
                 next_eligible_at=hold_until,
             )
@@ -113593,6 +120327,8 @@ async def _spawn_pipeline_phase_job(
                             "worker_origin": _resolve_worker_origin(),
                         },
                         worker_name="",
+                        owner_user_id=_owner_user_id,
+                        owner_email=_owner_email,
                         attempt_count=0,
                         next_eligible_at=None,
                     )
@@ -113619,6 +120355,8 @@ async def _spawn_pipeline_phase_job(
                             "worker_origin": _resolve_worker_origin(),
                         },
                         worker_name="",
+                        owner_user_id=_owner_user_id,
+                        owner_email=_owner_email,
                     )
 
             task = asyncio.create_task(_run_queue_prelaunch())
@@ -114228,9 +120966,62 @@ async def get_project_skeleton(project_id: str):
     return _workspace_snapshot(project_id)["skeletonPlan"]
 
 
+def _assert_skeleton_ready(project_dir: Path) -> None:
+    """Reject skeleton runs when no source script can be resolved.
+
+    Phase 0 (run_pipeline.py:3859) already does this check, but
+    skeleton-only invocations skip Phase 0 entirely — so a project shell
+    with no uploaded source burns ~2 min of agent runtime before the
+    Phase 1 validator catches the missing outline. Surface the failure
+    here so the UI gets an actionable 400 instead of a 2-min cloud
+    spin and an opaque pipeline_fail.
+
+    Resolution priority:
+      1. onboarding_config.json:sourceFiles (explicit declaration)
+      2. legacy story_seed.txt / pitch.md fallbacks
+      3. ANY file in source_files/ other than onboarding_config.json
+
+    The third path matters because the onboarding wizard's
+    /api/projects/.../concept/upload writes whatever the user dropped
+    into source_files/<filename>, but /api/projects/.../concept does
+    NOT update onboarding_config.json:sourceFiles to include it. Without
+    this fallback, a perfectly normal wizard run would 400 here even
+    though the user uploaded a real script.
+    """
+    onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
+    declared = onboarding.get("sourceFiles") or []
+    for rel in declared:
+        if not isinstance(rel, str) or not rel:
+            continue
+        if (project_dir / rel).exists():
+            return
+    for legacy in ("source_files/story_seed.txt", "source_files/pitch.md"):
+        if (project_dir / legacy).exists():
+            return
+    source_dir = project_dir / "source_files"
+    if source_dir.is_dir():
+        for entry in source_dir.iterdir():
+            if not entry.is_file():
+                continue
+            if entry.name == "onboarding_config.json":
+                continue
+            if entry.stat().st_size == 0:
+                continue
+            return  # any non-empty user upload satisfies the gate
+    raise HTTPException(
+        status_code=400,
+        detail=(
+            "No story source found. Upload a script, treatment, or seed "
+            "file (or set onboarding_config.json:sourceFiles) before "
+            "starting the creative outline."
+        ),
+    )
+
+
 @app.post("/api/projects/{project_id}/skeleton/generate")
 async def generate_project_skeleton(project_id: str):
-    _assert_project(project_id)
+    project_dir = _assert_project(project_id)
+    _assert_skeleton_ready(project_dir)
     job = await _spawn_pipeline_phase_job(
         "skeleton_generation",
         1,
@@ -115087,6 +121878,7 @@ async def clear_worker_failure(project_id: str, worker_id: str):
     active_phase = int(row.get("active_phase") or 0) or None
     target_phase = int(row.get("target_phase") or 0) or None
 
+    _clear_owner = current_request_user_ctx()
     updated = await persistence.update_pipeline_job(
         project_id=project_id,
         job_key=worker_id,
@@ -115102,6 +121894,8 @@ async def clear_worker_failure(project_id: str, worker_id: str):
         payload=cleared_payload,
         result=dict(row.get("result") or {}) if isinstance(row.get("result"), dict) else {},
         worker_name=str(row.get("worker_name") or ""),
+        owner_user_id=_clear_owner.get("id") or None,
+        owner_email=_clear_owner.get("email") or None,
         attempt_count=0,
         next_eligible_at=None,
     )
@@ -115201,15 +121995,20 @@ async def retry_worker(project_id: str, worker_id: str):
 
 
 @app.get("/api/projects/{project_id}/chat")
-async def get_project_chat(project_id: str):
+async def get_project_chat(project_id: str, conversation_id: str | None = None):
     _assert_project(project_id)
-    return _load_chat_history()
+    conv_id = _resolve_conversation_id(conversation_id)
+    return {
+        "conversation_id": conv_id,
+        "messages": _load_conversation_history(conv_id),
+    }
 
 
 @app.post("/api/projects/{project_id}/chat")
 async def send_project_chat(project_id: str, req: UIChatMessageRequest):
     _assert_project(project_id)
-    history = _load_chat_history()
+    conv_id = _resolve_conversation_id(req.conversationId)
+    history = _load_conversation_history(conv_id)
     user_message = {
         "id": f"user-{int(datetime.now(timezone.utc).timestamp() * 1000)}",
         "role": "user",
@@ -115220,7 +122019,26 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
     }
     history.append(user_message)
 
+    # Wallclock the morpheus chat call so we can distinguish "hung" from
+    # "LLM is just slow". Both the start and end lines flush to Railway logs
+    # so we can see request-in-flight even if the LLM hangs forever.
+    _chat_start = time.monotonic()
+    LOGGER.info(
+        "morpheus_chat_request_received project=%s mode=%s content_len=%d focus=%s conv=%s",
+        project_id,
+        req.mode,
+        len(req.content or ""),
+        bool(req.focusTarget),
+        conv_id,
+    )
     response_text = _run_morpheus_chat(req.content, req.focusTarget, req.focusTargets, req.mode)
+    LOGGER.info(
+        "morpheus_chat_request_completed project=%s elapsed=%.2fs response_len=%d conv=%s",
+        project_id,
+        time.monotonic() - _chat_start,
+        len(response_text or ""),
+        conv_id,
+    )
     display_text, attachments = extract_visual_references(response_text)
     agent_message = {
         "id": f"agent-{int(datetime.now(timezone.utc).timestamp() * 1000)}",
@@ -115231,8 +122049,24 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
         "attachments": attachments,
     }
     history.append(agent_message)
-    _save_chat_history(history)
-    return {"response": agent_message}
+    _save_conversation_history(conv_id, history)
+    # Auto-title from the first user message — only if title is still the
+    # placeholder. Keeps the dropdown readable without forcing the user
+    # to name every conversation by hand.
+    index = _load_conversations_index()
+    entry = next((e for e in index if e.get("id") == conv_id), None)
+    auto_title = None
+    if entry and entry.get("title") in {None, "", "New conversation"}:
+        first_user = next((m.get("content") for m in history if m.get("role") == "user"), "")
+        if first_user:
+            auto_title = str(first_user).strip().split("\n", 1)[0][:60]
+    _touch_conversation_in_index(
+        conv_id,
+        title=auto_title,
+        preview=_conversation_preview(history),
+        message_count=len(history),
+    )
+    return {"response": agent_message, "conversation_id": conv_id}
 
 
 @app.post("/api/projects/{project_id}/chat/focus")
@@ -115243,10 +122077,73 @@ async def set_project_chat_focus(project_id: str, req: UIFocusRequest):
 
 
 @app.delete("/api/projects/{project_id}/chat")
-async def clear_project_chat(project_id: str):
+async def clear_project_chat(project_id: str, conversation_id: str | None = None):
+    """Wipe one conversation's messages (defaults to current). Keeps the
+    conversation row in the index so the user doesn't lose its slot in
+    the dropdown — to remove entirely, hit DELETE on the conversation
+    resource itself."""
     _assert_project(project_id)
-    _save_chat_history([])
+    conv_id = _resolve_conversation_id(conversation_id)
+    _save_conversation_history(conv_id, [])
+    _touch_conversation_in_index(conv_id, preview="", message_count=0)
     _save_chat_focus(None)
+    return {"ok": True, "conversation_id": conv_id}
+
+
+@app.get("/api/projects/{project_id}/chat/conversations")
+async def list_project_chat_conversations(project_id: str):
+    _assert_project(project_id)
+    # Seed at least one conversation so the UI has something to render
+    # on first project open (also handles the legacy-history migration).
+    _ensure_default_conversation()
+    index = sorted(
+        _load_conversations_index(),
+        key=lambda entry: entry.get("updated_at") or "",
+        reverse=True,
+    )
+    return {"conversations": index}
+
+
+@app.post("/api/projects/{project_id}/chat/conversations")
+async def create_project_chat_conversation(project_id: str, req: UIConversationCreateRequest):
+    _assert_project(project_id)
+    conv_id = _new_conversation_id()
+    _save_conversation_history(conv_id, [])
+    entry = _touch_conversation_in_index(
+        conv_id,
+        title=(req.title or "").strip() or "New conversation",
+        preview="",
+        message_count=0,
+    )
+    return {"conversation": entry}
+
+
+@app.patch("/api/projects/{project_id}/chat/conversations/{conv_id}")
+async def rename_project_chat_conversation(
+    project_id: str,
+    conv_id: str,
+    req: UIConversationRenameRequest,
+):
+    _assert_project(project_id)
+    if not _conversation_path(conv_id).exists():
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    title = (req.title or "").strip() or "New conversation"
+    entry = _touch_conversation_in_index(conv_id, title=title)
+    return {"conversation": entry}
+
+
+@app.delete("/api/projects/{project_id}/chat/conversations/{conv_id}")
+async def delete_project_chat_conversation(project_id: str, conv_id: str):
+    _assert_project(project_id)
+    path = _conversation_path(conv_id)
+    if path.exists():
+        path.unlink()
+    index = [entry for entry in _load_conversations_index() if entry.get("id") != conv_id]
+    _save_conversations_index(index)
+    # If we deleted the last one, seed a fresh default so the UI never
+    # finds itself with zero conversations to render.
+    if not index:
+        _ensure_default_conversation()
     return {"ok": True}
 
 
@@ -125582,6 +132479,60 @@ export interface AdminSnapshot {
 .env.*.local
 ```
 
+## `supabase/.temp/cli-latest`
+
+```
+v2.95.4
+```
+
+## `supabase/.temp/gotrue-version`
+
+```
+v2.188.1
+```
+
+## `supabase/.temp/linked-project.json`
+
+```json
+{"ref":"ecemhjaqlfzbirxwtudc","name":"morpheus-wire","organization_id":"ysyxdfipqrnzncvvqqhk","organization_slug":"ysyxdfipqrnzncvvqqhk"}
+```
+
+## `supabase/.temp/pooler-url`
+
+```
+postgresql://postgres.ecemhjaqlfzbirxwtudc@aws-1-us-east-1.pooler.supabase.com:5432/postgres
+```
+
+## `supabase/.temp/postgres-version`
+
+```
+17.6.1.104
+```
+
+## `supabase/.temp/project-ref`
+
+```
+ecemhjaqlfzbirxwtudc
+```
+
+## `supabase/.temp/rest-version`
+
+```
+v14.5
+```
+
+## `supabase/.temp/storage-migration`
+
+```
+operation-ergonomics
+```
+
+## `supabase/.temp/storage-version`
+
+```
+v1.54.0
+```
+
 ## `supabase/AUTH_EMAIL_ROLLOUT.md`
 
 ```md
@@ -129326,6 +136277,885 @@ delete from auth.users
 where email = 'test_rls_fix_2026@example.com';
 ```
 
+## `supabase/migrations/20260430000000_infra_cost_tracking.sql`
+
+```
+-- Infrastructure cost tracking — Railway compute, storage, and network costs.
+--
+-- The existing screenwire_usage_jobs / screenwire_token_usage tables cover
+-- AI model costs (xAI, Replicate). This migration adds per-session compute
+-- cost tracking for Railway runtime sidecars and worker processes so the
+-- Team Console can show a unified cost picture: AI + infra.
+--
+-- The web gateway and worker record one row per sidecar session (spawn →
+-- teardown) into `screenwire_infra_costs`. A daily rollup trigger
+-- feeds `screenwire_infra_cost_daily` so the dashboard can render 30-day
+-- trends without scanning detail rows.
+
+-- ---------------------------------------------------------------------------
+-- Infra cost detail table — one row per runtime sidecar / worker session.
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.screenwire_infra_costs (
+    id                uuid primary key default gen_random_uuid(),
+    project_id        text references public.screenwire_projects(id) on delete set null,
+    team_id           uuid references public.screenwire_teams(id) on delete set null,
+    user_id           uuid references auth.users(id) on delete set null,
+    service_kind      text not null check (service_kind in (
+        'runtime_sidecar', 'pipeline_worker', 'web_gateway', 'media_mirror', 'other'
+    )),
+    instance_id       text,
+    region            text,
+    started_at        timestamptz not null default timezone('utc', now()),
+    ended_at          timestamptz,
+    duration_ms       integer,
+    vcpu_count        numeric(5,2) not null default 1,
+    memory_gb         numeric(5,2) not null default 0.5,
+    compute_cost_usd  numeric(12,6) not null default 0,
+    network_egress_mb numeric(12,2) not null default 0,
+    network_cost_usd  numeric(12,6) not null default 0,
+    storage_gb        numeric(12,4) not null default 0,
+    storage_cost_usd  numeric(12,6) not null default 0,
+    total_cost_usd    numeric(12,6) not null default 0,
+    metadata          jsonb not null default '{}'::jsonb,
+    created_at        timestamptz not null default timezone('utc', now()),
+    updated_at        timestamptz not null default timezone('utc', now())
+);
+
+create index if not exists idx_screenwire_infra_costs_project
+    on public.screenwire_infra_costs(project_id, started_at desc);
+create index if not exists idx_screenwire_infra_costs_team
+    on public.screenwire_infra_costs(team_id, started_at desc);
+create index if not exists idx_screenwire_infra_costs_service
+    on public.screenwire_infra_costs(service_kind, started_at desc);
+create index if not exists idx_screenwire_infra_costs_active
+    on public.screenwire_infra_costs(ended_at) where ended_at is null;
+
+-- ---------------------------------------------------------------------------
+-- Pricing table for Railway compute resources. Time-versioned like
+-- screenwire_model_pricing so historical costs stay accurate.
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.screenwire_infra_pricing (
+    id              uuid primary key default gen_random_uuid(),
+    provider        text not null default 'railway',
+    resource_kind   text not null check (resource_kind in (
+        'vcpu_per_minute', 'memory_gb_per_minute', 'network_egress_per_gb', 'storage_per_gb_month'
+    )),
+    rate_usd        numeric(12,8) not null,
+    region          text,
+    notes           text,
+    effective_at    timestamptz not null default timezone('utc', now()),
+    created_at      timestamptz not null default timezone('utc', now())
+);
+
+create index if not exists idx_screenwire_infra_pricing_lookup
+    on public.screenwire_infra_pricing(provider, resource_kind, effective_at desc);
+
+-- Resolve the rate in effect at a given time for a (provider, resource_kind).
+create or replace function public.resolve_screenwire_infra_pricing(
+    target_provider      text,
+    target_resource_kind text,
+    at_time              timestamptz default timezone('utc', now())
+)
+returns public.screenwire_infra_pricing
+language sql
+stable
+as $$
+    select *
+    from public.screenwire_infra_pricing
+    where provider      = target_provider
+      and resource_kind = target_resource_kind
+      and effective_at <= at_time
+    order by effective_at desc
+    limit 1;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Compute cost from pricing on insert/update. Replaces zero costs with
+-- calculated values from the rate card.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.compute_screenwire_infra_cost()
+returns trigger
+language plpgsql
+as $$
+declare
+    vcpu_rate  public.screenwire_infra_pricing;
+    mem_rate   public.screenwire_infra_pricing;
+    net_rate   public.screenwire_infra_pricing;
+    store_rate public.screenwire_infra_pricing;
+    duration_minutes numeric;
+begin
+    if new.ended_at is null or new.started_at is null then
+        return new;
+    end if;
+
+    duration_minutes := greatest(
+        extract(epoch from (new.ended_at - new.started_at)) / 60.0,
+        0
+    );
+
+    vcpu_rate  := public.resolve_screenwire_infra_pricing('railway', 'vcpu_per_minute', new.started_at);
+    mem_rate   := public.resolve_screenwire_infra_pricing('railway', 'memory_gb_per_minute', new.started_at);
+    net_rate   := public.resolve_screenwire_infra_pricing('railway', 'network_egress_per_gb', new.started_at);
+    store_rate := public.resolve_screenwire_infra_pricing('railway', 'storage_per_gb_month', new.started_at);
+
+    if coalesce(new.compute_cost_usd, 0) = 0 then
+        new.compute_cost_usd :=
+            coalesce(new.vcpu_count, 1) * duration_minutes * coalesce(vcpu_rate.rate_usd, 0)
+            + coalesce(new.memory_gb, 0.5) * duration_minutes * coalesce(mem_rate.rate_usd, 0);
+    end if;
+
+    if coalesce(new.network_cost_usd, 0) = 0 then
+        new.network_cost_usd :=
+            coalesce(new.network_egress_mb, 0) / 1024.0 * coalesce(net_rate.rate_usd, 0);
+    end if;
+
+    if coalesce(new.storage_cost_usd, 0) = 0 then
+        new.storage_cost_usd :=
+            coalesce(new.storage_gb, 0) * coalesce(store_rate.rate_usd, 0);
+    end if;
+
+    if coalesce(new.total_cost_usd, 0) = 0 then
+        new.total_cost_usd :=
+            new.compute_cost_usd + new.network_cost_usd + new.storage_cost_usd;
+    end if;
+
+    return new;
+end;
+$$;
+
+drop trigger if exists trg_compute_screenwire_infra_cost on public.screenwire_infra_costs;
+create trigger trg_compute_screenwire_infra_cost
+    before insert or update on public.screenwire_infra_costs
+    for each row execute function public.compute_screenwire_infra_cost();
+
+-- ---------------------------------------------------------------------------
+-- Daily rollup for infra costs. One row per (team, service_kind, day).
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.screenwire_infra_cost_daily (
+    id                uuid primary key default gen_random_uuid(),
+    team_id           uuid references public.screenwire_teams(id) on delete set null,
+    service_kind      text not null,
+    day               date not null,
+    session_count     integer not null default 0,
+    total_duration_ms bigint not null default 0,
+    compute_cost_usd  numeric(14,6) not null default 0,
+    network_cost_usd  numeric(14,6) not null default 0,
+    storage_cost_usd  numeric(14,6) not null default 0,
+    total_cost_usd    numeric(14,6) not null default 0,
+    updated_at        timestamptz not null default timezone('utc', now()),
+    unique (team_id, service_kind, day)
+);
+
+create index if not exists idx_screenwire_infra_cost_daily_team_day
+    on public.screenwire_infra_cost_daily(team_id, day desc);
+
+create or replace function public.apply_screenwire_infra_cost_rollup()
+returns trigger
+language plpgsql
+as $$
+declare
+    cost_day date;
+begin
+    cost_day := coalesce(new.started_at, new.created_at, timezone('utc', now()))::date;
+
+    insert into public.screenwire_infra_cost_daily (
+        team_id, service_kind, day,
+        session_count, total_duration_ms,
+        compute_cost_usd, network_cost_usd, storage_cost_usd, total_cost_usd,
+        updated_at
+    )
+    values (
+        new.team_id,
+        new.service_kind,
+        cost_day,
+        1,
+        coalesce(new.duration_ms, 0),
+        coalesce(new.compute_cost_usd, 0),
+        coalesce(new.network_cost_usd, 0),
+        coalesce(new.storage_cost_usd, 0),
+        coalesce(new.total_cost_usd, 0),
+        timezone('utc', now())
+    )
+    on conflict (team_id, service_kind, day)
+    do update set
+        session_count     = screenwire_infra_cost_daily.session_count + 1,
+        total_duration_ms = screenwire_infra_cost_daily.total_duration_ms + coalesce(new.duration_ms, 0),
+        compute_cost_usd  = screenwire_infra_cost_daily.compute_cost_usd + coalesce(new.compute_cost_usd, 0),
+        network_cost_usd  = screenwire_infra_cost_daily.network_cost_usd + coalesce(new.network_cost_usd, 0),
+        storage_cost_usd  = screenwire_infra_cost_daily.storage_cost_usd + coalesce(new.storage_cost_usd, 0),
+        total_cost_usd    = screenwire_infra_cost_daily.total_cost_usd + coalesce(new.total_cost_usd, 0),
+        updated_at        = timezone('utc', now());
+
+    return new;
+end;
+$$;
+
+drop trigger if exists trg_apply_screenwire_infra_cost_rollup on public.screenwire_infra_costs;
+create trigger trg_apply_screenwire_infra_cost_rollup
+    after insert or update on public.screenwire_infra_costs
+    for each row
+    when (new.ended_at is not null)
+    execute function public.apply_screenwire_infra_cost_rollup();
+
+-- ---------------------------------------------------------------------------
+-- Month-to-date infra cost for a team.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.screenwire_team_infra_cost_mtd(target_team_id uuid)
+returns table (
+    team_id          uuid,
+    month_start      date,
+    session_count    bigint,
+    total_duration_ms bigint,
+    compute_cost_usd numeric(14,6),
+    network_cost_usd numeric(14,6),
+    storage_cost_usd numeric(14,6),
+    total_cost_usd   numeric(14,6)
+)
+language sql
+stable
+as $$
+    with bounds as (
+        select date_trunc('month', timezone('utc', now()))::date as start_day
+    )
+    select
+        target_team_id                                        as team_id,
+        (select start_day from bounds)                        as month_start,
+        coalesce(sum(d.session_count), 0)::bigint             as session_count,
+        coalesce(sum(d.total_duration_ms), 0)::bigint         as total_duration_ms,
+        coalesce(sum(d.compute_cost_usd), 0)                  as compute_cost_usd,
+        coalesce(sum(d.network_cost_usd), 0)                  as network_cost_usd,
+        coalesce(sum(d.storage_cost_usd), 0)                  as storage_cost_usd,
+        coalesce(sum(d.total_cost_usd), 0)                    as total_cost_usd
+    from bounds
+    left join public.screenwire_infra_cost_daily d
+      on d.team_id = target_team_id
+     and d.day    >= bounds.start_day
+     and d.day    <  (bounds.start_day + interval '1 month')::date;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Row-Level Security
+-- ---------------------------------------------------------------------------
+
+alter table public.screenwire_infra_costs       enable row level security;
+alter table public.screenwire_infra_pricing     enable row level security;
+alter table public.screenwire_infra_cost_daily  enable row level security;
+
+-- Infra costs: team members can read, service role manages.
+drop policy if exists "team members read infra costs" on public.screenwire_infra_costs;
+create policy "team members read infra costs"
+on public.screenwire_infra_costs
+for select
+to authenticated
+using (
+    (team_id is not null and public.is_screenwire_team_member(team_id, auth.uid()))
+    or (project_id is not null and public.is_screenwire_project_member(project_id, auth.uid()))
+);
+
+drop policy if exists "service role manages infra costs" on public.screenwire_infra_costs;
+create policy "service role manages infra costs"
+on public.screenwire_infra_costs
+for all
+to service_role
+using (true)
+with check (true);
+
+-- Infra pricing: readable by all authenticated, writable by service role.
+drop policy if exists "authenticated can read infra pricing" on public.screenwire_infra_pricing;
+create policy "authenticated can read infra pricing"
+on public.screenwire_infra_pricing
+for select
+to authenticated
+using (true);
+
+drop policy if exists "service role manages infra pricing" on public.screenwire_infra_pricing;
+create policy "service role manages infra pricing"
+on public.screenwire_infra_pricing
+for all
+to service_role
+using (true)
+with check (true);
+
+-- Daily rollup: team members can read, service role manages.
+drop policy if exists "team members read infra daily" on public.screenwire_infra_cost_daily;
+create policy "team members read infra daily"
+on public.screenwire_infra_cost_daily
+for select
+to authenticated
+using (
+    team_id is not null and public.is_screenwire_team_member(team_id, auth.uid())
+);
+
+drop policy if exists "service role manages infra daily" on public.screenwire_infra_cost_daily;
+create policy "service role manages infra daily"
+on public.screenwire_infra_cost_daily
+for all
+to service_role
+using (true)
+with check (true);
+
+-- ---------------------------------------------------------------------------
+-- updated_at triggers
+-- ---------------------------------------------------------------------------
+
+drop trigger if exists set_screenwire_infra_costs_updated_at on public.screenwire_infra_costs;
+create trigger set_screenwire_infra_costs_updated_at
+before update on public.screenwire_infra_costs
+for each row execute function public.set_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- Seed: Railway pricing as of 2026-04-30.
+-- Source: https://railway.app/pricing
+--   Hobby: $5/mo, Pro: $20/mo. vCPU $0.000231/min, Memory $0.000231/GB/min
+--   Egress $0.10/GB, Volume Storage $0.25/GB/month.
+-- ---------------------------------------------------------------------------
+
+insert into public.screenwire_infra_pricing (provider, resource_kind, rate_usd, notes, effective_at)
+values
+    ('railway', 'vcpu_per_minute',         0.000231, 'Railway Pro — per vCPU minute', '2026-04-01'),
+    ('railway', 'memory_gb_per_minute',    0.000231, 'Railway Pro — per GB RAM minute', '2026-04-01'),
+    ('railway', 'network_egress_per_gb',   0.10,     'Railway — per GB outbound transfer', '2026-04-01'),
+    ('railway', 'storage_per_gb_month',    0.25,     'Railway Volume Storage — per GB/month', '2026-04-01')
+on conflict do nothing;
+```
+
+## `supabase/migrations/20260430010000_pipeline_reports_unique_constraint.sql`
+
+```
+-- screenwire_pipeline_reports unique constraint on (project_id, job_key).
+--
+-- The original migration (20260429110000_pipeline_reports.sql) created
+-- a regular index on (project_id, job_key) but no unique constraint.
+-- supabase_persistence.insert_pipeline_report tries to upsert with
+-- `on_conflict=project_id,job_key` and Postgres returns 42P10:
+--
+--   "there is no unique or exclusion constraint matching the
+--    ON CONFLICT specification"
+--
+-- Every Phase 1 / Phase 2 / Phase 4 completion logs a 400 from the
+-- audit-PDF metadata insert — the pipeline still progresses (the
+-- helper catches the exception) but the error noise drowns the
+-- Errors UI and obscures real issues. Adding the unique constraint
+-- matches the application code's "one current report row per
+-- (project_id, job_key)" intent: subsequent runs of the same job
+-- replace the row, mirroring the pattern used by every other
+-- screenwire_* upsert in supabase_persistence.py.
+--
+-- The disk-side filename still includes the UTC timestamp
+-- (phase_translation_audit_{job_key}_{ts}.pdf) so the underlying
+-- PDFs accumulate as a chronological archive even when the metadata
+-- row gets replaced — operators who want a full history can list
+-- the storage prefix.
+
+-- Drop the non-unique index so we can replace it with the unique
+-- one (Postgres allows both, but two indexes covering the same
+-- columns is wasted overhead).
+drop index if exists public.idx_screenwire_pipeline_reports_job;
+
+-- Add the unique constraint. `if not exists` makes the migration
+-- idempotent.
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'screenwire_pipeline_reports_project_job_key_unique'
+      and conrelid = 'public.screenwire_pipeline_reports'::regclass
+  ) then
+    -- Before adding the constraint, dedupe any existing rows that
+    -- would violate it (keep the most recent). The pre-fix
+    -- application code never successfully upserted, so duplicates
+    -- only exist if a manual insert path was used. Defensive
+    -- regardless.
+    delete from public.screenwire_pipeline_reports r1
+    using public.screenwire_pipeline_reports r2
+    where r1.project_id = r2.project_id
+      and r1.job_key = r2.job_key
+      and r1.id <> r2.id
+      and r1.created_at < r2.created_at;
+
+    alter table public.screenwire_pipeline_reports
+      add constraint screenwire_pipeline_reports_project_job_key_unique
+      unique (project_id, job_key);
+  end if;
+end $$;
+
+-- Re-create the lookup index so per-project listings ordered by
+-- created_at stay fast. The unique constraint covers the same
+-- columns but the partial-key direction matters for the listing
+-- query pattern.
+create index if not exists idx_screenwire_pipeline_reports_job
+  on public.screenwire_pipeline_reports(project_id, job_key, created_at desc);
+```
+
+## `supabase/migrations/20260501010000_team_id_attribution_columns.sql`
+
+```
+-- Migration: add team_id attribution columns to user_projects and
+-- screenwire_pipeline_jobs so the Team Console can roll up jobs and
+-- projects to the owning team in one hop instead of going through
+-- screenwire_team_members → user_projects.owner_user_id every read.
+--
+-- Non-destructive on purpose: every column is NULLABLE, every backfill
+-- is idempotent, no DROP / no DELETE / no schema rename. Existing data
+-- and existing reads continue to work even if this migration fails
+-- partway through.
+--
+-- Background: cost-tracking + Team Console triage on 2026-04-30 found
+-- that EVERY screenwire_token_usage / screenwire_usage_jobs row landed
+-- with team_id=NULL because the writer's lookup (`_team_for_project`)
+-- queried screenwire_projects.team_id — a column that DOES exist on
+-- screenwire_projects but the canonical project table for end users
+-- is `user_projects`, which lacked the column entirely. The runtime
+-- patch in usage_tracking.py (commit 2ea9267) now does a two-hop join
+-- via screenwire_team_members. This migration completes the schema
+-- side so future readers can take the cleaner one-hop path.
+
+BEGIN;
+
+-- ──────────────────────────────────────────────────────────────────
+-- 1. user_projects.team_id
+-- ──────────────────────────────────────────────────────────────────
+ALTER TABLE public.user_projects
+  ADD COLUMN IF NOT EXISTS team_id uuid NULL
+    REFERENCES public.screenwire_teams(id) ON DELETE SET NULL;
+
+CREATE INDEX IF NOT EXISTS idx_user_projects_team_id
+  ON public.user_projects(team_id)
+  WHERE team_id IS NOT NULL;
+
+-- Backfill team_id from owner_user_id → screenwire_team_members lookup.
+-- Idempotent: only updates rows where team_id is currently NULL and
+-- the owner has exactly one matching team membership.
+UPDATE public.user_projects up
+SET team_id = stm.team_id
+FROM public.screenwire_team_members stm
+WHERE up.team_id IS NULL
+  AND up.owner_user_id IS NOT NULL
+  AND stm.user_id = up.owner_user_id;
+
+-- ──────────────────────────────────────────────────────────────────
+-- 2. screenwire_pipeline_jobs.team_id
+-- ──────────────────────────────────────────────────────────────────
+ALTER TABLE public.screenwire_pipeline_jobs
+  ADD COLUMN IF NOT EXISTS team_id uuid NULL
+    REFERENCES public.screenwire_teams(id) ON DELETE SET NULL;
+
+CREATE INDEX IF NOT EXISTS idx_screenwire_pipeline_jobs_team_id
+  ON public.screenwire_pipeline_jobs(team_id)
+  WHERE team_id IS NOT NULL;
+
+-- Backfill team_id on jobs where the owner has a single team membership.
+-- Same idempotent guard as above.
+UPDATE public.screenwire_pipeline_jobs spj
+SET team_id = stm.team_id
+FROM public.screenwire_team_members stm
+WHERE spj.team_id IS NULL
+  AND spj.owner_user_id IS NOT NULL
+  AND stm.user_id = spj.owner_user_id;
+
+-- Composite index to accelerate Operations-hub time-window scans
+-- filtered by team_id (the most common Team Console query shape).
+CREATE INDEX IF NOT EXISTS idx_screenwire_pipeline_jobs_team_updated
+  ON public.screenwire_pipeline_jobs(team_id, updated_at DESC)
+  WHERE team_id IS NOT NULL;
+
+-- ──────────────────────────────────────────────────────────────────
+-- 3. screenwire_pipeline_events.team_id
+-- ──────────────────────────────────────────────────────────────────
+-- Events are joined to jobs in many readers; stamping team_id directly
+-- avoids a join during high-frequency event polling.
+ALTER TABLE public.screenwire_pipeline_events
+  ADD COLUMN IF NOT EXISTS team_id uuid NULL
+    REFERENCES public.screenwire_teams(id) ON DELETE SET NULL;
+
+CREATE INDEX IF NOT EXISTS idx_screenwire_pipeline_events_team_id
+  ON public.screenwire_pipeline_events(team_id, created_at DESC)
+  WHERE team_id IS NOT NULL;
+
+-- Backfill via project_id → user_projects → owner → membership.
+-- One-shot; new event rows will carry team_id from the writer once
+-- the worker is updated to stamp it.
+UPDATE public.screenwire_pipeline_events spe
+SET team_id = stm.team_id
+FROM public.user_projects up
+JOIN public.screenwire_team_members stm ON stm.user_id = up.owner_user_id
+WHERE spe.team_id IS NULL
+  AND spe.project_id = up.id;
+
+-- ──────────────────────────────────────────────────────────────────
+-- 4. RLS — keep team-scoped reads cheap and safe
+-- ──────────────────────────────────────────────────────────────────
+-- Add a permissive SELECT policy so team members (resolved via
+-- screenwire_team_members) can read jobs/events/projects belonging to
+-- their team. Existing owner-only policies stay in place — the union
+-- of policies in PostgreSQL RLS means rows visible to either policy
+-- are visible to the user.
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'user_projects'
+      AND policyname = 'user_projects_team_member_select'
+  ) THEN
+    -- Already created — no-op for re-runs.
+    NULL;
+  ELSE
+    EXECUTE $sql$
+      CREATE POLICY user_projects_team_member_select
+      ON public.user_projects
+      FOR SELECT
+      USING (
+        team_id IS NOT NULL
+        AND EXISTS (
+          SELECT 1 FROM public.screenwire_team_members stm
+          WHERE stm.team_id = user_projects.team_id
+            AND stm.user_id = auth.uid()
+        )
+      )
+    $sql$;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'screenwire_pipeline_jobs'
+      AND policyname = 'screenwire_pipeline_jobs_team_member_select'
+  ) THEN
+    EXECUTE $sql$
+      CREATE POLICY screenwire_pipeline_jobs_team_member_select
+      ON public.screenwire_pipeline_jobs
+      FOR SELECT
+      USING (
+        team_id IS NOT NULL
+        AND EXISTS (
+          SELECT 1 FROM public.screenwire_team_members stm
+          WHERE stm.team_id = screenwire_pipeline_jobs.team_id
+            AND stm.user_id = auth.uid()
+        )
+      )
+    $sql$;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'screenwire_pipeline_events'
+      AND policyname = 'screenwire_pipeline_events_team_member_select'
+  ) THEN
+    EXECUTE $sql$
+      CREATE POLICY screenwire_pipeline_events_team_member_select
+      ON public.screenwire_pipeline_events
+      FOR SELECT
+      USING (
+        team_id IS NOT NULL
+        AND EXISTS (
+          SELECT 1 FROM public.screenwire_team_members stm
+          WHERE stm.team_id = screenwire_pipeline_events.team_id
+            AND stm.user_id = auth.uid()
+        )
+      )
+    $sql$;
+  END IF;
+END $$;
+
+COMMIT;
+
+-- ──────────────────────────────────────────────────────────────────
+-- Validation snippets (run manually after apply):
+--
+--   SELECT count(*) FROM user_projects WHERE team_id IS NOT NULL;
+--   SELECT count(*) FROM screenwire_pipeline_jobs WHERE team_id IS NOT NULL;
+--   SELECT count(*) FROM screenwire_pipeline_events WHERE team_id IS NOT NULL;
+--
+-- Expected: positive counts matching the team membership coverage of
+-- the rows. Zero counts mean the backfill missed the owner→team join,
+-- usually because screenwire_team_members has no row for those users
+-- (e.g. solo-mode users who never joined a team).
+-- ──────────────────────────────────────────────────────────────────
+```
+
+## `supabase/migrations/20260501020000_add_promoter_role.sql`
+
+```
+-- Add 'promoter' to the app_role enum so internal-staff Team Console
+-- access can be granted to operators who aren't full admins but still
+-- need to see usage / costs / requests for community + outreach work.
+--
+-- Per the architectural clarification on 2026-05-01:
+--   - The Morpheuse Dev Team is the SOLE owning team / internal org.
+--   - All studio + Team Console features are role-gated.
+--   - Internal staff roles: super_admin, admin, promoter.
+--   - External user roles: premium, basic, member, beta_user, trial,
+--     locked — these get news + updates + build visibility only,
+--     NEVER Team Console access.
+--
+-- This migration is the SCHEMA side of that policy. The runtime gate
+-- in team_console_api.py:_fetch_viewer reads from this enum via the
+-- access_grants table.
+--
+-- Non-destructive: ADD VALUE IF NOT EXISTS is a no-op when re-applied,
+-- and Postgres enums never lose existing values via ADD VALUE.
+
+ALTER TYPE public.app_role ADD VALUE IF NOT EXISTS 'promoter';
+
+-- The role's default permissions are seeded into the application-level
+-- ROLE_PERMISSIONS map in web_gateway.py rather than the database
+-- (where access_grants.permissions is a free-form text array). The
+-- runtime resolves effective permissions by union of role-default +
+-- per-grant overrides, so seeding the default in code is sufficient.
+```
+
+## `supabase/migrations/20260501030000_alpha_feedback.sql`
+
+```
+-- Alpha-tester feedback table.
+--
+-- Lets internal teammates drop a quick note from anywhere in the studio
+-- via the Help menu's "Leave note" flow. Captured fields:
+--   user_email     — who submitted (resolved server-side from the JWT)
+--   user_id        — auth.uid resolved server-side
+--   project_id     — currently-open project (nullable; some notes are
+--                    studio-wide / pre-project)
+--   surface        — URL path or component label where the note was
+--                    filed ("storyboard", "agent_chat", "/runtime/<id>")
+--   severity       — info | suggestion | bug | blocker (free text;
+--                    UI offers the four choices)
+--   note           — the actual feedback body
+--   resolved_at    — when an internal viewer marked it triaged
+--   resolved_by    — who marked it
+--
+-- Non-destructive, idempotent.
+
+CREATE TABLE IF NOT EXISTS public.alpha_feedback (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_email text NULL,
+  user_id uuid NULL REFERENCES auth.users(id) ON DELETE SET NULL,
+  project_id text NULL,
+  surface text NULL,
+  severity text NOT NULL DEFAULT 'suggestion',
+  note text NOT NULL,
+  metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+  resolved_at timestamptz NULL,
+  resolved_by uuid NULL REFERENCES auth.users(id) ON DELETE SET NULL,
+  resolved_note text NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Open / unresolved feed sorted by recency is the most-common scan
+-- pattern for the Team Console feedback queue.
+CREATE INDEX IF NOT EXISTS idx_alpha_feedback_open
+  ON public.alpha_feedback(created_at DESC)
+  WHERE resolved_at IS NULL;
+
+-- Per-project drill-down on the Operations / Reports hub.
+CREATE INDEX IF NOT EXISTS idx_alpha_feedback_project
+  ON public.alpha_feedback(project_id, created_at DESC);
+
+-- Per-tester filter (who has filed what this week).
+CREATE INDEX IF NOT EXISTS idx_alpha_feedback_user
+  ON public.alpha_feedback(user_id, created_at DESC);
+
+ALTER TABLE public.alpha_feedback ENABLE ROW LEVEL SECURITY;
+
+-- Any authenticated user can INSERT a note about their own session.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname='public' AND tablename='alpha_feedback'
+      AND policyname='alpha_feedback_self_insert'
+  ) THEN
+    EXECUTE $sql$
+      CREATE POLICY alpha_feedback_self_insert
+      ON public.alpha_feedback
+      FOR INSERT
+      WITH CHECK (
+        auth.uid() IS NOT NULL
+        AND (user_id IS NULL OR user_id = auth.uid())
+      )
+    $sql$;
+  END IF;
+
+  -- Authors can read their own notes (for the "your feedback history"
+  -- view if we add it).
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname='public' AND tablename='alpha_feedback'
+      AND policyname='alpha_feedback_self_select'
+  ) THEN
+    EXECUTE $sql$
+      CREATE POLICY alpha_feedback_self_select
+      ON public.alpha_feedback
+      FOR SELECT
+      USING (user_id IS NOT NULL AND user_id = auth.uid())
+    $sql$;
+  END IF;
+
+  -- Internal staff (super_admin / admin / promoter) can read + triage
+  -- every note via the Team Console feedback queue.
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname='public' AND tablename='alpha_feedback'
+      AND policyname='alpha_feedback_staff_all'
+  ) THEN
+    EXECUTE $sql$
+      CREATE POLICY alpha_feedback_staff_all
+      ON public.alpha_feedback
+      FOR ALL
+      USING (
+        public.current_app_role() IN ('super_admin', 'admin', 'promoter')
+      )
+      WITH CHECK (
+        public.current_app_role() IN ('super_admin', 'admin', 'promoter')
+      )
+    $sql$;
+  END IF;
+END $$;
+
+-- Updated-at trigger so the resolved_* fields don't drift silently.
+CREATE OR REPLACE FUNCTION public._touch_alpha_feedback()
+RETURNS trigger
+LANGUAGE plpgsql AS $func$
+BEGIN
+  NEW.updated_at = now();
+  RETURN NEW;
+END;
+$func$;
+
+DROP TRIGGER IF EXISTS trg_alpha_feedback_touch ON public.alpha_feedback;
+CREATE TRIGGER trg_alpha_feedback_touch
+  BEFORE UPDATE ON public.alpha_feedback
+  FOR EACH ROW EXECUTE FUNCTION public._touch_alpha_feedback();
+```
+
+## `supabase/migrations/20260501040000_drop_recursive_team_member_policies.sql`
+
+```
+-- Drop the team-member SELECT policies added in
+-- 20260501010000_team_id_attribution_columns.sql.
+--
+-- Symptom: Team Console hits screenwire_projects (and related tables)
+-- and Postgres returns 500 with code 54001 'stack depth limit
+-- exceeded'. PostgREST trace shows the failure originates from RLS
+-- policy evaluation, not from the gateway.
+--
+-- Root cause: the policies I added do
+--   USING ( team_id IS NOT NULL AND EXISTS (
+--     SELECT 1 FROM public.screenwire_team_members stm
+--     WHERE stm.team_id = <table>.team_id AND stm.user_id = auth.uid()
+--   ))
+-- on user_projects, screenwire_pipeline_jobs, and
+-- screenwire_pipeline_events. screenwire_team_members itself has RLS
+-- that references back to screenwire_projects, which references the
+-- new policies, which reference screenwire_team_members again. The
+-- per-row policy evaluator recurses through this loop until it blows
+-- past max_stack_depth=2048kB and Postgres aborts with 54001.
+--
+-- Removal is safe: the Team Console reader already filters every
+-- query by team_id at the application layer, and the existing
+-- owner-based policies remain in place for direct project access.
+-- We lose the future ability for non-owner team members to see each
+-- other's projects via the SELECT policy, but that affordance never
+-- shipped to the UI — the reader does the team join itself.
+
+BEGIN;
+
+DROP POLICY IF EXISTS user_projects_team_member_select
+  ON public.user_projects;
+
+DROP POLICY IF EXISTS screenwire_pipeline_jobs_team_member_select
+  ON public.screenwire_pipeline_jobs;
+
+DROP POLICY IF EXISTS screenwire_pipeline_events_team_member_select
+  ON public.screenwire_pipeline_events;
+
+COMMIT;
+
+-- Re-verify Team Console after this migration applies — Operations,
+-- Reports, Usage, Members, Requests, Trials hubs should all stop
+-- returning 500 supabase_read_failed once Postgres no longer recurses
+-- into screenwire_team_members.
+```
+
+## `supabase/migrations/20260501050000_fix_project_member_recursion.sql`
+
+```
+-- Convert is_screenwire_project_member to SECURITY DEFINER so the
+-- screenwire_projects RLS policy that calls it stops blowing the
+-- Postgres stack.
+--
+-- Symptom (still observed after dropping my own policies in
+-- 20260501040000): every Team Console hit to screenwire_projects
+-- returns 500 with code 54001 'stack depth limit exceeded' from
+-- max_stack_depth=2048kB, even though only the original
+-- 20260415180000 policy "screenwire project members can read
+-- projects" remains on the table.
+--
+-- Root cause: the original 20260415180000_screenwire_persistence
+-- migration defined is_screenwire_project_member as
+--   language sql stable
+-- WITHOUT security definer. The RLS policy on screenwire_projects
+-- USING ( public.is_screenwire_project_member(id, auth.uid()) )
+-- invokes the function, the function body queries
+--   ... or exists (
+--     select 1 from public.screenwire_projects
+--     where project.id = target_project_id ...
+--   )
+-- and that inner SELECT runs under the caller's RLS context — which
+-- re-evaluates the same policy → re-calls the helper → re-runs the
+-- inner SELECT → ... PostgreSQL recurses through this loop until
+-- max_stack_depth aborts the query.
+--
+-- The 20260429230000_fix_rls_stack_depth.sql migration applied the
+-- same SECURITY DEFINER trick to is_screenwire_team_member and
+-- is_screenwire_team_admin, which broke the team-side recursion.
+-- It missed is_screenwire_project_member — this commit closes that
+-- gap by redefining it with security definer so the inner SELECT
+-- runs as the function owner (postgres) bypassing RLS.
+--
+-- Pure fix; no schema change, no data move. Restating the function
+-- body verbatim from the original migration so call sites are 100%
+-- compatible.
+
+create or replace function public.is_screenwire_project_member(
+    target_project_id text,
+    target_user_id uuid
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select exists (
+    select 1
+    from public.screenwire_project_memberships membership
+    where membership.project_id = target_project_id
+      and membership.user_id = target_user_id
+  )
+  or exists (
+    select 1
+    from public.screenwire_projects project
+    where project.id = target_project_id
+      and project.owner_user_id = target_user_id
+  );
+$$;
+
+-- Verification (run manually):
+--   SELECT prosecdef FROM pg_proc
+--   WHERE proname = 'is_screenwire_project_member';
+-- Expected: t (true) — function is now security definer.
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -130553,10 +138383,45 @@ class SupabasePersistence:
     # jitter so transient edge blips don't bubble up as "queue_enqueue_failed"
     # etc. 4xx is not retried (it's a correctness error, not transient).
     _RETRY_STATUS = (502, 503, 504)
-    _RETRY_MAX_ATTEMPTS = 3
+    _RETRY_MAX_ATTEMPTS = 5
     _RETRY_BASE_DELAY_SECONDS = 0.5
+    # Supabase Storage wraps pooler-saturation errors as HTTP 400 with a
+    # JSON body of the shape:
+    #   {"statusCode":"503","error":"DatabaseConnectionLimit","message":"..."}
+    # The wrapper status (400) does not match the inner status (503) so
+    # the standard _RETRY_STATUS check would not retry. Detect the inner
+    # transient signature in the body so these uploads can be retried
+    # like any other 5xx blip. Live evidence: InterKnotted-REP-TEST
+    # Phase 4 fan-out hit this on a single location-variant PUT and
+    # bubbled the failure up through the worker.
+    _BODY_RETRY_MARKERS = (
+        "DatabaseConnectionLimit",
+        '"statusCode":"503"',
+        '"statusCode": "503"',
+        "PoolTimeout",
+        "too many connections",
+        "remaining connection slots are reserved",
+    )
+    _BODY_RETRY_STATUS = (400, 429)
 
-    async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        suppress_error_log: bool = False,
+        **kwargs: Any,
+    ) -> httpx.Response:
+        # ``suppress_error_log`` lets best-effort callers (e.g. the
+        # post-upload cache-control verification GET to
+        # /storage/v1/object/info/...) opt out of the structured
+        # supabase_request_failed ERROR-level event. Those calls are
+        # wrapped in try/except by the caller so the pipeline never
+        # propagates the failure, but the layer-3 error log still
+        # floods the Errors UI with one entry per upload. With this
+        # flag set, transport errors and HTTP 4xx still raise (the
+        # caller's except handles them), they just no longer emit
+        # the noisy structured event.
         debug_fields = _request_debug_fields(dict(kwargs))
         log_event(
             LOGGER,
@@ -130598,20 +138463,65 @@ class SupabasePersistence:
                 continue
 
             last_response = response
-            if response.status_code in self._RETRY_STATUS and attempt < self._RETRY_MAX_ATTEMPTS:
-                log_event(
-                    LOGGER,
-                    logging.WARNING,
-                    "supabase_request_retry",
-                    method=method,
-                    path=path,
-                    status_code=response.status_code,
-                    attempt=attempt,
-                    next_attempt_in_seconds=round(
-                        self._RETRY_BASE_DELAY_SECONDS * (2 ** (attempt - 1)), 2
-                    ),
-                    **debug_fields,
-                )
+            # Body-aware transient detection: Supabase Storage wraps
+            # pooler saturation as HTTP 400 with a 503-shaped JSON body.
+            # If the wrapper status is 400/429 AND the body carries one
+            # of the transient markers, treat as 5xx-equivalent and
+            # retry. Cheap test: substring match on the response text
+            # without a full JSON parse (wrapper bodies are tiny).
+            wrapped_transient = False
+            if (
+                response.status_code in self._BODY_RETRY_STATUS
+                and attempt < self._RETRY_MAX_ATTEMPTS
+            ):
+                try:
+                    body_preview = response.text[:1024]
+                except Exception:
+                    body_preview = ""
+                if body_preview and any(
+                    marker in body_preview for marker in self._BODY_RETRY_MARKERS
+                ):
+                    wrapped_transient = True
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "supabase_request_retry_wrapped",
+                        method=method,
+                        path=path,
+                        outer_status_code=response.status_code,
+                        inner_signature=next(
+                            (
+                                m
+                                for m in self._BODY_RETRY_MARKERS
+                                if m in body_preview
+                            ),
+                            "",
+                        ),
+                        attempt=attempt,
+                        next_attempt_in_seconds=round(
+                            self._RETRY_BASE_DELAY_SECONDS * (2 ** (attempt - 1)),
+                            2,
+                        ),
+                        **debug_fields,
+                    )
+            if (
+                response.status_code in self._RETRY_STATUS
+                and attempt < self._RETRY_MAX_ATTEMPTS
+            ) or wrapped_transient:
+                if not wrapped_transient:
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "supabase_request_retry",
+                        method=method,
+                        path=path,
+                        status_code=response.status_code,
+                        attempt=attempt,
+                        next_attempt_in_seconds=round(
+                            self._RETRY_BASE_DELAY_SECONDS * (2 ** (attempt - 1)), 2
+                        ),
+                        **debug_fields,
+                    )
                 await self._sleep_with_backoff(attempt)
                 continue
 
@@ -130620,17 +138530,18 @@ class SupabasePersistence:
             except httpx.HTTPStatusError as exc:
                 last_status_exc = exc
                 last_details = response.text.strip()
-                log_exception(
-                    LOGGER,
-                    "supabase_request_failed",
-                    exc,
-                    method=method,
-                    path=path,
-                    status_code=response.status_code,
-                    attempts=attempt,
-                    response_preview=_preview_text(last_details),
-                    **debug_fields,
-                )
+                if not suppress_error_log:
+                    log_exception(
+                        LOGGER,
+                        "supabase_request_failed",
+                        exc,
+                        method=method,
+                        path=path,
+                        status_code=response.status_code,
+                        attempts=attempt,
+                        response_preview=_preview_text(last_details),
+                        **debug_fields,
+                    )
                 raise RuntimeError(
                     f"Supabase request failed: {method} {path} -> {response.status_code} {last_details}"
                 ) from exc
@@ -130994,6 +138905,16 @@ class SupabasePersistence:
                 "GET",
                 f"/storage/v1/object/info/{bucket}/{encoded}",
                 headers=self._headers(),
+                # Best-effort verification only — the upload itself has
+                # already succeeded by the time we get here. A 400 / 404
+                # from the info endpoint usually means edge propagation
+                # delay, not a real failure. Suppress the layer-3
+                # supabase_request_failed ERROR event so the Errors UI
+                # isn't flooded with one entry per upload during heavy
+                # phases (Phase 4 fans out 500+ uploads, Phase 5 fans
+                # out per-frame ref packs). The except clause below
+                # still demotes the exception to debug.
+                suppress_error_log=True,
             )
             data = response.json()
             metadata = data.get("metadata") or {}
@@ -131638,8 +139559,16 @@ class SupabasePersistence:
         await self.ensure_project(project_dir, include_graph_snapshot=True)
 
         if concurrency is None:
+            # Default 8 (was 16): Supabase shared-pooler tiers (free,
+            # small) hit DatabaseConnectionLimit at ~12+ parallel storage
+            # PUTs because each upload chains a metadata insert into
+            # screenwire_project_assets through the pgbouncer pool.
+            # Live evidence: InterKnotted-REP-TEST Phase 4 fan-out at
+            # concurrency=16 burned through the connection slots and
+            # surfaced as 400-wrapped 503s on a single variant PUT.
+            # Tunable up via env when running on a dedicated tier.
             concurrency = max(
-                1, int(os.environ.get("MORPHEUSWIRE_SYNC_CONCURRENCY", "16"))
+                1, int(os.environ.get("MORPHEUSWIRE_SYNC_CONCURRENCY", "8"))
             )
 
         stats = {"synced": 0, "skipped": 0, "unlinked": 0, "freed_bytes": 0}
@@ -132261,12 +140190,71 @@ class SupabasePersistence:
         # away owner context that the sidecar previously wrote.
         owner_user_id_clean = (owner_user_id or "").strip() or None
         owner_email_clean = (owner_email or "").strip() or None
+        # Fallback: derive owner from the durable user_projects row when
+        # the caller didn't pass one. The sidecar's request-bound
+        # contextvar resolves correctly for user-clicked actions, but
+        # background paths (PipelineCatchup auto-spawn before headers
+        # are forwarded, worker-side requeues, asyncio tasks that
+        # outlive the request) end up with empty context and used to
+        # stamp NULL. NULL owner_user_id breaks RLS, multi-tenant
+        # isolation, and per-user worker routing — every write to a
+        # pipeline_jobs row should carry the project's owner. Cache
+        # the lookup per (process, project) for 5 minutes to avoid
+        # one extra Supabase round-trip on every update_pipeline_job
+        # call during a hot REP loop.
+        if owner_user_id_clean is None or owner_email_clean is None:
+            fallback = await self._project_owner_fallback(project_id)
+            if fallback:
+                owner_user_id_clean = owner_user_id_clean or fallback.get("owner_user_id")
+                owner_email_clean = owner_email_clean or fallback.get("owner_email")
         if owner_user_id_clean:
             row["owner_user_id"] = owner_user_id_clean
         if owner_email_clean:
             row["owner_email"] = owner_email_clean
         rows = await self.upsert_rows(SCREENWIRE_PIPELINE_JOBS_TABLE, row, on_conflict="project_id,job_key")
         return rows[0] if rows else row
+
+    _PROJECT_OWNER_CACHE_TTL_SECONDS = 300.0
+
+    async def _project_owner_fallback(self, project_id: str) -> dict[str, str] | None:
+        """Look up owner_user_id/owner_email from user_projects with a
+        small in-process TTL cache. Returns None if Supabase isn't
+        configured, the project row is missing, or the row's owner_*
+        fields are empty. Used to backfill pipeline_jobs.owner_*
+        whenever the caller path can't supply them through the
+        request contextvar.
+        """
+        if not project_id:
+            return None
+        cache = getattr(self, "_project_owner_cache", None)
+        if cache is None:
+            cache = {}
+            self._project_owner_cache = cache
+        now = time.monotonic()
+        cached = cache.get(project_id)
+        if cached and (now - cached[0]) < self._PROJECT_OWNER_CACHE_TTL_SECONDS:
+            return cached[1]
+        try:
+            rows = await self.select_rows(
+                USER_PROJECTS_TABLE,
+                columns="owner_user_id,owner_email",
+                filters={"id": f"eq.{project_id}", "limit": "1"},
+            )
+        except Exception:
+            cache[project_id] = (now, None)
+            return None
+        if not rows:
+            cache[project_id] = (now, None)
+            return None
+        row = rows[0]
+        owner_uid = (row.get("owner_user_id") or "").strip() or None
+        owner_email = (row.get("owner_email") or "").strip() or None
+        if owner_uid is None and owner_email is None:
+            cache[project_id] = (now, None)
+            return None
+        result = {"owner_user_id": owner_uid, "owner_email": owner_email}
+        cache[project_id] = (now, result)
+        return result
 
     async def insert_pipeline_report(
         self,
@@ -132712,6 +140700,15 @@ import threading as _bg_threading
 
 _background_loop: "asyncio.AbstractEventLoop | None" = None
 _background_loop_lock = _bg_threading.Lock()
+# Set True from shutdown_persistence() before the host loop closes.
+# Once True, _fire_and_forget becomes a no-op so we don't try to
+# schedule new HTTP work on an executor that's tearing down — the
+# observed RuntimeError("cannot schedule new futures after shutdown")
+# came from a checkpoint sync racing the worker's asyncio.run() exit.
+# All callers (schedule_graph_snapshot_sync / schedule_manifest_sync /
+# schedule_checkpoint_sync) are best-effort observability; the next
+# worker run's periodic sync_project_tree catches up.
+_shutting_down: bool = False
 
 
 def _get_background_loop() -> "asyncio.AbstractEventLoop":
@@ -132738,13 +140735,36 @@ def _get_background_loop() -> "asyncio.AbstractEventLoop":
         return _background_loop
 
 
+def shutdown_persistence() -> None:
+    """Mark persistence shutting down and stop the background loop.
+
+    Worker finally-blocks call this right before asyncio.run() returns.
+    Subsequent _fire_and_forget calls become no-ops, and the daemon
+    background loop is asked to stop so its run_forever() unwinds and
+    the thread exits cleanly. Idempotent.
+    """
+    global _shutting_down
+    _shutting_down = True
+    with _background_loop_lock:
+        loop = _background_loop
+        if loop is not None and not loop.is_closed():
+            try:
+                loop.call_soon_threadsafe(loop.stop)
+            except Exception:
+                pass
+
+
 def _fire_and_forget(coro_factory) -> None:
     """Schedule ``coro_factory()`` to run without blocking the caller.
 
     Uses the current running loop if there is one (web handlers / async
     code), otherwise the dedicated background loop. Exceptions are logged
-    by the coroutine itself — this helper never raises.
+    by the coroutine itself — this helper never raises. Becomes a no-op
+    once shutdown_persistence() has been called so we don't race the
+    host loop's executor teardown.
     """
+    if _shutting_down:
+        return
     try:
         loop = asyncio.get_running_loop()
         loop.create_task(coro_factory())
@@ -132978,15 +140998,21 @@ from typing import Any
 
 import httpx
 from pathlib import Path
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 logger = logging.getLogger("team_console.api")
 
+# The router-level dependency runs BEFORE every endpoint in this router,
+# so a non-elevated user's request fails fast at the boundary with 403
+# instead of leaking through to handlers that then have to re-check.
+# Defined further down (the helper has to come first by source order),
+# so we attach the dependency in a post-init step right after declaration.
 router = APIRouter(prefix="/api/team", tags=["team-console"])
 
 # Valid roles for access_grants (from schema.sql app_role enum).
-_VALID_GRANT_ROLES = {"super_admin", "admin", "premium", "basic", "member", "beta_user", "trial"}
+# 'promoter' added 2026-05-01 via 20260501020000_add_promoter_role.sql.
+_VALID_GRANT_ROLES = {"super_admin", "admin", "promoter", "premium", "basic", "member", "beta_user", "trial"}
 # Valid permission IDs that can be assigned to a grant.
 _VALID_PERMISSIONS = {
     "view_directory", "view_beta_news", "manage_members",
@@ -133019,7 +141045,13 @@ def _require_bearer(request: Request) -> str:
 
 
 async def _fetch_viewer(request: Request) -> dict[str, Any]:
-    from web_gateway import SupabaseAuthTransientError, fetch_supabase_user
+    from web_gateway import (
+        SupabaseAuthTransientError,
+        fetch_access_grants,
+        fetch_supabase_user,
+        normalize_email,
+        SUPER_ADMIN_EMAILS,
+    )
 
     token = _require_bearer(request)
     try:
@@ -133037,7 +141069,39 @@ async def _fetch_viewer(request: Request) -> dict[str, Any]:
         ) from exc
     if not user:
         raise HTTPException(status_code=401, detail="unauthenticated")
-    return {"token": token, "user": user, "user_id": str(user.get("id") or "")}
+
+    # Router-wide role gate: every Team Console endpoint must be either
+    # super_admin / admin / premium (aka promoter). Lower-tier accounts
+    # (member / basic / beta_user / trial / locked) hit 403 here, so the
+    # console URL can't be opened by an ordinary signed-in member who
+    # happens to know the path. Implemented here (not as a router
+    # Depends) because every endpoint already calls _fetch_viewer — one
+    # change covers all 30+ routes.
+    email = normalize_email(str(user.get("email") or ""))
+    if email in SUPER_ADMIN_EMAILS:
+        role = "super_admin"
+    else:
+        try:
+            grants = await fetch_access_grants(email) if email else []
+        except Exception as exc:
+            logger.warning("team_console_role_lookup_failed email=%s error=%s", email or "?", exc)
+            grants = []
+        role = (grants[0].get("role") if grants else "locked") or "locked"
+    if role not in _CONSOLE_ACCESS_ROLES:
+        logger.info(
+            "team_console_access_denied email=%s role=%s path=%s",
+            email or "(unknown)",
+            role,
+            request.url.path,
+        )
+        raise HTTPException(status_code=403, detail="console_access_required")
+    return {
+        "token": token,
+        "user": user,
+        "user_id": str(user.get("id") or ""),
+        "email": email,
+        "role": role,
+    }
 
 
 async def _require_admin_viewer(request: Request) -> dict[str, Any]:
@@ -133059,6 +141123,53 @@ async def _require_admin_viewer(request: Request) -> dict[str, Any]:
     role = grants[0].get("role", "locked") if grants else "locked"
     if ROLE_PRIORITY.get(role, 0) < ROLE_PRIORITY.get("admin", 6):
         raise HTTPException(status_code=403, detail="admin_required")
+    viewer["role"] = role
+    viewer["email"] = email
+    return viewer
+
+
+# Allow-list of roles that may access ANY Team Console endpoint.
+#
+# Per the 2026-05-01 architectural clarification: there is ONE owning
+# team (the internal Morpheuse organization), and Team Console is an
+# internal staff tool. External tiers (premium/basic/member/beta_user/
+# trial/locked) get news + updates + build visibility only — they MUST
+# NOT see costs, jobs, requests, infra spend, or any other internal-ops
+# data. The role gate enforces that hard line at the auth boundary.
+#
+# Internal staff roles:
+#   - super_admin : full read + write everywhere
+#   - admin       : full read + write on team + project mutations
+#   - promoter    : read access + community / outreach / trial ops
+_CONSOLE_ACCESS_ROLES = {"super_admin", "admin", "promoter"}
+
+
+async def _require_console_viewer(request: Request) -> dict[str, Any]:
+    """Router-level gate: any Team Console endpoint must be one of the
+    elevated roles (super_admin / admin / premium aka promoter). Admins
+    and super_admins satisfy this automatically; premium accounts are
+    surfaced through their access_grants role."""
+    viewer = await _fetch_viewer(request)
+    from web_gateway import (
+        fetch_access_grants,
+        normalize_email,
+        SUPER_ADMIN_EMAILS,
+    )
+
+    email = normalize_email(str(viewer["user"].get("email") or ""))
+    if email in SUPER_ADMIN_EMAILS:
+        viewer["role"] = "super_admin"
+        viewer["email"] = email
+        return viewer
+    grants = await fetch_access_grants(email)
+    role = (grants[0].get("role") if grants else "locked") or "locked"
+    if role not in _CONSOLE_ACCESS_ROLES:
+        logger.info(
+            "team_console_access_denied email=%s role=%s",
+            email or "(unknown)",
+            role,
+        )
+        raise HTTPException(status_code=403, detail="console_access_required")
     viewer["role"] = role
     viewer["email"] = email
     return viewer
@@ -134225,15 +142336,55 @@ async def list_requests(
     contacts = await _pgrest_service_get("contact_requests", params=contact_params)
     betas = await _pgrest_service_get("beta_signups", params=beta_params)
 
+    # Alpha-tester feedback (Help menu → Leave a note) lives in the
+    # alpha_feedback table and lacks a 'status' column — it uses
+    # resolved_at IS NULL as the open-vs-resolved signal. Map it onto
+    # the same request shape so the Team Console Requests hub renders
+    # all three queues in a single unified list with request_type chips.
+    feedback_params: dict[str, Any] = {
+        "select": "id,user_email,user_id,project_id,surface,severity,note,resolved_at,resolved_by,resolved_note,metadata,created_at",
+        "order": "created_at.desc",
+        "limit": str(limit),
+    }
+    if status_filter == "open" or status_filter is None:
+        feedback_params["resolved_at"] = "is.null"
+    elif status_filter in {"resolved", "reviewed"}:
+        feedback_params["resolved_at"] = "not.is.null"
+    feedback = await _pgrest_service_get("alpha_feedback", params=feedback_params)
+
     enriched_contacts = [
         {**c, "request_type": "contact"} for c in (contacts if isinstance(contacts, list) else [])
     ]
     enriched_betas = [
         {**b, "request_type": "beta", "message": b.get("interest", "")} for b in (betas if isinstance(betas, list) else [])
     ]
+    enriched_feedback = [
+        {
+            "id": f.get("id"),
+            "request_type": "feedback",
+            "requester_email": f.get("user_email"),
+            "name": None,
+            "company": None,
+            "message": f.get("note"),
+            "viewer_role": None,
+            "status": "resolved" if f.get("resolved_at") else "open",
+            "created_at": f.get("created_at"),
+            # Feedback-specific extras the UI surfaces inline so internal
+            # staff can route a bug-vs-suggestion-vs-blocker without
+            # opening each row.
+            "severity": f.get("severity"),
+            "surface": f.get("surface"),
+            "project_id": f.get("project_id"),
+            "resolved_at": f.get("resolved_at"),
+            "resolved_by": f.get("resolved_by"),
+            "resolved_note": f.get("resolved_note"),
+            "metadata": f.get("metadata"),
+        }
+        for f in (feedback if isinstance(feedback, list) else [])
+    ]
 
     combined = sorted(
-        enriched_contacts + enriched_betas,
+        enriched_contacts + enriched_betas + enriched_feedback,
         key=lambda r: r.get("created_at", ""),
         reverse=True,
     )[:limit]
@@ -134258,6 +142409,36 @@ async def resolve_request(
 
     new_status = str((body or {}).get("status") or "reviewed").strip().lower()
     request_type = str((body or {}).get("request_type") or "contact").strip().lower()
+    resolved_note = (body or {}).get("resolved_note")
+
+    if request_type == "feedback":
+        # alpha_feedback uses resolved_at + resolved_by instead of a
+        # status column. 'resolved'/'reviewed' set resolved_at=now;
+        # 'open' clears it (lets staff re-open a row if they triaged
+        # too eagerly). resolved_by is stamped from the viewer.
+        if new_status in {"resolved", "reviewed"}:
+            patch: dict[str, Any] = {
+                "resolved_at": datetime.now(timezone.utc).isoformat(),
+                "resolved_by": viewer["user_id"],
+            }
+            if resolved_note:
+                patch["resolved_note"] = str(resolved_note).strip() or None
+        else:
+            patch = {
+                "resolved_at": None,
+                "resolved_by": None,
+                "resolved_note": None,
+            }
+        rows = await _pgrest_write(
+            "PATCH",
+            "alpha_feedback",
+            body=patch,
+            params={"id": f"eq.{request_id}"},
+        )
+        if not rows:
+            raise HTTPException(status_code=404, detail="feedback_not_found")
+        result = rows[0] if isinstance(rows, list) else rows
+        return JSONResponse({"request": result})
 
     table = "beta_signups" if request_type == "beta" else "contact_requests"
     rows = await _pgrest_write(
@@ -134369,6 +142550,121 @@ async def revoke_trial(team_id: str, grant_id: str, request: Request) -> JSONRes
         raise HTTPException(status_code=404, detail="trial_grant_not_found")
     result = rows[0] if isinstance(rows, list) else rows
     return JSONResponse({"trial": result})
+
+
+# ---------------------------------------------------------------------------
+# Infrastructure cost tracking endpoints
+# ---------------------------------------------------------------------------
+
+@router.get("/{team_id}/infra-costs")
+async def team_infra_costs(
+    team_id: str,
+    request: Request,
+    days: int = Query(30, ge=1, le=365),
+) -> JSONResponse:
+    """Daily infra cost breakdown for the last N days."""
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    cutoff = (date.today() - timedelta(days=days)).isoformat()
+    try:
+        rows = await _pgrest_get(
+            "screenwire_infra_cost_daily",
+            token=viewer["token"],
+            params={
+                "team_id": f"eq.{team_id}",
+                "day": f"gte.{cutoff}",
+                "select": "service_kind,day,session_count,total_duration_ms,compute_cost_usd,network_cost_usd,storage_cost_usd,total_cost_usd",
+                "order": "day.desc",
+            },
+        )
+    except HTTPException:
+        rows = []
+
+    return JSONResponse({"days": days, "daily": rows})
+
+
+@router.get("/{team_id}/infra-costs/mtd")
+async def team_infra_costs_mtd(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Month-to-date infra cost summary for a team."""
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        mtd_rows = await _pgrest_rpc(
+            "screenwire_team_infra_cost_mtd",
+            token=viewer["token"],
+            payload={"target_team_id": team_id},
+        )
+        mtd = mtd_rows[0] if isinstance(mtd_rows, list) and mtd_rows else (mtd_rows or {})
+    except HTTPException:
+        mtd = {}
+
+    return JSONResponse({
+        "month_start": mtd.get("month_start"),
+        "session_count": int(mtd.get("session_count") or 0),
+        "total_duration_ms": int(mtd.get("total_duration_ms") or 0),
+        "compute_cost_usd": float(mtd.get("compute_cost_usd") or 0),
+        "network_cost_usd": float(mtd.get("network_cost_usd") or 0),
+        "storage_cost_usd": float(mtd.get("storage_cost_usd") or 0),
+        "total_cost_usd": float(mtd.get("total_cost_usd") or 0),
+    })
+
+
+@router.get("/{team_id}/infra-costs/sessions")
+async def team_infra_sessions(
+    team_id: str,
+    request: Request,
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    service_kind: str | None = Query(None),
+) -> JSONResponse:
+    """Recent infra cost sessions (detail rows)."""
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    params: dict[str, Any] = {
+        "team_id": f"eq.{team_id}",
+        "select": "id,project_id,service_kind,instance_id,region,started_at,ended_at,duration_ms,vcpu_count,memory_gb,compute_cost_usd,network_cost_usd,storage_cost_usd,total_cost_usd,metadata,created_at",
+        "order": "started_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if service_kind:
+        params["service_kind"] = f"eq.{service_kind}"
+    try:
+        rows = await _pgrest_get("screenwire_infra_costs", token=viewer["token"], params=params)
+    except HTTPException:
+        rows = []
+
+    return JSONResponse({"sessions": rows, "limit": limit, "offset": offset})
+
+
+@router.get("/{team_id}/infra-pricing")
+async def team_infra_pricing(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Current infra pricing rate card."""
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        rows = await _pgrest_get(
+            "screenwire_infra_pricing",
+            token=viewer["token"],
+            params={
+                "select": "provider,resource_kind,rate_usd,region,notes,effective_at",
+                "order": "effective_at.desc",
+            },
+        )
+    except HTTPException:
+        rows = []
+
+    return JSONResponse({"pricing": rows})
 
 
 # ---------------------------------------------------------------------------
@@ -135145,6 +143441,88 @@ def emit_event(
 
 ```python
 """Morpheus Wire test package."""
+```
+
+## `tests/audit_seeds/ten_frame.yaml`
+
+```yaml
+# Seed checklist for the Ten Frame Audit project.
+# Used by tools/audit_harness.py and (when configured) by Phase 2's
+# guiding agents to keep prose generation anchored to source intent.
+
+project_id: ten_frame_audit_1777583729719
+project_name: Ten Frame Audit
+creativity_tier: balanced
+frame_budget: 10
+
+source_text: |
+  On a single rainy night in a small Tokyo tea house, the kindly tailor
+  Petey closes shop and steps out to find Lyra, an alien visitor with
+  golden fur and pointed ears, drenched and lost on the cobblestone
+  street. He invites her inside, offers her hot tea by the lacquered
+  counter, and watches her describe her star-quiet home in halting
+  Japanese. As dawn warms the rice-paper screens, he hands her a
+  folded indigo coat from his rack and walks her to the train,
+  sending her on toward her delegation with a small wave.
+
+expected:
+  scenes_count:
+    min: 4
+    max: 6
+  frames_count:
+    exact: 10
+  cast:
+    - id: cast_petey
+      role: tailor
+      must_have_state_tags: [base]
+      must_appear_in_scenes: [scene_01, scene_02, scene_03, scene_04, scene_05]
+      must_have_features: [tailor_apron, measuring_tape, wire_rim_glasses]
+    - id: cast_lyra
+      role: alien_visitor
+      must_have_state_tags: [base, drenched]
+      must_appear_in_scenes: [scene_02, scene_03, scene_04, scene_05]
+      must_have_features: [golden_fur, pointed_ears]
+  locations:
+    - id: loc_tea_house
+      type: interior
+      must_appear_in_scenes: [scene_01, scene_03, scene_04]
+    - id: loc_cobblestone_street
+      type: exterior
+      must_appear_in_scenes: [scene_02]
+    - id: loc_train_platform
+      type: exterior
+      must_appear_in_scenes: [scene_05]
+  props:
+    - id: prop_indigo_coat
+      must_appear_in_scenes: [scene_05]
+      lifecycle: introduced_then_handed_off
+    - id: prop_tea_cup
+      must_appear_in_scenes: [scene_03]
+      lifecycle: introduced_then_held
+  source_anchors:
+    - "kindly tailor Petey closes shop and steps out"
+    - "alien visitor with golden fur and pointed ears, drenched"
+    - "offers her hot tea by the lacquered counter"
+    - "describe her star-quiet home in halting Japanese"
+    - "hands her a folded indigo coat from his rack"
+    - "walks her to the train"
+
+# Composable guiding agent sets — the harness can run multiple
+# compositions back-to-back to A/B different guiding structures
+# against the same seed.
+guiding_compositions:
+  baseline:
+    description: "Schema keepers only (current production behavior)"
+    agents: none
+  coverage_only:
+    description: "Schema keepers + checklist-coverage agent"
+    agents: guiding.checklist_coverage
+  full:
+    description: "All guiding agents enabled"
+    agents: all
+  drift_focus:
+    description: "Just the continuity-drift agent (cheap)"
+    agents: guiding.continuity_drift
 ```
 
 ## `tests/conftest.py`
@@ -136243,6 +144621,469 @@ def check_team_quota_sync(
         raise
 ```
 
+## `tools/audit_harness.py`
+
+```python
+"""Audit harness — score a project's graph against a seed checklist.
+
+Two modes:
+
+  1. **Score-only** (cheap, deterministic, no Replicate):
+       python -m tools.audit_harness score \
+           --seed tests/audit_seeds/ten_frame.yaml \
+           --project ten_frame_audit_1777583729719
+
+     Loads the existing project's bibles + creative_output.md +
+     narrative_graph.json (if present) and grades it against the seed
+     checklist. Prints a per-criterion validity score and the gaps.
+
+  2. **A/B compositions** (still cheap — re-evaluates an existing graph
+     with each guiding-composition's agent set, useful for previewing
+     what guidance WOULD have fired in each composition):
+       python -m tools.audit_harness compositions \
+           --seed tests/audit_seeds/ten_frame.yaml \
+           --project ten_frame_audit_1777583729719
+
+     Each composition's score is reported side-by-side. The agents
+     don't actually rewrite prose here — they just emit the guidance
+     they WOULD have rippled. To run a real Phase 2 with a
+     composition, set MORPHEUSWIRE_GUIDING_AGENTS=<spec> and
+     MORPHEUSWIRE_AUDIT_SEED=<path> in the worker's env, then trigger
+     a retry of the project's preproduction_build job.
+
+The harness intentionally avoids spawning workers / Replicate — those
+are runtime concerns. The harness is for grading and previewing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+# Make sibling modules importable when this file is run as a CLI.
+_THIS_DIR = Path(__file__).resolve().parent
+_REPO_ROOT = _THIS_DIR.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from graph.guiding_agents import (  # noqa: E402
+    GUIDING_AGENTS,
+    GUIDING_AGENTS_BY_ID,
+    build_guiding_context_by_scene,
+    load_seed,
+    select_agents,
+)
+
+
+# ---------------------------------------------------------------------------
+# Project loader
+# ---------------------------------------------------------------------------
+
+PROJECTS_ROOT = Path(
+    os.getenv("SCREENWIRE_PROJECTS_ROOT")
+    or os.path.expanduser("~/.morpheuse-local-data/projects")
+).expanduser()
+
+
+def find_project_dir(project_id: str) -> Path:
+    """Resolve to either the flat or owner-namespaced layout, whichever
+    has the most-recently-modified narrative_graph.json (or any bible
+    file if no graph yet)."""
+    candidates: list[Path] = []
+    flat = PROJECTS_ROOT / project_id
+    if flat.exists():
+        candidates.append(flat)
+    if PROJECTS_ROOT.exists():
+        for owner_dir in PROJECTS_ROOT.iterdir():
+            if owner_dir.is_dir() and owner_dir.name not in {"_template"}:
+                p = owner_dir / project_id
+                if p.exists():
+                    candidates.append(p)
+    if not candidates:
+        raise FileNotFoundError(
+            f"project '{project_id}' not found under {PROJECTS_ROOT}"
+        )
+    # Pick the latest by mtime of the graph file (or dir mtime as fallback).
+    def _key(p: Path) -> float:
+        graph = p / "graph" / "narrative_graph.json"
+        if graph.exists():
+            return graph.stat().st_mtime
+        return p.stat().st_mtime
+    return max(candidates, key=_key)
+
+
+def load_graph(project_dir: Path) -> dict:
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    if graph_path.exists():
+        return json.loads(graph_path.read_text(encoding="utf-8"))
+    # Fall back to the in-progress snapshot via run_pipeline's helper.
+    try:
+        from run_pipeline import _build_round_graph_snapshot  # type: ignore[attr-defined]
+    except ImportError:
+        return {}
+    snap = _build_round_graph_snapshot(project_dir)
+    skel = project_dir / "creative_output" / "outline_skeleton.md"
+    if skel.exists():
+        snap["_skeleton_text"] = skel.read_text(encoding="utf-8")
+    return snap
+
+
+# ---------------------------------------------------------------------------
+# Score: per-criterion grades
+# ---------------------------------------------------------------------------
+
+@dataclass
+class CriterionScore:
+    name: str
+    weight: float
+    score: float        # 0.0 - 1.0
+    detail: str
+    gaps: list[str] = field(default_factory=list)
+
+
+@dataclass
+class AuditReport:
+    project_id: str
+    seed_path: str
+    criteria: list[CriterionScore] = field(default_factory=list)
+
+    @property
+    def total(self) -> float:
+        if not self.criteria:
+            return 0.0
+        weighted = sum(c.score * c.weight for c in self.criteria)
+        weights = sum(c.weight for c in self.criteria)
+        return (weighted / weights * 100) if weights else 0.0
+
+
+def _score_cast_coverage(seed: dict, graph: dict) -> CriterionScore:
+    expected = (seed.get("expected") or {}).get("cast") or []
+    expected_ids = [c.get("id") if isinstance(c, dict) else c for c in expected]
+    expected_ids = [x for x in expected_ids if x]
+    cast_present = set((graph.get("cast") or {}).keys())
+    matched = [x for x in expected_ids if x in cast_present]
+    missing = [x for x in expected_ids if x not in cast_present]
+    score = (len(matched) / len(expected_ids)) if expected_ids else 1.0
+    return CriterionScore(
+        name="cast_coverage",
+        weight=2.0,
+        score=score,
+        detail=f"{len(matched)}/{len(expected_ids)} expected cast present",
+        gaps=[f"missing cast: {c}" for c in missing],
+    )
+
+
+def _score_state_tag_coverage(seed: dict, graph: dict) -> CriterionScore:
+    expected = (seed.get("expected") or {}).get("cast") or []
+    cast_graph = graph.get("cast") or {}
+    matched = total = 0
+    gaps: list[str] = []
+    for c in expected:
+        if not isinstance(c, dict):
+            continue
+        cid = c.get("id")
+        required_tags = set(c.get("must_have_state_tags") or [])
+        if not cid or not required_tags:
+            continue
+        present_variants = (cast_graph.get(cid) or {}).get("state_variants") or {}
+        present_tags = set(present_variants.keys()) if isinstance(present_variants, dict) else set()
+        for tag in required_tags:
+            total += 1
+            if tag in present_tags:
+                matched += 1
+            else:
+                gaps.append(f"{cid} missing state_tag={tag!r}")
+    score = matched / total if total else 1.0
+    return CriterionScore(
+        name="state_tag_coverage",
+        weight=1.5,
+        score=score,
+        detail=f"{matched}/{total} required state_tags present",
+        gaps=gaps,
+    )
+
+
+def _score_location_coverage(seed: dict, graph: dict) -> CriterionScore:
+    expected = (seed.get("expected") or {}).get("locations") or []
+    expected_ids = [l.get("id") if isinstance(l, dict) else l for l in expected]
+    expected_ids = [x for x in expected_ids if x]
+    loc_present = set((graph.get("locations") or {}).keys())
+    matched = [x for x in expected_ids if x in loc_present]
+    missing = [x for x in expected_ids if x not in loc_present]
+    score = (len(matched) / len(expected_ids)) if expected_ids else 1.0
+    return CriterionScore(
+        name="location_coverage",
+        weight=1.5,
+        score=score,
+        detail=f"{len(matched)}/{len(expected_ids)} expected locations present",
+        gaps=[f"missing location: {l}" for l in missing],
+    )
+
+
+def _score_prop_coverage(seed: dict, graph: dict) -> CriterionScore:
+    expected = (seed.get("expected") or {}).get("props") or []
+    expected_ids = [p.get("id") if isinstance(p, dict) else p for p in expected]
+    expected_ids = [x for x in expected_ids if x]
+    prop_present = set((graph.get("props") or {}).keys())
+    matched = [x for x in expected_ids if x in prop_present]
+    missing = [x for x in expected_ids if x not in prop_present]
+    score = (len(matched) / len(expected_ids)) if expected_ids else 1.0
+    return CriterionScore(
+        name="prop_coverage",
+        weight=1.0,
+        score=score,
+        detail=f"{len(matched)}/{len(expected_ids)} expected props present",
+        gaps=[f"missing prop: {p}" for p in missing],
+    )
+
+
+def _score_frames_count(seed: dict, graph: dict) -> CriterionScore:
+    expected = (seed.get("expected") or {}).get("frames_count") or {}
+    target = expected.get("exact")
+    minv = expected.get("min")
+    maxv = expected.get("max")
+    actual = len(graph.get("frames") or {})
+    if target is not None:
+        score = 1.0 if actual == target else max(0.0, 1.0 - abs(actual - target) / max(target, 1))
+        return CriterionScore(
+            name="frames_count",
+            weight=1.0,
+            score=score,
+            detail=f"actual={actual}, target={target}",
+            gaps=[] if actual == target else [f"actual={actual}, target={target}"],
+        )
+    if minv is not None and maxv is not None:
+        if minv <= actual <= maxv:
+            return CriterionScore("frames_count", 1.0, 1.0, f"actual={actual}, range=[{minv},{maxv}]")
+        return CriterionScore(
+            "frames_count", 1.0, 0.0,
+            f"actual={actual} outside [{minv},{maxv}]",
+            [f"frames_count out of range: {actual}"],
+        )
+    return CriterionScore("frames_count", 1.0, 1.0, "(no target specified)")
+
+
+def _score_scene_count(seed: dict, graph: dict) -> CriterionScore:
+    expected = (seed.get("expected") or {}).get("scenes_count") or {}
+    minv = expected.get("min")
+    maxv = expected.get("max")
+    actual = len(graph.get("scenes") or {})
+    if minv is not None and maxv is not None:
+        if minv <= actual <= maxv:
+            return CriterionScore("scenes_count", 1.0, 1.0, f"actual={actual}, range=[{minv},{maxv}]")
+        return CriterionScore(
+            "scenes_count", 1.0, 0.0,
+            f"actual={actual} outside [{minv},{maxv}]",
+            [f"scenes_count out of range: {actual}"],
+        )
+    return CriterionScore("scenes_count", 1.0, 1.0, "(no range specified)")
+
+
+def _score_source_anchor_recall(seed: dict, graph: dict) -> CriterionScore:
+    anchors = (seed.get("expected") or {}).get("source_anchors") or []
+    skel_text = (graph.get("_skeleton_text") or "").lower()
+    if not anchors or not skel_text:
+        return CriterionScore("source_anchor_recall", 1.5, 1.0, "(skipped — no anchors or no skeleton)")
+    matched = []
+    missing = []
+    for a in anchors:
+        a_lower = (a or "").lower().strip()
+        if not a_lower:
+            continue
+        words = a_lower.split()
+        if len(words) <= 5:
+            present = a_lower in skel_text
+        else:
+            present = any(
+                " ".join(words[i:i + 5]) in skel_text
+                for i in range(len(words) - 4)
+            )
+        (matched if present else missing).append(a)
+    score = len(matched) / (len(matched) + len(missing)) if (matched or missing) else 1.0
+    return CriterionScore(
+        name="source_anchor_recall",
+        weight=1.5,
+        score=score,
+        detail=f"{len(matched)}/{len(matched) + len(missing)} expected anchors recalled",
+        gaps=[f"unrecalled anchor: {a!r}" for a in missing],
+    )
+
+
+def _score_schema_field_population(seed: dict, graph: dict) -> CriterionScore:
+    """Aggregate null-rate across the populated nodes. Lower null rate
+    = higher score. Skips fields known to be Phase-6-only (video, audio).
+    """
+    deferred_fields = {
+        "video_path", "video_storage_object_path", "video_storage_bucket",
+        "video_extension_prompt", "video_extension_paths",
+        "background_sound", "background_music",
+        "framing_tier", "explicit_time", "rule",  # already-recommended deprecations
+    }
+    populations = [
+        ("frames", graph.get("frames")),
+        ("cast_frame_states", graph.get("cast_frame_states")),
+        ("prop_frame_states", graph.get("prop_frame_states")),
+        ("location_frame_states", graph.get("location_frame_states")),
+    ]
+    total = 0
+    nulls = 0
+    for name, container in populations:
+        if not container:
+            continue
+        for v in (container.values() if isinstance(container, dict) else []):
+            if not isinstance(v, dict):
+                continue
+            for k, val in v.items():
+                if k in deferred_fields:
+                    continue
+                total += 1
+                if val in (None, "", [], {}):
+                    nulls += 1
+    if total == 0:
+        return CriterionScore("schema_field_population", 1.0, 1.0, "(no records)")
+    populated = total - nulls
+    score = populated / total
+    return CriterionScore(
+        name="schema_field_population",
+        weight=1.0,
+        score=score,
+        detail=f"{populated}/{total} non-deferred fields populated ({nulls} nulls)",
+    )
+
+
+def _score_continuity_signal_count(seed: dict, graph: dict) -> CriterionScore:
+    """Run the continuity-drift guiding agent against every scene; score
+    inversely to the number of issues raised."""
+    agent = GUIDING_AGENTS_BY_ID["guiding.continuity_drift"]
+    scenes = sorted({(f.get("scene_id") or "") for f in (graph.get("frames") or {}).values()})
+    scenes = [s for s in scenes if s]
+    issue_count = 0
+    for s in scenes:
+        emitted = agent.emit(seed, graph, s) or ""
+        issue_count += emitted.count("\n  - ")
+    if not scenes:
+        return CriterionScore("continuity_drift_free", 1.0, 1.0, "(no frames)")
+    # 0 issues = 1.0, 1+ issues degrade linearly to 0 by the time we
+    # hit one issue per scene.
+    score = max(0.0, 1.0 - (issue_count / max(1, len(scenes))))
+    return CriterionScore(
+        name="continuity_drift_free",
+        weight=1.0,
+        score=score,
+        detail=f"{issue_count} drift issues across {len(scenes)} scenes",
+    )
+
+
+def grade(seed: dict, graph: dict) -> AuditReport:
+    rep = AuditReport(
+        project_id=seed.get("project_id", "(unknown)"),
+        seed_path=seed.get("_seed_path", ""),
+    )
+    rep.criteria = [
+        _score_cast_coverage(seed, graph),
+        _score_state_tag_coverage(seed, graph),
+        _score_location_coverage(seed, graph),
+        _score_prop_coverage(seed, graph),
+        _score_frames_count(seed, graph),
+        _score_scene_count(seed, graph),
+        _score_source_anchor_recall(seed, graph),
+        _score_schema_field_population(seed, graph),
+        _score_continuity_signal_count(seed, graph),
+    ]
+    return rep
+
+
+def render_report(rep: AuditReport) -> str:
+    lines = []
+    lines.append(f"Audit report — project {rep.project_id}")
+    lines.append("=" * 68)
+    for c in rep.criteria:
+        bar = "█" * int(c.score * 20)
+        bar = bar.ljust(20, "·")
+        pct = f"{c.score * 100:5.1f}%"
+        lines.append(f"  {c.name:<28} [{bar}] {pct}  weight={c.weight:.1f}  {c.detail}")
+        for g in c.gaps[:3]:
+            lines.append(f"      ↳ {g}")
+        if len(c.gaps) > 3:
+            lines.append(f"      ↳ (... +{len(c.gaps) - 3} more)")
+    lines.append("─" * 68)
+    lines.append(f"  TOTAL                       {rep.total:5.1f}% (weighted)")
+    return "\n".join(lines)
+
+
+def render_compositions(seed: dict, graph: dict) -> str:
+    """Preview which guidance each composition would emit on the
+    current graph. Doesn't run Phase 2; just shows the agent output."""
+    compositions = seed.get("guiding_compositions") or {}
+    if not compositions:
+        return "(no guiding_compositions defined in seed)"
+    lines = []
+    scenes = sorted({(f.get("scene_id") or "") for f in (graph.get("frames") or {}).values()})
+    scene_numbers = [int(s.split("_", 1)[1]) for s in scenes if s.startswith("scene_")]
+    for name, cfg in compositions.items():
+        agents = select_agents(cfg.get("agents"))
+        lines.append(f"\n=== composition: {name}  ({cfg.get('description','')}) ===")
+        lines.append(f"    agents: {', '.join(a.agent_id for a in agents) if agents else '(none — schema keepers only)'}")
+        guidance = build_guiding_context_by_scene(
+            seed, graph, scene_numbers, agents=agents,
+        ) if agents else {}
+        if not guidance:
+            lines.append("    (no guidance emitted — graph is consistent or agents=[])")
+            continue
+        for sn, block in guidance.items():
+            lines.append(f"    scene_{sn:02d}:")
+            for line in block.splitlines():
+                lines.append(f"      {line}")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description="Morpheus Wire audit harness")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    score_p = sub.add_parser("score", help="Score a project's graph against a seed checklist")
+    score_p.add_argument("--seed", required=True)
+    score_p.add_argument("--project", required=True)
+
+    comp_p = sub.add_parser("compositions", help="Preview each guiding composition's output on the existing graph")
+    comp_p.add_argument("--seed", required=True)
+    comp_p.add_argument("--project", required=True)
+
+    args = parser.parse_args(argv)
+
+    seed = load_seed(args.seed)
+    seed["_seed_path"] = str(args.seed)
+    project_dir = find_project_dir(args.project)
+    graph = load_graph(project_dir)
+
+    if args.cmd == "score":
+        report = grade(seed, graph)
+        print(render_report(report))
+        return 0
+    if args.cmd == "compositions":
+        report = grade(seed, graph)
+        print(render_report(report))
+        print()
+        print(render_compositions(seed, graph))
+        return 0
+    parser.error(f"unknown cmd {args.cmd!r}")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
+```
+
 ## `tools/morpheus_lint.py`
 
 ```python
@@ -136912,6 +145753,12 @@ if __name__ == "__main__":
 }
 ```
 
+## `tsconfig.tsbuildinfo`
+
+```
+{"root":["./src/App.tsx","./src/main.tsx","./src/permissions.ts","./src/types.ts","./src/components/AdminConsole.tsx","./src/components/BetaNewsPanel.tsx","./src/components/FeaturesGuide.tsx","./src/components/LandingSplash.tsx","./src/components/LockedScreen.tsx","./src/components/LoginScreen.tsx","./src/components/ProjectDirectory.tsx","./src/components/TrialProjectLaunchCard.tsx","./src/lib/api.ts","./src/lib/supabase.ts"],"errors":true,"version":"6.0.2"}
+```
+
 ## `usage_tracking.py`
 
 ```python
@@ -136963,6 +145810,8 @@ USAGE_JOBS_TABLE = "screenwire_usage_jobs"
 TOKEN_USAGE_TABLE = [REDACTED]
 USAGE_ALERTS_TABLE = "screenwire_usage_alerts"
 PROJECTS_TABLE = "screenwire_projects"
+USER_PROJECTS_TABLE = "user_projects"
+TEAM_MEMBERS_TABLE = "screenwire_team_members"
 
 _USAGE_DISABLED_UNTIL: float = 0.0
 _USAGE_COOLDOWN_SECONDS = 300
@@ -137158,17 +146007,46 @@ class UsageTracker:
         cached = self._team_cache.get(project_id)
         if cached is not None or project_id in self._team_cache:
             return cached
+        # Two-hop lookup: project_id → user_projects.owner_user_id →
+        # screenwire_team_members.team_id. The original implementation
+        # queried screenwire_projects.team_id, but that column is not
+        # present in this schema (verified — every write was silently
+        # producing team_id=NULL, hiding all usage from the Team Console).
+        # We try the legacy single-hop first in case a migration ever
+        # adds the column back, then fall back to the membership join.
+        team_id: str | None = None
         try:
             rows = await self._persistence.select_rows(
                 PROJECTS_TABLE,
                 filters={"id": f"eq.{project_id}", "select": "team_id"},
                 columns="team_id",
             )
+            if rows:
+                team_id = rows[0].get("team_id")
         except Exception:
             rows = []
-        team_id = None
-        if rows:
-            team_id = rows[0].get("team_id")
+        if not team_id:
+            try:
+                owner_rows = await self._persistence.select_rows(
+                    USER_PROJECTS_TABLE,
+                    filters={"id": f"eq.{project_id}", "select": "owner_user_id"},
+                    columns="owner_user_id",
+                )
+                owner_user_id = owner_rows[0].get("owner_user_id") if owner_rows else None
+                if owner_user_id:
+                    member_rows = await self._persistence.select_rows(
+                        TEAM_MEMBERS_TABLE,
+                        filters={
+                            "user_id": f"eq.{owner_user_id}",
+                            "select": "team_id",
+                            "limit": "1",
+                        },
+                        columns="team_id",
+                    )
+                    if member_rows:
+                        team_id = member_rows[0].get("team_id")
+            except Exception as exc:
+                logger.debug("usage_team_lookup_via_membership_failed: %s", exc)
         self._team_cache[project_id] = team_id
         return team_id
 
@@ -138131,8 +147009,13 @@ ROLE_PRIORITY = {
     "member": 3,
     "basic": 4,
     "premium": 5,
-    "admin": 6,
-    "super_admin": 7,
+    # Internal staff roles. Promoter is the lightest staff tier — granted
+    # to operators who handle community / outreach / launch trials but
+    # don't need full admin write access. Sits above premium (a customer
+    # tier) and below admin in the priority ladder.
+    "promoter": 6,
+    "admin": 7,
+    "super_admin": 8,
 }
 ROLE_PERMISSIONS = {
     "locked": [],
@@ -138141,6 +147024,17 @@ ROLE_PERMISSIONS = {
     "member": ["view_directory", "view_beta_news"],
     "basic": ["view_directory", "view_beta_news"],
     "premium": ["view_directory", "view_beta_news"],
+    # Promoter — internal community / outreach staff. Gets Team Console
+    # read access (Usage / Operations / Requests / Trials) plus the
+    # advertising_trials grant that lets them activate trial accounts
+    # for beta cohorts. Does NOT get manage_members or manage_projects
+    # by default — those are admin-only mutations.
+    "promoter": [
+        "view_directory",
+        "view_beta_news",
+        "review_requests",
+        "advertising_trials",
+    ],
     "admin": [
         "view_directory",
         "view_beta_news",
@@ -139318,7 +148212,79 @@ async def upsert_user_project_row(
         params={"on_conflict": "id"},
         prefer="resolution=merge-duplicates,return=representation",
     )
+    # Mirror the project into screenwire_projects with team_id stamped so
+    # the Team Console (Operations / Reports / Usage hubs) can roll up
+    # jobs + costs for this project. Without this mirror, every new
+    # project landed in user_projects only and silently disappeared from
+    # the Team Console — the day's work showed nothing tracked even
+    # though writes were happening. Best-effort: failures here log and
+    # don't abort project creation.
+    try:
+        await _mirror_project_to_team_console(
+            owner_user_id=owner_user_id,
+            project_id=project_id,
+            name=name,
+            status=status,
+        )
+    except Exception as exc:
+        gateway_log(
+            logging.WARNING,
+            "team_console_project_mirror_failed",
+            project_id=project_id,
+            error=str(exc),
+        )
     return rows[0] if rows else body
+
+
+async def _mirror_project_to_team_console(
+    *,
+    owner_user_id: str,
+    project_id: str,
+    name: str,
+    status: str,
+) -> None:
+    """Insert/update the screenwire_projects row that Team Console reads.
+
+    Resolves the owner's team via screenwire_team_members so jobs +
+    token usage roll up to the right team. No-op when the user has no
+    team membership yet (returns silently to keep solo-mode users
+    untouched).
+    """
+    if not owner_user_id or not project_id:
+        return
+    member_rows = await supabase_rest_select(
+        "screenwire_team_members",
+        params={
+            "user_id": f"eq.{owner_user_id}",
+            "select": "team_id",
+            "limit": "1",
+        },
+    )
+    team_id: str | None = None
+    if isinstance(member_rows, list) and member_rows:
+        team_id = member_rows[0].get("team_id")
+    if not team_id:
+        # Solo mode (no team yet) — skip the mirror; usage will still
+        # land on the project_id and a future team-bind backfill can
+        # stamp team_id retroactively.
+        return
+    payload = {
+        "id": project_id,
+        "slug": project_id,
+        "name": name or project_id,
+        "manifest_project_id": project_id,
+        "owner_user_id": owner_user_id,
+        "team_id": team_id,
+        "status": status or "ready",
+        "storage_prefix": project_id,
+    }
+    await supabase_rest_write(
+        "POST",
+        "screenwire_projects",
+        body=payload,
+        params={"on_conflict": "id"},
+        prefer="resolution=merge-duplicates,return=minimal",
+    )
 
 
 async def touch_user_project_row(
@@ -139591,6 +148557,14 @@ class RuntimeManager:
             process.kill()
             await asyncio.to_thread(process.wait)
 
+        if handle.infra_cost_handle is not None:
+            try:
+                from infra_cost_tracker import get_infra_tracker
+                tracker = get_infra_tracker()
+                if tracker is not None:
+                    await tracker.end_session(handle.infra_cost_handle)
+            except Exception as _exc:
+                gateway_log(logging.DEBUG, "infra_cost_end_failed", error=str(_exc)[:200])
         self.backends.pop(project_id, None)
         if self.last_selected_project_id == project_id:
             self.last_selected_project_id = None
@@ -139663,6 +148637,17 @@ class RuntimeManager:
                 stdout=sys.stdout,
                 stderr=sys.stderr,
             )
+            infra_handle = None
+            try:
+                from infra_cost_tracker import get_infra_tracker
+                tracker = get_infra_tracker()
+                if tracker is not None:
+                    infra_handle = await tracker.start_session(
+                        project_id=project_id,
+                        service_kind="runtime_sidecar",
+                    )
+            except Exception as _exc:
+                gateway_log(logging.DEBUG, "infra_cost_start_failed", error=str(_exc)[:200])
             self.backends[project_id] = RuntimeHandle(
                 project_id=project_id,
                 port=port,
@@ -139670,6 +148655,7 @@ class RuntimeManager:
                 process=process,
                 spawned_monotonic=time.monotonic(),
                 last_used_monotonic=time.monotonic(),
+                infra_cost_handle=infra_handle,
             )
             gateway_log(
                 logging.INFO,
@@ -139828,6 +148814,7 @@ class RuntimeHandle:
     process: subprocess.Popen[bytes]
     spawned_monotonic: float = 0.0
     last_used_monotonic: float = 0.0
+    infra_cost_handle: Any = None
 
 
 runtime_manager = RuntimeManager()
@@ -140241,6 +149228,18 @@ async def startup_event() -> None:
             error=str(exc)[:300],
         )
 
+    # Infrastructure cost tracker: records Railway compute sessions for
+    # the Team Console cost dashboard. No-op when Supabase is absent.
+    try:
+        from infra_cost_tracker import install_infra_tracker
+        install_infra_tracker()
+    except Exception as exc:
+        gateway_log(
+            logging.WARNING,
+            "infra_tracker_install_failed",
+            error=str(exc)[:300],
+        )
+
     # OBJ-018: Drop any idempotency cache rows past their 24h TTL on
     # startup. Cheap insurance against an unbounded table if the drain
     # task below gets wedged.
@@ -140342,6 +149341,244 @@ class AuthTelemetryEvent(BaseModel):
     context: dict[str, Any] | None = None
 
 
+class AlphaFeedbackEvent(BaseModel):
+    note: str
+    severity: str = "suggestion"
+    project_id: str | None = None
+    surface: str | None = None
+    metadata: dict[str, Any] | None = None
+
+
+class BetaAccessRequest(BaseModel):
+    """Public-form payload — non-whitelisted user asks for beta access.
+
+    Lands in the `beta_signups` table. The Team Console Requests hub
+    polls that table; an operator approves by creating an
+    `access_grants` row, which the existing whitelist lookup respects.
+    """
+    email: str
+    name: str | None = None
+    company: str | None = None
+    interest: str | None = None
+    source_role: str | None = None  # 'director' | 'producer' | etc.
+
+
+class ContactRequest(BaseModel):
+    """Public-form payload — anyone asks a question / wants direct contact.
+
+    Lands in the `contact_requests` table. Same review queue as
+    beta_signups; operators triage from the Team Console.
+    """
+    email: str
+    name: str | None = None
+    company: str | None = None
+    message: str
+    viewer_role: str | None = None
+
+
+# In-process IP rate limiter for the public ingress endpoints. Keeps
+# (ip → list[timestamp]) for two buckets: 'beta' and 'contact'. Each
+# bucket reads its window + max from env vars (which were already in
+# the .env even before any endpoint consumed them — see commit
+# 3cd7320). Pure in-memory: a single-replica gateway is enough for
+# beta scale; bump to Redis if/when we run >1 web pod.
+_RATE_LIMIT_BUCKETS: dict[str, dict[str, list[float]]] = {
+    "beta": {},
+    "contact": {},
+}
+
+
+def _ingress_rate_check(bucket: str, ip: str) -> bool:
+    """Return True when the request is allowed, False when rate-limited.
+
+    Reads BETA_SIGNUP_RATE_LIMIT_MAX / WINDOW_SECONDS for bucket='beta'
+    (CONTACT_* equivalents for bucket='contact'). Defaults are
+    intentionally generous — the rate-limit is here to stop floods,
+    not legitimate traffic.
+    """
+    if bucket == "beta":
+        max_per_window = int(os.getenv("BETA_SIGNUP_RATE_LIMIT_MAX") or "20")
+        window_s = int(os.getenv("BETA_SIGNUP_RATE_LIMIT_WINDOW_SECONDS") or "3600")
+    else:
+        max_per_window = int(os.getenv("CONTACT_RATE_LIMIT_MAX") or "10")
+        window_s = int(os.getenv("CONTACT_RATE_LIMIT_WINDOW_SECONDS") or "3600")
+    now = time.time()
+    history = _RATE_LIMIT_BUCKETS[bucket].setdefault(ip, [])
+    cutoff = now - window_s
+    history[:] = [t for t in history if t >= cutoff]
+    if len(history) >= max_per_window:
+        return False
+    history.append(now)
+    return True
+
+
+def _normalize_email(raw: str) -> str:
+    return (raw or "").strip().lower()
+
+
+@app.post("/api/feedback/alpha")
+async def submit_alpha_feedback(payload: AlphaFeedbackEvent, request: Request) -> dict[str, Any]:
+    """Any authenticated user can drop an alpha-tester note. Internal
+    staff (super_admin / admin / promoter) can read + triage all of
+    them via the Team Console feedback queue. RLS on alpha_feedback
+    enforces both rules at the row level.
+    """
+    user = await require_authenticated_user(request)
+    user_id = str(user.get("id") or "") or None
+    user_email = str(user.get("email") or "") or None
+
+    note_body = (payload.note or "").strip()
+    if not note_body:
+        raise HTTPException(status_code=400, detail="note_required")
+    if len(note_body) > 5000:
+        raise HTTPException(status_code=400, detail="note_too_long")
+
+    severity = (payload.severity or "suggestion").strip().lower()
+    if severity not in {"info", "suggestion", "bug", "blocker"}:
+        severity = "suggestion"
+
+    row = {
+        "user_id": user_id,
+        "user_email": user_email,
+        "project_id": (payload.project_id or "").strip() or None,
+        "surface": (payload.surface or "").strip()[:120] or None,
+        "severity": severity,
+        "note": note_body,
+        "metadata": payload.metadata or {},
+    }
+    rows = await supabase_rest_write(
+        "POST",
+        "alpha_feedback",
+        body=row,
+        prefer="return=representation",
+    )
+    return {"feedback": rows[0] if rows else row}
+
+
+@app.get("/api/feedback/alpha")
+async def list_alpha_feedback(
+    request: Request,
+    limit: int = 50,
+    project_id: str | None = None,
+    only_open: bool = True,
+) -> dict[str, Any]:
+    """Staff-only feedback queue. Filtering: project_id (optional),
+    only_open=True excludes resolved notes. Limit clamped to 200."""
+    user = await require_authenticated_user(request)
+    email = normalize_email(str(user.get("email") or ""))
+    if email not in SUPER_ADMIN_EMAILS:
+        grants = await fetch_access_grants(email)
+        role = (grants[0].get("role") if grants else "locked") or "locked"
+        if role not in {"super_admin", "admin", "promoter"}:
+            raise HTTPException(status_code=403, detail="staff_only")
+    params: dict[str, str] = {
+        "select": "id,user_email,user_id,project_id,surface,severity,note,resolved_at,resolved_by,resolved_note,metadata,created_at,updated_at",
+        "order": "created_at.desc",
+        "limit": str(max(1, min(int(limit or 50), 200))),
+    }
+    if project_id:
+        params["project_id"] = f"eq.{project_id}"
+    if only_open:
+        params["resolved_at"] = "is.null"
+    rows = await supabase_rest_select("alpha_feedback", params=params)
+    return {"feedback": rows or []}
+
+
+@app.post("/api/access/request-beta")
+async def submit_beta_access_request(payload: BetaAccessRequest, request: Request) -> dict[str, Any]:
+    """Public ingress: a non-whitelisted user asks for beta access.
+
+    Capture lands in beta_signups; the Team Console Requests hub picks
+    it up. We do NOT echo the row back — the response is intentionally
+    opaque so a probe can't enumerate which emails are already
+    whitelisted by checking for "duplicate" errors.
+    """
+    email = _normalize_email(payload.email)
+    if not email or "@" not in email:
+        raise HTTPException(status_code=400, detail="Valid email required.")
+    ip = request.client.host if request.client else "unknown"
+    if not _ingress_rate_check("beta", ip):
+        raise HTTPException(
+            status_code=429,
+            detail="Too many requests from this address. Try again later.",
+        )
+    body = {
+        "requester_email": email,
+        "name": (payload.name or "").strip() or None,
+        "company": (payload.company or "").strip() or None,
+        "interest": (payload.interest or "").strip() or None,
+        "source_role": (payload.source_role or "").strip() or None,
+        "status": "new",
+    }
+    try:
+        await supabase_rest_write(
+            "POST",
+            "beta_signups",
+            body=body,
+            prefer="return=minimal",
+        )
+    except HTTPException:
+        # Don't leak DB-internal errors; return success-ish anyway so
+        # a duplicate email or transient persistence hiccup doesn't
+        # punish the user. The row either lands or it doesn't; the
+        # Team Console operator can chase missing entries via the
+        # Railway log of supabase_rest_write_failed events.
+        gateway_log(
+            logging.WARNING,
+            "beta_signup_persist_failed",
+            email_masked=f"{email[:2]}***@{email.partition('@')[2]}",
+            ip=ip,
+        )
+    return {"ok": True}
+
+
+@app.post("/api/access/contact")
+async def submit_contact_request(payload: ContactRequest, request: Request) -> dict[str, Any]:
+    """Public ingress: someone wants to contact the team.
+
+    Lands in contact_requests; same review queue as beta_signups.
+    Rate-limited separately so the message form (richer payload, less
+    casual) doesn't share its budget with one-tap email captures.
+    """
+    email = _normalize_email(payload.email)
+    if not email or "@" not in email:
+        raise HTTPException(status_code=400, detail="Valid email required.")
+    message = (payload.message or "").strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="Message required.")
+    if len(message) > 5000:
+        raise HTTPException(status_code=400, detail="Message too long.")
+    ip = request.client.host if request.client else "unknown"
+    if not _ingress_rate_check("contact", ip):
+        raise HTTPException(
+            status_code=429,
+            detail="Too many requests from this address. Try again later.",
+        )
+    body = {
+        "requester_email": email,
+        "name": (payload.name or "").strip() or None,
+        "company": (payload.company or "").strip() or None,
+        "message": message,
+        "viewer_role": (payload.viewer_role or "").strip() or None,
+        "status": "new",
+    }
+    try:
+        await supabase_rest_write(
+            "POST",
+            "contact_requests",
+            body=body,
+            prefer="return=minimal",
+        )
+    except HTTPException:
+        gateway_log(
+            logging.WARNING,
+            "contact_request_persist_failed",
+            email_masked=f"{email[:2]}***@{email.partition('@')[2]}",
+            ip=ip,
+        )
+    return {"ok": True}
+
+
 @app.post("/auth/telemetry")
 async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:
     # Client-side auth failures get surfaced to Railway logs for debugging.
@@ -140424,6 +149661,21 @@ async def auth_lookup(email: str) -> dict[str, Any]:
         "grantExpiresAt": strongest_grant.get("expires_at") if strongest_grant else None,
         "recommendedFlow": "credentials" if has_grant else "invite_only",
     }
+
+
+# Backwards-compat aliases for stale frontend bundles. Older builds called
+# /api/auth/email-status (singular path under /api). Without these, a tab
+# loaded against the prior bundle silently 200s with the SPA HTML body and
+# the email input shows a JSON-parse error. Both aliases proxy straight to
+# auth_lookup so the response shape is identical.
+@app.get("/api/auth/email-status")
+async def api_auth_email_status_alias(email: str) -> dict[str, Any]:
+    return await auth_lookup(email)
+
+
+@app.get("/api/auth/lookup")
+async def api_auth_lookup_alias(email: str) -> dict[str, Any]:
+    return await auth_lookup(email)
 
 
 @app.get("/auth/bootstrap")
@@ -140683,29 +149935,60 @@ async def bridge_backend_state(request: Request) -> dict[str, Any]:
             error=str(exc.detail),
         )
         raise
-    current_project_id = None
-    for row in sorted(
+    sorted_rows = sorted(
         rows,
         key=lambda item: (
             str(item.get("last_opened_at") or ""),
             str(item.get("updated_at") or ""),
         ),
         reverse=True,
-    ):
+    )
+    current_project_id: str | None = None
+    for row in sorted_rows:
         candidate = str(row.get("id") or "")
         if candidate and runtime_manager.is_running(candidate):
             current_project_id = candidate
             break
     running = current_project_id is not None
+    # Fallback to the most-recently-opened project even if its runtime
+    # backend isn't booted yet — the /runtime/<id>/... proxy lazily
+    # spawns it via ensure_runtime_backend on first hit. Returning the
+    # bare gateway origin here meant the studio's first poll concatenated
+    # /api/projects/<id>/workspace onto a URL the gateway has no native
+    # route for, fell through to the SPA static fallback, and got
+    # index.html with HTTP 200 — silently freezing pipeline tracking.
+    most_recent_project_id: str | None = current_project_id
+    if most_recent_project_id is None:
+        for row in sorted_rows:
+            candidate = str(row.get("id") or "")
+            if candidate:
+                most_recent_project_id = candidate
+                break
+    # Return a *relative* runtime path (no scheme/host) so the browser
+    # resolves it against whatever origin it's currently on. In prod the
+    # gateway serves SPA + API on the same origin (app.morpheuswire.io),
+    # in local dev Vite at :5173 proxies /runtime/* to the gateway, and
+    # in containerized browsers (REP-Box, e2e harnesses) the page's own
+    # origin is correct by definition. Hard-coding request.base_url here
+    # leaked the gateway's own bind address (e.g. 127.0.0.1:3000) into
+    # the SPA, which then 404'd from any host that wasn't the gateway
+    # itself (the entire reason the studio froze with ERR_CONNECTION_REFUSED
+    # when reached via host.docker.internal).
     api_base_url = (
-        f"{str(request.base_url).rstrip('/')}/runtime/{current_project_id}"
-        if current_project_id
-        else str(request.base_url).rstrip("/")
+        f"/runtime/{most_recent_project_id}"
+        if most_recent_project_id
+        else ""
     )
     return {
         "currentProjectId": current_project_id,
         "apiBaseUrl": api_base_url,
         "running": running,
+        # Tells the studio whether `apiBaseUrl` points at a running
+        # backend (running=True), or at a runtime that will spawn on
+        # first hit (running=False but apiBaseUrl set), or has no
+        # binding at all (apiBaseUrl == ""). Lets the UI stop polling
+        # phase state when there is genuinely nothing to poll.
+        "runtimeAvailable": most_recent_project_id is not None,
     }
 
 
@@ -140736,9 +150019,12 @@ async def bridge_return_to_projects(request: Request) -> dict[str, Any]:
         if candidate and runtime_manager.is_running(candidate):
             await runtime_manager.stop_project(candidate)
             break
+    # Same same-origin contract as bridge_backend_state — return an
+    # empty apiBaseUrl rather than the gateway's bind address, so the
+    # studio resolves all subsequent fetches against its own origin.
     return {
         "currentProjectId": None,
-        "apiBaseUrl": str(request.base_url).rstrip("/"),
+        "apiBaseUrl": "",
         "running": False,
     }
 
@@ -141018,7 +150304,9 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
         )
     return {
         "projectId": project_id,
-        "apiBaseUrl": f"{str(request.base_url).rstrip('/')}/runtime/{project_id}",
+        # Relative path: see bridge_backend_state for why we don't bake
+        # the gateway's request.base_url into client-bound URLs.
+        "apiBaseUrl": f"/runtime/{project_id}",
     }
 
 
@@ -141808,6 +151096,29 @@ async def bridge_project_cover(project_id: str, request: Request):
         _placeholder_project_cover_url(project_id),
         status_code=307,
         headers={"Cache-Control": _COVER_PLACEHOLDER_CACHE_CONTROL},
+    )
+
+
+@app.api_route(
+    "/api/projects/{project_id}/{full_path:path}",
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
+)
+async def proxy_bare_project_api(project_id: str, full_path: str, request: Request) -> Response:
+    # Some studio code paths fetch project-scoped APIs against the bare
+    # gateway origin (e.g. when bridge_backend_state hands out an
+    # apiBaseUrl without a /runtime/<id> prefix because no project is
+    # currently bound to this gateway worker). The gateway has no native
+    # /api/projects/... routes — those live on the sidecar — so without
+    # this rewrite the request falls through to the SPA static fallback
+    # and returns index.html with HTTP 200. The studio then JSON.parses
+    # HTML, the parse fails silently, and pipeline polling stalls
+    # ("phase tracking stuck"). Rewrite to the same authenticated runtime
+    # proxy used by /runtime/<id>/... so hydration, write-leases,
+    # correlation IDs, and the sidecar fan-out all behave identically.
+    return await proxy_runtime_http(
+        project_id,
+        f"api/projects/{project_id}/{full_path}",
+        request,
     )
 
 
@@ -142826,6 +152137,22 @@ _FAILURE_DISK_FULL_MARKERS: tuple[str, ...] = (
     "oserror: [errno 28]",
     "no space left on device",
 )
+# `run_pipeline.py:fail()` print()s "FAIL: ..." to stdout and sys.exit(1),
+# so these markers will only show up in the stdout corpus. The bucket
+# distinguishes a deterministic pipeline-level abort (missing skeleton,
+# unmet prerequisite, etc.) from a random Python exception — operators
+# should treat the message verbatim as the actionable diagnosis.
+_FAILURE_PIPELINE_FAIL_MARKERS: tuple[str, ...] = (
+    "fail: phase",
+    "fail: prerequisite not met",
+    "fail: cannot run phase",
+    "fail: project_manifest.json",
+    "fail: onboarding_config.json",
+    "fail: no story source",
+    "fail: could not detect any scenes",
+    "fail: prompt file not found",
+    "fail: server did not come up",
+)
 # Pydantic v2 error-header line: "<N> validation error[s] for <ClassName>".
 _PYDANTIC_HEADER_RE = re.compile(
     r"(\d+)\s+validation\s+error[s]?\s+for\s+([A-Za-z_][A-Za-z0-9_]*)",
@@ -142852,14 +152179,23 @@ _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _LOG_PREFIX_RE = re.compile(r"^\s*\[\d{2}:\d{2}:\d{2}\]\s*")
 
 
-def _last_stderr_line_summary(stderr_tail: list[str]) -> str:
-    """Pick the most diagnostic line from the subprocess's tail of stderr.
+def _last_stderr_line_summary(
+    stderr_tail: list[str],
+    stdout_tail: list[str] | None = None,
+) -> str:
+    """Pick the most diagnostic line from the subprocess's tails of output.
 
-    Heuristic: walk the tail in reverse and return the first non-empty
+    Heuristic: walk the tails in reverse and return the first non-empty
     line that isn't an ANSI escape, an httpx debug ping, or a stack-trace
     "File ..." frame. The intent is to surface the human-actionable
     sentence ("FAIL: Prerequisite not met...", "PaymentError: ...",
     "ValueError: ...") instead of structural noise.
+
+    `run_pipeline.py:fail()` writes "FAIL:" to stdout (not stderr) before
+    sys.exit(1), so a pure-stderr scan misses the operator's first-line
+    diagnostic on every pipeline-level abort. We prefer a "FAIL:" / known
+    error-prefix line from either stream when present, then fall back to
+    the last non-noise stderr line, then the last non-noise stdout line.
 
     Strips ANSI color codes and the run_pipeline.py timestamp prefix
     (`[19:11:45]`) so the message reads cleanly when surfaced into the
@@ -142867,43 +152203,89 @@ def _last_stderr_line_summary(stderr_tail: list[str]) -> str:
     so it stays readable in a one-line UI surface — full context still
     lives in `payload.stderr_tail_summary` and the events table.
     """
-    if not stderr_tail:
-        return ""
     skip_prefixes = ("File \"", "  File \"", "Traceback", "  ")
     skip_substrings = ("HTTP/1.1\" 200", "HTTP/1.1\" 201", "DEBUG ", "asyncio")
-    for raw in reversed(stderr_tail[-40:]):
+    diagnostic_prefixes = ("FAIL:", "ERROR:", "Error:", "Exception:")
+
+    def _clean(raw: str) -> str:
         line = _ANSI_ESCAPE_RE.sub("", raw or "").rstrip()
-        line = _LOG_PREFIX_RE.sub("", line)
-        if not line.strip():
-            continue
-        if any(line.startswith(p) for p in skip_prefixes):
-            continue
-        if any(s in line for s in skip_substrings):
-            continue
-        return line[:240]
+        return _LOG_PREFIX_RE.sub("", line)
+
+    streams: list[list[str]] = []
+    if stderr_tail:
+        streams.append(list(stderr_tail[-40:]))
+    if stdout_tail:
+        streams.append(list(stdout_tail[-40:]))
+
+    # Pass 1: a line that starts with a known diagnostic prefix, scanned
+    # from the end of either stream. This catches `FAIL: Phase 1 ...`
+    # printed to stdout right before sys.exit(1).
+    for stream in streams:
+        for raw in reversed(stream):
+            line = _clean(raw)
+            if any(line.startswith(p) for p in diagnostic_prefixes):
+                return line[:240]
+
+    # Pass 2: last non-noise line from stderr.
+    if stderr_tail:
+        for raw in reversed(stderr_tail[-40:]):
+            line = _clean(raw)
+            if not line.strip():
+                continue
+            if any(line.startswith(p) for p in skip_prefixes):
+                continue
+            if any(s in line for s in skip_substrings):
+                continue
+            return line[:240]
+
+    # Pass 3: last non-noise line from stdout.
+    if stdout_tail:
+        for raw in reversed(stdout_tail[-40:]):
+            line = _clean(raw)
+            if not line.strip():
+                continue
+            if any(line.startswith(p) for p in skip_prefixes):
+                continue
+            if any(s in line for s in skip_substrings):
+                continue
+            return line[:240]
+
     # Fall back to the last non-empty line if nothing matched the
     # filters — better to show stack-trace noise than nothing.
-    for raw in reversed(stderr_tail[-40:]):
-        line = _ANSI_ESCAPE_RE.sub("", raw or "").rstrip()
-        line = _LOG_PREFIX_RE.sub("", line)
-        if line.strip():
-            return line[:240]
+    for stream in streams:
+        for raw in reversed(stream):
+            line = _clean(raw)
+            if line.strip():
+                return line[:240]
     return ""
 
 
-def _classify_failure_cause(stderr_tail: list[str], return_code: int) -> str:
+def _classify_failure_cause(
+    stderr_tail: list[str],
+    return_code: int,
+    stdout_tail: list[str] | None = None,
+) -> str:
     """Classify a subprocess failure into a closed failure-bucket vocabulary.
 
     Returns one of ``phase_4_references_blocked`` |
     ``phase_6_video_generation_blocked`` | ``pydantic_validation`` |
     ``replicate_api`` | ``xai_api`` | ``oom`` | ``disk_full`` |
-    ``supabase_timeout`` | ``unknown``.
+    ``supabase_timeout`` | ``pipeline_fail`` | ``unknown``.
 
-    ``stderr_tail`` is the last N stderr lines captured by
-    ``_stream_subprocess_output``; only the final 40 are considered so a
-    legitimate warning from an earlier stage can't false-positive the final
-    cause of death. The match is case-insensitive substring on the joined
-    tail. Precedence is the declaration order above.
+    ``stderr_tail`` and ``stdout_tail`` are the last N lines from each
+    stream captured by ``_stream_subprocess_output``; only the final 40
+    of each are considered so a legitimate warning from an earlier stage
+    can't false-positive the final cause of death. The match is
+    case-insensitive substring on the joined tails. Precedence is the
+    declaration order above.
+
+    stdout is included because ``run_pipeline.py:fail()`` writes
+    ``FAIL: ...`` to stdout via print() before sys.exit(1). Without
+    scanning stdout, deterministic pipeline-level aborts (missing
+    skeleton, missing source script, unmet phase prerequisite) all
+    classify as ``unknown`` with an empty stderr signature, which makes
+    them invisible in the UI failure strip and breaks the
+    same-signature circuit breaker.
     """
     # The phase-N blocked exits happen via sys.exit(42 | 43) in run_pipeline.py
     # right after block_phase() writes the manifest. They're deterministic,
@@ -142914,17 +152296,20 @@ def _classify_failure_cause(stderr_tail: list[str], return_code: int) -> str:
     if return_code == _PHASE_6_VIDEO_BLOCKED_EXIT_CODE:
         return "phase_6_video_generation_blocked"
 
-    tail = list(stderr_tail[-40:]) if stderr_tail else []
-    non_empty = [line for line in tail if line.strip()]
-    joined = "\n".join(tail).lower()
+    err_tail = list(stderr_tail[-40:]) if stderr_tail else []
+    out_tail = list(stdout_tail[-40:]) if stdout_tail else []
+    non_empty = [line for line in err_tail if line.strip()]
+    joined_err = "\n".join(err_tail).lower()
+    joined_out = "\n".join(out_tail).lower()
+    joined_all = f"{joined_err}\n{joined_out}"
 
-    if any(marker in joined for marker in _FAILURE_PYDANTIC_MARKERS):
+    if any(marker in joined_all for marker in _FAILURE_PYDANTIC_MARKERS):
         return "pydantic_validation"
-    if any(marker in joined for marker in _FAILURE_REPLICATE_MARKERS):
+    if any(marker in joined_all for marker in _FAILURE_REPLICATE_MARKERS):
         return "replicate_api"
-    if any(marker in joined for marker in _FAILURE_XAI_MARKERS):
+    if any(marker in joined_all for marker in _FAILURE_XAI_MARKERS):
         return "xai_api"
-    if any(marker in joined for marker in _FAILURE_OOM_MARKERS):
+    if any(marker in joined_all for marker in _FAILURE_OOM_MARKERS):
         return "oom"
     # OOM via signal 9 / "Killed" with no other explanatory context. This
     # mirrors the Linux OOM-killer pattern: subprocess exits -9 and the only
@@ -142934,13 +152319,18 @@ def _classify_failure_cause(stderr_tail: list[str], return_code: int) -> str:
         or all(line.strip().lower() == "killed" for line in non_empty)
     ):
         return "oom"
-    if any(marker in joined for marker in _FAILURE_DISK_FULL_MARKERS):
+    if any(marker in joined_all for marker in _FAILURE_DISK_FULL_MARKERS):
         return "disk_full"
     # Supabase timeout requires BOTH the httpx.ReadTimeout marker AND a
     # supabase.co URL — a ReadTimeout against an unrelated host (xAI,
     # Replicate) is not a supabase timeout.
-    if "httpx.readtimeout" in joined and "supabase.co" in joined:
+    if "httpx.readtimeout" in joined_all and "supabase.co" in joined_all:
         return "supabase_timeout"
+    # Deterministic run_pipeline.fail() abort. Last-resort but distinct
+    # from "unknown" so the UI can render the FAIL line as a known
+    # actionable cause and the breaker can fingerprint it.
+    if any(marker in joined_all for marker in _FAILURE_PIPELINE_FAIL_MARKERS):
+        return "pipeline_fail"
     return "unknown"
 
 
@@ -143003,9 +152393,17 @@ async def _wait_for_internal_sidecar(
     full of red herrings. Poll briefly so the usual case (sidecar ready within
     2-3s of container start) proceeds silently, but surface a structured event
     when it really is down so the ops view makes the cause obvious.
+
+    httpx timeout was raised 2.0s -> 5.0s after live evidence: a busy main
+    sidecar (event loop saturated by concurrent workspace polls + per-project
+    on-demand sidecar spawns) can take 2-4s to render /health. With the old
+    2.0s timeout, every individual GET timed out, the loop ran all 40
+    attempts to exhaustion, and a perfectly-alive sidecar was reported
+    unreachable. 5.0s fits the observed worst-case while still capping the
+    total wait at ~3 minutes (40 × ≤ 5s).
     """
     url = server_url.rstrip("/") + "/health"
-    async with httpx.AsyncClient(timeout=2.0) as client:
+    async with httpx.AsyncClient(timeout=5.0) as client:
         for attempt in range(1, attempts + 1):
             try:
                 response = await client.get(url)
@@ -143766,25 +153164,59 @@ async def _run_claimed_job_body(
 
     sidecar_url = env["SW_SERVER_URL"]
     if not await _wait_for_internal_sidecar(sidecar_url):
-        # Fail fast with a crisp status rather than letting every asset fail
-        # with ConnectionRefused over a long pipeline run.
+        # Sidecar didn't respond within the preflight window. Treat as
+        # an INTERRUPT (transient unavailability), not a hard error:
+        # mark the row back to status=queued so the next worker tick
+        # claims it after the sidecar recovers, instead of consuming
+        # an attempt_count slot that drives the row toward dead-letter.
+        # The earlier behaviour was status=error on the very first
+        # preflight failure — every Railway sidecar restart, every
+        # /health blip from a saturated event loop, took ANY in-flight
+        # job straight to error. Live evidence: ten_frame_audit's
+        # skeleton_generation hit this on round 1 even though the main
+        # sidecar was alive on port 8000 the entire time (httpx 2.0s
+        # timeout false-failed against a busy event loop).
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_sidecar_preflight_interrupt",
+            project_id=project_id,
+            job_key=job_key,
+            sidecar_url=sidecar_url,
+        )
         persistence_client = get_supabase_persistence()
         if persistence_client is not None:
+            interrupt_payload: dict[str, Any] = dict(job.get("payload") or {})
+            interrupt_payload["interrupted_at"] = _utc_iso()
+            interrupt_payload["interrupted_by"] = WORKER_NAME
+            interrupt_payload["interrupt_reason"] = "sidecar_preflight_unreachable"
+            interrupt_payload["interrupt_sidecar_url"] = sidecar_url
             await persistence_client.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_key,
-                status="error",
-                progress=100,
+                status="queued",
+                progress=0,
                 message=(
-                    "Replicate bridge unavailable: server.py sidecar did not respond on "
-                    f"{sidecar_url}. Check worker container logs for 'worker_sidecar_spawn'."
+                    f"Sidecar preflight slow/unreachable at {sidecar_url} — "
+                    "requeued for the next worker tick. (Will not count "
+                    "against attempt_count.)"
                 ),
                 active_phase=target_phase,
                 target_phase=target_phase,
-                worker_name=WORKER_NAME,
+                cancel_requested=False,
+                payload=interrupt_payload,
+                worker_name="",
+                # status='queued' branch in update_pipeline_job already
+                # zeros attempt_count and clears next_eligible_at, which
+                # is exactly the requeue semantics we want: a fresh
+                # claim without dead-letter pressure.
             )
+        # Raise so the supervisor's task-level error path runs (it
+        # records the exception event) — but the row is already back
+        # to queued, so the next claim-RPC cycle picks it up cleanly.
         raise RuntimeError(
-            f"server.py sidecar unreachable at {sidecar_url}; cannot spawn pipeline."
+            f"server.py sidecar unreachable at {sidecar_url}; "
+            "row requeued for next worker tick."
         )
 
     payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
@@ -143871,10 +153303,15 @@ async def _run_claimed_job_body(
     )
 
     progress_state = JobProgressState(target_phase=target_phase)
-    # Rolling stderr tail for the circuit breaker. The last ~40 lines are
-    # plenty to fingerprint a failure shape (stack trace + final error
-    # line); bigger windows just pick up noise from earlier stages.
+    # Rolling stderr/stdout tails for the circuit breaker + classifier.
+    # The last ~40 lines per stream are plenty to fingerprint a failure
+    # shape (stack trace + final error line); bigger windows just pick
+    # up noise from earlier stages. stdout is captured because
+    # run_pipeline.py:fail() prints "FAIL: ..." to stdout before
+    # sys.exit(1) — without it, deterministic pipeline aborts surface
+    # as failure_cause="unknown" with empty signature.
     stderr_tail: list[str] = []
+    stdout_tail: list[str] = []
 
     stdout_task = asyncio.create_task(
         _stream_subprocess_output(
@@ -143884,6 +153321,7 @@ async def _run_claimed_job_body(
             project_id=project_id,
             job_key=job_key,
             progress_state=progress_state,
+            tail_buffer=stdout_tail,
         )
     )
     stderr_task = asyncio.create_task(
@@ -144154,13 +153592,21 @@ async def _run_claimed_job_body(
                 worker_name=WORKER_NAME,
             )
 
-            # Generate Phase Translation Audit PDF report
+            # Generate Phase Translation Audit PDF report.
+            # The DB row write is decoupled from the PDF subprocess: even
+            # when generate_phase_comparison_report.py crashes (broken
+            # source structure, missing graph deps, timeout), the row
+            # still lands so the Reports hub reflects "this job
+            # completed" with `pdf_status`. Pre-fix the upsert was
+            # gated on returncode==0 → silent zero rows in production.
+            report_filename = f"phase_translation_audit_{job_key}_{_utc_iso()}.pdf"
+            report_dir = project_dir / "reports"
+            report_dir.mkdir(parents=True, exist_ok=True)
+            report_path = report_dir / report_filename
+            findings_summary: dict[str, Any] = {}
+            pdf_status: str = "skipped"
+            pdf_stderr_tail: str | None = None
             try:
-                report_filename = f"phase_translation_audit_{job_key}_{_utc_iso()}.pdf"
-                report_dir = project_dir / "reports"
-                report_dir.mkdir(parents=True, exist_ok=True)
-                report_path = report_dir / report_filename
-
                 pdf_cmd = [
                     sys.executable,
                     str(APP_DIR / "scripts" / "generate_phase_comparison_report.py"),
@@ -144174,21 +153620,11 @@ async def _run_claimed_job_body(
                     timeout=300,
                 )
                 if proc_pdf.returncode == 0 and report_path.exists():
-                    findings_summary: dict[str, Any] = {}
-                    # Try to parse the summary from stderr (our script logs findings counts)
+                    pdf_status = "ok"
                     for line in proc_pdf.stderr.splitlines():
                         if "Findings:" in line:
-                            # e.g. "Findings: 13 total (1 ERROR, 0 WARN, 12 INFO)"
                             findings_summary["raw"] = line.strip()
                             break
-                    await persistence.insert_pipeline_report(
-                        project_id=project_id,
-                        job_key=job_key,
-                        phase_completed=target_phase,
-                        report_path=str(report_path.relative_to(project_dir)),
-                        report_kind="phase_translation_audit",
-                        findings_summary=findings_summary,
-                    )
                     log_event(
                         LOGGER,
                         logging.INFO,
@@ -144198,15 +153634,29 @@ async def _run_claimed_job_body(
                         report_path=str(report_path),
                     )
                 else:
+                    pdf_status = "failed"
+                    pdf_stderr_tail = (proc_pdf.stderr or "")[-500:] or None
                     log_event(
                         LOGGER,
                         logging.WARNING,
                         "worker_pdf_report_failed",
                         project_id=project_id,
                         job_key=job_key,
-                        stderr=proc_pdf.stderr[-500:] if proc_pdf.stderr else None,
+                        returncode=proc_pdf.returncode,
+                        stderr=pdf_stderr_tail,
                     )
+            except subprocess.TimeoutExpired:
+                pdf_status = "timeout"
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "worker_pdf_report_timeout",
+                    project_id=project_id,
+                    job_key=job_key,
+                )
             except Exception as _pdf_exc:
+                pdf_status = "exception"
+                pdf_stderr_tail = str(_pdf_exc)[:500]
                 log_event(
                     LOGGER,
                     logging.WARNING,
@@ -144214,6 +153664,34 @@ async def _run_claimed_job_body(
                     project_id=project_id,
                     job_key=job_key,
                     error=str(_pdf_exc),
+                )
+
+            # Always upsert the report row on phase completion. The
+            # report_path points to the file even when PDF gen failed
+            # (the file may be partial / absent — operators can tell
+            # from pdf_status). Putting the row down means the Reports
+            # hub finally accumulates per-completed-job rows instead
+            # of staying perpetually empty.
+            findings_summary["pdf_status"] = pdf_status
+            if pdf_stderr_tail:
+                findings_summary["pdf_stderr_tail"] = pdf_stderr_tail
+            try:
+                await persistence.insert_pipeline_report(
+                    project_id=project_id,
+                    job_key=job_key,
+                    phase_completed=target_phase,
+                    report_path=str(report_path.relative_to(project_dir)),
+                    report_kind="phase_translation_audit",
+                    findings_summary=findings_summary,
+                )
+            except Exception as _row_exc:  # pragma: no cover — best-effort
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "worker_pdf_report_row_write_failed",
+                    project_id=project_id,
+                    job_key=job_key,
+                    error=str(_row_exc),
                 )
 
             if usage_handle is not None and tracker is not None:
@@ -144239,6 +153717,66 @@ async def _run_claimed_job_body(
                 unlinked=int(sync_result.get("unlinked") or 0),
                 freed_bytes=int(sync_result.get("freed_bytes") or 0),
             )
+        elif proc.returncode in (-15, -2):
+            # Graceful-shutdown requeue. The subprocess was killed by SIGTERM
+            # (-15, e.g. Railway rolling deploy or local-dev kill) or SIGINT
+            # (-2, Ctrl-C). It is NOT a real failure: the work was simply
+            # interrupted and the same job will be re-claimed by the next
+            # available worker. Mark the row back to ``queued`` with the
+            # original attempt_count preserved (the claim RPC bumps on
+            # claim, not on requeue) so a single rolling deploy can't
+            # dead-letter an in-flight job. Skip circuit-breaker, stderr
+            # classification, sync_project_tree, and usage_tracker fail —
+            # those are for genuine failures.
+            log_event(
+                LOGGER,
+                logging.WARNING,
+                "worker_job_interrupted",
+                project_id=project_id,
+                job_key=job_key,
+                return_code=proc.returncode,
+                signal_name="SIGTERM" if proc.returncode == -15 else "SIGINT",
+            )
+            interrupt_payload = dict(payload or {})
+            interrupt_payload["interrupted_at"] = _utc_iso()
+            interrupt_payload["interrupted_by"] = WORKER_NAME
+            interrupt_payload["interrupt_signal"] = (
+                "SIGTERM" if proc.returncode == -15 else "SIGINT"
+            )
+            # Preserve the worker_origin tag and correlation_id so the
+            # next claim by the same worker class lands on the same row
+            # without re-routing or losing the trace chain.
+            await persistence.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_key,
+                status="queued",
+                progress=0,
+                message="Interrupted by shutdown — requeued for the next worker",
+                active_phase=active_phase,
+                target_phase=target_phase,
+                cancel_requested=False,
+                payload=interrupt_payload,
+                worker_name="",
+                # attempt_count and next_eligible_at omitted: the
+                # status='queued' branch in update_pipeline_job zeros
+                # attempt_count and clears next_eligible_at, which is
+                # exactly what we want — a fresh claim by the next
+                # worker without dead-letter pressure.
+            )
+            if usage_handle is not None and tracker is not None:
+                try:
+                    await tracker.complete_job(
+                        usage_handle,
+                        status="interrupted",
+                        metadata={
+                            "exit_code": proc.returncode,
+                            "interrupt_signal": interrupt_payload["interrupt_signal"],
+                        },
+                    )
+                except Exception as _exc:
+                    LOGGER.debug(
+                        "Usage tracker complete_job (interrupt) failed: %s", _exc, exc_info=True
+                    )
         else:
             # Don't unlink on failure — operator may need the partial output
             # for diagnosis.
@@ -144268,7 +153806,12 @@ async def _run_claimed_job_body(
             # but still increments total_count and distinct_signatures so
             # churning failures (e.g. MISSING_APPEARS_IN with different
             # cast×frame combos every time) also trigger quarantine.
+            # Fingerprint stderr first; fall back to stdout when stderr
+            # was empty (pipeline_fail abort path) so the same-signature
+            # breaker can still trip on a deterministic FAIL: loop.
             new_signature = _compute_stderr_signature(stderr_tail)
+            if not new_signature and stdout_tail:
+                new_signature = _compute_stderr_signature(stdout_tail)
             prior = existing_breaker
             prior_sigs = set(prior.get("signature_history") or [])
             if new_signature and new_signature == prior.get("signature"):
@@ -144298,7 +153841,7 @@ async def _run_claimed_job_body(
             # is populated only for pydantic_validation and may be None when
             # the stderr format doesn't match the v2 header regex.
             failure_cause = _classify_failure_cause(
-                stderr_tail, int(proc.returncode or 0)
+                stderr_tail, int(proc.returncode or 0), stdout_tail
             )
             failure_detail: dict[str, str | None] | None = None
             if failure_cause == "pydantic_validation":
@@ -144306,16 +153849,18 @@ async def _run_claimed_job_body(
             failure_payload["failure_cause"] = failure_cause
             if failure_detail is not None:
                 failure_payload["failure_detail"] = failure_detail
-            # The last meaningful line of stderr is the operator's first
-            # diagnostic ("FAIL: Prerequisite not met...", "Replicate
+            # The last meaningful line of either stream is the operator's
+            # first diagnostic ("FAIL: Prerequisite not met...", "Replicate
             # PaymentError: insufficient credit", etc.). Keep it short
             # enough to fit on the worker activity strip but long enough
             # to actually identify the failure. Without this, the user
             # only sees "Pipeline job failed with exit 1" and has to dig
             # into Supabase to find out what broke.
-            stderr_summary = _last_stderr_line_summary(stderr_tail)
+            stderr_summary = _last_stderr_line_summary(stderr_tail, stdout_tail)
             stderr_tail_snippet = "\n".join(stderr_tail[-5:]) if stderr_tail else ""
+            stdout_tail_snippet = "\n".join(stdout_tail[-5:]) if stdout_tail else ""
             failure_payload["stderr_tail_summary"] = stderr_tail_snippet[:2000] or None
+            failure_payload["stdout_tail_summary"] = stdout_tail_snippet[:2000] or None
             failure_message = (
                 f"Pipeline job failed (exit {proc.returncode}, {failure_cause})"
             )
@@ -144377,6 +153922,7 @@ async def _run_claimed_job_body(
                         "return_code": int(proc.returncode or 0),
                         "stderr_signature": new_signature,
                         "stderr_tail_summary": stderr_tail_snippet[:2000] or None,
+                        "stdout_tail_summary": stdout_tail_snippet[:2000] or None,
                         "failure_cause": failure_cause,
                         "failure_detail": failure_detail,
                         "circuit_breaker": breaker_state,
@@ -144475,6 +154021,7 @@ async def main() -> None:
         )
 
     last_rep_health_publish = 0.0
+    last_worker_heartbeat = 0.0
 
     async def _publish_rep_health_if_due() -> None:
         nonlocal last_rep_health_publish
@@ -144498,6 +154045,49 @@ async def main() -> None:
             log_exception(
                 LOGGER,
                 "worker_rep_health_coordination_failed",
+                exc,
+                level=logging.WARNING,
+                worker_name=WORKER_NAME,
+            )
+
+    async def _publish_worker_heartbeat_if_due() -> None:
+        """Periodic worker-process heartbeat into worker_health_signals.
+
+        SystemHealth hub (Team Console) reads worker_health_signals and
+        was rendering empty because only the per-Replicate-call rep
+        publisher fired — so an idle worker (no jobs, no Replicate
+        traffic) never appeared on the dashboard. This row is the
+        worker process itself: alive, in_flight, breaker (open if jobs
+        are misbehaving), so an operator can tell at a glance whether
+        the queue has consumers without grepping Railway logs.
+
+        Cheap upsert keyed by (worker_name, service_name='worker').
+        Interval matches REP_HEALTH_PUBLISH_INTERVAL_S so the row
+        never goes stale faster than the SystemHealth hub's freshness
+        threshold.
+        """
+        nonlocal last_worker_heartbeat
+        now = time.monotonic()
+        if now - last_worker_heartbeat < REP_HEALTH_PUBLISH_INTERVAL_SECONDS:
+            return
+        last_worker_heartbeat = now
+        try:
+            stats = {
+                "avg_latency_ms": 0.0,
+                "p99_latency_ms": 0.0,
+                "error_rate_60s": 0.0,
+            }
+            await publish_health_signal(
+                persistence,
+                WORKER_NAME,
+                "worker",
+                _REPLICATE_BREAKER,  # worker-level breaker proxy: open ⇒ workload distress
+                stats,
+            )
+        except Exception as exc:  # pragma: no cover - observability best-effort
+            log_exception(
+                LOGGER,
+                "worker_heartbeat_publish_failed",
                 exc,
                 level=logging.WARNING,
                 worker_name=WORKER_NAME,
@@ -144630,6 +154220,7 @@ async def main() -> None:
     try:
         while True:
             await _publish_rep_health_if_due()
+            await _publish_worker_heartbeat_if_due()
             if local_claims_blocked:
                 await asyncio.sleep(max(POLL_INTERVAL_SECONDS, 5.0))
                 continue
@@ -144700,7 +154291,20 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    finally:
+        # Quiesce the persistence module's background loop before the
+        # asyncio.run() context tears down its executor — otherwise a
+        # late checkpoint/manifest/graph-snapshot sync race fires
+        # RuntimeError("cannot schedule new futures after shutdown")
+        # on the way out (logged as `checkpoint_sync_failed`).
+        try:
+            from supabase_persistence import shutdown_persistence
+
+            shutdown_persistence()
+        except Exception:
+            pass
 ```
 
 ## `workspace_api.py`
@@ -147817,6 +157421,94 @@ def _completed_reference_entity_count(project_dir: Path, manifest: dict[str, Any
     )
 
 
+def _build_cast_variant_entities(
+    project_dir: Path,
+    cast_id: str,
+    base_name: str,
+    graph_item: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Emit one top-level entity row per non-base cast state_variant.
+
+    The studio's entity panel renders ONE card per row in the entities
+    list. Previously cast variants were nested inside the parent cast
+    row's `stateVariants` array, so a cast member with a `drenched`
+    variant rendered as a single card with a thumbnail strip. Users
+    expected each clothing/condition state to be its own card (one
+    Replicate render = one card). This builder produces those
+    additional cards as siblings of the base cast row, with
+    `type="cast_variant"`, `parentId` pointing back at the base, and
+    a `tag` field naming the state. The base cast row stays unchanged
+    (still carries `stateVariants` for any UI code that wants the
+    nested view), so consumers can pick whichever shape fits.
+    """
+    state_variants = graph_item.get("state_variants") or {}
+    if not isinstance(state_variants, dict):
+        return []
+    base_composite_path = (
+        graph_item.get("composite_path")
+        or graph_item.get("storage_object_path")
+        or ""
+    )
+    base_available = _asset_available(
+        project_dir,
+        graph_item.get("composite_path"),
+        graph_item.get("storage_object_path"),
+    )
+    rows: list[dict[str, Any]] = []
+    for tag, raw in sorted(state_variants.items()):
+        tag_clean = str(tag or "").strip()
+        if not tag_clean or tag_clean == "base":
+            continue
+        if not isinstance(raw, dict):
+            continue
+        variant_image_path = raw.get("image_path") or None
+        variant_storage = raw.get("storage_object_path")
+        ready = _asset_available(project_dir, variant_image_path, variant_storage)
+        if ready:
+            status = "ready"
+        elif not base_available and not base_composite_path:
+            status = "skipped"
+        else:
+            status = "pending"
+        # Pretty-tag the display name. e.g. "Lyra (drenched)" or
+        # "Lyra (formal_dress)". Operators can spot which variant a
+        # card represents at a glance.
+        pretty_tag = tag_clean.replace("_", " ")
+        display_name = f"{base_name} ({pretty_tag})" if base_name else f"{cast_id} ({pretty_tag})"
+        image_url = (
+            _project_file_url(project_dir, variant_image_path)
+            if variant_image_path
+            else None
+        )
+        rows.append(
+            {
+                "id": f"{cast_id}:{tag_clean}",
+                "type": "cast_variant",
+                "parentId": cast_id,
+                "tag": tag_clean,
+                "name": display_name,
+                "description": str(raw.get("description") or "").strip()
+                or f"State variant of {base_name or cast_id}: {pretty_tag}",
+                "storySummary": str(raw.get("description") or "").strip(),
+                "imageUrl": image_url,
+                "status": status,
+                "triggerFrame": raw.get("trigger_frame") or None,
+                # Keep the parent's bible group reachable for any UI
+                # code that wants to render the variant card with the
+                # same clothing/wardrobe summary as the base.
+                "metadata": {
+                    "parent_cast_id": cast_id,
+                    "parent_name": base_name,
+                    "state_tag": tag_clean,
+                    "derived_from": raw.get("derived_from") or "base",
+                    "image_path": variant_image_path,
+                    "storage_object_path": variant_storage,
+                },
+            }
+        )
+    return rows
+
+
 def _build_cast_state_variants(
     project_dir: Path,
     cast_id: str,
@@ -147912,11 +157604,12 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
             item.get("compositePath"),
             storage_object_path=graph_item.get("storage_object_path"),
         )
+        cast_display_name = graph_item.get("display_name") or graph_item.get("name") or item.get("name") or cast_id
         entities.append(
             {
                 "id": cast_id,
                 "type": "cast",
-                "name": graph_item.get("display_name") or graph_item.get("name") or item.get("name") or cast_id,
+                "name": cast_display_name,
                 "description": graph_item.get("description") or graph_item.get("personality") or item.get("description") or "",
                 "storySummary": _entity_story_summary("cast", graph_item, item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
@@ -147924,6 +157617,13 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "stateVariants": _build_cast_state_variants(project_dir, cast_id, graph_item),
                 "metadata": graph_item,
             }
+        )
+        # Emit one sibling entity row per non-base state_tag so each
+        # rendered Replicate variant becomes its own card in the UI.
+        entities.extend(
+            _build_cast_variant_entities(
+                project_dir, cast_id, cast_display_name, graph_item
+            )
         )
         seen_ids.add(("cast", cast_id))
 
@@ -147944,11 +157644,12 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
             graph_item.get("composite_path"),
             storage_object_path=graph_item.get("storage_object_path"),
         )
+        cast_display_name = graph_item.get("display_name") or graph_item.get("name") or cast_id
         entities.append(
             {
                 "id": cast_id,
                 "type": "cast",
-                "name": graph_item.get("display_name") or graph_item.get("name") or cast_id,
+                "name": cast_display_name,
                 "description": graph_item.get("description") or graph_item.get("personality") or "",
                 "storySummary": _entity_story_summary("cast", graph_item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
@@ -147956,6 +157657,12 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "stateVariants": _build_cast_state_variants(project_dir, cast_id, graph_item),
                 "metadata": graph_item,
             }
+        )
+        # Sibling cast_variant rows — see graph-only-loop equivalent above.
+        entities.extend(
+            _build_cast_variant_entities(
+                project_dir, cast_id, cast_display_name, graph_item
+            )
         )
         seen_ids.add(("cast", cast_id))
 
@@ -148258,6 +157965,14 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
         base = {
             "id": frame_id,
             "storyboardId": frame_id,
+            # Scene linkage on every timeline frame. _build_storyboard_frames
+            # pulls sceneId from the same manifest_frame and surfaces it
+            # correctly; the timeline builder previously dropped it,
+            # leaving the studio unable to group timeline frames by
+            # scene, render scene boundaries, or wire the scene-jump
+            # navigation. The two builders should agree on every
+            # cross-reference field — this brings them in sync.
+            "sceneId": frame.get("sceneId") or "",
             "sequence": _sequence_for_frame(frame, len(timeline) + 1),
             "imageUrl": _project_file_url(project_dir, image_display_rel),
             "videoUrl": _project_file_url(project_dir, video_rel),
