@@ -732,20 +732,53 @@ export function DetailPanel() {
     setShouldAutoplayQueuedVideo(true);
   };
 
-  const renderEntityCard = (entity: Entity, typeLabel: string, index = 0) => {
+  const renderEntityCard = (
+    entity: Entity,
+    typeLabel: string,
+    index = 0,
+    variantOverride: { tag: string; status: 'ready' | 'pending' | 'skipped'; imageUrl?: string | null; description?: string | null } | null = null,
+  ) => {
     const isSelected = isItemSelected(entity.id);
     const isDragOver = dragState.isDragging && dragState.entityId === entity.id;
     const isCastEntity = entity.type === 'cast';
     const isWideEntity = entity.type === 'location';
-    const entityImageUrl = entity.thumbnailUrl || entity.imageUrl;
-    const summaryText =
-      entity.storySummary || entity.description || 'Story placement summary will land here once the entity pack is enriched.';
+    const variantLabel = variantOverride
+      ? variantOverride.tag.replace(/_/g, ' ')
+      : null;
+    // Per-state cast cards (variantOverride !== null) use the variant's
+    // own imageUrl so each tag stands on its own. The base card keeps the
+    // cast composite. The cast tab renders one card per (cast, state) pair
+    // — see castStateCards below — so the inline state-variants strip on
+    // the base card is suppressed (variants now have their own cards).
+    const entityImageUrl = variantOverride
+      ? variantOverride.imageUrl || null
+      : entity.thumbnailUrl || entity.imageUrl;
+    const summaryText = variantOverride
+      ? variantOverride.description ||
+        `${entity.name} — ${variantLabel} state variant.`
+      : entity.storySummary || entity.description || 'Story placement summary will land here once the entity pack is enriched.';
+    const cardKey = variantOverride ? `${entity.id}:${variantOverride.tag}` : entity.id;
+    const cardTestId = variantOverride
+      ? `entity-card-${entity.id}-${variantOverride.tag}`
+      : `entity-card-${entity.id}`;
+    const displayName = variantOverride
+      ? `${entity.name} — ${variantLabel}`
+      : entity.name;
+    const variantStatusLabel = variantOverride
+      ? variantOverride.status === 'ready'
+        ? 'Ready'
+        : variantOverride.status === 'skipped'
+          ? 'Skipped'
+          : 'Pending'
+      : null;
 
     return (
-      <div 
-        key={entity.id} 
-        className={`entity-card ${isCastEntity ? 'entity-card-cast' : ''} ${isWideEntity ? 'entity-card-wide' : ''} ${isSelected ? 'is-selected' : ''} ${isDragOver ? 'is-drag-over' : ''}`}
-        data-testid={`entity-card-${entity.id}`}
+      <div
+        key={cardKey}
+        className={`entity-card ${isCastEntity ? 'entity-card-cast' : ''} ${isWideEntity ? 'entity-card-wide' : ''} ${isSelected ? 'is-selected' : ''} ${isDragOver ? 'is-drag-over' : ''} ${variantOverride ? 'entity-card-variant' : ''}`}
+        data-testid={cardTestId}
+        data-variant-tag={variantOverride?.tag ?? undefined}
+        data-variant-status={variantOverride?.status ?? undefined}
         onClick={(e) => handleItemClick({ type: entity.type === 'cast_variant' ? 'cast' : entity.type, id: entity.id, name: entity.name }, e)}
         style={{
           border: isSelected ? '2px solid var(--success)' : isDragOver ? '2px dashed var(--accent)' : '1px solid var(--border-subtle)',
@@ -849,10 +882,12 @@ export function DetailPanel() {
           {entityImageUrl ? (
             <div className="entity-card-overlay">
               <div className="entity-card-overlay-header">
-                <span className="entity-card-name entity-card-name-overlay">{entity.name}</span>
+                <span className="entity-card-name entity-card-name-overlay">{displayName}</span>
                 {getStatusIcon(entity.status)}
               </div>
-              <span className="entity-card-type entity-card-type-overlay">{typeLabel}</span>
+              <span className="entity-card-type entity-card-type-overlay">
+                {variantOverride ? `${typeLabel} • ${variantStatusLabel}` : typeLabel}
+              </span>
               <p className="entity-card-story-summary entity-card-story-summary-overlay">{summaryText}</p>
             </div>
           ) : null}
@@ -860,24 +895,22 @@ export function DetailPanel() {
         {!entityImageUrl ? (
           <div className="entity-card-info">
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
-              <span className="entity-card-name">{entity.name}</span>
+              <span className="entity-card-name">{displayName}</span>
               {getStatusIcon(entity.status)}
             </div>
-            <span className="entity-card-type">{typeLabel}</span>
+            <span className="entity-card-type">
+              {variantOverride ? `${typeLabel} • ${variantStatusLabel}` : typeLabel}
+            </span>
             <p className="entity-card-story-summary">{summaryText}</p>
           </div>
         ) : null}
-        {/* Cast state variants strip — rendered as deterministic placeholder
-            cards even before generation lands so the user sees the planned
-            outputs (wonderstruck / wet / wounded / etc.) instead of a blank
-            entity that LOOKS like total failure. Per-card status mirrors the
-            backend `_build_cast_state_variants`:
-              ready   = image generated + URL resolved
-              pending = waiting on generation; base composite is available
-              skipped = base composite missing — Phase 4 generator can't run
-                        the variant edit; surface so the user understands
-                        WHY nothing rendered. */}
-        {entity.type === 'cast' && entity.stateVariants && entity.stateVariants.length > 0 ? (
+        {/* Cast state variants strip — historically rendered as a small chip
+            row at the bottom of the base card. Now that the cast tab
+            expands cast → (base + per-state) cards (see castStateCards
+            below), the strip is suppressed for cast cards to avoid
+            duplicating the variant info. Locations / props don't have
+            variants so this branch never fires for them. */}
+        {entity.type === 'cast' && !variantOverride && false && entity.stateVariants && entity.stateVariants.length > 0 ? (
           <div
             className="entity-card-state-variants"
             data-testid={`entity-card-state-variants-${entity.id}`}
@@ -1053,14 +1086,42 @@ export function DetailPanel() {
           </div>
         );
 
-      case 'cast':
+      case 'cast': {
+        // Expand each cast member into one card per (member, state) pair.
+        // The base composite is always card #1 for the member; declared
+        // state variants follow in their own cards. This replaces the
+        // older nested-chip-strip layout so each variant gets full
+        // thumbnail real estate and an independent regenerate / upload
+        // affordance via the existing card chrome.
+        const castStateCards: Array<{
+          member: typeof cast[number];
+          variant: { tag: string; status: 'ready' | 'pending' | 'skipped'; imageUrl?: string | null; description?: string | null } | null;
+        }> = [];
+        cast.forEach((member) => {
+          castStateCards.push({ member, variant: null });
+          (member.stateVariants || []).forEach((variant) => {
+            if (!variant.tag || variant.tag === 'base') return;
+            castStateCards.push({
+              member,
+              variant: {
+                tag: variant.tag,
+                status: variant.status,
+                imageUrl: variant.imageUrl,
+                description: variant.description,
+              },
+            });
+          });
+        });
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="entity-grid entity-grid-cast">
-              {cast.map((member, index) => renderEntityCard(member, 'Cast', index))}
+              {castStateCards.map(({ member, variant }, index) =>
+                renderEntityCard(member, 'Cast', index, variant),
+              )}
             </div>
           </div>
         );
+      }
 
       case 'locations':
         return (
