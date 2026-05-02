@@ -2337,7 +2337,15 @@ def _supabase_job_to_worker_payload(
         worker_status = "running"
     elif status == "complete":
         worker_status = "complete"
-    elif status in {"error", "cancel_requested"}:
+    elif status == "cancel_requested":
+        # Mid-flight cancel — worker is winding down but hasn't finalized
+        # yet. Treat as paused (yellow) rather than error (red).
+        worker_status = "paused"
+    elif status == "error" and bool(row.get("cancel_requested")):
+        # Finalized user cancel: worker writes status=error +
+        # cancel_requested=True. Distinct from a real failure.
+        worker_status = "paused"
+    elif status == "error":
         worker_status = "error"
     elif status == "queued":
         worker_status = "queued"
@@ -2913,6 +2921,14 @@ def _pipeline_job_status_from_row(row: dict[str, Any] | None) -> dict[str, Any] 
         "updated_at": str(row.get("updated_at") or ""),
         "message": str(row.get("message") or ""),
         "payload": payload,
+        # Pause-vs-fail split: the worker sets status="error" when a
+        # user-initiated cancel finalizes (see workers/supabase_pipeline_worker.py
+        # ~L2007) AND keeps cancel_requested=True on the row. The UI was
+        # painting both as red "Failed" — misleading because the user did
+        # this on purpose. Surface the flag so workspace_api can emit
+        # subProgress.kind="paused" and the studio can swap in a yellow
+        # "Paused" pill + Resume CTA.
+        "cancel_requested": bool(row.get("cancel_requested")),
     }
 
 

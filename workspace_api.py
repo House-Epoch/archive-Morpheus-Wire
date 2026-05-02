@@ -1417,8 +1417,23 @@ def _active_phase_detail(
         if status_value == "error":
             payload = status_hint.get("payload")
             payload = payload if isinstance(payload, dict) else {}
-            failure_cause = str(payload.get("failure_cause") or "").strip() or "Build failed"
             message = str(status_hint.get("message") or "").strip()
+            # Pause-vs-fail split. The worker finalizes a user cancel by
+            # setting status="error" + cancel_requested=True. That is NOT
+            # a real failure — the user did this on purpose — so emit a
+            # distinct "paused" sentinel that the studio renders in
+            # yellow with a Resume CTA instead of the red Failed/Retry.
+            if bool(status_hint.get("cancel_requested")):
+                return (
+                    _phase_progress_value(active_phase, 1.0),
+                    message or "Paused by user",
+                    {
+                        "kind": "paused",
+                        "retryable": True,
+                        "lastMessage": message,
+                    },
+                )
+            failure_cause = str(payload.get("failure_cause") or "").strip() or "Build failed"
             return (
                 _phase_progress_value(active_phase, 1.0),
                 failure_cause,

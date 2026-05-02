@@ -1941,9 +1941,11 @@
   color: #b91c1c;
 }
 
-.team-console-status-canceled {
-  background: rgba(234, 179, 8, 0.14);
+.team-console-status-canceled,
+.team-console-status-paused {
+  background: rgba(234, 179, 8, 0.18);
   color: #854d0e;
+  border: 1px solid rgba(234, 179, 8, 0.35);
 }
 
 .team-console-usage-export {
@@ -8433,6 +8435,32 @@
 .worker-events-badge.is-error {
   background: rgba(255, 80, 80, 0.2);
   color: var(--danger, #ff6a6a);
+}
+
+/* Paused = user-initiated stop. Yellow/amber to read as "intentional"
+   instead of "broken" — distinct from .is-error red. */
+.worker-events-badge.is-paused {
+  background: rgba(250, 204, 21, 0.18);
+  color: #facc15;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+}
+
+.worker-icon-wrap.is-paused {
+  color: #facc15;
+}
+
+.worker-resume-btn {
+  border-color: rgba(250, 204, 21, 0.45);
+  color: #facc15;
+}
+
+.worker-resume-btn:hover:not(:disabled) {
+  background: rgba(250, 204, 21, 0.14);
+  border-color: rgba(250, 204, 21, 0.7);
+}
+
+.worker-events-item.is-paused {
+  border-left-color: #facc15;
 }
 
 .worker-events-list {

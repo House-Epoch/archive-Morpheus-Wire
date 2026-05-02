@@ -68,7 +68,7 @@ export interface UsageJobRow {
   frame_id: string | null;
   asset_id: string | null;
   handler: string | null;
-  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled' | string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'paused' | 'canceled' | string;
   started_at: string | null;
   completed_at: string | null;
   duration_ms: number | null;

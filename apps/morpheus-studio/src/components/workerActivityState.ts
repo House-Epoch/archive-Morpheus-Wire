@@ -78,6 +78,9 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
   );
   const completedWorkers = displayWorkers.filter((worker) => worker.status === 'complete');
   const errorWorkers = displayWorkers.filter((worker) => worker.status === 'error');
+  // Paused workers keep the strip rendered (so the user sees "Paused" +
+  // Resume) but are not "active" forward-progress workers.
+  const pausedWorkers = displayWorkers.filter((worker) => worker.status === 'paused');
   // Prefer a running worker over a queued one when picking the primary —
   // that way if the user has two jobs, one in flight and one waiting, the
   // headline follows the one actually doing work. Falls back to the queued
@@ -85,6 +88,7 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
   const primaryWorker =
     activeWorkers.find((worker) => worker.status === 'running') ??
     activeWorkers.find((worker) => worker.status === 'queued') ??
+    pausedWorkers[0] ??
     activeWorkers[0] ??
     displayWorkers[0];
   const isQueuedOnly =
@@ -104,7 +108,10 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
   // progress. The Failed badge already communicates the error state
   // separately via `subProgress.kind === 'failure'`.
   const progressWorkers = displayWorkers.filter(
-    (worker) => worker.status !== 'queued' && worker.status !== 'error',
+    (worker) =>
+      worker.status !== 'queued' &&
+      worker.status !== 'error' &&
+      worker.status !== 'paused',
   );
   const derivedProgress =
     progressWorkers.length === 0
@@ -126,9 +133,11 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
           ? 'Waiting in queue'
           : primaryWorker?.status === 'idle'
             ? 'Queued'
-            : primaryWorker?.status === 'error'
-              ? 'Issue'
-              : 'Standby';
+            : primaryWorker?.status === 'paused'
+              ? 'Paused'
+              : primaryWorker?.status === 'error'
+                ? 'Issue'
+                : 'Standby';
   const headline =
     completedWorkers.length === displayWorkers.length
       ? 'All workers complete'
@@ -161,6 +170,7 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
   const showAsActive =
     activeWorkers.length > 0 ||
     errorWorkers.length > 0 ||
+    pausedWorkers.length > 0 ||
     GENERATING_PROJECT_STATUSES.includes(currentProject?.status ?? 'draft');
 
   return {

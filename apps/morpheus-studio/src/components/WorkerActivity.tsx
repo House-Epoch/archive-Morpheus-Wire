@@ -9,6 +9,8 @@ import {
   LayoutGrid,
   Loader2,
   MapPin,
+  PauseCircle,
+  Play,
   RefreshCw,
   Square,
 } from 'lucide-react';
@@ -27,6 +29,9 @@ function getWorkerIcon(worker: WorkerStatus, size = 14) {
   // whole run which made active generation look stale.
   if (worker.status === 'complete') {
     return <Check size={size - 4} />;
+  }
+  if (worker.status === 'paused') {
+    return <PauseCircle size={size} />;
   }
   if (worker.status === 'error') {
     return <AlertCircle size={size} />;
@@ -195,16 +200,60 @@ export function WorkerNavStrip() {
   // shoehorned into the "17/26 frames" text.
   const subProgress = primaryWorker?.subProgress ?? null;
   const isFailureSentinel = subProgress?.kind === 'failure';
+  const isPausedSentinel = subProgress?.kind === 'paused' || primaryWorker?.status === 'paused';
   const isStalledSentinel = subProgress?.kind === 'stalled';
   const etaSeconds = primaryWorker?.etaSeconds ?? null;
   const subCounterText =
-    subProgress && !isFailureSentinel && !isStalledSentinel
+    subProgress && !isFailureSentinel && !isPausedSentinel && !isStalledSentinel
       ? `${subProgress.done ?? 0}/${subProgress.expected ?? 0} ${formatSubProgressKind(subProgress.kind)}`
       : null;
   const etaText =
-    etaSeconds != null && !isFailureSentinel && !isStalledSentinel
+    etaSeconds != null && !isFailureSentinel && !isPausedSentinel && !isStalledSentinel
       ? formatEtaRelative(etaSeconds)
       : null;
+
+  // Paused state — user-initiated stop. Distinguished from failure by
+  // backend signal (subProgress.kind === 'paused' or worker.status ===
+  // 'paused'). Yellow pill, Resume CTA — no error framing because the
+  // user did this on purpose.
+  if (isPausedSentinel) {
+    const pausedMessage =
+      (subProgress?.kind === 'paused' ? subProgress?.lastMessage : null) ||
+      primaryWorker?.message ||
+      'Paused';
+    return (
+      <div className="nav-worker-strip" data-testid="nav-worker-strip">
+        <div className="nav-worker-strip-main">
+          <div className="worker-icon-wrap is-paused">
+            <PauseCircle size={12} />
+          </div>
+          <div className="nav-worker-strip-copy">
+            <span className="nav-worker-strip-message">
+              {primaryWorker?.message || 'Paused'}
+            </span>
+            {pausedMessage && pausedMessage !== primaryWorker?.message ? (
+              <span className="nav-worker-strip-meta" data-testid="nav-worker-strip-meta">
+                {pausedMessage}
+              </span>
+            ) : null}
+          </div>
+        </div>
+        <div className="nav-worker-strip-side">
+          <span
+            className="worker-events-badge is-paused"
+            data-testid="nav-worker-paused-badge"
+            title={pausedMessage || 'Paused by user'}
+          >
+            Paused
+          </span>
+          <WorkerResumeButton
+            workerId={primaryWorker?.id ?? null}
+            pausedMessage={pausedMessage || null}
+          />
+        </div>
+      </div>
+    );
+  }
 
   // Failure state — `screenwire_pipeline_jobs.status === 'error'`. The
   // backend sets `subProgress.kind = "failure"` and pins progress at the
@@ -305,6 +354,67 @@ export function WorkerNavStrip() {
         />
       </div>
     </div>
+  );
+}
+
+/**
+ * Resume CTA for paused (user-cancelled) jobs. Re-uses the same retry
+ * endpoint as WorkerRetryButton because mechanically a "resume" is the
+ * same operation: re-queue the job from where it was. The split exists
+ * purely so the user-facing copy/affordance reflects "you stopped this
+ * on purpose" instead of "something broke".
+ */
+function WorkerResumeButton({
+  workerId,
+  pausedMessage,
+}: {
+  workerId: string | null;
+  pausedMessage: string | null;
+}) {
+  const { currentProject, hydrateWorkspace, setWorkers } = useMorpheusStore();
+  const [isResuming, setIsResuming] = useState(false);
+
+  if (!currentProject || !workerId) {
+    return null;
+  }
+
+  const handleResume = async () => {
+    setIsResuming(true);
+    const projectId = currentProject.id;
+    try {
+      await API.workers.retry(projectId, workerId);
+    } catch (error) {
+      console.error('Worker resume failed:', error);
+    } finally {
+      try {
+        const [snapshot, workerState] = await Promise.all([
+          API.workspace.get(projectId),
+          API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error)),
+        ]);
+        hydrateWorkspace({ ...snapshot, workers: workerState });
+        setWorkers(workerState);
+      } catch (refreshError) {
+        console.error('Post-resume workspace refresh failed:', refreshError);
+      } finally {
+        setIsResuming(false);
+      }
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      className="worker-stop-btn worker-resume-btn is-compact"
+      onClick={() => void handleResume()}
+      disabled={isResuming}
+      data-testid="nav-worker-resume-btn"
+      data-worker-id={workerId}
+      aria-label={pausedMessage ? `Resume paused build: ${pausedMessage}` : 'Resume paused build'}
+      title={pausedMessage ? `Resume: ${pausedMessage}` : 'Resume paused build'}
+    >
+      <Play size={11} />
+      <span>{isResuming ? 'Resuming...' : 'Resume'}</span>
+    </button>
   );
 }
 

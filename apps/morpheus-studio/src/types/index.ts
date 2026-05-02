@@ -431,7 +431,10 @@ export interface WorkerStatus {
   // worker hasn't claimed it yet. UI renders a "Waiting in queue"
   // placeholder (with queue position) instead of a progress bar, so a
   // queued job doesn't mislead the user into thinking work is happening.
-  status: 'queued' | 'idle' | 'running' | 'complete' | 'error';
+  // 'paused' = user-initiated stop (cancel_requested). Distinct from
+  // 'error' which is a real failure. The UI renders paused in yellow
+  // with a Resume CTA; error is red with Retry.
+  status: 'queued' | 'idle' | 'running' | 'complete' | 'error' | 'paused';
   progress: number;
   message: string;
   targetPhase?: number;
