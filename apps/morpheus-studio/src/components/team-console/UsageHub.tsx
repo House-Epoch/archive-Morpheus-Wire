@@ -29,6 +29,7 @@ import {
 import {
   acknowledgeAlert,
   fetchAlerts,
+  fetchInfraCostsMtd,
   fetchTeamJobs,
   fetchTeamOverview,
   fetchTokenBreakdown,
@@ -40,6 +41,7 @@ import {
   teamExportCsvUrl,
 } from '../../lib/teamConsoleApi';
 import type {
+  InfraCostMtd,
   TeamOverview,
   TeamSummary,
   TokenBreakdownItem,
@@ -66,6 +68,101 @@ const TIER_COLORS: Record<string, string> = {
 
 const PIE_COLORS = ['#6366f1', '#0ea5e9', '#14b8a6', '#f97316', '#ec4899', '#8b5cf6', '#22c55e', '#eab308'];
 
+// Canonical models the Team Console surfaces in the per-model breakdown.
+// Each entry knows the friendly label, the provider/model bucket(s) the
+// breakdown rows arrive under, and the unit (tokens vs per-call) so the
+// usage column reads naturally for both LLM and image/video calls.
+type CanonicalModel = {
+  label: string;
+  family: 'grok' | 'replicate';
+  unit: 'tokens' | 'requests';
+  // Match against `${provider}/${model}` lowercased. Multiple matchers
+  // because Replicate slugs sometimes include version pins or aliases.
+  matchers: RegExp[];
+};
+
+const CANONICAL_MODELS: CanonicalModel[] = [
+  {
+    label: 'Grok 4.2 (multi-agent)',
+    family: 'grok',
+    unit: 'tokens',
+    matchers: [/grok-4[._-]?2/, /grok-4-2-multi-agent/],
+  },
+  {
+    label: 'Grok 4.1 Fast (reasoning)',
+    family: 'grok',
+    unit: 'tokens',
+    matchers: [/grok-4[._-]1[._-]fast/, /grok-4-1-fast-reasoning/],
+  },
+  {
+    label: 'Grok R2V (Replicate)',
+    family: 'replicate',
+    unit: 'requests',
+    matchers: [/grok-imagine-r2v/, /\bgrok-r2v\b/, /xai\/grok-imagine/],
+  },
+  {
+    label: 'Nano-Banana 2 (Replicate)',
+    family: 'replicate',
+    unit: 'requests',
+    matchers: [/nano-banana-2(?!-pro)/, /google\/nano-banana-2(?!-pro)/],
+  },
+  {
+    label: 'Nano-Banana Pro (Replicate)',
+    family: 'replicate',
+    unit: 'requests',
+    matchers: [/nano-banana-pro/, /google\/nano-banana-pro/, /nano-banana-2-pro/],
+  },
+  {
+    label: 'P-Image (Replicate)',
+    family: 'replicate',
+    unit: 'requests',
+    matchers: [/\bp-image\b/, /prunaai\/p-image/],
+  },
+];
+
+function _matchCanonical(provider: string, model: string): CanonicalModel | null {
+  const key = `${provider || ''}/${model || ''}`.toLowerCase();
+  for (const canonical of CANONICAL_MODELS) {
+    if (canonical.matchers.some((re) => re.test(key))) {
+      return canonical;
+    }
+  }
+  return null;
+}
+
+interface CanonicalRollup {
+  label: string;
+  family: 'grok' | 'replicate';
+  unit: 'tokens' | 'requests';
+  request_count: number;
+  total_tokens: number;
+  estimated_cost_usd: number;
+}
+
+function rollupByCanonicalModel(items: TokenBreakdownItem[]): CanonicalRollup[] {
+  const seed: Record<string, CanonicalRollup> = {};
+  for (const canonical of CANONICAL_MODELS) {
+    seed[canonical.label] = {
+      label: canonical.label,
+      family: canonical.family,
+      unit: canonical.unit,
+      request_count: 0,
+      total_tokens: 0,
+      estimated_cost_usd: 0,
+    };
+  }
+  for (const item of items) {
+    const match = _matchCanonical(item.provider || '', item.model || '');
+    if (!match) continue;
+    const slot = seed[match.label];
+    slot.request_count += item.request_count || 0;
+    slot.total_tokens +=
+      (item.input_tokens || 0) + (item.output_tokens || 0) + (item.reasoning_tokens || 0);
+    slot.estimated_cost_usd += item.estimated_cost_usd || 0;
+  }
+  return CANONICAL_MODELS.map((canonical) => seed[canonical.label]);
+}
+
 export function UsageHub({ accessToken }: UsageHubProps) {
   const [teams, setTeams] = useState<TeamSummary[]>([]);
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
@@ -75,6 +172,7 @@ export function UsageHub({ accessToken }: UsageHubProps) {
   const [trendDaily, setTrendDaily] = useState<TrendDaily[]>([]);
   const [trendProjects, setTrendProjects] = useState<TrendProject[]>([]);
   const [alerts, setAlerts] = useState<UsageAlert[]>([]);
+  const [infraMtd, setInfraMtd] = useState<InfraCostMtd | null>(null);
   const [trendDays, setTrendDays] = useState<TrendWindow>(30);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -110,12 +208,16 @@ export function UsageHub({ accessToken }: UsageHubProps) {
       setLoading(true);
       setError(null);
       try {
-        const [overviewResult, jobsResult, tokensResult, trendsResult, alertsResult] = await Promise.all([
+        const [overviewResult, jobsResult, tokensResult, trendsResult, alertsResult, infraResult] = await Promise.all([
           fetchTeamOverview(teamId, { accessToken, signal: controller.signal }),
           fetchTeamJobs(teamId, { accessToken, signal: controller.signal, limit: 100 }),
           fetchTokenBreakdown(teamId, { accessToken, signal: controller.signal, days: trendDays }),
           fetchTrends(teamId, { accessToken, signal: controller.signal, days: trendDays }),
           fetchAlerts(teamId, { accessToken, signal: controller.signal, limit: 50 }),
+          // Infra cost is best-effort — when the operator's team doesn't
+          // have any Railway sessions yet (early environments), the
+          // endpoint returns zeros and we render a "no data" card.
+          fetchInfraCostsMtd(teamId, { accessToken, signal: controller.signal }).catch(() => null),
         ]);
         if (controller.signal.aborted) return;
         setOverview(overviewResult);
@@ -124,6 +226,7 @@ export function UsageHub({ accessToken }: UsageHubProps) {
         setTrendDaily(trendsResult.daily);
         setTrendProjects(trendsResult.projects);
         setAlerts(alertsResult.alerts);
+        setInfraMtd(infraResult ?? null);
       } catch (err) {
         if ((err as Error).name === 'AbortError') return;
         setError((err as Error).message);
@@ -163,13 +266,29 @@ export function UsageHub({ accessToken }: UsageHubProps) {
 
   const jobStats = useMemo(() => summarizeJobs(jobs), [jobs]);
 
+  // Per-model rollup — Grok 4.2, Grok 4.1 Fast, Replicate r2v, Nano-Banana 2,
+  // Nano-Banana Pro, P-Image. Each model gets its own card with requests +
+  // usage (tokens for LLMs, request count for per-call image/video) + cost
+  // so the operator can see the entire platform's per-model spend.
+  const canonicalRollup = useMemo(() => rollupByCanonicalModel(breakdown), [breakdown]);
+
+  // Total platform cost = AI model spend + Railway compute/network/storage.
+  // The operator's budget is whatever they set in the UI; this lights up
+  // the big-picture "is the website paying for itself" answer in one card.
+  const aiTotalUsd = useMemo(
+    () => canonicalRollup.reduce((sum, item) => sum + item.estimated_cost_usd, 0),
+    [canonicalRollup],
+  );
+  const railwayTotalUsd = infraMtd?.total_cost_usd ?? 0;
+  const platformTotalUsd = aiTotalUsd + railwayTotalUsd;
+
   return (
     <div className="team-console-usage-hub">
       <header className="team-console-usage-header">
         <div>
-          <p className="team-console-eyebrow">Usage & cost</p>
-          <h3>Team Console telemetry</h3>
-          <p>Jobs, tokens, and estimated cost for every pipeline phase and LLM call.</p>
+          <p className="team-console-eyebrow">Platform operations</p>
+          <h3>morpheuswire.io cost & budget</h3>
+          <p>Per-model spend, Railway compute, and total platform cost for the operating org. Visible to super_admin, admin, and promoter roles.</p>
         </div>
         <div className="team-console-usage-header-controls">
           <label className="team-console-usage-team-picker">
@@ -408,6 +527,134 @@ export function UsageHub({ accessToken }: UsageHubProps) {
                     ))}
                   </ul>
                 </>
+              )}
+            </article>
+
+            {/* ─────────── Per-model cost cards (one card per model) ─────────── */}
+            {/* Six AI model cards + Railway compute card + a platform-total
+                card. Renders inside the existing usage grid so each card
+                wraps responsively. The whole point is platform-level cost
+                accounting: how much did the website spend on each model
+                last 30 days? + Railway compute? + platform total. */}
+            <article className="team-console-card team-console-card-wide" data-testid="team-console-platform-total">
+              <div className="team-console-section-heading">
+                <div>
+                  <p className="team-console-eyebrow">Platform spend</p>
+                  <h3>Total cost — last {trendDays} days</h3>
+                  <p>AI models + Railway compute, the morpheuswire.io operating bill.</p>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <strong style={{ fontSize: '28px', display: 'block' }}>
+                    {formatUsd(platformTotalUsd)}
+                  </strong>
+                  <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
+                    AI {formatUsd(aiTotalUsd)} · Railway {formatUsd(railwayTotalUsd)}
+                  </span>
+                </div>
+              </div>
+            </article>
+
+            {canonicalRollup.map((item, index) => {
+              const accent = PIE_COLORS[index % PIE_COLORS.length];
+              return (
+                <article
+                  className="team-console-card"
+                  key={`canonical-${item.label}`}
+                  data-testid={`team-console-model-card-${item.label}`}
+                >
+                  <div className="team-console-section-heading">
+                    <div>
+                      <p className="team-console-eyebrow" style={{ color: accent }}>
+                        {item.family === 'grok' ? 'xAI · Grok' : 'Replicate'}
+                      </p>
+                      <h3>{item.label}</h3>
+                    </div>
+                  </div>
+                  <ul className="team-console-mix-list" style={{ marginTop: 12 }}>
+                    <li>
+                      <span className="dot" style={{ backgroundColor: accent }} />
+                      <div>
+                        <strong>Requests</strong>
+                        <span>calls in last {trendDays} days</span>
+                      </div>
+                      <span>{item.request_count.toLocaleString()}</span>
+                    </li>
+                    <li>
+                      <span className="dot" style={{ backgroundColor: accent, opacity: 0.6 }} />
+                      <div>
+                        <strong>Usage</strong>
+                        <span>{item.unit === 'tokens' ? 'input + output + reasoning tokens' : 'per-call generations'}</span>
+                      </div>
+                      <span>
+                        {item.unit === 'tokens'
+                          ? formatTokenCount(item.total_tokens)
+                          : item.request_count.toLocaleString()}
+                      </span>
+                    </li>
+                    <li>
+                      <span className="dot" style={{ backgroundColor: accent, opacity: 0.3 }} />
+                      <div>
+                        <strong>Cost</strong>
+                        <span>estimated USD spend</span>
+                      </div>
+                      <span style={{ fontWeight: 600 }}>{formatUsd(item.estimated_cost_usd)}</span>
+                    </li>
+                  </ul>
+                </article>
+              );
+            })}
+
+            <article
+              className="team-console-card"
+              data-testid="team-console-railway-card"
+            >
+              <div className="team-console-section-heading">
+                <div>
+                  <p className="team-console-eyebrow" style={{ color: '#a855f7' }}>
+                    Infrastructure
+                  </p>
+                  <h3>Railway (compute · network · storage)</h3>
+                </div>
+              </div>
+              {!infraMtd || infraMtd.total_cost_usd === 0 ? (
+                <div className="team-console-usage-empty" style={{ marginTop: 12 }}>
+                  No Railway sessions tracked this month yet.
+                </div>
+              ) : (
+                <ul className="team-console-mix-list" style={{ marginTop: 12 }}>
+                  <li>
+                    <span className="dot" style={{ backgroundColor: '#a855f7' }} />
+                    <div>
+                      <strong>Compute</strong>
+                      <span>{infraMtd.session_count.toLocaleString()} sessions, {Math.round((infraMtd.total_duration_ms || 0) / 60000).toLocaleString()} min</span>
+                    </div>
+                    <span>{formatUsd(infraMtd.compute_cost_usd)}</span>
+                  </li>
+                  <li>
+                    <span className="dot" style={{ backgroundColor: '#a855f7', opacity: 0.6 }} />
+                    <div>
+                      <strong>Network</strong>
+                      <span>egress + asset traffic</span>
+                    </div>
+                    <span>{formatUsd(infraMtd.network_cost_usd)}</span>
+                  </li>
+                  <li>
+                    <span className="dot" style={{ backgroundColor: '#a855f7', opacity: 0.3 }} />
+                    <div>
+                      <strong>Storage</strong>
+                      <span>Supabase + Railway disk</span>
+                    </div>
+                    <span>{formatUsd(infraMtd.storage_cost_usd)}</span>
+                  </li>
+                  <li style={{ borderTop: '1px solid var(--border-subtle)', marginTop: 6, paddingTop: 8 }}>
+                    <span className="dot" style={{ backgroundColor: 'transparent' }} />
+                    <div>
+                      <strong>Total</strong>
+                      <span>month-to-date Railway bill</span>
+                    </div>
+                    <span style={{ fontWeight: 700 }}>{formatUsd(infraMtd.total_cost_usd)}</span>
+                  </li>
+                </ul>
               )}
             </article>
 
