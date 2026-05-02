@@ -292,13 +292,14 @@ export function UsageHub({ accessToken }: UsageHubProps) {
         </div>
         <div className="team-console-usage-header-controls">
           <label className="team-console-usage-team-picker">
-            <span>Team</span>
+            <span>Operating org</span>
             <select
               value={selectedTeamId ?? ''}
               onChange={(event) => setSelectedTeamId(event.target.value || null)}
               disabled={loading || teams.length === 0}
+              title="The morpheuswire.io operating org. Future iteration aggregates platform-wide for super_admin / admin / promoter without a picker."
             >
-              {teams.length === 0 && <option value="">No teams available</option>}
+              {teams.length === 0 && <option value="">No operating org configured</option>}
               {teams.map((team) => (
                 <option key={team.id} value={team.id}>
                   {team.name} · {team.tier}

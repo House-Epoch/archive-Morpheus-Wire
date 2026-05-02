@@ -63,77 +63,80 @@ interface TeamConsoleTabDefinition {
   icon: typeof LayoutDashboard;
 }
 
+// Team Console is the morpheuswire.io operator dashboard for super_admin,
+// admin, and promoter roles. Tab copy reads as platform-level operations
+// (the website itself), not as per-customer-team telemetry.
 const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
   {
     id: 'overview',
     label: 'Overview',
-    description: 'Surface status, accessible tools, and access posture.',
+    description: 'Operator status, accessible tools, and platform posture.',
     icon: LayoutDashboard,
   },
   {
     id: 'usage',
     label: 'Usage & cost',
-    description: 'Jobs, tokens, estimated spend, and tier quotas for every project.',
+    description: 'Per-model spend, Railway compute, and the morpheuswire.io operating bill.',
     icon: Gauge,
   },
   {
     id: 'reports',
     label: 'Operations',
-    description: 'Live pipeline operations: projects, jobs, events, errors, and audit reports.',
+    description: 'Live platform pipeline: projects in flight, worker jobs, events, and errors.',
     icon: FileText,
   },
   {
     id: 'health',
     label: 'System Health',
-    description: 'Error reporting, system health, traffic metrics, and worker observability.',
+    description: 'Service health, circuit breakers, traffic, and worker observability across the site.',
     capability: 'canManageMembers',
     icon: Heart,
   },
   {
     id: 'members',
     label: 'Members',
-    description: 'Whitelist lanes, operator controls, and member tiers.',
+    description: 'Whitelisted accounts and role grants — super_admin · admin · promoter · premium · basic · member · beta_user · trial.',
     capability: 'canManageMembers',
     icon: Users,
   },
   {
     id: 'projects',
     label: 'Projects',
-    description: 'Directory curation, publishing controls, and project metadata.',
+    description: 'Every project on the platform — directory curation, publishing controls, and metadata.',
     capability: 'canManageProjects',
     icon: BriefcaseBusiness,
   },
   {
     id: 'requests',
     label: 'Requests',
-    description: 'Access reviews, inbound requests, and operator follow-up.',
+    description: 'Inbound access requests across the platform — review, approve, follow up.',
     capability: 'canReviewRequests',
     icon: Inbox,
   },
   {
     id: 'trials',
     label: 'Trials',
-    description: 'Promotional previews and 24-hour whitelist trial handling.',
+    description: 'Time-boxed trial grants and promoter-issued previews.',
     capability: 'canGrantTrialAccess',
     icon: Megaphone,
   },
   {
     id: 'permissions',
     label: 'Permissions',
-    description: 'Super-admin checklist and console tool exposure.',
+    description: 'Operator role checklist and console tool exposure across super_admin / admin / promoter.',
     capability: 'canEditPermissions',
     icon: SlidersHorizontal,
   },
   {
     id: 'security',
     label: 'Security',
-    description: 'Credential flow, recovery, and account protection posture.',
+    description: 'Credential flow, recovery, and account protection posture for the operating org.',
     icon: LockKeyhole,
   },
   {
     id: 'web',
     label: 'Web Exposure',
-    description: 'Public host visibility, certificate posture, and exposed routes.',
+    description: 'Public host visibility, certificate posture, and exposed routes for app.morpheuswire.io.',
     icon: Globe2,
   },
 ];

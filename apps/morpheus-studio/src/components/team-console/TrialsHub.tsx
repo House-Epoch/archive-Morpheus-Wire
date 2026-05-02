@@ -138,9 +138,9 @@ export function TrialsHub({ accessToken }: TrialsHubProps) {
     <div className="team-console-usage-hub">
       <div className="team-console-usage-header">
         <div>
-          <p className="team-console-eyebrow">Promotional access</p>
+          <p className="team-console-eyebrow">Promoter tools</p>
           <h3>Trial Management</h3>
-          <p>Grant time-boxed trial access for demos and promotional previews.</p>
+          <p>Time-boxed trial grants for demos and promoter-issued previews. Promoters and admins issue; super_admin reviews.</p>
         </div>
         <div className="team-console-usage-header-controls">
           <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>

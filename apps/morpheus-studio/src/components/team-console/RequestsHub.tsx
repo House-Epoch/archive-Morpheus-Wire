@@ -147,9 +147,9 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
     <div className="team-console-usage-hub">
       <div className="team-console-usage-header">
         <div>
-          <p className="team-console-eyebrow">Review queue</p>
+          <p className="team-console-eyebrow">Operator inbox</p>
           <h3>Inbound Requests</h3>
-          <p>Contact form submissions, beta access interest, and alpha-tester notes from the studio Help menu.</p>
+          <p>Contact form, beta access interest, and alpha tester notes — every visitor request to morpheuswire.io across the platform.</p>
         </div>
         <div className="team-console-usage-header-controls">
           <select

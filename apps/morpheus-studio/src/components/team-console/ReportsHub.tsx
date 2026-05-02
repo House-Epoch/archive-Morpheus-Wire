@@ -107,8 +107,8 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
     <section className="team-console-card">
       <div className="team-console-section-heading">
         <div>
-          <p className="team-console-eyebrow">Pipeline audit</p>
-          <h3>Recent translation reports</h3>
+          <p className="team-console-eyebrow">Platform audit</p>
+          <h3>Recent translation reports across morpheuswire.io</h3>
         </div>
         <span className="team-console-pill">
           {reports.length} report{reports.length > 1 ? 's' : ''}

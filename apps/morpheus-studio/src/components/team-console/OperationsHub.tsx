@@ -195,9 +195,9 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
       {/* Header */}
       <div className="team-console-usage-header">
         <div>
-          <p className="team-console-eyebrow">Live operations</p>
+          <p className="team-console-eyebrow">Platform operations</p>
           <h3>Pipeline Operations Center</h3>
-          <p>Projects, jobs, events, and errors as they happen.</p>
+          <p>Every project on morpheuswire.io — jobs, events, and errors as they happen across the platform.</p>
         </div>
         <div className="team-console-usage-header-controls">
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>

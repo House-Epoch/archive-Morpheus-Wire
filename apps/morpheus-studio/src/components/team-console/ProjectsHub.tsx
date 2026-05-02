@@ -123,9 +123,9 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
     <div className="team-console-usage-hub">
       <div className="team-console-usage-header">
         <div>
-          <p className="team-console-eyebrow">Directory curation</p>
+          <p className="team-console-eyebrow">Platform directory</p>
           <h3>Project Management</h3>
-          <p>Manage project metadata, ordering, and publishing status.</p>
+          <p>Every project on morpheuswire.io — metadata, ordering, and publishing status across all users.</p>
         </div>
         <div className="team-console-usage-header-controls">
           <button

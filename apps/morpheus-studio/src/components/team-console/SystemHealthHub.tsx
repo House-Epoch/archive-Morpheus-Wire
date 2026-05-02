@@ -169,9 +169,9 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
       {/* Header */}
       <div className="team-console-usage-header">
         <div>
-          <p className="team-console-eyebrow">Admin observability</p>
+          <p className="team-console-eyebrow">Platform observability</p>
           <h3>System Health & Traffic</h3>
-          <p>Error reporting, system health, and traffic metrics for admin visibility.</p>
+          <p>morpheuswire.io services, circuit breakers, traffic, and worker telemetry. Visible to super_admin and admin.</p>
         </div>
         <div className="team-console-usage-header-controls">
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>

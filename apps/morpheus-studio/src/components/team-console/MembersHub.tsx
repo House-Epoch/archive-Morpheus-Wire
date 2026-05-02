@@ -27,6 +27,7 @@ interface MembersHubProps {
 const ROLE_OPTIONS = [
   { value: 'super_admin', label: 'Super admin' },
   { value: 'admin', label: 'Admin' },
+  { value: 'promoter', label: 'Promoter' },
   { value: 'premium', label: 'Premium' },
   { value: 'basic', label: 'Basic' },
   { value: 'member', label: 'Member' },
@@ -48,6 +49,7 @@ function roleColor(role: string): string {
   switch (role) {
     case 'super_admin': return '#dc2626';
     case 'admin': return '#f59e0b';
+    case 'promoter': return '#a855f7';
     case 'premium': return '#8b5cf6';
     case 'basic': return '#0ea5e9';
     case 'member': return '#22c55e';
@@ -207,9 +209,9 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
     <div className="team-console-usage-hub">
       <div className="team-console-usage-header">
         <div>
-          <p className="team-console-eyebrow">Whitelist management</p>
+          <p className="team-console-eyebrow">Platform whitelist</p>
           <h3>Member Access Grants</h3>
-          <p>Manage email-based whitelist entries, role assignments, and permission grants.</p>
+          <p>Email-based whitelist for morpheuswire.io. Roles: super_admin · admin · promoter · premium · basic · member · beta_user · trial.</p>
         </div>
         <div className="team-console-usage-header-controls">
           <select
