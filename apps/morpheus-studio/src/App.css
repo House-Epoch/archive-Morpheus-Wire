@@ -4013,56 +4013,32 @@
   width: 100%;
   display: flex;
   flex-direction: column;
-  /* Phase-driven outer glow ring. Default (stage 0) — soft red glow.
-     Stage-specific overrides land below; the var(--stage-glow) lookup
-     keeps the rule generic for future stage colors. Glow intensity is
-     dialed back ~50% from the initial pass — the ring should hint
-     status, not dominate the cover artwork. */
-  --stage-glow: rgba(239, 68, 68, 0.28);
-  --stage-glow-soft: rgba(239, 68, 68, 0.09);
-  border: 1.5px solid var(--stage-glow);
+  /* Card chrome matches the reference screenshot: clean neutral light
+     border, soft drop shadow, no colored glow ring. Stage color is
+     surfaced as a tiny hairline accent only (set via --stage-accent
+     overrides below) so the cover art stays the hero. */
+  --stage-accent: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow:
     0 0 0 1px rgba(255, 255, 255, 0.04),
-    0 0 9px var(--stage-glow-soft),
     0 12px 28px rgba(0, 0, 0, 0.42);
   transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease;
 }
 
-/* Stages 0-3: red — start of the pipeline (draft/onboarding/skeleton/
-   creative writing/entity review). The card reads as "needs work". */
+/* Phase color is held in --stage-accent only — used by the thin status
+   underline at the top of the bottom name bar (see .directory-project-
+   card-namebar::before). Border + shadow stay neutral so the row of
+   cards reads as a uniform gallery. */
 .directory-project-card.stage-0,
 .directory-project-card.stage-1,
 .directory-project-card.stage-2,
 .directory-project-card.stage-3 {
-  --stage-glow: rgba(239, 68, 68, 0.3);
-  --stage-glow-soft: rgba(239, 68, 68, 0.11);
+  --stage-accent: rgba(239, 68, 68, 0.7);
 }
-/* Stage 4: orange — references in motion. */
-.directory-project-card.stage-4 {
-  --stage-glow: rgba(249, 115, 22, 0.35);
-  --stage-glow-soft: rgba(249, 115, 22, 0.13);
-}
-/* Stage 5: yellow — frame work. */
-.directory-project-card.stage-5 {
-  --stage-glow: rgba(234, 179, 8, 0.39);
-  --stage-glow-soft: rgba(234, 179, 8, 0.15);
-}
-/* Stage 6: muted green — video on the way. */
-.directory-project-card.stage-6 {
-  --stage-glow: rgba(74, 222, 128, 0.3);
-  --stage-glow-soft: rgba(74, 222, 128, 0.11);
-}
-/* Stage 7 (complete): bright neon green — still the loudest, but
-   roughly half its previous intensity. */
-.directory-project-card.stage-7 {
-  --stage-glow: rgba(34, 255, 120, 0.5);
-  --stage-glow-soft: rgba(34, 255, 120, 0.19);
-  box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.06),
-    0 0 14px var(--stage-glow-soft),
-    0 0 28px rgba(34, 255, 120, 0.09),
-    0 12px 28px rgba(0, 0, 0, 0.42);
-}
+.directory-project-card.stage-4 { --stage-accent: rgba(249, 115, 22, 0.78); }
+.directory-project-card.stage-5 { --stage-accent: rgba(234, 179, 8, 0.82); }
+.directory-project-card.stage-6 { --stage-accent: rgba(74, 222, 128, 0.7); }
+.directory-project-card.stage-7 { --stage-accent: rgba(34, 255, 120, 0.95); }
 
 .directory-project-card-delete {
   position: absolute;
@@ -4100,19 +4076,32 @@
 }
 
 .directory-project-card:hover {
-  transform: translateY(-3px);
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.32);
   box-shadow:
     0 0 0 1px rgba(255, 255, 255, 0.06),
-    0 0 13px var(--stage-glow),
-    0 0 30px var(--stage-glow-soft),
-    0 18px 36px rgba(0, 0, 0, 0.36);
+    0 18px 36px rgba(0, 0, 0, 0.42);
 }
 
 .directory-project-card-namebar {
-  padding: 12px 16px;
-  background: linear-gradient(180deg, rgba(8, 12, 18, 0.9), rgba(4, 7, 12, 0.96));
+  position: relative;
+  padding: 14px 16px;
+  background: rgba(4, 7, 12, 0.98);
   border-top: 1px solid rgba(255, 255, 255, 0.06);
   text-align: center;
+}
+/* Hairline phase accent at the very top of the name bar — the only
+   place the stage color shows. 100% opaque on the accent so the eye
+   can pick it up at a glance, but it's just a 2px line. */
+.directory-project-card-namebar::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: var(--stage-accent);
+  opacity: 0.85;
 }
 .directory-project-card-namebar .directory-project-card-title {
   display: block;
