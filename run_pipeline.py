@@ -1497,6 +1497,46 @@ def _run_phase_3_postprocessing(project_dir: Path) -> None:
         [sys.executable, str(SKILLS_DIR / "graph_validate_video_direction"),
          "--project-dir", str(project_dir)],
         cwd=project_dir, label="graph_validate_video_direction")
+    # Self-heal: the skill ships with a --fix flag that auto-caps
+    # overlong dialogue + heals missing duration heuristics. The
+    # validator is intentionally strict on the first pass so an
+    # auto-fix run only kicks in when there's something fixable.
+    # If the first pass fails AND --fix produces a clean run, the
+    # operator never sees the validator gate — the pipeline silently
+    # heals and advances. Hard creative issues (missing composition
+    # payloads, bad cast IDs) still fall through to the original
+    # raise below because --fix can't synthesize them.
+    if validate_result.returncode != 0:
+        log_warn(
+            "Phase 3 video-direction validator flagged issues — retrying with --fix "
+            "to auto-cap durations and heal mechanical gaps before bouncing the operator."
+        )
+        fix_result = _stream_subprocess(
+            [sys.executable, str(SKILLS_DIR / "graph_validate_video_direction"),
+             "--project-dir", str(project_dir), "--fix"],
+            cwd=project_dir, label="graph_validate_video_direction --fix")
+        if fix_result.returncode == 0:
+            log_ok("Phase 3 video-direction auto-fix resolved all flagged issues")
+            # Stamp the manifest so the auto-resolved trail is visible
+            # in Team Console (transparent, not silent — operators can
+            # see what the pipeline rescued).
+            try:
+                manifest = read_manifest()
+                auto_log = manifest.setdefault("autoResolved", [])
+                auto_log.append({
+                    "phase": 3,
+                    "at": datetime.now(timezone.utc).isoformat(),
+                    "kind": "video_direction_fix",
+                    "skill": "graph_validate_video_direction",
+                })
+                write_manifest(manifest)
+            except Exception:
+                pass
+            log_ok("Deterministic post-processing complete")
+            return
+        # --fix didn't help — surface the original validator's diagnosis
+        # so the operator knows what creative gap remains.
+        validate_result = fix_result
     if validate_result.returncode != 0:
         # Surface the validator's ERRORS block directly in the worker
         # exception so it lands in screenwire_pipeline_events /
