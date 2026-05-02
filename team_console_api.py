@@ -1299,6 +1299,41 @@ async def list_admin_projects(
     return JSONResponse({"projects": rows, "limit": limit, "offset": offset})
 
 
+@router.get("/{team_id}/admin/all-projects")
+async def list_all_platform_projects(
+    team_id: str,
+    request: Request,
+    limit: int = Query(500, ge=1, le=2000),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """Every pipeline project on the platform — owner, status, progress.
+
+    Operator-view counterpart to /admin/projects (which only lists the
+    curated marketing directory). Reads from user_projects which carries
+    the per-user pipeline rows with owner_email + progress + status. The
+    Projects tab in Team Console renders this so super_admin / admin /
+    promoter can see who built what across morpheuswire.io, including
+    in-flight runs, drafts, and finished exports.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    rows = await _pgrest_service_get(
+        "user_projects",
+        params={
+            "select": (
+                "id,name,description,owner_user_id,owner_email,"
+                "status,progress,current_gate,cover_image_url,"
+                "created_at,updated_at"
+            ),
+            "order": "updated_at.desc",
+            "limit": str(limit),
+            "offset": str(offset),
+        },
+    )
+    return JSONResponse({"projects": rows, "limit": limit, "offset": offset})
+
+
 @router.patch("/{team_id}/admin/projects/{project_id}")
 async def update_admin_project(
     team_id: str,

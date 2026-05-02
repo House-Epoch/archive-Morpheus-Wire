@@ -465,6 +465,36 @@ export async function fetchAdminProjects(
   return request(`/api/team/${encodeURIComponent(teamId)}/admin/projects${query}`, opts);
 }
 
+// Every pipeline project on the platform (operator view) — comes from
+// user_projects, not the curated `projects` directory the marketing
+// page reads. Carries owner_email + progress + status so the Team
+// Console can render a who-made-what table for super_admin / admin /
+// promoter roles.
+export interface PlatformProject {
+  id: string;
+  name: string;
+  description: string | null;
+  owner_user_id: string | null;
+  owner_email: string | null;
+  status: string;
+  progress: number;
+  current_gate: string | null;
+  cover_image_url: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function fetchAllPlatformProjects(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { limit?: number; offset?: number },
+): Promise<{ projects: PlatformProject[]; limit: number; offset: number }> {
+  const params = new URLSearchParams();
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/all-projects${query}`, opts);
+}
+
 export async function updateAdminProject(
   teamId: string,
   projectId: string,

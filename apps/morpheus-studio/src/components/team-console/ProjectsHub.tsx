@@ -10,9 +10,11 @@ import {
 } from 'lucide-react';
 import {
   fetchAdminProjects,
+  fetchAllPlatformProjects,
   listTeams,
   updateAdminProject,
   type AdminProject,
+  type PlatformProject,
 } from '../../lib/teamConsoleApi';
 
 interface ProjectsHubProps {
@@ -23,6 +25,16 @@ interface ProjectsHubProps {
 function statusBadge(status: string) {
   const colors: Record<string, { bg: string; fg: string }> = {
     active: { bg: 'rgba(34,197,94,0.12)', fg: '#15803d' },
+    complete: { bg: 'rgba(34,197,94,0.12)', fg: '#15803d' },
+    ready: { bg: 'rgba(14,165,233,0.12)', fg: '#0369a1' },
+    generating_assets: { bg: 'rgba(245,158,11,0.12)', fg: '#a16207' },
+    generating_frames: { bg: 'rgba(245,158,11,0.12)', fg: '#a16207' },
+    generating_references: { bg: 'rgba(245,158,11,0.12)', fg: '#a16207' },
+    entity_review: { bg: 'rgba(99,102,241,0.12)', fg: '#4338ca' },
+    reference_review: { bg: 'rgba(99,102,241,0.12)', fg: '#4338ca' },
+    timeline_review: { bg: 'rgba(99,102,241,0.12)', fg: '#4338ca' },
+    error: { bg: 'rgba(239,68,68,0.12)', fg: '#b91c1c' },
+    failed: { bg: 'rgba(239,68,68,0.12)', fg: '#b91c1c' },
     draft: { bg: 'rgba(100,116,139,0.12)', fg: '#475569' },
     archived: { bg: 'rgba(239,68,68,0.12)', fg: '#b91c1c' },
   };
@@ -34,9 +46,28 @@ function statusBadge(status: string) {
   );
 }
 
+function timeAgo(iso: string): string {
+  if (!iso) return '';
+  const then = new Date(iso).getTime();
+  if (!Number.isFinite(then)) return '';
+  const seconds = Math.floor((Date.now() - then) / 1000);
+  if (seconds < 60) return `${seconds}s ago`;
+  const m = Math.floor(seconds / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h}h ago`;
+  const d = Math.floor(h / 24);
+  if (d < 30) return `${d}d ago`;
+  const mo = Math.floor(d / 30);
+  return `${mo}mo ago`;
+}
+
 export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
   const [teamId, setTeamId] = useState<string | null>(null);
   const [projects, setProjects] = useState<AdminProject[]>([]);
+  const [platformProjects, setPlatformProjects] = useState<PlatformProject[]>([]);
+  const [ownerFilter, setOwnerFilter] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,14 +99,37 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
     setLoading(true);
     setError(null);
     try {
-      const result = await fetchAdminProjects(teamId, { accessToken, limit: 100 });
-      setProjects(result.projects);
+      // Curated marketing directory + every platform pipeline project
+      // load in parallel. Platform projects come from user_projects so
+      // we get owner_email + progress for every build a user has run.
+      const [adminResult, platformResult] = await Promise.all([
+        fetchAdminProjects(teamId, { accessToken, limit: 100 }),
+        fetchAllPlatformProjects(teamId, { accessToken, limit: 500 }).catch(() => ({
+          projects: [] as PlatformProject[],
+          limit: 0,
+          offset: 0,
+        })),
+      ]);
+      setProjects(adminResult.projects);
+      setPlatformProjects(platformResult.projects);
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setLoading(false);
     }
   }, [accessToken, teamId]);
+
+  const filteredPlatformProjects = platformProjects.filter((p) => {
+    if (statusFilter && p.status !== statusFilter) return false;
+    if (ownerFilter && !(p.owner_email || '').toLowerCase().includes(ownerFilter.toLowerCase())) {
+      return false;
+    }
+    return true;
+  });
+
+  const distinctStatuses = Array.from(
+    new Set(platformProjects.map((p) => p.status).filter(Boolean)),
+  ).sort();
 
   useEffect(() => {
     if (teamId) void loadProjects();
@@ -149,11 +203,110 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
         </div>
       )}
 
+      {/* ─────────── All platform pipeline projects ─────────── */}
+      <section className="team-console-card" data-testid="team-console-all-projects">
+        <div className="team-console-section-heading">
+          <div>
+            <p className="team-console-eyebrow">All platform projects</p>
+            <h3>
+              {filteredPlatformProjects.length} of {platformProjects.length} project
+              {platformProjects.length !== 1 ? 's' : ''} on morpheuswire.io
+            </h3>
+            <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
+              Every pipeline run any user has started — name, owner, progress, and status.
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <input
+              type="text"
+              value={ownerFilter}
+              onChange={(e) => setOwnerFilter(e.target.value)}
+              placeholder="Filter by owner email"
+              style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)', fontSize: 13, minWidth: 200 }}
+            />
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)', fontSize: 13 }}
+            >
+              <option value="">All statuses</option>
+              {distinctStatuses.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+        {filteredPlatformProjects.length === 0 && !loading ? (
+          <div className="team-console-usage-empty">
+            <BriefcaseBusiness size={20} />
+            <p>{platformProjects.length === 0 ? 'No platform projects found yet.' : 'No projects match the current filters.'}</p>
+          </div>
+        ) : (
+          <div className="team-console-permission-table">
+            {filteredPlatformProjects.map((project) => (
+              <div
+                className="team-console-permission-row"
+                key={project.id}
+                data-testid={`team-console-platform-project-${project.id}`}
+              >
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {project.name || project.id}
+                  </strong>
+                  <span className="block text-xs text-gray-500" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    {project.owner_email || project.owner_user_id || 'unowned'} · updated {timeAgo(project.updated_at)}
+                    {project.current_gate ? ` · gate ${project.current_gate}` : ''}
+                  </span>
+                  {project.description && (
+                    <span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {project.description}
+                    </span>
+                  )}
+                  {/* Progress bar — visualises the % complete a user
+                      sees in their own studio. Operators get one
+                      glance at "where in the pipeline is this run". */}
+                  <div
+                    style={{
+                      marginTop: 6,
+                      height: 6,
+                      borderRadius: 3,
+                      background: 'rgba(15,23,42,0.06)',
+                      overflow: 'hidden',
+                      maxWidth: 320,
+                    }}
+                    title={`${project.progress}% complete`}
+                  >
+                    <div
+                      style={{
+                        height: '100%',
+                        width: `${Math.max(0, Math.min(100, project.progress || 0))}%`,
+                        background: project.status === 'error' || project.status === 'failed' ? '#ef4444' : '#10b981',
+                        transition: 'width 0.3s',
+                      }}
+                    />
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
+                  <span style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums', color: 'var(--text-muted)' }}>
+                    {project.progress}%
+                  </span>
+                  {statusBadge(project.status)}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* ─────────── Curated marketing directory ─────────── */}
       <section className="team-console-card">
         <div className="team-console-section-heading">
           <div>
-            <p className="team-console-eyebrow">All projects</p>
-            <h3>{projects.length} project{projects.length !== 1 ? 's' : ''}</h3>
+            <p className="team-console-eyebrow">Featured directory</p>
+            <h3>{projects.length} curated project{projects.length !== 1 ? 's' : ''}</h3>
+            <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
+              Marketing-page rotation. Edit titles, taglines, and rank for the public directory.
+            </p>
           </div>
         </div>
         {projects.length === 0 && !loading ? (
