@@ -4474,11 +4474,16 @@ def _auto_coerce_phase_2_schema_misses(
                 f"{scene_id} frame {frame_num}: dialogue.coverage 'primary' → 'reaction' "
                 f"(no dialogue line written; auto-classified as reaction shot)"
             )
-            mark_project_file_change(
-                project_dir,
-                draft_path.relative_to(project_dir).as_posix(),
-                source="phase_2_auto_coerce",
-            )
+            # NOTE: deliberately do NOT call mark_project_file_change
+            # here. That helper rewinds Phase 3 in the manifest +
+            # invalidates downstream phases — useful when an operator
+            # edits via chat agent post-completion, but harmful here
+            # because we run INSIDE Phase 2 right before Phase 3
+            # executes anyway. Marking dirty caused the next
+            # reference_build (Phase 4) spawn to re-run Phase 3 from
+            # scratch — wasted ~5 min per project. The reassemble +
+            # in-pipeline graph rebuild that follows our edit is
+            # sufficient invalidation for this single-subprocess hop.
 
     # If we modified any scene drafts, regenerate creative_output.md so
     # the downstream parser sees the coerced state.
