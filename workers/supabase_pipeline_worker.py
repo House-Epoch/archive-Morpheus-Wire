@@ -850,6 +850,26 @@ def _humanize_validator_message(detail: str) -> str:
             "then start the build again."
         )
 
+    # Phase 6 video clip absence — the gate fires when generation produces
+    # no .mp4 clips at all (transient Replicate failure, quota, etc.).
+    # Surface a retry hint instead of operator-only "Quality gate Phase 6: N
+    # issue(s) found:" jargon.
+    if "quality gate phase 6" in lowered or (
+        "phase 6" in lowered
+        and ("issue" in lowered or "missing" in lowered)
+    ):
+        return (
+            "Video generation didn't produce any clips this attempt. "
+            "Hit Retry on the build — this is usually a transient model hiccup."
+        )
+
+    # Phase 4 reference / cast composite gate.
+    if "quality gate phase 4" in lowered:
+        return (
+            "Reference image generation hit a snag. Hit Retry on the build "
+            "to regenerate the missing references."
+        )
+
     # Default: strip [PIPELINE HALT] prefix + Re-run with --fix… footer so
     # the operator-only hints don't leak.
     cleaned = text
