@@ -3200,7 +3200,14 @@ def _build_cast_variant_entities(
                     "state_tag": tag_clean,
                     "derived_from": raw.get("derived_from") or "base",
                     "image_path": variant_image_path,
-                    "storage_object_path": variant_storage,
+                    # `storage_object_path` removed — when the
+                    # trust-graph readiness fix dropped variant_storage
+                    # local lookup, this metadata key was left dangling
+                    # at NameError. Variants no longer carry a separate
+                    # storage path; image_path IS the canonical
+                    # reference (graph-resolved). Surface raw value if
+                    # the row has one, fall back to None.
+                    "storage_object_path": raw.get("storage_object_path"),
                 },
             }
         )
