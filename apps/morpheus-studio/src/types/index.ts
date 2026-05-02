@@ -413,6 +413,7 @@ export interface WorkerSubProgress {
     | 'frames_composed'
     | 'clips_rendered'
     | 'failure'
+    | 'paused'
     | 'stalled'
     | string; // future-proof — allow unknown kinds to forward-compat
   done?: number;
@@ -420,6 +421,8 @@ export interface WorkerSubProgress {
   // Failure sentinel fields (kind === 'failure').
   retryable?: boolean;
   lastFailureMessage?: string;
+  // Paused sentinel field (kind === 'paused') — user-cancel last message.
+  lastMessage?: string;
   // Stalled sentinel field (kind === 'stalled').
   stalledForSeconds?: number;
 }
