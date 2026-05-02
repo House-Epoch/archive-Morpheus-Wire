@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
-import { Check, ChevronDown, Focus, MessageSquarePlus, Pencil, RefreshCw, SendHorizontal, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, Focus, MessageSquarePlus, Pencil, RefreshCw, SendHorizontal, Sparkles, Trash2 } from 'lucide-react';
 import type { AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
 import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
@@ -71,7 +71,9 @@ export function AgentChat() {
     removeConversation,
     currentConversationId,
     setCurrentConversationId,
+    schemaUpdate,
   } = useMorpheusStore();
+  const [isRefreshingSchema, setIsRefreshingSchema] = useState(false);
 
   const [inputValue, setInputValue] = useState('');
   const [isSending, setIsSending] = useState(false);
@@ -397,6 +399,32 @@ export function AgentChat() {
     return checkpointLabelForGate(message.checkpoint.gate);
   };
 
+  // AUDIT-2 follow-up: when schemaUpdate.stale, the user has opened a
+  // project whose narrative_graph.json pre-dates the world-lock fields.
+  // The Update button hits the refresh endpoint server-side, then the
+  // workspace snapshot is re-fetched so the banner self-clears. The user
+  // has no shell access — this is the only path to lift legacy graphs.
+  const handleSchemaRefresh = useCallback(async () => {
+    if (!currentProject || isRefreshingSchema) return;
+    setIsRefreshingSchema(true);
+    try {
+      const result = await API.workspace.refreshSchema(currentProject.id);
+      if (result.applied) {
+        const total = result.total ?? 0;
+        toast.success(`Updated ${total} entit${total === 1 ? 'y' : 'ies'} with world grounding.`);
+      } else {
+        toast(`Nothing to update — ${result.reason || 'already on the latest schema'}.`);
+      }
+      const fresh = await API.workspace.get(currentProject.id);
+      hydrateWorkspace(fresh);
+    } catch (error) {
+      console.error('[AgentChat] schema refresh failed:', error);
+      toast.error('Could not update schema. Try again or check the diagnostics tab.');
+    } finally {
+      setIsRefreshingSchema(false);
+    }
+  }, [currentProject, isRefreshingSchema, hydrateWorkspace]);
+
   return (
     <div className="agent-panel" data-testid="agent-panel" data-tour="agent-panel">
       <div className="agent-header">
@@ -516,6 +544,32 @@ export function AgentChat() {
       </div>
 
       <div className="agent-messages">
+        {schemaUpdate?.stale && (
+          <div
+            className="schema-update-card"
+            role="status"
+            data-testid="schema-update-banner"
+          >
+            <div className="schema-update-card-header">
+              <Sparkles size={14} />
+              <span>Schema update available</span>
+            </div>
+            <div className="schema-update-card-copy">
+              {schemaUpdate.summary || 'New world-grounding fields are ready to lift onto this project.'}
+            </div>
+            <div className="schema-update-card-actions">
+              <button
+                type="button"
+                className="schema-update-card-button"
+                onClick={() => void handleSchemaRefresh()}
+                disabled={isRefreshingSchema}
+              >
+                <RefreshCw size={12} className={isRefreshingSchema ? 'is-spinning' : ''} />
+                {isRefreshingSchema ? 'Updating…' : 'Update'}
+              </button>
+            </div>
+          </div>
+        )}
         {messages.length === 0 && (
           <div className="agent-empty-state">
             <span className="agent-empty-kicker">Dream in plain language</span>

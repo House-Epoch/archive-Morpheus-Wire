@@ -959,6 +959,16 @@ export const WorkspaceAPI = {
     fetchApi(`/api/projects/${projectId}/diagnostics`),
   greenlight: (projectId: string): Promise<Record<string, unknown>> =>
     fetchApi(`/api/projects/${projectId}/greenlight`),
+  // AUDIT-2 follow-up: triggers server-side lift of era +
+  // cultural_grounding from outline_skeleton.md onto narrative_graph.json
+  // for projects shipped before the schema additions. Idempotent.
+  refreshSchema: (projectId: string): Promise<{
+    applied: boolean;
+    counts?: { cast?: number; locations?: number; props?: number };
+    total?: number;
+    reason?: string;
+  }> =>
+    fetchApi(`/api/projects/${projectId}/schema/refresh`, { method: 'POST' }),
 };
 
 // ============================================================================
