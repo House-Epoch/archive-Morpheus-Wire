@@ -5517,6 +5517,70 @@ async def post_schema_refresh(project_id: str):
     return result
 
 
+@app.post("/api/projects/{project_id}/r2v/downsample")
+async def post_r2v_downsample(project_id: str):
+    """Pre-downsample a project's composed frames + cast composites for r2v.
+
+    Legacy projects (and any project where the model wrote frames at full
+    resolution) push reference images that are too big for xai/grok-imagine-r2v,
+    which surfaces as E9243 "unexpected error handling prediction" mid-run.
+    The fresh-run path in handlers/video_clip.py already pre-downsizes — this
+    endpoint applies the same logic retroactively to anything already on disk
+    (and, if the asset is registered with Supabase, syncs the downsampled
+    sibling so r2v gets a small URL on the next pull).
+
+    Outputs land at:
+      • frames/composed_video_input/<frame_id>.jpg  (1280×720 JPEG, no letterbox)
+      • cast/composites_video_input/<cast_id>.jpg   (1280×720 letterboxed)
+
+    Returns a count summary so the studio can render an "N frames prepped"
+    toast.
+    """
+    project_dir = _assert_project(project_id)
+    from media.downsample import downsample_many
+
+    composed = project_dir / "frames" / "composed"
+    cast_composites = project_dir / "cast" / "composites"
+
+    composed_out = project_dir / "frames" / "composed_video_input"
+    cast_out = project_dir / "cast" / "composites_video_input"
+
+    composed_sources = sorted(composed.glob("*.png")) + sorted(composed.glob("*.jpg"))
+    cast_sources = sorted(cast_composites.glob("*.png")) + sorted(cast_composites.glob("*.jpg"))
+
+    # Composed frames: no letterbox (frame is already 16:9 from the renderer).
+    composed_results = downsample_many(composed_sources, composed_out, letterbox=False)
+    # Cast composites: source is 1:1 square — letterbox onto a 16:9 canvas so
+    # r2v gets uniform reference dimensions matching the composed frame.
+    cast_results = downsample_many(cast_sources, cast_out, letterbox=True)
+
+    # Sync each newly-written downsample to Supabase so r2v can pull via URL.
+    applied = 0
+    for r in composed_results + cast_results:
+        if r.applied:
+            applied += 1
+            try:
+                await _sync_project_asset_if_needed(
+                    project_dir,
+                    r.dest.relative_to(project_dir).as_posix(),
+                )
+            except Exception as exc:
+                logging.getLogger("R2VDownsample").warning(
+                    "Sync failed for %s: %s", r.dest, exc,
+                    extra={"event": "r2v_downsample_sync_failed", "project_id": project_id},
+                )
+
+    return {
+        "applied": applied,
+        "composed": [r.to_dict() for r in composed_results],
+        "cast": [r.to_dict() for r in cast_results],
+        "summary": (
+            f"Downsampled {applied} asset"
+            f"{'s' if applied != 1 else ''} for r2v video generation."
+        ),
+    }
+
+
 @app.get("/api/projects/{project_id}/diagnostics")
 async def get_workspace_diagnostics(project_id: str):
     _assert_project(project_id)
