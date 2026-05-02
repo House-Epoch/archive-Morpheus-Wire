@@ -181,7 +181,14 @@ def _gather_story_world_brief(project_dir: Path) -> str:
 
     fragments: list[str] = []
 
+    # Web gateway uploads land in source_files/ via /api/projects/{id}/concept/upload,
+    # so source_files takes precedence — that's where production pitches actually
+    # live. Local pipeline tests sometimes use root pitch.md / seed.md / inputs/.
     candidates = [
+        project_dir / "source_files" / "pitch.md",
+        project_dir / "source_files" / "seed.md",
+        project_dir / "source_files" / "source.md",
+        project_dir / "source_files" / "story_seed.txt",
         project_dir / "pitch.md",
         project_dir / "seed.md",
         project_dir / "source.md",
@@ -195,18 +202,33 @@ def _gather_story_world_brief(project_dir: Path) -> str:
             fragments.append(f"### {cand.name}\n{text.strip()}\n")
             break
 
-    inputs_dir = project_dir / "inputs"
-    if inputs_dir.exists():
-        for path in sorted(inputs_dir.glob("*.md")):
+    # Catch-all for source_files/*.md and inputs/*.md uploads with arbitrary
+    # filenames. The web upload preserves the user's original filename, so a
+    # pitch named "pitch-flower-courtesan.md" or "MyScript.md" would slip
+    # past the named-candidate list above. This sweep grabs every markdown
+    # in source_files / inputs / and the project root that we haven't already
+    # picked up, capped so we don't burn the entire token budget on one file.
+    sweep_dirs = [
+        project_dir / "source_files",
+        project_dir / "inputs",
+    ]
+    for sweep in sweep_dirs:
+        if not sweep.exists():
+            continue
+        for path in sorted(sweep.glob("*.md")):
             if any(path == c for c in candidates):
                 continue
             text = _read_text_safe(path, max_bytes=12_000)
             if text.strip():
-                fragments.append(f"### {path.name}\n{text.strip()}\n")
+                fragments.append(f"### {sweep.name}/{path.name}\n{text.strip()}\n")
             if sum(len(f) for f in fragments) > 25_000:
                 break
 
-    onboarding = project_dir / "onboarding_config.json"
+    onboarding_candidates = [
+        project_dir / "source_files" / "onboarding_config.json",
+        project_dir / "onboarding_config.json",
+    ]
+    onboarding = next((p for p in onboarding_candidates if p.exists()), onboarding_candidates[-1])
     raw_onboarding = _read_text_safe(onboarding, max_bytes=12_000)
     if raw_onboarding.strip():
         try:
