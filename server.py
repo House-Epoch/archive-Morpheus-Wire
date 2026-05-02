@@ -5546,6 +5546,29 @@ async def post_schema_refresh(project_id: str):
     return result
 
 
+@app.post("/api/projects/{project_id}/cover")
+async def post_project_cover_upload(project_id: str, file: UploadFile = File(...)):
+    """Upload (or replace) a project's cover image.
+
+    Writes to `reports/project_cover.png` — the same path the pipeline
+    uses for generated covers — so the existing /bridge/projects/{id}/cover
+    GET endpoint serves the new file without any other plumbing changes.
+    Operators can drop a custom cover from the projects-page manage menu
+    or via drag-drop directly onto a card.
+    """
+    project_dir = _assert_project(project_id)
+    if file.content_type and not file.content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail=f"Cover must be an image, got {file.content_type}")
+    target = project_dir / "reports" / "project_cover.png"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Empty upload")
+    target.write_bytes(data)
+    await _sync_project_asset_if_needed(project_dir, "reports/project_cover.png")
+    return {"applied": True, "path": "reports/project_cover.png", "bytes": len(data)}
+
+
 @app.post("/api/projects/{project_id}/r2v/downsample")
 async def post_r2v_downsample(project_id: str):
     """Pre-downsample a project's composed frames + cast composites for r2v.

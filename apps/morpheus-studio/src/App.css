@@ -4015,13 +4015,15 @@
   flex-direction: column;
   /* Phase-driven outer glow ring. Default (stage 0) — soft red glow.
      Stage-specific overrides land below; the var(--stage-glow) lookup
-     keeps the rule generic for future stage colors. */
-  --stage-glow: rgba(239, 68, 68, 0.55);
-  --stage-glow-soft: rgba(239, 68, 68, 0.18);
-  border: 2px solid var(--stage-glow);
+     keeps the rule generic for future stage colors. Glow intensity is
+     dialed back ~50% from the initial pass — the ring should hint
+     status, not dominate the cover artwork. */
+  --stage-glow: rgba(239, 68, 68, 0.28);
+  --stage-glow-soft: rgba(239, 68, 68, 0.09);
+  border: 1.5px solid var(--stage-glow);
   box-shadow:
     0 0 0 1px rgba(255, 255, 255, 0.04),
-    0 0 18px var(--stage-glow-soft),
+    0 0 9px var(--stage-glow-soft),
     0 12px 28px rgba(0, 0, 0, 0.42);
   transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease;
 }
@@ -4032,32 +4034,33 @@
 .directory-project-card.stage-1,
 .directory-project-card.stage-2,
 .directory-project-card.stage-3 {
-  --stage-glow: rgba(239, 68, 68, 0.6);
-  --stage-glow-soft: rgba(239, 68, 68, 0.22);
+  --stage-glow: rgba(239, 68, 68, 0.3);
+  --stage-glow-soft: rgba(239, 68, 68, 0.11);
 }
 /* Stage 4: orange — references in motion. */
 .directory-project-card.stage-4 {
-  --stage-glow: rgba(249, 115, 22, 0.7);
-  --stage-glow-soft: rgba(249, 115, 22, 0.26);
+  --stage-glow: rgba(249, 115, 22, 0.35);
+  --stage-glow-soft: rgba(249, 115, 22, 0.13);
 }
 /* Stage 5: yellow — frame work. */
 .directory-project-card.stage-5 {
-  --stage-glow: rgba(234, 179, 8, 0.78);
-  --stage-glow-soft: rgba(234, 179, 8, 0.3);
+  --stage-glow: rgba(234, 179, 8, 0.39);
+  --stage-glow-soft: rgba(234, 179, 8, 0.15);
 }
 /* Stage 6: muted green — video on the way. */
 .directory-project-card.stage-6 {
-  --stage-glow: rgba(74, 222, 128, 0.6);
-  --stage-glow-soft: rgba(74, 222, 128, 0.22);
+  --stage-glow: rgba(74, 222, 128, 0.3);
+  --stage-glow-soft: rgba(74, 222, 128, 0.11);
 }
-/* Stage 7 (complete): bright neon green — celebrate it. */
+/* Stage 7 (complete): bright neon green — still the loudest, but
+   roughly half its previous intensity. */
 .directory-project-card.stage-7 {
-  --stage-glow: rgba(34, 255, 120, 0.95);
-  --stage-glow-soft: rgba(34, 255, 120, 0.38);
+  --stage-glow: rgba(34, 255, 120, 0.5);
+  --stage-glow-soft: rgba(34, 255, 120, 0.19);
   box-shadow:
     0 0 0 1px rgba(255, 255, 255, 0.06),
-    0 0 28px var(--stage-glow-soft),
-    0 0 56px rgba(34, 255, 120, 0.18),
+    0 0 14px var(--stage-glow-soft),
+    0 0 28px rgba(34, 255, 120, 0.09),
     0 12px 28px rgba(0, 0, 0, 0.42);
 }
 
@@ -4100,8 +4103,8 @@
   transform: translateY(-3px);
   box-shadow:
     0 0 0 1px rgba(255, 255, 255, 0.06),
-    0 0 26px var(--stage-glow),
-    0 0 60px var(--stage-glow-soft),
+    0 0 13px var(--stage-glow),
+    0 0 30px var(--stage-glow-soft),
     0 18px 36px rgba(0, 0, 0, 0.36);
 }
 
@@ -4122,11 +4125,100 @@
   text-overflow: ellipsis;
 }
 
+.directory-project-card-rename-input {
+  width: 100%;
+  background: rgba(8, 12, 18, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  color: #fff;
+  font-size: 14px;
+  padding: 6px 10px;
+  text-align: center;
+}
+.directory-project-card-rename-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-dim);
+}
+
+/* Manage-mode overlay — covers each card when "Manage projects" is on.
+   Stacks the four actions over the card with a soft scrim so the cover
+   stays visible behind. Drop-hint appears when an image is being dragged
+   onto the card. */
+.directory-project-card-manage-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  grid-template-rows: repeat(4, auto);
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 14px;
+  background: rgba(6, 10, 16, 0.78);
+  backdrop-filter: blur(6px) saturate(140%);
+  border-radius: 18px;
+  pointer-events: auto;
+}
+.directory-project-card-manage-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 72%;
+  padding: 8px 14px;
+  background: rgba(20, 28, 40, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  justify-content: center;
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+.directory-project-card-manage-action:hover:not(:disabled) {
+  background: rgba(34, 46, 64, 0.96);
+  border-color: rgba(255, 255, 255, 0.22);
+  transform: translateY(-1px);
+}
+.directory-project-card-manage-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.directory-project-card-manage-action.is-danger {
+  color: rgba(255, 180, 180, 0.96);
+  border-color: rgba(255, 80, 80, 0.4);
+}
+.directory-project-card-manage-action.is-danger:hover:not(:disabled) {
+  background: rgba(120, 30, 30, 0.6);
+  border-color: rgba(255, 80, 80, 0.7);
+}
+.directory-project-card-wrap.is-drag-over .directory-project-card-manage-overlay {
+  background: rgba(8, 32, 22, 0.88);
+}
+.directory-project-card-drop-hint {
+  margin-top: 4px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(34, 197, 94, 0.18);
+  border: 1px dashed rgba(34, 197, 94, 0.6);
+  color: #d4f8e4;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.directory-manage-toggle.is-active {
+  background: rgba(101, 211, 255, 0.18);
+  border-color: rgba(101, 211, 255, 0.55);
+  color: var(--accent-strong);
+}
+
 .directory-project-card-cover {
   position: relative;
-  /* Match the generated cover image aspect (16:9 from nano-banana-pro)
-     so the card fills without cropping or letterboxing. */
-  aspect-ratio: 16 / 9;
+  /* Match the generated cover artwork aspect — `portrait_2_3` from
+     nano-banana-2 → 2:3 portrait. The card fills without cropping. */
+  aspect-ratio: 2 / 3;
   overflow: hidden;
 }
 
