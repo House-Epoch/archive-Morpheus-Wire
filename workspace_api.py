@@ -4163,11 +4163,16 @@ def refresh_schema(project_dir: Path) -> dict[str, Any]:
         json.dumps(graph, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
-    mark_project_file_change(
-        project_dir,
-        graph_path.relative_to(project_dir).as_posix(),
-        source="ui_schema_refresh",
-    )
+    # NOTE: do NOT route this through mark_project_file_change. The
+    # graph/ branch there triggers mark_pipeline_invalidation(phase=5)
+    # and clears timelineApprovedAt + videoApprovedAt — destructive for
+    # a project that's already past Phase 5, and the rewind itself
+    # cascades into a manifest rewrite that can re-trigger the staleness
+    # detection loop on the next snapshot poll. Schema refresh is a
+    # pure data lift (era + cultural_grounding from outline), not a
+    # creative edit, so we just bust the workspace cache and skip the
+    # phase invalidation entirely.
+    invalidate_workspace_snapshot_cache(project_dir)
     return {"applied": True, "counts": changes, "total": total}
 
 

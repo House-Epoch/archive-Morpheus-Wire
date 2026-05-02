@@ -74,6 +74,11 @@ export function AgentChat() {
     schemaUpdate,
   } = useMorpheusStore();
   const [isRefreshingSchema, setIsRefreshingSchema] = useState(false);
+  // Session-scoped suppression: once the user has clicked Update for a
+  // given project, don't re-render the banner for that project even if
+  // a subsequent workspace poll briefly re-asserts schemaUpdate.stale
+  // (worker race, Supabase upload delay, etc.). Cleared on full reload.
+  const [schemaRefreshedFor, setSchemaRefreshedFor] = useState<string | null>(null);
 
   const [inputValue, setInputValue] = useState('');
   const [isSending, setIsSending] = useState(false);
@@ -415,6 +420,12 @@ export function AgentChat() {
       } else {
         toast(`Nothing to update — ${result.reason || 'already on the latest schema'}.`);
       }
+      // Mark this project as refreshed for the session BEFORE re-fetching
+      // so any race where the backend's polling-driven snapshot still
+      // carries stale=true (worker overwriting graph mid-flight, etc.)
+      // can't bring the banner back. The user has explicitly resolved
+      // this prompt — re-asking would feel broken.
+      setSchemaRefreshedFor(currentProject.id);
       const fresh = await API.workspace.get(currentProject.id);
       hydrateWorkspace(fresh);
     } catch (error) {
@@ -544,7 +555,7 @@ export function AgentChat() {
       </div>
 
       <div className="agent-messages">
-        {schemaUpdate?.stale && (
+        {schemaUpdate?.stale && schemaRefreshedFor !== currentProject?.id && (
           <div
             className="schema-update-card"
             role="status"
