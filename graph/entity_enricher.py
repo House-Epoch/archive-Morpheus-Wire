@@ -157,6 +157,59 @@ Also return:
 """
 
 
+_WORLD_INFERENCE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["era", "cultural_envelope", "consistency_directive"],
+    "properties": {
+        "era": {
+            "type": "string",
+            "minLength": 1,
+            "description": (
+                "The single canonical period the project is set in, in 6-12 words. "
+                "e.g. 'Tang Dynasty China, 9th century, imperial silk-road court' or "
+                "'Edo Japan, 18th century, Yoshiwara pleasure district'. PICK ONE — "
+                "if the source mixes cultural cues, choose the one most strongly "
+                "supported by the prose / cast names / locations and lock it."
+            ),
+        },
+        "cultural_envelope": {
+            "type": "string",
+            "minLength": 1,
+            "description": (
+                "2-3 sentences naming the cultural and social customs that shape "
+                "the world: dress codes, social hierarchy, religious / ritual frame, "
+                "vernacular architecture, material palette."
+            ),
+        },
+        "consistency_directive": {
+            "type": "string",
+            "minLength": 1,
+            "description": (
+                "1-2 sentences specifying what every cast / location / prop must "
+                "share to read as one coherent world. e.g. 'Every character wears "
+                "Edo-period Japanese garments — kimono with obi, geta or zori "
+                "footwear, oiled chignon hair. Every location uses shoji screens, "
+                "tatami, paper lanterns. Do NOT mix in Chinese or Korean elements.' "
+                "This is the rule the per-entity enrichment will be held to."
+            ),
+        },
+    },
+}
+
+
+_WORLD_INFERENCE_SYSTEM_PROMPT = """You are a story-world historian. Given a story brief that may carry mixed or ambiguous cultural cues, you LOCK IN one canonical era and one cultural envelope that the entire project will be rendered against.
+
+Many briefs accidentally mix cultures (e.g. Chinese names alongside the word "kimono"; "Madame" alongside Asian titles; characters described with Western terms living in an Eastern setting). Your job is to read past those slips, identify the period and culture that most strongly anchors the story, and pick that one.
+
+Return:
+- era: 6-12 words pinning the period and place. Pick ONE.
+- cultural_envelope: 2-3 sentences on the dress codes, social hierarchy, ritual frame, and material palette of that world.
+- consistency_directive: 1-2 sentences in imperative voice, telling a downstream visual artist what every character / location / prop in this project MUST share to belong to one coherent world. Be explicit about what to include AND what to exclude (e.g. "do not mix in Korean elements").
+
+Be decisive. The downstream pipeline will follow your call exactly — every cast member, every set, every prop will be enriched against this single envelope. Do not hedge."""
+
+
 # ════════════════════════════════════════════════════════════════════════
 # STORY-WORLD CONTEXT BRIEF
 # ════════════════════════════════════════════════════════════════════════
@@ -318,6 +371,49 @@ def _append_field(line_body: str, key: str, value: str) -> str:
 # GROK CALL
 # ════════════════════════════════════════════════════════════════════════
 
+async def _infer_world(
+    *,
+    client: XAIClient,
+    world_brief: str,
+) -> dict[str, str]:
+    """Lock in one canonical era + cultural envelope for the project.
+
+    Without this pre-pass, each per-entity enrichment call infers its
+    own era from the brief, and a brief with mixed cues (the
+    flower-courtesan pitch uses Chinese names alongside "kimono")
+    yields one cast in Edo Japan, another in Ming China, a third in
+    Qing China — all in the same project. Locking the era here and
+    threading it into every per-entity prompt keeps the world
+    coherent.
+    """
+    user_message = (
+        "STORY-WORLD BRIEF:\n"
+        f"{world_brief}\n\n"
+        "---\n\nLock the canonical era and cultural envelope for this project."
+    )
+    try:
+        result = await client.generate_json(
+            system_prompt=_WORLD_INFERENCE_SYSTEM_PROMPT,
+            prompt=user_message,
+            schema=_WORLD_INFERENCE_SCHEMA,
+            model=ENTITY_ENRICHER_MODEL,
+            temperature=0.2,
+            max_tokens=900,
+            cache_key="entity_enricher:world_inference",
+            task_hint="entity_enrichment",
+            schema_name="world_inference",
+        )
+    except Exception as exc:
+        logger.warning("entity_enricher world inference failed: %s: %s",
+                       type(exc).__name__, exc)
+        return {}
+    return {
+        "era": str(result.get("era") or "").strip(),
+        "cultural_envelope": str(result.get("cultural_envelope") or "").strip(),
+        "consistency_directive": str(result.get("consistency_directive") or "").strip(),
+    }
+
+
 async def _enrich_one(
     *,
     client: XAIClient,
@@ -327,8 +423,21 @@ async def _enrich_one(
     entity_id: str,
     entity_payload: dict[str, Any],
     world_brief: str,
+    world_lock: dict[str, str] | None = None,
 ) -> dict[str, Any]:
+    locked_section = ""
+    if world_lock and world_lock.get("era"):
+        locked_section = (
+            "WORLD LOCK — every entity in this project must belong to this exact world. "
+            "Use this era and stay inside its cultural envelope. Do not drift to a "
+            "neighboring culture or period.\n"
+            f"  era: {world_lock['era']}\n"
+            f"  cultural_envelope: {world_lock.get('cultural_envelope','')}\n"
+            f"  consistency_directive: {world_lock.get('consistency_directive','')}\n\n"
+            "Set the response 'era' field to the locked era VERBATIM.\n\n---\n\n"
+        )
     user_message = (
+        f"{locked_section}"
         "STORY-WORLD BRIEF:\n"
         f"{world_brief}\n\n"
         f"---\n\nENTITY ({entity_kind}):\n"
@@ -373,8 +482,15 @@ async def _gather_results(
     prop_jobs: list[dict[str, Any]],
     world_brief: str,
     max_concurrent: int,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, str]]:
     client = XAIClient(api_key=api_key)
+
+    # Step 1: lock the world. Single sequential call so the per-entity
+    # fan-out below has the canonical era to enforce. If it fails we
+    # fall back to per-entity inference (legacy behavior) — better
+    # than blocking enrichment entirely.
+    world_lock = await _infer_world(client=client, world_brief=world_brief)
+
     semaphore = asyncio.Semaphore(max_concurrent)
 
     async def _bounded(system_prompt: str, kind: str, job: dict[str, Any]) -> dict[str, Any]:
@@ -387,6 +503,7 @@ async def _gather_results(
                 entity_id=job["id"],
                 entity_payload=job["fields"],
                 world_brief=world_brief,
+                world_lock=world_lock,
             )
 
     cast_coros = [_bounded(_CAST_SYSTEM_PROMPT, "cast", j) for j in cast_jobs]
@@ -396,7 +513,7 @@ async def _gather_results(
     cast_results = await asyncio.gather(*cast_coros) if cast_coros else []
     loc_results = await asyncio.gather(*loc_coros) if loc_coros else []
     prop_results = await asyncio.gather(*prop_coros) if prop_coros else []
-    return cast_results, loc_results, prop_results
+    return cast_results, loc_results, prop_results, world_lock
 
 
 # ════════════════════════════════════════════════════════════════════════
@@ -477,6 +594,7 @@ class EntityEnrichmentResult:
         prop_count: int,
         errors: list[dict[str, Any]],
         skipped_already_enriched: int,
+        world_lock: dict[str, str] | None = None,
     ) -> None:
         self.applied = applied
         self.cast_count = cast_count
@@ -484,6 +602,7 @@ class EntityEnrichmentResult:
         self.prop_count = prop_count
         self.errors = errors
         self.skipped_already_enriched = skipped_already_enriched
+        self.world_lock = world_lock or {}
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -493,6 +612,7 @@ class EntityEnrichmentResult:
             "prop": self.prop_count,
             "errors": len(self.errors),
             "skipped_already_enriched": self.skipped_already_enriched,
+            "world_lock_era": self.world_lock.get("era", ""),
         }
 
 
@@ -590,7 +710,7 @@ def run_entity_enrichment(
             "fields themselves and the names of other entities in the brief.]"
         )
 
-    cast_results, location_results, prop_results = asyncio.run(
+    cast_results, location_results, prop_results, world_lock = asyncio.run(
         _gather_results(
             api_key=api_key,
             cast_jobs=cast_jobs,
@@ -637,6 +757,7 @@ def run_entity_enrichment(
         prop_count=len(prop_jobs),
         errors=errors,
         skipped_already_enriched=skipped_total,
+        world_lock=world_lock,
     )
 
 

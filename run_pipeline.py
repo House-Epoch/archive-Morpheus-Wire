@@ -5058,31 +5058,35 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
                 ),
             )
             summary = enrich_result.summary()
+            world_era = (enrich_result.world_lock or {}).get("era", "")
             if enrich_result.applied:
+                era_str = f" [world locked: {world_era}]" if world_era else ""
                 log_ok(
                     "Phase 2 entity enrichment applied: "
                     f"{summary['cast']} cast, {summary['location']} locations, "
-                    f"{summary['prop']} props"
+                    f"{summary['prop']} props{era_str}"
                     + (f" (skipped {summary['skipped_already_enriched']} already-enriched)"
                        if summary['skipped_already_enriched'] else "")
                 )
                 try:
                     manifest = read_manifest()
                     auto_log = manifest.setdefault("autoResolved", [])
-                    sample_eras = sorted({
-                        a.get("era", "") for a in enrich_result.applied if a.get("era")
-                    })[:3]
                     auto_log.append({
                         "phase": 2,
                         "at": datetime.now(timezone.utc).isoformat(),
                         "kind": "entity_enrichment",
                         "summary": summary,
-                        "sampleEras": sample_eras,
+                        "worldLock": enrich_result.world_lock or {},
                         "humanMessage": (
+                            f"Cast, locations, and props were grounded in {world_era} "
+                            "so generated visuals stay in one consistent world."
+                        ) if world_era else (
                             "Cast, locations, and props were grounded in the story's "
                             "period and culture so generated visuals match the world."
                         ),
                     })
+                    if enrich_result.world_lock:
+                        manifest["worldGrounding"] = enrich_result.world_lock
                     write_manifest(manifest)
                 except Exception as _stamp_exc:
                     log_warn(
