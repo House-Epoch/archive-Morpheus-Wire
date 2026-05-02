@@ -4865,20 +4865,39 @@
   aspect-ratio: 16 / 9;
 }
 
+/* When an image is present, drop the fixed aspect-ratio so the box
+   grows / shrinks to the image's intrinsic ratio. With object-fit:
+   contain on the <img>, this means: no crop AND no letterbox bands —
+   the card chrome ends right at the image's edges, and the metadata
+   overlay floats over the bottom of the picture. */
+.entity-card.has-image .entity-card-image,
+.entity-card.has-image .entity-card-image.cast,
+.entity-card.has-image .entity-card-image.wide {
+  aspect-ratio: auto;
+  background: transparent;
+}
+
+.entity-card.has-image .entity-card-image img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
 .entity-card-image img {
   width: 100%;
   height: 100%;
-  /* Full-bleed the image to the card edges. Container aspect ratio
-     matches the model output (cast 1:1, location 16:9, prop 3:4) so
-     `cover` fills without meaningful crop, and the card reads as a
-     hero image with the metadata overlay layered on hover. */
-  object-fit: cover;
+  /* Show the full image — `cover` was cropping cast portraits + props
+     whose actual output aspect didn't match the card container. Use
+     `contain` and let the card grow to the image's intrinsic ratio
+     instead (handled by the height:auto rule below on .entity-card
+     when an image is loaded). */
+  object-fit: contain;
   object-position: center center;
   background: var(--bg-tertiary);
 }
 
 .entity-card-img-cast {
-  object-fit: cover;
+  object-fit: contain;
   object-position: center center;
 }
 
