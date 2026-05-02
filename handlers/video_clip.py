@@ -208,9 +208,27 @@ class VideoClipHandler(BaseHandler):
                 inp.output_dir / "video" / "ref_packs" / inp.frame_id / "prompt_sheet_video.png",
             )
 
+        # R2V only needs three kinds of reference image:
+        #   1. the composed frame (slot 0) — already shows the
+        #      location, props, and cast in their final blocking
+        #   2. cast composites for cast PRESENT in this frame — identity
+        #      locks so faces don't drift between clips
+        #   3. the prompt-sheet PNG (final slot) — encodes location +
+        #      prop + camera + blocking detail as legible text
+        # Locations and props as separate reference images were
+        # redundant (the frame already shows them) and pushed
+        # Replicate r2v into "Director: unexpected error handling
+        # prediction (E9243)" on busy frames. Filter inp.reference_images
+        # down to cast composite paths only as a defence-in-depth — the
+        # upstream collector already strips locations/props but we double-
+        # check here so a future caller can't reintroduce the regression.
         reference_paths: list[Path] = [prepared_frame]
+        cast_only_refs = [
+            p for p in inp.reference_images
+            if p.exists() and "cast/composites" in p.as_posix()
+        ]
         middle_limit = R2V_REFERENCE_IMAGE_LIMIT - 1 - (1 if prompt_sheet_path else 0)
-        reference_paths.extend([p for p in inp.reference_images if p.exists()][:max(0, middle_limit)])
+        reference_paths.extend(cast_only_refs[:max(0, middle_limit)])
         if prompt_sheet_path:
             reference_paths.append(prompt_sheet_path)
 

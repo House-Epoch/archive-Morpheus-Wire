@@ -367,10 +367,18 @@ class ReferenceImageCollector:
     def get_video_reference_list(self, frame_id: str, *, max_refs: int = 5) -> list[Path]:
         """Return entity references for R2V video conditioning.
 
-        R2V receives the composed frame separately as reference slot 0 and
-        reserves the final slot for a prompt-sheet-video PNG. The middle slots
-        should still carry the same entity anchors users expect from image
-        generation: cast first, then location, then props.
+        R2V receives the composed frame separately as reference slot 0
+        (which already shows the location, props, and cast in their final
+        composed positions) and reserves the final slot for the
+        prompt-sheet-video PNG (which encodes location/prop text plus
+        camera/blocking detail). The middle slots therefore only need
+        CAST identity locks for the cast members PRESENT in this frame —
+        sending location + prop images here is redundant payload and was
+        pushing Replicate r2v into "Director: unexpected error handling
+        prediction (E9243)" on heavy frames.
+
+        Cast-only ordering: stitched cast group reference if available,
+        otherwise individual cast composites for cast_present.
         """
         frame_refs = self.get_frame_references(frame_id)
         refs: list[Path] = []
@@ -381,13 +389,10 @@ class ReferenceImageCollector:
             for path in frame_refs.cast_composites:
                 if path.exists():
                     refs.append(path)
-
-        if frame_refs.location_primary and frame_refs.location_primary.exists():
-            refs.append(frame_refs.location_primary)
-
-        for path in frame_refs.props:
-            if path.exists():
-                refs.append(path)
+        # NOTE: location_primary and props intentionally excluded — see
+        # docstring above. The composed frame + prompt-sheet PNG already
+        # carry that information and adding them as extra reference
+        # images was the E9243 trigger.
         return refs[:max(0, max_refs)]
 
     def validate_references(self, frame_id: str) -> list[str]:
