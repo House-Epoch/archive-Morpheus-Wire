@@ -52,16 +52,35 @@ from media_paths import cast_composite_path, frame_image_path, location_primary_
 # LOOKUP TABLES
 # ═══════════════════════════════════════════════════════════════════════════════
 
-# Media style → style prefix
+# Media style → style prefix.
+#
+# IMPORTANT: each prefix is prepended VERBATIM to every frame and video
+# prompt assembled by this module. Scene-content directives (specific
+# lighting direction, color palette, mood words like "moonlight",
+# "crimsons", "beige skin tones", "overhead spotlighting") therefore
+# leak into every frame regardless of the actual scene's lighting plan,
+# location, or time of day — a sunny tea-house scene under
+# `chiaroscuro_live` would have inherited "ambient moonlight"; a
+# day-lit street under `live_clear` would have inherited "overhead
+# spotlighting".
+#
+# These prefixes are now scrubbed of scene-content directives and
+# carry only the post-quality envelope: medium (live action / anime /
+# 3D), film stock / grain, render aesthetic, color-grade contour
+# (high-contrast vs soft, neutral vs warm), and shallow-depth-of-field
+# language. Specific lighting direction, palette colors, skin-tone
+# bias, and time-of-day mood are now exclusively driven by the
+# directing layer (POSITION BLOCKS / ACTING / CAMERA / environment
+# lighting fields on each frame).
 MEDIA_STYLE_PREFIX = {
-    "new_digital_anime":  "anime modern, a high-fidelity, polished 2D digital anime illustration aesthetic with clean, defined linework, smooth gradient shading, and advanced photorealistic material rendering, featuring a high-contrast palette. ",
-    "live_retro_grain":   "live action- Captured using a refined, fine-grain vintage analog film emulation, defined by diffused, shadowless studio portraiture lighting, an intentionally warm color grade saturating beige textiles and skin tones. ",
-    "chiaroscuro_live":   "live action, A moody, high-contrast cinematic film aesthetic defined by dramatic chiaroscuro lighting driven by warm, glowing practical sources, featuring a rich color grade of deep crimsons and amber highlights that contrast sharply against cool, desaturated blue ambient moonlight, finished with crushed black levels, enveloping heavy shadows, and a subtle 35mm film grain. ",
-    "chiaroscuro_3d":     "3d computer generated graphic art unreal game play render, A moody, high-contrast aesthetic defined by dramatic chiaroscuro lighting driven by warm, glowing practical sources, featuring a rich color grade of deep crimsons and amber highlights that contrast sharply against cool, desaturated blue ambient moonlight, finished with crushed black levels, enveloping heavy shadows. ",
-    "chiaroscuro_anime":  "anime modern, a high-fidelity, polished 2D digital anime illustration aesthetic A moody, high-contrast aesthetic defined by dramatic chiaroscuro lighting driven by warm, glowing practical sources, featuring a rich color grade of deep crimsons and amber highlights that contrast sharply against cool, desaturated blue ambient. ",
-    "black_ink_anime":    "anime, gritty, 2D cel-shaded animation aesthetic defined by thick, variable-weight black ink outlines and stark, high-contrast hard shadows using pure black blocking, featuring a desaturated foreground color palette set against a stylized retro broadcast film grain. ",
-    "live_soft_light":    "live action, A bright, nostalgic 35mm cinematic film aesthetic characterized by very soft, diffused naturalistic lighting and a shallow depth of field, featuring a muted pastel color palette with creamy, pristine skin tones, finished with a gentle film grain and a warm, inviting vintage studio grade. ",
-    "live_clear":         "live action, stark, high-contrast modern digital photography aesthetic defined by dramatic, directional overhead spotlighting that intensely isolates the luminous subject. The color palette is strictly minimalist, emphasizing stark whites and natural warm tones that sharply contrast with the deep, light-absorbing shadows, captured with ultra-sharp clinical resolution and pristine clarity. ",
+    "new_digital_anime":  "anime modern, a high-fidelity, polished 2D digital anime illustration aesthetic with clean, defined linework, smooth gradient shading, and advanced photorealistic material rendering. ",
+    "live_retro_grain":   "live action, refined fine-grain vintage analog film emulation. ",
+    "chiaroscuro_live":   "live action, high-contrast cinematic film aesthetic with crushed black levels and a subtle 35mm film grain. ",
+    "chiaroscuro_3d":     "3D computer generated graphic art, unreal-style game-play render, high-contrast aesthetic with crushed black levels. ",
+    "chiaroscuro_anime":  "anime modern, high-fidelity polished 2D digital anime illustration aesthetic, high-contrast rendering. ",
+    "black_ink_anime":    "anime, gritty 2D cel-shaded animation aesthetic with thick, variable-weight black ink outlines, set against a stylized retro broadcast film grain. ",
+    "live_soft_light":    "live action, 35mm cinematic film aesthetic with shallow depth of field, gentle film grain, and a vintage studio grade. ",
+    "live_clear":         "live action, modern digital photography aesthetic captured with ultra-sharp clinical resolution and pristine clarity. ",
 }
 
 # Media style → kinetic motion physics hint for video lead lines.
