@@ -874,33 +874,48 @@ async def team_pipeline_reports(
     viewer = await _fetch_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
-    # Fetch reports scoped to this team's projects via RLS.
-    reports = await _pgrest_get(
-        "screenwire_pipeline_reports",
-        token=viewer["token"],
-        params={
-            "select": "id,project_id,job_key,phase_completed,report_path,report_kind,findings_summary,created_at",
-            "order": "created_at.desc",
-            "limit": str(limit),
-            "offset": str(offset),
-        },
-    )
+    # Fetch reports scoped to this team's projects via RLS. The pipeline
+    # reports table is optional (not every deployment has it migrated)
+    # so a missing-table or RLS denial degrades to an empty list rather
+    # than 4xx-ing the whole Reports tab.
+    try:
+        reports = await _pgrest_get(
+            "screenwire_pipeline_reports",
+            token=viewer["token"],
+            params={
+                "select": "id,project_id,job_key,phase_completed,report_path,report_kind,findings_summary,created_at",
+                "order": "created_at.desc",
+                "limit": str(limit),
+                "offset": str(offset),
+            },
+        )
+    except Exception as exc:
+        logger.warning("team_pipeline_reports_list_failed: %s", exc)
+        reports = []
 
     # Enrich with project titles from screenwire_projects (also RLS-gated).
+    # The schema uses `name` as the human-readable title (no `title`
+    # column). Querying for `title` returns PostgREST 42703 → 400 to the
+    # client. Wrap the lookup in try/except so a schema drift on the
+    # title column never breaks the whole reports tab — operator still
+    # sees the report rows with project_id as the fallback display name.
     project_ids = list({r["project_id"] for r in reports if r.get("project_id")})
     project_map: dict[str, str] = {}
     if project_ids:
-        # PostgREST in filter: id=in.(a,b,c)
-        id_filter = "in.(" + ",".join(project_ids) + ")"
-        projects = await _pgrest_get(
-            "screenwire_projects",
-            token=viewer["token"],
-            params={
-                "id": id_filter,
-                "select": "id,title",
-            },
-        )
-        project_map = {p["id"]: (p.get("title") or p["id"]) for p in projects}
+        try:
+            id_filter = "in.(" + ",".join(project_ids) + ")"
+            projects = await _pgrest_get(
+                "screenwire_projects",
+                token=viewer["token"],
+                params={
+                    "id": id_filter,
+                    "select": "id,name",
+                },
+            )
+            project_map = {p["id"]: (p.get("name") or p["id"]) for p in projects}
+        except Exception as exc:
+            logger.warning("team_pipeline_reports_title_lookup_failed: %s", exc)
+            project_map = {pid: pid for pid in project_ids}
 
     enriched = []
     for r in reports:
