@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BrandBackdrop } from './BrandBackdrop';
 
 // Boot / access loading screen — ported from the brand Loading.html.
 // Renders an atmospheric night canvas with:
@@ -264,13 +263,12 @@ export function LoadingScreen({
 
   return (
     <section className="mw-loader" aria-label="Loading Morpheus Wire" aria-live="polite">
-      {/* Branded animated backdrop — LOADING SCREEN ONLY. The rest of
-          the app keeps its plain backgrounds; only this splash surface
-          uses the AnimatedLogo torus ribbon as ambient backdrop so
-          the boot moment reads as 'Morpheus is breathing' instead of
-          a static dark vignette. Sits below the existing
-          vignette/grid/noise chrome layers so they tint it for depth. */}
-      <BrandBackdrop opacity={0.16} scale={1.6} density="high" />
+      {/* The faint full-bleed BrandBackdrop ribbon was removed —
+          it competed with the centered featured ribbon for attention.
+          Now the only animated brand element on this screen is the
+          large hero ribbon below; the bg layers (vignette/grid/noise)
+          stay so the night surface still has depth without a second
+          breathing animation. */}
       <div className="mw-loader-bg-vignette" aria-hidden />
       <div className="mw-loader-bg-grid" aria-hidden />
       <div className="mw-loader-bg-noise" aria-hidden />
