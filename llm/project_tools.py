@@ -17,7 +17,7 @@ import httpx
 from graph.api import get_frame_context, query_graph
 from graph.prompt_assembler import assemble_image_prompt, assemble_video_prompt
 from graph.store import GraphStore
-from media_paths import frame_image_path, frame_video_path
+from media_paths import cast_composite_path, frame_image_path, frame_video_path
 from workspace_api import create_graph_node, delete_graph_node, get_graph_node, mark_project_file_change, patch_graph_node
 from video_prompt_projection import build_video_request_projection
 
@@ -430,6 +430,26 @@ def build_project_tools(*, allow_raw_writes: bool = False) -> list[dict[str, Any
                     "force": {"type": "boolean"},
                 },
                 "required": ["frame_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "regenerate_cast_composite",
+            "description": (
+                "Rebuild a cast member's composite portrait (the canonical reference image used by every "
+                "frame). Pulls the current wardrobe + era + cultural_grounding from the graph, runs the "
+                "composite prompt assembler (with Greek-letter softening + era anchor), generates the "
+                "image, and writes the new path back onto the cast graph node. Use this after edits to "
+                "the cast wardrobe text so the visual matches the new description without waiting for a "
+                "full Phase 4 rerun."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "cast_id": {"type": "string"},
+                    "force": {"type": "boolean"},
+                },
+                "required": ["cast_id"],
             },
         },
     ]
@@ -1240,6 +1260,57 @@ def make_project_tool_executor(
         response["prompt_path"] = _project_relative(prompt_path)
         return json.dumps(response, ensure_ascii=False, indent=2)
 
+    def _regenerate_cast_composite(cast_id: str, force: bool = False) -> str:
+        """Rebuild a cast composite portrait from the current graph-assembled
+        prompt. Mirrors `_regenerate_frame_image` but pipes through the
+        composite-prompt assembler (which carries the era + cultural_grounding
+        + Greek-letter softener fixes from 365bda5). Persists the new image
+        path back onto the cast graph node so downstream phases reference it.
+
+        Added so the agent's execute mode can finish wardrobe-edit punch
+        lists without bouncing the user out to "click Continue on Phase 4".
+        """
+        from graph.prompt_assembler import assemble_composite_prompt
+        graph = _load_graph_store()
+        prompt_payload = assemble_composite_prompt(graph, cast_id)
+        output_rel = str(prompt_payload.get("out_path") or cast_composite_path(cast_id))
+        output_abs = _resolve_write_path(output_rel)
+        prompt_path = project_root / "cast" / "prompts" / f"{cast_id}_composite.json"
+        _save_prompt_json(prompt_path, prompt_payload)
+
+        if force and output_abs.exists():
+            output_abs.unlink()
+
+        response = json.loads(
+            _post_internal_api(
+                "/internal/generate-frame",
+                {
+                    "prompt": prompt_payload.get("prompt") or "",
+                    "size": prompt_payload.get("size") or "portrait_9_16",
+                    "output_path": str(output_abs),
+                    "output_format": output_abs.suffix.lstrip(".") or "png",
+                    "reference_images": [],
+                    "frame_id": f"composite_{cast_id}",
+                },
+                timeout=1800.0,
+            )
+        )
+        rel_output = _project_relative(output_abs)
+        # Update the cast node's composite_path so timeline/frame references
+        # pick up the new image. Mirrors the frame-image persist path.
+        patch_graph_node(
+            project_root,
+            "cast",
+            cast_id,
+            {"composite_path": rel_output, "compositeStatus": "generated"},
+            modified_by="morpheus_apply_mode",
+        )
+        mark_project_file_change(project_root, rel_output, source="morpheus_regenerate_cast")
+        response["graph_image_path"] = rel_output
+        response["prompt_path"] = _project_relative(prompt_path)
+        response["cast_id"] = cast_id
+        return json.dumps(response, ensure_ascii=False, indent=2)
+
     def _regenerate_video_clip(frame_id: str, duration: int | None = None, force: bool = False) -> str:
         graph = _load_graph_store()
         prompt_payload = assemble_video_prompt(graph, frame_id, project_dir=project_root)
@@ -1400,6 +1471,10 @@ def make_project_tool_executor(
         "regenerate_video_clip": lambda **kwargs: _regenerate_video_clip(
             kwargs["frame_id"],
             duration=kwargs.get("duration"),
+            force=bool(kwargs.get("force", False)),
+        ),
+        "regenerate_cast_composite": lambda **kwargs: _regenerate_cast_composite(
+            kwargs["cast_id"],
             force=bool(kwargs.get("force", False)),
         ),
     }
