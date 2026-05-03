@@ -1670,6 +1670,21 @@ def _save_conversation_history(conversation_id: str, history: list[dict[str, Any
     path = _conversation_path(conversation_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
+    # Sync to Supabase Storage so the conversation survives sidecar
+    # restarts and is queryable from any pod (including the team
+    # console + audit tooling). Best-effort: if persistence isn't
+    # configured or upload fails, the local write still landed and
+    # the next chat read from this sidecar serves correctly.
+    try:
+        rel = path.relative_to(PROJECT_DIR).as_posix()
+        # Fire-and-forget — pre-existing pattern in /api/projects/{id}/concept
+        # for other text-document syncs. The sync coroutine guards
+        # internally against a missing persistence layer.
+        asyncio.create_task(_sync_project_asset_if_needed(PROJECT_DIR, rel))
+    except Exception as exc:
+        logging.getLogger("ChatPersistence").debug(
+            "conversation_sync_dispatch_failed: %s", exc,
+        )
 
 
 def _conversation_preview(history: list[dict[str, Any]]) -> str:
