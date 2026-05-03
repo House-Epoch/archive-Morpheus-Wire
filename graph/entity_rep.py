@@ -69,7 +69,18 @@ ENTITY_REP_WRITER = "entity_rep:filler:r1"
 # fields universally null", "Rita's powerless mid-arc state never
 # captured" failure modes.
 
+# Per the user's Stage-2 contract: Stage 2 owns every schema field
+# expected to carry an LLM-supplied value. The only exclusions are
+# render-artifact pointers (storage_object_path, composite_path,
+# image_status, etc.) which are produced by Phase 4/5/6 rendering,
+# not by narrative-graph enrichment. Stage 1 declarations
+# (cast.name, cast.role, location.parent_location_id, state_variant.
+# state_tag) are read-only inputs to Stage 2 — Stage 2 does not
+# redefine them, but it DOES fill every other field on the same
+# nodes including ones Stage 1 nominally touched.
+
 CAST_MUST_FILL: list[str] = [
+    # Physical identity
     "identity.age_descriptor",
     "identity.gender",
     "identity.ethnicity",
@@ -78,36 +89,65 @@ CAST_MUST_FILL: list[str] = [
     "identity.hair_length",
     "identity.hair_style",
     "identity.hair_color",
-    "identity.clothing",            # list — must be non-empty
+    # Wardrobe
+    "identity.clothing",              # list — non-empty
     "identity.clothing_style",
     "identity.clothing_fabric",
+    "identity.clothing_fit",
     "identity.footwear",
-    "identity.accessories",         # list — must be non-empty
+    "identity.accessories",           # list — non-empty
     "identity.physical_description",
     "identity.wardrobe_description",
+    # World-fit
     "identity.era",
     "identity.cultural_grounding",
+    # Voice (full set)
     "voice.voice_description",
     "voice.tone",
+    "voice.pitch",
     "voice.accent",
     "voice.delivery_style",
+    "voice.tempo",
+    "voice.emotional_range",
+    "voice.vocal_style",
+    "voice.quality_prefix",
+    # Narrative
+    "personality",
+    "arc_summary",
+    "story_summary",
+    "voice_notes",
+    "relationships",                  # list of {cast_id, kind, notes}
 ]
 
 LOCATION_MUST_FILL: list[str] = [
     "description",
     "atmosphere",
-    "material_palette",             # list — non-empty
-    "architecture_keywords",        # list — non-empty
+    "narrative_purpose",
+    "story_summary",
+    "material_palette",               # list — non-empty
+    "architecture_keywords",          # list — non-empty
+    "flora",
     "era",
     "cultural_grounding",
+    "time_of_day_variants",           # list of canonical times this loc supports
+    # Cardinal direction views — one paragraph per cardinal that
+    # describes what's seen looking that way from the location's
+    # main vantage. `exterior` is the rare extra slot for an interior
+    # location's external-view alternative.
+    "directions.north",
+    "directions.south",
+    "directions.east",
+    "directions.west",
 ]
 
 PROP_MUST_FILL: list[str] = [
     "description",
     "narrative_significance",
-    "material_context",             # list — non-empty
+    "story_summary",
+    "material_context",               # list — non-empty
     "era",
     "cultural_grounding",
+    "associated_cast",                # closes audit L1 (hallucinated cast_all_rangers)
 ]
 
 
@@ -300,17 +340,43 @@ def _build_cast_prompt(
 
 def _cast_response_schema(fields_to_fill: list[str]) -> dict[str, Any]:
     """JSON schema for structured output. Every must-fill path becomes
-    a string-or-string-list property under `fields`."""
-    list_paths = {
+    a string / list / object property under `fields`. The shape of
+    each path is inferred from naming conventions consistent with
+    `graph/schema.py`."""
+    list_string_paths = {
         "identity.clothing", "identity.accessories",
+        "material_palette", "architecture_keywords", "material_context",
+        "time_of_day_variants",
     }
+    relationship_list_paths = {"relationships"}
     properties: dict[str, Any] = {}
     for path in fields_to_fill:
-        if path in list_paths:
+        if path in list_string_paths:
             properties[path] = {
                 "type": "array",
                 "items": {"type": "string", "minLength": 1},
                 "minItems": 1,
+            }
+        elif path in relationship_list_paths:
+            properties[path] = {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["cast_id", "kind", "notes"],
+                    "properties": {
+                        "cast_id": {"type": "string", "minLength": 1},
+                        "kind": {"type": "string", "minLength": 1},
+                        "notes": {"type": "string", "minLength": 1},
+                    },
+                },
+                "minItems": 0,
+            }
+        elif path == "associated_cast":
+            properties[path] = {
+                "type": "array",
+                "items": {"type": "string", "minLength": 1},
+                "minItems": 0,
             }
         else:
             properties[path] = {"type": "string", "minLength": 1}
@@ -428,29 +494,56 @@ async def run_entity_rep(
     if jobs:
         await asyncio.gather(*jobs, return_exceptions=False)
 
-    # Apply writes back into the outline as ///TAG field=value pairs.
-    # Phase 3 cc_parser will then lift them onto the graph nodes
-    # (where the existing `_stamp_initial_fields` adds the
-    # field_provenance stamps). For Phase A this gives durability +
-    # round-trips through the existing outline-as-source-of-truth path.
+    # Apply writes. Two transports:
+    #   (a) Scalar / flat-list fields (era, hair_length, clothing[],
+    #       material_palette[], description, etc.) go back into the
+    #       outline_skeleton.md ///TAG line — Phase 3 cc_parser then
+    #       projects them onto the graph nodes.
+    #   (b) Structured fields that don't fit the flat tag shape
+    #       (relationships[] of dicts, directions.north / .south /
+    #       .east / .west, voice.* sub-fields) are queued as
+    #       `graph_writes` for the Stage-2 graph patcher invoked at
+    #       the layer level — they land in the Phase-3 graph dict
+    #       directly with field_provenance stamping.
+    graph_writes: list[dict[str, Any]] = []
     if apply_to_outline and writes_log:
-        new_text = _apply_writes_to_outline(skeleton_text, writes_log)
-        if new_text != skeleton_text:
-            backup = skeleton_path.with_suffix(skeleton_path.suffix + ".pre_entity_rep.bak")
-            try:
-                backup.write_text(skeleton_text, encoding="utf-8")
-            except Exception:
-                pass
-            tmp = skeleton_path.with_suffix(skeleton_path.suffix + ".tmp")
-            tmp.write_text(new_text, encoding="utf-8")
-            tmp.replace(skeleton_path)
-            skeleton_text = new_text
+        flat_writes, structured_writes = _split_outline_vs_graph_writes(writes_log)
+        if flat_writes:
+            new_text = _apply_writes_to_outline(skeleton_text, flat_writes)
+            if new_text != skeleton_text:
+                backup = skeleton_path.with_suffix(skeleton_path.suffix + ".pre_entity_rep.bak")
+                try:
+                    backup.write_text(skeleton_text, encoding="utf-8")
+                except Exception:
+                    pass
+                tmp = skeleton_path.with_suffix(skeleton_path.suffix + ".tmp")
+                tmp.write_text(new_text, encoding="utf-8")
+                tmp.replace(skeleton_path)
+                skeleton_text = new_text
+        graph_writes = structured_writes
 
-    # Recompute coverage after applying writes — read fresh from the
-    # post-write outline so we measure what Phase 3 will actually see.
+    # Recompute coverage after applying writes — merge two transports:
+    #   (a) post-outline-parse state for flat fields (era, hair_*,
+    #       clothing[], description, etc.)
+    #   (b) writes_log for structured fields routed to graph_writes
+    #       (voice.*, directions.*, relationships) — these live on
+    #       the graph dict, not the outline, but they ARE filled.
+    # Without merging both, voice/directions/relationships paths
+    # would read as "still default" in the post-patch coverage even
+    # though we wrote them.
     cast_after = _parse_outline_entities(skeleton_text, "CAST", CAST_MUST_FILL)
     loc_after = _parse_outline_entities(skeleton_text, "LOCATION", LOCATION_MUST_FILL)
     prop_after = _parse_outline_entities(skeleton_text, "PROP", PROP_MUST_FILL)
+    # Merge structured-graph writes into the per-entity current_fields
+    # map so coverage sees them as filled.
+    for w in writes_log:
+        target_map = {"cast": cast_after, "location": loc_after, "prop": prop_after}.get(w["kind"])
+        if not target_map:
+            continue
+        ent = target_map.get(w["id"])
+        if ent is None:
+            continue
+        ent.setdefault("current_fields", {})[w["path"]] = w["value"]
     cov_after = {
         "cast": coverage_report(cast_after, CAST_MUST_FILL),
         "locations": coverage_report(loc_after, LOCATION_MUST_FILL),
@@ -471,6 +564,11 @@ async def run_entity_rep(
         "errors": errors,
         "writer": ENTITY_REP_WRITER,
         "writes": writes_log,
+        # Structured writes the layer caller should apply directly
+        # to the graph dict via `apply_graph_writes(...)` once Phase 3
+        # has run (or in the Phase-2-tail layer when the graph file
+        # already exists from a prior run).
+        "graph_writes": graph_writes,
     }
 
 
@@ -533,6 +631,180 @@ def _build_neighbor_summaries(
     for eid, st in props.items():
         summaries.append(f"PROP {eid}: {st.get('name')}")
     return summaries
+
+
+# Field paths whose value shape cannot be flat-encoded as a single
+# `key=value` segment in the outline tag. These flow to the graph
+# patcher instead, which writes them directly onto the graph nodes
+# with `writer="entity_rep:filler:r1"` field_provenance.
+_NON_FLAT_FIELDS = {
+    "relationships",                              # list[dict]
+    "directions.north", "directions.south",
+    "directions.east", "directions.west",
+    "directions.exterior",
+    "voice.voice_description", "voice.tone", "voice.pitch",
+    "voice.accent", "voice.delivery_style", "voice.tempo",
+    "voice.emotional_range", "voice.vocal_style",
+    "voice.quality_prefix",
+    # Scalars that would land as `voice_X` flat keys but the
+    # cc_parser doesn't currently lift voice.* from the outline,
+    # so keep them on the graph-write path.
+    #
+    # `associated_cast` is graph-direct so the referential-integrity
+    # sweep has data to operate on regardless of Phase-3 reparse
+    # ordering. cc_parser also lifts it from the outline tag, so
+    # both transports stay in sync — the sweep runs last and is
+    # idempotent.
+    "associated_cast",
+}
+
+
+def _split_outline_vs_graph_writes(
+    writes: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    flat: list[dict[str, Any]] = []
+    structured: list[dict[str, Any]] = []
+    for w in writes:
+        if w["path"] in _NON_FLAT_FIELDS:
+            structured.append(w)
+        else:
+            flat.append(w)
+    return flat, structured
+
+
+def apply_graph_writes(
+    project_dir: Path,
+    writes: list[dict[str, Any]],
+    *,
+    writer: str = ENTITY_REP_WRITER,
+) -> int:
+    """Apply structured (non-flat) Entity-REP writes directly into
+    `graph/narrative_graph.json`. Stamps field_provenance on the
+    in-memory graph and re-writes the file atomically.
+
+    Returns the number of writes that actually landed (a graph that
+    doesn't yet have the entity loses the write quietly — Phase 3
+    will re-run and Entity-REP runs again post-Phase-3 in the
+    layered configuration so the second pass catches it).
+    """
+    if not writes:
+        return 0
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    if not graph_path.exists():
+        return 0
+    try:
+        graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    except Exception:
+        return 0
+    try:
+        from graph.field_provenance import record_field_write
+    except Exception:
+        record_field_write = None  # type: ignore[assignment]
+
+    cast = graph.get("cast") or {}
+    locs = graph.get("locations") or {}
+    props = graph.get("props") or {}
+    landed = 0
+    for w in writes:
+        kind = w["kind"]
+        eid = w["id"]
+        path = w["path"]
+        value = w["value"]
+        bag = {"cast": cast, "location": locs, "prop": props}.get(kind) or {}
+        node = bag.get(eid)
+        if not isinstance(node, dict):
+            continue
+        if record_field_write is not None:
+            ok = record_field_write(
+                node, path, value, writer=writer,
+                source_path=f"creative_output/outline_skeleton.md:{kind}:{eid}",
+            )
+        else:
+            # Walk dotted path manually.
+            parts = path.split(".")
+            cursor: Any = node
+            for k in parts[:-1]:
+                cursor = cursor.setdefault(k, {}) if isinstance(cursor, dict) else getattr(cursor, k)
+            if isinstance(cursor, dict):
+                cursor[parts[-1]] = value
+            ok = True
+        if ok:
+            landed += 1
+
+    if landed:
+        tmp = graph_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(graph, indent=2), encoding="utf-8")
+        os.replace(tmp, graph_path)
+    return landed
+
+
+def referential_integrity_sweep(project_dir: Path) -> dict[str, Any]:
+    """Strip hallucinated cast_ids from prop.associated_cast and from
+    cast.relationships[*].cast_id. Closes audit L1.
+
+    Deterministic, no LLM. Logs removals so the operator can see
+    what was rejected. Returns a report dict for Stage 2 telemetry.
+    """
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    if not graph_path.exists():
+        return {"applied": False, "reason": "no_graph"}
+    try:
+        graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    except Exception:
+        return {"applied": False, "reason": "graph_unparseable"}
+    cast_ids = set((graph.get("cast") or {}).keys())
+    if not cast_ids:
+        return {"applied": False, "reason": "no_cast"}
+
+    rejected: dict[str, list[dict[str, Any]]] = {"prop_assoc": [], "relationships": []}
+    changed = False
+
+    for pid, pnode in (graph.get("props") or {}).items():
+        if not isinstance(pnode, dict):
+            continue
+        assoc = pnode.get("associated_cast") or []
+        if isinstance(assoc, list):
+            kept = [c for c in assoc if c in cast_ids]
+            dropped = [c for c in assoc if c not in cast_ids]
+            if dropped:
+                rejected["prop_assoc"].append({"prop_id": pid, "dropped": dropped})
+                pnode["associated_cast"] = kept
+                changed = True
+
+    for cid, cnode in (graph.get("cast") or {}).items():
+        if not isinstance(cnode, dict):
+            continue
+        rels = cnode.get("relationships") or []
+        if isinstance(rels, list):
+            kept = []
+            dropped = []
+            for r in rels:
+                if not isinstance(r, dict):
+                    continue
+                target = r.get("cast_id")
+                if target in cast_ids:
+                    kept.append(r)
+                else:
+                    dropped.append(target)
+            if dropped:
+                rejected["relationships"].append({"cast_id": cid, "dropped_targets": dropped})
+                cnode["relationships"] = kept
+                changed = True
+
+    if changed:
+        tmp = graph_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(graph, indent=2), encoding="utf-8")
+        os.replace(tmp, graph_path)
+
+    total_dropped = (
+        sum(len(r["dropped"]) for r in rejected["prop_assoc"]) +
+        sum(len(r["dropped_targets"]) for r in rejected["relationships"])
+    )
+    return {
+        "applied": changed,
+        "total_dropped": total_dropped,
+        "rejected": rejected,
+    }
 
 
 def _apply_writes_to_outline(text: str, writes: list[dict[str, Any]]) -> str:
@@ -609,4 +881,6 @@ __all__ = [
     "EntityRepLLM",
     "coverage_report",
     "run_entity_rep",
+    "apply_graph_writes",
+    "referential_integrity_sweep",
 ]

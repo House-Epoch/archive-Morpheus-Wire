@@ -63,25 +63,40 @@ FRAME_POSITION_REP_WRITER = "frame_position_rep:filler:r1"
 
 
 CAST_FRAME_STATE_MUST_FILL: list[str] = [
+    # Spatial / kinetic
     "screen_position",
     "facing_direction",
     "eye_direction",
     "looking_at",
     "posture",
     "action",
+    "frame_role",
+    # Affect
     "emotion",
+    "emotion_intensity",
+    # Continuity / state
+    "active_state_tag",
+    "clothing_state",
+    "clothing_current",      # list — non-empty
+    # Prop interaction (lists / dicts; LLM emits as lists; the patcher
+    # normalises into the schema's dict shape for prop_relations).
+    "props_held",
+    "props_interacted",
+    "prop_relations",
 ]
 
 PROP_FRAME_STATE_MUST_FILL: list[str] = [
     "frame_role",
     "screen_position",
+    "condition",
+    "holder_cast_id",        # empty-string sentinel when not held
+    "interacting_cast",      # list of cast_ids interacting with this prop
 ]
 
 LOCATION_FRAME_STATE_MUST_FILL: list[str] = [
-    # location_frame_states is sparser — these are the override
-    # fields that matter when the frame's lighting / atmosphere
-    # diverges from the location's base.
     "atmosphere_override",
+    "lighting_override",
+    "condition_modifiers",   # list — frame-level scarring/weather/damage
 ]
 
 
@@ -152,6 +167,20 @@ def _is_default_value(value: Any) -> bool:
     return False
 
 
+# Fields where the LLM must ADDRESS the slot (decide about it) but
+# an empty list / dict is a legitimate "no items here" answer — e.g.
+# a cast member who holds no props in a given frame. For these,
+# coverage requires the field to be PRESENT on the state dict
+# (signal that the writer addressed it), not non-empty.
+PRESENCE_ONLY_FIELDS: set[str] = {
+    "props_held",
+    "props_interacted",
+    "prop_relations",
+    "interacting_cast",
+    "condition_modifiers",
+}
+
+
 def coverage_report(
     cast_frame_states: dict[str, Any],
     prop_frame_states: dict[str, Any],
@@ -162,15 +191,29 @@ def coverage_report(
     Returns counts of (state_key, missing_fields) so the operator can
     see "f_028.cast_rita_repulsa is missing screen_position +
     facing_direction" rather than just a binary gate.
+
+    A field is "filled" when:
+      - it has a non-default value, OR
+      - it's in PRESENCE_ONLY_FIELDS and the key is present on the
+        state dict (writer addressed it, even if value is [] / {}).
     """
     def _score(states: dict[str, Any], must_fill: list[str], kind: str) -> dict[str, Any]:
         missing: dict[str, list[str]] = {}
         for key, state in (states or {}).items():
             gaps: list[str] = []
             for path in must_fill:
-                v = state.get(path) if isinstance(state, dict) else getattr(state, path, None)
-                if _is_default_value(v):
-                    gaps.append(path)
+                if isinstance(state, dict):
+                    has_key = path in state
+                    v = state.get(path)
+                else:
+                    has_key = hasattr(state, path)
+                    v = getattr(state, path, None)
+                if path in PRESENCE_ONLY_FIELDS:
+                    if not has_key:
+                        gaps.append(path)
+                else:
+                    if _is_default_value(v):
+                        gaps.append(path)
             if gaps:
                 missing[key] = gaps
         return {
@@ -264,32 +307,95 @@ def _build_frame_prompt(
     )
 
 
+CAST_FRAME_ROLE_VOCAB = [
+    "primary_focus", "secondary", "background",
+    "speaking", "reacting", "interacting",
+]
+
+
 def _frame_response_schema(
     cast_ids: list[str],
     prop_ids: list[str],
 ) -> dict[str, Any]:
-    """JSON schema for one frame's positioning output."""
+    """JSON schema for one frame's positioning output.
+
+    Covers every field in CAST_FRAME_STATE_MUST_FILL +
+    PROP_FRAME_STATE_MUST_FILL + LOCATION_FRAME_STATE_MUST_FILL.
+    Vocabularies enforced via enum where defined; freeform strings
+    constrained by maxLength so the LLM can't dump prose into
+    state slots."""
     cast_position_props = {
+        # Identity
         "cast_id": {"type": "string", "enum": cast_ids} if cast_ids else {"type": "string"},
+        # Spatial / kinetic
         "screen_position": {"type": "string", "enum": SCREEN_POSITION_VOCAB},
         "facing_direction": {"type": "string", "enum": FACING_DIRECTION_VOCAB},
         "eye_direction": {"type": "string", "enum": EYE_DIRECTION_VOCAB},
         "looking_at": {"type": "string", "minLength": 1},
         "posture": {"type": "string", "enum": POSTURE_VOCAB},
         "action": {"type": "string", "minLength": 1, "maxLength": 200},
+        "frame_role": {"type": "string", "enum": CAST_FRAME_ROLE_VOCAB},
+        # Affect
         "emotion": {"type": "string", "minLength": 1, "maxLength": 40},
         "emotion_intensity": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+        # Continuity / state
+        "active_state_tag": {"type": "string", "minLength": 1, "maxLength": 60},
+        "clothing_state": {"type": "string", "minLength": 1, "maxLength": 60},
+        "clothing_current": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1},
+            "minItems": 1,
+        },
+        # Prop interaction
+        "props_held": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1},
+            "minItems": 0,
+        },
+        "props_interacted": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1},
+            "minItems": 0,
+        },
+        "prop_relations": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["prop_id", "relation"],
+                "properties": {
+                    "prop_id": {"type": "string", "minLength": 1},
+                    "relation": {"type": "string", "minLength": 1, "maxLength": 40},
+                },
+            },
+            "minItems": 0,
+        },
     }
     prop_position_props = {
         "prop_id": {"type": "string", "enum": prop_ids} if prop_ids else {"type": "string"},
         "frame_role": {"type": "string", "enum": PROP_FRAME_ROLE_VOCAB},
         "screen_position": {"type": "string", "enum": SCREEN_POSITION_VOCAB},
-        "holder_cast_id": {"type": "string"},
+        "holder_cast_id": {"type": "string"},  # "" sentinel when not held
+        "condition": {"type": "string", "minLength": 1, "maxLength": 60},
+        "interacting_cast": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1},
+            "minItems": 0,
+        },
+    }
+    location_position_props = {
+        "atmosphere_override": {"type": "string", "minLength": 1, "maxLength": 200},
+        "lighting_override": {"type": "string", "minLength": 1, "maxLength": 200},
+        "condition_modifiers": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1},
+            "minItems": 0,
+        },
     }
     return {
         "type": "object",
         "additionalProperties": False,
-        "required": ["frame_id", "cast_positions", "prop_positions"],
+        "required": ["frame_id", "cast_positions", "prop_positions", "location_overrides"],
         "properties": {
             "frame_id": {"type": "string"},
             "cast_positions": {
@@ -307,10 +413,16 @@ def _frame_response_schema(
                 "items": {
                     "type": "object",
                     "additionalProperties": False,
-                    "required": ["prop_id", "frame_role", "screen_position", "holder_cast_id"],
+                    "required": list(prop_position_props.keys()),
                     "properties": prop_position_props,
                 },
                 "minItems": 0,
+            },
+            "location_overrides": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": list(location_position_props.keys()),
+                "properties": location_position_props,
             },
         },
     }
@@ -461,7 +573,29 @@ async def run_frame_position_rep(
                 errors.append({"frame_id": frame_id, "error": f"{type(exc).__name__}: {exc}"})
                 return
 
-        # Apply cast positions
+        # Helper to patch one field with provenance.
+        def _write(state: dict[str, Any], path: str, value: Any, src: str) -> None:
+            nonlocal write_count
+            # Presence-only fields (props_held, props_interacted,
+            # prop_relations, interacting_cast, condition_modifiers)
+            # MUST be persisted even when empty — empty list/dict
+            # is a legitimate "no items" answer the writer asserted.
+            if _is_default_value(value) and path not in PRESENCE_ONLY_FIELDS:
+                return
+            if record_field_write is not None and apply_to_graph:
+                record_field_write(
+                    state, path, value,
+                    writer=FRAME_POSITION_REP_WRITER,
+                    source_path=src,
+                )
+            else:
+                state[path] = value
+            write_count += 1
+
+        # Apply cast positions — every must-fill field plus
+        # emotion_intensity (numeric) and the prop_relations
+        # list-of-dict shape that we normalise into the schema's
+        # dict[prop_id]=relation form.
         cast_positions = (result or {}).get("cast_positions") or []
         for pos in cast_positions:
             cid = pos.get("cast_id")
@@ -472,26 +606,25 @@ async def run_frame_position_rep(
                 "cast_id": cid, "frame_id": frame_id,
             })
             for path in CAST_FRAME_STATE_MUST_FILL:
-                if path in pos and not _is_default_value(pos[path]):
-                    if record_field_write is not None and apply_to_graph:
-                        record_field_write(
-                            st, path, pos[path],
-                            writer=FRAME_POSITION_REP_WRITER,
-                            source_path=f"frame_position_rep:{frame_id}",
-                        )
-                    else:
-                        st[path] = pos[path]
-                    write_count += 1
-            if "emotion_intensity" in pos and isinstance(pos["emotion_intensity"], (int, float)):
-                if record_field_write is not None and apply_to_graph:
-                    record_field_write(
-                        st, "emotion_intensity", float(pos["emotion_intensity"]),
-                        writer=FRAME_POSITION_REP_WRITER,
-                        source_path=f"frame_position_rep:{frame_id}",
-                    )
-                else:
-                    st["emotion_intensity"] = float(pos["emotion_intensity"])
-                write_count += 1
+                if path == "prop_relations":
+                    rels = pos.get("prop_relations") or []
+                    rel_map: dict[str, str] = {}
+                    if isinstance(rels, list):
+                        # Normalise list[{prop_id, relation}] →
+                        # dict[prop_id]=relation (existing graph shape).
+                        rel_map = {
+                            r["prop_id"]: r["relation"]
+                            for r in rels
+                            if isinstance(r, dict) and r.get("prop_id") and r.get("relation")
+                        }
+                    # prop_relations is presence-only — write {} when
+                    # the writer asserted "no prop interactions" so
+                    # coverage records the field as addressed.
+                    _write(st, "prop_relations", rel_map,
+                           f"frame_position_rep:{frame_id}")
+                    continue
+                if path in pos:
+                    _write(st, path, pos[path], f"frame_position_rep:{frame_id}")
             # Deterministic position_block_token — last step.
             st["position_block_token"] = _compose_position_block_token(cid, st)
             if record_field_write is not None and apply_to_graph:
@@ -512,26 +645,19 @@ async def run_frame_position_rep(
                 "prop_id": pid, "frame_id": frame_id,
             })
             for path in PROP_FRAME_STATE_MUST_FILL:
-                if path in pos and not _is_default_value(pos[path]):
-                    if record_field_write is not None and apply_to_graph:
-                        record_field_write(
-                            st, path, pos[path],
-                            writer=FRAME_POSITION_REP_WRITER,
-                            source_path=f"frame_position_rep:{frame_id}",
-                        )
-                    else:
-                        st[path] = pos[path]
-                    write_count += 1
-            if pos.get("holder_cast_id"):
-                if record_field_write is not None and apply_to_graph:
-                    record_field_write(
-                        st, "holder_cast_id", pos["holder_cast_id"],
-                        writer=FRAME_POSITION_REP_WRITER,
-                        source_path=f"frame_position_rep:{frame_id}",
-                    )
-                else:
-                    st["holder_cast_id"] = pos["holder_cast_id"]
-                write_count += 1
+                if path in pos:
+                    _write(st, path, pos[path], f"frame_position_rep:{frame_id}")
+
+        # Apply location overrides — keyed by frame_id (not cast/prop).
+        loc_overrides = (result or {}).get("location_overrides") or {}
+        if loc_overrides and location_id:
+            loc_key = f"{location_id}@{frame_id}"
+            lst = loc_frame_states.setdefault(loc_key, {
+                "location_id": location_id, "frame_id": frame_id,
+            })
+            for path in LOCATION_FRAME_STATE_MUST_FILL:
+                if path in loc_overrides:
+                    _write(lst, path, loc_overrides[path], f"frame_position_rep:{frame_id}:location")
 
         # Cache the position block for the next frame's continuity input.
         prev_block_by_frame[frame_id] = {

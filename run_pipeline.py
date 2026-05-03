@@ -5253,8 +5253,13 @@ async def _run_phase_2_rep_layer(
     always run when an API key is available. There is no toggle.
     """
     from llm.xai_client import XAIClient
-    from graph.entity_rep import run_entity_rep
+    from graph.entity_rep import (
+        run_entity_rep,
+        apply_graph_writes as apply_entity_graph_writes,
+        referential_integrity_sweep,
+    )
     from graph.frame_position_rep import run_frame_position_rep
+    from graph.state_variant_rep import run_state_variant_rep
     from graph.store import GraphStore
 
     client = XAIClient(api_key=api_key)
@@ -5282,6 +5287,14 @@ async def _run_phase_2_rep_layer(
             f"cast complete {cov_after.get('cast', {}).get('entities_complete', '?')}/"
             f"{cov_after.get('cast', {}).get('total_entities', '?')}"
         )
+        # Apply structured (non-flat) writes — voice.*, directions.*,
+        # relationships[] — directly to the graph dict on disk if it
+        # already exists. If Phase 3 hasn't run yet, the writes flow
+        # through the graph layer below after Phase 3 lands.
+        graph_writes = result.get("graph_writes") or []
+        if graph_writes:
+            landed = apply_entity_graph_writes(project_dir, graph_writes)
+            log_ok(f"Entity-REP graph-direct writes: {landed} structured fields")
         if result.get("errors"):
             log_warn(f"Entity-REP per-entity errors: {len(result['errors'])}")
 
@@ -5312,14 +5325,58 @@ async def _run_phase_2_rep_layer(
         if result.get("errors"):
             log_warn(f"Frame-Position-REP per-frame errors: {len(result['errors'])}")
 
-    # The two layers touch disjoint surfaces — entity-rep modifies
-    # the outline file, frame-position-rep modifies the in-memory
-    # graph dict and re-writes the graph file. Run concurrently.
+    async def _state_variant_layer() -> None:
+        log("Phase 2 tail — State-Variant-REP filler running...")
+        store = GraphStore(project_dir)
+        if not store.graph_path.exists():
+            log_warn(
+                "State-Variant-REP skipped — graph not yet on disk "
+                "(will run after the next Phase-3 pass)"
+            )
+            return
+        graph_dict = json.loads(store.graph_path.read_text(encoding="utf-8"))
+        result = await run_state_variant_rep(
+            project_dir,
+            llm=adapter,
+            graph_dict=graph_dict,
+            world_lock=world_lock,
+        )
+        cov = result.get("coverage_after") or {}
+        log_ok(
+            f"State-Variant-REP applied {result.get('applied', 0)} "
+            f"field-writes across {result.get('variants_filled', 0)} variants; "
+            f"complete {cov.get('complete', '?')}/{cov.get('total', '?')}"
+        )
+        if result.get("errors"):
+            log_warn(f"State-Variant-REP per-variant errors: {len(result['errors'])}")
+
+    # Three layers touch disjoint surfaces — entity-rep modifies the
+    # outline file (and writes structured fields directly to the
+    # graph), frame-position-rep modifies per-frame state collections,
+    # state-variant-rep modifies cast.state_variants. Run concurrently.
     await asyncio.gather(
         _entity_layer(),
         _frame_position_layer(),
+        _state_variant_layer(),
         return_exceptions=False,
     )
+
+    # Final deterministic step: referential-integrity sweep. Strips
+    # hallucinated cast_ids from prop.associated_cast and from
+    # cast.relationships[*].cast_id. No LLM, runs in <100ms on a
+    # typical project. Closes audit L1.
+    try:
+        sweep_result = referential_integrity_sweep(project_dir)
+        if sweep_result.get("applied"):
+            log_warn(
+                "Referential integrity sweep dropped "
+                f"{sweep_result.get('total_dropped', 0)} hallucinated cast references"
+            )
+    except Exception as _sweep_exc:
+        log_warn(
+            f"Referential integrity sweep failed: "
+            f"{type(_sweep_exc).__name__}: {_sweep_exc}"
+        )
 
 
 def _phase_3a_build_or_resume_graph(
