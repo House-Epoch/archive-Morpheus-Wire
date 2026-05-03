@@ -2511,16 +2511,42 @@ def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
     if identity.skin:
         parts.append(f"{identity.skin} skin.")
 
-    # Wardrobe
+    # Wardrobe — with non-Latin-script guard. Diffusion image models
+    # (nano-banana-2/-pro included) can't reliably render Greek letters,
+    # kanji, Cyrillic, etc. and fall back to Latin gibberish on shirts /
+    # signage / packaging. When the wardrobe text mentions a specific
+    # script the model can't draw, soften the ask to a generic emblem so
+    # the picture doesn't end up with garbled text on the chest. The
+    # canonical example: "fraternity shirt with Greek lettering" → the
+    # model produces "BRA AITY" or similar Latin nonsense. Better to ask
+    # for an unreadable embroidered crest than to chase letterforms.
     wardrobe = identity.wardrobe_description or ", ".join(identity.clothing) if identity.clothing else ""
     if wardrobe:
+        wardrobe = _soften_unrenderable_text(wardrobe)
         parts.append(f"Wearing {wardrobe}.")
 
     # Footwear
     if identity.footwear:
         parts.append(f"Footwear: {identity.footwear}.")
 
+    # Era + cultural grounding — anchors the composite to the right
+    # period aesthetic so the model doesn't drift to modern-default cuts.
+    # Honours the AUDIT-2 world-lock lift; before this branch existed
+    # the composite prompt only consumed identity.wardrobe + footwear
+    # and ignored era / cultural_grounding even when populated.
+    if getattr(identity, "era", "").strip():
+        parts.append(f"Period setting: {identity.era.strip()}.")
+    if getattr(identity, "cultural_grounding", "").strip():
+        # Truncate cultural_grounding to ~280 chars — full text can run
+        # 600+ and pushes out the wardrobe instructions in the model's
+        # attention budget.
+        cg = identity.cultural_grounding.strip()
+        if len(cg) > 280:
+            cg = cg[:280].rsplit(" ", 1)[0] + "…"
+        parts.append(f"Cultural anchor: {cg}")
+
     parts.append("Neutral dark background, soft key light from upper left with rim light from behind, three-quarter view, standing pose.")
+    parts.append("Avoid garbled, unreadable, or misspelled text on garments, signage, or props.")
 
     return {
         "cast_id": cast_id,
@@ -2528,6 +2554,38 @@ def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
         "size": "portrait_9_16",  # canonical schema key — cast composites are always portrait_9_16
         "out_path": cast_composite_path(cast_id),
     }
+
+
+# Common unrenderable-script phrases that diffusion image models botch
+# when asked to draw on garments / signage. The substitution swaps the
+# specific-script ask for a generic emblem so the model produces a clean
+# shape instead of Latin gibberish trying to imitate the script.
+_UNRENDERABLE_TEXT_SUBSTITUTIONS: tuple[tuple[str, str], ...] = (
+    ("with Greek lettering", "with an embroidered crest emblem (no readable text)"),
+    ("Greek lettering", "an embroidered crest emblem (no readable text)"),
+    ("Greek letters", "an embroidered crest emblem (no readable text)"),
+    ("kanji characters", "a brushed monogram (no readable text)"),
+    ("Cyrillic lettering", "an embroidered seal (no readable text)"),
+    ("Arabic script", "an ornamented panel (no readable text)"),
+    ("Hebrew lettering", "a stylised emblem (no readable text)"),
+    ("Chinese characters", "a brushed monogram (no readable text)"),
+)
+
+
+def _soften_unrenderable_text(wardrobe: str) -> str:
+    """Substitute non-Latin-script asks the model can't draw with
+    generic emblem language so the rendered garment doesn't carry
+    gibberish text. Case-insensitive match; preserves surrounding
+    wording. See `assemble_composite_prompt` for the rationale.
+    """
+    out = wardrobe
+    for needle, replacement in _UNRENDERABLE_TEXT_SUBSTITUTIONS:
+        # Case-insensitive replace using a quick lower-case scan.
+        idx = out.lower().find(needle.lower())
+        while idx != -1:
+            out = out[:idx] + replacement + out[idx + len(needle):]
+            idx = out.lower().find(needle.lower())
+    return out
 
 
 def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
