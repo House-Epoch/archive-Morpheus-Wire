@@ -49,6 +49,47 @@ SCREENWIRE_PIPELINE_EVENTS_TABLE = "screenwire_pipeline_events"
 SCREENWIRE_GRAPH_SNAPSHOTS_TABLE = "screenwire_project_graph_snapshots"
 SCREENWIRE_GRAPH_OPS_TABLE = "screenwire_project_graph_ops"
 SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_screenwire_pipeline_job"
+
+
+def _lift_world_lock_pre_persist(project_dir: Path) -> None:
+    """Lift any pending world-lock fields from outline_skeleton.md onto
+    `graph/narrative_graph.json` before this code path persists the
+    graph upstream.
+
+    AUDIT-2 follow-up (2026-05-03): Phase 2 entity_enrichment lifts
+    `era` / `cultural_grounding` into the outline, but Phase 3a's
+    resume-from-disk branch can leave the structured graph nodes
+    empty (cloud→local mtime race; see run_pipeline._phase_3a_build
+    _or_resume_graph). Every subsequent upload path then propagates
+    the era-less graph to Storage + the snapshot table, and the
+    workspace banner re-fires within ~30s of any heal attempt because
+    a worker's periodic `sync_project_tree` clobbers it back.
+
+    Wedging the lift here makes every persistence write era-aware:
+    `upsert_graph_snapshot`, `ensure_asset_synced` for the graph
+    file, and `sync_project_tree` all flow through this helper, so
+    whichever pod writes last still writes era-ful bytes.
+
+    Lazy-imports `refresh_schema` to avoid a circular import at
+    module load (workspace_api already imports from this module).
+    Idempotent: `refresh_schema` short-circuits with
+    `applied=False, reason="already_locked"` once the lift is done,
+    so the cost on hot-path writes after the first successful lift
+    is one outline read + one regex sweep — well under a millisecond
+    on the projects we've measured.
+    """
+    try:
+        graph_path = project_dir / "graph" / "narrative_graph.json"
+        outline_path = project_dir / "creative_output" / "outline_skeleton.md"
+        if not graph_path.exists() or not outline_path.exists():
+            return
+        from workspace_api import refresh_schema
+        refresh_schema(project_dir)
+    except Exception as exc:  # pragma: no cover - best-effort heal
+        LOGGER.debug(
+            "lift_world_lock_pre_persist_failed: %s: %s",
+            type(exc).__name__, exc,
+        )
 USER_PROJECT_APPROVAL_COLUMNS = {
     "skeletonApprovedAt": "skeleton_approved_at",
     "preAssetsApprovedAt": "pre_assets_approved_at",
@@ -795,6 +836,13 @@ class SupabasePersistence:
         graph_path = project_dir / "graph" / "narrative_graph.json"
         if not graph_path.exists():
             return None
+        # Lift any pending world-lock fields from outline → graph before
+        # we read the bytes that go into the snapshot table. Without
+        # this, every snapshot upsert from any code path (worker
+        # tree-sync, web overlay, schema-refresh, worker-complete) can
+        # propagate an era-less graph and clobber a freshly-patched
+        # snapshot from a different pod.
+        _lift_world_lock_pre_persist(project_dir)
         raw = graph_path.read_text(encoding="utf-8")
         try:
             graph_payload = json.loads(raw)
@@ -1081,6 +1129,15 @@ class SupabasePersistence:
     ) -> dict[str, Any]:
         normalized_rel = _normalize_rel_path(rel_path)
         await self.ensure_project(project_dir)
+        # Pre-write schema lift for the narrative graph file. Mirrors the
+        # gate inside upsert_graph_snapshot — every code path that
+        # uploads `graph/narrative_graph.json` to Storage must lift era /
+        # cultural_grounding from the outline first. Otherwise a worker
+        # whose local sidecar was built before Phase 3 lifted the world
+        # lock can re-upload an era-less graph and clobber a freshly-
+        # patched cloud copy.
+        if normalized_rel == "graph/narrative_graph.json":
+            _lift_world_lock_pre_persist(project_dir)
         row = await self.get_asset_by_rel_path(project_dir.name, normalized_rel)
         resolved_local = local_path or (project_dir / normalized_rel)
         if not resolved_local.exists():

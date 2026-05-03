@@ -1543,6 +1543,25 @@ def _assert_project(project_id: str) -> Path:
 
 def _workspace_snapshot(project_id: str, workers: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     project_dir = _assert_project(project_id)
+    # Read-time auto-heal for the world-lock staleness loop. Without
+    # this, web pods serving an era-less local sidecar produce a
+    # `schemaUpdate.stale=true` snapshot every poll. A worker's
+    # periodic sync_project_tree can also re-clobber any cloud heal
+    # within ~30 s (live evidence on power-rangers, 2026-05-03).
+    # Calling refresh_schema before the snapshot is built patches the
+    # local sidecar in-line; subsequent persistence writes from any
+    # path now flow through `_lift_world_lock_pre_persist` so the
+    # lift survives the round trip. Outline-checksum cache prevents
+    # repeat work — refresh_schema returns `applied=False,
+    # reason="already_locked"` once the graph is fully lifted.
+    try:
+        from workspace_api import refresh_schema as _refresh_schema_for_read
+        _refresh_schema_for_read(project_dir)
+    except Exception as exc:
+        logging.getLogger("WorkspaceSnapshot").debug(
+            "workspace_snapshot_world_lock_heal_failed: %s: %s",
+            type(exc).__name__, exc,
+        )
     snapshot = build_workspace_snapshot(project_id, project_dir)
     if workers is None:
         workers = _local_project_workers_payload()
