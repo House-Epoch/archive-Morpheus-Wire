@@ -158,6 +158,15 @@ DEFAULT_PROJECT_ID = str(os.getenv("SCREENWIRE_DEFAULT_PROJECT_ID") or "").strip
 HOSTED_MODE = SINGLE_PROJECT_DIR is None
 WEB_DIST_DIR = Path(os.getenv("SCREENWIRE_WEB_DIST_DIR") or (APP_DIR / "apps" / "morpheus-studio" / "dist")).resolve()
 
+# Mirrors run_pipeline.REP_ROUND_CAP_VERSION. Bumped each time the
+# Phase-2 integrated creative/schema REP ceiling is raised. The
+# server-side catch-up self-heal compares this against the
+# `rep_round_cap_version` stamped into a stale `rep_did_not_converge`
+# block to decide whether to clear the block and re-enqueue Phase 2
+# under the new ceiling.
+#   1 = 7-round cap, 2 = 12-round cap, 3 = 22-round cap (current)
+CURRENT_REP_ROUND_CAP_VERSION = 3
+
 _request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("screenwire_request_id", default=None)
 _project_dir_var: contextvars.ContextVar[Path | None] = contextvars.ContextVar("screenwire_project_dir", default=SINGLE_PROJECT_DIR)
 # Per-request authenticated user identity, set by ui_route_audit_middleware
@@ -3165,6 +3174,264 @@ async def _failed_queue_job(project_id: str, job_key: str) -> dict[str, Any] | N
     return row
 
 
+_REP_HEAL_AUTO_RESOLVED_KIND = "rep_round_cap_bumped"
+
+
+def _atomic_write_manifest(project_dir: Path, manifest: dict[str, Any]) -> None:
+    """Mirror of run_pipeline.write_manifest for server-side edits.
+
+    Used by the catch-up self-heal to clear stale Phase-2 blocks. Same
+    tempfile + os.replace pattern so a partial write can never leave the
+    on-disk manifest in a torn state.
+    """
+    target = project_dir / "project_manifest.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(manifest, indent=2))
+    os.replace(tmp, target)
+
+
+def _has_rep_heal_marker(manifest: dict[str, Any], to_version: int) -> bool:
+    """True if the manifest already records an auto-heal at the given cap version."""
+    entries = manifest.get("autoResolved")
+    if not isinstance(entries, list):
+        return False
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        if str(entry.get("kind") or "") != _REP_HEAL_AUTO_RESOLVED_KIND:
+            continue
+        try:
+            if int(entry.get("to_version") or 0) >= to_version:
+                return True
+        except (TypeError, ValueError):
+            continue
+    return False
+
+
+async def _maybe_heal_stale_rep_converge_block(
+    project_id: str,
+    manifest: dict[str, Any],
+    persistence: Any,
+    *,
+    force: bool = False,
+) -> dict[str, Any] | None:
+    """Auto-clear a Phase-2 ``rep_did_not_converge`` block produced under
+    an older REP round cap so catch-up can re-enqueue Phase 2 under the
+    current cap.
+
+    Idempotent: stamps ``manifest.autoResolved`` with a
+    ``rep_round_cap_bumped`` entry tagged with the current cap version.
+    A second pass through catch-up at the same cap version is a no-op.
+
+    `force=True` bypasses both the version-stale check and the
+    idempotency tag, for the operator-driven `/heal-rep-converge`
+    endpoint.
+
+    Returns a summary dict on heal, ``None`` when nothing was healed.
+    """
+    phases = manifest.get("phases") if isinstance(manifest, dict) else None
+    if not isinstance(phases, dict):
+        return None
+    phase_2 = phases.get("phase_2") if isinstance(phases.get("phase_2"), dict) else None
+    if not isinstance(phase_2, dict):
+        return None
+    status = str(phase_2.get("status") or "").strip().lower()
+    reason = str(phase_2.get("blockedReason") or "").strip().lower()
+    if status != "blocked" or reason != "rep_did_not_converge":
+        return None
+
+    details = phase_2.get("blockedDetails") if isinstance(phase_2.get("blockedDetails"), dict) else {}
+    # Pre-instrumentation blocks have no version stamp — treat as v1.
+    prior_version_raw = details.get("rep_round_cap_version") if isinstance(details, dict) else None
+    try:
+        prior_version = int(prior_version_raw) if prior_version_raw is not None else 1
+    except (TypeError, ValueError):
+        prior_version = 1
+    prior_cap = details.get("rep_max_rounds") if isinstance(details, dict) else None
+
+    if not force:
+        if prior_version >= CURRENT_REP_ROUND_CAP_VERSION:
+            return None
+        if _has_rep_heal_marker(manifest, CURRENT_REP_ROUND_CAP_VERSION):
+            return None
+
+    healed_at = datetime.now(timezone.utc).isoformat()
+
+    # 1. Clear blocked markers from phase_2 + reset overall manifest status.
+    phase_2.pop("blockedReason", None)
+    phase_2.pop("blockedAt", None)
+    phase_2.pop("blockedDetails", None)
+    phase_2["status"] = "ready"
+    phases["phase_2"] = phase_2
+    if str(manifest.get("status") or "").strip().lower() == "phase_2_blocked":
+        manifest["status"] = "phase_1_complete"
+
+    # 2. Append the autoResolved entry — forensic + idempotency guard.
+    auto_log = manifest.setdefault("autoResolved", [])
+    if not isinstance(auto_log, list):
+        auto_log = []
+        manifest["autoResolved"] = auto_log
+    auto_log.append({
+        "phase": 2,
+        "at": healed_at,
+        "kind": _REP_HEAL_AUTO_RESOLVED_KIND,
+        "from_version": prior_version,
+        "to_version": CURRENT_REP_ROUND_CAP_VERSION,
+        "prior_cap": prior_cap,
+        "force": bool(force),
+    })
+
+    manifest["version"] = int(manifest.get("version") or 0) + 1
+    _atomic_write_manifest(PROJECT_DIR, manifest)
+
+    try:
+        from supabase_persistence import schedule_manifest_sync
+        schedule_manifest_sync(PROJECT_DIR, reason="rep_round_cap_heal")
+    except Exception as exc:  # pragma: no cover - observability only
+        log_event(
+            logging.getLogger("PipelineCatchup"),
+            logging.WARNING,
+            "rep_converge_heal_manifest_sync_failed",
+            project_id=project_id,
+            error=str(exc)[:300],
+        )
+
+    # 3. Wipe the failed Phase-2 queue row so the catch-up bail-out branch
+    # ("latest queue job failed and requires an explicit retry") does not
+    # block the re-enqueue. Phase 2 catch-up runs through the
+    # `preproduction_build` job (see _next_pipeline_target).
+    cleared_job_keys: list[str] = []
+    if persistence is not None and _queue_execution_enabled():
+        for job_key in ("preproduction_build",):
+            try:
+                row = await persistence.get_pipeline_job(project_id, job_key)
+            except Exception as exc:
+                log_exception_with_context(
+                    "PipelineCatchup",
+                    "rep_converge_heal_job_lookup_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    job_key=job_key,
+                )
+                continue
+            if not row:
+                continue
+            row_status = str(row.get("status") or "").strip().lower()
+            payload = dict(row.get("payload") or {}) if isinstance(row.get("payload"), dict) else {}
+            is_dead_lettered = bool(payload.get("dead_lettered"))
+            if row_status != "error" and not is_dead_lettered:
+                continue
+
+            prior_failure_cause = str(payload.get("failure_cause") or "").strip() or None
+            prior_attempt_count = int(payload.get("attempt_count") or row.get("attempt_count") or 0)
+            cleared_payload = {
+                key: value
+                for key, value in payload.items()
+                if key not in {
+                    "dead_lettered",
+                    "dead_lettered_at",
+                    "dead_lettered_by",
+                    "failure_cause",
+                    "attempt_count",
+                    "last_claim_at",
+                }
+            }
+            if prior_failure_cause:
+                cleared_payload["prior_failure_cause"] = prior_failure_cause
+            cleared_payload["failure_cleared_at"] = healed_at
+            cleared_payload["failure_cleared_prior_attempts"] = prior_attempt_count
+            cleared_payload["rep_round_cap_heal"] = {
+                "from_version": prior_version,
+                "to_version": CURRENT_REP_ROUND_CAP_VERSION,
+                "prior_cap": prior_cap,
+            }
+            if not cleared_payload.get("worker_origin"):
+                cleared_payload["worker_origin"] = _resolve_worker_origin()
+
+            try:
+                await persistence.update_pipeline_job(
+                    project_id=project_id,
+                    job_key=job_key,
+                    status="error",
+                    progress=int(row.get("progress") or 0),
+                    message=(
+                        f"Failure auto-cleared by REP round-cap heal "
+                        f"(v{prior_version} → v{CURRENT_REP_ROUND_CAP_VERSION}). "
+                        "Catch-up will re-queue."
+                    ),
+                    active_phase=int(row.get("active_phase") or 0) or None,
+                    target_phase=int(row.get("target_phase") or 0) or None,
+                    cancel_requested=False,
+                    payload=cleared_payload,
+                    result=dict(row.get("result") or {}) if isinstance(row.get("result"), dict) else {},
+                    worker_name=str(row.get("worker_name") or ""),
+                    attempt_count=0,
+                    next_eligible_at=None,
+                )
+                cleared_job_keys.append(job_key)
+            except Exception as exc:
+                log_exception_with_context(
+                    "PipelineCatchup",
+                    "rep_converge_heal_job_clear_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    job_key=job_key,
+                )
+
+    # 4. Pipeline event so the studio timeline narrates the heal.
+    if persistence is not None:
+        try:
+            await persistence.append_pipeline_event(
+                project_id=project_id,
+                event="auto_healed_rep_converge_block",
+                level="info",
+                job_key="preproduction_build",
+                message=(
+                    f"Phase 2 unblocked: prior REP cap v{prior_version} → "
+                    f"v{CURRENT_REP_ROUND_CAP_VERSION}. Re-running under new ceiling."
+                ),
+                details={
+                    "from_version": prior_version,
+                    "to_version": CURRENT_REP_ROUND_CAP_VERSION,
+                    "prior_cap": prior_cap,
+                    "cleared_job_keys": cleared_job_keys,
+                    "force": bool(force),
+                },
+            )
+        except Exception as exc:  # pragma: no cover - observability only
+            log_exception_with_context(
+                "PipelineCatchup",
+                "rep_converge_heal_event_emit_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_id,
+            )
+
+    log_event(
+        logging.getLogger("PipelineCatchup"),
+        logging.WARNING,
+        "auto_healed_rep_converge_block",
+        project_id=project_id,
+        from_version=prior_version,
+        to_version=CURRENT_REP_ROUND_CAP_VERSION,
+        prior_cap=prior_cap,
+        cleared_job_keys=cleared_job_keys,
+        force=bool(force),
+    )
+
+    return {
+        "healed": True,
+        "from_version": prior_version,
+        "to_version": CURRENT_REP_ROUND_CAP_VERSION,
+        "prior_cap": prior_cap,
+        "cleared_job_keys": cleared_job_keys,
+        "healed_at": healed_at,
+    }
+
+
 def _parse_utc_datetime(value: Any) -> datetime | None:
     text = str(value or "").strip()
     if not text:
@@ -3886,6 +4153,33 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
                     keys_added=sorted(missing.keys()),
                 )
     manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+
+    # Phase-2 REP self-heal. If the manifest carries a stale
+    # `rep_did_not_converge` block produced under an older REP round
+    # cap, clear it so the rest of catch-up can re-enqueue Phase 2
+    # under the current ceiling. Idempotent — `manifest.autoResolved`
+    # tagging keeps a second tick from re-firing the heal at the same
+    # cap version.
+    try:
+        heal_result = await _maybe_heal_stale_rep_converge_block(
+            project_id, manifest, persistence
+        )
+    except Exception as exc:
+        log_exception_with_context(
+            "PipelineCatchup",
+            "rep_converge_heal_unexpected_failure",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+        )
+        heal_result = None
+    if heal_result is not None:
+        # Reload from disk so downstream derivations see the cleared
+        # phase_2.status + bumped manifest.version, and reset the debounce
+        # signature so the just-cleared invalidation does not no-op us.
+        manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+        _catchup_last_run.pop(project_id, None)
+
     workspace_state = _workspace_state()
     approvals = dict((workspace_state.get("approvals") or {}))
     invalidations = load_pipeline_invalidations(PROJECT_DIR)
@@ -6656,6 +6950,52 @@ async def cancel_worker(worker_id: str, request: Request):
         raise HTTPException(status_code=409, detail=f"Worker '{worker_id}' cannot be stopped")
     await _cancel_ui_pipeline_job(job)
     return {"cancelled": worker_id}
+
+
+@app.post("/api/projects/{project_id}/heal-rep-converge")
+async def heal_rep_converge_block(project_id: str):
+    """Operator escape hatch: force-clear a Phase-2 ``rep_did_not_converge``
+    block and wipe the failed `preproduction_build` queue row so the next
+    catch-up tick re-runs Phase 2 under the current REP round cap.
+
+    Bypasses the cap-version-stale predicate and the idempotency tag —
+    useful when an operator wants to retry independent of automatic
+    self-heal (which fires once per cap version per project). The
+    automatic version that runs from `_ensure_pipeline_catchup` is the
+    primary path; this endpoint is the manual override.
+    """
+    _assert_project(project_id)
+    persistence = get_supabase_persistence(http_client)
+    manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+    result = await _maybe_heal_stale_rep_converge_block(
+        project_id, manifest, persistence, force=True
+    )
+    if result is None:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "not_blocked_on_rep_converge",
+                "message": (
+                    "Project is not currently blocked on phase_2 with "
+                    "reason='rep_did_not_converge'."
+                ),
+            },
+        )
+    # Bust the catch-up debounce cache so the next request re-evaluates.
+    _catchup_last_run.pop(project_id, None)
+    return {
+        "projectId": project_id,
+        "healed": True,
+        "fromVersion": result["from_version"],
+        "toVersion": result["to_version"],
+        "priorCap": result["prior_cap"],
+        "clearedJobKeys": result["cleared_job_keys"],
+        "healedAt": result["healed_at"],
+        "nextStep": (
+            "Catch-up will re-queue Phase 2 (preproduction_build) on the "
+            "next workspace poll."
+        ),
+    }
 
 
 @app.post("/api/projects/{project_id}/workers/{worker_id}/clear-failure")

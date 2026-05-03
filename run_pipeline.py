@@ -670,6 +670,17 @@ def stop_server() -> None:
 
 MANIFEST_PATH: Path | None = None  # Set in main() after --project
 
+# REP round-cap generation. Bumped each time the Phase 2 integrated
+# creative/schema REP ceiling is raised. Stamped into
+# `manifest.phases.phase_2.blockedDetails.rep_round_cap_version` whenever
+# `block_phase(2, "rep_did_not_converge", ...)` fires so the server-side
+# auto-heal in `_ensure_pipeline_catchup` can tell whether a stale block
+# was produced under an older, lower ceiling and a re-run is worth a try.
+#   1 = 7-round cap
+#   2 = 12-round cap
+#   3 = 22-round cap   ← current
+REP_ROUND_CAP_VERSION = 3
+
 
 def read_manifest() -> dict:
     return json.loads(MANIFEST_PATH.read_text())
@@ -4627,7 +4638,7 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
     scenes_dir.mkdir(parents=True, exist_ok=True)
 
     rep_enabled = os.getenv("MORPHEUSWIRE_PROSE_REP_ENABLE", "1").strip().lower() not in {"0", "false", "no", "off"}
-    max_rounds = int(os.getenv("MORPHEUSWIRE_PROSE_REP_MAX_ROUNDS", "2"))
+    max_rounds = int(os.getenv("MORPHEUSWIRE_PROSE_REP_MAX_ROUNDS", "22"))
     if not rep_enabled:
         log_warn(
             "MORPHEUSWIRE_PROSE_REP_ENABLE disabled; Phase 2 will still run one schema-templated "
@@ -4658,18 +4669,14 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
         select_agents,
     )
 
-    # Round budget. Default raised from 7 → 12 because real Phase 2 output
-    # routinely needs 8–11 REP rounds to fully resolve frame-contract
-    # schema issues across 8–10 scenes. The earlier cap of 7 was the
-    # direct cause of "Phase 2 integrated creative/schema REP did not
-    # converge" failures on otherwise-healthy projects (e.g. Interknotted
-    # 2026-04-30: 5 hard issues remained at round 7 with the LLM still
-    # actively repairing each round). With the expanded rule-layer
-    # repairs (graph/prose_schema_counterwave.py::_canonical_token_for
-    # plus the missing_movement_path / coverage_anchor branches) most
-    # mechanical drift now resolves in 1–2 rounds, but creative
-    # rewrites for budget/dialogue convergence still need headroom.
-    schema_round_limit = _parse_schema_rep_round_limit(os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS", "12"))
+    # Round budget. Default raised to 22; the stalled-set early-exit
+    # (MORPHEUSWIRE_PROSE_SCHEMA_REP_NO_PROGRESS_LIMIT, default 2) cuts
+    # the loop off when the same issues recur, so the ceiling only
+    # matters for projects where the LLM is still actively repairing
+    # each round. 12 still left some otherwise-healthy projects short
+    # on budget/dialogue convergence; 22 gives full headroom while the
+    # no-progress detector handles plateaus.
+    schema_round_limit = _parse_schema_rep_round_limit(os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS", "22"))
     min_integrated_rounds = max(1, max_rounds)
     integrated_round_limit = (
         None if schema_round_limit is None else max(int(schema_round_limit), min_integrated_rounds)
@@ -5056,7 +5063,19 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
             block_phase(
                 2,
                 "rep_did_not_converge",
-                {"final_issues_count": len(final_issues)},
+                {
+                    "final_issues_count": len(final_issues),
+                    # Forensic + auto-heal anchor: stamp the round budget
+                    # that produced this block. Server-side catch-up
+                    # compares against current REP_ROUND_CAP_VERSION to
+                    # decide whether to clear the block and re-enqueue
+                    # under the new cap. integrated_round_limit may be
+                    # None (no fixed cap) — recorded as such.
+                    "rep_max_rounds": (
+                        None if integrated_round_limit is None else int(integrated_round_limit)
+                    ),
+                    "rep_round_cap_version": REP_ROUND_CAP_VERSION,
+                },
                 dry_run=False,
             )
             fail("Phase 2 integrated creative/schema REP did not converge; refusing to advance parse-invalid creative output")
