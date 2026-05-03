@@ -125,10 +125,15 @@ EYE_DIRECTION_VOCAB = [
     "at_target",  # use when `looking_at` is a cast/prop id
 ]
 
+# Mirrors graph.schema.Posture / graph.prose_schema_counterwave.
+# POSTURE_VALUES — keep in sync with both. The schema-keeper REJECTS
+# values outside this set (cause of the rep_did_not_converge fail
+# observed during the 2026-05-03 power-rangers audit run when the
+# prose REP picked "falling" for a combat scene).
 POSTURE_VOCAB = [
-    "standing", "seated", "kneeling", "crouching", "prone", "supine",
-    "leaning", "walking", "running", "striking", "lunging", "falling",
-    "embracing", "gesturing",
+    "standing", "sitting", "crouching", "kneeling", "lying",
+    "walking", "running", "leaning", "hunched",
+    "falling", "striking", "lunging",
 ]
 
 PROP_FRAME_ROLE_VOCAB = [

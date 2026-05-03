@@ -414,7 +414,7 @@ step, the character MUST be flagged with a motivated-movement action
 
 - `emotion_intensity`: Float 0.0–1.0. Low = subtle, High = breaking point.
 
-- `posture`: standing | sitting | crouching | kneeling | lying | walking | running | leaning | hunched
+- `posture`: standing | sitting | crouching | kneeling | lying | walking | running | leaning | hunched | falling | striking | lunging
 
 - `eye_direction`: MANDATORY. forward | glancing_left | glancing_right |
   downward | upward | closed. Where the eyes point relative to the face.

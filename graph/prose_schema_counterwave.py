@@ -79,7 +79,12 @@ CONTROLLED_VALUES: dict[str, set[str]] = {
     "dialogue.coverage": {"none", "primary", "reaction", "listener", "under_dialogue"},
 }
 
-POSTURE_VALUES = {"standing", "sitting", "crouching", "kneeling", "lying", "walking", "running", "leaning", "hunched"}
+POSTURE_VALUES = {
+    "standing", "sitting", "crouching", "kneeling", "lying",
+    "walking", "running", "leaning", "hunched",
+    # Action-oriented postures (mirrors graph.schema.Posture enum).
+    "falling", "striking", "lunging",
+}
 CAST_FRAME_ROLE_VALUES = {"subject", "object", "background", "partial", "referenced"}
 PROP_FRAME_ROLE_VALUES = {"active_held", "active_focal", "passive_present", "transferred", "introduced"}
 DIALOGUE_COVERAGE_TARGET_RATIO = 0.45

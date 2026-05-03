@@ -198,6 +198,17 @@ class Posture(str, Enum):
     RUNNING = "running"
     LEANING = "leaning"
     HUNCHED = "hunched"
+    # Action-oriented postures added 2026-05-03 — Phase 2 prose REP
+    # consistently emitted these for combat / stunt scenes (Power
+    # Rangers audit, scene 6: Marvin Crane "falling" through a
+    # warehouse skylight) and the validator's narrower set caused
+    # rep_did_not_converge fails. The reference vocab in
+    # `graph/prose_schema_counterwave.py:POSTURE_VALUES` and the
+    # prompt-instruction strings in run_pipeline.py + frame_enricher
+    # mirror this list — keep the four locations in sync.
+    FALLING = "falling"
+    STRIKING = "striking"
+    LUNGING = "lunging"
 
 
 class EmotionalArc(str, Enum):
