@@ -5867,6 +5867,28 @@ async def post_schema_refresh(project_id: str):
                 result.setdefault("warnings", []).append(
                     f"persist_layer_failed:{rel}:{type(exc).__name__}"
                 )
+
+        # Also refresh `screenwire_project_graph_snapshots` so the next
+        # `sync_graph_snapshot_to_local` pass on any other web pod /
+        # worker doesn't silently overwrite our freshly-patched local
+        # graph with a stale snapshot. Without this, the Update click
+        # appears to work but is reverted within seconds the next time a
+        # cold pod hydrates the graph from the snapshot table.
+        try:
+            await persistence.upsert_graph_snapshot(
+                project_dir, reason="schema_refresh_lift",
+            )
+        except Exception as exc:
+            log_exception_with_context(
+                "SchemaRefresh",
+                "schema_refresh_snapshot_upsert_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_dir.name,
+            )
+            result.setdefault("warnings", []).append(
+                f"snapshot_upsert_failed:{type(exc).__name__}"
+            )
     return result
 
 

@@ -5154,6 +5154,30 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
                         f"Phase 2 entity enrichment manifest stamp failed: "
                         f"{type(_stamp_exc).__name__}: {_stamp_exc}"
                     )
+                # Force Phase 3 (and everything downstream that consumes
+                # era / cultural_grounding) to rebuild on the next run.
+                # Without this, the only Phase-3-rebuild signal is the
+                # outline mtime > graph mtime check in
+                # _phase_3_text_sources_newer_than_graph, which is fragile:
+                # a cloud→local graph sync (sync_graph_snapshot_to_local)
+                # writes the local graph file with `now()` as mtime, which
+                # can race the enricher's outline write and silently
+                # convince Phase 3a to take the resumed_from_disk branch
+                # against a pre-enrichment graph. The dirty marker is the
+                # explicit signal that survives any mtime race.
+                try:
+                    from workspace_api import mark_pipeline_invalidation
+                    mark_pipeline_invalidation(
+                        base,
+                        3,
+                        "entity_enrichment_lifted_world_lock",
+                        source="entity_enricher",
+                    )
+                except Exception as _dirty_exc:
+                    log_warn(
+                        f"Phase 2 entity enrichment dirty-mark failed: "
+                        f"{type(_dirty_exc).__name__}: {_dirty_exc}"
+                    )
             else:
                 log_ok(
                     "Phase 2 entity enrichment had nothing to do "
@@ -5266,13 +5290,32 @@ def _phase_3a_build_or_resume_graph(
                     "rebuilding from parser instead of resuming."
                 )
             else:
-                log_ok(
-                    "phase_3a_resumed_from_disk: reusing existing narrative_graph.json "
-                    f"({len(graph.frames)} frames, {len(graph.cast)} cast, "
-                    f"{len(graph.locations)} locations, {len(graph.props)} props, "
-                    f"{len(graph.edges)} edges) — skipping parser"
+                # Schema-staleness gate: even if mtimes say the graph is
+                # fresh, fall through to the parser when the outline
+                # carries era / cultural_grounding fields that the
+                # resumed graph hasn't lifted yet. Closes the cloud-sync
+                # race where sync_graph_snapshot_to_local stamps the
+                # local graph with now() AFTER entity_enrichment edited
+                # the outline — an mtime check by itself can't tell
+                # which side actually has the latest content.
+                resume_stale = _resumed_graph_missing_world_lock(
+                    project_dir, graph
                 )
-                return graph, store, "resumed_from_disk"
+                if resume_stale:
+                    log_warn(
+                        "phase_3a_resume_schema_stale: outline_skeleton.md "
+                        f"declares era on {resume_stale} entit"
+                        f"{'y' if resume_stale == 1 else 'ies'} that the "
+                        "resumed graph has not lifted; rebuilding from parser"
+                    )
+                else:
+                    log_ok(
+                        "phase_3a_resumed_from_disk: reusing existing narrative_graph.json "
+                        f"({len(graph.frames)} frames, {len(graph.cast)} cast, "
+                        f"{len(graph.locations)} locations, {len(graph.props)} props, "
+                        f"{len(graph.edges)} edges) — skipping parser"
+                    )
+                    return graph, store, "resumed_from_disk"
 
     # Parser path — file missing, forced rebuild, or load raised.
     config = _read_onboarding_config(project_dir)
@@ -5331,6 +5374,80 @@ def _phase_3_text_source_paths(project_dir: Path) -> list[Path]:
     if scenes_dir.exists():
         paths.extend(sorted(scenes_dir.glob("scene_*_draft.md")))
     return [path for path in paths if path.exists()]
+
+
+def _resumed_graph_missing_world_lock(project_dir: Path, graph: Any) -> int:
+    """Count entities whose outline tag declares ``era=`` but whose
+    resumed graph node carries an empty era field.
+
+    Mirrors the staleness predicate in
+    `workspace_api.detect_schema_staleness` but operates on the in-memory
+    graph object rather than re-loading from disk. A non-zero return is
+    the signal for `_phase_3a_build_or_resume_graph` to fall through to
+    the parser instead of trusting the resumed graph.
+
+    Pure / read-only.
+    """
+    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
+    if not skeleton_path.exists():
+        return 0
+    try:
+        outline_text = skeleton_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return 0
+
+    cast_re = re.compile(r"^///CAST:\s*(.+)$", re.MULTILINE)
+    loc_re = re.compile(r"^///LOCATION:\s*(.+)$", re.MULTILINE)
+    prop_re = re.compile(r"^///PROP:\s*(.+)$", re.MULTILINE)
+    kv_re = re.compile(r"([\w\-]+)\s*=\s*(.*)$")
+
+    def _fields(line_body: str) -> dict[str, str]:
+        fields: dict[str, str] = {}
+        segs = line_body.split(" | ") if " | " in line_body else line_body.split("|")
+        for seg in segs:
+            seg = seg.strip()
+            m = kv_re.match(seg)
+            if m:
+                fields[m.group(1).strip()] = m.group(2).strip()
+        return fields
+
+    cast_map = getattr(graph, "cast", {}) or {}
+    loc_map = getattr(graph, "locations", {}) or {}
+    prop_map = getattr(graph, "props", {}) or {}
+    stale = 0
+
+    for m in cast_re.finditer(outline_text):
+        f = _fields(m.group(1))
+        cid = f.get("id") or ""
+        if not cid or not f.get("era"):
+            continue
+        node = cast_map.get(cid)
+        identity = getattr(node, "identity", None) if node is not None else None
+        node_era = (getattr(identity, "era", "") or "").strip() if identity is not None else ""
+        if not node_era:
+            stale += 1
+
+    for m in loc_re.finditer(outline_text):
+        f = _fields(m.group(1))
+        lid = f.get("id") or ""
+        if not lid or not f.get("era"):
+            continue
+        node = loc_map.get(lid)
+        node_era = (getattr(node, "era", "") or "").strip() if node is not None else ""
+        if not node_era:
+            stale += 1
+
+    for m in prop_re.finditer(outline_text):
+        f = _fields(m.group(1))
+        pid = f.get("id") or ""
+        if not pid or not f.get("era"):
+            continue
+        node = prop_map.get(pid)
+        node_era = (getattr(node, "era", "") or "").strip() if node is not None else ""
+        if not node_era:
+            stale += 1
+
+    return stale
 
 
 def _phase_3_text_sources_newer_than_graph(project_dir: Path) -> tuple[bool, Path, float, float]:
