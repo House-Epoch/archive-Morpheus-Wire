@@ -4755,19 +4755,34 @@ def _run_morpheus_chat(
     # mode hint + focus + stage context. Do NOT re-state scope rules here —
     # duplication invites contradictions when the charter evolves.
     if mode_normalized == "apply":
+        # "Execute" in the studio UI maps to backend "apply" — and unlike
+        # the older three-mode design, it covers BOTH text edits AND
+        # media regeneration. The studio collapsed apply + regenerate
+        # into a single execute button, so the agent here needs the
+        # union of both skill sets available. Decide per-task which
+        # tools to use based on what the user asked for.
         mode_hint = (
-            "Mode: apply. The user wants edits committed to the project's creative text documents. "
-            "Use edit_skeleton_section / edit_scene_draft (skill wrappers — they auto-stash the prior "
-            "version), then reassemble_creative_output, then mark_text_dirty to trigger graph rehydration."
+            "Mode: execute. The user wants the work actually performed, end-to-end. "
+            "Available tool families: "
+            "(a) text edits — edit_skeleton_section / edit_scene_draft (skill wrappers — they auto-stash "
+            "the prior version), then reassemble_creative_output, then mark_text_dirty to trigger graph "
+            "rehydration. "
+            "(b) media regeneration — regenerate_frame_image / regenerate_video_clip / regenerate_cast_composite / "
+            "generate_image_with_nanobanana / edit_image_with_nanobanana / generate_video_with_grok / "
+            "extend_video_with_grok. "
+            "Pick the right tool family based on the user's ask. If they want a wardrobe change reflected in "
+            "rendered media, do BOTH: edit the cast wardrobe text first, then regenerate the composite."
         )
     elif mode_normalized == "regenerate":
+        # Legacy mode kept for back-compat with any caller still on the
+        # three-mode payload. New UI ships only conversate + execute.
         mode_hint = (
             "Mode: regenerate. The user wants media regeneration for the focused frame(s). "
             "Use regenerate_frame_image / regenerate_video_clip / generate_image_with_nanobanana / "
             "edit_image_with_nanobanana / generate_video_with_grok / extend_video_with_grok as appropriate."
         )
     else:
-        mode_hint = "Mode: suggest. Default to suggestion unless the user explicitly asks you to apply edits."
+        mode_hint = "Mode: conversate. Default to conversation and suggestions; do not modify the project unless the user explicitly switches to execute mode."
     system_prompt = mode_hint
     system_prompt += _focus_summary(focus_target, focus_targets)
     system_prompt += _stage_context_summary()
