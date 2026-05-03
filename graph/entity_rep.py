@@ -26,9 +26,10 @@ Phase C (deferred):
   - First-class cohort enrichment for background-cast.
   - Arc-state inference at Phase 1.5 feeding state-variant fill.
 
-Toggle: MORPHEUSWIRE_ENTITY_REP_ENABLE (default "0" — off until
-validated on real projects). Skips silently when toggle is off OR
-when no XAI key is configured.
+Always on — part of the canonical Phase 2 contract. Skips
+silently only when no XAI key is configured (no operator toggle;
+the studio UI exposes no surface to flip a flag, so a hidden
+env-flag gate is unreachable in the user path).
 
 Provenance: every field this module writes into the outline +
 graph is stamped via `graph.field_provenance.record_field_write`

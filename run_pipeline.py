@@ -5209,30 +5209,27 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
     # in docs/Pipeline_Quality_Finding.md. Both run concurrently via
     # asyncio.gather since they touch disjoint surfaces (Entity-REP
     # writes into outline_skeleton.md fields; Frame-Position-REP writes
-    # into the per-frame state collections). Both gated by env flags
-    # — default OFF until validated on real prod projects, since they
-    # add LLM cost to every Phase 2 run. Failures are non-blocking;
-    # the existing pipeline still ships without them.
-    entity_rep_enabled = os.getenv(
-        "MORPHEUSWIRE_ENTITY_REP_ENABLE", "0"
-    ).strip().lower() not in {"0", "false", "no", "off"}
-    frame_position_rep_enabled = os.getenv(
-        "MORPHEUSWIRE_FRAME_POSITION_REP_ENABLE", "0"
-    ).strip().lower() not in {"0", "false", "no", "off"}
-    if (entity_rep_enabled or frame_position_rep_enabled) and enrich_key:
+    # into the per-frame state collections). Always on — these layers
+    # are part of the canonical Phase 2 contract, not an optional
+    # add-on. The studio UI exposes no operator toggle, so a hidden
+    # env-flag gate is unreachable in the user path. Failures are
+    # non-blocking (logged, pipeline continues).
+    if enrich_key:
         try:
             asyncio.run(_run_phase_2_rep_layer(
                 base,
                 api_key=enrich_key,
                 world_lock=(read_manifest().get("worldGrounding") or {}),
-                run_entity=entity_rep_enabled,
-                run_frame_position=frame_position_rep_enabled,
             ))
         except Exception as _rep_exc:
             log_warn(
                 f"Phase 2 REP layer skipped due to error: "
                 f"{type(_rep_exc).__name__}: {_rep_exc}"
             )
+    else:
+        log_warn(
+            "Phase 2 REP layer skipped — XAI_API_KEY/GROK_API_KEY not set"
+        )
 
     advance_phase(2, 3, dry_run)
     log_ok(f"Phase 2 Creative Writer Parallel (REP) complete in {timer.elapsed_str()}")
@@ -5243,8 +5240,6 @@ async def _run_phase_2_rep_layer(
     *,
     api_key: str,
     world_lock: dict[str, Any],
-    run_entity: bool,
-    run_frame_position: bool,
 ) -> None:
     """Run Entity-REP and Frame-Position-REP concurrently.
 
@@ -5253,6 +5248,9 @@ async def _run_phase_2_rep_layer(
     so production calls flow through the same circuit-breaker /
     retry stack the rest of Phase 2 already trusts. Smoke tests
     inject a fake client implementing the same protocol.
+
+    Both layers are part of the canonical Phase 2 contract and
+    always run when an API key is available. There is no toggle.
     """
     from llm.xai_client import XAIClient
     from graph.entity_rep import run_entity_rep
@@ -5268,8 +5266,6 @@ async def _run_phase_2_rep_layer(
     adapter = _XAIAdapter()
 
     async def _entity_layer() -> None:
-        if not run_entity:
-            return
         log("Phase 2 tail — Entity-REP filler running...")
         result = await run_entity_rep(
             project_dir,
@@ -5290,8 +5286,6 @@ async def _run_phase_2_rep_layer(
             log_warn(f"Entity-REP per-entity errors: {len(result['errors'])}")
 
     async def _frame_position_layer() -> None:
-        if not run_frame_position:
-            return
         log("Phase 2 tail — Frame-Position-REP filler running...")
         store = GraphStore(project_dir)
         if not store.graph_path.exists():

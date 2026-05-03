@@ -32,8 +32,9 @@ Phase C (deferred):
   - Retire `FrameNode.position_block_token` (zombie schema field per
     Pipeline_Quality_Finding L3) — composed deterministically here.
 
-Toggle: MORPHEUSWIRE_FRAME_POSITION_REP_ENABLE (default "0").
-Skips silently when off OR when no XAI key is configured.
+Always on — part of the canonical Phase 2 contract. Skips
+silently only when no XAI key is configured (no operator toggle;
+the studio UI exposes no surface to flip a flag).
 """
 
 from __future__ import annotations
