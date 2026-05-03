@@ -2746,17 +2746,17 @@ def quality_gate_phase_2(base: Path) -> list[str]:
                     value = key_match.group(2).strip()
                     allowed = controlled_values.get(key)
                     if allowed is None and key.startswith("cast.") and key.endswith(".posture"):
-                        allowed = {
-                            "standing",
-                            "sitting",
-                            "crouching",
-                            "kneeling",
-                            "lying",
-                            "walking",
-                            "running",
-                            "leaning",
-                            "hunched",
-                        }
+                        # Reference the centralized canonical set so this
+                        # gate can never drift from graph.schema.Posture
+                        # / prose_schema_counterwave.POSTURE_VALUES /
+                        # frame_position_rep.POSTURE_VOCAB. The 2026-05-03
+                        # power-rangers run hit rep_did_not_converge here
+                        # because a hardcoded 9-element copy lived in
+                        # this function while the canonical set had grown
+                        # to 12 elements (added falling / striking /
+                        # lunging). Lazy import keeps the cycle clean.
+                        from graph.prose_schema_counterwave import POSTURE_VALUES as _POSTURE_VALUES
+                        allowed = set(_POSTURE_VALUES)
                     elif allowed is None and key.startswith("cast.") and key.endswith(".frame_role"):
                         allowed = {"subject", "object", "background", "partial", "referenced"}
                     elif allowed is None and key.startswith("prop.") and key.endswith(".frame_role"):
