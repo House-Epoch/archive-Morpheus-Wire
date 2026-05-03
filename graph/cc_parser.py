@@ -131,10 +131,31 @@ def _stamp_initial_fields(node: Any, raw_tag: str, fields_map: dict[str, Any]) -
         from .field_provenance import stamp_field_provenance
     except Exception:  # pragma: no cover - import path safety
         return
-    source_chunk = (raw_tag or "").strip().splitlines()[0][:200] if raw_tag else None
     tag_id = (fields_map or {}).get("id") or ""
     tag_kind = type(node).__name__.replace("Node", "").upper()
     source_path = f"creative_output/outline_skeleton.md:///{tag_kind} id={tag_id}" if tag_id else None
+
+    def _is_default(value: Any) -> bool:
+        """A field is at its pydantic default when it carries no real
+        content. Stamping these with cc_parser provenance is pure
+        noise — nothing was written. Skip them so provenance only
+        records fields with actual values."""
+        if value is None:
+            return True
+        if isinstance(value, (str, list, dict, tuple, set)) and len(value) == 0:
+            return True
+        if isinstance(value, (int, float)) and value == 0:
+            return True
+        return False
+
+    # Note on source_chunk: deliberately omitted on the parser path.
+    # source_path already identifies the originating ///CAST/LOCATION/
+    # PROP tag uniquely. Including the full ~200-char tag string for
+    # every one of the 30+ fields on a single cast node bloated each
+    # cast node by ~87% in observed live data (power-rangers,
+    # 2026-05-03). Writers whose value DOESN'T live in a tag (mid-
+    # prose REP rewrites, operator chat edits) should still pass
+    # source_chunk — that's where it earns its keep.
 
     # Walk the model_fields and stamp every non-default scalar/list/dict.
     # `field_provenance` itself is excluded via the helper's path check.
@@ -147,10 +168,12 @@ def _stamp_initial_fields(node: Any, raw_tag: str, fields_map: dict[str, Any]) -
             # Already covered by the node-level Provenance struct.
             continue
         try:
+            current_value = getattr(node, fname, None)
+            if _is_default(current_value):
+                continue
             stamp_field_provenance(
                 node, fname,
                 writer="cc_parser",
-                source_chunk=source_chunk,
                 source_path=source_path,
             )
         except Exception:
@@ -178,10 +201,17 @@ def _stamp_initial_fields(node: Any, raw_tag: str, fields_map: dict[str, Any]) -
         ])
     for p in nested_paths:
         try:
+            # Resolve dotted path to current value for the default check.
+            cursor: Any = node
+            for k in p.split("."):
+                cursor = getattr(cursor, k, None)
+                if cursor is None:
+                    break
+            if _is_default(cursor):
+                continue
             stamp_field_provenance(
                 node, p,
                 writer="cc_parser",
-                source_chunk=source_chunk,
                 source_path=source_path,
             )
         except Exception:
