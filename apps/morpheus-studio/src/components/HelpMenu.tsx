@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
+  BookOpen,
   Bug,
   HelpCircle,
   Lightbulb,
@@ -126,6 +127,24 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
                 <div className="help-menu-row-text">
                   <span className="help-menu-row-title">Tour the studio</span>
                   <span className="help-menu-row-sub">Walk through the workspace</span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className="help-menu-row"
+                onClick={() => {
+                  setOpen(false);
+                  // Custom event bus — keeps the help menu decoupled from
+                  // wherever the HowItWorksModal happens to live (currently
+                  // HomeScreen). Anyone can mount a listener and react.
+                  window.dispatchEvent(new CustomEvent('morpheus:show-how-it-works'));
+                }}
+              >
+                <BookOpen size={14} />
+                <div className="help-menu-row-text">
+                  <span className="help-menu-row-title">How it works</span>
+                  <span className="help-menu-row-sub">Pipeline, phases, what to expect</span>
                 </div>
               </button>
 

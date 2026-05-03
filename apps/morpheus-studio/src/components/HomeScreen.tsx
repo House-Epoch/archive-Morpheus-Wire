@@ -99,6 +99,14 @@ export function HomeScreen() {
   const { projects, selectProject, setCurrentView, currentProject } = useMorpheusStore();
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
+
+  // Help-menu trigger lives in Navigation; it dispatches this custom
+  // event to open the modal here without prop-drilling through App.
+  useEffect(() => {
+    const handler = () => setShowHowItWorks(true);
+    window.addEventListener('morpheus:show-how-it-works', handler);
+    return () => window.removeEventListener('morpheus:show-how-it-works', handler);
+  }, []);
   const [newProjectName, setNewProjectName] = useState('');
   const [displayProjects, setDisplayProjects] = useState<Project[]>(projects);
   const [actionError, setActionError] = useState<string | null>(() =>
@@ -757,16 +765,6 @@ export function HomeScreen() {
                   );
                 })}
               </ul>
-              <div className="directory-recent-list-actions">
-                <button
-                  type="button"
-                  className="directory-folder-link"
-                  data-testid="home-see-how-it-works"
-                  onClick={() => setShowHowItWorks(true)}
-                >
-                  See how it works
-                </button>
-              </div>
             </aside>
           </div>
         ) : (
@@ -775,9 +773,6 @@ export function HomeScreen() {
             <h2>Start with an idea.</h2>
             <p>Share a prompt, script, or reference images. Morpheus Wire will build the first visual workspace from there.</p>
             <div className="directory-empty-actions">
-              <button type="button" className="btn-secondary" data-testid="home-see-how-it-works" onClick={() => setShowHowItWorks(true)}>
-                See how it works
-              </button>
               <button type="button" className="btn-accent" onClick={openCreateProjectModal}>
                 <Plus size={15} />
                 Start the first film build

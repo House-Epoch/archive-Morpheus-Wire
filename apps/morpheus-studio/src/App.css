@@ -3814,7 +3814,7 @@
 }
 .directory-feature-portrait-image {
   width: 100%;
-  aspect-ratio: 2 / 3;
+  aspect-ratio: 9 / 16;
   object-fit: cover;
   opacity: 0.85;
   display: block;
@@ -4450,7 +4450,7 @@
      The image fills the WHOLE card; the bottom name strip rides on
      top of the picture as a gradient overlay (see the .namebar rule
      below) — matches the New Camelot reference. */
-  aspect-ratio: 2 / 3;
+  aspect-ratio: 9 / 16;
   overflow: hidden;
   flex: 1 1 100%;
 }
