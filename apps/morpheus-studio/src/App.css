@@ -5278,17 +5278,31 @@
    here because the user wants a uniform grid of square cards.
    Locations (.wide) keep their natural flex so 16:9 landscapes
    read full-bleed. */
+/* CARD IS THE IMAGE — not an image inside chrome. The card itself
+   carries the aspect-ratio (1:1 for cast/prop, intrinsic for wide
+   locations); the image fills it absolutely inset:0, and the name
+   pill + hover overlay float on top. Removes the empty dark band
+   below the image that previously appeared whenever the source
+   image had its own intrinsic aspect different from the box. */
+.entity-card.has-image:not(.entity-card-wide) {
+  aspect-ratio: 1 / 1;
+}
 .entity-card.has-image .entity-card-image,
 .entity-card.has-image .entity-card-image.cast {
-  aspect-ratio: 1 / 1;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
   background: var(--bg-tertiary);
 }
 
+/* Locations stay flex-to-intrinsic so 16:9 landscapes read full-bleed. */
 .entity-card.has-image .entity-card-image.wide {
+  position: relative;
   aspect-ratio: auto;
   background: transparent;
 }
-
 .entity-card.has-image .entity-card-image.wide img {
   width: 100%;
   height: auto;
@@ -5298,12 +5312,6 @@
 .entity-card.has-image .entity-card-image:not(.wide) img {
   width: 100%;
   height: 100%;
-  /* Fill the square card edge-to-edge. `contain` was leaving letterbox
-     bands whenever the model's portrait/landscape aspect didn't match
-     the 1:1 box, which read as "the image only takes half the card".
-     `cover` accepts a small edge crop in exchange for a fully-filled
-     hero card — and the hover overlay floats over the bottom either
-     way, so the cropped sliver isn't load-bearing. */
   object-fit: cover;
   object-position: center center;
   display: block;
