@@ -4054,18 +4054,24 @@ async def bridge_update_project(project_id: str, request: Request) -> dict[str, 
     # this) AND user_projects (auth/ownership table — keeps the join'd name
     # consistent with the auth list).
     updated = {**patch, "updated_at": now_utc().isoformat()}
+    # Convention is `json=` (forwarded to httpx.client.request) and the
+    # auth headers must come from persistence._headers — _request does not
+    # auto-attach them. Earlier draft used `json_payload=` and an empty
+    # headers dict, which produced a successful PATCH against zero columns
+    # (only updated_at moved via the row's auto-update trigger) so renames
+    # appeared to work but silently no-op'd.
     try:
         await persistence._request(
             "PATCH",
             f"/rest/v1/screenwire_projects?id=eq.{project_id}",
-            headers={"Prefer": "return=representation"},
-            json_payload=updated,
+            headers=persistence._headers({"Prefer": "return=representation", "Content-Type": "application/json"}),
+            json=updated,
         )
         await persistence._request(
             "PATCH",
             f"/rest/v1/user_projects?id=eq.{project_id}",
-            headers={"Prefer": "return=minimal"},
-            json_payload=updated,
+            headers=persistence._headers({"Prefer": "return=minimal", "Content-Type": "application/json"}),
+            json=updated,
         )
     except Exception as exc:
         gateway_log(
