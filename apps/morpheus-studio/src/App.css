@@ -5179,19 +5179,33 @@
   border-color: var(--accent-border);
 }
 
-/* Unpopulated tabs render dim — drives the user toward the next
-   actionable phase instead of into empty surfaces. Active still
-   wins the cascade so a user who manually clicks into a muted tab
-   keeps a clear active indicator. */
-.tab.is-muted {
-  opacity: 0.42;
-  cursor: pointer;
+/* Unpopulated tabs render dim AND non-interactive — drives the user
+   toward the next actionable phase instead of into empty surfaces.
+   The button is also `disabled`, which is the primary input gate;
+   these styles just make the disabled state readable. Active still
+   wins the cascade so a tab the user has already navigated into
+   keeps a clear active indicator even if its data momentarily
+   de-populates. */
+.tab.is-muted,
+.tab:disabled,
+.tab[aria-disabled='true'] {
+  opacity: 0.38;
+  cursor: not-allowed;
+  filter: grayscale(0.45);
 }
-.tab.is-muted:hover {
-  opacity: 0.7;
+.tab.is-muted:hover,
+.tab:disabled:hover,
+.tab[aria-disabled='true']:hover {
+  /* Suppress the bright hover treatment from `.tab:hover` so empty
+     tabs don't visually invite a click that won't fire. */
+  background: transparent;
+  color: var(--text-secondary);
+  opacity: 0.45;
 }
 .tab.is-muted.active {
   opacity: 1;
+  cursor: pointer;
+  filter: none;
 }
 
 .detail-content {

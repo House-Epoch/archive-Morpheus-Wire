@@ -14,14 +14,7 @@ import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { SceneOutlineCard } from './SceneOutlineCard';
 import { denoiseScript } from '../lib/scriptFormatter';
 // StagingBlockMap import removed with the deleted detail-editor-bar block.
-import { 
-  FileText, 
-  Scroll, 
-  Users, 
-  MapPin, 
-  Package, 
-  LayoutGrid, 
-  Play,
+import {
   Video,
   ArrowRight,
   Download,
@@ -40,16 +33,7 @@ import type {
   GraphLocationFrameState,
   StagingBeatData,
 } from '../types';
-
-const tabs: { id: TabType; label: string; icon: React.ElementType }[] = [
-  { id: 'outline', label: 'Outline', icon: FileText },
-  { id: 'script', label: 'Script', icon: Scroll },
-  { id: 'cast', label: 'Cast', icon: Users },
-  { id: 'locations', label: 'Locations', icon: MapPin },
-  { id: 'props', label: 'Props', icon: Package },
-  { id: 'storyboard', label: 'Storyboard', icon: LayoutGrid },
-  { id: 'video', label: 'Video', icon: Play },
-];
+import { PROJECT_TABS, isTabPopulated, tabUnlockHint } from '../lib/projectTabs';
 
 interface DragState {
   isDragging: boolean;
@@ -1431,13 +1415,38 @@ export function DetailPanel() {
 
       {/* Just tabs - no header bar */}
       <div className="detail-tabs">
-        {tabs.map((tab) => {
+        {PROJECT_TABS.map((tab) => {
           const Icon = tab.icon;
+          // Mirror LeftPanel's gating: empty tabs render muted AND
+          // disabled. Active still wins so a tab the user has already
+          // navigated into stays bright even if its data momentarily
+          // de-populates (e.g. mid-resync).
+          const populated = isTabPopulated(tab.id, {
+            skeletonPlan,
+            scriptText,
+            cast: entities.filter(
+              (e) => e.type === 'cast' || e.type === 'cast_variant',
+            ),
+            locations: entities.filter((e) => e.type === 'location'),
+            props: entities.filter((e) => e.type === 'prop'),
+            storyboardFrames,
+            timelineFrames,
+            finalExport: reports?.finalExport ?? null,
+          });
+          const isActive = activeTab === tab.id;
+          const interactive = populated || isActive;
           return (
             <button
               key={tab.id}
-              className={`tab ${activeTab === tab.id ? 'active' : ''}`}
-              onClick={() => setActiveTab(tab.id)}
+              type="button"
+              className={`tab ${isActive ? 'active' : ''} ${interactive ? '' : 'is-muted'}`.trim()}
+              onClick={() => {
+                if (interactive) setActiveTab(tab.id);
+              }}
+              disabled={!interactive}
+              aria-disabled={!interactive}
+              data-populated={populated ? 'true' : 'false'}
+              title={interactive ? tab.label : tabUnlockHint(tab.id)}
             >
               <Icon size={12} style={{ marginRight: '4px', display: 'inline' }} />
               {tab.label}
