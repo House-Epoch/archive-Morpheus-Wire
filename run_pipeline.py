@@ -11,6 +11,7 @@ Usage:
 """
 
 import argparse
+import asyncio
 import atexit
 import hashlib
 import json
@@ -5203,8 +5204,128 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
             "Phase 2 entity enrichment skipped — XAI_API_KEY/GROK_API_KEY not set"
         )
 
+    # ── Phase 2 tail: Entity-REP + Frame-Position-REP (parallel) ──────────
+    # Two independent fulfillment passes that close the audit gaps named
+    # in docs/Pipeline_Quality_Finding.md. Both run concurrently via
+    # asyncio.gather since they touch disjoint surfaces (Entity-REP
+    # writes into outline_skeleton.md fields; Frame-Position-REP writes
+    # into the per-frame state collections). Both gated by env flags
+    # — default OFF until validated on real prod projects, since they
+    # add LLM cost to every Phase 2 run. Failures are non-blocking;
+    # the existing pipeline still ships without them.
+    entity_rep_enabled = os.getenv(
+        "MORPHEUSWIRE_ENTITY_REP_ENABLE", "0"
+    ).strip().lower() not in {"0", "false", "no", "off"}
+    frame_position_rep_enabled = os.getenv(
+        "MORPHEUSWIRE_FRAME_POSITION_REP_ENABLE", "0"
+    ).strip().lower() not in {"0", "false", "no", "off"}
+    if (entity_rep_enabled or frame_position_rep_enabled) and enrich_key:
+        try:
+            asyncio.run(_run_phase_2_rep_layer(
+                base,
+                api_key=enrich_key,
+                world_lock=(read_manifest().get("worldGrounding") or {}),
+                run_entity=entity_rep_enabled,
+                run_frame_position=frame_position_rep_enabled,
+            ))
+        except Exception as _rep_exc:
+            log_warn(
+                f"Phase 2 REP layer skipped due to error: "
+                f"{type(_rep_exc).__name__}: {_rep_exc}"
+            )
+
     advance_phase(2, 3, dry_run)
     log_ok(f"Phase 2 Creative Writer Parallel (REP) complete in {timer.elapsed_str()}")
+
+
+async def _run_phase_2_rep_layer(
+    project_dir: "Path",
+    *,
+    api_key: str,
+    world_lock: dict[str, Any],
+    run_entity: bool,
+    run_frame_position: bool,
+) -> None:
+    """Run Entity-REP and Frame-Position-REP concurrently.
+
+    Both modules accept a `EntityRepLLM` / `FramePositionRepLLM`
+    protocol shape — we wrap the existing `XAIClient.generate_json`
+    so production calls flow through the same circuit-breaker /
+    retry stack the rest of Phase 2 already trusts. Smoke tests
+    inject a fake client implementing the same protocol.
+    """
+    from llm.xai_client import XAIClient
+    from graph.entity_rep import run_entity_rep
+    from graph.frame_position_rep import run_frame_position_rep
+    from graph.store import GraphStore
+
+    client = XAIClient(api_key=api_key)
+
+    class _XAIAdapter:
+        async def generate_json(self, **kwargs: Any) -> dict[str, Any]:
+            return await client.generate_json(**kwargs)
+
+    adapter = _XAIAdapter()
+
+    async def _entity_layer() -> None:
+        if not run_entity:
+            return
+        log("Phase 2 tail — Entity-REP filler running...")
+        result = await run_entity_rep(
+            project_dir,
+            llm=adapter,
+            world_lock=world_lock,
+        )
+        cov_after = result.get("coverage_after") or {}
+        log_ok(
+            "Entity-REP applied "
+            f"{result.get('applied', 0)} field-writes "
+            f"(cast {result.get('by_kind', {}).get('cast', 0)}, "
+            f"loc {result.get('by_kind', {}).get('location', 0)}, "
+            f"prop {result.get('by_kind', {}).get('prop', 0)}); "
+            f"cast complete {cov_after.get('cast', {}).get('entities_complete', '?')}/"
+            f"{cov_after.get('cast', {}).get('total_entities', '?')}"
+        )
+        if result.get("errors"):
+            log_warn(f"Entity-REP per-entity errors: {len(result['errors'])}")
+
+    async def _frame_position_layer() -> None:
+        if not run_frame_position:
+            return
+        log("Phase 2 tail — Frame-Position-REP filler running...")
+        store = GraphStore(project_dir)
+        if not store.graph_path.exists():
+            log_warn(
+                "Frame-Position-REP skipped — narrative_graph.json not yet on disk "
+                "(Phase 3 will run first in this configuration)"
+            )
+            return
+        graph_dict = json.loads(store.graph_path.read_text(encoding="utf-8"))
+        result = await run_frame_position_rep(
+            project_dir,
+            llm=adapter,
+            graph_dict=graph_dict,
+        )
+        # Persist updated graph
+        tmp = store.graph_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(graph_dict, indent=2), encoding="utf-8")
+        os.replace(tmp, store.graph_path)
+        log_ok(
+            "Frame-Position-REP applied "
+            f"{result.get('applied', 0)} field-writes across "
+            f"{result.get('frames_filled', 0)} frames"
+        )
+        if result.get("errors"):
+            log_warn(f"Frame-Position-REP per-frame errors: {len(result['errors'])}")
+
+    # The two layers touch disjoint surfaces — entity-rep modifies
+    # the outline file, frame-position-rep modifies the in-memory
+    # graph dict and re-writes the graph file. Run concurrently.
+    await asyncio.gather(
+        _entity_layer(),
+        _frame_position_layer(),
+        return_exceptions=False,
+    )
 
 
 def _phase_3a_build_or_resume_graph(
