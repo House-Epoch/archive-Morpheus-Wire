@@ -113,6 +113,81 @@ def _make_provenance(source_text: str) -> Provenance:
     )
 
 
+def _stamp_initial_fields(node: Any, raw_tag: str, fields_map: dict[str, Any]) -> None:
+    """Per-field provenance for cc_parser-built nodes.
+
+    Stamps every populated field on a freshly-parsed CastNode /
+    LocationNode / PropNode with `writer="cc_parser"` and a source
+    pointer back to the originating ///TAG line. Forensics-only —
+    has no effect on graph semantics, but means a future audit can
+    see exactly which writer set each individual value (parser vs
+    entity_enricher vs schema_refresh vs operator).
+
+    Wraps the helper in try/except so a malformed node never crashes
+    the parser; missing provenance is recoverable, missing nodes is
+    not.
+    """
+    try:
+        from .field_provenance import stamp_field_provenance
+    except Exception:  # pragma: no cover - import path safety
+        return
+    source_chunk = (raw_tag or "").strip().splitlines()[0][:200] if raw_tag else None
+    tag_id = (fields_map or {}).get("id") or ""
+    tag_kind = type(node).__name__.replace("Node", "").upper()
+    source_path = f"creative_output/outline_skeleton.md:///{tag_kind} id={tag_id}" if tag_id else None
+
+    # Walk the model_fields and stamp every non-default scalar/list/dict.
+    # `field_provenance` itself is excluded via the helper's path check.
+    if not hasattr(node, "model_fields"):
+        return
+    for fname in node.model_fields:
+        if fname == "field_provenance":
+            continue
+        if fname == "provenance":
+            # Already covered by the node-level Provenance struct.
+            continue
+        try:
+            stamp_field_provenance(
+                node, fname,
+                writer="cc_parser",
+                source_chunk=source_chunk,
+                source_path=source_path,
+            )
+        except Exception:
+            continue
+    # Stamp interesting nested-submodel fields too — these are the
+    # ones the audit identified as drift-prone (era, cultural_grounding,
+    # voice fields). We keep the path explicit so we get one entry per
+    # drift-prone leaf, not one entry for the whole submodel.
+    nested_paths: list[str] = []
+    if isinstance(getattr(node, "identity", None), object) and hasattr(node, "identity"):
+        nested_paths.extend([
+            "identity.age_descriptor", "identity.gender", "identity.ethnicity",
+            "identity.build", "identity.skin",
+            "identity.hair_length", "identity.hair_style", "identity.hair_color",
+            "identity.clothing", "identity.clothing_style", "identity.clothing_fabric",
+            "identity.footwear", "identity.accessories",
+            "identity.physical_description", "identity.wardrobe_description",
+            "identity.era", "identity.cultural_grounding",
+        ])
+    if isinstance(getattr(node, "voice", None), object) and hasattr(node, "voice"):
+        nested_paths.extend([
+            "voice.voice_description", "voice.tone", "voice.pitch",
+            "voice.accent", "voice.delivery_style", "voice.tempo",
+            "voice.emotional_range", "voice.vocal_style",
+        ])
+    for p in nested_paths:
+        try:
+            stamp_field_provenance(
+                node, p,
+                writer="cc_parser",
+                source_chunk=source_chunk,
+                source_path=source_path,
+            )
+        except Exception:
+            continue
+
+
 def _slugify(name: str) -> str:
     """Convert a display name to a snake_case slug."""
     slug = re.sub(r'(?<=[a-z0-9])(?=[A-Z])', ' ', name).lower().strip()
@@ -569,6 +644,7 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
             state_variants=state_variants,
             provenance=_make_provenance(raw),
         )
+        _stamp_initial_fields(node, raw, fields)
         nodes.append(node)
 
         compact_name = _compact_token(name)
@@ -628,6 +704,7 @@ def extract_location_tags(skeleton_text: str, warnings: list[str]) -> list[Locat
             parent_location_id=parent_raw,
             provenance=_make_provenance(raw),
         )
+        _stamp_initial_fields(node, raw, fields)
         loc_map[loc_id] = node
 
     # Second pass: attach direction views from ///LOCATION_DIR tags
@@ -697,6 +774,7 @@ def extract_prop_tags(skeleton_text: str, warnings: list[str]) -> list[PropNode]
             cultural_grounding=fields.get('cultural_grounding', '').strip(),
             provenance=_make_provenance(raw),
         )
+        _stamp_initial_fields(node, raw, fields)
         nodes.append(node)
 
     return nodes

@@ -33,6 +33,12 @@ from enum import Enum
 from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+# Per-field provenance — sidecar map keyed by dotted field path. See
+# graph/field_provenance.py for the writer-side helper. Imported here
+# so node classes below can declare a `field_provenance` slot of the
+# right type without paying the helper-module import cost up-front.
+from graph.field_provenance import FieldProvenance
+
 
 GRAPH_SCHEMA_VERSION = 3
 
@@ -270,6 +276,10 @@ class CastStateVariant(BaseModel):
     # explicitly.
     state_phase: Literal["pre", "during", "post"] = "during"
 
+    # Per-field provenance — sidecar map keyed by dotted field path.
+    # See `graph/field_provenance.py` for the writer-side helper.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -444,6 +454,13 @@ class WorldContext(BaseModel):
 
     provenance: Provenance = Field(default_factory=Provenance)
 
+    # Per-field provenance — sidecar map keyed by dotted field path
+    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
+    # by default; writers stamp via graph.field_provenance.record_field_write
+    # / stamp_field_provenance. Reads bypass this and go straight to the
+    # field; provenance is metadata for forensics + targeted re-runs.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
 
 class VisualDirection(BaseModel):
     """Project-level visual direction.
@@ -457,6 +474,13 @@ class VisualDirection(BaseModel):
     style_prefix: str = ""  # Resolved media style prompt prefix
 
     provenance: Provenance = Field(default_factory=Provenance)
+
+    # Per-field provenance — sidecar map keyed by dotted field path
+    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
+    # by default; writers stamp via graph.field_provenance.record_field_write
+    # / stamp_field_provenance. Reads bypass this and go straight to the
+    # field; provenance is metadata for forensics + targeted re-runs.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
 class ProjectNode(BaseModel):
@@ -485,6 +509,13 @@ class ProjectNode(BaseModel):
     extra_details: str = ""
     source_files: list[str] = Field(default_factory=list)
     provenance: Provenance = Field(default_factory=Provenance)
+
+    # Per-field provenance — sidecar map keyed by dotted field path
+    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
+    # by default; writers stamp via graph.field_provenance.record_field_write
+    # / stamp_field_provenance. Reads bypass this and go straight to the
+    # field; provenance is metadata for forensics + targeted re-runs.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
 # ─── Cast ────────────────────────────────────────────────────────────────────
@@ -580,6 +611,13 @@ class CastNode(BaseModel):
 
     provenance: Provenance = Field(default_factory=Provenance)
 
+    # Per-field provenance — sidecar map keyed by dotted field path
+    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
+    # by default; writers stamp via graph.field_provenance.record_field_write
+    # / stamp_field_provenance. Reads bypass this and go straight to the
+    # field; provenance is metadata for forensics + targeted re-runs.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
     @model_validator(mode="after")
     def _sync_names(self) -> "CastNode":
         if not self.display_name:
@@ -656,6 +694,13 @@ class CastFrameState(BaseModel):
 
     provenance: Provenance = Field(default_factory=Provenance)
 
+    # Per-field provenance — sidecar map keyed by dotted field path
+    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
+    # by default; writers stamp via graph.field_provenance.record_field_write
+    # / stamp_field_provenance. Reads bypass this and go straight to the
+    # field; provenance is metadata for forensics + targeted re-runs.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
 
 # ─── Prop State (per-frame ABSOLUTE SNAPSHOT) ────────────────────────────────
 
@@ -709,6 +754,13 @@ class PropFrameState(BaseModel):
 
     provenance: Provenance = Field(default_factory=Provenance)
 
+    # Per-field provenance — sidecar map keyed by dotted field path
+    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
+    # by default; writers stamp via graph.field_provenance.record_field_write
+    # / stamp_field_provenance. Reads bypass this and go straight to the
+    # field; provenance is metadata for forensics + targeted re-runs.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
 
 # ─── Location State (per-frame ABSOLUTE SNAPSHOT) ────────────────────────────
 
@@ -746,6 +798,13 @@ class LocationFrameState(BaseModel):
     delta_fields: list[str] = Field(default_factory=list)
 
     provenance: Provenance = Field(default_factory=Provenance)
+
+    # Per-field provenance — sidecar map keyed by dotted field path
+    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
+    # by default; writers stamp via graph.field_provenance.record_field_write
+    # / stamp_field_provenance. Reads bypass this and go straight to the
+    # field; provenance is metadata for forensics + targeted re-runs.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
 # ─── Location ───────────────────────────────────────────────────────────────
@@ -825,6 +884,13 @@ class LocationNode(BaseModel):
 
     provenance: Provenance = Field(default_factory=Provenance)
 
+    # Per-field provenance — sidecar map keyed by dotted field path
+    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
+    # by default; writers stamp via graph.field_provenance.record_field_write
+    # / stamp_field_provenance. Reads bypass this and go straight to the
+    # field; provenance is metadata for forensics + targeted re-runs.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
 
 # ─── Prop ────────────────────────────────────────────────────────────────────
 
@@ -859,6 +925,13 @@ class PropNode(BaseModel):
     storage_bucket: Optional[str] = None        # e.g. "project-assets"
 
     provenance: Provenance = Field(default_factory=Provenance)
+
+    # Per-field provenance — sidecar map keyed by dotted field path
+    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
+    # by default; writers stamp via graph.field_provenance.record_field_write
+    # / stamp_field_provenance. Reads bypass this and go straight to the
+    # field; provenance is metadata for forensics + targeted re-runs.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
 # ─── Scene Staging ───────────────────────────────────────────────────────────
@@ -926,6 +999,13 @@ class SceneNode(BaseModel):
     staging_plan: dict[str, StagingBeat] = Field(default_factory=dict)  # 'start' | 'mid' | 'end' -> StagingBeat
 
     provenance: Provenance = Field(default_factory=Provenance)
+
+    # Per-field provenance — sidecar map keyed by dotted field path
+    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
+    # by default; writers stamp via graph.field_provenance.record_field_write
+    # / stamp_field_provenance. Reads bypass this and go straight to the
+    # field; provenance is metadata for forensics + targeted re-runs.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
 # ─── Frame (Beat) ───────────────────────────────────────────────────────────
@@ -1094,6 +1174,13 @@ class FrameNode(BaseModel):
 
     provenance: Provenance = Field(default_factory=Provenance)
 
+    # Per-field provenance — sidecar map keyed by dotted field path
+    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
+    # by default; writers stamp via graph.field_provenance.record_field_write
+    # / stamp_field_provenance. Reads bypass this and go straight to the
+    # field; provenance is metadata for forensics + targeted re-runs.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
 
 # ─── Dialogue ────────────────────────────────────────────────────────────────
 
@@ -1164,6 +1251,13 @@ class DialogueNode(BaseModel):
     env_atmosphere: list[str] = Field(default_factory=list)  # wind, rain, static
 
     provenance: Provenance = Field(default_factory=Provenance)
+
+    # Per-field provenance — sidecar map keyed by dotted field path
+    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
+    # by default; writers stamp via graph.field_provenance.record_field_write
+    # / stamp_field_provenance. Reads bypass this and go straight to the
+    # field; provenance is metadata for forensics + targeted re-runs.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
 # ─── Shot Packet ────────────────────────────────────────────────────────────
@@ -1311,6 +1405,13 @@ class StoryboardGrid(BaseModel):
 
     provenance: Provenance = Field(default_factory=Provenance)
 
+    # Per-field provenance — sidecar map keyed by dotted field path
+    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
+    # by default; writers stamp via graph.field_provenance.record_field_write
+    # / stamp_field_provenance. Reads bypass this and go straight to the
+    # field; provenance is metadata for forensics + targeted re-runs.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # EDGES — Typed relationships between nodes
@@ -1345,6 +1446,13 @@ class GraphEdge(BaseModel):
     metadata: dict = Field(default_factory=dict)
 
     provenance: Provenance = Field(default_factory=Provenance)
+
+    # Per-field provenance — sidecar map keyed by dotted field path
+    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
+    # by default; writers stamp via graph.field_provenance.record_field_write
+    # / stamp_field_provenance. Reads bypass this and go straight to the
+    # field; provenance is metadata for forensics + targeted re-runs.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

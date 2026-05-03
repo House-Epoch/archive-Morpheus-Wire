@@ -4174,18 +4174,46 @@ def refresh_schema(project_dir: Path) -> dict[str, Any]:
     # that was rendered against the OLD (empty) world-lock is now stale and
     # should be regenerated.
     dirtied: dict[str, list[str]] = {"cast": [], "locations": [], "props": []}
+
+    # Per-field provenance — every era / cultural_grounding write below
+    # gets stamped with `writer="schema_refresh"` so a future audit can
+    # tell apart values originally lifted by `cc_parser` from those
+    # patched in retroactively here. The helper handles dict-form nodes
+    # natively (workspace_api operates on the raw graph JSON, not
+    # pydantic models), so no shape conversion is needed.
+    try:
+        from graph.field_provenance import record_field_write
+    except Exception:  # pragma: no cover - import path safety
+        record_field_write = None  # type: ignore[assignment]
+
+    def _stamp(node: dict, path: str, value: str, source_id: str, kind: str) -> None:
+        if record_field_write is None:
+            return
+        try:
+            record_field_write(
+                node, path, value,
+                writer="schema_refresh",
+                source_chunk=f"///{kind} id={source_id} | {path}={value}",
+                source_path=f"creative_output/outline_skeleton.md:///{kind} id={source_id}",
+            )
+        except Exception:
+            # Forensics-only — never break the refresh path.
+            pass
+
     cast = graph.get("cast") or {}
     for m in cast_re.finditer(outline_text):
         f = _fields(m.group(1))
         cid = f.get("id")
         if not cid or not isinstance(cast.get(cid), dict):
             continue
-        identity = cast[cid].setdefault("identity", {})
+        node = cast[cid]
+        node.setdefault("identity", {})
+        identity = node["identity"]
         before = (identity.get("era") or "", identity.get("cultural_grounding") or "")
         if f.get("era"):
-            identity["era"] = f["era"]
+            _stamp(node, "identity.era", f["era"], cid, "CAST")
         if f.get("cultural_grounding"):
-            identity["cultural_grounding"] = f["cultural_grounding"]
+            _stamp(node, "identity.cultural_grounding", f["cultural_grounding"], cid, "CAST")
         if (identity.get("era") or "", identity.get("cultural_grounding") or "") != before:
             changes["cast"] += 1
             dirtied["cast"].append(cid)
@@ -4199,9 +4227,9 @@ def refresh_schema(project_dir: Path) -> dict[str, Any]:
         node = locs[lid]
         before = (node.get("era") or "", node.get("cultural_grounding") or "")
         if f.get("era"):
-            node["era"] = f["era"]
+            _stamp(node, "era", f["era"], lid, "LOCATION")
         if f.get("cultural_grounding"):
-            node["cultural_grounding"] = f["cultural_grounding"]
+            _stamp(node, "cultural_grounding", f["cultural_grounding"], lid, "LOCATION")
         if (node.get("era") or "", node.get("cultural_grounding") or "") != before:
             changes["locations"] += 1
             dirtied["locations"].append(lid)
@@ -4215,9 +4243,9 @@ def refresh_schema(project_dir: Path) -> dict[str, Any]:
         node = props[pid]
         before = (node.get("era") or "", node.get("cultural_grounding") or "")
         if f.get("era"):
-            node["era"] = f["era"]
+            _stamp(node, "era", f["era"], pid, "PROP")
         if f.get("cultural_grounding"):
-            node["cultural_grounding"] = f["cultural_grounding"]
+            _stamp(node, "cultural_grounding", f["cultural_grounding"], pid, "PROP")
         if (node.get("era") or "", node.get("cultural_grounding") or "") != before:
             changes["props"] += 1
             dirtied["props"].append(pid)
