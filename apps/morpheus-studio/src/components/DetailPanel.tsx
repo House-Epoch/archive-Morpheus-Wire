@@ -15,6 +15,10 @@ import { SceneOutlineCard } from './SceneOutlineCard';
 import { denoiseScript } from '../lib/scriptFormatter';
 // StagingBlockMap import removed with the deleted detail-editor-bar block.
 import {
+  Users,
+  MapPin,
+  Package,
+  Play,
   Video,
   ArrowRight,
   Download,
