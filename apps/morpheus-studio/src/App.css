@@ -5223,6 +5223,10 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 14px;
+  /* Don't let CSS grid row-stretch the cards beyond their intrinsic
+     square — without this an empty dark band appears below the image
+     whenever a sibling card is taller. */
+  align-items: start;
 }
 
 .entity-grid-cast {

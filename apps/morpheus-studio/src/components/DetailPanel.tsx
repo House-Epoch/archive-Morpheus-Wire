@@ -854,7 +854,7 @@ export function DetailPanel() {
         onDragLeave={(e) => handleDragLeave(e, entity.id)}
         onDrop={(e) => handleDrop(e, entity.id)}
       >
-        <div className={`entity-card-image ${isCastEntity ? 'cast' : ''} ${isWideEntity ? 'wide' : ''}`} style={{ position: 'relative' }}>
+        <div className={`entity-card-image ${isCastEntity ? 'cast' : ''} ${isWideEntity ? 'wide' : ''}`}>
           <button
             type="button"
             className="entity-card-upload-btn"
