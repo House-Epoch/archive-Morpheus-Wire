@@ -5045,9 +5045,32 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
                 final_issues = []
         if final_issues:
             run_quality_gate(2, base)
+            # Mark Phase 2 blocked on the MANIFEST before exiting so the
+            # studio's status pill reflects the block (matches the job
+            # row's status=error). Without this, manifest stays at
+            # "phase_2.status=ready" and the UI shows a contradictory
+            # "Creative Writing + Graphing" pill next to a red Failed
+            # worker badge — user sees "still running" when in fact
+            # the subprocess died. block_phase + fail in tandem is the
+            # standard pattern; see Phase 4 / Phase 6 block paths.
+            block_phase(
+                2,
+                "rep_did_not_converge",
+                {"final_issues_count": len(final_issues)},
+                dry_run=False,
+            )
             fail("Phase 2 integrated creative/schema REP did not converge; refusing to advance parse-invalid creative output")
 
     if not run_quality_gate(2, base):
+        # Same manifest-block pattern for the gate-failure variant — the
+        # worker exited with status=error but the manifest must also
+        # reflect blocked so derive_pipeline_blocked surfaces the banner.
+        block_phase(
+            2,
+            "phase_2_quality_gate_failed",
+            None,
+            dry_run=False,
+        )
         fail("Phase 2 quality gate failed after integrated creative/schema REP convergence")
 
     verify_files("2", [creative_output_path])
