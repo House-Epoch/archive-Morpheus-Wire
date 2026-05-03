@@ -465,13 +465,10 @@ export function HomeScreen() {
     project.description ||
     'Open the workspace to keep turning the idea into cast, scenes, frames, and film.';
 
-  const activeProjects = sortedProjects.filter((project) => project.status !== 'complete').length;
-  const completedProjects = sortedProjects.filter((project) => project.status === 'complete').length;
-  const averageProgress = sortedProjects.length
-    ? Math.round(
-        sortedProjects.reduce((sum, project) => sum + project.progress, 0) / sortedProjects.length,
-      )
-    : 0;
+  // Stat counts retired with the old "Creation pulse" panel — recompute
+  // here only if a future surface re-introduces them.
+  // const activeProjects = sortedProjects.filter((project) => project.status !== 'complete').length;
+  // const completedProjects = sortedProjects.filter((project) => project.status === 'complete').length;
 
   const renderProjectCard = (project: Project, index: number) => {
     const isOpening = openingProjectId === project.id;
@@ -669,88 +666,98 @@ export function HomeScreen() {
         ) : null}
 
         {featuredProject ? (
-          <div className="project-directory-top">
+          <div className="project-directory-top three-col">
+            {/* LEFT: portrait card showing the last/selected project. */}
             <button
               type="button"
-              className={`directory-feature-card glass-panel${openingProjectId === featuredProject.id ? ' is-opening' : ''}`}
+              className={`directory-feature-card-portrait${openingProjectId === featuredProject.id ? ' is-opening' : ''}`}
               data-testid={`featured-project-${featuredProject.id}`}
               onClick={() => void handleProjectClick(featuredProject)}
               disabled={Boolean(openingProjectId) && openingProjectId !== featuredProject.id}
               aria-busy={openingProjectId === featuredProject.id}
             >
-              <div className="directory-feature-visual">
-                <MediaImage
-                  src={coverForProject(featuredProject, 0)}
-                  alt={featuredProject.name}
-                  className="directory-feature-image"
-                  eager
-                  useBlobCache
-                />
-                <div className="directory-feature-gradient" />
-                {openingProjectId === featuredProject.id ? (
-                  <div className="directory-project-card-loading" aria-hidden>
-                    <Loader2 size={18} className="btn-spinner" />
-                    <span>Opening…</span>
-                  </div>
-                ) : null}
-                <div className="directory-feature-badges">
-                  <span className="directory-feature-chip">
-                    {featuredProject.id === lastOpenedProjectId ? 'Last opened' : 'Latest update'}
-                  </span>
-                  <span className="directory-feature-chip is-muted">
-                    {PROJECT_STATUS_LABELS[featuredProject.status]}
-                  </span>
-                </div>
+              <span className="directory-feature-portrait-kicker">
+                {featuredProject.id === lastOpenedProjectId ? 'Last opened' : 'Latest update'}
+              </span>
+              <MediaImage
+                src={coverForProject(featuredProject, 0)}
+                alt={featuredProject.name}
+                className="directory-feature-portrait-image"
+                eager
+                useBlobCache
+              />
+              <div className="directory-feature-portrait-overlay">
+                <h3 className="directory-feature-portrait-title">{featuredProject.name}</h3>
               </div>
-              <div className="directory-feature-body">
-                <span className="directory-feature-kicker">Keep building the dream</span>
-                <h2 className="directory-feature-title">{featuredProject.name}</h2>
-                <p className="directory-feature-summary">{projectSummary(featuredProject)}</p>
-                <div className="directory-feature-meta">
-                  <span>
-                    <Clock3 size={13} />
-                    Updated {formatDate(featuredProject.updatedAt)}
-                  </span>
-                  <span>{featuredProject.progress}% ready</span>
-                  <span>{featuredProject.creativityLevel}</span>
+              {openingProjectId === featuredProject.id ? (
+                <div className="directory-project-card-loading" aria-hidden>
+                  <Loader2 size={18} className="btn-spinner" />
+                  <span>Opening…</span>
                 </div>
-                <span className="directory-feature-cta">
-                  {openingProjectId === featuredProject.id ? (
-                    <>
-                      <Loader2 size={14} className="btn-spinner" />
-                      Opening film workspace…
-                    </>
-                  ) : (
-                    <>
-                      Open film workspace
-                      <ArrowRight size={14} />
-                    </>
-                  )}
-                </span>
-              </div>
+              ) : null}
             </button>
 
-            <aside className="directory-stats-panel glass-panel">
-              <span className="section-kicker">Creation pulse</span>
-              <div className="directory-stats-grid">
-                <div className="directory-stat">
-                  <strong>{sortedProjects.length}</strong>
-                  <span>dreams wired</span>
-                </div>
-                <div className="directory-stat">
-                  <strong>{activeProjects}</strong>
-                  <span>in motion</span>
-                </div>
-                <div className="directory-stat">
-                  <strong>{completedProjects}</strong>
-                  <span>films ready</span>
-                </div>
-                <div className="directory-stat">
-                  <strong>{averageProgress}%</strong>
-                  <span>average clarity</span>
-                </div>
+            {/* CENTER: project description + Open workspace CTA. */}
+            <div className="directory-feature-description glass-panel">
+              <span className="directory-feature-kicker">Keep building the dream</span>
+              <h2 className="directory-feature-title">{featuredProject.name}</h2>
+              <p className="directory-feature-summary">{projectSummary(featuredProject)}</p>
+              <div className="directory-feature-meta">
+                <span>
+                  <Clock3 size={13} />
+                  Updated {formatDate(featuredProject.updatedAt)}
+                </span>
+                <span>{featuredProject.progress}% ready</span>
+                <span>{featuredProject.creativityLevel}</span>
               </div>
-              <div className="directory-stats-actions">
+              <button
+                type="button"
+                className="directory-feature-open-cta"
+                onClick={() => void handleProjectClick(featuredProject)}
+                disabled={Boolean(openingProjectId)}
+              >
+                {openingProjectId === featuredProject.id ? (
+                  <>
+                    <Loader2 size={14} className="btn-spinner" />
+                    Opening film workspace…
+                  </>
+                ) : (
+                  <>
+                    Open film workspace
+                    <ArrowRight size={14} />
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* RIGHT: quick recent-project list. */}
+            <aside className="directory-recent-list glass-panel">
+              <span className="section-kicker">Recent builds</span>
+              <ul className="directory-recent-list-items">
+                {sortedProjects.slice(0, RECENT_PROJECT_LIMIT + 2).map((p) => {
+                  const isActive = p.id === featuredProject.id;
+                  const phase = projectPhaseStage(p.status);
+                  return (
+                    <li key={p.id} className={`directory-recent-list-row${isActive ? ' is-active' : ''}`}>
+                      <button
+                        type="button"
+                        className="directory-recent-list-btn"
+                        onClick={() => void handleProjectClick(p)}
+                        disabled={Boolean(openingProjectId) && openingProjectId !== p.id}
+                        title={`${PROJECT_STATUS_LABELS[p.status]} · ${p.progress}%`}
+                      >
+                        <span
+                          className={`directory-recent-list-dot stage-${phase}`}
+                          aria-hidden="true"
+                        />
+                        <span className="directory-recent-list-name">{p.name}</span>
+                        <span className="directory-recent-list-meta">{p.progress}%</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="directory-recent-list-actions">
                 <button
                   type="button"
                   className="directory-folder-link"
@@ -758,15 +765,6 @@ export function HomeScreen() {
                   onClick={() => setShowHowItWorks(true)}
                 >
                   See how it works
-                </button>
-                <button
-                  type="button"
-                  className="directory-folder-link"
-                  onClick={() => void handleProjectClick(featuredProject)}
-                  disabled={Boolean(openingProjectId)}
-                >
-                  <ArrowRight size={15} />
-                  Jump back into the last visual build
                 </button>
               </div>
             </aside>

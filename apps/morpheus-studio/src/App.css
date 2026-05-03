@@ -3780,6 +3780,227 @@
   gap: 18px;
 }
 
+/* Three-column redesign — last/selected portrait card · description ·
+   recent-list. Matches the user's "User project Design change.png"
+   mockup. Left column is intentionally narrower so the cover card
+   reads as a tall portrait poster, center takes the most space, and
+   the right column stays compact for the quick-list scan. */
+.project-directory-top.three-col {
+  grid-template-columns: 200px minmax(0, 1.2fr) minmax(260px, 0.65fr);
+  gap: 16px;
+}
+
+.directory-feature-card-portrait {
+  position: relative;
+  display: block;
+  width: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 18px;
+  overflow: hidden;
+  background: rgba(120, 28, 28, 0.78);
+  cursor: pointer;
+  text-align: left;
+  transition: transform 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.04),
+    0 12px 28px rgba(0, 0, 0, 0.42);
+}
+.directory-feature-card-portrait:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.32);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 18px 40px rgba(0, 0, 0, 0.48);
+}
+.directory-feature-portrait-image {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  opacity: 0.85;
+  display: block;
+}
+.directory-feature-portrait-kicker {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(0, 0, 0, 0.45);
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(6px);
+}
+.directory-feature-portrait-overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  padding: 28px 16px 18px;
+  background: linear-gradient(
+    180deg,
+    rgba(4, 7, 12, 0) 0%,
+    rgba(4, 7, 12, 0.6) 60%,
+    rgba(4, 7, 12, 0.94) 100%
+  );
+  pointer-events: none;
+}
+.directory-feature-portrait-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: #fff;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.directory-feature-description {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px 26px;
+  border-radius: 22px;
+}
+.directory-feature-description .directory-feature-title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+.directory-feature-description .directory-feature-summary {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  flex: 1 1 auto;
+}
+.directory-feature-description .directory-feature-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.directory-feature-description .directory-feature-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.directory-feature-open-cta {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: rgba(101, 211, 255, 0.12);
+  color: var(--accent-strong);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 140ms ease, transform 140ms ease;
+}
+.directory-feature-open-cta:hover:not(:disabled) {
+  background: rgba(101, 211, 255, 0.22);
+  transform: translateY(-1px);
+}
+.directory-feature-open-cta:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.directory-recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  border-radius: 22px;
+}
+.directory-recent-list-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 auto;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.directory-recent-list-row .directory-recent-list-btn {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 12px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  border-radius: 10px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+.directory-recent-list-row .directory-recent-list-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+}
+.directory-recent-list-row.is-active .directory-recent-list-btn {
+  background: rgba(101, 211, 255, 0.1);
+  color: var(--accent-strong);
+}
+.directory-recent-list-name {
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.directory-recent-list-meta {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+.directory-recent-list-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.directory-recent-list-dot.stage-0,
+.directory-recent-list-dot.stage-1,
+.directory-recent-list-dot.stage-2,
+.directory-recent-list-dot.stage-3 { background: rgba(239, 68, 68, 0.85); }
+.directory-recent-list-dot.stage-4 { background: rgba(249, 115, 22, 0.9); }
+.directory-recent-list-dot.stage-5 { background: rgba(234, 179, 8, 0.95); }
+.directory-recent-list-dot.stage-6 { background: rgba(74, 222, 128, 0.85); }
+.directory-recent-list-dot.stage-7 { background: rgba(34, 255, 120, 1); box-shadow: 0 0 8px rgba(34, 255, 120, 0.55); }
+
+.directory-recent-list-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+@media (max-width: 1100px) {
+  .project-directory-top.three-col {
+    grid-template-columns: 1fr;
+  }
+}
+
 .directory-feature-card,
 .directory-stats-panel,
 .directory-recent-section,
