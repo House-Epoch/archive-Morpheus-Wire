@@ -82,7 +82,13 @@ export function AgentChat() {
 
   const [inputValue, setInputValue] = useState('');
   const [isSending, setIsSending] = useState(false);
-  const [chatMode, setChatMode] = useState<'suggest' | 'apply' | 'regenerate'>('suggest');
+  // Two-mode UX (was three: suggest / apply / regenerate). Conversate
+  // is a non-destructive chat; Execute makes the agent actually run the
+  // changes (write graph fields, requeue regen jobs). The wire-level
+  // mode value still maps to the existing backend handlers ('suggest'
+  // = conversate, 'apply' = execute) so no server change is required.
+  const [chatMode, setChatMode] = useState<'conversate' | 'execute'>('conversate');
+  const wireMode: 'suggest' | 'apply' = chatMode === 'execute' ? 'apply' : 'suggest';
   const [conversationsOpen, setConversationsOpen] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -313,7 +319,7 @@ export function AgentChat() {
     addMessage({
       role: 'user',
       content,
-      mode: chatMode,
+      mode: wireMode,
       focusTarget,
     });
 
@@ -323,14 +329,14 @@ export function AgentChat() {
     setIsSending(true);
     console.info('[AgentChat] POST /chat', {
       projectId: currentProject.id,
-      mode: chatMode,
+      mode: wireMode,
       contentLen: content.length,
       conversationId: currentConversationId,
     });
     try {
       const { conversationId: serverConvId } = await API.chat.sendMessage(currentProject.id, {
         content,
-        mode: chatMode,
+        mode: wireMode,
         focusTarget,
         focusTargets,
         conversationId: currentConversationId || undefined,
@@ -581,15 +587,18 @@ export function AgentChat() {
             </div>
           </div>
         )}
-        {messages.length === 0 && (
-          <div className="agent-empty-state">
-            <span className="agent-empty-kicker">Dream in plain language</span>
-            <h3>Ask Morpheus to revise the cut, regenerate a visual, or follow a reference.</h3>
-            <p>
-              Focus scenes, frames, cast, props, or locations. The engine works inside that context.
-            </p>
-          </div>
-        )}
+        {/* Empty-state preamble — rendered as the first item in the
+            scrollable message stack (not a centered overlay) so it
+            naturally scrolls away as soon as real messages append.
+            User asked for it to "dissipate or scroll away like a
+            message" on first interaction. */}
+        <div className="agent-empty-state agent-empty-state-inline">
+          <span className="agent-empty-kicker">Dream in plain language</span>
+          <h3>Ask Morpheus to revise the cut, regenerate a visual, or follow a reference.</h3>
+          <p>
+            Focus scenes, frames, cast, props, or locations. The engine works inside that context.
+          </p>
+        </div>
         {messages.map((message) => (
           message.role === 'system' && message.checkpoint ? (
             <div key={message.id} className="checkpoint-card">
@@ -643,12 +652,15 @@ export function AgentChat() {
       <div className="agent-input-container">
         {!activeCheckpoint && (
           <div className="agent-mode-toggle" data-tour="agent-mode">
-            {(['suggest', 'apply', 'regenerate'] as const).map((mode) => (
+            {(['conversate', 'execute'] as const).map((mode) => (
               <button
                 key={mode}
                 type="button"
                 onClick={() => setChatMode(mode)}
                 className={`agent-mode-pill ${chatMode === mode ? 'active' : ''}`}
+                title={mode === 'conversate'
+                  ? 'Talk through ideas — Morpheus replies but does not modify the project'
+                  : 'Apply changes — Morpheus writes graph fields, regenerates assets, requeues phases'}
               >
                 {mode}
               </button>
@@ -691,7 +703,7 @@ export function AgentChat() {
         <p className="agent-helper-copy">
           {activeCheckpoint
             ? 'Review gate active.'
-            : 'Tip: shift-click anything in the workspace, then prompt Morpheus to suggest, apply, or regenerate.'}
+            : 'Tip: shift-click anything in the workspace, then prompt Morpheus to conversate or execute.'}
         </p>
       </div>
     </div>
