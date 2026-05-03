@@ -4204,12 +4204,12 @@
 
 .directory-project-grid {
   display: grid;
-  /* Four columns on desktop keeps cards ~25-33% narrower than the
-     previous three-column layout, which better matches the 16:9 cover
-     aspect Replicate outputs and tightens the density so the directory
-     reads at a glance instead of dominating the viewport. */
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  /* Eight columns on desktop — half the previous four-column width so
+     the gallery reads at twice the density. Cards stay portrait 9:16
+     so they remain legible even at this smaller size. Min 0 so each
+     column can shrink in narrow containers without overflowing. */
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 12px;
   margin-top: 18px;
 }
 
@@ -4315,7 +4315,9 @@
   right: 0;
   bottom: 0;
   z-index: 2;
-  padding: 28px 16px 14px;
+  /* Tighter padding now that cards are half-size — keep the title
+     readable but don't dominate a small card. */
+  padding: 22px 10px 9px;
   text-align: center;
   background: linear-gradient(
     180deg,
@@ -4345,7 +4347,7 @@
 }
 .directory-project-card-namebar .directory-project-card-title {
   display: block;
-  font-size: 15px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: -0.01em;
   color: rgba(255, 255, 255, 0.96);
@@ -4736,13 +4738,19 @@
   }
 
   .directory-project-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 960px) {
   .directory-project-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .directory-project-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
