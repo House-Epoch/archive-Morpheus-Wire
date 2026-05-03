@@ -936,16 +936,19 @@ export const ProjectsAPI = {
       body: JSON.stringify(data),
     }),
 
-  // PUT /api/projects/:id - Update project
-  update: (id: string, data: Partial<Project>): Promise<Project> =>
-    fetchApi(`/api/projects/${id}`, {
-      method: 'PUT',
+  // PATCH /bridge/projects/:id - Update project (currently: name).
+  // Lives on the gateway (not the per-project sidecar) so it works
+  // even when the runtime is down for that project. See
+  // bridge_update_project in web_gateway.py.
+  update: (id: string, data: Partial<Project>): Promise<{ updated: string; patch: Record<string, unknown> }> =>
+    fetchApi(`/bridge/projects/${id}`, {
+      method: 'PATCH',
       body: JSON.stringify(data),
     }),
 
-  // DELETE /api/projects/:id - Delete project
+  // DELETE /bridge/projects/:id - Delete project (cascade clean-up).
   delete: (id: string): Promise<void> =>
-    fetchApi(`/api/projects/${id}`, { method: 'DELETE' }),
+    fetchApi(`/bridge/projects/${id}`, { method: 'DELETE' }),
 
   // POST /api/projects/:id/duplicate - Duplicate project
   duplicate: (id: string): Promise<Project> =>

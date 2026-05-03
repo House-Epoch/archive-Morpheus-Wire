@@ -4020,6 +4020,73 @@ async def _cascade_delete_project_state(
     return result
 
 
+@app.patch("/bridge/projects/{project_id}")
+async def bridge_update_project(project_id: str, request: Request) -> dict[str, Any]:
+    """Patch fields on a project the caller owns.
+
+    Currently honours `name` (display name in the projects list). Other
+    fields can be added by adding allowed-keys to ALLOWED below — keeping
+    the list narrow so the studio can't accidentally overwrite pipeline
+    state through the rename surface.
+    """
+    user = await require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    # Verify ownership — same check the delete path uses.
+    await resolve_authorized_project_dir(owner_user_id, project_id)
+
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Body must be JSON")
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Body must be a JSON object")
+
+    ALLOWED = {"name"}
+    patch = {k: v for k, v in body.items() if k in ALLOWED and isinstance(v, str) and v.strip()}
+    if not patch:
+        raise HTTPException(status_code=400, detail=f"No allowed fields in payload (allowed: {sorted(ALLOWED)})")
+
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        raise HTTPException(status_code=503, detail="Supabase persistence not configured")
+
+    # Push the rename to both screenwire_projects (the home page reads from
+    # this) AND user_projects (auth/ownership table — keeps the join'd name
+    # consistent with the auth list).
+    updated = {**patch, "updated_at": now_utc().isoformat()}
+    try:
+        await persistence._request(
+            "PATCH",
+            f"/rest/v1/screenwire_projects?id=eq.{project_id}",
+            headers={"Prefer": "return=representation"},
+            json_payload=updated,
+        )
+        await persistence._request(
+            "PATCH",
+            f"/rest/v1/user_projects?id=eq.{project_id}",
+            headers={"Prefer": "return=minimal"},
+            json_payload=updated,
+        )
+    except Exception as exc:
+        gateway_log(
+            logging.WARNING,
+            "bridge_project_update_failed",
+            project_id=project_id,
+            owner_user_id=owner_user_id,
+            error=str(exc)[:200],
+        )
+        raise HTTPException(status_code=502, detail=f"Persistence update failed: {exc}")
+
+    gateway_log(
+        logging.INFO,
+        "bridge_project_updated",
+        project_id=project_id,
+        owner_user_id=owner_user_id,
+        patched=list(patch.keys()),
+    )
+    return {"updated": project_id, "patch": patch}
+
+
 @app.delete("/bridge/projects/{project_id}")
 async def bridge_delete_project(project_id: str, request: Request) -> dict[str, Any]:
     user = await require_authenticated_user(request)
