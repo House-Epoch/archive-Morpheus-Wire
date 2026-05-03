@@ -4345,6 +4345,11 @@
   opacity: 0.85;
   border-radius: 2px;
 }
+/* Hide the phase hairline in manage mode — its position assumes the
+   small-namebar layout and would clash with the giant centered title. */
+.directory-project-card-wrap.is-managing .directory-project-card-namebar::before {
+  display: none;
+}
 .directory-project-card-namebar .directory-project-card-title {
   display: block;
   font-size: 12px;
@@ -4354,6 +4359,48 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Manage mode — names display at ~6x larger font, wrap multiline so
+   they grow UPWARD from the bottom of the card. The gradient fills
+   most of the card vertically (transparent top → near-black bottom)
+   so the title stays legible against any cover. */
+.directory-project-card-wrap.is-managing .directory-project-card-namebar {
+  /* Anchor content to the BOTTOM so multi-line titles stack upward
+     from the bottom edge into the card. */
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  /* Fill ~70% of the card height so the gradient has room to fade. */
+  top: 30%;
+  padding: 14px 12px 14px;
+  background: linear-gradient(
+    180deg,
+    rgba(4, 7, 12, 0) 0%,
+    rgba(4, 7, 12, 0.32) 30%,
+    rgba(4, 7, 12, 0.78) 70%,
+    rgba(4, 7, 12, 0.96) 100%
+  );
+  /* Pull above the manage-overlay buttons in z-order so a long title
+     that wraps tall doesn't get clipped under them. pointer-events
+     stays none so clicks fall through to the action buttons. */
+  z-index: 5;
+  pointer-events: none;
+}
+
+.directory-project-card-wrap.is-managing .directory-project-card-namebar .directory-project-card-title {
+  /* 6x the base 12px = 72px. Use clamp so very narrow cards still
+     render readable text (cards halved to 8 cols means each is
+     ~140px wide on a 1440px viewport). */
+  font-size: clamp(28px, 12vw, 72px);
+  line-height: 0.96;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  white-space: normal;
+  word-break: break-word;
+  text-overflow: clip;
+  overflow: visible;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.7);
 }
 
 .directory-project-card-rename-input {
@@ -4382,12 +4429,17 @@
   z-index: 4;
   display: grid;
   grid-template-rows: repeat(4, auto);
-  align-content: center;
+  /* Anchor actions to the TOP so the bottom of the card stays clear
+     for the now-much-larger project name. Was align-content: center
+     which placed buttons over the name area. */
+  align-content: start;
   justify-items: center;
   gap: 8px;
   padding: 14px;
-  background: rgba(6, 10, 16, 0.78);
-  backdrop-filter: blur(6px) saturate(140%);
+  /* Scrim removed in manage mode so the cover image + the big name
+     overlay both stay visible behind the action buttons. The buttons
+     carry their own backdrop-blur for legibility. */
+  background: transparent;
   border-radius: 18px;
   pointer-events: auto;
 }

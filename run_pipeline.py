@@ -1259,16 +1259,35 @@ def _generate_project_cover_art(project_dir: Path, *, dry_run: bool) -> None:
     summary = payload.get("summary", "").strip()
     tagline = payload.get("tagline", "").strip()
     media_prefix = payload.get("mediaStylePrefix", "")
+    project_name = payload.get("projectName", project_dir.name)
+
+    # Cover-art prompt template — richer + intentionally varied. Ask the
+    # model to render an actual MOVIE POSTER with centered title text,
+    # then give it directorial latitude (action / romantic / abstract /
+    # symbolic / literal) so the cover library doesn't read as a
+    # repeatable template. The "hidden instructions" prefix nudges the
+    # model to pick a tone+focus on its own rather than doing the same
+    # heroic-key-art composition every time.
+    hidden_instructions = (
+        "Determine the emotional tone and central focus from the story summary. "
+        "Choose freely across poster styles: action hero composition, romantic two-shot, "
+        "atmospheric stylized landscape, intimate character close-up, abstract symbolic motif, "
+        "or literal communicative scene. Stylize the title typography appropriately — could be "
+        "embossed serifs, hand-lettered, modernist sans, distressed type, masked-by-imagery. "
+        "Do NOT default to a repeatable cover; lean into either abstract symbolism or literal narrative. "
+        "Pick whichever serves THIS story."
+    )
     prompt_parts = [
         media_prefix.strip(),
-        f'Movie cover artwork poster for "{payload.get("projectName", project_dir.name)}".',
-        summary,
-        f"Feature {focus_names} in a single premium theatrical one-sheet composition.",
-        "Emotionally charged cinematic key art, iconic focal hierarchy, dramatic lighting, polished poster finish.",
-        "No text, no title treatment, no credits, no logo, no watermark, no split panels, no collage grid.",
+        f'Movie poster shot, theatrical one-sheet cover art for "{project_name}".',
+        f'Title centered on the poster, clearly legible: "{project_name}".',
+        f"Story summary: {summary}" if summary else "",
+        f'Tagline / poster feeling: "{tagline}".' if tagline else "",
+        f"Featured cast / locations / props from the story (use as reference cues, not literal cast list): {focus_names}.",
+        f"DIRECTORIAL INSTRUCTIONS (apply silently — do not render as text): {hidden_instructions}",
+        "Emotionally charged cinematic key art, polished poster finish, dramatic lighting.",
+        "Avoid garbled, unreadable, or misspelled text on garments, signage, or props. The ONLY text in the image should be the title — no credits, no logos, no watermarks, no studio block, no split panels, no collage grid.",
     ]
-    if tagline:
-        prompt_parts.insert(3, f'Poster feeling: "{tagline}".')
     cover_prompt = " ".join(part.strip() for part in prompt_parts if part and part.strip())
 
     args = [
