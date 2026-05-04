@@ -1,4 +1,5 @@
 graph TD
+    agent_prompts["agent_prompts"]
     alerts["alerts"]
     apps_morpheus_studio_scripts_generate_installer_icons["apps.morpheus-studio.scripts.generate_installer_icons"]
     build_api_reference["build_api_reference"]
@@ -13,13 +14,18 @@ graph TD
     graph_cc_parser["graph.cc_parser"]
     graph_continuity_validator["graph.continuity_validator"]
     graph_dialogue_validator["graph.dialogue_validator"]
+    graph_entity_enricher["graph.entity_enricher"]
+    graph_entity_rep["graph.entity_rep"]
     graph_errors["graph.errors"]
     graph_feature_flags["graph.feature_flags"]
+    graph_field_provenance["graph.field_provenance"]
     graph_frame_enricher["graph.frame_enricher"]
+    graph_frame_position_rep["graph.frame_position_rep"]
     graph_frame_prompt_refiner["graph.frame_prompt_refiner"]
     graph_grid_generate["graph.grid_generate"]
     graph_guiding_agents["graph.guiding_agents"]
     graph_materializer["graph.materializer"]
+    graph_phase2_node_rep["graph.phase2_node_rep"]
     graph_position_blocks["graph.position_blocks"]
     graph_progress_markers["graph.progress_markers"]
     graph_prompt_assembler["graph.prompt_assembler"]
@@ -34,6 +40,7 @@ graph TD
     graph_scene_pack_builder["graph.scene_pack_builder"]
     graph_schema["graph.schema"]
     graph_schema_keeper_sensitivities["graph.schema_keeper_sensitivities"]
+    graph_state_variant_rep["graph.state_variant_rep"]
     graph_store["graph.store"]
     handlers["handlers"]
     handlers__placeholders["handlers._placeholders"]
@@ -53,6 +60,7 @@ graph TD
     llm_morpheus_agent["llm.morpheus_agent"]
     llm_project_tools["llm.project_tools"]
     llm_xai_client["llm.xai_client"]
+    media_downsample["media.downsample"]
     media_ffmpeg_runner["media.ffmpeg_runner"]
     media_mirror["media_mirror"]
     media_paths["media_paths"]
@@ -65,8 +73,12 @@ graph TD
     scripts_backfill_graph_storage["scripts.backfill_graph_storage"]
     scripts_backfill_railway_infra_costs["scripts.backfill_railway_infra_costs"]
     scripts_backfill_replicate_history["scripts.backfill_replicate_history"]
+    scripts_backfill_world_lock_2026_05_02["scripts.backfill_world_lock_2026_05_02"]
+    scripts_capture_app_screenshots["scripts.capture_app_screenshots"]
+    scripts_generate_monthly_expense_report["scripts.generate_monthly_expense_report"]
     scripts_generate_operational_risk_audit["scripts.generate_operational_risk_audit"]
     scripts_generate_phase_comparison_report["scripts.generate_phase_comparison_report"]
+    scripts_repbox_driver["scripts.repbox_driver"]
     scripts_sync_projects_to_supabase["scripts.sync_projects_to_supabase"]
     scripts_test_harness["scripts.test_harness"]
     server["server"]
@@ -76,9 +88,12 @@ graph TD
     telemetry["telemetry"]
     tests["tests"]
     tests_conftest["tests.conftest"]
+    tests_test_phase2_node_rep["tests.test_phase2_node_rep"]
     tests_test_pipeline_smoke_e2e["tests.test_pipeline_smoke_e2e"]
+    tests_test_xai_client_json_parse["tests.test_xai_client_json_parse"]
     tier_guard["tier_guard"]
     tools_audit_harness["tools.audit_harness"]
+    tools_audit_media["tools.audit_media"]
     tools_morpheus_lint["tools.morpheus_lint"]
     train_agent["train_agent"]
     usage_tracking["usage_tracking"]
@@ -95,6 +110,7 @@ graph TD
     graph_api --> graph_store
     graph_bible_builder --> graph_cc_parser
     graph_cc_parser --> graph_api
+    graph_cc_parser --> graph_field_provenance
     graph_cc_parser --> graph_position_blocks
     graph_cc_parser --> graph_runtime_state
     graph_cc_parser --> graph_schema
@@ -109,6 +125,9 @@ graph TD
     graph_dialogue_validator --> graph_api
     graph_dialogue_validator --> graph_store
     graph_dialogue_validator --> screenwire_contracts
+    graph_entity_enricher --> llm_xai_client
+    graph_entity_rep --> agent_prompts
+    graph_entity_rep --> graph_field_provenance
     graph_frame_enricher --> graph_api
     graph_frame_enricher --> graph_continuity_validator
     graph_frame_enricher --> graph_position_blocks
@@ -116,6 +135,8 @@ graph TD
     graph_frame_enricher --> graph_schema
     graph_frame_enricher --> graph_store
     graph_frame_enricher --> llm_xai_client
+    graph_frame_position_rep --> agent_prompts
+    graph_frame_position_rep --> graph_field_provenance
     graph_frame_prompt_refiner --> llm_xai_client
     graph_grid_generate --> handlers
     graph_grid_generate --> telemetry
@@ -123,6 +144,9 @@ graph TD
     graph_materializer --> graph_reference_collector
     graph_materializer --> graph_schema
     graph_materializer --> graph_store
+    graph_phase2_node_rep --> agent_prompts
+    graph_phase2_node_rep --> graph_prompt_assembler
+    graph_phase2_node_rep --> screenwire_contracts
     graph_prompt_assembler --> graph_api
     graph_prompt_assembler --> graph_feature_flags
     graph_prompt_assembler --> graph_reference_collector
@@ -153,7 +177,10 @@ graph TD
     graph_scene_mapper --> screenwire_contracts
     graph_scene_pack_builder --> graph_cc_parser
     graph_scene_pack_builder --> screenwire_contracts
+    graph_schema --> graph_field_provenance
     graph_schema_keeper_sensitivities --> graph_prose_schema_counterwave
+    graph_state_variant_rep --> agent_prompts
+    graph_state_variant_rep --> graph_field_provenance
     graph_store --> graph_errors
     graph_store --> graph_schema
     graph_store --> supabase_persistence
@@ -216,12 +243,16 @@ graph TD
     run_pipeline --> graph_bible_builder
     run_pipeline --> graph_cc_parser
     run_pipeline --> graph_continuity_validator
+    run_pipeline --> graph_entity_enricher
+    run_pipeline --> graph_entity_rep
     run_pipeline --> graph_feature_flags
     run_pipeline --> graph_frame_enricher
+    run_pipeline --> graph_frame_position_rep
     run_pipeline --> graph_frame_prompt_refiner
     run_pipeline --> graph_grid_generate
     run_pipeline --> graph_guiding_agents
     run_pipeline --> graph_materializer
+    run_pipeline --> graph_phase2_node_rep
     run_pipeline --> graph_prompt_assembler
     run_pipeline --> graph_prompt_pair_validator
     run_pipeline --> graph_prose_rep_coordinator
@@ -234,8 +265,10 @@ graph TD
     run_pipeline --> graph_scene_pack_builder
     run_pipeline --> graph_schema
     run_pipeline --> graph_schema_keeper_sensitivities
+    run_pipeline --> graph_state_variant_rep
     run_pipeline --> graph_store
     run_pipeline --> image_tagger
+    run_pipeline --> llm_project_tools
     run_pipeline --> llm_xai_client
     run_pipeline --> media_ffmpeg_runner
     run_pipeline --> media_paths
@@ -262,6 +295,7 @@ graph TD
     server --> image_tagger
     server --> llm_morpheus_agent
     server --> llm_xai_client
+    server --> media_downsample
     server --> media_paths
     server --> runtime_logging
     server --> supabase_persistence
@@ -271,9 +305,13 @@ graph TD
     server --> workspace_api
     supabase_persistence --> media_paths
     supabase_persistence --> runtime_logging
+    supabase_persistence --> workspace_api
     team_console_api --> gateway_metrics
     team_console_api --> supabase_persistence
     team_console_api --> web_gateway
+    tests_test_phase2_node_rep --> graph_cc_parser
+    tests_test_phase2_node_rep --> graph_phase2_node_rep
+    tests_test_phase2_node_rep --> graph_schema
     tests_test_pipeline_smoke_e2e --> graph_api
     tests_test_pipeline_smoke_e2e --> graph_grid_generate
     tests_test_pipeline_smoke_e2e --> graph_materializer
@@ -281,6 +319,7 @@ graph TD
     tests_test_pipeline_smoke_e2e --> graph_schema
     tests_test_pipeline_smoke_e2e --> graph_store
     tests_test_pipeline_smoke_e2e --> handlers_storyboard
+    tests_test_xai_client_json_parse --> llm_xai_client
     tier_guard --> alerts
     tier_guard --> supabase_persistence
     tier_guard --> usage_tracking
@@ -309,6 +348,7 @@ graph TD
     workers_supabase_pipeline_worker --> usage_tracking
     workers_supabase_pipeline_worker --> workspace_api
     workspace_api --> graph_api
+    workspace_api --> graph_field_provenance
     workspace_api --> graph_runtime_state
     workspace_api --> graph_store
     workspace_api --> media_paths

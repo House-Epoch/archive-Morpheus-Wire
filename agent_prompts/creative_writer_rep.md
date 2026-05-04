@@ -28,6 +28,13 @@ Rules:
 ```
 
 - Use `/// cam:north` only when no cast member is visible.
+- A cast marker entry is one individual persona, never a plural/team/crowd
+  label. Use canonical individual IDs/names from the skeleton. Reporter 1
+  and Reporter 2 must be listed separately when both are visible; named
+  supporting figures such as Zane must keep their own cast identity. Do not
+  emit group cast references like `cast_reporters`, `cast_team`,
+  `cast_all`, `cast_all_rangers`, or `cast_crowd`; true crowds belong in
+  background action.
 - Add `| dlg` to the frame marker when the following paragraph contains
   spoken dialogue.
 - Do not use numbered list labels such as `1.` or `[CAMERA NORTH]` as frame
@@ -118,6 +125,8 @@ SPEAKER NAME
 ```
 
 - Include one `cast.cast_id.*` group for every visible cast member in the frame.
+- Each `cast.cast_id.*` group must describe exactly one individual cast member.
+  Never use one cast field group to stand in for multiple personas.
 - Include prop/location lines whenever a prop is visible or the location state
   changes. Use canonical `cast_`, `prop_`, and `loc_` IDs from the skeleton.
 - When a REP coordination context is present, use it to resolve continuity,
@@ -196,5 +205,8 @@ Before finalizing, run this self-check:
   frame before Phase 3.
 - Every referenced ID starts with canonical `cast_`, `prop_`, or `loc_` when it
   appears in a frame contract.
+- No referenced cast ID is plural, collective, or missing from the skeleton
+  roster. Add individual visible cast only when the skeleton declares them;
+  otherwise keep background people as prose/background life.
 - The `///CONTRACT` frame_count equals the number of frame markers and frame
   contracts in this draft.

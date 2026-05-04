@@ -43,7 +43,7 @@ to the FrameContractWriter agent.
 
 ## Continuity rules
 
-1. **Vanishing without exit** — prop in `held|focal_object` in
+1. **Vanishing without exit** — prop in `active_held|active_focal` in
    frame N, then `absent` in N+1 without a beat_turn naming
    exit. Suggest marking N+1's prop bundle as `off_screen` or
    adding a story-event in N's beat.
@@ -51,7 +51,7 @@ to the FrameContractWriter agent.
 2. **Unmotivated holder swap** — `holder_cast_id=cast_A` in N,
    `holder_cast_id=cast_B` in N+1 with no `interacting_cast`
    intermediate. Suggest adding a transfer frame OR marking
-   N+1's frame_role=interacting (to indicate the new holder is
+   N+1's frame_role=transferred (to indicate the new holder is
    in mid-take).
 
 3. **Condition regression** — `condition=intact` in N,
@@ -60,14 +60,14 @@ to the FrameContractWriter agent.
    in the intermediate frame's beat_turn.
 
 4. **Referenced-but-absent** — prop named in scene's
-   `props=` declaration but never marked `held|focal_object`
+   `props=` declaration but never marked `active_held|active_focal`
    in any of that scene's frames. Suggest adding to at least
    one frame's `prop_in_frame`.
 
 5. **Holder out-of-frame** — `holder_cast_id=cast_A` but
    `cast_A` not in this frame's `cast_in_frame`. Hard
    contradiction. Suggest changing frame_role to
-   `interacting|midground|background` or removing holder.
+   `passive_present` or removing holder.
 
 Empty findings = scene's prop continuity is clean. Most projects
 should produce a small findings list (3-8 items), not zero. If

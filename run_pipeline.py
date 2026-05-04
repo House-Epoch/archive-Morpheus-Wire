@@ -2556,6 +2556,67 @@ _CAST_LOCATION_SUFFIXES = {
     "arizona", "california", "topanga", "sedona", "canyon", "ranch", "room", "hall",
 }
 
+_AGGREGATE_CAST_TOKENS = {
+    "all",
+    "audience",
+    "bystanders",
+    "children",
+    "citizens",
+    "civilians",
+    "classmates",
+    "cohort",
+    "crowd",
+    "crowds",
+    "crew",
+    "ensemble",
+    "extras",
+    "family",
+    "fighters",
+    "guards",
+    "henchmen",
+    "kids",
+    "monsters",
+    "officers",
+    "parents",
+    "patrons",
+    "police",
+    "rangers",
+    "reporters",
+    "soldiers",
+    "spectators",
+    "staff",
+    "students",
+    "team",
+    "teams",
+    "villagers",
+    "villains",
+    "warriors",
+}
+
+_CAST_ID_META_TOKENS = {"cast_id", "cast_ids", "cast_states"}
+_ORDINAL_CAST_ROLE_TOKENS = {
+    "anchor",
+    "announcer",
+    "cadet",
+    "civilian",
+    "guard",
+    "officer",
+    "ranger",
+    "reporter",
+    "soldier",
+    "student",
+    "technician",
+    "worker",
+}
+
+
+def _is_aggregate_cast_identifier(cast_id: str) -> bool:
+    slug = str(cast_id or "").strip().lower()
+    if slug.startswith("cast_"):
+        slug = slug[5:]
+    tokens = [token for token in re.split(r"[^a-z0-9]+", slug) if token]
+    return any(token in _AGGREGATE_CAST_TOKENS for token in tokens)
+
 
 def _edit_distance_le_one(a: str, b: str) -> bool:
     if a == b:
@@ -2589,7 +2650,12 @@ def _suspicious_cast_name_reasons(name: str) -> list[str]:
         return ["empty"]
     reasons: list[str] = []
     tokens = [token for token in re.split(r"\s+", lowered) if token]
-    if any(char.isdigit() for char in lowered):
+    has_allowed_ordinal_role = (
+        len(tokens) == 2
+        and tokens[0] in _ORDINAL_CAST_ROLE_TOKENS
+        and tokens[1].isdigit()
+    )
+    if any(char.isdigit() for char in lowered) and not has_allowed_ordinal_role:
         reasons.append("contains digits")
     if len(tokens) >= 2 and tokens[-1] in _CAST_LOCATION_SUFFIXES:
         reasons.append("ends with location-like token")
@@ -3643,6 +3709,18 @@ def _phase_1_min_scene_count(project_dir: Path) -> int:
     return minimum_scene_count_for_frame_budget(config.get("frameBudget"))
 
 
+def _phase_1_scene_map_count(project_dir: Path) -> int:
+    scene_map_path = project_dir / "source_files" / "scene_map.json"
+    if not scene_map_path.exists():
+        return 0
+    try:
+        payload = json.loads(scene_map_path.read_text(encoding="utf-8"))
+    except Exception:
+        return 0
+    scenes = payload.get("scenes") if isinstance(payload, dict) else None
+    return len(scenes) if isinstance(scenes, list) else 0
+
+
 def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
     skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
     if not skeleton_path.exists() or skeleton_path.stat().st_size == 0:
@@ -3657,11 +3735,21 @@ def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
         issues.append(
             f"only {scene_count} explicit ///SCENE tags found; expected at least {min_scene_count}"
         )
+    scene_map_count = _phase_1_scene_map_count(project_dir)
+    if scene_map_count and scene_count < scene_map_count:
+        issues.append(
+            f"only {scene_count} explicit ///SCENE tags found; expected {scene_map_count} "
+            "from source_files/scene_map.json"
+        )
 
     placeholder_patterns = (
         r"\(Additional [^)]+ would follow",
+        r"Additional .* follow",
+        r"Continuing for all",
+        r"Repeat full block",
         r"remaining \d+ scenes? follow",
         r"follow similar detailed format",
+        r"same pattern for brevity",
         r"due to length",
         r"scenes? \d+(?:-\d+)? .* cover",
         r"continuing with full scenes",
@@ -3693,7 +3781,352 @@ def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
     if "## D. Prop Roster" not in text:
         issues.append("missing prop roster section")
 
+    declared_cast_ids = {
+        match
+        for match in re.findall(r"^///CAST:\s*.*?\bid=([^\s|]+)", text, re.MULTILINE)
+        if match not in _CAST_ID_META_TOKENS
+    }
+    reference_scope_lines = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("///SCENE:") or stripped.startswith("///SCENE_STAGING:"):
+            reference_scope_lines.append(stripped)
+        elif stripped.startswith("| start:") or stripped.startswith("| mid:") or stripped.startswith("| end:"):
+            reference_scope_lines.append(stripped)
+    referenced_cast_ids = {
+        match
+        for line in reference_scope_lines
+        for match in re.findall(r"\bcast_[A-Za-z0-9_]+\b", line)
+        if match not in _CAST_ID_META_TOKENS
+    }
+    aggregate_cast_ids = sorted(
+        cid for cid in declared_cast_ids.union(referenced_cast_ids)
+        if _is_aggregate_cast_identifier(cid)
+    )
+    if aggregate_cast_ids:
+        issues.append(
+            "aggregate/plural cast id(s) detected; split into individual personas or move to background: "
+            + ", ".join(aggregate_cast_ids[:8])
+            + ("..." if len(aggregate_cast_ids) > 8 else "")
+        )
+    missing_cast_ids = sorted(
+        cid for cid in referenced_cast_ids - declared_cast_ids
+        if not _is_aggregate_cast_identifier(cid)
+    )
+    if missing_cast_ids:
+        issues.append(
+            "scene/staging references missing individual ///CAST declaration(s): "
+            + ", ".join(missing_cast_ids[:8])
+            + ("..." if len(missing_cast_ids) > 8 else "")
+        )
+
     return issues
+
+
+def _slug_id(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "_", str(value or "").strip().lower()).strip("_")
+    return slug or "unknown"
+
+
+def _compact_name(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", str(value or "").strip().lower())
+
+
+def _parse_pipe_tag_fields(body: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    for segment in (body.split(" | ") if " | " in body else body.split("|")):
+        segment = segment.strip()
+        match = re.match(r"([\w\-]+)\s*=\s*(.*)$", segment)
+        if match:
+            fields[match.group(1).strip()] = match.group(2).strip()
+    return fields
+
+
+def _synthetic_phase1_cast_tag(cast_id: str, name: str) -> str:
+    display = name.strip() or cast_id.removeprefix("cast_").replace("_", " ").title()
+    return (
+        f"///CAST: id={cast_id} | name={display} | role=supporting | "
+        "gender=unspecified | age=adult | build=average | "
+        "hair=source-appropriate,source-appropriate,source-appropriate | "
+        "skin=source-appropriate | clothing=source-appropriate attire | "
+        "clothing_style=source-appropriate | clothing_fabric=source-appropriate | "
+        "footwear=practical footwear | accessories=none | "
+        "personality=source-indicated | "
+        f"wardrobe=Source-appropriate attire for {display} inferred from source context | "
+        "arc=source-supported presence -> source-supported outcome | state_tags=base"
+    )
+
+
+def _synthetic_phase1_location_tags(location_id: str, name: str) -> list[str]:
+    display = name.strip() or location_id.removeprefix("loc_").replace("_", " ").title()
+    lowered = display.lower()
+    loc_type = "exterior" if any(token in lowered for token in ("forest", "rooftop", "mountain", "street", "arena")) else "interior"
+    return [
+        (
+            f"///LOCATION: id={location_id} | name={display} | type={loc_type} | "
+            "atmosphere=source-grounded atmosphere | material_palette=source-grounded materials | "
+            "architecture=source-grounded architecture | flora=source-grounded flora | "
+            f"description=Source-derived setting for {display}"
+        ),
+        f"///LOCATION_DIR: id={location_id} | direction=north | description={display} north view | features=source-grounded features | depth=foreground,midground,background",
+        f"///LOCATION_DIR: id={location_id} | direction=south | description={display} south view | features=source-grounded features | depth=foreground,midground,background",
+        f"///LOCATION_DIR: id={location_id} | direction=east | description={display} east view | features=source-grounded features | depth=foreground,midground,background",
+        f"///LOCATION_DIR: id={location_id} | direction=west | description={display} west view | features=source-grounded features | depth=foreground,midground,background",
+    ]
+
+
+def _phase1_scene_mood(arc_position: str) -> tuple[str, str]:
+    arc = str(arc_position or "").strip().lower()
+    if arc == "opening":
+        return "energetic,introducing", "measured"
+    if arc == "turn":
+        return "tense,revealing", "tense"
+    if arc == "falling":
+        return "urgent,emotional", "frenetic"
+    if arc == "close":
+        return "redemptive,alert", "slow-burn"
+    return "dramatic,rising", "measured"
+
+
+def _phase1_scene_int_ext(location_hint: str) -> str:
+    lowered = str(location_hint or "").lower()
+    if any(token in lowered for token in ("forest", "rooftop", "mountain", "street", "arena")):
+        return "EXT"
+    if " and " in lowered or "/" in lowered:
+        return "INT/EXT"
+    return "INT"
+
+
+def _phase1_props_for_scene(summary: str, prop_ids: set[str]) -> list[str]:
+    lowered = str(summary or "").lower()
+    props: list[str] = []
+    rules = (
+        ("poster", "prop_red_ranger_poster"),
+        ("dagger", "prop_dagger_message"),
+        ("solstice", "prop_solstice_coin"),
+        ("coin", "prop_power_coins"),
+        ("morph", "prop_power_coins"),
+        ("ranger", "prop_power_coins"),
+    )
+    for token, prop_id in rules:
+        if token in lowered and prop_id in prop_ids and prop_id not in props:
+            props.append(prop_id)
+    return props
+
+
+def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]:
+    """Use scene_map.json as a structural backstop for truncated Stage 1 output."""
+    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
+    scene_map_path = project_dir / "source_files" / "scene_map.json"
+    if not skeleton_path.exists() or not scene_map_path.exists():
+        return {"applied": False, "reason": "missing_inputs"}
+
+    text = skeleton_path.read_text(encoding="utf-8", errors="replace")
+    try:
+        scene_map = json.loads(scene_map_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return {"applied": False, "reason": f"scene_map_parse_error:{exc}"}
+    mapped_scenes = scene_map.get("scenes") if isinstance(scene_map, dict) else None
+    if not isinstance(mapped_scenes, list) or not mapped_scenes:
+        return {"applied": False, "reason": "empty_scene_map"}
+
+    scene_count = len(re.findall(r"^///SCENE:\s*", text, re.MULTILINE))
+    needs_repair = scene_count < len(mapped_scenes) or any(
+        re.search(pattern, text, re.IGNORECASE)
+        for pattern in (
+            r"Repeat full block",
+            r"same pattern for brevity",
+            r"Additional .* follow",
+            r"Continuing for all",
+        )
+    )
+    if not needs_repair:
+        return {"applied": False, "reason": "not_needed"}
+
+    cast_fields_by_id: dict[str, dict[str, str]] = {}
+    cast_id_by_name: dict[str, str] = {}
+    for match in re.finditer(r"^///CAST:\s*(.+)$", text, re.MULTILINE):
+        fields = _parse_pipe_tag_fields(match.group(1))
+        cast_id = fields.get("id") or ""
+        if not cast_id:
+            continue
+        cast_fields_by_id[cast_id] = fields
+        name_key = _compact_name(fields.get("name") or cast_id.removeprefix("cast_"))
+        if name_key:
+            cast_id_by_name[name_key] = cast_id
+
+    location_fields_by_id: dict[str, dict[str, str]] = {}
+    location_id_by_name: dict[str, str] = {}
+    for match in re.finditer(r"^///LOCATION:\s*(.+)$", text, re.MULTILINE):
+        fields = _parse_pipe_tag_fields(match.group(1))
+        location_id = fields.get("id") or ""
+        if not location_id:
+            continue
+        location_fields_by_id[location_id] = fields
+        name_key = _compact_name(fields.get("name") or location_id.removeprefix("loc_"))
+        if name_key:
+            location_id_by_name[name_key] = location_id
+
+    prop_ids = {
+        fields.get("id") or ""
+        for fields in (
+            _parse_pipe_tag_fields(match.group(1))
+            for match in re.finditer(r"^///PROP:\s*(.+)$", text, re.MULTILINE)
+        )
+    }
+    prop_ids.discard("")
+
+    extra_cast_tags: list[str] = []
+    extra_location_tags: list[str] = []
+
+    def cast_id_for_name(name: str) -> str:
+        key = _compact_name(name)
+        if key in cast_id_by_name:
+            return cast_id_by_name[key]
+        cast_id = "cast_" + _slug_id(name)
+        if cast_id not in cast_fields_by_id:
+            cast_fields_by_id[cast_id] = {"id": cast_id, "name": name}
+            cast_id_by_name[key] = cast_id
+            extra_cast_tags.append(_synthetic_phase1_cast_tag(cast_id, name))
+        return cast_id
+
+    def location_id_for_hint(hint: str) -> str:
+        key = _compact_name(hint)
+        if key in location_id_by_name:
+            return location_id_by_name[key]
+        for name_key, location_id in location_id_by_name.items():
+            if name_key and (name_key in key or key in name_key):
+                return location_id
+        location_id = "loc_" + _slug_id(hint)
+        if location_id not in location_fields_by_id:
+            location_fields_by_id[location_id] = {"id": location_id, "name": hint}
+            location_id_by_name[key] = location_id
+            extra_location_tags.extend(_synthetic_phase1_location_tags(location_id, hint))
+        return location_id
+
+    scene_blocks: list[str] = ["## E. Per-Scene Construction Specs — ///SCENE, ///SCENE_STAGING, ///DLG Tags"]
+    for raw_scene in mapped_scenes:
+        if not isinstance(raw_scene, dict):
+            continue
+        try:
+            scene_number = int(raw_scene.get("scene_number") or 0)
+        except (TypeError, ValueError):
+            continue
+        if scene_number <= 0:
+            continue
+        scene_id = f"scene_{scene_number:02d}"
+        title = str(raw_scene.get("title") or f"Scene {scene_number}").strip()
+        location_hint = str(raw_scene.get("location_hint") or "Source Setting").strip()
+        location_id = location_id_for_hint(location_hint)
+        cast_ids = [
+            cast_id_for_name(str(name).strip())
+            for name in (raw_scene.get("cast_hint") or [])
+            if str(name).strip()
+        ]
+        cast_ids = [cid for cid in cast_ids if not _is_aggregate_cast_identifier(cid)]
+        if not cast_ids and cast_fields_by_id:
+            cast_ids = [next(iter(cast_fields_by_id))]
+        summary = str(raw_scene.get("summary") or "").strip()
+        props = _phase1_props_for_scene(summary + " " + title, prop_ids)
+        mood, pacing = _phase1_scene_mood(str(raw_scene.get("arc_position") or ""))
+        time_of_day = str(raw_scene.get("time_of_day_hint") or "indeterminate").strip()
+        cast_states = ",".join(f"{cid}:base" for cid in cast_ids)
+        cast_csv = ",".join(cast_ids)
+        prop_csv = ",".join(props)
+        scene_blocks.append("")
+        scene_blocks.append(
+            f"///SCENE: id={scene_id} | title={title} | location={location_id} | "
+            f"time_of_day={time_of_day} | int_ext={_phase1_scene_int_ext(location_hint)} | "
+            f"cast={cast_csv} | mood={mood} | pacing={pacing} | "
+            f"cast_states={cast_states} | props={prop_csv} | provenance=source"
+        )
+        scene_blocks.append(f"///SCENE_STAGING: id={scene_id} | location={location_id}")
+        staging_targets = cast_ids[:4]
+        if staging_targets:
+            start = " | ".join(
+                f"{cid}=frame_{'left' if idx % 3 == 0 else 'center' if idx % 3 == 1 else 'right'},scene,three_quarter_right,forward"
+                for idx, cid in enumerate(staging_targets)
+            )
+            mid = " | ".join(
+                f"{cid}=frame_{'right' if idx % 3 == 0 else 'left' if idx % 3 == 1 else 'center'},scene,profile_left,at_target"
+                for idx, cid in enumerate(staging_targets)
+            )
+            end = " | ".join(
+                f"{cid}=frame_{'center' if idx % 2 == 0 else 'right'},scene,three_quarter_left,forward"
+                for idx, cid in enumerate(staging_targets)
+            )
+        else:
+            start = mid = end = "audience=frame_center,scene,forward,forward"
+        scene_blocks.extend([f"| start: {start}", f"| mid: {mid}", f"| end: {end}"])
+        source_lines = raw_scene.get("source_lines") or []
+        line_span = ""
+        if isinstance(source_lines, list) and len(source_lines) >= 2:
+            line_span = f" Source lines {source_lines[0]}-{source_lines[1]}."
+        scene_blocks.append(f"Entry conditions: Source-mapped scene begins at {location_hint}.{line_span}")
+        scene_blocks.append("Beats:")
+        scene_blocks.append(f"1. {summary or title}")
+        scene_blocks.append("2. Stage the scene so every listed individual cast member has separate blocking and continuity.")
+        scene_blocks.append("3. Close on the concrete change described by the source map.")
+        dialogue_hints = [
+            str(item).strip()
+            for item in (raw_scene.get("key_dialogue_hints") or [])
+            if str(item).strip()
+        ]
+        if dialogue_hints:
+            scene_blocks.append("Dialogue gists:")
+            speaker = cast_ids[0] if cast_ids else "unknown"
+            for index, hint in enumerate(dialogue_hints, start=1):
+                scene_blocks.append(
+                    f"///DLG: id=dlg_{scene_id}_{index:02d} | speaker={speaker} | gist={hint}"
+                )
+        else:
+            scene_blocks.append("Dialogue gists: none")
+        scene_blocks.append(f"Exit conditions: {summary or title}")
+        scene_blocks.append("Continuity carries forward: Preserve source chronology and all individual cast identities into the next scene.")
+        scene_blocks.append("Visual requirements: Source-grounded cinematic staging; no grouped cast entities.")
+
+    scene_blocks.extend([
+        "",
+        "## F. Continuity Chain",
+        "Continuity is keyed to source_files/scene_map.json scene order. Cast identities remain individual across all scenes; group/team concepts stay in prose or background action.",
+        "",
+        "## G. Creative Freedom Enforcement",
+        "Deterministic scene-map repair applied after the skeleton writer returned placeholders. No new source beats were invented; missing structural tags were rebuilt from scene_map.json.",
+    ])
+
+    split_match = re.search(r"^## E\. Per-Scene Construction Specs\b.*$", text, flags=re.MULTILINE)
+    prefix = text[:split_match.start()] if split_match else re.split(r"^///SCENE:\s", text, maxsplit=1, flags=re.MULTILINE)[0]
+    cleaned_prefix_lines = []
+    for line in prefix.splitlines():
+        if re.search(r"Additional .* follow|Continuing for all|same pattern for brevity|Repeat full block", line, re.IGNORECASE):
+            continue
+        cleaned_prefix_lines.append(line)
+    prefix = "\n".join(cleaned_prefix_lines).rstrip()
+
+    if extra_cast_tags:
+        marker = re.search(r"^## C\. Location Roster\b", prefix, flags=re.MULTILINE)
+        insert = "\n\n".join(extra_cast_tags) + "\n\n"
+        if marker:
+            prefix = prefix[:marker.start()] + insert + prefix[marker.start():]
+        else:
+            prefix += "\n\n" + insert
+
+    if extra_location_tags:
+        marker = re.search(r"^## D\. Prop Roster\b", prefix, flags=re.MULTILINE)
+        insert = "\n".join(extra_location_tags) + "\n\n"
+        if marker:
+            prefix = prefix[:marker.start()] + insert + prefix[marker.start():]
+        else:
+            prefix += "\n\n" + insert
+
+    repaired_text = prefix + "\n\n" + "\n".join(scene_blocks).strip() + "\n"
+    skeleton_path.write_text(repaired_text, encoding="utf-8")
+    return {
+        "applied": True,
+        "scene_count": len(mapped_scenes),
+        "added_cast": len(extra_cast_tags),
+        "added_locations": len(extra_location_tags),
+    }
 
 
 def _assemble_creative_output_from_drafts(project_dir: Path, scene_numbers: list[int]) -> Path:
@@ -3829,19 +4262,20 @@ def _stub_frame_contract_for_legacy(
     mood_csv = scene_fields.get("mood", "neutral")
 
     if n_cast >= 3:
-        shot = "MWS"
+        shot = "wide"
     elif n_cast == 2:
-        shot = "TWO_SHOT"
+        shot = "medium_two_shot"
     elif n_cast == 1:
-        shot = "MS"
+        shot = "medium"
     else:
-        shot = "WS"
+        shot = "wide"
 
-    movement = "static" if pacing in {"measured", "slow-burn"} else "handheld"
+    movement = "static" if pacing in {"measured", "slow-burn"} else "tracking"
     coverage = "primary" if has_dlg else "none"
-    coverage_anchor = cast_list[0] if has_dlg and cast_list else "none"
+    coverage_anchor = cast_list[0] if has_dlg and cast_list else "action_only"
     pov_owner = cast_list[0] if cast_list else "observer"
-    primary = cast_list[0] if cast_list else "subject"
+    focus = "character" if cast_list else "environment"
+    visual_flow = "dialogue" if has_dlg else ("establishment" if local_frame == 1 else "motion")
 
     lines = [
         f"///FRAME_CONTRACT: scene_id={scene_id} | local_frame={local_frame}",
@@ -3852,12 +4286,12 @@ def _stub_frame_contract_for_legacy(
             f"camera-direction {cam}; mood {mood_csv}"
         ),
         "| suggested_duration: 4",
-        "| visual_flow_element: continuation",
+        f"| visual_flow_element: {visual_flow}",
         "| emotional_arc: static",
         f"| composition.shot: {shot}",
         "| composition.angle: eye_level",
         f"| composition.movement: {movement}",
-        f"| composition.focus: {primary}",
+        f"| composition.focus: {focus}",
         "| composition.placement: centered",
         f"| composition.grouping: {'ensemble' if n_cast > 1 else 'solo'}",
         "| composition.blocking: natural staging",
@@ -3990,7 +4424,137 @@ def _repair_creative_output_parity(text: str) -> str:
         except Exception:
             pass
 
-    return "\n".join(out)
+    # Pass 2: backfill missing required keys in any FRAME_CONTRACT block
+    # the LLM emitted. The legacy prompt drops a key occasionally
+    # (`directing.movement_motivation` is the most common). The quality
+    # gate then rejects the whole project. Mirroring option-1's
+    # mechanical-parity philosophy: don't ask the LLM to emit each key
+    # without fail — derive missing ones from defaults so structural
+    # validity is guaranteed.
+    repaired_text = "\n".join(out)
+    repaired_text, key_backfill_count = _backfill_missing_contract_keys(repaired_text)
+    if key_backfill_count:
+        try:
+            log(
+                f"Phase 2 parity repair: backfilled {key_backfill_count} missing "
+                f"required key(s) across malformed FRAME_CONTRACT block(s)"
+            )
+        except Exception:
+            pass
+    return repaired_text
+
+
+# Required FRAME_CONTRACT keys per quality_gate_phase_2's contract.
+# Mirror exactly — drift between the gate's set and this set lets a
+# project pass repair but fail the gate, which is the failure mode this
+# repair is supposed to prevent.
+_REQUIRED_CONTRACT_KEYS: tuple[str, ...] = (
+    "action_summary",
+    "video_optimized_prompt_block",
+    "suggested_duration",
+    "visual_flow_element",
+    "emotional_arc",
+    "composition.shot",
+    "composition.angle",
+    "composition.movement",
+    "composition.focus",
+    "environment.lighting.direction",
+    "environment.lighting.quality",
+    "environment.atmosphere.ambient_motion",
+    "background.visible_description",
+    "background.background_action",
+    "background.depth_layers",
+    "directing.dramatic_purpose",
+    "directing.beat_turn",
+    "directing.pov_owner",
+    "directing.viewer_knowledge_delta",
+    "directing.tension_source",
+    "directing.camera_motivation",
+    "directing.movement_motivation",
+    "dialogue.coverage",
+)
+
+# Stub defaults for each required key — used when the LLM-emitted contract
+# is missing a value for it. Choose plausible neutrals that the controlled-
+# vocabulary check accepts.
+_CONTRACT_KEY_DEFAULTS: dict[str, str] = {
+    "action_summary": "scene beat continues",
+    "video_optimized_prompt_block": "subject in scene; ambient lighting; neutral mood",
+    "suggested_duration": "4",
+    "visual_flow_element": "motion",
+    "emotional_arc": "static",
+    "composition.shot": "medium",
+    "composition.angle": "eye_level",
+    "composition.movement": "static",
+    "composition.focus": "character",
+    "environment.lighting.direction": "ambient",
+    "environment.lighting.quality": "soft",
+    "environment.atmosphere.ambient_motion": "still",
+    "background.visible_description": "scene location",
+    "background.background_action": "ambient",
+    "background.depth_layers": "near, mid, far",
+    "directing.dramatic_purpose": "beat continuation",
+    "directing.beat_turn": "frame beat",
+    "directing.pov_owner": "observer",
+    "directing.viewer_knowledge_delta": "none",
+    "directing.tension_source": "scene tension",
+    "directing.camera_motivation": "scene continuity",
+    "directing.movement_motivation": "scene continuity",
+    "dialogue.coverage": "none",
+}
+
+
+def _backfill_missing_contract_keys(text: str) -> tuple[str, int]:
+    """For each ///FRAME_CONTRACT block, append `| key: default` lines for any
+    required key that's missing. Returns the patched text + total backfills."""
+    if not text:
+        return text, 0
+
+    lines = text.split("\n")
+    total_backfilled = 0
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if not _FRAME_CONTRACT_HEADER_RE.match(line):
+            out.append(line)
+            i += 1
+            continue
+        # Walk the block: header + every following `| key: value` continuation
+        # line, until a non-pipe non-blank line (marker/scene/etc) breaks it.
+        block_start = i
+        out.append(line)
+        i += 1
+        present_keys: set[str] = set()
+        while i < len(lines):
+            cont = lines[i]
+            stripped = cont.lstrip()
+            if stripped == "":
+                # Blank line — block continues only if next line is `|`
+                if i + 1 < len(lines) and lines[i + 1].lstrip().startswith("|"):
+                    out.append(cont)
+                    i += 1
+                    continue
+                # End of block
+                break
+            if not stripped.startswith("|"):
+                break
+            # `| key: value`
+            m = re.match(r"\|\s*([^:]+?)\s*:\s*(.*)$", stripped)
+            if m:
+                present_keys.add(m.group(1).strip())
+            out.append(cont)
+            i += 1
+        # Backfill missing keys before continuing
+        missing = [k for k in _REQUIRED_CONTRACT_KEYS if k not in present_keys]
+        for key in missing:
+            out.append(f"| {key}: {_CONTRACT_KEY_DEFAULTS[key]}")
+            total_backfilled += 1
+        if missing:
+            # Include marker so it's traceable in logs
+            out.append("| _backfilled: " + ",".join(missing))
+        # Keep walking from where we left off
+    return "\n".join(out), total_backfilled
 
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -4226,6 +4790,8 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
         "Stop after the skeleton is complete and update your state.\n\n"
         "NON-NEGOTIABLE OUTPUT CONTRACT:\n"
         "- Write every required ///CAST, ///LOCATION, ///LOCATION_DIR, ///PROP, and ///SCENE tag explicitly.\n"
+        "- One cast ID equals one persona/body/voice/continuity track. Split Reporter 1 and Reporter 2 into separate ///CAST tags; named individuals such as Zane must have their own ///CAST tag.\n"
+        "- Never use aggregate cast IDs such as cast_reporters, cast_team, cast_all, cast_all_rangers, cast_crowd, cast_students, or cast_guards. True crowds are background action, not cast entities.\n"
         "- If you claim N scenes, you must emit N distinct explicit ///SCENE blocks and N distinct scene sections.\n"
         "- Do NOT summarize omitted sections.\n"
         "- Do NOT write placeholder notes like 'additional scenes follow', 'remaining scenes cover', "
@@ -4265,7 +4831,12 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
         result = run_agent(
             f"prose_worker_scene_{scene_num:02d}", prompt_file,
             dry_run=dry_run, prompt_prefix=prose_prefix,
-            model=PHASE_2_PROSE_MODEL,
+            # Stage 1 (this prose worker is invoked from phase_1_narrative)
+            # eats the heavier slice and authors all schema-required detail
+            # in a single emission. Stage 2's REP loop stays on the lighter
+            # model and only does continuity/enrichment over an already-
+            # authored output.
+            model=PHASE_1_OUTLINE_MODEL,
             timeout=300,
         )
         return scene_num, result, worker_timer
@@ -4442,6 +5013,22 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
                     f"{reused_from.name}"
                 )
 
+    if not dry_run and skeleton_path.exists():
+        repair_result = _phase_1_repair_skeleton_from_scene_map(base)
+        if repair_result.get("applied"):
+            log_warn(
+                "Applied deterministic scene-map repair to outline_skeleton.md "
+                f"({repair_result.get('scene_count', '?')} scene(s), "
+                f"added_cast={repair_result.get('added_cast', 0)}, "
+                f"added_locations={repair_result.get('added_locations', 0)})"
+            )
+        final_skeleton_issues = _phase_1_skeleton_issues(base)
+        if final_skeleton_issues:
+            fail(
+                "Phase 1 skeleton quality failed after correction/repair:\n"
+                + "\n".join(f"- {issue}" for issue in final_skeleton_issues)
+            )
+
     state = _checkpoint("skeleton_complete")
     if SKELETON_ONLY_MODE:
         if not dry_run:
@@ -4601,6 +5188,9 @@ def _spawn_prose_worker(scene_num: int, *, prompt_file: str, dry_run: bool, coor
         "facing_towards:Name One=three_quarter_right,Name Two=profile_left | "
         "eye_direction:Name One=forward,Name Two=downward\n"
         "Use /// cam:north only when no cast is visible. Add | dlg to the marker when the following paragraph contains spoken dialogue.\n"
+        "Every cast marker and cast.cast_id contract group must refer to one individual persona from the skeleton, never a group/cohort. "
+        "Split shared-role people into their canonical individual ids/names (for example Reporter 1 and Reporter 2), preserve named individuals such as Zane, "
+        "and never emit aggregate cast references like cast_reporters, cast_team, cast_all, cast_all_rangers, or cast_crowd. Use background action for true crowds.\n"
         "Do NOT use numbered list labels such as 1. or bracketed [CAMERA NORTH] text as frame boundaries; those do not parse.\n"
         "Do NOT emit empty standalone ///DLG lines in scene drafts; keep dialogue inside a | dlg frame paragraph.\n"
         "Dialogue inside a | dlg frame must use: SPEAKER NAME on its own line, optional (performance) on the next line, "

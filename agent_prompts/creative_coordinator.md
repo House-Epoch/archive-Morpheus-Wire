@@ -246,6 +246,7 @@ Before you write any `///CAST`, `///LOCATION`, or `///PROP` tag, walk the source
 
 **Pass 1 — enumerate all candidate entities.** Read source_files end-to-end and list every:
 - **Character ever named, addressed by name, spoken to, spoken about, or implied to be present.** Includes minor characters, voice-only characters, characters who appear in flashback or dialogue reference, and unnamed characters with a clear role ("the bartender", "the smiling stranger", "the radio announcer"). Each becomes a candidate `///CAST`.
+- **One physical persona = one `///CAST` tag.** Never combine multiple people into one cast entity. If the source has "Reporter 1" and "Reporter 2", emit `cast_reporter_1` and `cast_reporter_2`, not `cast_reporters`. If it names or stages Zane, emit `cast_zane`. If several Rangers, guards, students, or civilians matter individually, split them into individual cast IDs. If a group has no individual action, dialogue, or continuity, keep it as crowd/background description, not as a `///CAST` tag.
 - **Environment ever entered, referenced as the current setting, or framed as a place a character can see/cross to.** Includes interiors, exteriors, vehicles a scene plays inside (a moving train compartment is a location), and named sub-spaces (the kitchen of the house, the rooftop of the observatory, the alley behind the bar). Each becomes a candidate `///LOCATION`.
 - **Object that drives a beat, gets handled, gets exchanged, gets destroyed, or carries narrative significance.** Each becomes a candidate `///PROP`.
 
@@ -253,6 +254,7 @@ Before you write any `///CAST`, `///LOCATION`, or `///PROP` tag, walk the source
 
 For each candidate cast:
 - Decide if they need a `///CAST` tag at all (background extras with no narrative weight can be elided, but anyone who speaks or is named must have one).
+- Reject aggregate cast IDs before drafting. Forbidden parser cast IDs include `cast_reporters`, `cast_students`, `cast_guards`, `cast_rangers`, `cast_team`, `cast_all`, `cast_all_rangers`, `cast_crowd`, `cast_family`, and any other plural/team/cohort label. Use individual IDs for individual people, or non-cast background prose for true crowds.
 - Scan the source ONLY for **wardrobe/clothing changes** ("she changed into the formal robes", "he buttoned a clean shirt over the bandage") and **physical condition / damage** ("rain-soaked", "blood-streaked", "bandaged", "dust-caked", "muddy", "transformed"). Each distinct CLOTHING SWAP or BODILY CONDITION becomes a `state_tag`. Do NOT create variants for emotional state, time-of-day mood, or arc-point feelings — those are expressed per-frame via `cast.<id>.emotion` and `cast.<id>.posture`, not via a separate reference image. The base appearance is always implied as `state_tags=base,...`.
 - Identification cue: if the source ever describes the character looking different from their base appearance in a frame the camera will land on, you owe a state_tag for that visual.
 
@@ -357,6 +359,8 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 ```
 
 **Every character MUST have a `///CAST` tag.** If the source material specifies clothing, use it. If not, infer from era, culture, and role.
+
+**Atomic cast identity rule.** A `///CAST` ID represents exactly one persona with one body, one voice, and one continuity track. Do not use plural, cohort, or team cast IDs. Reporter 1 and Reporter 2 are two cast tags; Zane is a cast tag when present; "the reporters" as a faceless crowd is background action, not a cast entity. Scene `cast=` lists and `cast_states=` entries may only reference individual `///CAST` IDs declared in this roster.
 
 #### C. Location Roster — `///LOCATION` and `///LOCATION_DIR` Tags
 
@@ -892,6 +896,8 @@ Before writing final state and exiting, you MUST evaluate your own output. This 
 
 **Tag validation checks (NEW — run these first):**
 - Does every character in the skeleton have a `///CAST` tag with all REQUIRED fields (`id`, `name`, `role`, `gender`, `age`, `build`, `hair`, `skin`, `clothing`, `personality`, `wardrobe`)?
+- Does every named, addressed, speaking, or staged individual have their own `///CAST` tag? Named characters such as Zane must not appear only in `///SCENE` or `///SCENE_STAGING`; they need a roster entry.
+- Are all `///CAST`, scene `cast=`, and `cast_states=` references atomic individuals? Fail and rewrite any aggregate/plural cast ID such as `cast_reporters`, `cast_team`, `cast_all`, `cast_all_rangers`, `cast_crowd`, `cast_students`, or `cast_guards`.
 - Does every location have a `///LOCATION` tag with all REQUIRED fields (`id`, `name`, `type`, `atmosphere`, `description`)?
 - Does every location have at least one `///LOCATION_DIR` tag? Does every direction referenced in a beat have a `///LOCATION_DIR` tag?
 - Does every scene have a `///SCENE` tag with all REQUIRED fields, especially `time_of_day`?
@@ -899,6 +905,7 @@ Before writing final state and exiting, you MUST evaluate your own output. This 
 - Does every cast-visible `///` frame marker include `looking_at:{...}`, `facing_towards:{...}`, and `eye_direction:{...}` fields? Frames without these fields generate with no character blocking guidance. This is a CRITICAL quality failure.
 - Do all `///DLG` tags have valid `src_lines` that reference real line numbers in `creative_output.md`?
 - Do all entity IDs cross-reference correctly? (e.g. `cast` field in `///SCENE` references IDs from `///CAST` tags, `location` references a `///LOCATION` id)
+- Do any scene or staging fields reference a cast ID not declared by a `///CAST` tag? If yes, either add the missing individual cast declaration or remove the reference as background-only. Never solve this by replacing a missing person with a group ID.
 
 **Prose and structural checks:**
 - Does `creative_output.md` cover ALL scenes defined in the skeleton? Every scene in `outline_skeleton.md` must have a corresponding fully-written scene in the final assembly.
@@ -986,6 +993,7 @@ Your `creative_output.md` is the single authoritative creative work. Everything 
 
 **For this to work, your output must:**
 - Have a `///CAST` tag for every character with all required fields
+- Keep every cast ID atomic: one persona per ID, no plural/team/crowd cast IDs, and no missing named characters referenced only in scenes
 - Have a `///LOCATION` tag for every location with `///LOCATION_DIR` tags for every direction used
 - Have a `///PROP` tag for every significant prop
 - Have a `///SCENE` tag at the start of every scene in both skeleton and `creative_output.md`

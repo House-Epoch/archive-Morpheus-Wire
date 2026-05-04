@@ -53,6 +53,18 @@ Structured JSON. Exactly N marker objects.
 
 - Every cast id in `cast_in_frame` MUST be in `cast_roster` —
   the schema enum enforces this; you cannot emit a non-canonical id.
+- `cast_roster` is an atomic-persona roster: each `cast_<id>` is one
+  body, one voice, one continuity track. Never create or request group
+  ids such as `cast_reporters`, `cast_team`, `cast_all`,
+  `cast_all_rangers`, `cast_crowd`, `cast_students`, or
+  `cast_guards`.
+- If two individually meaningful people share a role, they must already
+  appear as separate roster ids (`cast_reporter_1`,
+  `cast_reporter_2`). Put both ids in `cast_in_frame` when both are
+  visible. Named individuals such as `cast_zane` must remain individual
+  cast ids, never folded into a group.
+- True crowds with no individual continuity belong in background action
+  or a generic `looking_at_map` noun like "crowd"; they are not cast ids.
 - Every prop id in `prop_in_frame` MUST be in `prop_roster`.
 - `cast_in_frame` length must be ≥1 (a frame with no visible cast
   is rare — use it only when narratively justified).

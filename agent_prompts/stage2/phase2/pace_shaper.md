@@ -12,7 +12,8 @@ proposals for two craft concerns:
 
 2. **Shot variation** — adjacent frames should not repeat the
    same `composition.shot` more than 2 in a row. The "TV
-   coverage" trap is shooting MS-MS-MS-MS for the whole scene.
+   coverage" trap is shooting medium-medium-medium-medium for
+   the whole scene.
 
 #include shared/cinematic_grammar.md
 
@@ -44,7 +45,7 @@ proposals for two craft concerns:
       "frame_id": "<id>",
       "current_shot": "<value>",
       "proposed_shot": "<value>",
-      "reason": "<3rd consecutive MS / repeat of previous angle>"
+      "reason": "<3rd consecutive medium / repeat of previous angle>"
     }
   ]
 }
@@ -74,7 +75,7 @@ frames are *doing* (a frame whose `directing.dramatic_purpose
 Flag when:
 - 3+ adjacent frames carry the same `composition.shot`
 - 4+ adjacent frames carry the same `composition.angle`
-- An "action" or "kinetic" scene has <30% dynamic shots
-  (CU/MCU/MS only is the failure mode)
+- An "action" or "kinetic" scene has <30% dynamic shot language
+  (`medium`/`close_up` only is the failure mode)
 
 Empty adjustments arrays are valid output — clean scenes ship.

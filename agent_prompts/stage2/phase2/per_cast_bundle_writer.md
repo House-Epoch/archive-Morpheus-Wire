@@ -24,6 +24,12 @@ You receive:
 - `looking_at_hint` from the Scene Stager's marker (canonical
   target if specified)
 
+The `cast_id` you own is one individual persona, never a group. Do
+not describe your owned cast as "the reporters", "the team", "all
+Rangers", "the crowd", or any plural cohort. If the source contains
+two people with the same role, each must have its own separate bundle
+under its own canonical id.
+
 ## Output
 
 Structured JSON. EVERY field below is required; the schema's
@@ -39,7 +45,7 @@ enums will reject invalid values.
     "eye_direction":    "forward|at_camera|closed|glancing_left|glancing_right|glancing_up|glancing_down|at_target",
     "looking_at":       "<cast_<id> | prop_<id> | off_screen | camera | <noun phrase>>",
     "posture":          "standing|sitting|crouching|kneeling|lying|walking|running|leaning|hunched|falling|striking|lunging",
-    "frame_role":       "primary_focus|secondary|background|speaking|reacting|interacting",
+    "frame_role":       "subject|object|background|partial|referenced",
     "emotion":          "<single word; controlled by minimal vocab>",
     "emotion_intensity": <number 0.0-1.0>,
     "action":           "<single verb-phrase, present-tense, ≤200 chars>"
@@ -51,15 +57,17 @@ enums will reject invalid values.
 
 Walk these in order:
 
-1. **`frame_role`** — what is this cast doing in this frame?
-   primary_focus = the frame is about them. secondary = paired
-   listener. reacting = visible reaction shot. speaking = active
-   dialogue delivery. interacting = engaged with prop/other cast
-   without primary focus. background = present but not driving.
+1. **`frame_role`** — how this cast participates visually in this
+   frame. subject = camera focus / grammatical agent. object =
+   action or attention is directed at them. background = visible
+   but not focal. partial = partly visible (OTS back/head/hand).
+   referenced = mentioned or heard but not physically visible.
+   Dialogue delivery is encoded by `dialogue.coverage`, not by
+   inventing a cast frame_role.
 
-2. **`screen_position`** — 2D anchor. primary_focus often gets
-   third-positions; reacting often gets paired opposite of the
-   speaker; background goes to background/midground.
+2. **`screen_position`** — 2D anchor. subjects often get
+   third-positions; objects/listeners often get paired opposite
+   the subject; background goes to background/midground.
 
 3. **`facing_direction`** — toward target → three_quarter_* or
    profile_*. toward camera → forward. away → backward.
@@ -121,3 +129,6 @@ ceremonial-still beats).
 - Don't emit prose
 - Don't invent cast_ids — the schema enum constrains you to the
   one you own
+- Don't turn multiple people into one bundle. If this id ever looks like
+  a group/cohort label, keep the output valid for the single id you were
+  assigned and rely on the coordinator to repair the roster.

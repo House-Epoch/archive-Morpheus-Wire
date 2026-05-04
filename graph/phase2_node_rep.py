@@ -26,19 +26,17 @@ node, each with exactly ONE narrow job:
        — prop.<prop_id>.{frame_role, screen_position, holder_cast_id,
                           condition, interacting_cast}
 
-  TIER 4  (parallel, scene-level)  ← reads T3 outputs
-    EyelineCoordinator × N_scenes  — proposes facing/screen_position
-                                      adjustments to satisfy 180° rule
-    PaceShaper × N_scenes          — proposes emotion_intensity arc + shot
-                                      variation adjustments
-
-  TIER 5  (parallel, project-level)  ← reads T1-T4
-    PropContinuityTracker × 1      — flags vanishing/swap/regression issues
-    CastStateTracker × 1           — flags state-tag transitions misaligned
+  REP WAVE (deterministic, post T3)  ← reads all local T2/T3 outputs
+    FrameContractCoordinator       — dialogue coverage, directing fields,
+                                      canonical shot/movement/focus values
+    EyelineCoordinator             — facing/screen_position adjustments
+    PaceShaper                     — shot variation adjustments
+    PropContinuityCoordinator      — holder visibility and transfer repairs
+    CastStateCoordinator           — required cast bundle field repairs
 
 Total agents per project: ~330 (vs 8 today).
 Convergence: deterministic per-tier (no rounds within a tier);
-T4 + T5 emit adjustments that are applied as ONE T3 repair pass.
+the REP wave records sensitivities and applies ONE bounded repair pass.
 
 The deterministic assembler (`assemble_creative_output`) builds
 `creative_output.md` from per-agent structured outputs — the LLM
@@ -67,16 +65,57 @@ REP coordinator. Default is the new node-REP shape.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
+import math
 import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional, Protocol
+from typing import Any, Awaitable, Callable, Optional, Protocol
+
+from screenwire_contracts import normalize_frame_budget
 
 
 logger = logging.getLogger("graph.phase2_node_rep")
+
+_AGGREGATE_CAST_TOKENS = {
+    "all",
+    "audience",
+    "bystanders",
+    "children",
+    "citizens",
+    "civilians",
+    "classmates",
+    "cohort",
+    "crowd",
+    "crowds",
+    "crew",
+    "ensemble",
+    "extras",
+    "family",
+    "fighters",
+    "guards",
+    "henchmen",
+    "kids",
+    "monsters",
+    "officers",
+    "parents",
+    "patrons",
+    "police",
+    "rangers",
+    "reporters",
+    "soldiers",
+    "spectators",
+    "staff",
+    "students",
+    "team",
+    "teams",
+    "villagers",
+    "villains",
+    "warriors",
+}
 
 
 # ─── Models ────────────────────────────────────────────────────────────────
@@ -85,6 +124,9 @@ PHASE2_NODE_MODEL = "grok-4-1-fast-reasoning"
 PHASE2_NODE_TEMPERATURE = 0.4
 PHASE2_NODE_MAX_TOKENS = 1500
 PHASE2_NODE_MAX_CONCURRENT = 24
+PHASE2_NODE_RETRY_WAVES = 2
+DIALOGUE_MIN_SUGGESTED_DURATION = 2
+DIALOGUE_MAX_SUGGESTED_DURATION = 10
 
 
 # ─── Controlled vocabularies (mirrors graph.schema + counterwave) ──────────
@@ -110,29 +152,26 @@ SCREEN_POS_VOCAB = [
     "frame_right_quarter", "frame_right_third",
     "background", "midground", "foreground", "off_screen",
 ]
-CAST_FRAME_ROLE_VOCAB = [
-    "primary_focus", "secondary", "background",
-    "speaking", "reacting", "interacting",
-]
+CAST_FRAME_ROLE_VOCAB = ["subject", "object", "background", "partial", "referenced"]
 PROP_FRAME_ROLE_VOCAB = [
-    "held", "interacting", "focal_object", "midground",
-    "background", "off_screen", "absent",
+    "active_held", "active_focal", "passive_present", "transferred", "introduced",
 ]
-SHOT_VOCAB = ["ECU", "CU", "MCU", "MS", "MWS", "WS", "EWS", "OTS", "INS", "POV", "TWO_SHOT"]
-ANGLE_VOCAB = ["eye_level", "low", "high", "dutch", "birds_eye", "over_the_shoulder"]
-MOVEMENT_VOCAB = ["static", "handheld", "tracking", "dolly", "crane", "steadicam"]
+SHOT_VOCAB = ["wide", "medium", "medium_two_shot", "close_up"]
+ANGLE_VOCAB = ["eye_level", "low", "high", "dutch"]
+MOVEMENT_VOCAB = ["static", "slow_push", "tracking", "pan"]
+FOCUS_VOCAB = ["character", "environment", "prop", "relationship"]
 LIGHTING_DIR_VOCAB = ["top", "side_left", "side_right", "side_raking", "back", "rim", "under", "ambient", "split"]
 LIGHTING_QUAL_VOCAB = ["harsh", "soft", "diffused", "dappled", "volumetric", "flickering"]
 EMOTIONAL_ARC_VOCAB = ["rising", "falling", "static", "peak", "release"]
 DIALOGUE_COVERAGE_VOCAB = ["none", "primary", "reaction", "listener", "under_dialogue"]
-VISUAL_FLOW_VOCAB = ["establishment", "continuation", "reveal", "action", "reaction", "close"]
+VISUAL_FLOW_VOCAB = ["establishment", "motion", "dialogue", "reaction", "action", "weight"]
 CAM_DIRECTION_VOCAB = ["north", "south", "east", "west", "above", "low"]
 
 
 # ─── Option-1 deterministic stubs ──────────────────────────────────────────
 # Parity is structurally guaranteed: every parsed marker gets a
 # FRAME_CONTRACT. If the Tier-2 LLM call fails (network, schema,
-# timeout), we don't drop the contract — we synthesize a deterministic
+# invalid response), we don't drop the contract — we synthesize a deterministic
 # stub from the marker + scene metadata so count parity holds at the
 # quality gate, and Phase 3 has something to graph against. This mirrors
 # the deprecated screenwire pipeline's success pattern: one list (markers)
@@ -159,19 +198,21 @@ def _stub_frame_contract(
     pacing = scene.get("pacing") or "measured"
 
     if n_cast >= 3:
-        shot = "MWS"
+        shot = "wide"
     elif n_cast == 2:
-        shot = "TWO_SHOT"
+        shot = "medium_two_shot"
     elif n_cast == 1:
-        shot = "MS"
+        shot = "medium"
     else:
-        shot = "WS"
+        shot = "wide"
 
     angle = "eye_level"
-    movement = "static" if pacing in {"measured", "slow-burn"} else "handheld"
+    movement = "static" if pacing in {"measured", "slow-burn"} else "tracking"
     coverage = "primary" if has_dlg else "none"
-    coverage_anchor = (cast_in_frame[0] if has_dlg and cast_in_frame else "none")
+    coverage_anchor = (cast_in_frame[0] if has_dlg and cast_in_frame else "action_only")
     pov_owner = cast_in_frame[0] if cast_in_frame else "observer"
+    visual_flow = "dialogue" if has_dlg else ("establishment" if lf == 1 else "motion")
+    focus = "character" if cast_in_frame else "environment"
 
     return {
         "frame_id": frame_id,
@@ -184,13 +225,13 @@ def _stub_frame_contract(
             f"camera-direction {cam}; mood {mood_csv or 'neutral'}"
         ),
         "suggested_duration": 4,
-        "visual_flow_element": "continuation",
+        "visual_flow_element": visual_flow,
         "emotional_arc": "static",
         "composition": {
             "shot": shot,
             "angle": angle,
             "movement": movement,
-            "focus": cast_in_frame[0] if cast_in_frame else "subject",
+            "focus": focus,
             "placement": "centered",
             "grouping": "ensemble" if n_cast > 1 else "solo",
             "blocking": "natural staging",
@@ -226,6 +267,8 @@ def _stub_frame_contract(
             "viewer_knowledge_delta": "none",
             "power_dynamic": "neutral",
             "tension_source": mood_csv or "scene tension",
+            "camera_motivation": "scene continuity",
+            "movement_motivation": "scene continuity",
             "background_life": "ambient",
             "movement_path": "static",
             "reaction_target": pov_owner,
@@ -255,11 +298,11 @@ def _stub_cast_bundle(
     cast_in_frame = list(marker.get("cast_in_frame") or [])
     is_first = cast_in_frame and cast_in_frame[0] == cast_id
     if marker.get("has_dialogue") and is_first:
-        frame_role = "speaking"
+        frame_role = "subject"
     elif marker.get("has_dialogue"):
-        frame_role = "reacting"
+        frame_role = "object"
     else:
-        frame_role = "primary_focus" if is_first else "secondary"
+        frame_role = "subject" if is_first else "background"
 
     return {
         "cast_id": cast_id,
@@ -342,7 +385,7 @@ def _stub_prop_bundle(
         "prop_id": prop_id,
         "frame_id": frame_id,
         "fields": {
-            "frame_role": "midground",
+            "frame_role": "passive_present",
             "screen_position": "midground",
             "holder_cast_id": "",
             "condition": "intact",
@@ -369,7 +412,264 @@ class Phase2RepLLM(Protocol):
     ) -> dict[str, Any]: ...
 
 
+CheckpointValidator = Callable[[Any], bool]
+CheckpointJob = tuple[
+    str,
+    str,
+    Callable[[], Awaitable[dict[str, Any]]],
+    CheckpointValidator,
+]
+
+
+def _checkpoint_safe_key(value: str) -> str:
+    safe = re.sub(r"[^a-zA-Z0-9_.-]+", "__", str(value or "").strip())
+    return safe.strip("._-") or "node"
+
+
+def _spawn_checkpoint_namespace(spawn: dict[str, Any]) -> str:
+    payload = {
+        "version": 2,
+        "scenes": spawn.get("scenes") or [],
+        "cast_roster": spawn.get("cast_roster") or [],
+        "prop_roster": spawn.get("prop_roster") or [],
+        "world_lock": spawn.get("world_lock") or {},
+    }
+    encoded = json.dumps(payload, sort_keys=True, default=str, ensure_ascii=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:16]
+
+
+def _checkpoint_path(project_dir: Path, namespace: str, tier: str, key: str) -> Path:
+    return (
+        project_dir
+        / "creative_output"
+        / "phase2_node_rep_checkpoints"
+        / namespace
+        / _checkpoint_safe_key(tier)
+        / f"{_checkpoint_safe_key(key)}.json"
+    )
+
+
+def _read_checkpoint_payload(path: Path) -> Any:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if not isinstance(raw, dict):
+        return None
+    return raw.get("payload")
+
+
+def _checkpoint_payload_valid(validator: CheckpointValidator, payload: Any) -> bool:
+    try:
+        return bool(validator(payload))
+    except Exception:
+        return False
+
+
+def _write_checkpoint_payload(path: Path, *, tier: str, key: str, label: str, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    wrapped = {
+        "version": 2,
+        "tier": tier,
+        "key": key,
+        "label": label,
+        "written_at": datetime.now(timezone.utc).isoformat(),
+        "payload": payload,
+    }
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(wrapped, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+async def _run_checkpoint_job(job: CheckpointJob) -> tuple[str, str, Any, Exception | None]:
+    key, label, factory, _ = job
+    try:
+        return key, label, await factory(), None
+    except Exception as exc:
+        return key, label, None, exc
+
+
+async def _run_checkpointed_jobs(
+    project_dir: Path,
+    *,
+    namespace: str,
+    tier: str,
+    jobs: list[CheckpointJob],
+    max_waves: int = PHASE2_NODE_RETRY_WAVES,
+) -> tuple[list[Any], dict[str, Any]]:
+    """Run node-agent jobs as resumable REP waves.
+
+    Every valid result is checkpointed immediately. Failed or bad-shape
+    results are not checkpointed, so the next wave, or the next pipeline
+    run after an interruption, only repushes the missing nodes.
+    """
+    max_waves = max(1, int(max_waves or 1))
+    results_by_key: dict[str, Any] = {}
+    last_errors: dict[str, str] = {}
+    reused = 0
+    invalid_checkpoints = 0
+
+    for key, _label, _factory, validator in jobs:
+        path = _checkpoint_path(project_dir, namespace, tier, key)
+        payload = _read_checkpoint_payload(path) if path.exists() else None
+        if payload is None:
+            continue
+        if _checkpoint_payload_valid(validator, payload):
+            results_by_key[key] = payload
+            reused += 1
+        else:
+            invalid_checkpoints += 1
+
+    waves: list[dict[str, Any]] = []
+    for wave_index in range(1, max_waves + 1):
+        remaining = [job for job in jobs if job[0] not in results_by_key]
+        if not remaining:
+            break
+        logger.info(
+            "phase2_node_rep %s checkpoint wave %d: %d missing / %d completed (%d reused from disk)",
+            tier,
+            wave_index,
+            len(remaining),
+            len(results_by_key),
+            reused,
+        )
+        tasks = [asyncio.create_task(_run_checkpoint_job(job)) for job in remaining]
+        wave_success = 0
+        wave_failed = 0
+        for task in asyncio.as_completed(tasks):
+            key, label, payload, error = await task
+            validator = next(job[3] for job in jobs if job[0] == key)
+            if error is not None:
+                last_errors[key] = f"{type(error).__name__}: {error}"
+                wave_failed += 1
+                continue
+            if not _checkpoint_payload_valid(validator, payload):
+                last_errors[key] = "BadShape: checkpoint validator rejected payload"
+                wave_failed += 1
+                continue
+            results_by_key[key] = payload
+            _write_checkpoint_payload(
+                _checkpoint_path(project_dir, namespace, tier, key),
+                tier=tier,
+                key=key,
+                label=label,
+                payload=payload,
+            )
+            wave_success += 1
+        missing_after_wave = len([job for job in jobs if job[0] not in results_by_key])
+        waves.append(
+            {
+                "wave": wave_index,
+                "spawned": len(remaining),
+                "completed": wave_success,
+                "failed_or_rejected": wave_failed,
+                "missing_after_wave": missing_after_wave,
+            }
+        )
+        if missing_after_wave and wave_index < max_waves:
+            logger.info(
+                "phase2_node_rep %s checkpoint repush: %d nodes still missing",
+                tier,
+                missing_after_wave,
+            )
+
+    aligned = [
+        results_by_key.get(key) or RuntimeError(last_errors.get(key) or "missing after checkpoint waves")
+        for key, _label, _factory, _validator in jobs
+    ]
+    metadata = {
+        "tier": tier,
+        "total": len(jobs),
+        "reused": reused,
+        "invalid_checkpoints": invalid_checkpoints,
+        "completed": len(results_by_key),
+        "missing": len(jobs) - len(results_by_key),
+        "waves": waves,
+        "checkpoint_dir": str(project_dir / "creative_output" / "phase2_node_rep_checkpoints" / namespace / tier),
+    }
+    return aligned, metadata
+
+
 # ─── Spawn manifest derivation ─────────────────────────────────────────────
+
+
+def _node_rep_frame_budget_total(onboarding: dict[str, Any], scene_count: int) -> int:
+    raw_budget = onboarding.get("frameBudget", onboarding.get("frame_budget", "auto"))
+    try:
+        numeric_budget = normalize_frame_budget(raw_budget)
+    except ValueError:
+        numeric_budget = None
+    if numeric_budget is not None:
+        return numeric_budget
+    return max(1, scene_count) * 5
+
+
+def _is_aggregate_cast_id(cast_id: str) -> bool:
+    slug = str(cast_id or "").strip().lower()
+    if slug.startswith("cast_"):
+        slug = slug[5:]
+    tokens = [token for token in re.split(r"[^a-z0-9]+", slug) if token]
+    return any(token in _AGGREGATE_CAST_TOKENS for token in tokens)
+
+
+def _display_name_from_cast_id(cast_id: str) -> str:
+    slug = str(cast_id or "").strip()
+    if slug.startswith("cast_"):
+        slug = slug[5:]
+    parts = [part for part in re.split(r"[_\W]+", slug) if part]
+    if not parts:
+        return "Unknown Cast"
+    return " ".join(part.upper() if part.isupper() else part.capitalize() for part in parts)
+
+
+def _synthetic_cast_tag(cast_id: str) -> str:
+    name = _display_name_from_cast_id(cast_id)
+    return (
+        f"///CAST: id={cast_id} | name={name} | role=supporting | "
+        "gender=unspecified | age=adult | build=average | "
+        "hair=source-appropriate,source-appropriate,source-appropriate | "
+        "skin=source-appropriate | clothing=source-appropriate attire | "
+        "clothing_style=source-appropriate | clothing_fabric=source-appropriate | "
+        "footwear=practical footwear | accessories=none | "
+        "personality=source-indicated | "
+        f"wardrobe=Source-appropriate attire for {name}, inferred from the scenes where this cast member appears until Entity-REP fills exact details | "
+        "arc=source-supported presence -> source-supported outcome | state_tags=base"
+    )
+
+
+def _insert_missing_cast_tags(
+    skeleton_path: Path,
+    skeleton: str,
+    missing_cast_ids: list[str],
+) -> tuple[str, list[str]]:
+    """Repair Stage 1 outlines that reference singular cast without a tag.
+
+    Aggregate labels are intentionally handled elsewhere. This narrow repair is
+    for cases like `cast_zane`: Stage 1 identified the person in scene/staging
+    fields but omitted the roster declaration required by downstream graphing.
+    """
+    repair_ids = [cid for cid in missing_cast_ids if cid.startswith("cast_") and not _is_aggregate_cast_id(cid)]
+    if not repair_ids:
+        return skeleton, []
+
+    existing_ids = set(re.findall(r"^///CAST:\s*.*?\bid=([^\s|]+)", skeleton, re.M))
+    repair_ids = [cid for cid in repair_ids if cid not in existing_ids]
+    if not repair_ids:
+        return skeleton, []
+
+    tags = [_synthetic_cast_tag(cid) for cid in repair_ids]
+    cast_matches = list(re.finditer(r"^///CAST:\s*.+$", skeleton, re.M))
+    if cast_matches:
+        insert_at = cast_matches[-1].end()
+        repaired = skeleton[:insert_at] + "\n" + "\n".join(tags) + skeleton[insert_at:]
+    else:
+        repaired = "\n".join(tags) + "\n\n" + skeleton
+    skeleton_path.write_text(repaired, encoding="utf-8")
+    logger.warning(
+        "phase2_node_rep repaired missing individual cast declaration(s): %s",
+        ", ".join(repair_ids),
+    )
+    return repaired, repair_ids
 
 
 def derive_spawn_manifest(project_dir: Path) -> dict[str, Any]:
@@ -403,17 +703,83 @@ def derive_spawn_manifest(project_dir: Path) -> dict[str, Any]:
     onboarding = _load_json(onboarding_path, {})
     scene_map = _load_json(scene_map_path, {})
 
-    # Cast / prop / location rosters from outline tags
-    cast_roster = sorted(set(re.findall(r"^///CAST: id=(\S+)", skeleton, re.M)))
+    # Cast / prop / location rosters from outline tags. Stage 2 only spawns
+    # individual cast nodes; aggregate/cohort labels are background action.
+    raw_cast_roster = sorted(set(re.findall(r"^///CAST: id=(\S+)", skeleton, re.M)))
+    aggregate_cast_ids = {cid for cid in raw_cast_roster if _is_aggregate_cast_id(cid)}
+    cast_roster = sorted(cid for cid in raw_cast_roster if cid not in aggregate_cast_ids)
     loc_roster = sorted(set(re.findall(r"^///LOCATION: id=(\S+)", skeleton, re.M)))
     prop_roster = sorted(set(re.findall(r"^///PROP: id=(\S+)", skeleton, re.M)))
 
     # Per-cast seed (one-sentence description from the tag)
-    cast_seeds = _parse_cast_seeds(skeleton)
+    cast_seeds = {
+        cid: seed
+        for cid, seed in _parse_cast_seeds(skeleton).items()
+        if cid not in aggregate_cast_ids
+    }
     prop_seeds = _parse_prop_seeds(skeleton)
 
     # Scenes — parse ///SCENE blocks
     scenes = _parse_scene_blocks(skeleton, manifest, onboarding, scene_map)
+    scene_pack_contexts = _load_scene_pack_contexts(project_dir)
+
+    scene_cast_refs: set[str] = set()
+    for scene in scenes:
+        scene_cast_refs.update(
+            cid for cid in (scene.get("cast_in_scene") or [])
+            if isinstance(cid, str) and cid.startswith("cast_")
+        )
+        scene_cast_refs.update(
+            cid for cid in (scene.get("cast_states") or {}).keys()
+            if isinstance(cid, str) and cid.startswith("cast_")
+        )
+    missing_individual_cast_ids = sorted(
+        cid for cid in scene_cast_refs
+        if cid not in cast_roster and not _is_aggregate_cast_id(cid)
+    )
+    skeleton, repaired_cast_ids = _insert_missing_cast_tags(
+        skeleton_path,
+        skeleton,
+        missing_individual_cast_ids,
+    )
+    if repaired_cast_ids:
+        cast_roster = sorted(set(cast_roster).union(repaired_cast_ids))
+        for cid in repaired_cast_ids:
+            cast_seeds.setdefault(
+                cid,
+                {
+                    "name": _display_name_from_cast_id(cid),
+                    "role": "supporting",
+                    "build": "average",
+                    "era": "",
+                    "wardrobe": f"Source-appropriate attire for {_display_name_from_cast_id(cid)}",
+                    "personality": "source-indicated",
+                    "arc_summary": "source-supported presence -> source-supported outcome",
+                },
+            )
+
+    canonical_cast = set(cast_roster)
+    aggregate_scene_refs = {
+        cid for cid in scene_cast_refs
+        if _is_aggregate_cast_id(cid)
+    }
+    if aggregate_scene_refs:
+        logger.warning(
+            "phase2_node_rep ignored aggregate cast reference(s): %s",
+            ", ".join(sorted(aggregate_scene_refs)),
+        )
+    for scene in scenes:
+        scene["cast_in_scene"] = [
+            cid for cid in (scene.get("cast_in_scene") or [])
+            if cid in canonical_cast and not _is_aggregate_cast_id(cid)
+        ]
+        scene["cast_states"] = {
+            cid: tag for cid, tag in (scene.get("cast_states") or {}).items()
+            if cid in canonical_cast and not _is_aggregate_cast_id(cid)
+        }
+    for scene in scenes:
+        scene["scene_pack"] = scene_pack_contexts.get(scene["scene_id"], {})
+    frame_budget_total = _node_rep_frame_budget_total(onboarding, len(scenes))
 
     world_lock = (manifest.get("worldGrounding") or {}) if isinstance(manifest, dict) else {}
     return {
@@ -423,7 +789,11 @@ def derive_spawn_manifest(project_dir: Path) -> dict[str, Any]:
         "prop_roster": prop_roster,
         "cast_seeds": cast_seeds,
         "prop_seeds": prop_seeds,
-        "frame_budget_total": int(onboarding.get("frameBudget") or 50),
+        "frame_budget_total": frame_budget_total,
+        "cast_roster_repairs": {
+            "added_missing_individuals": repaired_cast_ids,
+            "ignored_aggregates": sorted(aggregate_cast_ids.union(aggregate_scene_refs)),
+        },
         "world_lock": {
             "era": str(world_lock.get("era") or ""),
             "cultural_envelope": str(world_lock.get("cultural_envelope") or ""),
@@ -439,6 +809,51 @@ def _load_json(path: Path, default: Any) -> Any:
         return json.loads(path.read_text(encoding="utf-8"))
     except Exception:
         return default
+
+
+def _load_scene_pack_contexts(project_dir: Path) -> dict[str, dict[str, Any]]:
+    """Load Stage 1 deterministic scene-pack context for Stage 2 prompts."""
+    packs_root = project_dir / "scene_packs"
+    manifest = _load_json(packs_root / "manifest.json", {})
+    rel_by_scene = (manifest.get("scene_packs") or {}) if isinstance(manifest, dict) else {}
+    contexts: dict[str, dict[str, Any]] = {}
+
+    candidate_dirs: dict[str, Path] = {}
+    for scene_id, rel_dir in rel_by_scene.items():
+        if isinstance(scene_id, str) and isinstance(rel_dir, str):
+            candidate_dirs[scene_id] = project_dir / rel_dir
+    if not candidate_dirs and packs_root.exists():
+        for scene_dir in sorted(packs_root.glob("scene_*")):
+            if not scene_dir.is_dir():
+                continue
+            summary = _load_json(scene_dir / "summary.json", {})
+            scene_id = str(summary.get("scene_id") or "").strip()
+            if scene_id:
+                candidate_dirs[scene_id] = scene_dir
+
+    for scene_id, scene_dir in candidate_dirs.items():
+        summary = _load_json(scene_dir / "summary.json", {})
+        contract = _load_json(scene_dir / "scene_contract.json", {})
+        staging = _load_json(scene_dir / "staging_sequence.json", {})
+        dialogue = _load_json(scene_dir / "dialogue_by_speaker.json", {})
+        contexts[scene_id] = {
+            "summary": str(summary.get("summary") or "").strip(),
+            "warnings": summary.get("warnings") or [],
+            "contract": contract if isinstance(contract, dict) else {},
+            "staging_beats": (staging.get("beats") or {}) if isinstance(staging, dict) else {},
+            "dialogue_by_speaker": dialogue if isinstance(dialogue, dict) else {},
+        }
+    return contexts
+
+
+def _json_excerpt(value: Any, limit: int = 1200) -> str:
+    if not value:
+        return ""
+    try:
+        text = json.dumps(value, ensure_ascii=False, indent=2)
+    except Exception:
+        text = str(value)
+    return text[:limit]
 
 
 _KV_RE = re.compile(r"([\w\-]+)\s*=\s*([^|]*)")
@@ -499,12 +914,14 @@ def _parse_scene_blocks(
     """Extract per-scene metadata + frame budget allocation."""
     scenes: list[dict[str, Any]] = []
 
-    # Even-split frame budget if scene_map doesn't carry per-scene counts
-    total_budget = int(onboarding.get("frameBudget") or 50)
     scene_tags = list(re.finditer(r"^///SCENE:\s*(.+)$", skeleton, re.M))
     n_scenes = len(scene_tags)
     if n_scenes == 0:
         return scenes
+    # Even-split frame budget if scene_map doesn't carry per-scene counts.
+    # Auto is not a numeric cap; node-REP uses a source-sized default of
+    # five frames per declared scene so Stage 2 can still spawn concrete nodes.
+    total_budget = _node_rep_frame_budget_total(onboarding, n_scenes)
 
     # Try scene_map for declared frames-per-scene
     sm_scene_frames: dict[str, int] = {}
@@ -633,6 +1050,7 @@ async def _run_scene_stager(
 ) -> dict[str, Any]:
     sid = scene["scene_id"]
     schema = _scene_stager_schema(cast_roster, prop_roster, scene["frame_count"])
+    scene_pack = scene.get("scene_pack") or {}
     prompt = (
         f"## Scene\n"
         f"scene_id: {sid}\n"
@@ -644,6 +1062,8 @@ async def _run_scene_stager(
         f"frame_count: {scene['frame_count']}\n"
         f"cast_in_scene: {scene.get('cast_in_scene', [])}\n"
         f"prop_in_scene: {scene.get('prop_in_scene', [])}\n"
+        f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:1800]}\n"
+        f"\n## Stage 1 Staging Beats\n{_json_excerpt(scene_pack.get('staging_beats'), 1200)}\n"
         f"\n## World Lock\nera: {world_lock.get('era','')}\n"
         f"\nReturn EXACTLY {scene['frame_count']} markers."
     )
@@ -656,7 +1076,8 @@ async def _run_scene_stager(
         )
 
 
-def _prose_writer_schema() -> dict[str, Any]:
+def _prose_writer_schema(cast_roster: list[str], frame_count: int) -> dict[str, Any]:
+    cast_id_schema = {"type": "string", "enum": cast_roster} if cast_roster else {"type": "string"}
     return {
         "type": "object",
         "additionalProperties": False,
@@ -673,11 +1094,14 @@ def _prose_writer_schema() -> dict[str, Any]:
             },
             "dialogue_lines": {
                 "type": "array",
+                "maxItems": max(1, frame_count),
                 "items": {
                     "type": "object",
                     "additionalProperties": False,
-                    "required": ["speaker", "line", "performance_note"],
+                    "required": ["local_frame", "cast_id", "speaker", "line", "performance_note"],
                     "properties": {
+                        "local_frame": {"type": "integer", "minimum": 1, "maximum": max(1, frame_count)},
+                        "cast_id": cast_id_schema,
                         "speaker": {"type": "string"},
                         "line": {"type": "string"},
                         "performance_note": {"type": "string"},
@@ -703,7 +1127,9 @@ async def _run_prose_writer(
         f"  - {cid}: {(cast_seeds.get(cid) or {}).get('name','?')} — {(cast_seeds.get(cid) or {}).get('role','')}"
         for cid in scene.get("cast_in_scene", [])
     )
-    schema = _prose_writer_schema()
+    frame_count = int(scene.get("frame_count") or 1)
+    schema = _prose_writer_schema(list(scene.get("cast_in_scene") or []), frame_count)
+    scene_pack = scene.get("scene_pack") or {}
     prompt = (
         f"## Scene\nscene_id: {sid}\n"
         f"title: {scene.get('title','')}\n"
@@ -711,9 +1137,15 @@ async def _run_prose_writer(
         f"time_of_day: {scene.get('time_of_day','')}\n"
         f"mood: {', '.join(scene.get('mood', []))}\n"
         f"pacing: {scene.get('pacing','')}\n"
+        f"frame_count: {frame_count}\n"
         f"\n## Cast in scene\n{cast_brief}\n"
+        f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:2200]}\n"
+        f"\n## Stage 1 Dialogue Hints\n{_json_excerpt(scene_pack.get('dialogue_by_speaker'), 1200)}\n"
         f"\n## World Lock\nera: {world_lock.get('era','')}\n"
         f"cultural_envelope: {(world_lock.get('cultural_envelope') or '')[:400]}\n"
+        f"\nDialogue discipline: assign each spoken turn to exactly one local_frame "
+        f"from 1..{frame_count}. Do not assign two speakers to the same local_frame; "
+        f"use an empty dialogue_lines array when the scene is silent.\n"
     )
     async with sem:
         return await llm.generate_json(
@@ -755,7 +1187,7 @@ def _frame_contract_schema() -> dict[str, Any]:
                     "shot": {"type": "string", "enum": SHOT_VOCAB},
                     "angle": {"type": "string", "enum": ANGLE_VOCAB},
                     "movement": {"type": "string", "enum": MOVEMENT_VOCAB},
-                    "focus": {"type": "string", "minLength": 1, "maxLength": 60},
+                    "focus": {"type": "string", "enum": FOCUS_VOCAB},
                     "placement": {"type": "string", "minLength": 1, "maxLength": 60},
                     "grouping": {"type": "string", "minLength": 1, "maxLength": 80},
                     "blocking": {"type": "string", "minLength": 1, "maxLength": 80},
@@ -818,7 +1250,8 @@ def _frame_contract_schema() -> dict[str, Any]:
                 "additionalProperties": False,
                 "required": ["dramatic_purpose", "beat_turn", "pov_owner",
                              "viewer_knowledge_delta", "power_dynamic",
-                             "tension_source", "background_life",
+                             "tension_source", "camera_motivation",
+                             "movement_motivation", "background_life",
                              "movement_path", "reaction_target"],
                 "properties": {
                     "dramatic_purpose": {"type": "string", "minLength": 1, "maxLength": 60},
@@ -827,6 +1260,8 @@ def _frame_contract_schema() -> dict[str, Any]:
                     "viewer_knowledge_delta": {"type": "string", "minLength": 1, "maxLength": 200},
                     "power_dynamic": {"type": "string", "minLength": 1, "maxLength": 80},
                     "tension_source": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "camera_motivation": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "movement_motivation": {"type": "string", "minLength": 1, "maxLength": 200},
                     "background_life": {"type": "string", "minLength": 1, "maxLength": 200},
                     "movement_path": {"type": "string", "minLength": 1, "maxLength": 200},
                     "reaction_target": {"type": "string", "minLength": 1, "maxLength": 80},
@@ -861,6 +1296,7 @@ async def _run_frame_contract_writer(
     if previous_contract:
         prev_block = "\n## Previous frame contract (for match-cut/smash-cut decisions)\n" + json.dumps(previous_contract, indent=2)[:1500]
     prose_excerpt = "\n".join(prose_paragraphs[:2])[:600]
+    scene_pack = scene.get("scene_pack") or {}
     prompt = (
         f"## Frame to contract\n"
         f"frame_id: {frame_id}\n"
@@ -878,6 +1314,7 @@ async def _run_frame_contract_writer(
         f"has_dialogue: {marker.get('has_dialogue')}\n"
         f"\n## Prose context (atmosphere only — do not narrate)\n"
         f"{prose_excerpt}\n"
+        f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:900]}\n"
         f"\n## World Lock\nera: {world_lock.get('era','')}\n"
         + prev_block
     )
@@ -1042,6 +1479,1004 @@ async def _run_per_prop_bundle(
 # ─── Deterministic assembler ───────────────────────────────────────────────
 
 
+def _compact_alias(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", (value or "").lower())
+
+
+def _coerce_local_frame(value: Any, frame_count: int) -> int:
+    try:
+        local_frame = int(value)
+    except (TypeError, ValueError):
+        return 0
+    if local_frame < 1 or local_frame > max(1, frame_count):
+        return 0
+    return local_frame
+
+
+def _resolve_dialogue_cast_id(
+    dialogue: dict[str, Any],
+    scene: dict[str, Any],
+    cast_seeds: dict[str, dict[str, str]],
+) -> str:
+    scene_cast = list(scene.get("cast_in_scene") or [])
+    scene_cast_set = set(scene_cast)
+    raw_cast_id = str(dialogue.get("cast_id") or "").strip()
+    if raw_cast_id in scene_cast_set:
+        return raw_cast_id
+
+    aliases: dict[str, str] = {}
+    for cid in scene_cast:
+        aliases[cid] = cid
+        aliases[_compact_alias(cid)] = cid
+        seed = cast_seeds.get(cid) or {}
+        for key in ("name", "role"):
+            value = str(seed.get(key) or "").strip()
+            if value:
+                aliases[value.lower()] = cid
+                aliases[_compact_alias(value)] = cid
+
+    speaker = str(dialogue.get("speaker") or "").strip()
+    if speaker in aliases:
+        return aliases[speaker]
+    compact = _compact_alias(speaker)
+    if compact in aliases:
+        return aliases[compact]
+    return raw_cast_id if raw_cast_id.startswith("cast_") else ""
+
+
+def _select_dialogue_frame(
+    dialogue: dict[str, Any],
+    markers: list[dict[str, Any]],
+    used_frames: set[int],
+    fallback_index: int,
+) -> int:
+    frame_count = len(markers)
+    requested = _coerce_local_frame(dialogue.get("local_frame"), frame_count)
+    if requested and requested not in used_frames:
+        return requested
+
+    for marker in markers:
+        local_frame = _coerce_local_frame(marker.get("local_frame"), frame_count)
+        if local_frame and marker.get("has_dialogue") and local_frame not in used_frames:
+            return local_frame
+
+    fallback = min(max(1, fallback_index + 1), max(1, frame_count))
+    if fallback not in used_frames:
+        return fallback
+
+    for local_frame in range(1, frame_count + 1):
+        if local_frame not in used_frames:
+            return local_frame
+    return max(1, frame_count)
+
+
+def _apply_dialogue_plan_to_stagers(
+    spawn: dict[str, Any],
+    prose_results: list[dict[str, Any]],
+    stager_results: list[dict[str, Any]],
+) -> int:
+    """Make ProseWriter dialogue turns authoritative for `| dlg` markers.
+
+    SceneStager and ProseWriter run in parallel, so their dialogue choices can
+    drift. The parser needs one spoken turn in the text captured by one `| dlg`
+    marker. This reducer binds each prose dialogue turn to a single local frame,
+    marks only those frames as dialogue, and makes the speaker visible/focal.
+    """
+    prose_by_scene = {p.get("scene_id"): p for p in prose_results}
+    stager_by_scene = {s.get("scene_id"): s for s in stager_results}
+    total_bound = 0
+
+    for scene in spawn.get("scenes") or []:
+        sid = scene.get("scene_id")
+        prose = prose_by_scene.get(sid) or {}
+        stager = stager_by_scene.get(sid) or {}
+        markers = list(stager.get("markers") or [])
+        if not markers:
+            continue
+
+        dialogue_lines = [
+            d for d in (prose.get("dialogue_lines") or [])
+            if isinstance(d, dict) and str(d.get("line") or "").strip()
+        ]
+        marker_by_local = {
+            _coerce_local_frame(marker.get("local_frame"), len(markers)) or index + 1: marker
+            for index, marker in enumerate(markers)
+        }
+        used_frames: set[int] = set()
+        assigned_frames: set[int] = set()
+
+        for index, dialogue in enumerate(dialogue_lines):
+            local_frame = _select_dialogue_frame(dialogue, markers, used_frames, index)
+            used_frames.add(local_frame)
+            assigned_frames.add(local_frame)
+            dialogue["local_frame"] = local_frame
+
+            marker = marker_by_local.get(local_frame)
+            if marker is None:
+                continue
+            marker["has_dialogue"] = True
+            dialogue_text = str(dialogue.get("line") or "").strip()
+            marker["_dialogue_line_text"] = dialogue_text
+            marker["_dialogue_required_duration"] = _estimate_dialogue_required_duration([dialogue_text])
+
+            cast_id = _resolve_dialogue_cast_id(dialogue, scene, spawn.get("cast_seeds") or {})
+            if cast_id:
+                dialogue["cast_id"] = cast_id
+                cast_in_frame = list(marker.get("cast_in_frame") or [])
+                if cast_id in (scene.get("cast_in_scene") or []) or not scene.get("cast_in_scene"):
+                    marker["cast_in_frame"] = [cast_id] + [cid for cid in cast_in_frame if cid != cast_id]
+                elif cast_in_frame:
+                    marker["cast_in_frame"] = cast_in_frame
+
+                if not isinstance(marker.get("looking_at_map"), dict):
+                    marker["looking_at_map"] = {}
+                if not isinstance(marker.get("facing_towards_map"), dict):
+                    marker["facing_towards_map"] = {}
+                if not isinstance(marker.get("eye_direction_map"), dict):
+                    marker["eye_direction_map"] = {}
+                marker["looking_at_map"].setdefault(cast_id, "camera")
+                marker["facing_towards_map"].setdefault(cast_id, "forward")
+                marker["eye_direction_map"].setdefault(cast_id, "forward")
+
+        # Avoid empty `| dlg` frames. If no prose turn lands on a frame, the
+        # parser would clear the flag later and dialogue coverage would drift.
+        for marker in markers:
+            local_frame = _coerce_local_frame(marker.get("local_frame"), len(markers))
+            marker["has_dialogue"] = bool(local_frame in assigned_frames)
+            if local_frame not in assigned_frames:
+                marker.pop("_dialogue_line_text", None)
+                marker.pop("_dialogue_required_duration", None)
+
+        total_bound += len(assigned_frames)
+
+    return total_bound
+
+
+def _dialogue_by_local_frame(prose: dict[str, Any]) -> dict[int, list[dict[str, Any]]]:
+    by_frame: dict[int, list[dict[str, Any]]] = {}
+    for dialogue in prose.get("dialogue_lines") or []:
+        if not isinstance(dialogue, dict):
+            continue
+        local_frame = _coerce_local_frame(dialogue.get("local_frame"), 10_000)
+        if not local_frame or not str(dialogue.get("line") or "").strip():
+            continue
+        by_frame.setdefault(local_frame, []).append(dialogue)
+    return by_frame
+
+
+def _screenplay_speaker(value: str) -> str:
+    raw = str(value or "").strip() or "UNKNOWN"
+    raw = raw.removeprefix("cast_").replace("_", " ")
+    raw = re.sub(r"[^A-Za-z0-9 . '&-]+", " ", raw)
+    raw = re.sub(r"\s+", " ", raw).strip()
+    return raw.upper() or "UNKNOWN"
+
+
+def _render_frame_text(
+    scene: dict[str, Any],
+    marker: dict[str, Any],
+    prose_paragraphs: list[str],
+    marker_index: int,
+    dialogue_lines: list[dict[str, Any]],
+) -> str:
+    if prose_paragraphs:
+        paragraph = str(prose_paragraphs[marker_index % len(prose_paragraphs)] or "").strip()
+    else:
+        paragraph = (
+            f"{scene.get('title') or scene.get('scene_id') or 'The scene'} holds on "
+            f"{', '.join(marker.get('cast_in_frame') or []) or scene.get('location') or 'the location'}."
+        )
+
+    parts = [paragraph]
+    for dialogue in dialogue_lines:
+        speaker = _screenplay_speaker(dialogue.get("speaker") or dialogue.get("cast_id") or "")
+        line = re.sub(r"\s+", " ", str(dialogue.get("line") or "").strip())
+        if not line:
+            continue
+        perf = re.sub(r"\s+", " ", str(dialogue.get("performance_note") or "").strip())
+        if perf:
+            parts.append(f"{speaker}\n({perf})\n    {line}")
+        else:
+            parts.append(f"{speaker}\n    {line}")
+    return "\n".join(part for part in parts if part).strip()
+
+
+def _bundle_fields(bundle: dict[str, Any]) -> dict[str, Any]:
+    fields = bundle.get("fields")
+    if not isinstance(fields, dict):
+        fields = {}
+        bundle["fields"] = fields
+    return fields
+
+
+def _is_blank_value(value: Any) -> bool:
+    return value is None or value == "" or value == [] or value == {}
+
+
+def _record_sensitivity(
+    sensitivities: list[dict[str, Any]],
+    *,
+    agent_id: str,
+    node_id: str,
+    kind: str,
+    severity: str,
+    field: str,
+    current_value: Any,
+    proposed_value: Any,
+    reason: str,
+) -> None:
+    sensitivities.append({
+        "agent_id": agent_id,
+        "node_id": node_id,
+        "kind": kind,
+        "severity": severity,
+        "field": field,
+        "current_value": current_value,
+        "proposed_value": proposed_value,
+        "reason": reason,
+        "applied": True,
+    })
+
+
+def _apply_bundle_value(
+    bundle: dict[str, Any],
+    key: str,
+    proposed: Any,
+    sensitivities: list[dict[str, Any]],
+    *,
+    agent_id: str,
+    kind: str,
+    severity: str,
+    reason: str,
+) -> bool:
+    fields = _bundle_fields(bundle)
+    current = fields.get(key)
+    if current == proposed:
+        return False
+    fields[key] = proposed
+    entity_id = bundle.get("cast_id") or bundle.get("prop_id") or "node"
+    _record_sensitivity(
+        sensitivities,
+        agent_id=agent_id,
+        node_id=f"{entity_id}@{bundle.get('frame_id', '')}",
+        kind=kind,
+        severity=severity,
+        field=key,
+        current_value=current,
+        proposed_value=proposed,
+        reason=reason,
+    )
+    return True
+
+
+def _contract_get(contract: dict[str, Any], path: tuple[str, ...]) -> Any:
+    cursor: Any = contract
+    for key in path:
+        if not isinstance(cursor, dict):
+            return None
+        cursor = cursor.get(key)
+    return cursor
+
+
+def _apply_contract_value(
+    contract: dict[str, Any],
+    path: tuple[str, ...],
+    proposed: Any,
+    sensitivities: list[dict[str, Any]],
+    *,
+    kind: str,
+    severity: str,
+    reason: str,
+) -> bool:
+    cursor = contract
+    for key in path[:-1]:
+        child = cursor.get(key)
+        if not isinstance(child, dict):
+            child = {}
+            cursor[key] = child
+        cursor = child
+    field = ".".join(path)
+    current = cursor.get(path[-1])
+    if current == proposed:
+        return False
+    cursor[path[-1]] = proposed
+    _record_sensitivity(
+        sensitivities,
+        agent_id="frame_contract_coordinator",
+        node_id=str(contract.get("frame_id") or ""),
+        kind=kind,
+        severity=severity,
+        field=field,
+        current_value=current,
+        proposed_value=proposed,
+        reason=reason,
+    )
+    return True
+
+
+def _screen_half(position: Any) -> str:
+    value = str(position or "").lower()
+    if "left" in value:
+        return "left"
+    if "right" in value:
+        return "right"
+    return ""
+
+
+def _opposite_screen_position(position: Any) -> str:
+    half = _screen_half(position)
+    if half == "left":
+        return "frame_right_third"
+    if half == "right":
+        return "frame_left_third"
+    return ""
+
+
+def _facing_toward_half(half: str) -> str:
+    if half == "left":
+        return "profile_left"
+    if half == "right":
+        return "profile_right"
+    return "forward"
+
+
+def _alternate_shot(shot: Any) -> str:
+    value = str(shot or "")
+    if value == "wide":
+        return "medium"
+    if value == "medium":
+        return "close_up"
+    if value == "medium_two_shot":
+        return "close_up"
+    return "medium"
+
+
+def _coerce_emotion_intensity(value: Any) -> Optional[float]:
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError):
+        return None
+    return max(0.0, min(1.0, numeric))
+
+
+def _coerce_duration_seconds(value: Any) -> Optional[int]:
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError):
+        return None
+    if numeric <= 0:
+        return None
+    return int(math.ceil(numeric))
+
+
+def _estimate_dialogue_required_duration(lines: list[str]) -> int:
+    try:
+        from graph.prompt_assembler import _estimate_dialogue_timing as _prompt_estimate_dialogue_timing
+
+        timing = _prompt_estimate_dialogue_timing(lines)
+        recommended = int(timing.get("recommended_duration") or DIALOGUE_MIN_SUGGESTED_DURATION)
+    except Exception:
+        combined = " ".join(line.strip() for line in lines if line.strip())
+        word_count = len(re.findall(r"\b[\w']+\b", combined))
+        sentence_breaks = len(re.findall(r"[.!?]+", combined))
+        clause_breaks = len(re.findall(r"[,;:-]", combined))
+        speech_seconds = max(word_count, 1) / 2.15
+        recommended = max(
+            DIALOGUE_MIN_SUGGESTED_DURATION,
+            math.ceil(speech_seconds + sentence_breaks * 0.55 + clause_breaks * 0.2 + 0.9),
+        )
+    return max(DIALOGUE_MIN_SUGGESTED_DURATION, min(DIALOGUE_MAX_SUGGESTED_DURATION, recommended))
+
+
+def _ensure_bundle_completeness(
+    cast_bundles: list[dict[str, Any]],
+    prop_bundles: list[dict[str, Any]],
+    frame_cast: dict[str, list[str]],
+    sensitivities: list[dict[str, Any]],
+) -> None:
+    cast_defaults: dict[str, Any] = {
+        "screen_position": "frame_center",
+        "facing_direction": "forward",
+        "eye_direction": "forward",
+        "looking_at": "camera",
+        "posture": "standing",
+        "frame_role": "background",
+        "emotion": "neutral",
+        "emotion_intensity": 0.5,
+        "action": "holds position in the frame",
+    }
+    cast_vocab = {
+        "screen_position": SCREEN_POS_VOCAB,
+        "facing_direction": FACING_VOCAB,
+        "eye_direction": EYE_DIR_VOCAB,
+        "posture": POSTURE_VOCAB,
+        "frame_role": CAST_FRAME_ROLE_VOCAB,
+    }
+    for bundle in cast_bundles:
+        fields = _bundle_fields(bundle)
+        for key, default in cast_defaults.items():
+            if _is_blank_value(fields.get(key)):
+                _apply_bundle_value(
+                    bundle, key, default, sensitivities,
+                    agent_id="cast_state_coordinator",
+                    kind="field_completeness",
+                    severity="medium",
+                    reason="Required cast bundle field was blank after the local node decision.",
+                )
+        for key, vocab in cast_vocab.items():
+            if fields.get(key) not in vocab:
+                _apply_bundle_value(
+                    bundle, key, cast_defaults[key], sensitivities,
+                    agent_id="cast_state_coordinator",
+                    kind="controlled_vocabulary",
+                    severity="high",
+                    reason="Cast bundle emitted a value outside the parser vocabulary.",
+                )
+        intensity = _coerce_emotion_intensity(fields.get("emotion_intensity"))
+        if intensity is None:
+            intensity = 0.5
+        if fields.get("emotion_intensity") != intensity:
+            _apply_bundle_value(
+                bundle, "emotion_intensity", intensity, sensitivities,
+                agent_id="cast_state_coordinator",
+                kind="field_completeness",
+                severity="medium",
+                reason="Emotion intensity must be a numeric value between 0 and 1.",
+            )
+
+    prop_defaults: dict[str, Any] = {
+        "frame_role": "passive_present",
+        "screen_position": "frame_center",
+        "holder_cast_id": "",
+        "condition": "stable",
+        "interacting_cast": [],
+    }
+    for bundle in prop_bundles:
+        fields = _bundle_fields(bundle)
+        frame_id = str(bundle.get("frame_id") or "")
+        visible_cast = set(frame_cast.get(frame_id) or [])
+        for key, default in prop_defaults.items():
+            if _is_blank_value(fields.get(key)):
+                _apply_bundle_value(
+                    bundle, key, default, sensitivities,
+                    agent_id="prop_continuity_coordinator",
+                    kind="field_completeness",
+                    severity="medium",
+                    reason="Required prop bundle field was blank after the local node decision.",
+                )
+        if fields.get("frame_role") not in PROP_FRAME_ROLE_VOCAB:
+            _apply_bundle_value(
+                bundle, "frame_role", "passive_present", sensitivities,
+                agent_id="prop_continuity_coordinator",
+                kind="controlled_vocabulary",
+                severity="high",
+                reason="Prop bundle emitted a role outside the parser vocabulary.",
+            )
+        if fields.get("screen_position") not in SCREEN_POS_VOCAB:
+            _apply_bundle_value(
+                bundle, "screen_position", "frame_center", sensitivities,
+                agent_id="prop_continuity_coordinator",
+                kind="controlled_vocabulary",
+                severity="high",
+                reason="Prop bundle emitted a screen position outside the parser vocabulary.",
+            )
+        holder = str(fields.get("holder_cast_id") or "")
+        if holder and holder not in visible_cast:
+            _apply_bundle_value(
+                bundle, "holder_cast_id", "", sensitivities,
+                agent_id="prop_continuity_coordinator",
+                kind="holder_visibility",
+                severity="high",
+                reason="A prop holder must be visible in the same frame.",
+            )
+            if fields.get("frame_role") == "active_held":
+                _apply_bundle_value(
+                    bundle, "frame_role", "passive_present", sensitivities,
+                    agent_id="prop_continuity_coordinator",
+                    kind="holder_visibility",
+                    severity="high",
+                    reason="Held prop role was downgraded because the holder is not visible.",
+                )
+        interacting = fields.get("interacting_cast")
+        if not isinstance(interacting, list):
+            interacting = []
+        filtered = [cid for cid in interacting if cid in visible_cast]
+        if filtered != interacting:
+            _apply_bundle_value(
+                bundle, "interacting_cast", filtered, sensitivities,
+                agent_id="prop_continuity_coordinator",
+                kind="holder_visibility",
+                severity="medium",
+                reason="Prop interactions must reference cast visible in the same frame.",
+            )
+
+
+def _marker_dialogue_required_duration(marker: dict[str, Any]) -> int:
+    duration = _coerce_duration_seconds(marker.get("_dialogue_required_duration"))
+    if duration is not None:
+        return max(DIALOGUE_MIN_SUGGESTED_DURATION, min(DIALOGUE_MAX_SUGGESTED_DURATION, duration))
+    line = str(marker.get("_dialogue_line_text") or "").strip()
+    if line:
+        return _estimate_dialogue_required_duration([line])
+    return 7
+
+
+def _resolve_dialogue_anchor_frame_id(
+    frame_ids: list[str],
+    index: int,
+    anchor: str,
+    marker_by_frame: dict[str, dict[str, Any]],
+) -> Optional[str]:
+    anchor_value = str(anchor or "nearest").strip().lower()
+    if anchor_value in {"previous", "prev"}:
+        candidates = reversed(frame_ids[:index])
+    elif anchor_value == "next":
+        candidates = iter(frame_ids[index + 1:])
+    elif anchor_value.startswith("local_frame"):
+        match = re.search(r"(\d+)", anchor_value)
+        target = int(match.group(1)) if match else 0
+        for frame_id in frame_ids:
+            marker = marker_by_frame.get(frame_id) or {}
+            if _coerce_local_frame(marker.get("local_frame"), len(frame_ids)) == target and marker.get("has_dialogue"):
+                return frame_id
+        return None
+    elif anchor_value.isdigit():
+        target = int(anchor_value)
+        for frame_id in frame_ids:
+            marker = marker_by_frame.get(frame_id) or {}
+            if _coerce_local_frame(marker.get("local_frame"), len(frame_ids)) == target and marker.get("has_dialogue"):
+                return frame_id
+        return None
+    else:
+        ordered = sorted(
+            (abs(i - index), frame_id)
+            for i, frame_id in enumerate(frame_ids)
+            if (marker_by_frame.get(frame_id) or {}).get("has_dialogue")
+        )
+        return ordered[0][1] if ordered else None
+    for frame_id in candidates:
+        if (marker_by_frame.get(frame_id) or {}).get("has_dialogue"):
+            return frame_id
+    return None
+
+
+def _run_rep_coordination_wave(
+    spawn: dict[str, Any],
+    frame_spawn: list[tuple[dict[str, Any], dict[str, Any], str]],
+    contract_results: list[dict[str, Any]],
+    cast_bundles: list[dict[str, Any]],
+    prop_bundles: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Apply one deterministic REP wave over local node decisions.
+
+    The LLM agents still make local per-node decisions. This pass models their
+    REP communication step: neighboring outputs publish sensitivities, and the
+    coordinator applies bounded repairs before markdown materialization.
+    """
+    sensitivities: list[dict[str, Any]] = []
+    contract_by_frame = {str(c.get("frame_id")): c for c in contract_results if isinstance(c, dict)}
+    marker_by_frame = {frame_id: marker for _, marker, frame_id in frame_spawn}
+    frame_cast = {
+        frame_id: [str(cid) for cid in (marker.get("cast_in_frame") or [])]
+        for _, marker, frame_id in frame_spawn
+    }
+    cast_by_pair = {
+        (str(bundle.get("frame_id")), str(bundle.get("cast_id"))): bundle
+        for bundle in cast_bundles if isinstance(bundle, dict)
+    }
+    cast_by_frame: dict[str, dict[str, dict[str, Any]]] = {}
+    for bundle in cast_bundles:
+        if not isinstance(bundle, dict):
+            continue
+        cast_by_frame.setdefault(str(bundle.get("frame_id")), {})[str(bundle.get("cast_id"))] = bundle
+    prop_by_frame: dict[str, dict[str, dict[str, Any]]] = {}
+    for bundle in prop_bundles:
+        if not isinstance(bundle, dict):
+            continue
+        prop_by_frame.setdefault(str(bundle.get("frame_id")), {})[str(bundle.get("prop_id"))] = bundle
+    frame_ids_by_scene: dict[str, list[str]] = {}
+    scene_by_id: dict[str, dict[str, Any]] = {}
+    for scene, _, frame_id in frame_spawn:
+        scene_id = str(scene.get("scene_id") or "")
+        frame_ids_by_scene.setdefault(scene_id, []).append(frame_id)
+        scene_by_id[scene_id] = scene
+    dialogue_required_by_frame = {
+        frame_id: _marker_dialogue_required_duration(marker)
+        for frame_id, marker in marker_by_frame.items()
+        if marker.get("has_dialogue")
+    }
+
+    _ensure_bundle_completeness(cast_bundles, prop_bundles, frame_cast, sensitivities)
+
+    for frame_id, contract in contract_by_frame.items():
+        marker = marker_by_frame.get(frame_id) or {}
+        composition = contract.get("composition")
+        if not isinstance(composition, dict):
+            composition = {}
+            contract["composition"] = composition
+        dialogue = contract.get("dialogue")
+        if not isinstance(dialogue, dict):
+            dialogue = {}
+            contract["dialogue"] = dialogue
+        directing = contract.get("directing")
+        if not isinstance(directing, dict):
+            directing = {}
+            contract["directing"] = directing
+
+        if contract.get("visual_flow_element") not in VISUAL_FLOW_VOCAB:
+            _apply_contract_value(
+                contract, ("visual_flow_element",), "motion", sensitivities,
+                kind="controlled_vocabulary",
+                severity="high",
+                reason="Frame contract visual flow must use the canonical parser vocabulary.",
+            )
+        for path, vocab, default in (
+            (("composition", "shot"), SHOT_VOCAB, "medium"),
+            (("composition", "angle"), ANGLE_VOCAB, "eye_level"),
+            (("composition", "movement"), MOVEMENT_VOCAB, "static"),
+            (("composition", "focus"), FOCUS_VOCAB, "character"),
+        ):
+            if _contract_get(contract, path) not in vocab:
+                _apply_contract_value(
+                    contract, path, default, sensitivities,
+                    kind="controlled_vocabulary",
+                    severity="high",
+                    reason="Frame contract composition emitted a value outside the parser vocabulary.",
+                )
+
+        if marker.get("has_dialogue"):
+            _apply_contract_value(
+                contract, ("dialogue", "coverage"), "primary", sensitivities,
+                kind="dialogue_binding",
+                severity="high",
+                reason="A parser dialogue marker must carry primary dialogue coverage.",
+            )
+            if _is_blank_value(_contract_get(contract, ("dialogue", "coverage_anchor"))):
+                _apply_contract_value(
+                    contract, ("dialogue", "coverage_anchor"), "nearest", sensitivities,
+                    kind="dialogue_binding",
+                    severity="medium",
+                    reason="Primary dialogue coverage needs a non-empty anchor.",
+                )
+            _apply_contract_value(
+                contract, ("visual_flow_element",), "dialogue", sensitivities,
+                kind="dialogue_binding",
+                severity="medium",
+                reason="A spoken frame should advertise dialogue as its visual flow.",
+            )
+            _apply_contract_value(
+                contract, ("composition", "focus"), "character", sensitivities,
+                kind="dialogue_binding",
+                severity="medium",
+                reason="Primary dialogue frames should focus on character performance.",
+            )
+            duration = _coerce_duration_seconds(contract.get("suggested_duration"))
+            required_duration = dialogue_required_by_frame.get(frame_id, 7)
+            if duration is None or duration < required_duration:
+                _apply_contract_value(
+                    contract, ("suggested_duration",), required_duration, sensitivities,
+                    kind="dialogue_binding",
+                    severity="high",
+                    reason="Primary dialogue frames need enough duration for the spoken turn.",
+                )
+        elif _contract_get(contract, ("dialogue", "coverage")) == "primary":
+            _apply_contract_value(
+                contract, ("dialogue", "coverage"), "none", sensitivities,
+                kind="dialogue_binding",
+                severity="high",
+                reason="Primary dialogue coverage is only allowed on frames with inline dialogue.",
+            )
+            _apply_contract_value(
+                contract, ("dialogue", "coverage_anchor"), "action_only", sensitivities,
+                kind="dialogue_binding",
+                severity="medium",
+                reason="Non-dialogue frames should not keep a dialogue coverage anchor.",
+            )
+
+        if _is_blank_value(_contract_get(contract, ("directing", "camera_motivation"))):
+            beat_turn = str(_contract_get(contract, ("directing", "beat_turn")) or "the declared beat")
+            _apply_contract_value(
+                contract, ("directing", "camera_motivation"),
+                f"Frame the camera around {beat_turn}.",
+                sensitivities,
+                kind="field_completeness",
+                severity="medium",
+                reason="Stage 2 requires camera_motivation for downstream directing nodes.",
+            )
+        if _is_blank_value(_contract_get(contract, ("directing", "movement_motivation"))):
+            _apply_contract_value(
+                contract, ("directing", "movement_motivation"),
+                "Keep motion motivated by the scene pacing and blocking.",
+                sensitivities,
+                kind="field_completeness",
+                severity="medium",
+                reason="Stage 2 requires movement_motivation for downstream directing nodes.",
+            )
+
+    for frame_ids in frame_ids_by_scene.values():
+        if not any((marker_by_frame.get(frame_id) or {}).get("has_dialogue") for frame_id in frame_ids):
+            continue
+        saw_primary = False
+        for index, frame_id in enumerate(frame_ids):
+            marker = marker_by_frame.get(frame_id) or {}
+            contract = contract_by_frame.get(frame_id) or {}
+            if marker.get("has_dialogue"):
+                saw_primary = True
+                continue
+            coverage = _contract_get(contract, ("dialogue", "coverage"))
+            if coverage in {"", None, "none"}:
+                proposed_coverage = "listener" if len(frame_cast.get(frame_id) or []) >= 2 else "reaction"
+                proposed_anchor = "previous" if saw_primary else "next"
+                _apply_contract_value(
+                    contract, ("dialogue", "coverage"), proposed_coverage, sensitivities,
+                    kind="dialogue_reaction_coverage",
+                    severity="medium",
+                    reason="Silent neighbor frames in a dialogue scene should carry listener/reaction coverage.",
+                )
+                _apply_contract_value(
+                    contract, ("dialogue", "coverage_anchor"), proposed_anchor, sensitivities,
+                    kind="dialogue_reaction_coverage",
+                    severity="medium",
+                    reason="Reaction/listener dialogue coverage needs a temporal anchor.",
+                )
+                coverage = proposed_coverage
+            else:
+                proposed_anchor = str(_contract_get(contract, ("dialogue", "coverage_anchor")) or "nearest")
+
+            if coverage in {"reaction", "listener", "under_dialogue"}:
+                anchor_frame_id = _resolve_dialogue_anchor_frame_id(
+                    frame_ids,
+                    index,
+                    proposed_anchor,
+                    marker_by_frame,
+                )
+            else:
+                anchor_frame_id = None
+            if anchor_frame_id:
+                required_duration = dialogue_required_by_frame.get(anchor_frame_id, 7)
+                duration = _coerce_duration_seconds(contract.get("suggested_duration"))
+                if duration is None or duration < required_duration:
+                    _apply_contract_value(
+                        contract, ("suggested_duration",), required_duration, sensitivities,
+                        kind="dialogue_reaction_coverage",
+                        severity="medium",
+                        reason="Reaction/listener coverage inherits the anchored dialogue duration.",
+                    )
+
+    for frame_id, marker in marker_by_frame.items():
+        cast_ids = frame_cast.get(frame_id) or []
+        if marker.get("has_dialogue") and cast_ids:
+            speaker_id = cast_ids[0]
+            speaker_bundle = cast_by_pair.get((frame_id, speaker_id))
+            if speaker_bundle:
+                fields = _bundle_fields(speaker_bundle)
+                _apply_bundle_value(
+                    speaker_bundle, "frame_role", "subject", sensitivities,
+                    agent_id="dialogue_turn_coordinator",
+                    kind="dialogue_binding",
+                    severity="high",
+                    reason="The first cast id on a dialogue marker owns the spoken turn.",
+                )
+                if str(fields.get("screen_position") or "") in {"", "off_screen", "background"}:
+                    _apply_bundle_value(
+                        speaker_bundle, "screen_position", "frame_center", sensitivities,
+                        agent_id="dialogue_turn_coordinator",
+                        kind="dialogue_binding",
+                        severity="medium",
+                        reason="Dialogue speaker must be visibly framed.",
+                    )
+                if _is_blank_value(fields.get("looking_at")):
+                    target = (marker.get("looking_at_map") or {}).get(speaker_id) or "camera"
+                    _apply_bundle_value(
+                        speaker_bundle, "looking_at", target, sensitivities,
+                        agent_id="dialogue_turn_coordinator",
+                        kind="dialogue_binding",
+                        severity="medium",
+                        reason="Dialogue speaker needs a target for eyeline continuity.",
+                    )
+            for listener_id in cast_ids[1:]:
+                listener_bundle = cast_by_pair.get((frame_id, listener_id))
+                if listener_bundle and _bundle_fields(listener_bundle).get("frame_role") == "subject":
+                    _apply_bundle_value(
+                        listener_bundle, "frame_role", "object", sensitivities,
+                        agent_id="dialogue_turn_coordinator",
+                        kind="dialogue_binding",
+                        severity="medium",
+                        reason="Only one cast bundle should claim subject role for a spoken turn.",
+                    )
+
+        frame_bundles = cast_by_frame.get(frame_id) or {}
+        for cast_id, bundle in frame_bundles.items():
+            fields = _bundle_fields(bundle)
+            target_id = str(fields.get("looking_at") or "")
+            target_bundle = frame_bundles.get(target_id)
+            if not target_bundle:
+                continue
+            looker_half = _screen_half(fields.get("screen_position"))
+            target_half = _screen_half(_bundle_fields(target_bundle).get("screen_position"))
+            if not looker_half or looker_half != target_half:
+                continue
+            proposed_target_position = _opposite_screen_position(fields.get("screen_position"))
+            if proposed_target_position:
+                _apply_bundle_value(
+                    target_bundle, "screen_position", proposed_target_position, sensitivities,
+                    agent_id="eyeline_coordinator",
+                    kind="eyeline_geometry",
+                    severity="high",
+                    reason="Two cast nodes looking at each other occupied the same screen half.",
+                )
+                new_target_half = _screen_half(proposed_target_position)
+                _apply_bundle_value(
+                    bundle, "facing_direction", _facing_toward_half(new_target_half), sensitivities,
+                    agent_id="eyeline_coordinator",
+                    kind="eyeline_geometry",
+                    severity="medium",
+                    reason="Facing direction should point toward the repaired target screen half.",
+                )
+                _apply_bundle_value(
+                    bundle, "eye_direction", "at_target", sensitivities,
+                    agent_id="eyeline_coordinator",
+                    kind="eyeline_geometry",
+                    severity="medium",
+                    reason="Eyeline target is another cast node in the same frame.",
+                )
+
+    pose_postures = ["leaning", "walking", "hunched", "crouching", "standing"]
+    pose_facings = ["three_quarter_left", "three_quarter_right", "profile_left", "profile_right", "forward"]
+    for scene_id, frame_ids in frame_ids_by_scene.items():
+        scene = scene_by_id.get(scene_id) or {}
+        tension_tokens = {str(scene.get("pacing") or "").lower(), *[str(m).lower() for m in scene.get("mood") or []]}
+        if not any(token in {"tense", "frenetic", "revealing", "emotional"} for token in tension_tokens):
+            continue
+        seen_signatures: set[tuple[str, str, str]] = set()
+        variation_index = 0
+        for frame_id in frame_ids:
+            cast_ids = frame_cast.get(frame_id) or []
+            if not cast_ids:
+                continue
+            primary_bundle = cast_by_pair.get((frame_id, cast_ids[0]))
+            if not primary_bundle:
+                continue
+            fields = _bundle_fields(primary_bundle)
+            signature = (
+                str(cast_ids[0]),
+                str(fields.get("posture") or ""),
+                str(fields.get("facing_direction") or ""),
+            )
+            if signature not in seen_signatures:
+                seen_signatures.add(signature)
+                continue
+            variation_index += 1
+            proposed_posture = pose_postures[variation_index % len(pose_postures)]
+            proposed_facing = pose_facings[variation_index % len(pose_facings)]
+            _apply_bundle_value(
+                primary_bundle, "posture", proposed_posture, sensitivities,
+                agent_id="pace_shaper",
+                kind="pose_variation",
+                severity="medium",
+                reason="High-tension scenes should not repeat the primary cast pose signature across too many frames.",
+            )
+            _apply_bundle_value(
+                primary_bundle, "facing_direction", proposed_facing, sensitivities,
+                agent_id="pace_shaper",
+                kind="pose_variation",
+                severity="medium",
+                reason="Facing direction was varied to break a repeated high-tension pose signature.",
+            )
+            contract = contract_by_frame.get(frame_id)
+            if contract:
+                _apply_contract_value(
+                    contract, ("composition", "movement"), "slow_push", sensitivities,
+                    kind="pose_variation",
+                    severity="medium",
+                    reason="Camera movement reinforces the varied high-tension pose.",
+                )
+
+    for frame_ids in frame_ids_by_scene.values():
+        last_shot = ""
+        run_length = 0
+        for frame_id in frame_ids:
+            contract = contract_by_frame.get(frame_id)
+            if not contract:
+                continue
+            shot = str(_contract_get(contract, ("composition", "shot")) or "medium")
+            if shot == last_shot:
+                run_length += 1
+            else:
+                last_shot = shot
+                run_length = 1
+            if run_length >= 3:
+                proposed = _alternate_shot(shot)
+                if _apply_contract_value(
+                    contract, ("composition", "shot"), proposed, sensitivities,
+                    kind="pacing_variation",
+                    severity="medium",
+                    reason="Three consecutive frames in a scene used the same shot size.",
+                ):
+                    last_shot = proposed
+                    run_length = 1
+
+    holder_by_prop: dict[str, str] = {}
+    for _, _, frame_id in frame_spawn:
+        visible_cast = set(frame_cast.get(frame_id) or [])
+        for prop_id, bundle in (prop_by_frame.get(frame_id) or {}).items():
+            fields = _bundle_fields(bundle)
+            holder = str(fields.get("holder_cast_id") or "")
+            if holder and holder not in visible_cast:
+                holder = ""
+            previous_holder = holder_by_prop.get(prop_id, "")
+            if holder and previous_holder and holder != previous_holder and fields.get("frame_role") == "active_held":
+                _apply_bundle_value(
+                    bundle, "frame_role", "transferred", sensitivities,
+                    agent_id="prop_continuity_coordinator",
+                    kind="prop_transfer",
+                    severity="medium",
+                    reason="Prop holder changed between adjacent appearances without an explicit transfer role.",
+                )
+            if holder:
+                holder_by_prop[prop_id] = holder
+
+    frame_decisions = []
+    for scene, marker, frame_id in frame_spawn:
+        contract = contract_by_frame.get(frame_id) or {}
+        frame_decisions.append({
+            "frame_id": frame_id,
+            "scene_id": str(scene.get("scene_id") or ""),
+            "local_frame": marker.get("local_frame"),
+            "has_dialogue": bool(marker.get("has_dialogue")),
+            "shot": _contract_get(contract, ("composition", "shot")),
+            "movement": _contract_get(contract, ("composition", "movement")),
+            "focus": _contract_get(contract, ("composition", "focus")),
+            "dialogue_coverage": _contract_get(contract, ("dialogue", "coverage")),
+            "cast_in_frame": frame_cast.get(frame_id) or [],
+            "prop_in_frame": list((prop_by_frame.get(frame_id) or {}).keys()),
+        })
+
+    cast_decisions = [
+        {
+            "frame_id": str(bundle.get("frame_id") or ""),
+            "cast_id": str(bundle.get("cast_id") or ""),
+            "screen_position": _bundle_fields(bundle).get("screen_position"),
+            "facing_direction": _bundle_fields(bundle).get("facing_direction"),
+            "looking_at": _bundle_fields(bundle).get("looking_at"),
+            "frame_role": _bundle_fields(bundle).get("frame_role"),
+            "emotion": _bundle_fields(bundle).get("emotion"),
+        }
+        for bundle in cast_bundles if isinstance(bundle, dict)
+    ]
+    prop_decisions = [
+        {
+            "frame_id": str(bundle.get("frame_id") or ""),
+            "prop_id": str(bundle.get("prop_id") or ""),
+            "frame_role": _bundle_fields(bundle).get("frame_role"),
+            "screen_position": _bundle_fields(bundle).get("screen_position"),
+            "holder_cast_id": _bundle_fields(bundle).get("holder_cast_id"),
+            "condition": _bundle_fields(bundle).get("condition"),
+        }
+        for bundle in prop_bundles if isinstance(bundle, dict)
+    ]
+
+    return {
+        "protocol": "deterministic_rep_coordination_wave",
+        "wave_count": 1,
+        "source": "tier3_node_decisions",
+        "scenes": len(spawn.get("scenes") or []),
+        "frames": len(frame_spawn),
+        "node_counts": {
+            "frame_contracts": len(contract_results),
+            "cast_bundles": len(cast_bundles),
+            "prop_bundles": len(prop_bundles),
+        },
+        "sensitivities": sensitivities,
+        "adjustments_applied": len(sensitivities),
+        "decisions": {
+            "frames": frame_decisions,
+            "cast_bundles": cast_decisions,
+            "prop_bundles": prop_decisions,
+        },
+    }
+
+
 def assemble_creative_output(
     spawn: dict[str, Any],
     prose_results: list[dict[str, Any]],
@@ -1090,29 +2525,29 @@ def assemble_creative_output(
             out.append(prose["entry_conditions"].strip() + "\n")
         prose_paragraphs = list(prose.get("prose_paragraphs") or [])
         markers = list(stager.get("markers") or [])
+        dialogue_by_frame = _dialogue_by_local_frame(prose)
 
-        # Distribute prose paragraphs across markers — one paragraph
-        # before each marker (cycle if more markers than paragraphs)
+        # One parser marker owns the text that follows it until the next `///`.
+        # Keep frame prose after the marker so cc_parser.source_text and inline
+        # dialogue bind to the intended frame.
         for i, marker in enumerate(markers):
-            if prose_paragraphs:
-                p = prose_paragraphs[i % len(prose_paragraphs)]
-                out.append(p.strip() + "\n")
             out.append(_render_marker_line(sid, marker))
+            local_frame = _coerce_local_frame(marker.get("local_frame"), len(markers)) or i + 1
+            dialogue_lines = dialogue_by_frame.get(local_frame, [])
+            frame_text = _render_frame_text(scene, marker, prose_paragraphs, i, dialogue_lines)
+            if frame_text:
+                out.append(frame_text + "\n")
             frame_id = _frame_id_for(sid, marker.get("local_frame", i + 1))
             contract = by_frame_contract.get(frame_id, {})
             cast_b = cast_bundles_by_frame.get(frame_id, {})
             prop_b = prop_bundles_by_frame.get(frame_id, {})
-            out.append(_render_frame_contract(scene, contract, cast_b, prop_b, frame_id))
+            out.append(_render_frame_contract(
+                scene, contract, cast_b, prop_b, frame_id,
+                has_primary_dialogue=bool(dialogue_lines),
+            ))
 
         if prose.get("exit_conditions"):
             out.append(prose["exit_conditions"].strip() + "\n")
-        if prose.get("dialogue_lines"):
-            for d in prose["dialogue_lines"]:
-                spk = d.get("speaker", "")
-                line = d.get("line", "")
-                pn = d.get("performance_note", "")
-                out.append(f"{spk.upper()}\n({pn})\n    {line}\n")
-
     return "\n".join(out)
 
 
@@ -1158,6 +2593,8 @@ def _render_frame_contract(
     cast_b: dict[str, dict[str, Any]],
     prop_b: dict[str, dict[str, Any]],
     frame_id: str,
+    *,
+    has_primary_dialogue: bool = False,
 ) -> str:
     if not contract:
         return f"# (FRAME_CONTRACT for {frame_id} missing — agent failed)\n"
@@ -1197,12 +2634,18 @@ def _render_frame_contract(
 
     direct = contract.get("directing") or {}
     for k in ("dramatic_purpose", "beat_turn", "pov_owner", "viewer_knowledge_delta",
-              "power_dynamic", "tension_source", "background_life",
+              "power_dynamic", "tension_source", "camera_motivation", "movement_motivation", "background_life",
               "movement_path", "reaction_target"):
         if k in direct:
             lines.append(f"| directing.{k}: {direct[k]}")
 
-    dlg = contract.get("dialogue") or {}
+    dlg = dict(contract.get("dialogue") or {})
+    if has_primary_dialogue:
+        dlg["coverage"] = "primary"
+        dlg.setdefault("coverage_anchor", "nearest")
+    elif dlg.get("coverage") == "primary":
+        dlg["coverage"] = "none"
+        dlg["coverage_anchor"] = "action_only"
     for k in ("coverage", "coverage_anchor"):
         if k in dlg:
             lines.append(f"| dialogue.{k}: {dlg[k]}")
@@ -1236,6 +2679,22 @@ def _frame_id_for(scene_id: str, local_frame: int) -> str:
     return f"{scene_id}__f{local_frame:03d}"
 
 
+def _write_scene_drafts(project_dir: Path, assembled: str) -> int:
+    scenes_dir = project_dir / "creative_output" / "scenes"
+    scenes_dir.mkdir(parents=True, exist_ok=True)
+    matches = list(re.finditer(r"^///SCENE:\s*(.+)$", assembled, flags=re.MULTILINE))
+    written = 0
+    for index, match in enumerate(matches):
+        fields = _parse_tag_fields(match.group(1))
+        scene_id = fields.get("id") or f"scene_{index + 1:02d}"
+        start = match.start()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(assembled)
+        block = assembled[start:end].strip() + "\n"
+        (scenes_dir / f"{scene_id}_draft.md").write_text(block, encoding="utf-8")
+        written += 1
+    return written
+
+
 # ─── Top-level coordinator ─────────────────────────────────────────────────
 
 
@@ -1248,6 +2707,7 @@ async def run_phase2_node_rep(
     """Run all 5 tiers, deterministically assemble creative_output.md,
     and write it to disk. Returns a summary dict for telemetry."""
     spawn = derive_spawn_manifest(project_dir)
+    checkpoint_namespace = _spawn_checkpoint_namespace(spawn)
     sem = asyncio.Semaphore(max(1, max_concurrent))
 
     # Load agent system prompts from disk
@@ -1263,21 +2723,53 @@ async def run_phase2_node_rep(
         "errors": [],
         "writer": "phase2_node_rep:r2_option1",
         "started_at": datetime.now(timezone.utc).isoformat(),
+        "cast_roster_repairs": spawn.get("cast_roster_repairs") or {},
+        "checkpoint_namespace": checkpoint_namespace,
+        "checkpoint_waves": {},
     }
 
     # ── TIER 1: Scene-level (parallel) ──────────────────────────────
     logger.info("phase2_node_rep tier 1: %d scene_stagers + %d prose_writers", len(spawn["scenes"]), len(spawn["scenes"]))
-    t1_tasks = []
+    t1_jobs: list[CheckpointJob] = []
     for scene in spawn["scenes"]:
-        t1_tasks.append(_run_scene_stager(
-            llm, scene, spawn["cast_roster"], spawn["prop_roster"],
-            spawn["world_lock"], sem, sp_stager,
-        ))
-        t1_tasks.append(_run_prose_writer(
-            llm, scene, spawn["cast_seeds"], spawn["world_lock"], sem, sp_prose,
-        ))
-    t1_raw = await asyncio.gather(*t1_tasks, return_exceptions=True)
-    summary["tier_calls"]["t1"] = len(t1_tasks)
+        sid = scene["scene_id"]
+        t1_jobs.append(
+            (
+                f"{sid}__stager",
+                f"scene_stager:{sid}",
+                lambda scene=scene: _run_scene_stager(
+                    llm, scene, spawn["cast_roster"], spawn["prop_roster"],
+                    spawn["world_lock"], sem, sp_stager,
+                ),
+                lambda payload, sid=sid: (
+                    isinstance(payload, dict)
+                    and payload.get("scene_id") == sid
+                    and isinstance(payload.get("markers"), list)
+                ),
+            )
+        )
+        t1_jobs.append(
+            (
+                f"{sid}__prose",
+                f"prose_writer:{sid}",
+                lambda scene=scene: _run_prose_writer(
+                    llm, scene, spawn["cast_seeds"], spawn["world_lock"], sem, sp_prose,
+                ),
+                lambda payload, sid=sid: (
+                    isinstance(payload, dict)
+                    and payload.get("scene_id") == sid
+                    and isinstance(payload.get("prose_paragraphs"), list)
+                ),
+            )
+        )
+    t1_raw, t1_checkpoint = await _run_checkpointed_jobs(
+        project_dir,
+        namespace=checkpoint_namespace,
+        tier="t1_scene",
+        jobs=t1_jobs,
+    )
+    summary["checkpoint_waves"]["t1_scene"] = t1_checkpoint
+    summary["tier_calls"]["t1"] = len(t1_jobs)
 
     # Split into stager + prose lists with stub fallback for any failure.
     # Critical for parity: if a scene's stager fails, we still need
@@ -1316,6 +2808,9 @@ async def run_phase2_node_rep(
     summary["tier_calls"]["t1_stager_stubs"] = t1_stager_stubs
     summary["tier_calls"]["t1_prose_stubs"] = t1_prose_stubs
 
+    dialogue_turns_bound = _apply_dialogue_plan_to_stagers(spawn, prose_results, stager_results)
+    summary["dialogue_turns_bound"] = dialogue_turns_bound
+
     # ── TIER 2: Per-frame contract shells ────────────────────────────
     # Walk stager outputs in scene order to build the frame spawn list
     frame_spawn: list[tuple[dict[str, Any], dict[str, Any], str]] = []
@@ -1331,19 +2826,35 @@ async def run_phase2_node_rep(
     logger.info("phase2_node_rep tier 2: %d frame_contract_writers", len(frame_spawn))
     # Get prose paragraphs per scene for context
     prose_by_scene: dict[str, list[str]] = {p["scene_id"]: p.get("prose_paragraphs") or [] for p in prose_results}
-    t2_tasks = []
+    t2_jobs: list[CheckpointJob] = []
     # Walk in order so previous_contract neighbor is available; but
     # we run them in parallel (not sequential) — the previous-contract
     # input is OPTIONAL hint, the schema doesn't require it.
     for scene, marker, frame_id in frame_spawn:
-        t2_tasks.append(_run_frame_contract_writer(
-            llm, scene, marker, frame_id,
-            prose_by_scene.get(scene["scene_id"], []),
-            None,  # previous_contract — Phase A defers neighbor injection
-            spawn["world_lock"], sem, sp_contract,
-        ))
-    t2_raw = await asyncio.gather(*t2_tasks, return_exceptions=True)
-    summary["tier_calls"]["t2"] = len(t2_tasks)
+        t2_jobs.append(
+            (
+                frame_id,
+                f"frame_contract:{frame_id}",
+                lambda scene=scene, marker=marker, frame_id=frame_id: _run_frame_contract_writer(
+                    llm, scene, marker, frame_id,
+                    prose_by_scene.get(scene["scene_id"], []),
+                    None,  # previous_contract — Phase A defers neighbor injection
+                    spawn["world_lock"], sem, sp_contract,
+                ),
+                lambda payload, frame_id=frame_id: (
+                    isinstance(payload, dict)
+                    and payload.get("frame_id") == frame_id
+                ),
+            )
+        )
+    t2_raw, t2_checkpoint = await _run_checkpointed_jobs(
+        project_dir,
+        namespace=checkpoint_namespace,
+        tier="t2_frame_contract",
+        jobs=t2_jobs,
+    )
+    summary["checkpoint_waves"]["t2_frame_contract"] = t2_checkpoint
+    summary["tier_calls"]["t2"] = len(t2_jobs)
     contract_results: list[dict[str, Any]] = []
     t2_stubs = 0
     for (scene, marker, frame_id), r in zip(frame_spawn, t2_raw):
@@ -1362,8 +2873,8 @@ async def run_phase2_node_rep(
     contract_by_frame: dict[str, dict[str, Any]] = {c["frame_id"]: c for c in contract_results}
 
     # ── TIER 3: Per-cast and per-prop bundles ────────────────────────
-    cast_bundle_tasks: list[Any] = []
-    prop_bundle_tasks: list[Any] = []
+    cast_bundle_jobs: list[CheckpointJob] = []
+    prop_bundle_jobs: list[CheckpointJob] = []
     cast_bundle_keys: list[tuple[str, str]] = []
     prop_bundle_keys: list[tuple[str, str]] = []
 
@@ -1372,26 +2883,62 @@ async def run_phase2_node_rep(
         for cid in marker.get("cast_in_frame") or []:
             cast_seed = spawn["cast_seeds"].get(cid, {})
             cast_bundle_keys.append((frame_id, cid))
-            cast_bundle_tasks.append(_run_per_cast_bundle(
-                llm, cid, frame_id, scene, marker, contract,
-                cast_seed, scene.get("cast_states") or {},
-                None,  # previous bundle — Phase A defers
-                sem, sp_cast,
-            ))
+            cast_bundle_jobs.append(
+                (
+                    f"{frame_id}__{cid}",
+                    f"per_cast_bundle:{frame_id}:{cid}",
+                    lambda scene=scene, marker=marker, frame_id=frame_id, cid=cid, cast_seed=cast_seed, contract=contract: _run_per_cast_bundle(
+                        llm, cid, frame_id, scene, marker, contract,
+                        cast_seed, scene.get("cast_states") or {},
+                        None,  # previous bundle — Phase A defers
+                        sem, sp_cast,
+                    ),
+                    lambda payload, frame_id=frame_id, cid=cid: (
+                        isinstance(payload, dict)
+                        and payload.get("frame_id") == frame_id
+                        and payload.get("cast_id") == cid
+                    ),
+                )
+            )
         for pid in marker.get("prop_in_frame") or []:
             prop_seed = spawn["prop_seeds"].get(pid, {})
             prop_bundle_keys.append((frame_id, pid))
-            prop_bundle_tasks.append(_run_per_prop_bundle(
-                llm, pid, frame_id, scene, marker, contract,
-                prop_seed, None, sem, sp_prop,
-            ))
+            prop_bundle_jobs.append(
+                (
+                    f"{frame_id}__{pid}",
+                    f"per_prop_bundle:{frame_id}:{pid}",
+                    lambda scene=scene, marker=marker, frame_id=frame_id, pid=pid, prop_seed=prop_seed, contract=contract: _run_per_prop_bundle(
+                        llm, pid, frame_id, scene, marker, contract,
+                        prop_seed, None, sem, sp_prop,
+                    ),
+                    lambda payload, frame_id=frame_id, pid=pid: (
+                        isinstance(payload, dict)
+                        and payload.get("frame_id") == frame_id
+                        and payload.get("prop_id") == pid
+                    ),
+                )
+            )
 
     logger.info("phase2_node_rep tier 3: %d cast_bundles + %d prop_bundles",
-                len(cast_bundle_tasks), len(prop_bundle_tasks))
-    t3_cast_raw = await asyncio.gather(*cast_bundle_tasks, return_exceptions=True)
-    t3_prop_raw = await asyncio.gather(*prop_bundle_tasks, return_exceptions=True)
-    summary["tier_calls"]["t3_cast"] = len(cast_bundle_tasks)
-    summary["tier_calls"]["t3_prop"] = len(prop_bundle_tasks)
+                len(cast_bundle_jobs), len(prop_bundle_jobs))
+    (t3_cast_raw, t3_cast_checkpoint), (t3_prop_raw, t3_prop_checkpoint) = await asyncio.gather(
+        _run_checkpointed_jobs(
+            project_dir,
+            namespace=checkpoint_namespace,
+            tier="t3_cast_bundle",
+            jobs=cast_bundle_jobs,
+        ),
+        _run_checkpointed_jobs(
+            project_dir,
+            namespace=checkpoint_namespace,
+            tier="t3_prop_bundle",
+            jobs=prop_bundle_jobs,
+        ),
+    )
+    summary["checkpoint_waves"]["t3_cast_bundle"] = t3_cast_checkpoint
+    summary["checkpoint_waves"]["t3_prop_bundle"] = t3_prop_checkpoint
+    summary["tier_calls"]["t3_cast"] = len(cast_bundle_jobs)
+    summary["tier_calls"]["t3_prop"] = len(prop_bundle_jobs)
 
     # Index frame_spawn by frame_id for stub-context lookup
     spawn_by_frame: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
@@ -1429,19 +2976,32 @@ async def run_phase2_node_rep(
     summary["tier_calls"]["t3_cast_stubs"] = t3_cast_stubs
     summary["tier_calls"]["t3_prop_stubs"] = t3_prop_stubs
 
-    # ── TIER 4 & 5 (deferred to Phase B) ─────────────────────────────
-    # EyelineCoordinator + PaceShaper + PropContinuityTracker + CastStateTracker
-    # are powerful quality boosters but are not REQUIRED for structural
-    # correctness — Phase A ships without them. Phase 2 outputs are
-    # already structurally valid by the time T3 finishes.
+    # ── REP coordination wave ────────────────────────────────────────
+    # Tier-3 nodes make local decisions in parallel. This deterministic
+    # wave publishes neighbor sensitivities and applies bounded repairs
+    # before markdown materialization.
+    rep_wave = _run_rep_coordination_wave(
+        spawn, frame_spawn, contract_results, cast_bundles, prop_bundles,
+    )
+    summary["rep_wave"] = {
+        "protocol": rep_wave["protocol"],
+        "wave_count": rep_wave["wave_count"],
+        "adjustments_applied": rep_wave["adjustments_applied"],
+        "node_counts": rep_wave["node_counts"],
+    }
+    summary["tier_calls"]["rep_wave_adjustments"] = rep_wave["adjustments_applied"]
+    co_dir = project_dir / "creative_output"
+    co_dir.mkdir(parents=True, exist_ok=True)
+    rep_wave_path = co_dir / "phase2_node_rep_wave.json"
+    rep_wave_path.write_text(json.dumps(rep_wave, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    summary["rep_wave_path"] = str(rep_wave_path)
 
     # ── Deterministic assembly ───────────────────────────────────────
     assembled = assemble_creative_output(
         spawn, prose_results, stager_results, contract_results,
         cast_bundles, prop_bundles,
     )
-    co_path = project_dir / "creative_output" / "creative_output.md"
-    co_path.parent.mkdir(parents=True, exist_ok=True)
+    co_path = co_dir / "creative_output.md"
     backup = co_path.with_suffix(".md.pre_node_rep.bak")
     if co_path.exists():
         try:
@@ -1449,6 +3009,7 @@ async def run_phase2_node_rep(
         except Exception:
             pass
     co_path.write_text(assembled, encoding="utf-8")
+    scene_drafts_written = _write_scene_drafts(project_dir, assembled)
 
     summary.update({
         "completed_at": datetime.now(timezone.utc).isoformat(),
@@ -1456,6 +3017,7 @@ async def run_phase2_node_rep(
         "frames": len(frame_spawn),
         "cast_bundles": len(cast_bundles),
         "prop_bundles": len(prop_bundles),
+        "scene_drafts_written": scene_drafts_written,
         "creative_output_path": str(co_path),
         "creative_output_bytes": len(assembled.encode("utf-8")),
     })

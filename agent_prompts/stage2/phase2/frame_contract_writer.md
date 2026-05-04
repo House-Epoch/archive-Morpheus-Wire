@@ -38,14 +38,14 @@ enforces controlled-vocab enums.
   "action_summary": "<one sentence — what physically happens>",
   "video_optimized_prompt_block": "<keyword-dense scene+cast+light line>",
   "suggested_duration": <int 2-10>,
-  "visual_flow_element": "establishment|continuation|reveal|action|reaction|close",
+  "visual_flow_element": "establishment|motion|dialogue|reaction|action|weight",
   "emotional_arc": "rising|falling|static|peak|release",
 
   "composition": {
-    "shot": "ECU|CU|MCU|MS|MWS|WS|EWS|OTS|INS|POV|TWO_SHOT",
-    "angle": "eye_level|low|high|dutch|birds_eye|over_the_shoulder",
-    "movement": "static|handheld|tracking|dolly|crane|steadicam",
-    "focus": "character|object|environment|relationship",
+    "shot": "wide|medium|medium_two_shot|close_up",
+    "angle": "eye_level|low|high|dutch",
+    "movement": "static|slow_push|tracking|pan",
+    "focus": "character|environment|prop|relationship",
     "placement": "<rule-of-thirds anchor — center/left/right>",
     "grouping": "<how multiple cast group within frame>",
     "blocking": "<staging block intent>",
@@ -84,6 +84,8 @@ enforces controlled-vocab enums.
     "viewer_knowledge_delta": "<what the viewer learns this frame>",
     "power_dynamic": "<contested|stable|reversed|...>",
     "tension_source": "<what creates frame tension>",
+    "camera_motivation": "<why this framing/movement serves the beat>",
+    "movement_motivation": "<why camera/subject/background should feel active>",
     "background_life": "<ambient backgrounds>",
     "movement_path": "<static — subject and camera held|<verb-phrase>>",
     "reaction_target": "<frame_id or beat phrase the reaction answers>"
@@ -117,5 +119,11 @@ enforces controlled-vocab enums.
   10s.
 - **NO cast.<id>.* fields here.** Per-Cast Bundle Writers own
   those. Your job ends at the FRAME_CONTRACT shell.
+- When you reference cast in `directing.pov_owner`, `power_dynamic`,
+  `reaction_target`, or summaries, reference individual ids from
+  `cast_in_frame` / scene cast only. Never write aggregate cast ids
+  such as `cast_reporters`, `cast_team`, `cast_all`,
+  `cast_all_rangers`, or `cast_crowd`; true crowds belong in
+  `background.background_action` or `background_life`.
 - **NO prop.<id>.* fields here.** Per-Prop Bundle Writers own
   those.

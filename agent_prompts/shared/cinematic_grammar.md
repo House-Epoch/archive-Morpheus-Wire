@@ -116,32 +116,26 @@ never to the witness's reaction (flinch, recoil, frozen face).
 Coverage rule: every dialogue exchange should have at least one
 reaction shot of the listener; every revelation should have at
 least one reaction shot of the affected character. Reaction frames
-should usually be `frame_role = reacting`.
+should usually make the reacting cast `frame_role = subject` and
+the speaker or action source `frame_role = object` when visible.
 
 ---
 
 ## Shot type discipline
 
 Use the schema's controlled vocabulary (see `controlled_vocabularies.md`).
-The film-school full set is:
+Collapse the film-school full set into these canonical values:
 
 ```
-ECU (extreme close-up)  — eye, lip, fingertip, single emotion
-CU (close-up)           — face, single subject head-and-shoulders
-MCU (medium close-up)   — head and torso, intimate dialogue
-MS (medium shot)        — waist up, primary dialogue scale
-MWS (medium wide shot)  — full figure with breathing room
-WS (wide shot)          — environment-with-figure
-EWS (extreme wide shot) — landscape, cosmic scale
-OTS (over-the-shoulder) — listener-witnessed framing
-INS (insert)            — close on object/detail (prop focus)
-POV (point of view)     — looking through a character's eyes
-TWO-SHOT                — two cast in shared frame
+close_up        — face, detail, object insert, or extreme close-up
+medium          — waist-up / head-and-torso dialogue scale
+medium_two_shot — two cast in shared frame
+wide            — full figure, environment-with-figure, or extreme wide
 ```
 
 Variation rule: don't repeat the same shot type for more than 2
-adjacent frames. The "TV coverage" trap is shooting MS-MS-MS-MS
-for an entire scene.
+adjacent frames. The "TV coverage" trap is shooting
+medium-medium-medium-medium for an entire scene.
 
 ---
 

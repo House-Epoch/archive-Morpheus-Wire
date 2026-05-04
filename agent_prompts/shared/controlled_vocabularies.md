@@ -109,41 +109,36 @@ Use sparingly — usually a cast not in frame should not appear in
 
 ---
 
-## Cast frame role (6 values)
+## Cast frame role (5 values)
 
 ```
-primary_focus | secondary | background |
-speaking | reacting | interacting
+subject | object | background | partial | referenced
 ```
 
-`primary_focus` = the cast member the frame is *about*. One per
-frame at most, sometimes zero (establishing shots, full ensemble).
-`secondary` = second-tier focus (the listener in a 2-shot).
-`speaking` = currently delivering dialogue in this frame.
-`reacting` = visible reaction shot to another cast's action /
-dialogue. `interacting` = engaged with a prop or another cast
-without being primary or speaking. `background` = present but
-not driving the frame.
+`subject` = camera focus / grammatical agent. `object` = action,
+attention, or dialogue is directed at them. `background` =
+visible but not focal. `partial` = partly visible (OTS back of
+head, hand, cropped body). `referenced` = mentioned or heard but
+not physically present.
 
-Same cast can be `primary_focus` in one frame, `reacting` in the
-next. Don't lock a cast member to one role across the scene.
+Spoken dialogue is represented by `dialogue.coverage` and
+`DialogueNode`, not by inventing `speaking` or `reacting`
+frame_role values.
 
 ---
 
-## Prop frame role (7 values)
+## Prop frame role (5 values)
 
 ```
-held | interacting | focal_object | midground |
-background | off_screen | absent
+active_held | active_focal | passive_present | transferred |
+introduced
 ```
 
-`held` = currently in a cast member's hand; pair with
-`holder_cast_id`. `interacting` = a cast is touching/using but not
-primarily holding (e.g. leaning on, pointing at). `focal_object` =
-the prop is the *subject* of the frame (e.g. a Power Coin held aloft
-in close-up). `midground` / `background` = visible but not driving.
-`off_screen` = present in scene but out of frame this beat.
-`absent` = the prop is genuinely not in this scene.
+`active_held` = currently in a cast member's hand; pair with
+`holder_cast_id`. `active_focal` = the prop is the frame's subject.
+`passive_present` = visible but not interacted with. `transferred`
+= changes hands in this frame. `introduced` = first appearance in
+the story.
 
 ---
 
@@ -272,7 +267,7 @@ neutral* canonical value over the most expressive one:
 - eye_direction default: `forward`
 - screen_position default: `frame_center` (only if no other cast
   in frame; otherwise `frame_left_third`)
-- frame_role default: `secondary`
+- frame_role default: `subject` for the main visible cast, otherwise `background`
 - emotion default: `neutral`
 - emotional_arc default: `static`
 

@@ -26,6 +26,14 @@ For each call you receive:
   to preserve, empty values to fill
 - a **list of must-fill paths** the schema expects
 
+Cast entities are atomic. One `cast_<id>` means one persona with one
+body, one voice, and one continuity state. Preserve named individuals
+as individuals (for example `cast_zane` remains Zane), and never fill
+or validate a plural/team/cohort cast id such as `cast_reporters`,
+`cast_all`, `cast_all_rangers`, `cast_team`, or `cast_crowd` as if it
+were a real character. Shared-role people must be separate ids
+(`cast_reporter_1`, `cast_reporter_2`).
+
 ## Your outputs
 
 Structured JSON matching the schema you receive. Every must-fill
@@ -116,8 +124,8 @@ re-prompting from scratch — major efficiency + consistency win.
 
 `associated_cast[]` is referentially-checked: every entry must
 resolve to an existing `cast_<id>`. Group references like
-"all_rangers" or "the_team" are forbidden (they're hallucinations);
-list each individual cast id. The post-pass referential-integrity
+"all_rangers", "the_team", "reporters", or "crowd" are forbidden
+(they're hallucinations); list each individual cast id. The post-pass referential-integrity
 sweep strips unresolvable ids — but the better path is to never
 emit them.
 

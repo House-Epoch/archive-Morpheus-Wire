@@ -78,10 +78,35 @@ def _parse_json_response(raw_text: str, *, context: str = "") -> dict[str, Any]:
             return payload
 
         # Preamble scenario: something non-dict came before the object. Walk
-        # every '{' and try to decode from there until one balances into a
-        # dict. Covers "reasoning\u2026{json}" and "\"preamble string\"\\n{json}"
-        # shapes that otherwise silently re-raise as Extra data.
+        # every top-level '{' and try to decode from there until one balances
+        # into a dict. We skip nested braces so a malformed wrapper or JSON
+        # array cannot silently recover the first nested scene/frame object.
+        def _is_top_level_candidate(start: int) -> bool:
+            stack: list[str] = []
+            in_string = False
+            escape = False
+            for ch in text[:start]:
+                if escape:
+                    escape = False
+                    continue
+                if ch == "\\" and in_string:
+                    escape = True
+                    continue
+                if ch == '"':
+                    in_string = not in_string
+                    continue
+                if in_string:
+                    continue
+                if ch in "{[":
+                    stack.append(ch)
+                elif ch in "}]":
+                    if stack:
+                        stack.pop()
+            return not stack
+
         for idx in (i for i, ch in enumerate(text) if ch == "{"):
+            if not _is_top_level_candidate(idx):
+                continue
             result = _attempt(idx)
             if result is None:
                 continue
@@ -138,7 +163,7 @@ except Exception:  # noqa: BLE001 — tracking is advisory
     get_current_context = None  # type: ignore[assignment]
     get_usage_tracker = None  # type: ignore[assignment]
 
-DEFAULT_STAGE1_REASONING_MODEL = "grok-4.20-reasoning"
+DEFAULT_STAGE1_REASONING_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_REASONING_MODEL", "grok-4.20-reasoning")
 DEFAULT_REASONING_MODEL = "grok-4-1-fast-reasoning"
 DEFAULT_MULTI_AGENT_MODEL = "grok-4.20-multi-agent"
 XAI_BASE_URL = "https://api.x.ai/v1"

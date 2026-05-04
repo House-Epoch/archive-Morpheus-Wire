@@ -34,8 +34,9 @@ Structured JSON:
     "<paragraph 3 — turn or close>",
     ...
   ],
-  "dialogue_lines": [            // dialogue hints (DLG block source)
-    {"speaker": "cast_<id>", "line": "<verbatim from source>",
+  "dialogue_lines": [            // one spoken turn per parser frame
+    {"local_frame": 2, "cast_id": "cast_<id>", "speaker": "<display name>",
+     "line": "<verbatim from source>",
      "performance_note": "<delivery direction>"},
     ...
   ],
@@ -56,6 +57,22 @@ Structured JSON:
 - Dialogue lines are **verbatim from source** when available
   (preserve meaning + cadence); if no source dialogue exists for
   the scene, emit an empty list (the scene is silent).
+- Each dialogue line must name exactly one `local_frame` within
+  the scene's `frame_count`, and no two dialogue lines may share
+  the same `local_frame`. If two speakers talk in sequence, place
+  them on adjacent local frames.
+- `cast_id` must be one of this scene's canonical cast ids. The
+  assembler will make that speaker visible and mark the frame `| dlg`.
+- One dialogue turn belongs to one individual persona. Never assign a
+  line to a plural/team/crowd speaker id such as `cast_reporters`,
+  `cast_all`, or `cast_team`. If Reporter 1 and Reporter 2 both speak,
+  use their separate canonical ids on adjacent frames. If a faceless
+  crowd murmurs, treat it as atmosphere/background, not as dialogue
+  owned by a cast entity.
+- Named individuals present in the scene, including supporting figures
+  such as Zane, must stay attached to their own canonical cast id and
+  must not be folded into "the team", "the Rangers", "the reporters",
+  or another cohort label.
 - `performance_note` per dialogue line is one phrase: "humble
   rising to resolute", "wry undercut", "drawn-out reluctant".
   Not stage directions; voice direction.
