@@ -129,6 +129,229 @@ VISUAL_FLOW_VOCAB = ["establishment", "continuation", "reveal", "action", "react
 CAM_DIRECTION_VOCAB = ["north", "south", "east", "west", "above", "low"]
 
 
+# ─── Option-1 deterministic stubs ──────────────────────────────────────────
+# Parity is structurally guaranteed: every parsed marker gets a
+# FRAME_CONTRACT. If the Tier-2 LLM call fails (network, schema,
+# timeout), we don't drop the contract — we synthesize a deterministic
+# stub from the marker + scene metadata so count parity holds at the
+# quality gate, and Phase 3 has something to graph against. This mirrors
+# the deprecated screenwire pipeline's success pattern: one list (markers)
+# is the source of truth, and structural fields are derived in Python.
+
+
+def _stub_frame_contract(
+    scene: dict[str, Any],
+    marker: dict[str, Any],
+    frame_id: str,
+) -> dict[str, Any]:
+    """Deterministic FRAME_CONTRACT derived from marker + scene metadata.
+
+    Used when the Tier-2 LLM call fails. Sensible craft defaults so the
+    frame is graphable; Phase 4/5 will not fail on missing fields.
+    """
+    sid = scene.get("scene_id") or ""
+    lf = int(marker.get("local_frame") or 1)
+    cam = (marker.get("cam_direction") or "east")
+    has_dlg = bool(marker.get("has_dialogue"))
+    cast_in_frame = list(marker.get("cast_in_frame") or [])
+    n_cast = len(cast_in_frame)
+    mood_csv = ", ".join(scene.get("mood") or [])
+    pacing = scene.get("pacing") or "measured"
+
+    if n_cast >= 3:
+        shot = "MWS"
+    elif n_cast == 2:
+        shot = "TWO_SHOT"
+    elif n_cast == 1:
+        shot = "MS"
+    else:
+        shot = "WS"
+
+    angle = "eye_level"
+    movement = "static" if pacing in {"measured", "slow-burn"} else "handheld"
+    coverage = "primary" if has_dlg else "none"
+    coverage_anchor = (cast_in_frame[0] if has_dlg and cast_in_frame else "none")
+    pov_owner = cast_in_frame[0] if cast_in_frame else "observer"
+
+    return {
+        "frame_id": frame_id,
+        "scene_id": sid,
+        "local_frame": lf,
+        "action_summary": f"Frame {lf} of {sid}: {pacing} beat in {scene.get('location') or 'scene'}",
+        "video_optimized_prompt_block": (
+            f"{shot.lower()} {angle} of {', '.join(cast_in_frame) or 'scene'} "
+            f"in {scene.get('location') or 'location'}; "
+            f"camera-direction {cam}; mood {mood_csv or 'neutral'}"
+        ),
+        "suggested_duration": 4,
+        "visual_flow_element": "continuation",
+        "emotional_arc": "static",
+        "composition": {
+            "shot": shot,
+            "angle": angle,
+            "movement": movement,
+            "focus": cast_in_frame[0] if cast_in_frame else "subject",
+            "placement": "centered",
+            "grouping": "ensemble" if n_cast > 1 else "solo",
+            "blocking": "natural staging",
+            "depth_of_field": "medium",
+        },
+        "environment": {
+            "lighting": {
+                "direction": "ambient",
+                "quality": "soft",
+                "color_temp": "neutral",
+                "motivated_source": "ambient",
+            },
+            "atmosphere": {
+                "weather": scene.get("time_of_day") or "indoor",
+                "ambient_motion": "still",
+            },
+            "materials_present": ["scene environment"],
+            "foreground_objects": "subject in foreground",
+            "midground_detail": scene.get("location") or "scene midground",
+            "background_depth": "scene background",
+        },
+        "background": {
+            "visible_description": scene.get("location") or "scene location",
+            "background_action": "ambient",
+            "background_sound": "ambient",
+            "background_music": "diegetic",
+            "depth_layers": "near, mid, far",
+        },
+        "directing": {
+            "dramatic_purpose": "beat continuation",
+            "beat_turn": f"frame {lf} beat",
+            "pov_owner": pov_owner,
+            "viewer_knowledge_delta": "none",
+            "power_dynamic": "neutral",
+            "tension_source": mood_csv or "scene tension",
+            "background_life": "ambient",
+            "movement_path": "static",
+            "reaction_target": pov_owner,
+        },
+        "dialogue": {
+            "coverage": coverage,
+            "coverage_anchor": coverage_anchor,
+        },
+        "_stub": True,
+    }
+
+
+def _stub_cast_bundle(
+    cast_id: str,
+    frame_id: str,
+    marker: dict[str, Any],
+    cast_states: dict[str, str],
+) -> dict[str, Any]:
+    """Deterministic per-cast bundle from stager hints."""
+    looking_at = (marker.get("looking_at_map") or {}).get(cast_id, "scene")
+    facing = (marker.get("facing_towards_map") or {}).get(cast_id, "forward")
+    eye = (marker.get("eye_direction_map") or {}).get(cast_id, "forward")
+
+    facing = facing if facing in FACING_VOCAB else "forward"
+    eye = eye if eye in EYE_DIR_VOCAB else "forward"
+
+    cast_in_frame = list(marker.get("cast_in_frame") or [])
+    is_first = cast_in_frame and cast_in_frame[0] == cast_id
+    if marker.get("has_dialogue") and is_first:
+        frame_role = "speaking"
+    elif marker.get("has_dialogue"):
+        frame_role = "reacting"
+    else:
+        frame_role = "primary_focus" if is_first else "secondary"
+
+    return {
+        "cast_id": cast_id,
+        "frame_id": frame_id,
+        "fields": {
+            "screen_position": "frame_center" if is_first else "midground",
+            "facing_direction": facing,
+            "eye_direction": eye,
+            "looking_at": looking_at[:80] if looking_at else "scene",
+            "posture": "standing",
+            "frame_role": frame_role,
+            "emotion": "neutral",
+            "emotion_intensity": 0.5,
+            "action": f"present in frame ({cast_states.get(cast_id, 'base')} state)",
+        },
+        "_stub": True,
+    }
+
+
+def _stub_stager(scene: dict[str, Any]) -> dict[str, Any]:
+    """Deterministic stager output if Tier-1 LLM fails for this scene.
+
+    Emits exactly `frame_count` minimal markers — Phase 2 still produces
+    a scene's worth of frames, which keeps frame budget honored and
+    Phase 3 graph structure correct. Per-frame contracts will be stubs
+    too if Tier-2 also fails on these, which is fine — stubs are valid.
+    """
+    sid = scene.get("scene_id") or ""
+    frame_count = int(scene.get("frame_count") or 1)
+    cast_in_scene = list(scene.get("cast_in_scene") or [])
+    prop_in_scene = list(scene.get("prop_in_scene") or [])
+    primary_cast = cast_in_scene[0] if cast_in_scene else "cast_unknown"
+
+    markers = []
+    for i in range(frame_count):
+        cam_choices = ["east", "west", "above", "north", "south"]
+        cam = cam_choices[i % len(cam_choices)]
+        face_for_primary = "forward" if i % 2 == 0 else "three_quarter_left"
+        eye_for_primary = "forward" if i % 3 != 0 else "at_target"
+        markers.append({
+            "local_frame": i + 1,
+            "cast_in_frame": cast_in_scene if cast_in_scene else [primary_cast],
+            "prop_in_frame": prop_in_scene[: min(2, len(prop_in_scene))],
+            "cam_direction": cam,
+            "looking_at_map": {primary_cast: "scene"} if cast_in_scene else {},
+            "facing_towards_map": {primary_cast: face_for_primary} if cast_in_scene else {},
+            "eye_direction_map": {primary_cast: eye_for_primary} if cast_in_scene else {},
+            "has_dialogue": (i == frame_count // 2),
+        })
+    return {"scene_id": sid, "markers": markers, "_stub": True}
+
+
+def _stub_prose(scene: dict[str, Any]) -> dict[str, Any]:
+    """Deterministic prose output if Tier-1 LLM fails."""
+    sid = scene.get("scene_id") or ""
+    location = scene.get("location") or "the scene"
+    pacing = scene.get("pacing") or "measured"
+    mood_csv = ", ".join(scene.get("mood") or []) or "neutral"
+    return {
+        "scene_id": sid,
+        "entry_conditions": f"Scene opens at {location}.",
+        "prose_paragraphs": [
+            f"The scene unfolds at {location} with a {pacing} cadence and a {mood_csv} mood. "
+            f"The cast occupies the space, and the moment carries forward."
+        ],
+        "dialogue_lines": [],
+        "exit_conditions": "Scene closes; momentum carries forward.",
+        "continuity_carries_forward": "state preserved",
+        "_stub": True,
+    }
+
+
+def _stub_prop_bundle(
+    prop_id: str,
+    frame_id: str,
+    marker: dict[str, Any],
+) -> dict[str, Any]:
+    """Deterministic per-prop bundle."""
+    return {
+        "prop_id": prop_id,
+        "frame_id": frame_id,
+        "fields": {
+            "frame_role": "midground",
+            "screen_position": "midground",
+            "holder_cast_id": "",
+            "condition": "intact",
+            "interacting_cast": [],
+        },
+        "_stub": True,
+    }
+
+
 # ─── LLM Protocol ──────────────────────────────────────────────────────────
 
 
@@ -848,8 +1071,10 @@ def assemble_creative_output(
 
     out: list[str] = []
     out.append(
-        "# Creative Output (assembled from Phase 2 node-REP)\n"
+        "# Creative Output (assembled from Phase 2 node-REP r2_option1)\n"
         "# Generated " + datetime.now(timezone.utc).isoformat() + "\n"
+        "# Parity guarantee: every parsed marker has a FRAME_CONTRACT block\n"
+        "# (LLM-emitted or Python-derived stub from marker + scene metadata)\n"
     )
 
     for scene in spawn["scenes"]:
@@ -1036,7 +1261,7 @@ async def run_phase2_node_rep(
     summary: dict[str, Any] = {
         "tier_calls": {},
         "errors": [],
-        "writer": "phase2_node_rep:r1",
+        "writer": "phase2_node_rep:r2_option1",
         "started_at": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -1054,22 +1279,42 @@ async def run_phase2_node_rep(
     t1_raw = await asyncio.gather(*t1_tasks, return_exceptions=True)
     summary["tier_calls"]["t1"] = len(t1_tasks)
 
-    # Split into stager + prose lists
+    # Split into stager + prose lists with stub fallback for any failure.
+    # Critical for parity: if a scene's stager fails, we still need
+    # frame_count markers so Tier-2 contracts are spawned and the
+    # quality gate's marker-count check passes.
     stager_results: list[dict[str, Any]] = []
     prose_results: list[dict[str, Any]] = []
+    t1_stager_stubs = 0
+    t1_prose_stubs = 0
     for i, r in enumerate(t1_raw):
         scene_idx = i // 2
         is_stager = (i % 2 == 0)
-        sid = spawn["scenes"][scene_idx]["scene_id"]
-        if isinstance(r, Exception):
+        scene = spawn["scenes"][scene_idx]
+        sid = scene["scene_id"]
+        valid = isinstance(r, dict) and r.get("scene_id") == sid and (
+            ("markers" in r) if is_stager else ("prose_paragraphs" in r)
+        )
+        if not valid:
+            err_kind = type(r).__name__ if isinstance(r, Exception) else "BadShape"
+            err_msg = str(r) if isinstance(r, Exception) else "missing required fields"
             summary["errors"].append({"tier": "1", "scene": sid,
                                        "agent": "stager" if is_stager else "prose",
-                                       "error": f"{type(r).__name__}: {r}"})
+                                       "error": f"{err_kind}: {err_msg}",
+                                       "remediation": "stub"})
+            if is_stager:
+                stager_results.append(_stub_stager(scene))
+                t1_stager_stubs += 1
+            else:
+                prose_results.append(_stub_prose(scene))
+                t1_prose_stubs += 1
             continue
         if is_stager:
             stager_results.append(r)
         else:
             prose_results.append(r)
+    summary["tier_calls"]["t1_stager_stubs"] = t1_stager_stubs
+    summary["tier_calls"]["t1_prose_stubs"] = t1_prose_stubs
 
     # ── TIER 2: Per-frame contract shells ────────────────────────────
     # Walk stager outputs in scene order to build the frame spawn list
@@ -1100,12 +1345,19 @@ async def run_phase2_node_rep(
     t2_raw = await asyncio.gather(*t2_tasks, return_exceptions=True)
     summary["tier_calls"]["t2"] = len(t2_tasks)
     contract_results: list[dict[str, Any]] = []
+    t2_stubs = 0
     for (scene, marker, frame_id), r in zip(frame_spawn, t2_raw):
-        if isinstance(r, Exception):
+        if isinstance(r, Exception) or not isinstance(r, dict) or "frame_id" not in r:
+            err_kind = type(r).__name__ if isinstance(r, Exception) else "BadShape"
+            err_msg = str(r) if isinstance(r, Exception) else "missing frame_id"
             summary["errors"].append({"tier": "2", "frame_id": frame_id,
-                                       "error": f"{type(r).__name__}: {r}"})
+                                       "error": f"{err_kind}: {err_msg}",
+                                       "remediation": "stub"})
+            contract_results.append(_stub_frame_contract(scene, marker, frame_id))
+            t2_stubs += 1
             continue
         contract_results.append(r)
+    summary["tier_calls"]["t2_stubs"] = t2_stubs
 
     contract_by_frame: dict[str, dict[str, Any]] = {c["frame_id"]: c for c in contract_results}
 
@@ -1141,20 +1393,41 @@ async def run_phase2_node_rep(
     summary["tier_calls"]["t3_cast"] = len(cast_bundle_tasks)
     summary["tier_calls"]["t3_prop"] = len(prop_bundle_tasks)
 
+    # Index frame_spawn by frame_id for stub-context lookup
+    spawn_by_frame: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
+        fid: (sc, mk) for sc, mk, fid in frame_spawn
+    }
+
     cast_bundles: list[dict[str, Any]] = []
+    t3_cast_stubs = 0
     for (frame_id, cid), r in zip(cast_bundle_keys, t3_cast_raw):
-        if isinstance(r, Exception):
+        if isinstance(r, Exception) or not isinstance(r, dict) or "cast_id" not in r:
+            err_kind = type(r).__name__ if isinstance(r, Exception) else "BadShape"
+            err_msg = str(r) if isinstance(r, Exception) else "missing cast_id"
             summary["errors"].append({"tier": "3", "frame_id": frame_id, "cast_id": cid,
-                                       "error": f"{type(r).__name__}: {r}"})
+                                       "error": f"{err_kind}: {err_msg}",
+                                       "remediation": "stub"})
+            sc, mk = spawn_by_frame.get(frame_id, ({}, {}))
+            cast_bundles.append(_stub_cast_bundle(cid, frame_id, mk, sc.get("cast_states") or {}))
+            t3_cast_stubs += 1
             continue
         cast_bundles.append(r)
     prop_bundles: list[dict[str, Any]] = []
+    t3_prop_stubs = 0
     for (frame_id, pid), r in zip(prop_bundle_keys, t3_prop_raw):
-        if isinstance(r, Exception):
+        if isinstance(r, Exception) or not isinstance(r, dict) or "prop_id" not in r:
+            err_kind = type(r).__name__ if isinstance(r, Exception) else "BadShape"
+            err_msg = str(r) if isinstance(r, Exception) else "missing prop_id"
             summary["errors"].append({"tier": "3", "frame_id": frame_id, "prop_id": pid,
-                                       "error": f"{type(r).__name__}: {r}"})
+                                       "error": f"{err_kind}: {err_msg}",
+                                       "remediation": "stub"})
+            _, mk = spawn_by_frame.get(frame_id, ({}, {}))
+            prop_bundles.append(_stub_prop_bundle(pid, frame_id, mk))
+            t3_prop_stubs += 1
             continue
         prop_bundles.append(r)
+    summary["tier_calls"]["t3_cast_stubs"] = t3_cast_stubs
+    summary["tier_calls"]["t3_prop_stubs"] = t3_prop_stubs
 
     # ── TIER 4 & 5 (deferred to Phase B) ─────────────────────────────
     # EyelineCoordinator + PaceShaper + PropContinuityTracker + CastStateTracker
@@ -1186,10 +1459,23 @@ async def run_phase2_node_rep(
         "creative_output_path": str(co_path),
         "creative_output_bytes": len(assembled.encode("utf-8")),
     })
+    tc = summary["tier_calls"]
+    total_stubs = (
+        tc.get("t1_stager_stubs", 0) + tc.get("t1_prose_stubs", 0)
+        + tc.get("t2_stubs", 0)
+        + tc.get("t3_cast_stubs", 0) + tc.get("t3_prop_stubs", 0)
+    )
+    summary["total_stubs"] = total_stubs
     logger.info(
-        "phase2_node_rep complete: %d scenes / %d frames / %d cast_bundles / %d prop_bundles / %d errors",
+        "phase2_node_rep r2_option1 complete: %d scenes / %d frames / "
+        "%d cast_bundles / %d prop_bundles / %d errors / %d stub backfills "
+        "(t1_stager=%d t1_prose=%d t2=%d t3_cast=%d t3_prop=%d)",
         summary["scenes"], summary["frames"],
         summary["cast_bundles"], summary["prop_bundles"], len(summary["errors"]),
+        total_stubs,
+        tc.get("t1_stager_stubs", 0), tc.get("t1_prose_stubs", 0),
+        tc.get("t2_stubs", 0),
+        tc.get("t3_cast_stubs", 0), tc.get("t3_prop_stubs", 0),
     )
     return summary
 

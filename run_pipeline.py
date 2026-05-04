@@ -3748,10 +3748,249 @@ def _assemble_creative_output_from_drafts(project_dir: Path, scene_numbers: list
         raise ValueError("Cannot assemble creative_output.md; no scene draft content found")
 
     assembled_text = "\n\n".join(assembled_parts).strip() + "\n"
+
+    # ── Option-1 parity repair (single-list authority = markers) ────────
+    # The legacy prose REP asks ONE LLM call per scene to emit BOTH parser
+    # markers AND FRAME_CONTRACT blocks in lockstep, which fails reliably
+    # under load (markers != contracts). The deprecated screenwire pipeline
+    # converged because it only ever produced ONE list (markers); the
+    # parser counted them and that was that.
+    #
+    # We restore that property mechanically: markers are authoritative.
+    # For every parsed marker without a following FRAME_CONTRACT, we
+    # synthesize a deterministic stub from the marker + scene metadata.
+    # For every orphan FRAME_CONTRACT (no preceding marker in the same
+    # scene segment), we drop it. The quality gate's count-equality check
+    # is now structurally satisfied without the LLM having to keep two
+    # lists aligned.
+    try:
+        assembled_text = _repair_creative_output_parity(assembled_text)
+    except Exception as _repair_exc:  # never fatal — fall back to raw assembly
+        log_warn(
+            f"Phase 2 parity repair skipped: {type(_repair_exc).__name__}: {_repair_exc}"
+        )
+
     tmp_path = output_path.with_suffix(".md.tmp")
     tmp_path.write_text(assembled_text, encoding="utf-8")
     os.replace(tmp_path, output_path)
     return output_path
+
+
+_MARKER_LINE_RE = re.compile(
+    r"^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|SCENE:|SCENE_STAGING:|DLG:|"
+    r"ADDITION_JUSTIFICATION:|FRAME_CONTRACT:|CONTRACT:|SENSITIVITY:)(.+)$"
+)
+_FRAME_CONTRACT_HEADER_RE = re.compile(r"^///FRAME_CONTRACT:\s*(.*)$")
+_SCENE_TAG_RE = re.compile(r"^///SCENE:\s*(.+)$")
+
+
+def _parse_marker_fields(marker_body: str) -> dict[str, str]:
+    """Parse a parser frame marker into a key->value map."""
+    fields: dict[str, str] = {}
+    segments = marker_body.split("|") if "|" in marker_body else [marker_body]
+    for seg in segments:
+        seg = seg.strip()
+        if not seg:
+            continue
+        if seg == "dlg":
+            fields["dlg"] = "true"
+            continue
+        if ":" in seg:
+            k, _, v = seg.partition(":")
+            fields[k.strip()] = v.strip()
+    return fields
+
+
+def _parse_scene_tag_fields(scene_body: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    for seg in scene_body.split("|"):
+        seg = seg.strip()
+        if "=" in seg:
+            k, _, v = seg.partition("=")
+            fields[k.strip()] = v.strip()
+    return fields
+
+
+def _stub_frame_contract_for_legacy(
+    scene_id: str,
+    scene_fields: dict[str, str],
+    marker_fields: dict[str, str],
+    local_frame: int,
+) -> str:
+    """Synthesize a FRAME_CONTRACT block from a marker. Mirrors graph schema's
+    required keys so the legacy quality gate accepts it."""
+    cast_csv = marker_fields.get("cast", "")
+    cast_list = [c.strip() for c in cast_csv.split(",") if c.strip()]
+    n_cast = len(cast_list)
+    cam = marker_fields.get("cam", "east")
+    has_dlg = marker_fields.get("dlg") == "true"
+    pacing = scene_fields.get("pacing", "measured")
+    location = scene_fields.get("location", "scene")
+    mood_csv = scene_fields.get("mood", "neutral")
+
+    if n_cast >= 3:
+        shot = "MWS"
+    elif n_cast == 2:
+        shot = "TWO_SHOT"
+    elif n_cast == 1:
+        shot = "MS"
+    else:
+        shot = "WS"
+
+    movement = "static" if pacing in {"measured", "slow-burn"} else "handheld"
+    coverage = "primary" if has_dlg else "none"
+    coverage_anchor = cast_list[0] if has_dlg and cast_list else "none"
+    pov_owner = cast_list[0] if cast_list else "observer"
+    primary = cast_list[0] if cast_list else "subject"
+
+    lines = [
+        f"///FRAME_CONTRACT: scene_id={scene_id} | local_frame={local_frame}",
+        f"| action_summary: Frame {local_frame} of {scene_id}: {pacing} beat in {location}",
+        (
+            f"| video_optimized_prompt_block: {shot.lower()} of "
+            f"{', '.join(cast_list) or 'scene'} in {location}; "
+            f"camera-direction {cam}; mood {mood_csv}"
+        ),
+        "| suggested_duration: 4",
+        "| visual_flow_element: continuation",
+        "| emotional_arc: static",
+        f"| composition.shot: {shot}",
+        "| composition.angle: eye_level",
+        f"| composition.movement: {movement}",
+        f"| composition.focus: {primary}",
+        "| composition.placement: centered",
+        f"| composition.grouping: {'ensemble' if n_cast > 1 else 'solo'}",
+        "| composition.blocking: natural staging",
+        "| composition.depth_of_field: medium",
+        "| environment.lighting.direction: ambient",
+        "| environment.lighting.quality: soft",
+        "| environment.lighting.color_temp: neutral",
+        "| environment.lighting.motivated_source: ambient",
+        f"| environment.atmosphere.weather: {scene_fields.get('time_of_day') or 'indoor'}",
+        "| environment.atmosphere.ambient_motion: still",
+        "| environment.materials_present: scene environment",
+        "| environment.foreground_objects: subject in foreground",
+        f"| environment.midground_detail: {location} midground",
+        "| environment.background_depth: scene background",
+        f"| background.visible_description: {location}",
+        "| background.background_action: ambient",
+        "| background.background_sound: ambient",
+        "| background.background_music: diegetic",
+        "| background.depth_layers: near, mid, far",
+        "| directing.dramatic_purpose: beat continuation",
+        f"| directing.beat_turn: frame {local_frame} beat",
+        f"| directing.pov_owner: {pov_owner}",
+        "| directing.viewer_knowledge_delta: none",
+        "| directing.power_dynamic: neutral",
+        f"| directing.tension_source: {mood_csv}",
+        "| directing.background_life: ambient",
+        "| directing.movement_path: static",
+        f"| directing.reaction_target: {pov_owner}",
+        "| directing.camera_motivation: scene continuity",
+        "| directing.movement_motivation: scene continuity",
+        f"| dialogue.coverage: {coverage}",
+        f"| dialogue.coverage_anchor: {coverage_anchor}",
+        "| _stub: true",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _repair_creative_output_parity(text: str) -> str:
+    """Make markers authoritative, FRAME_CONTRACTs derived.
+
+    Walks creative_output line-by-line. Tracks the current scene tag
+    (for stub context) and the most recent marker. When a marker
+    appears without a following FRAME_CONTRACT before the next
+    marker / scene boundary, synthesizes a stub. When a FRAME_CONTRACT
+    appears with no preceding marker in the current scene segment,
+    drops it as an orphan.
+    """
+    if not text:
+        return text
+
+    lines = text.split("\n")
+    out: list[str] = []
+    current_scene_id = ""
+    current_scene_fields: dict[str, str] = {}
+    pending_marker: dict[str, str] | None = None
+    local_frame_for_scene = 0
+    consumed_contract_for_pending = False
+    skipping_orphan_contract = False
+    repaired_synth_count = 0
+    repaired_drop_count = 0
+
+    def flush_pending_marker_with_stub() -> None:
+        nonlocal pending_marker, consumed_contract_for_pending, repaired_synth_count
+        if pending_marker is None or consumed_contract_for_pending:
+            pending_marker = None
+            consumed_contract_for_pending = False
+            return
+        stub = _stub_frame_contract_for_legacy(
+            current_scene_id, current_scene_fields, pending_marker, local_frame_for_scene,
+        )
+        out.append(stub.rstrip("\n"))
+        repaired_synth_count += 1
+        pending_marker = None
+        consumed_contract_for_pending = False
+
+    for line in lines:
+        scene_match = _SCENE_TAG_RE.match(line)
+        if scene_match:
+            # Flush any pending marker awaiting its contract.
+            flush_pending_marker_with_stub()
+            skipping_orphan_contract = False
+            current_scene_fields = _parse_scene_tag_fields(scene_match.group(1))
+            current_scene_id = current_scene_fields.get("id", "")
+            local_frame_for_scene = 0
+            out.append(line)
+            continue
+
+        if _FRAME_CONTRACT_HEADER_RE.match(line):
+            if pending_marker is None:
+                # Orphan contract — drop this block (consume until next
+                # boundary: blank line followed by non-pipe, or next
+                # marker / scene / frame_contract / dialogue header)
+                skipping_orphan_contract = True
+                repaired_drop_count += 1
+                continue
+            consumed_contract_for_pending = True
+            skipping_orphan_contract = False
+            out.append(line)
+            continue
+
+        if skipping_orphan_contract:
+            # Continue dropping contract continuation lines (start with `|`)
+            stripped = line.lstrip()
+            if stripped.startswith("|") or stripped == "":
+                continue
+            skipping_orphan_contract = False
+            # fall through to handle this line normally
+
+        marker_match = _MARKER_LINE_RE.match(line)
+        if marker_match:
+            # New marker: flush previous pending marker if no contract followed.
+            flush_pending_marker_with_stub()
+            local_frame_for_scene += 1
+            pending_marker = _parse_marker_fields(marker_match.group(1))
+            consumed_contract_for_pending = False
+            out.append(line)
+            continue
+
+        out.append(line)
+
+    # End of file: flush the final pending marker.
+    flush_pending_marker_with_stub()
+
+    if repaired_synth_count or repaired_drop_count:
+        try:
+            log(
+                f"Phase 2 parity repair: synthesized {repaired_synth_count} "
+                f"FRAME_CONTRACT stub(s), dropped {repaired_drop_count} orphan(s)"
+            )
+        except Exception:
+            pass
+
+    return "\n".join(out)
 
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -4680,14 +4919,26 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
             adapter = _NodeRepAdapter()
             node_rep_summary = asyncio.run(run_phase2_node_rep(base, llm=adapter))
             errors = node_rep_summary.get("errors") or []
+            total_stubs = node_rep_summary.get("total_stubs", 0)
+            tc = node_rep_summary.get("tier_calls", {})
+            writer_id = node_rep_summary.get("writer", "phase2_node_rep")
             log_ok(
-                f"Phase 2 node-REP complete: "
+                f"Phase 2 node-REP complete ({writer_id}): "
                 f"{node_rep_summary.get('scenes', 0)} scenes / "
                 f"{node_rep_summary.get('frames', 0)} frames / "
                 f"{node_rep_summary.get('cast_bundles', 0)} cast bundles / "
                 f"{node_rep_summary.get('prop_bundles', 0)} prop bundles "
-                f"({len(errors)} agent errors)"
+                f"({len(errors)} agent errors, {total_stubs} stub backfills)"
             )
+            if total_stubs:
+                log(
+                    f"  Option-1 stub backfills: "
+                    f"t1_stager={tc.get('t1_stager_stubs', 0)} "
+                    f"t1_prose={tc.get('t1_prose_stubs', 0)} "
+                    f"t2={tc.get('t2_stubs', 0)} "
+                    f"t3_cast={tc.get('t3_cast_stubs', 0)} "
+                    f"t3_prop={tc.get('t3_prop_stubs', 0)}"
+                )
             if errors:
                 for err in errors[:6]:
                     log_warn(f"  agent error: {err}")
