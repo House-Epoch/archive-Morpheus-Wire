@@ -15,7 +15,6 @@ import {
   Image,
   X,
   ChevronDown,
-  ChevronUp,
   Loader2
 } from 'lucide-react';
 import type { CreativityLevel, MediaStyle } from '../types';
@@ -149,10 +148,11 @@ export function OnboardingWizard() {
   // overwrites this with the real concept text.
   const [ideaText, setIdeaText] = useState(() => currentProject?.description ?? '');
   const [selectedMediaStyle, setSelectedMediaStyle] = useState<MediaStyle>('live_clear');
-  const [showMediaDropdown, setShowMediaDropdown] = useState(false);
+  const [showMediaStylePicker, setShowMediaStylePicker] = useState(false);
   const [frameCount, setFrameCount] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const selectedStyle = MEDIA_STYLES.find((style) => style.id === selectedMediaStyle) ?? MEDIA_STYLES[0];
 
   // Refresh the pre-fill when the user enters the wizard for a different
   // project (or after currentProject hydrates post-create). Only do this when
@@ -166,18 +166,18 @@ export function OnboardingWizard() {
   }, [currentProject?.id, currentProject?.description]);
   
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const mediaDropdownRef = useRef<HTMLDivElement>(null);
-
-  // Close dropdowns when clicking outside
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (mediaDropdownRef.current && !mediaDropdownRef.current.contains(event.target as Node)) {
-        setShowMediaDropdown(false);
+    if (!showMediaStylePicker) {
+      return;
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setShowMediaStylePicker(false);
       }
     }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [showMediaStylePicker]);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -451,25 +451,74 @@ export function OnboardingWizard() {
                 className="wizard-settings-grid"
                 style={{ gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr' }}
               >
-                <div ref={mediaDropdownRef} className="wizard-field media-style-field">
+                <div className="wizard-field media-style-field">
                   <label className="wizard-field-label">
                     Visual language
                   </label>
                   <button
                     type="button"
-                    className={`media-style-trigger ${showMediaDropdown ? 'open' : ''}`}
+                    className={`media-style-trigger ${showMediaStylePicker ? 'open' : ''}`}
                     data-testid="onboarding-media-style-toggle"
-                    onClick={() => setShowMediaDropdown(!showMediaDropdown)}
+                    onClick={() => setShowMediaStylePicker(true)}
+                    aria-haspopup="dialog"
+                    aria-expanded={showMediaStylePicker}
+                    aria-controls="media-style-picker"
                   >
-                    <span>
-                      {MEDIA_STYLES.find(s => s.id === selectedMediaStyle)?.name || 'Select style...'}
+                    <span
+                      className="media-style-trigger-preview"
+                      style={{ background: MEDIA_STYLE_PREVIEWS[selectedStyle.id].gradient }}
+                      aria-hidden="true"
+                    >
+                      {selectedStyle.thumbnailUrl ? (
+                        <img
+                          src={selectedStyle.thumbnailUrl}
+                          alt=""
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).style.display = 'none';
+                          }}
+                        />
+                      ) : null}
                     </span>
-                    {showMediaDropdown ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                    <span className="media-style-trigger-copy">
+                      <span className="media-style-trigger-kicker">Selected style</span>
+                      <span className="media-style-trigger-name">{selectedStyle.name}</span>
+                      <span className="media-style-trigger-description">{selectedStyle.description}</span>
+                    </span>
+                    <span className="media-style-trigger-action">
+                      Change
+                      <ChevronDown size={16} />
+                    </span>
                   </button>
                   
-                  {showMediaDropdown && (
-                    <div className="media-style-menu">
-                      <div className="media-style-grid" style={{ gridTemplateColumns: isMobile ? '1fr 1fr' : '1fr 1fr' }}>
+                  {showMediaStylePicker && (
+                    <div
+                      className="media-style-modal-overlay"
+                      role="presentation"
+                      onMouseDown={() => setShowMediaStylePicker(false)}
+                    >
+                      <div
+                        id="media-style-picker"
+                        className="media-style-modal"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="media-style-picker-title"
+                        onMouseDown={(event) => event.stopPropagation()}
+                      >
+                        <div className="media-style-modal-header">
+                          <div>
+                            <span className="wizard-field-label">Visual language</span>
+                            <h3 id="media-style-picker-title">Choose a media style</h3>
+                          </div>
+                          <button
+                            type="button"
+                            className="media-style-modal-close"
+                            onClick={() => setShowMediaStylePicker(false)}
+                            aria-label="Close media style picker"
+                          >
+                            <X size={18} />
+                          </button>
+                        </div>
+                        <div className="media-style-grid media-style-modal-grid">
                         {MEDIA_STYLES.map((style) => (
                           <button
                             key={style.id}
@@ -477,7 +526,7 @@ export function OnboardingWizard() {
                             data-testid={`media-style-${style.id}`}
                             onClick={() => {
                               setSelectedMediaStyle(style.id);
-                              setShowMediaDropdown(false);
+                              setShowMediaStylePicker(false);
                             }}
                             className={`media-style-option ${selectedMediaStyle === style.id ? 'selected' : ''}`}
                           >
@@ -497,8 +546,15 @@ export function OnboardingWizard() {
                               ) : null}
                             </div>
                             <span className="media-style-name">{style.name}</span>
+                            <span className="media-style-description">{style.description}</span>
+                            {selectedMediaStyle === style.id ? (
+                              <span className="media-style-selected-mark" aria-hidden="true">
+                                <Check size={13} />
+                              </span>
+                            ) : null}
                           </button>
                         ))}
+                        </div>
                       </div>
                     </div>
                   )}
