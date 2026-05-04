@@ -54,7 +54,7 @@ logger = logging.getLogger("graph.frame_position_rep")
 FRAME_POSITION_REP_MODEL = "grok-4-1-fast-reasoning"
 FRAME_POSITION_REP_TEMPERATURE = 0.3
 FRAME_POSITION_REP_MAX_TOKENS = 1800
-FRAME_POSITION_REP_MAX_CONCURRENT = 8
+FRAME_POSITION_REP_MAX_CONCURRENT = 24
 
 FRAME_POSITION_REP_WRITER = "frame_position_rep:filler:r1"
 

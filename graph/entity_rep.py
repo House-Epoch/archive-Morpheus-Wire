@@ -54,7 +54,7 @@ logger = logging.getLogger("graph.entity_rep")
 ENTITY_REP_MODEL = "grok-4-1-fast-reasoning"
 ENTITY_REP_TEMPERATURE = 0.4
 ENTITY_REP_MAX_TOKENS = 1500
-ENTITY_REP_MAX_CONCURRENT = 8
+ENTITY_REP_MAX_CONCURRENT = 24
 
 # Writer identity for field_provenance stamps. Phase A is a single
 # round; Phase B rounds will be `entity_rep:wardrobe:r2` etc.

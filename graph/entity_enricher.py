@@ -46,7 +46,7 @@ logger = logging.getLogger("graph.entity_enricher")
 ENTITY_ENRICHER_MODEL = "grok-4-1-fast-reasoning"
 ENTITY_ENRICHER_TEMPERATURE = 0.4
 ENTITY_ENRICHER_MAX_TOKENS = 1400
-ENTITY_ENRICHER_MAX_CONCURRENT = 8
+ENTITY_ENRICHER_MAX_CONCURRENT = 24
 
 # Keep the line-anchored regexes in sync with graph/cc_parser.py.
 _RE_CAST_LINE = re.compile(r"^(///CAST:\s*)(.+)$", re.MULTILINE)

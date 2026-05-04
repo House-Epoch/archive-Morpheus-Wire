@@ -41,7 +41,7 @@ logger = logging.getLogger("graph.state_variant_rep")
 STATE_VARIANT_REP_MODEL = "grok-4-1-fast-reasoning"
 STATE_VARIANT_REP_TEMPERATURE = 0.4
 STATE_VARIANT_REP_MAX_TOKENS = 1200
-STATE_VARIANT_REP_MAX_CONCURRENT = 8
+STATE_VARIANT_REP_MAX_CONCURRENT = 24
 
 STATE_VARIANT_REP_WRITER = "state_variant_rep:filler:r1"
 
