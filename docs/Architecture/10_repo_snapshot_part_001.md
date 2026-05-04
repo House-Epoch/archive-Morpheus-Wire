@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-04T22:36:53.880913+00:00`
+- Generated at: `2026-05-04T22:57:55.640815+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `492`
-- Text files embedded: `456`
+- Included files: `493`
+- Text files embedded: `457`
 - Binary files summarized: `36`
-- Total bytes scanned: `10458582`
+- Total bytes scanned: `10461944`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -37036,6 +37036,9 @@ export function DetailPanel() {
                   sections={skeletonPlan?.outlineSections}
                   focusedItemId={focusedItem?.id ?? null}
                   onFocusItem={injectFocusToChat}
+                  dialogueBlocks={dialogueBlocks}
+                  storyboardFrames={storyboardFrames}
+                  timelineFrames={timelineFrames}
                 />
               ) : (
                 <TabWaitSurface message="Writing the outline..." />
@@ -37055,6 +37058,7 @@ export function DetailPanel() {
               scriptText={scriptText}
               dialogueBlocks={dialogueBlocks}
               storyboardFrames={storyboardFrames}
+              timelineFrames={timelineFrames}
               showRaw={showRawScript}
               onToggleRaw={() => setShowRawScript((v) => !v)}
             />
@@ -39269,6 +39273,7 @@ export function LeftPanel() {
     entities,
     storyboardFrames,
     timelineFrames,
+    dialogueBlocks,
     scriptText,
     currentProject,
     skeletonPlan,
@@ -39317,7 +39322,12 @@ export function LeftPanel() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="skeleton-viewer">
               {outlineReady ? (
-                <OutlineSectionBlocks sections={skeletonPlan?.outlineSections} />
+                <OutlineSectionBlocks
+                  sections={skeletonPlan?.outlineSections}
+                  dialogueBlocks={dialogueBlocks}
+                  storyboardFrames={storyboardFrames}
+                  timelineFrames={timelineFrames}
+                />
               ) : (
                 <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>
                   <p>Outline is still writing.</p>
@@ -42067,7 +42077,12 @@ export function MobileDetailView() {
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             {outlineReady ? (
-              <OutlineSectionBlocks sections={skeletonPlan?.outlineSections} />
+              <OutlineSectionBlocks
+                sections={skeletonPlan?.outlineSections}
+                dialogueBlocks={dialogueBlocks}
+                storyboardFrames={storyboardFrames}
+                timelineFrames={timelineFrames}
+              />
             ) : (
               <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>
                 <p>The outline appears after Morpheus finishes the full scene and frame structure.</p>
@@ -42151,6 +42166,7 @@ export function MobileDetailView() {
                 scriptText={scriptText}
                 dialogueBlocks={dialogueBlocks}
                 storyboardFrames={storyboardFrames}
+                timelineFrames={timelineFrames}
                 showRaw={showRawScript}
                 onToggleRaw={() => setShowRawScript((v) => !v)}
               />
@@ -44016,12 +44032,16 @@ export function OnboardingWizard() {
 ## `apps/morpheus-studio/src/components/OutlineSectionBlocks.tsx`
 
 ```tsx
-import type { AgentFocusItem, OutlineSection } from '../types';
+import type { AgentFocusItem, DialogueBlock, OutlineSection, StoryboardFrame, TimelineFrame } from '../types';
+import { fullDialogueForOutlineItem } from '../lib/dialogueDisplay';
 
 interface OutlineSectionBlocksProps {
   sections?: OutlineSection[];
   focusedItemId?: string | null;
   onFocusItem?: (item: AgentFocusItem) => void;
+  dialogueBlocks?: DialogueBlock[];
+  storyboardFrames?: StoryboardFrame[];
+  timelineFrames?: TimelineFrame[];
 }
 
 function textValue(value: unknown): string {
@@ -44087,6 +44107,9 @@ function renderItem(
   index: number,
   onFocusItem?: (item: AgentFocusItem) => void,
   focusedItemId?: string | null,
+  dialogueBlocks?: DialogueBlock[],
+  storyboardFrames?: StoryboardFrame[],
+  timelineFrames?: TimelineFrame[],
 ) {
   const focusItem = focusItemFor(section, item, index);
   const title = textValue(item.name) || textValue(item.title) || textValue(item.sceneId) || `${section.kind} ${index + 1}`;
@@ -44129,7 +44152,9 @@ function renderItem(
   const beatFrame = textValue(item.localFrame) || String(index + 1);
   const beatScene = textValue(item.sceneNumber);
   const beatDescription = textValue(item.description) || textValue(item.camera);
-  const beatDialogue = textValue(item.dialogue);
+  const beatDialogue =
+    fullDialogueForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames) ||
+    textValue(item.dialogue);
   const beatShot = textValue(item.shotTypeTag);
   const beatLocation = textValue(item.locationId);
   const beatCast = textValue(item.cast);
@@ -44219,7 +44244,14 @@ function renderItem(
   );
 }
 
-export function OutlineSectionBlocks({ sections = [], focusedItemId = null, onFocusItem }: OutlineSectionBlocksProps) {
+export function OutlineSectionBlocks({
+  sections = [],
+  focusedItemId = null,
+  onFocusItem,
+  dialogueBlocks = [],
+  storyboardFrames = [],
+  timelineFrames = [],
+}: OutlineSectionBlocksProps) {
   const visibleSections = sections.filter((section) => Array.isArray(section.items) && section.items.length > 0);
   if (visibleSections.length === 0) {
     return null;
@@ -44232,7 +44264,18 @@ export function OutlineSectionBlocks({ sections = [], focusedItemId = null, onFo
           <div className="outline-section-items">
             {section.items
               .slice(0, section.kind === 'beats' ? 160 : 32)
-              .map((item, index) => renderItem(section, item, index, onFocusItem, focusedItemId))}
+              .map((item, index) =>
+                renderItem(
+                  section,
+                  item,
+                  index,
+                  onFocusItem,
+                  focusedItemId,
+                  dialogueBlocks,
+                  storyboardFrames,
+                  timelineFrames,
+                ),
+              )}
           </div>
         </section>
       ))}
@@ -45293,14 +45336,16 @@ export function SceneOutlineCard({
 ## `apps/morpheus-studio/src/components/ShotListView.tsx`
 
 ```tsx
-import type { DialogueBlock, SkeletonPlan, StoryboardFrame } from '../types';
+import type { DialogueBlock, SkeletonPlan, StoryboardFrame, TimelineFrame } from '../types';
 import { denoiseScript } from '../lib/scriptFormatter';
+import { fullDialogueForOutlineItem } from '../lib/dialogueDisplay';
 
 interface ShotListViewProps {
   skeletonPlan?: SkeletonPlan | null;
   scriptText?: string | null;
   dialogueBlocks?: DialogueBlock[];
   storyboardFrames?: StoryboardFrame[];
+  timelineFrames?: TimelineFrame[];
   showRaw?: boolean;
   onToggleRaw?: () => void;
 }
@@ -45329,22 +45374,12 @@ function sceneLabel(item: Record<string, unknown>): string {
   return number ? `Scene ${number}` : textValue(item.sceneId) || 'Scene';
 }
 
-function dialogueForItem(item: Record<string, unknown>, dialogueBlocks: DialogueBlock[]): string {
-  const direct = textValue(item.dialogue);
-  if (direct) return direct;
-  const frameId = textValue(item.frameId) || textValue(item.id);
-  if (!frameId) return '';
-  return dialogueBlocks
-    .filter((block) => block.linkedFrameIds?.includes(frameId) || block.primaryVisualFrameId === frameId)
-    .map((block) => `${block.character}: ${block.text}`)
-    .join(' ');
-}
-
 export function ShotListView({
   skeletonPlan,
   scriptText,
   dialogueBlocks = [],
   storyboardFrames = [],
+  timelineFrames = [],
   showRaw = false,
   onToggleRaw,
 }: ShotListViewProps) {
@@ -45417,7 +45452,9 @@ export function ShotListView({
               const location = textValue(item.locationId);
               const cast = listValue(item.cast);
               const props = listValue(item.props);
-              const dialogue = dialogueForItem(item, dialogueBlocks);
+              const dialogue =
+                fullDialogueForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames) ||
+                textValue(item.dialogue);
               const blocking = textValue(item.blocking);
               const description = textValue(item.description) || textValue(item.camera) || 'Frame direction pending.';
               return (
@@ -63470,6 +63507,74 @@ export function isPasswordRecoveryLocation() {
 
 export function clearRecoveryLocation(nextPath = '/') {
   replaceBrowserPath(nextPath);
+}
+```
+
+## `apps/morpheus-studio/src/lib/dialogueDisplay.ts`
+
+```typescript
+import type { DialogueBlock, StoryboardFrame, TimelineFrame } from '../types';
+
+function textValue(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (Array.isArray(value)) return value.map(textValue).filter(Boolean).join(', ');
+  if (typeof value === 'object') return '';
+  return String(value).trim();
+}
+
+function safeNumber(value: unknown): number | null {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function frameIdForOutlineItem(
+  item: Record<string, unknown>,
+  storyboardFrames: StoryboardFrame[] = [],
+  timelineFrames: TimelineFrame[] = [],
+): string {
+  const direct =
+    textValue(item.frameId) ||
+    textValue(item.frame_id) ||
+    textValue(item.primaryVisualFrameId) ||
+    textValue(item.primary_visual_frame);
+  if (direct) return direct;
+
+  const sceneId = textValue(item.sceneId) || textValue(item.scene_id);
+  const localFrame = safeNumber(item.localFrame);
+  if (!sceneId || !localFrame) return '';
+
+  const storyboardMatch = storyboardFrames
+    .filter((frame) => frame.sceneId === sceneId)
+    .sort((a, b) => a.sequence - b.sequence)[localFrame - 1];
+  if (storyboardMatch?.id) return storyboardMatch.id;
+
+  const timelineMatch = timelineFrames
+    .filter((frame) => textValue((frame as unknown as Record<string, unknown>).sceneId) === sceneId)
+    .sort((a, b) => a.sequence - b.sequence)[localFrame - 1];
+  return timelineMatch?.id || '';
+}
+
+export function fullDialogueForOutlineItem(
+  item: Record<string, unknown>,
+  dialogueBlocks: DialogueBlock[] = [],
+  storyboardFrames: StoryboardFrame[] = [],
+  timelineFrames: TimelineFrame[] = [],
+): string {
+  const frameId = frameIdForOutlineItem(item, storyboardFrames, timelineFrames);
+  if (!frameId) return '';
+  return dialogueBlocks
+    .filter((block) =>
+      block.linkedFrameIds?.includes(frameId) ||
+      block.primaryVisualFrameId === frameId ||
+      block.reactionFrameIds?.includes(frameId),
+    )
+    .map((block) => {
+      const character = textValue(block.character);
+      const text = textValue(block.text);
+      return [character, text].filter(Boolean).join(': ');
+    })
+    .filter(Boolean)
+    .join(' ');
 }
 ```
 

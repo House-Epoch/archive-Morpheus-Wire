@@ -20,6 +20,7 @@ export function LeftPanel() {
     entities,
     storyboardFrames,
     timelineFrames,
+    dialogueBlocks,
     scriptText,
     currentProject,
     skeletonPlan,
@@ -68,7 +69,12 @@ export function LeftPanel() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="skeleton-viewer">
               {outlineReady ? (
-                <OutlineSectionBlocks sections={skeletonPlan?.outlineSections} />
+                <OutlineSectionBlocks
+                  sections={skeletonPlan?.outlineSections}
+                  dialogueBlocks={dialogueBlocks}
+                  storyboardFrames={storyboardFrames}
+                  timelineFrames={timelineFrames}
+                />
               ) : (
                 <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>
                   <p>Outline is still writing.</p>

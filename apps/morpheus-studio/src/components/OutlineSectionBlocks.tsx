@@ -1,9 +1,13 @@
-import type { AgentFocusItem, OutlineSection } from '../types';
+import type { AgentFocusItem, DialogueBlock, OutlineSection, StoryboardFrame, TimelineFrame } from '../types';
+import { fullDialogueForOutlineItem } from '../lib/dialogueDisplay';
 
 interface OutlineSectionBlocksProps {
   sections?: OutlineSection[];
   focusedItemId?: string | null;
   onFocusItem?: (item: AgentFocusItem) => void;
+  dialogueBlocks?: DialogueBlock[];
+  storyboardFrames?: StoryboardFrame[];
+  timelineFrames?: TimelineFrame[];
 }
 
 function textValue(value: unknown): string {
@@ -69,6 +73,9 @@ function renderItem(
   index: number,
   onFocusItem?: (item: AgentFocusItem) => void,
   focusedItemId?: string | null,
+  dialogueBlocks?: DialogueBlock[],
+  storyboardFrames?: StoryboardFrame[],
+  timelineFrames?: TimelineFrame[],
 ) {
   const focusItem = focusItemFor(section, item, index);
   const title = textValue(item.name) || textValue(item.title) || textValue(item.sceneId) || `${section.kind} ${index + 1}`;
@@ -111,7 +118,9 @@ function renderItem(
   const beatFrame = textValue(item.localFrame) || String(index + 1);
   const beatScene = textValue(item.sceneNumber);
   const beatDescription = textValue(item.description) || textValue(item.camera);
-  const beatDialogue = textValue(item.dialogue);
+  const beatDialogue =
+    fullDialogueForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames) ||
+    textValue(item.dialogue);
   const beatShot = textValue(item.shotTypeTag);
   const beatLocation = textValue(item.locationId);
   const beatCast = textValue(item.cast);
@@ -201,7 +210,14 @@ function renderItem(
   );
 }
 
-export function OutlineSectionBlocks({ sections = [], focusedItemId = null, onFocusItem }: OutlineSectionBlocksProps) {
+export function OutlineSectionBlocks({
+  sections = [],
+  focusedItemId = null,
+  onFocusItem,
+  dialogueBlocks = [],
+  storyboardFrames = [],
+  timelineFrames = [],
+}: OutlineSectionBlocksProps) {
   const visibleSections = sections.filter((section) => Array.isArray(section.items) && section.items.length > 0);
   if (visibleSections.length === 0) {
     return null;
@@ -214,7 +230,18 @@ export function OutlineSectionBlocks({ sections = [], focusedItemId = null, onFo
           <div className="outline-section-items">
             {section.items
               .slice(0, section.kind === 'beats' ? 160 : 32)
-              .map((item, index) => renderItem(section, item, index, onFocusItem, focusedItemId))}
+              .map((item, index) =>
+                renderItem(
+                  section,
+                  item,
+                  index,
+                  onFocusItem,
+                  focusedItemId,
+                  dialogueBlocks,
+                  storyboardFrames,
+                  timelineFrames,
+                ),
+              )}
           </div>
         </section>
       ))}

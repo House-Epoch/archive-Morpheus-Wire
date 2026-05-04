@@ -1,11 +1,13 @@
-import type { DialogueBlock, SkeletonPlan, StoryboardFrame } from '../types';
+import type { DialogueBlock, SkeletonPlan, StoryboardFrame, TimelineFrame } from '../types';
 import { denoiseScript } from '../lib/scriptFormatter';
+import { fullDialogueForOutlineItem } from '../lib/dialogueDisplay';
 
 interface ShotListViewProps {
   skeletonPlan?: SkeletonPlan | null;
   scriptText?: string | null;
   dialogueBlocks?: DialogueBlock[];
   storyboardFrames?: StoryboardFrame[];
+  timelineFrames?: TimelineFrame[];
   showRaw?: boolean;
   onToggleRaw?: () => void;
 }
@@ -34,22 +36,12 @@ function sceneLabel(item: Record<string, unknown>): string {
   return number ? `Scene ${number}` : textValue(item.sceneId) || 'Scene';
 }
 
-function dialogueForItem(item: Record<string, unknown>, dialogueBlocks: DialogueBlock[]): string {
-  const direct = textValue(item.dialogue);
-  if (direct) return direct;
-  const frameId = textValue(item.frameId) || textValue(item.id);
-  if (!frameId) return '';
-  return dialogueBlocks
-    .filter((block) => block.linkedFrameIds?.includes(frameId) || block.primaryVisualFrameId === frameId)
-    .map((block) => `${block.character}: ${block.text}`)
-    .join(' ');
-}
-
 export function ShotListView({
   skeletonPlan,
   scriptText,
   dialogueBlocks = [],
   storyboardFrames = [],
+  timelineFrames = [],
   showRaw = false,
   onToggleRaw,
 }: ShotListViewProps) {
@@ -122,7 +114,9 @@ export function ShotListView({
               const location = textValue(item.locationId);
               const cast = listValue(item.cast);
               const props = listValue(item.props);
-              const dialogue = dialogueForItem(item, dialogueBlocks);
+              const dialogue =
+                fullDialogueForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames) ||
+                textValue(item.dialogue);
               const blocking = textValue(item.blocking);
               const description = textValue(item.description) || textValue(item.camera) || 'Frame direction pending.';
               return (

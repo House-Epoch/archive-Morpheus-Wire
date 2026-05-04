@@ -1015,6 +1015,9 @@ export function DetailPanel() {
                   sections={skeletonPlan?.outlineSections}
                   focusedItemId={focusedItem?.id ?? null}
                   onFocusItem={injectFocusToChat}
+                  dialogueBlocks={dialogueBlocks}
+                  storyboardFrames={storyboardFrames}
+                  timelineFrames={timelineFrames}
                 />
               ) : (
                 <TabWaitSurface message="Writing the outline..." />
@@ -1034,6 +1037,7 @@ export function DetailPanel() {
               scriptText={scriptText}
               dialogueBlocks={dialogueBlocks}
               storyboardFrames={storyboardFrames}
+              timelineFrames={timelineFrames}
               showRaw={showRawScript}
               onToggleRaw={() => setShowRawScript((v) => !v)}
             />

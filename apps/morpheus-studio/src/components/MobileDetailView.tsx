@@ -318,7 +318,12 @@ export function MobileDetailView() {
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             {outlineReady ? (
-              <OutlineSectionBlocks sections={skeletonPlan?.outlineSections} />
+              <OutlineSectionBlocks
+                sections={skeletonPlan?.outlineSections}
+                dialogueBlocks={dialogueBlocks}
+                storyboardFrames={storyboardFrames}
+                timelineFrames={timelineFrames}
+              />
             ) : (
               <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>
                 <p>The outline appears after Morpheus finishes the full scene and frame structure.</p>
@@ -402,6 +407,7 @@ export function MobileDetailView() {
                 scriptText={scriptText}
                 dialogueBlocks={dialogueBlocks}
                 storyboardFrames={storyboardFrames}
+                timelineFrames={timelineFrames}
                 showRaw={showRawScript}
                 onToggleRaw={() => setShowRawScript((v) => !v)}
               />
