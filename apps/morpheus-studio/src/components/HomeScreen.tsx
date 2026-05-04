@@ -336,12 +336,8 @@ export function HomeScreen() {
       }
       rememberProject(created.id);
       setDisplayProjects((prev) => [created, ...prev.filter((project) => project.id !== created.id)]);
-      // Intentionally do NOT call selectProject(created) here. Setting
-      // currentProject in the store triggers the App.tsx effect that
-      // auto-navigates to onboarding/project view; we want the user to
-      // stay on the project selection page so the fresh card shows up
-      // in the grid and they can click it deliberately. Matches the
-      // Figma / Notion pattern (create space → pick space → enter).
+      selectProject(created);
+      setCurrentView('onboarding');
       setShowNewProjectModal(false);
       setNewProjectName('');
     } catch (error) {
