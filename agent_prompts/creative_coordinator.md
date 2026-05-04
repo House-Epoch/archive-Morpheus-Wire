@@ -50,7 +50,8 @@ Read ALL of these before starting any sub-phase. **Read them in this order** —
    - `frameBudget` — either a numeric frame cap or `auto`
    - `style[]`, `genre[]`, `mood[]` — creative direction tags that should permeate your writing
    - `extraDetails` — user's additional notes, preferences, things to avoid
-4. `logs/director/project_brief.md` — OPTIONAL legacy input. Read it if it exists, but do not block or fail if it is missing. The current web runtime can skip the Director phase and derive the build directly from uploaded project material.
+4. `source_files/context_review.md` — OPTIONAL operator-curated Idea tab context. If present, treat it as high-priority Context_Review input containing suggested cast, location, prop, embedded state/sublocation records, and image_path hints from uploaded references. Preserve ids, names, and `/:description` summaries when they match the source; reconcile contradictions with the uploaded story instead of silently dropping the operator hint.
+5. `logs/director/project_brief.md` — OPTIONAL legacy input. Read it if it exists, but do not block or fail if it is missing. The current web runtime can skip the Director phase and derive the build directly from uploaded project material.
 
 ---
 
@@ -252,12 +253,14 @@ Canonical `key=value` fields are still allowed, but the readable outline should 
 ///CAST: id=cast_zane
 /:name=Zane
 /:age=teen
+/:description=Zane is a named cast member whose choices and visible state must stay individually tracked.
 /:appearance=lean teen in source-grounded clothes
 /:hair=short,straight,black
 /:eye=brown
 /:build=lean
 [//:variants
 /:name=transformed
+/:description=Zane in his transformed combat state for frames where the suit is active.
 /:appearance=armored Ranger suit, helmet off, power glow visible
 /:hair=unchanged under helmet
 /:eye=brown
@@ -266,6 +269,8 @@ Canonical `key=value` fields are still allowed, but the readable outline should 
 ```
 
 The parser treats the `//:` block as embedded data for the preceding `///CAST`. It does not become a separate cast persona.
+
+Every main entity tag and embedded child record must include `/:description`. Keep it brief, natural-language, and story-facing: who/what this is in the project and why it matters visually or narratively. Do not use `/:description` for long lore dumps.
 
 #### Field-Identification Protocol — read this BEFORE you draft any tags
 
@@ -320,7 +325,7 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 
 **Format:**
 ```
-///CAST: id=cast_{slug} | name={Name} | role={NarrativeRole} | gender={gender} | age={age_descriptor} | build={build} | hair={length,style,color} | eye={eye_color} | skin={tone} | clothing={item1,item2,...} | clothing_style={style} | clothing_fabric={fabric} | footwear={footwear} | accessories={acc1,acc2,...} | personality={trait1,trait2,...} | wardrobe={full_wardrobe_description} | arc={start_state -> end_state} | state_tags={base,tag2,tag3,...}
+///CAST: id=cast_{slug} | name={Name} | description={brief_story_summary} | role={NarrativeRole} | gender={gender} | age={age_descriptor} | build={build} | hair={length,style,color} | eye={eye_color} | skin={tone} | clothing={item1,item2,...} | clothing_style={style} | clothing_fabric={fabric} | footwear={footwear} | accessories={acc1,acc2,...} | personality={trait1,trait2,...} | wardrobe={full_wardrobe_description} | arc={start_state -> end_state} | state_tags={base,tag2,tag3,...}
 ```
 
 **Field reference:**
@@ -329,6 +334,7 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 |-------|----------|-------------|
 | `id` | YES | `cast_{slug}` — lowercase, underscores, no special chars. e.g. `cast_mei_lin` |
 | `name` | YES | Display name as used in prose. e.g. `Mei Lin` |
+| `description` | YES | Brief natural-language story/person summary for UI and graph review. Keep it digestible, not a biography. |
 | `role` | YES | One of: `protagonist`, `antagonist`, `mentor`, `ally`, `catalyst`, `supporting`, `background` |
 | `gender` | YES | e.g. `female`, `male`, `non-binary` |
 | `age` | YES | e.g. `30s`, `early 20s`, `50-year-old` |
@@ -383,13 +389,14 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 
 **Default to `state_tags=base`** unless the story explicitly narrates a clothing change or accumulated physical condition. Every additional state_tag costs one Replicate generation in Phase 4 and one continuity surface to maintain across the timeline. The `cast_states` field on each `///SCENE` references which state_tag is active for each character in that scene; characters not listed default to `base`. Mood and emotional arc-points are EXPRESSED per-frame via `cast.<id>.emotion` and `cast.<id>.posture`, not via separate references.
 
-**Embedded cast variant block.** For every non-base `state_tags` entry, add one bracketed embedded `//:variants` block immediately under the owning `///CAST`. The embedded record must carry its own `/:name`, `/:age`, `/:appearance`, `/:hair`, `/:eye`, and `/:build` fields. The `/:name` value must match the state tag or be slug-equivalent to it.
+**Embedded cast variant block.** For every non-base `state_tags` entry, add one bracketed embedded `//:variants` block immediately under the owning `///CAST`. The embedded record must carry its own `/:name`, `/:description`, `/:age`, `/:appearance`, `/:hair`, `/:eye`, and `/:build` fields. The `/:name` value must match the state tag or be slug-equivalent to it.
 
 **Example:**
 ```
-///CAST: id=cast_watanabe | name=Dr. Watanabe | role=protagonist | gender=male | age=50s | build=slender | hair=short,cropped,grey | eye=dark brown | skin=medium | clothing=rumpled lab coat,wire-rimmed glasses,khaki trousers | clothing_style=academic | clothing_fabric=cotton | footwear=scuffed loafers | accessories=pocket watch | personality=obsessive,brilliant,isolated | wardrobe=Rumpled white cotton lab coat over khaki trousers, wire-rimmed glasses perpetually sliding down his nose, scuffed brown loafers, a dull brass pocket watch | arc=isolated obsessive -> connected mentor | state_tags=base,disheveled
+///CAST: id=cast_watanabe | name=Dr. Watanabe | description=Isolated observatory scientist whose physical decline marks the story's pressure. | role=protagonist | gender=male | age=50s | build=slender | hair=short,cropped,grey | eye=dark brown | skin=medium | clothing=rumpled lab coat,wire-rimmed glasses,khaki trousers | clothing_style=academic | clothing_fabric=cotton | footwear=scuffed loafers | accessories=pocket watch | personality=obsessive,brilliant,isolated | wardrobe=Rumpled white cotton lab coat over khaki trousers, wire-rimmed glasses perpetually sliding down his nose, scuffed brown loafers, a dull brass pocket watch | arc=isolated obsessive -> connected mentor | state_tags=base,disheveled
 [//:variants
 /:name=disheveled
+/:description=The same Watanabe after a visible overnight collapse in grooming and wardrobe order.
 /:age=50s
 /:appearance=lab coat rumpled harder, collar askew, glasses slipped low, pocket watch chain exposed
 /:hair=short,mussed,grey
@@ -415,7 +422,7 @@ The parser sets `LocationNode.parent_location_id` from the `parent` field. Phase
 
 **Declare a sub-area variant ONLY when the story actually frames that sub-space as its own visual beat.** Don't list every nook a character could theoretically walk past — if the parent's base description and four `///LOCATION_DIR` directional views already cover everything the prose will frame, do not emit sub-area variants for that parent. Variants cost one extra Replicate generation each in Phase 4.
 
-**Embedded location sublocation block.** A sublocation is a visually distinct sub-area inside a parent location, not a new independent place. Use `[//:sublocations ...]` under the parent `///LOCATION` when the camera isolates that subspace but it should remain owned by the parent environment. Each embedded sublocation must carry `/:name`, `/:description`, and `/:directional_views`. If the sublocation needs its own reference image or can appear as a frame `location=...`, also emit a canonical child `///LOCATION` with `parent=loc_parent`. The embedded block is still required for UI readability.
+**Embedded location sublocation block.** A sublocation is a visually distinct sub-area inside a parent location, not a new independent place. Use `[//:sublocations ...]` under the parent `///LOCATION` when the camera isolates that subspace but it should remain owned by the parent environment. Each embedded sublocation must carry `/:name`, `/:description`, and `/:directional_views`. `/:description` is the short story-facing summary of that subspace, not an exhaustive set-dressing inventory. If the sublocation needs its own reference image or can appear as a frame `location=...`, also emit a canonical child `///LOCATION` with `parent=loc_parent`. The embedded block is still required for UI readability.
 
 ```text
 ///LOCATION: id=loc_command_center | name=Command Center | type=interior | atmosphere=charged,technical | description=high-tech underground command chamber
@@ -430,7 +437,7 @@ One `///LOCATION` tag per location (root or sub-area), followed by one `///LOCAT
 
 **Format:**
 ```
-///LOCATION: id=loc_{slug} | name={Name} | type={interior|exterior} | parent=loc_{parent_slug} | atmosphere={description} | material_palette={mat1,mat2,...} | architecture={kw1,kw2,...} | flora={description} | description={base_description}
+///LOCATION: id=loc_{slug} | name={Name} | type={interior|exterior} | parent=loc_{parent_slug} | atmosphere={description} | material_palette={mat1,mat2,...} | architecture={kw1,kw2,...} | flora={description} | description={brief_story_and_visual_summary}
 ///LOCATION_DIR: id=loc_{slug} | direction={north|south|east|west|exterior} | description={what_is_visible} | features={feature1,feature2,...} | depth={fg_to_bg_layers}
 ```
 
@@ -447,7 +454,7 @@ The `parent` field is OPTIONAL. Omit for root locations; include with the parent
 | `material_palette` | NO | Comma-separated materials. e.g. `warm wood,silk,lacquer` |
 | `architecture` | NO | Comma-separated keywords. e.g. `traditional Japanese,low ceilings,paper screens` |
 | `flora` | NO | Vegetation/plant description if relevant |
-| `description` | YES | Base physical description of the space |
+| `description` | YES | Brief story-facing visual summary of the space. Include the dominant physical read, but keep it digestible. |
 
 **Direction field reference:**
 
@@ -483,7 +490,7 @@ One tag per significant prop.
 
 **Format:**
 ```
-///PROP: id=prop_{slug} | name={Name} | description={physical_description} | significance={narrative_significance} | associated_cast={cast_id1,cast_id2,...} | materials={mat1,mat2,...}
+///PROP: id=prop_{slug} | name={Name} | description={brief_story_and_visual_summary} | significance={narrative_significance} | associated_cast={cast_id1,cast_id2,...} | materials={mat1,mat2,...}
 ```
 
 **Field reference:**
@@ -492,7 +499,7 @@ One tag per significant prop.
 |-------|----------|-------------|
 | `id` | YES | `prop_{slug}`. e.g. `prop_coin_pouch` |
 | `name` | YES | Display name |
-| `description` | YES | Physical description in intact state |
+| `description` | YES | Brief story-facing visual summary in intact state. Include the physical read and why it matters enough to track. |
 | `significance` | YES | Narrative significance — why this prop matters |
 | `associated_cast` | NO | Comma-separated `cast_id` values of associated characters |
 | `materials` | NO | Comma-separated materials. e.g. `aged leather,brass clasp,jade coins` |
@@ -502,12 +509,13 @@ One tag per significant prop.
 ///PROP: id=prop_coin_pouch | name=Jade Coin Pouch | description=A worn leather pouch cinched with a brass clasp, containing a dozen jade coins that clink softly when moved | significance=Mei's entire savings and the wager stake in the Go game | associated_cast=cast_mei_lin | materials=aged leather,brass clasp,jade coins
 [//:variants
 /:name=open
+/:description=The pouch in its open continuity state with the wager contents visible.
 /:appearance=pouch loosened with jade coins visible at the lip
 /:operation=coins can be removed or spilled; clasp hangs open
 ]
 ```
 
-**Embedded prop variant block.** Use `[//:variants ...]` under a `///PROP` only when the prop has a visually distinct state that matters to continuity: opened/closed, broken/intact, powered/unpowered, transformed, bloodied, burned, assembled/disassembled, held with a visible attachment, etc. Do not create variants for ordinary position changes; frame-level prop states handle holding, placement, and interaction.
+**Embedded prop variant block.** Use `[//:variants ...]` under a `///PROP` only when the prop has a visually distinct state that matters to continuity: opened/closed, broken/intact, powered/unpowered, transformed, bloodied, burned, assembled/disassembled, held with a visible attachment, etc. Every variant must include `/:name`, `/:description`, `/:appearance`, and `/:operation`. Do not create variants for ordinary position changes; frame-level prop states handle holding, placement, and interaction.
 
 #### E. Per-Scene Construction Specs — `///SCENE`, `///SCENE_STAGING`, `///DLG` Tags
 
@@ -755,7 +763,7 @@ At these tiers you MAY introduce new entities, but every new character or locati
 
 Example:
 ```
-///CAST: id=cast_kira_tanaka | name=Kira Tanaka | role=antagonist | gender=female | age=28 | build=athletic | hair=medium,sleek,black | eye=dark brown | skin=light | clothing=charcoal business suit,red silk scarf,patent heels | clothing_style=corporate | clothing_fabric=wool blend | footwear=patent heels | accessories=red silk scarf | personality=cunning,resourceful,proud | wardrobe=Charcoal wool-blend business suit with sharp lapels, red silk scarf knotted at the throat, patent leather heels | arc=hidden ally -> revealed traitor | state_tags=base
+///CAST: id=cast_kira_tanaka | name=Kira Tanaka | description=Polished corporate antagonist whose controlled presentation masks her turn in the plot. | role=antagonist | gender=female | age=28 | build=athletic | hair=medium,sleek,black | eye=dark brown | skin=light | clothing=charcoal business suit,red silk scarf,patent heels | clothing_style=corporate | clothing_fabric=wool blend | footwear=patent heels | accessories=red silk scarf | personality=cunning,resourceful,proud | wardrobe=Charcoal wool-blend business suit with sharp lapels, red silk scarf knotted at the throat, patent leather heels | arc=hidden ally -> revealed traitor | state_tags=base
 ///ADDITION_JUSTIFICATION: Tier=creative. Kira Tanaka serves as the antagonist foil to the protagonist's arc. Location anchors: scenes 2, 4, 6. Continuity tracking: active. Risk control: preserves the protagonist's existing downfall-and-reckoning arc.
 ```
 
@@ -968,10 +976,11 @@ Before writing final state and exiting, you MUST evaluate your own output. This 
 ### Agent-Specific Checks
 
 **Tag validation checks (NEW — run these first):**
-- Does every character in the skeleton have a `///CAST` tag with all REQUIRED fields (`id`, `name`, `role`, `gender`, `age`, `build`, `hair`, `eye`, `skin`, `clothing`, `personality`, `wardrobe`)?
+- Does every character in the skeleton have a `///CAST` tag with all REQUIRED fields (`id`, `name`, `description`, `role`, `gender`, `age`, `build`, `hair`, `eye`, `skin`, `clothing`, `personality`, `wardrobe`)?
 - Does every named, addressed, speaking, or staged individual have their own `///CAST` tag? Named characters such as Zane must not appear only in `///SCENE` or `///SCENE_STAGING`; they need a roster entry.
 - Are all `///CAST`, scene `cast=`, and `cast_states=` references atomic individuals? Fail and rewrite any aggregate/plural cast ID such as `cast_reporters`, `cast_team`, `cast_all`, `cast_all_rangers`, `cast_crowd`, `cast_students`, or `cast_guards`.
 - Does every location have a `///LOCATION` tag with all REQUIRED fields (`id`, `name`, `type`, `atmosphere`, `description`)?
+- Does every embedded `//:variants` and `//:sublocations` record have its own `/:description` field?
 - Does every location have at least one `///LOCATION_DIR` tag? Does every direction referenced in a beat have a `///LOCATION_DIR` tag?
 - Does every scene have a `///SCENE` tag with all REQUIRED fields, especially `time_of_day`?
 - Does every scene have a `///SCENE_STAGING` tag with start/mid/end beats for every cast member?

@@ -154,7 +154,7 @@ export function ProjectWorkspace() {
     }>> = {
       skeleton_review: {
         gate: 'skeleton',
-        content: 'Creative outline is complete. Review the scene plan, request changes, generate a new seed, or accept it to start REP writing and graphing.',
+        content: 'Context Review is ready. Organize the idea, entity cards, and references, then accept it to start REP writing and graphing.',
         actions: ['new_seed', 'edit', 'accept'],
       },
       reference_review: {

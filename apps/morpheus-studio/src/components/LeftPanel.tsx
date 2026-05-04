@@ -10,7 +10,6 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import type { Entity } from '../types';
-import { OutlineSectionBlocks } from './OutlineSectionBlocks';
 import { PROJECT_TABS, isTabPopulated, tabUnlockHint } from '../lib/projectTabs';
 
 export function LeftPanel() {
@@ -20,7 +19,6 @@ export function LeftPanel() {
     entities,
     storyboardFrames,
     timelineFrames,
-    dialogueBlocks,
     scriptText,
     currentProject,
     skeletonPlan,
@@ -55,34 +53,13 @@ export function LeftPanel() {
   const renderContent = () => {
     switch (activeTab) {
       case 'outline': {
-        const outlineReady = isTabPopulated('outline', {
-          skeletonPlan,
-          scriptText,
-          cast,
-          locations,
-          props,
-          storyboardFrames,
-          timelineFrames,
-          finalExport: reports?.finalExport ?? null,
-        });
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div className="skeleton-viewer">
-              {outlineReady ? (
-                <OutlineSectionBlocks
-                  sections={skeletonPlan?.outlineSections}
-                  dialogueBlocks={dialogueBlocks}
-                  storyboardFrames={storyboardFrames}
-                  timelineFrames={timelineFrames}
-                />
-              ) : (
-                <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>
-                  <p>Outline is still writing.</p>
-                  <p style={{ fontSize: '13px', marginTop: '8px' }}>
-                    The first readable version appears after the full structure lands.
-                  </p>
-                </div>
-              )}
+          <div className="left-idea-summary">
+            <p>{currentProject?.description || 'Project idea will appear here.'}</p>
+            <div>
+              <span>{cast.length} cast</span>
+              <span>{locations.length} locations</span>
+              <span>{props.length} props</span>
             </div>
           </div>
         );

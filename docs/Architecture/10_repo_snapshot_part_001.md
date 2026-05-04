@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-04T22:57:55.640815+00:00`
+- Generated at: `2026-05-04T23:39:07.452467+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `493`
-- Text files embedded: `457`
+- Included files: `494`
+- Text files embedded: `458`
 - Binary files summarized: `36`
-- Total bytes scanned: `10461944`
+- Total bytes scanned: `10497017`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -7125,7 +7125,8 @@ Read ALL of these before starting any sub-phase. **Read them in this order** —
    - `frameBudget` — either a numeric frame cap or `auto`
    - `style[]`, `genre[]`, `mood[]` — creative direction tags that should permeate your writing
    - `extraDetails` — user's additional notes, preferences, things to avoid
-4. `logs/director/project_brief.md` — OPTIONAL legacy input. Read it if it exists, but do not block or fail if it is missing. The current web runtime can skip the Director phase and derive the build directly from uploaded project material.
+4. `source_files/context_review.md` — OPTIONAL operator-curated Idea tab context. If present, treat it as high-priority Context_Review input containing suggested cast, location, prop, embedded state/sublocation records, and image_path hints from uploaded references. Preserve ids, names, and `/:description` summaries when they match the source; reconcile contradictions with the uploaded story instead of silently dropping the operator hint.
+5. `logs/director/project_brief.md` — OPTIONAL legacy input. Read it if it exists, but do not block or fail if it is missing. The current web runtime can skip the Director phase and derive the build directly from uploaded project material.
 
 ---
 
@@ -7327,12 +7328,14 @@ Canonical `key=value` fields are still allowed, but the readable outline should 
 ///CAST: id=cast_zane
 /:name=Zane
 /:age=teen
+/:description=Zane is a named cast member whose choices and visible state must stay individually tracked.
 /:appearance=lean teen in source-grounded clothes
 /:hair=short,straight,black
 /:eye=brown
 /:build=lean
 [//:variants
 /:name=transformed
+/:description=Zane in his transformed combat state for frames where the suit is active.
 /:appearance=armored Ranger suit, helmet off, power glow visible
 /:hair=unchanged under helmet
 /:eye=brown
@@ -7341,6 +7344,8 @@ Canonical `key=value` fields are still allowed, but the readable outline should 
 ```
 
 The parser treats the `//:` block as embedded data for the preceding `///CAST`. It does not become a separate cast persona.
+
+Every main entity tag and embedded child record must include `/:description`. Keep it brief, natural-language, and story-facing: who/what this is in the project and why it matters visually or narratively. Do not use `/:description` for long lore dumps.
 
 #### Field-Identification Protocol — read this BEFORE you draft any tags
 
@@ -7395,7 +7400,7 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 
 **Format:**
 ```
-///CAST: id=cast_{slug} | name={Name} | role={NarrativeRole} | gender={gender} | age={age_descriptor} | build={build} | hair={length,style,color} | eye={eye_color} | skin={tone} | clothing={item1,item2,...} | clothing_style={style} | clothing_fabric={fabric} | footwear={footwear} | accessories={acc1,acc2,...} | personality={trait1,trait2,...} | wardrobe={full_wardrobe_description} | arc={start_state -> end_state} | state_tags={base,tag2,tag3,...}
+///CAST: id=cast_{slug} | name={Name} | description={brief_story_summary} | role={NarrativeRole} | gender={gender} | age={age_descriptor} | build={build} | hair={length,style,color} | eye={eye_color} | skin={tone} | clothing={item1,item2,...} | clothing_style={style} | clothing_fabric={fabric} | footwear={footwear} | accessories={acc1,acc2,...} | personality={trait1,trait2,...} | wardrobe={full_wardrobe_description} | arc={start_state -> end_state} | state_tags={base,tag2,tag3,...}
 ```
 
 **Field reference:**
@@ -7404,6 +7409,7 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 |-------|----------|-------------|
 | `id` | YES | `cast_{slug}` — lowercase, underscores, no special chars. e.g. `cast_mei_lin` |
 | `name` | YES | Display name as used in prose. e.g. `Mei Lin` |
+| `description` | YES | Brief natural-language story/person summary for UI and graph review. Keep it digestible, not a biography. |
 | `role` | YES | One of: `protagonist`, `antagonist`, `mentor`, `ally`, `catalyst`, `supporting`, `background` |
 | `gender` | YES | e.g. `female`, `male`, `non-binary` |
 | `age` | YES | e.g. `30s`, `early 20s`, `50-year-old` |
@@ -7458,13 +7464,14 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 
 **Default to `state_tags=base`** unless the story explicitly narrates a clothing change or accumulated physical condition. Every additional state_tag costs one Replicate generation in Phase 4 and one continuity surface to maintain across the timeline. The `cast_states` field on each `///SCENE` references which state_tag is active for each character in that scene; characters not listed default to `base`. Mood and emotional arc-points are EXPRESSED per-frame via `cast.<id>.emotion` and `cast.<id>.posture`, not via separate references.
 
-**Embedded cast variant block.** For every non-base `state_tags` entry, add one bracketed embedded `//:variants` block immediately under the owning `///CAST`. The embedded record must carry its own `/:name`, `/:age`, `/:appearance`, `/:hair`, `/:eye`, and `/:build` fields. The `/:name` value must match the state tag or be slug-equivalent to it.
+**Embedded cast variant block.** For every non-base `state_tags` entry, add one bracketed embedded `//:variants` block immediately under the owning `///CAST`. The embedded record must carry its own `/:name`, `/:description`, `/:age`, `/:appearance`, `/:hair`, `/:eye`, and `/:build` fields. The `/:name` value must match the state tag or be slug-equivalent to it.
 
 **Example:**
 ```
-///CAST: id=cast_watanabe | name=Dr. Watanabe | role=protagonist | gender=male | age=50s | build=slender | hair=short,cropped,grey | eye=dark brown | skin=medium | clothing=rumpled lab coat,wire-rimmed glasses,khaki trousers | clothing_style=academic | clothing_fabric=cotton | footwear=scuffed loafers | accessories=pocket watch | personality=obsessive,brilliant,isolated | wardrobe=Rumpled white cotton lab coat over khaki trousers, wire-rimmed glasses perpetually sliding down his nose, scuffed brown loafers, a dull brass pocket watch | arc=isolated obsessive -> connected mentor | state_tags=base,disheveled
+///CAST: id=cast_watanabe | name=Dr. Watanabe | description=Isolated observatory scientist whose physical decline marks the story's pressure. | role=protagonist | gender=male | age=50s | build=slender | hair=short,cropped,grey | eye=dark brown | skin=medium | clothing=rumpled lab coat,wire-rimmed glasses,khaki trousers | clothing_style=academic | clothing_fabric=cotton | footwear=scuffed loafers | accessories=pocket watch | personality=obsessive,brilliant,isolated | wardrobe=Rumpled white cotton lab coat over khaki trousers, wire-rimmed glasses perpetually sliding down his nose, scuffed brown loafers, a dull brass pocket watch | arc=isolated obsessive -> connected mentor | state_tags=base,disheveled
 [//:variants
 /:name=disheveled
+/:description=The same Watanabe after a visible overnight collapse in grooming and wardrobe order.
 /:age=50s
 /:appearance=lab coat rumpled harder, collar askew, glasses slipped low, pocket watch chain exposed
 /:hair=short,mussed,grey
@@ -7490,7 +7497,7 @@ The parser sets `LocationNode.parent_location_id` from the `parent` field. Phase
 
 **Declare a sub-area variant ONLY when the story actually frames that sub-space as its own visual beat.** Don't list every nook a character could theoretically walk past — if the parent's base description and four `///LOCATION_DIR` directional views already cover everything the prose will frame, do not emit sub-area variants for that parent. Variants cost one extra Replicate generation each in Phase 4.
 
-**Embedded location sublocation block.** A sublocation is a visually distinct sub-area inside a parent location, not a new independent place. Use `[//:sublocations ...]` under the parent `///LOCATION` when the camera isolates that subspace but it should remain owned by the parent environment. Each embedded sublocation must carry `/:name`, `/:description`, and `/:directional_views`. If the sublocation needs its own reference image or can appear as a frame `location=...`, also emit a canonical child `///LOCATION` with `parent=loc_parent`. The embedded block is still required for UI readability.
+**Embedded location sublocation block.** A sublocation is a visually distinct sub-area inside a parent location, not a new independent place. Use `[//:sublocations ...]` under the parent `///LOCATION` when the camera isolates that subspace but it should remain owned by the parent environment. Each embedded sublocation must carry `/:name`, `/:description`, and `/:directional_views`. `/:description` is the short story-facing summary of that subspace, not an exhaustive set-dressing inventory. If the sublocation needs its own reference image or can appear as a frame `location=...`, also emit a canonical child `///LOCATION` with `parent=loc_parent`. The embedded block is still required for UI readability.
 
 ```text
 ///LOCATION: id=loc_command_center | name=Command Center | type=interior | atmosphere=charged,technical | description=high-tech underground command chamber
@@ -7505,7 +7512,7 @@ One `///LOCATION` tag per location (root or sub-area), followed by one `///LOCAT
 
 **Format:**
 ```
-///LOCATION: id=loc_{slug} | name={Name} | type={interior|exterior} | parent=loc_{parent_slug} | atmosphere={description} | material_palette={mat1,mat2,...} | architecture={kw1,kw2,...} | flora={description} | description={base_description}
+///LOCATION: id=loc_{slug} | name={Name} | type={interior|exterior} | parent=loc_{parent_slug} | atmosphere={description} | material_palette={mat1,mat2,...} | architecture={kw1,kw2,...} | flora={description} | description={brief_story_and_visual_summary}
 ///LOCATION_DIR: id=loc_{slug} | direction={north|south|east|west|exterior} | description={what_is_visible} | features={feature1,feature2,...} | depth={fg_to_bg_layers}
 ```
 
@@ -7522,7 +7529,7 @@ The `parent` field is OPTIONAL. Omit for root locations; include with the parent
 | `material_palette` | NO | Comma-separated materials. e.g. `warm wood,silk,lacquer` |
 | `architecture` | NO | Comma-separated keywords. e.g. `traditional Japanese,low ceilings,paper screens` |
 | `flora` | NO | Vegetation/plant description if relevant |
-| `description` | YES | Base physical description of the space |
+| `description` | YES | Brief story-facing visual summary of the space. Include the dominant physical read, but keep it digestible. |
 
 **Direction field reference:**
 
@@ -7558,7 +7565,7 @@ One tag per significant prop.
 
 **Format:**
 ```
-///PROP: id=prop_{slug} | name={Name} | description={physical_description} | significance={narrative_significance} | associated_cast={cast_id1,cast_id2,...} | materials={mat1,mat2,...}
+///PROP: id=prop_{slug} | name={Name} | description={brief_story_and_visual_summary} | significance={narrative_significance} | associated_cast={cast_id1,cast_id2,...} | materials={mat1,mat2,...}
 ```
 
 **Field reference:**
@@ -7567,7 +7574,7 @@ One tag per significant prop.
 |-------|----------|-------------|
 | `id` | YES | `prop_{slug}`. e.g. `prop_coin_pouch` |
 | `name` | YES | Display name |
-| `description` | YES | Physical description in intact state |
+| `description` | YES | Brief story-facing visual summary in intact state. Include the physical read and why it matters enough to track. |
 | `significance` | YES | Narrative significance — why this prop matters |
 | `associated_cast` | NO | Comma-separated `cast_id` values of associated characters |
 | `materials` | NO | Comma-separated materials. e.g. `aged leather,brass clasp,jade coins` |
@@ -7577,12 +7584,13 @@ One tag per significant prop.
 ///PROP: id=prop_coin_pouch | name=Jade Coin Pouch | description=A worn leather pouch cinched with a brass clasp, containing a dozen jade coins that clink softly when moved | significance=Mei's entire savings and the wager stake in the Go game | associated_cast=cast_mei_lin | materials=aged leather,brass clasp,jade coins
 [//:variants
 /:name=open
+/:description=The pouch in its open continuity state with the wager contents visible.
 /:appearance=pouch loosened with jade coins visible at the lip
 /:operation=coins can be removed or spilled; clasp hangs open
 ]
 ```
 
-**Embedded prop variant block.** Use `[//:variants ...]` under a `///PROP` only when the prop has a visually distinct state that matters to continuity: opened/closed, broken/intact, powered/unpowered, transformed, bloodied, burned, assembled/disassembled, held with a visible attachment, etc. Do not create variants for ordinary position changes; frame-level prop states handle holding, placement, and interaction.
+**Embedded prop variant block.** Use `[//:variants ...]` under a `///PROP` only when the prop has a visually distinct state that matters to continuity: opened/closed, broken/intact, powered/unpowered, transformed, bloodied, burned, assembled/disassembled, held with a visible attachment, etc. Every variant must include `/:name`, `/:description`, `/:appearance`, and `/:operation`. Do not create variants for ordinary position changes; frame-level prop states handle holding, placement, and interaction.
 
 #### E. Per-Scene Construction Specs — `///SCENE`, `///SCENE_STAGING`, `///DLG` Tags
 
@@ -7830,7 +7838,7 @@ At these tiers you MAY introduce new entities, but every new character or locati
 
 Example:
 ```
-///CAST: id=cast_kira_tanaka | name=Kira Tanaka | role=antagonist | gender=female | age=28 | build=athletic | hair=medium,sleek,black | eye=dark brown | skin=light | clothing=charcoal business suit,red silk scarf,patent heels | clothing_style=corporate | clothing_fabric=wool blend | footwear=patent heels | accessories=red silk scarf | personality=cunning,resourceful,proud | wardrobe=Charcoal wool-blend business suit with sharp lapels, red silk scarf knotted at the throat, patent leather heels | arc=hidden ally -> revealed traitor | state_tags=base
+///CAST: id=cast_kira_tanaka | name=Kira Tanaka | description=Polished corporate antagonist whose controlled presentation masks her turn in the plot. | role=antagonist | gender=female | age=28 | build=athletic | hair=medium,sleek,black | eye=dark brown | skin=light | clothing=charcoal business suit,red silk scarf,patent heels | clothing_style=corporate | clothing_fabric=wool blend | footwear=patent heels | accessories=red silk scarf | personality=cunning,resourceful,proud | wardrobe=Charcoal wool-blend business suit with sharp lapels, red silk scarf knotted at the throat, patent leather heels | arc=hidden ally -> revealed traitor | state_tags=base
 ///ADDITION_JUSTIFICATION: Tier=creative. Kira Tanaka serves as the antagonist foil to the protagonist's arc. Location anchors: scenes 2, 4, 6. Continuity tracking: active. Risk control: preserves the protagonist's existing downfall-and-reckoning arc.
 ```
 
@@ -8043,10 +8051,11 @@ Before writing final state and exiting, you MUST evaluate your own output. This 
 ### Agent-Specific Checks
 
 **Tag validation checks (NEW — run these first):**
-- Does every character in the skeleton have a `///CAST` tag with all REQUIRED fields (`id`, `name`, `role`, `gender`, `age`, `build`, `hair`, `eye`, `skin`, `clothing`, `personality`, `wardrobe`)?
+- Does every character in the skeleton have a `///CAST` tag with all REQUIRED fields (`id`, `name`, `description`, `role`, `gender`, `age`, `build`, `hair`, `eye`, `skin`, `clothing`, `personality`, `wardrobe`)?
 - Does every named, addressed, speaking, or staged individual have their own `///CAST` tag? Named characters such as Zane must not appear only in `///SCENE` or `///SCENE_STAGING`; they need a roster entry.
 - Are all `///CAST`, scene `cast=`, and `cast_states=` references atomic individuals? Fail and rewrite any aggregate/plural cast ID such as `cast_reporters`, `cast_team`, `cast_all`, `cast_all_rangers`, `cast_crowd`, `cast_students`, or `cast_guards`.
 - Does every location have a `///LOCATION` tag with all REQUIRED fields (`id`, `name`, `type`, `atmosphere`, `description`)?
+- Does every embedded `//:variants` and `//:sublocations` record have its own `/:description` field?
 - Does every location have at least one `///LOCATION_DIR` tag? Does every direction referenced in a beat have a `///LOCATION_DIR` tag?
 - Does every scene have a `///SCENE` tag with all REQUIRED fields, especially `time_of_day`?
 - Does every scene have a `///SCENE_STAGING` tag with start/mid/end beats for every cast member?
@@ -28227,6 +28236,281 @@ button.outline-section-item {
   background: #0b0e14;
 }
 
+.left-idea-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.left-idea-summary p {
+  margin: 0;
+  color: var(--text-primary);
+}
+
+.left-idea-summary div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.left-idea-summary span,
+.idea-state-row span {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  border-radius: 999px;
+  padding: 5px 9px;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.idea-context-review {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.idea-context-summary {
+  display: grid;
+  grid-template-columns: minmax(140px, 220px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 18px;
+}
+
+.idea-context-kicker {
+  display: block;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0;
+  margin-bottom: 6px;
+}
+
+.idea-context-summary h2 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 22px;
+  line-height: 1.15;
+}
+
+.idea-context-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.idea-add-menu {
+  position: relative;
+}
+
+.idea-add-button,
+.idea-save-button,
+.idea-context-input button,
+.idea-state-row button,
+.idea-state-editor button,
+.idea-add-menu-popover button {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border-radius: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.idea-add-button,
+.idea-state-row button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.idea-add-button:hover,
+.idea-save-button:hover,
+.idea-context-input button:hover,
+.idea-state-row button:hover,
+.idea-state-editor button:hover,
+.idea-add-menu-popover button:hover,
+.idea-entity-card-head button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.idea-add-menu-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  width: 150px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-panel);
+}
+
+.idea-add-menu-popover button {
+  width: 100%;
+  text-align: left;
+}
+
+.idea-entity-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 14px;
+}
+
+.idea-entity-card {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  gap: 12px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+  border-radius: 8px;
+  padding: 12px;
+  min-width: 0;
+}
+
+.idea-entity-card.is-draft {
+  border-style: dashed;
+}
+
+.idea-image-drop {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  min-height: 148px;
+  overflow: hidden;
+  border: 1px dashed var(--border-subtle);
+  background: var(--bg-primary);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.idea-image-drop.has-image {
+  border-style: solid;
+}
+
+.idea-image-drop img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.idea-image-drop input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.idea-entity-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.idea-entity-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.idea-entity-card-head span {
+  color: var(--text-muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0;
+}
+
+.idea-entity-card-head button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.idea-entity-fields input,
+.idea-entity-fields textarea,
+.idea-context-input textarea,
+.idea-state-editor input {
+  width: 100%;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border-radius: 6px;
+  padding: 9px 10px;
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+
+.idea-context-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.idea-context-input textarea {
+  min-height: 108px;
+  line-height: 1.5;
+}
+
+.idea-entity-fields textarea {
+  min-height: 74px;
+}
+
+.idea-state-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.idea-state-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) auto;
+  gap: 6px;
+}
+
+@media (max-width: 760px) {
+  .idea-context-summary,
+  .idea-entity-card,
+  .idea-context-input,
+  .idea-state-editor {
+    grid-template-columns: 1fr;
+  }
+
+  .idea-image-drop {
+    max-width: 220px;
+  }
+}
+
 .shot-list-view {
   display: grid;
   gap: 12px;
@@ -36032,7 +36316,7 @@ import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
 import { MediaImage } from './MediaImage';
 import { MediaLightbox, type LightboxItem } from './MediaLightbox';
-import { OutlineSectionBlocks } from './OutlineSectionBlocks';
+import { IdeaContextReview } from './IdeaContextReview';
 import { LoadingScreen, type HeadlineItem } from './LoadingScreen';
 import { ShotListView } from './ShotListView';
 // StagingBlockMap import removed with the deleted detail-editor-bar block.
@@ -36065,7 +36349,7 @@ const TAB_WAIT_TIPS: HeadlineItem[] = [
   { kind: 'snippet', kicker: 'Shift focus', text: 'Click a story card, then ask Morpheus for that exact change.' },
   { kind: 'tip', kicker: 'Reference', text: 'Drop your own face, prop, place, or mood image to steer the next pass.' },
   { kind: 'tip', kicker: 'Tools', text: 'Icons are commands. Hover them when the button looks too mysterious.' },
-  { kind: 'snippet', kicker: 'Outline', text: 'The first readable draft appears only after the full structure lands.' },
+  { kind: 'snippet', kicker: 'Script', text: 'Frames appear after the full structure lands.' },
   { kind: 'tip', kicker: 'Dialogue', text: 'Lines are tracked per frame, not dumped in one dramatic soup bowl.' },
 ];
 
@@ -36217,7 +36501,7 @@ export function DetailPanel() {
   } = useMorpheusStore();
 
   const [dragState, setDragState] = useState<DragState>({ isDragging: false, entityId: null });
-  // Script tab: prose view (denoised) by default, raw outline behind a toggle.
+  // Script tab: frame-card view by default, raw prose behind a toggle.
   const [showRawScript, setShowRawScript] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoPreviewRefs = useRef<Array<HTMLVideoElement | null>>([null, null]);
@@ -37020,31 +37304,7 @@ export function DetailPanel() {
     switch (activeTab) {
       case 'outline':
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div className="skeleton-viewer">
-              {isTabPopulated('outline', {
-                skeletonPlan,
-                scriptText,
-                cast: entities.filter((e) => e.type === 'cast' || e.type === 'cast_variant'),
-                locations: entities.filter((e) => e.type === 'location'),
-                props: entities.filter((e) => e.type === 'prop'),
-                storyboardFrames,
-                timelineFrames,
-                finalExport: reports?.finalExport ?? null,
-              }) ? (
-                <OutlineSectionBlocks
-                  sections={skeletonPlan?.outlineSections}
-                  focusedItemId={focusedItem?.id ?? null}
-                  onFocusItem={injectFocusToChat}
-                  dialogueBlocks={dialogueBlocks}
-                  storyboardFrames={storyboardFrames}
-                  timelineFrames={timelineFrames}
-                />
-              ) : (
-                <TabWaitSurface message="Writing the outline..." />
-              )}
-            </div>
-          </div>
+          <IdeaContextReview />
         );
 
       case 'script': {
@@ -37063,7 +37323,7 @@ export function DetailPanel() {
               onToggleRaw={() => setShowRawScript((v) => !v)}
             />
           ) : (
-            <TabWaitSurface message="Building the shot list..." />
+            <TabWaitSurface message="Building the script..." />
           )
         );
       }
@@ -39032,6 +39292,588 @@ export function HowItWorksModal({ isOpen, onClose }: HowItWorksModalProps) {
 }
 ```
 
+## `apps/morpheus-studio/src/components/IdeaContextReview.tsx`
+
+```tsx
+import { useEffect, useMemo, useState, type DragEvent } from 'react';
+import { toast } from 'sonner';
+import { ChevronDown, MessageSquare, Plus, Upload } from 'lucide-react';
+import API from '../services/api';
+import { useMorpheusStore } from '../store';
+import type { Entity, EntityType } from '../types';
+
+type EditableEntityType = Exclude<EntityType, 'cast_variant'>;
+
+interface EntityForm {
+  name: string;
+  appearance: string;
+  description: string;
+}
+
+interface DraftEntityForm extends EntityForm {
+  type: EditableEntityType;
+  imageFile: File | null;
+  imagePreview: string;
+}
+
+interface StateDraft {
+  name: string;
+  description: string;
+}
+
+interface StateChip {
+  tag: string;
+  label: string;
+  description: string;
+}
+
+const EMPTY_FORM: EntityForm = {
+  name: '',
+  appearance: '',
+  description: '',
+};
+
+function recordValue(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+function stringValue(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number') return String(value);
+  if (Array.isArray(value)) return value.map((item) => String(item)).filter(Boolean).join(', ');
+  return '';
+}
+
+function slugValue(value: string): string {
+  const slug = value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return slug || `state_${Date.now()}`;
+}
+
+function entityMetadata(entity: Entity): Record<string, unknown> {
+  return recordValue(entity.metadata);
+}
+
+function entityAppearance(entity: Entity): string {
+  const metadata = entityMetadata(entity);
+  if (entity.type === 'cast') {
+    const identity = recordValue(metadata.identity);
+    return [
+      identity.physical_description,
+      identity.wardrobe_description,
+      stringValue(identity.clothing),
+    ].map(stringValue).filter(Boolean).join(' ');
+  }
+  if (entity.type === 'location') {
+    return [
+      metadata.atmosphere,
+      stringValue(metadata.material_palette),
+      stringValue(metadata.architecture_keywords),
+    ].map(stringValue).filter(Boolean).join(' ');
+  }
+  return [
+    entity.description,
+    metadata.narrative_significance,
+    stringValue(metadata.material_context),
+  ].map(stringValue).filter(Boolean).join(' ');
+}
+
+function entityDescription(entity: Entity): string {
+  return entity.storySummary || entity.description || '';
+}
+
+function formForEntity(entity: Entity): EntityForm {
+  return {
+    name: entity.name || '',
+    appearance: entityAppearance(entity),
+    description: entityDescription(entity),
+  };
+}
+
+function entityTypeLabel(type: EditableEntityType): string {
+  if (type === 'cast') return 'Character';
+  if (type === 'location') return 'Location';
+  return 'Prop';
+}
+
+function metadataForForm(type: EditableEntityType, form: EntityForm): Record<string, unknown> {
+  if (type === 'cast') {
+    return {
+      physical_description: form.appearance.trim(),
+      story_summary: form.description.trim(),
+    };
+  }
+  if (type === 'location') {
+    return {
+      atmosphere: form.appearance.trim(),
+      story_summary: form.description.trim(),
+    };
+  }
+  return {
+    narrative_significance: form.description.trim(),
+    story_summary: form.description.trim(),
+    material_context: form.appearance
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean),
+  };
+}
+
+function stateChipsForEntity(entity: Entity, allEntities: Entity[]): StateChip[] {
+  if (entity.type === 'cast') {
+    return (entity.stateVariants || []).map((variant) => ({
+      tag: variant.tag,
+      label: variant.tag.replace(/_/g, ' '),
+      description: variant.description || '',
+    }));
+  }
+  if (entity.type === 'location') {
+    return allEntities
+      .filter((candidate) => candidate.type === 'location' && stringValue(entityMetadata(candidate).parent_location_id) === entity.id)
+      .map((candidate) => ({
+        tag: candidate.id,
+        label: candidate.name,
+        description: entityDescription(candidate),
+      }));
+  }
+  const variants = recordValue(entityMetadata(entity).state_variants);
+  return Object.entries(variants).map(([tag, raw]) => {
+    const data = recordValue(raw);
+    return {
+      tag,
+      label: stringValue(data.name || data.state_tag || tag).replace(/_/g, ' '),
+      description: stringValue(data.description || data.appearance),
+    };
+  });
+}
+
+function applyImageFile(file: File | null, onApply: (file: File, preview: string) => void): void {
+  if (!file || !file.type.startsWith('image/')) return;
+  onApply(file, URL.createObjectURL(file));
+}
+
+export function IdeaContextReview() {
+  const {
+    currentProject,
+    creativeConcept,
+    entities,
+    hydrateWorkspace,
+    uploadEntityImage,
+    injectFocusToChat,
+  } = useMorpheusStore();
+  const [forms, setForms] = useState<Record<string, EntityForm>>({});
+  const [drafts, setDrafts] = useState<DraftEntityForm[]>([]);
+  const [isAddMenuOpen, setIsAddMenuOpen] = useState(false);
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [stateDrafts, setStateDrafts] = useState<Record<string, StateDraft | null>>({});
+  const [ideaDraft, setIdeaDraft] = useState('');
+
+  const baseEntities = useMemo(
+    () => entities.filter((entity) =>
+      entity.type !== 'cast_variant' &&
+      !stringValue(entityMetadata(entity).parent_location_id),
+    ) as Array<Entity & { type: EditableEntityType }>,
+    [entities],
+  );
+
+  useEffect(() => {
+    setForms((current) => {
+      let changed = false;
+      const next: Record<string, EntityForm> = {};
+      for (const entity of baseEntities) {
+        next[entity.id] = current[entity.id] || formForEntity(entity);
+        if (!current[entity.id]) changed = true;
+      }
+      if (Object.keys(current).length !== Object.keys(next).length) changed = true;
+      return changed ? next : current;
+    });
+  }, [baseEntities]);
+
+  const startingIdea = (currentProject?.description || creativeConcept?.synopsis || '').trim();
+
+  useEffect(() => {
+    setIdeaDraft(startingIdea);
+  }, [currentProject?.id, startingIdea]);
+
+  const refreshWorkspace = async () => {
+    if (!currentProject) return;
+    const snapshot = await API.workspace.get(currentProject.id);
+    hydrateWorkspace(snapshot);
+  };
+
+  const updateForm = (entityId: string, key: keyof EntityForm, value: string) => {
+    setForms((current) => ({
+      ...current,
+      [entityId]: {
+        ...(current[entityId] || EMPTY_FORM),
+        [key]: value,
+      },
+    }));
+  };
+
+  const saveIdea = async () => {
+    if (!currentProject) return;
+    setSavingId('idea');
+    try {
+      const snapshot = await API.contextReview.saveIdea(currentProject.id, ideaDraft);
+      hydrateWorkspace(snapshot);
+    } catch (error) {
+      console.error('Context Review idea save failed:', error);
+      toast.error('Idea save failed');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const addDraft = (type: EditableEntityType) => {
+    setDrafts((current) => [
+      ...current,
+      {
+        type,
+        name: '',
+        appearance: '',
+        description: '',
+        imageFile: null,
+        imagePreview: '',
+      },
+    ]);
+    setIsAddMenuOpen(false);
+  };
+
+  const updateDraft = (index: number, key: keyof EntityForm, value: string) => {
+    setDrafts((current) => current.map((draft, draftIndex) =>
+      draftIndex === index ? { ...draft, [key]: value } : draft,
+    ));
+  };
+
+  const setDraftImage = (index: number, file: File, preview: string) => {
+    setDrafts((current) => current.map((draft, draftIndex) =>
+      draftIndex === index ? { ...draft, imageFile: file, imagePreview: preview } : draft,
+    ));
+  };
+
+  const handleExistingDrop = (event: DragEvent<HTMLLabelElement>, entity: Entity, label: string) => {
+    event.preventDefault();
+    const file = event.dataTransfer.files[0];
+    if (file) void uploadEntityReference(entity, file, label);
+  };
+
+  const handleDraftDrop = (event: DragEvent<HTMLLabelElement>, index: number) => {
+    event.preventDefault();
+    const file = event.dataTransfer.files[0];
+    applyImageFile(file, (imageFile, preview) => setDraftImage(index, imageFile, preview));
+  };
+
+  const uploadEntityReference = async (entity: Entity, file: File, label: string) => {
+    if (!currentProject) return;
+    setSavingId(`upload:${entity.id}`);
+    try {
+      const result = await API.entities.uploadImage(currentProject.id, entity.id, file, label.trim() || entity.name);
+      uploadEntityImage(entity.id, result.imageUrl);
+      await refreshWorkspace();
+    } catch (error) {
+      console.error('Context Review image upload failed:', error);
+      toast.error('Reference upload failed');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const saveEntity = async (entity: Entity & { type: EditableEntityType }) => {
+    if (!currentProject) return;
+    const form = forms[entity.id] || formForEntity(entity);
+    if (!form.name.trim()) {
+      toast.error('Name is required');
+      return;
+    }
+    setSavingId(`entity:${entity.id}`);
+    try {
+      await API.entities.update(currentProject.id, entity.id, {
+        name: form.name.trim(),
+        description: form.description.trim(),
+        metadata: metadataForForm(entity.type, form),
+      });
+      await refreshWorkspace();
+    } catch (error) {
+      console.error('Context Review entity save failed:', error);
+      toast.error('Entity save failed');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const saveDraft = async (draft: DraftEntityForm, index: number) => {
+    if (!currentProject) return;
+    if (!draft.name.trim()) {
+      toast.error('Name is required');
+      return;
+    }
+    setSavingId(`draft:${index}`);
+    try {
+      const created = await API.entities.create(currentProject.id, {
+        type: draft.type,
+        name: draft.name.trim(),
+        description: draft.description.trim(),
+        metadata: metadataForForm(draft.type, draft),
+      });
+      if (draft.imageFile) {
+        const result = await API.entities.uploadImage(currentProject.id, created.id, draft.imageFile, draft.name.trim());
+        uploadEntityImage(created.id, result.imageUrl);
+      }
+      setDrafts((current) => current.filter((_, draftIndex) => draftIndex !== index));
+      await refreshWorkspace();
+    } catch (error) {
+      console.error('Context Review draft save failed:', error);
+      toast.error('Entity create failed');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const saveState = async (entity: Entity & { type: EditableEntityType }) => {
+    if (!currentProject) return;
+    const draft = stateDrafts[entity.id];
+    if (!draft?.name.trim()) {
+      toast.error('State name is required');
+      return;
+    }
+    const tag = slugValue(draft.name);
+    setSavingId(`state:${entity.id}`);
+    try {
+      if (entity.type === 'cast') {
+        const currentVariants = recordValue(entityMetadata(entity).state_variants);
+        const snapshot = await API.graph.updateNode(currentProject.id, 'cast', entity.id, {
+          state_variants: {
+            ...currentVariants,
+            [tag]: {
+              state_tag: tag,
+              description: draft.description.trim(),
+              derived_from: 'base',
+            },
+          },
+        });
+        hydrateWorkspace(snapshot);
+      } else if (entity.type === 'location') {
+        await API.entities.create(currentProject.id, {
+          type: 'location',
+          name: draft.name.trim(),
+          description: draft.description.trim(),
+          metadata: {
+            parent_location_id: entity.id,
+            story_summary: draft.description.trim(),
+            atmosphere: draft.description.trim(),
+            location_type: stringValue(entityMetadata(entity).location_type) || 'interior',
+          },
+        });
+        await refreshWorkspace();
+      } else {
+        const currentVariants = recordValue(entityMetadata(entity).state_variants);
+        const snapshot = await API.graph.updateNode(currentProject.id, 'prop', entity.id, {
+          state_variants: {
+            ...currentVariants,
+            [tag]: {
+              state_tag: tag,
+              name: draft.name.trim(),
+              description: draft.description.trim(),
+              appearance: draft.description.trim(),
+              operation: '',
+            },
+          },
+        });
+        hydrateWorkspace(snapshot);
+      }
+      setStateDrafts((current) => ({ ...current, [entity.id]: null }));
+    } catch (error) {
+      console.error('Context Review state save failed:', error);
+      toast.error('State save failed');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const focusEntity = (entity: Entity) => {
+    injectFocusToChat({
+      type: entity.type,
+      id: entity.id,
+      name: entity.name,
+      context: `Context Review entity: ${entityDescription(entity)}`,
+      editSectionType: 'entity',
+      editEntityId: entity.id,
+    });
+  };
+
+  return (
+    <div className="idea-context-review">
+      <section className="idea-context-summary" aria-label="Context Review">
+        <div>
+          <span className="idea-context-kicker">Context_Review</span>
+          <h2>Idea</h2>
+        </div>
+        <div className="idea-context-input">
+          <textarea
+            value={ideaDraft}
+            onChange={(event) => setIdeaDraft(event.target.value)}
+            placeholder="Starting idea or source notes"
+            rows={4}
+          />
+          <button type="button" onClick={() => void saveIdea()} disabled={savingId === 'idea'}>
+            Save idea
+          </button>
+        </div>
+      </section>
+
+      <div className="idea-context-toolbar">
+        <span>{baseEntities.length} graph entities</span>
+        <div className="idea-add-menu">
+          <button type="button" className="idea-add-button" onClick={() => setIsAddMenuOpen((open) => !open)}>
+            <Plus size={14} />
+            Add
+            <ChevronDown size={14} />
+          </button>
+          {isAddMenuOpen ? (
+            <div className="idea-add-menu-popover">
+              <button type="button" onClick={() => addDraft('cast')}>Character</button>
+              <button type="button" onClick={() => addDraft('location')}>Location</button>
+              <button type="button" onClick={() => addDraft('prop')}>Prop</button>
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="idea-entity-grid">
+        {baseEntities.map((entity) => {
+          const form = forms[entity.id] || formForEntity(entity);
+          const states = stateChipsForEntity(entity, entities);
+          const stateDraft = stateDrafts[entity.id];
+          const imageUrl = entity.thumbnailUrl || entity.imageUrl || '';
+          return (
+            <article key={entity.id} className="idea-entity-card">
+              <label
+                className={`idea-image-drop ${imageUrl ? 'has-image' : ''}`}
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={(event) => handleExistingDrop(event, entity, form.name)}
+              >
+                {imageUrl ? <img src={imageUrl} alt={form.name || entity.name} /> : <Upload size={20} />}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/*"
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0];
+                    if (file) void uploadEntityReference(entity, file, form.name);
+                    event.currentTarget.value = '';
+                  }}
+                />
+              </label>
+              <div className="idea-entity-fields">
+                <div className="idea-entity-card-head">
+                  <span>{entityTypeLabel(entity.type)}</span>
+                  <button type="button" title="Focus Morpheus on this entity" onClick={() => focusEntity(entity)}>
+                    <MessageSquare size={14} />
+                  </button>
+                </div>
+                <input
+                  value={form.name}
+                  onChange={(event) => updateForm(entity.id, 'name', event.target.value)}
+                  placeholder="Name"
+                />
+                <textarea
+                  value={form.appearance}
+                  onChange={(event) => updateForm(entity.id, 'appearance', event.target.value)}
+                  placeholder="Appearance"
+                  rows={3}
+                />
+                <textarea
+                  value={form.description}
+                  onChange={(event) => updateForm(entity.id, 'description', event.target.value)}
+                  placeholder="Description"
+                  rows={3}
+                />
+                <div className="idea-state-row">
+                  {states.map((state) => (
+                    <span key={state.tag} title={state.description}>{state.label}</span>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setStateDrafts((current) => ({
+                      ...current,
+                      [entity.id]: current[entity.id] ? null : { name: '', description: '' },
+                    }))}
+                  >
+                    <Plus size={12} />
+                    state
+                  </button>
+                </div>
+                {stateDraft ? (
+                  <div className="idea-state-editor">
+                    <input
+                      value={stateDraft.name}
+                      onChange={(event) => setStateDrafts((current) => ({
+                        ...current,
+                        [entity.id]: { ...(current[entity.id] || { name: '', description: '' }), name: event.target.value },
+                      }))}
+                      placeholder="//:name"
+                    />
+                    <input
+                      value={stateDraft.description}
+                      onChange={(event) => setStateDrafts((current) => ({
+                        ...current,
+                        [entity.id]: { ...(current[entity.id] || { name: '', description: '' }), description: event.target.value },
+                      }))}
+                      placeholder="//:description"
+                    />
+                    <button type="button" onClick={() => void saveState(entity)} disabled={savingId === `state:${entity.id}`}>
+                      Save
+                    </button>
+                  </div>
+                ) : null}
+                <button type="button" className="idea-save-button" onClick={() => void saveEntity(entity)} disabled={savingId === `entity:${entity.id}`}>
+                  Save entity
+                </button>
+              </div>
+            </article>
+          );
+        })}
+
+        {drafts.map((draft, index) => (
+          <article key={`draft-${index}`} className="idea-entity-card is-draft">
+            <label
+              className={`idea-image-drop ${draft.imagePreview ? 'has-image' : ''}`}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={(event) => handleDraftDrop(event, index)}
+            >
+              {draft.imagePreview ? <img src={draft.imagePreview} alt={draft.name || 'Draft entity'} /> : <Upload size={20} />}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/*"
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0] || null;
+                  applyImageFile(file, (imageFile, preview) => setDraftImage(index, imageFile, preview));
+                  event.currentTarget.value = '';
+                }}
+              />
+            </label>
+            <div className="idea-entity-fields">
+              <div className="idea-entity-card-head">
+                <span>{entityTypeLabel(draft.type)}</span>
+              </div>
+              <input value={draft.name} onChange={(event) => updateDraft(index, 'name', event.target.value)} placeholder="Name" />
+              <textarea value={draft.appearance} onChange={(event) => updateDraft(index, 'appearance', event.target.value)} placeholder="Appearance" rows={3} />
+              <textarea value={draft.description} onChange={(event) => updateDraft(index, 'description', event.target.value)} placeholder="Description" rows={3} />
+              <button type="button" className="idea-save-button" onClick={() => void saveDraft(draft, index)} disabled={savingId === `draft:${index}`}>
+                Save entity
+              </button>
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}
+```
+
 ## `apps/morpheus-studio/src/components/InvitationPage.tsx`
 
 ```tsx
@@ -39263,7 +40105,6 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import type { Entity } from '../types';
-import { OutlineSectionBlocks } from './OutlineSectionBlocks';
 import { PROJECT_TABS, isTabPopulated, tabUnlockHint } from '../lib/projectTabs';
 
 export function LeftPanel() {
@@ -39273,7 +40114,6 @@ export function LeftPanel() {
     entities,
     storyboardFrames,
     timelineFrames,
-    dialogueBlocks,
     scriptText,
     currentProject,
     skeletonPlan,
@@ -39308,34 +40148,13 @@ export function LeftPanel() {
   const renderContent = () => {
     switch (activeTab) {
       case 'outline': {
-        const outlineReady = isTabPopulated('outline', {
-          skeletonPlan,
-          scriptText,
-          cast,
-          locations,
-          props,
-          storyboardFrames,
-          timelineFrames,
-          finalExport: reports?.finalExport ?? null,
-        });
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div className="skeleton-viewer">
-              {outlineReady ? (
-                <OutlineSectionBlocks
-                  sections={skeletonPlan?.outlineSections}
-                  dialogueBlocks={dialogueBlocks}
-                  storyboardFrames={storyboardFrames}
-                  timelineFrames={timelineFrames}
-                />
-              ) : (
-                <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>
-                  <p>Outline is still writing.</p>
-                  <p style={{ fontSize: '13px', marginTop: '8px' }}>
-                    The first readable version appears after the full structure lands.
-                  </p>
-                </div>
-              )}
+          <div className="left-idea-summary">
+            <p>{currentProject?.description || 'Project idea will appear here.'}</p>
+            <div>
+              <span>{cast.length} cast</span>
+              <span>{locations.length} locations</span>
+              <span>{props.length} props</span>
             </div>
           </div>
         );
@@ -40200,7 +41019,7 @@ function escapeHtml(s: string): string {
 ```tsx
 import { useEffect, useMemo, useRef } from 'react';
 import { useMorpheusStore } from '../store';
-import type { AgentFocusItem, TimelineFrame } from '../types';
+import type { TimelineFrame } from '../types';
 import {
   Play,
   SkipBack,
@@ -40208,8 +41027,7 @@ import {
   Volume2,
   Maximize
 } from 'lucide-react';
-import { SceneOutlineCard } from './SceneOutlineCard';
-import { OutlineSectionBlocks } from './OutlineSectionBlocks';
+import { IdeaContextReview } from './IdeaContextReview';
 
 function textField(item: Record<string, unknown>, ...keys: string[]): string {
   for (const key of keys) {
@@ -40240,10 +41058,7 @@ export function MainStage() {
     selectedFrameId,
     dialogueBlocks,
     reports,
-    entities,
     setIsExportWizardOpen,
-    focusedItem,
-    injectFocusToChat,
   } = useMorpheusStore();
 
   const status = currentProject?.status;
@@ -40344,14 +41159,14 @@ export function MainStage() {
           }}
         >
           <span style={{ fontSize: '13px', color: 'var(--accent)' }}>
-            Creative outline is ready
+            Context Review is ready
           </span>
         </div>
         <h2 style={{ fontSize: '28px', fontWeight: 600, marginBottom: '8px' }}>
-          Review Your Story Structure
+          Review Your Materials
         </h2>
         <p style={{ color: 'var(--text-secondary)' }}>
-          This is the Phase 1 outline that guides REP scene writing and graphing.
+          Organize the idea, entity notes, and uploaded references before the next build step.
         </p>
       </div>
 
@@ -40359,38 +41174,14 @@ export function MainStage() {
 
       <div className="skeleton-viewer" style={{ marginBottom: '24px' }}>
         {skeletonPlan ? (
-          <>
-            <OutlineSectionBlocks
-              sections={skeletonPlan.outlineSections}
-              focusedItemId={focusedItem?.id ?? null}
-              onFocusItem={(item: AgentFocusItem) => injectFocusToChat(item)}
-            />
-            {skeletonPlan.scenes.map((scene) => (
-              <SceneOutlineCard
-                key={scene.id}
-                scene={scene}
-                entities={entities}
-                defaultExpanded
-                onClick={() =>
-                  injectFocusToChat({
-                    type: 'scene',
-                    id: scene.id,
-                    name: `Scene ${scene.number}`,
-                    context: `Outline scene card: ${scene.heading || scene.title || scene.id}. Entry: ${scene.entryConditions || 'none'}. Exit: ${scene.exitConditions || 'none'}.`,
-                    editSectionType: 'scene_spec',
-                    editEntityId: scene.id,
-                  })
-                }
-              />
-            ))}
-          </>
+          <IdeaContextReview />
         ) : (
           <div style={{ textAlign: 'center', padding: '40px' }}>
             <div className="loading-dots" style={{ justifyContent: 'center', marginBottom: '16px' }}>
               <span /><span /><span />
             </div>
             <p style={{ color: 'var(--text-secondary)' }}>
-              Generating creative outline...
+              Preparing context review...
             </p>
           </div>
         )}
@@ -41772,7 +42563,7 @@ import {
 } from 'lucide-react';
 import type { TabType, Entity, StoryboardFrame } from '../types';
 import { MediaImage } from './MediaImage';
-import { OutlineSectionBlocks } from './OutlineSectionBlocks';
+import { IdeaContextReview } from './IdeaContextReview';
 import { ShotListView } from './ShotListView';
 
 type TabPopCtx = {
@@ -41793,10 +42584,7 @@ type TabPopCtx = {
 function isMobileTabPopulated(tabId: TabType, ctx: TabPopCtx): boolean {
   switch (tabId) {
     case 'outline': {
-      const sections = ctx.skeletonPlan?.outlineSections ?? [];
-      const sectionHasItems = (kind: string) =>
-        sections.some((section) => section.kind === kind && Array.isArray(section.items) && section.items.length > 0);
-      return sectionHasItems('summary') && sectionHasItems('beats') && sectionHasItems('cast') && sectionHasItems('locations');
+      return true;
     }
     case 'script':
       return Boolean((ctx.scriptText ?? '').trim()) ||
@@ -41819,8 +42607,8 @@ function isMobileTabPopulated(tabId: TabType, ctx: TabPopCtx): boolean {
 }
 
 const tabs: { id: TabType; label: string; icon: React.ElementType }[] = [
-  { id: 'outline', label: 'Outline', icon: FileText },
-  { id: 'script', label: 'Shot List', icon: Scroll },
+  { id: 'outline', label: 'Idea', icon: FileText },
+  { id: 'script', label: 'Script', icon: Scroll },
   { id: 'cast', label: 'Cast', icon: Users },
   { id: 'locations', label: 'Locs', icon: MapPin },
   { id: 'props', label: 'Props', icon: Package },
@@ -42064,30 +42852,9 @@ export function MobileDetailView() {
   const renderContent = () => {
     switch (activeTabState) {
       case 'outline': {
-        const outlineReady = isMobileTabPopulated('outline', {
-          skeletonPlan,
-          scriptText,
-          cast,
-          locations,
-          props,
-          storyboardFrames,
-          timelineFrames,
-          finalExport: reports?.finalExport ?? null,
-        });
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            {outlineReady ? (
-              <OutlineSectionBlocks
-                sections={skeletonPlan?.outlineSections}
-                dialogueBlocks={dialogueBlocks}
-                storyboardFrames={storyboardFrames}
-                timelineFrames={timelineFrames}
-              />
-            ) : (
-              <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>
-                <p>The outline appears after Morpheus finishes the full scene and frame structure.</p>
-              </div>
-            )}
+            <IdeaContextReview />
           </div>
         );
       }
@@ -44658,7 +45425,7 @@ export function ProjectWorkspace() {
     }>> = {
       skeleton_review: {
         gate: 'skeleton',
-        content: 'Creative outline is complete. Review the scene plan, request changes, generate a new seed, or accept it to start REP writing and graphing.',
+        content: 'Context Review is ready. Organize the idea, entity cards, and references, then accept it to start REP writing and graphing.',
         actions: ['new_seed', 'edit', 'accept'],
       },
       reference_review: {
@@ -45407,7 +46174,7 @@ export function ShotListView({
           <span>Raw creative output</span>
           {onToggleRaw ? (
             <button type="button" onClick={onToggleRaw}>
-              Shot list
+              Script
             </button>
           ) : null}
         </div>
@@ -63883,7 +64650,7 @@ export type WorkflowGate = 'skeleton' | 'entity_review' | 'references' | 'timeli
 export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   draft: 'Draft',
   onboarding: 'Setup',
-  skeleton_review: 'Creative Outline Review',
+  skeleton_review: 'Context Review',
   generating_assets: 'Creative Writing + Graphing',
   entity_review: 'Graph Review',
   generating_references: 'Reference Image Populate',
@@ -63902,7 +64669,7 @@ export const GENERATING_PROJECT_STATUSES: readonly ProjectStatus[] = [
 ];
 
 export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
-  skeleton: 'Creative Outline Review',
+  skeleton: 'Context Review',
   entity_review: 'Graph Review',
   references: 'Reference Image Review',
   timeline: 'Frame Review',
@@ -63910,7 +64677,7 @@ export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
 };
 
 export const PIPELINE_WORKER_NAMES = {
-  creativeOutline: 'Creative Outline',
+  creativeOutline: 'Script Build',
   creativeBuild: 'Creative Writing + Graphing',
   referencePopulate: 'Reference Image Populate',
   frameGeneration: 'Frame Generation',
@@ -63930,7 +64697,7 @@ export function continueTitleForGate(gate: WorkflowGate): string {
 
 ```typescript
 // Shared project-tab definitions and population predicate. Both
-// LeftPanel and DetailPanel render the same Outline / Script / Cast /
+// LeftPanel and DetailPanel render the same Idea / Script / Cast /
 // Locations / Props / Storyboard / Video tab strip; centralizing the
 // list + the "is this tab populated yet" logic keeps the two surfaces
 // in lockstep so a tab that's clickable in one is clickable in the
@@ -63959,8 +64726,8 @@ export interface ProjectTabDef {
 }
 
 export const PROJECT_TABS: ProjectTabDef[] = [
-  { id: 'outline', label: 'Outline', icon: FileText },
-  { id: 'script', label: 'Shot List', icon: Scroll },
+  { id: 'outline', label: 'Idea', icon: FileText },
+  { id: 'script', label: 'Script', icon: Scroll },
   { id: 'cast', label: 'Cast', icon: Users },
   { id: 'locations', label: 'Locations', icon: MapPin },
   { id: 'props', label: 'Props', icon: Package },
@@ -63986,15 +64753,7 @@ export interface TabPopulationContext {
 export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boolean {
   switch (tabId) {
     case 'outline': {
-      const sections = ctx.skeletonPlan?.outlineSections ?? [];
-      const sectionHasItems = (kind: string) =>
-        sections.some((section) => section.kind === kind && Array.isArray(section.items) && section.items.length > 0);
-      const hasStructuredOutline =
-        sectionHasItems('summary') &&
-        sectionHasItems('beats') &&
-        sectionHasItems('cast') &&
-        sectionHasItems('locations');
-      return hasStructuredOutline;
+      return true;
     }
     case 'script':
       return Boolean((ctx.scriptText ?? '').trim()) ||
@@ -64019,9 +64778,9 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
 export function tabUnlockHint(tabId: TabType): string {
   switch (tabId) {
     case 'outline':
-      return 'Outline unlocks once Phase 1 generates the scene plan.';
+      return 'Idea is available as soon as the project opens.';
     case 'script':
-      return 'Shot List unlocks once Phase 2 finishes the prose pass.';
+      return 'Script unlocks once Phase 1 writes frame beats.';
     case 'cast':
       return 'Cast unlocks once Phase 1 names the characters.';
     case 'locations':
@@ -68847,6 +69606,14 @@ export const CreativeConceptAPI = {
   },
 };
 
+export const ContextReviewAPI = {
+  saveIdea: (projectId: string, sourceText: string): Promise<WorkspaceSnapshot> =>
+    fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/context-review/idea`, {
+      method: 'PUT',
+      body: JSON.stringify({ sourceText }),
+    }).then(normalizeWorkspace),
+};
+
 // ============================================================================
 // Skeleton Plan API
 // ============================================================================
@@ -68940,9 +69707,12 @@ export const EntitiesAPI = {
     fetchApi(`/api/projects/${projectId}/entities/${entityId}`, { method: 'DELETE' }),
 
   // POST /api/projects/:id/entities/:entityId/upload - Upload entity image
-  uploadImage: (projectId: string, entityId: string, file: File): Promise<{ imageUrl: string }> => {
+  uploadImage: (projectId: string, entityId: string, file: File, label?: string): Promise<{ imageUrl: string }> => {
     const formData = new FormData();
     formData.append('image', file);
+    if (label?.trim()) {
+      formData.append('label', label.trim());
+    }
     return fetchApi<{ imageUrl: string }>(`/api/projects/${projectId}/entities/${entityId}/upload`, {
       method: 'POST',
       body: formData,
@@ -69687,6 +70457,7 @@ export const API = {
   workspace: WorkspaceAPI,
   projects: ProjectsAPI,
   concept: CreativeConceptAPI,
+  contextReview: ContextReviewAPI,
   skeleton: SkeletonAPI,
   entities: EntitiesAPI,
   graph: GraphAPI,
@@ -79480,6 +80251,7 @@ from .schema import (
     CastStateVariant,
     CastFrameState,
     CastFrameRole,
+    PropStateVariant,
     PropFrameState,
     PropFrameRole,
     LocationFrameState,
@@ -80203,6 +80975,7 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
             personality=", ".join(_parse_csv(fields.get('personality', ''))),
             role=_resolve_narrative_role(fields.get('role', 'supporting')),
             arc_summary=fields.get('arc', ''),
+            story_summary=fields.get('description', ''),
             state_variants=state_variants,
             provenance=_make_provenance(raw),
         )
@@ -80356,6 +81129,20 @@ def extract_prop_tags(skeleton_text: str, warnings: list[str]) -> list[PropNode]
             continue
 
         embedded_variants = _parse_embedded_slash_fields(embedded_block, ("variants", "variant"))
+        prop_state_variants: dict[str, PropStateVariant] = {}
+        for variant in embedded_variants:
+            raw_tag = variant.get("state_tag") or variant.get("tag") or variant.get("name") or ""
+            tag = _slugify(raw_tag)
+            if not tag:
+                continue
+            prop_state_variants[tag] = PropStateVariant(
+                state_tag=tag,
+                name=variant.get("name") or tag,
+                description=variant.get("description") or "",
+                appearance=variant.get("appearance") or variant.get("description") or "",
+                operation=variant.get("operation") or "",
+                derived_from="base",
+            )
         variant_summary = "; ".join(
             " / ".join(
                 part for part in (
@@ -80367,13 +81154,22 @@ def extract_prop_tags(skeleton_text: str, warnings: list[str]) -> list[PropNode]
             )
             for variant in embedded_variants
         )
+        prop_summary = "; ".join(
+            part
+            for part in [
+                fields.get('story_summary') or fields.get('summary') or fields.get('description', ''),
+                variant_summary,
+            ]
+            if part
+        )
 
         node = PropNode(
             prop_id=prop_id,
             name=name,
             description=fields.get('description', ''),
             narrative_significance=fields.get('significance', ''),
-            story_summary=variant_summary,
+            story_summary=prop_summary,
+            state_variants=prop_state_variants,
             associated_cast=_parse_csv(fields.get('associated_cast', '')),
             material_context=_parse_csv(fields.get('materials', '')),
             # AUDIT-2 — lift Phase 2 enrichment world-lock fields.
@@ -103879,6 +104675,26 @@ class CastStateVariant(BaseModel):
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
+class PropStateVariant(BaseModel):
+    """A named static visual state for a prop.
+
+    Frame-level PropFrameState still handles normal movement, holding, and
+    visibility. These variants are for operator or Stage 1 declarations where
+    the prop has a distinct renderable state such as open, broken, powered,
+    bloodied, or transformed.
+    """
+
+    state_tag: str = ""
+    name: str = ""
+    description: str = ""
+    appearance: str = ""
+    operation: str = ""
+    derived_from: str = "base"
+    image_path: Optional[str] = None
+
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
+
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -104504,6 +105320,7 @@ class PropNode(BaseModel):
     narrative_significance: str = ""
     story_summary: str = ""
     material_context: list[str] = Field(default_factory=list)  # from Lucid Lines EntityFields
+    state_variants: dict[str, PropStateVariant] = Field(default_factory=dict)
 
     # World-lock fields (AUDIT-2 from 2026-05-02 audit) — see CastIdentity.
     era: str = ""
@@ -124469,14 +125286,14 @@ def phase_0_verify(dry_run: bool) -> dict:
     source = None
     for sf in onboarding_cfg.get("sourceFiles", []):
         candidate = PROJECT_DIR / sf
-        if candidate.exists():
+        if candidate.exists() and candidate.stat().st_size > 0:
             source = candidate
             break
     if source is None:
         # Legacy fallback
         for name in ("story_seed.txt", "pitch.md"):
             candidate = PROJECT_DIR / "source_files" / name
-            if candidate.exists():
+            if candidate.exists() and candidate.stat().st_size > 0:
                 source = candidate
                 break
     if source is None:
@@ -124525,6 +125342,8 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
         "- Use renderable section labels in this order where applicable: **Summary, **Beats, **Cast, **Location, **Props, **Setting. Keep canonical /// tags inside those readable blocks so both UI and graph parser see the same data.\n"
         "- **Summary is only scene entry and exit conditions. Do not put camera, frame, beat, shot, dialogue, or staging details in **Summary; those belong under **Beats as ///FRAME tags.\n"
         "- Parse grammar: /// is a main graph tag; //: is an embedded child record under the previous main tag; /: is a field. Use //:variants for cast/prop variants and //:sublocations for embedded location subareas, with bracketed /: fields.\n"
+        "- If source_files/context_review.md exists, treat it as operator-provided Context_Review input from the Idea tab. Preserve its entity ids, names, /:description summaries, and image_path hints when they fit the source; reconcile contradictions with the uploaded story instead of dropping the operator hint silently.\n"
+        "- Every ///CAST, ///LOCATION, ///PROP, and every embedded //:variants or //:sublocations record must include /:description as a brief natural-language summary of that entity or state in this story.\n"
         "- Every scene section must include exact Stage 1 frame blueprints as ///FRAME tags. One ///FRAME tag equals one intended graph frame; Stage 2 may enrich it but must not invent the scene's frame count.\n"
         "- Do not write legacy numbered [camera: ...] beat lines. Convert every camera beat into ///FRAME: scene=scene_XX | local_frame=N | camera=... | shot_type_tag=... | location=loc_... | cast=cast_id[:state_tag],... | props=prop_id,... | has_dialogue=true|false | dialogue=... | description=...\n"
         "- One cast ID equals one persona/body/voice/continuity track. Split Reporter 1 and Reporter 2 into separate ///CAST tags; named individuals such as Zane must have their own ///CAST tag.\n"
@@ -124659,7 +125478,7 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
                     fpath = source_dir / name
                     if not fpath.exists() or not fpath.is_file():
                         return
-                    if name in {"onboarding_config.json", "scene_map.json"}:
+                    if name in {"onboarding_config.json", "scene_map.json", "context_review.md"}:
                         return
                     try:
                         content = fpath.read_text(encoding="utf-8")
@@ -134140,6 +134959,7 @@ from workspace_api import (
     phase_completion_state,
     save_timeline_overrides,
     save_workspace_state,
+    write_context_review_from_graph,
     write_ui_phase_report,
 )
 from supabase_persistence import (
@@ -135172,6 +135992,10 @@ class UIEntityUpdateRequest(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class UIContextIdeaRequest(BaseModel):
+    sourceText: str = ""
 
 
 class TimelineFrameUpdateRequest(BaseModel):
@@ -140372,6 +141196,35 @@ async def upload_project_concept_file(project_id: str, file: UploadFile = File(.
     return {"text": extracted_text, "path": str(target.relative_to(PROJECT_DIR))}
 
 
+@app.put("/api/projects/{project_id}/context-review/idea")
+async def update_context_review_idea(project_id: str, req: UIContextIdeaRequest):
+    _assert_project(project_id)
+    source_text = str(req.sourceText or "").strip()
+
+    onboarding_path = PROJECT_DIR / "source_files" / "onboarding_config.json"
+    onboarding_path.parent.mkdir(parents=True, exist_ok=True)
+    onboarding = load_json(onboarding_path, {})
+    if not isinstance(onboarding, dict):
+        onboarding = {}
+    onboarding["extraDetails"] = source_text
+    onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
+    mark_project_file_change(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR), source="ui_context_review")
+    await _sync_project_asset_if_needed(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR))
+
+    pitch_path = PROJECT_DIR / "source_files" / "pitch.md"
+    pitch_path.parent.mkdir(parents=True, exist_ok=True)
+    if source_text:
+        pitch_path.write_text(source_text + "\n", encoding="utf-8")
+    elif pitch_path.exists():
+        pitch_path.write_text("", encoding="utf-8")
+    mark_project_file_change(PROJECT_DIR, pitch_path.relative_to(PROJECT_DIR), source="ui_context_review")
+    await _sync_project_asset_if_needed(PROJECT_DIR, pitch_path.relative_to(PROJECT_DIR))
+
+    await _sync_context_review_if_needed()
+    await _ensure_pipeline_catchup(project_id)
+    return await _workspace_snapshot_async(project_id)
+
+
 @app.get("/api/projects/{project_id}/skeleton")
 async def get_project_skeleton(project_id: str):
     return _workspace_snapshot(project_id)["skeletonPlan"]
@@ -140407,14 +141260,15 @@ def _assert_skeleton_ready(project_dir: Path) -> None:
         if (project_dir / rel).exists():
             return
     for legacy in ("source_files/story_seed.txt", "source_files/pitch.md"):
-        if (project_dir / legacy).exists():
+        legacy_path = project_dir / legacy
+        if legacy_path.exists() and legacy_path.stat().st_size > 0:
             return
     source_dir = project_dir / "source_files"
     if source_dir.is_dir():
         for entry in source_dir.iterdir():
             if not entry.is_file():
                 continue
-            if entry.name == "onboarding_config.json":
+            if entry.name in {"onboarding_config.json", "scene_map.json", "context_review.md"}:
                 continue
             if entry.stat().st_size == 0:
                 continue
@@ -140591,6 +141445,20 @@ async def get_project_entity(project_id: str, entity_id: str):
     return _project_entity_by_id(project_id, entity_id)
 
 
+async def _sync_context_review_if_needed() -> None:
+    try:
+        path = write_context_review_from_graph(PROJECT_DIR)
+        await _sync_project_asset_if_needed(PROJECT_DIR, path.relative_to(PROJECT_DIR))
+    except Exception as exc:
+        log_exception_with_context(
+            "ContextReview",
+            "context_review_sync_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=PROJECT_DIR.name,
+        )
+
+
 @app.post("/api/projects/{project_id}/entities")
 async def create_project_entity(project_id: str, req: UIEntityCreateRequest):
     _assert_project(project_id)
@@ -140614,6 +141482,7 @@ async def create_project_entity(project_id: str, req: UIEntityCreateRequest):
         or created.get("prop_id")
         or ""
     )
+    await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
     return _project_entity_by_id(project_id, entity_id)
 
@@ -140670,6 +141539,7 @@ async def update_project_entity(project_id: str, entity_id: str, req: UIEntityUp
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"{node_type}:{entity_id} not found") from exc
+    await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
     return _project_entity_by_id(project_id, entity_id)
 
@@ -140684,6 +141554,7 @@ async def delete_project_entity(project_id: str, entity_id: str):
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"{entity['type']}:{entity_id} not found") from exc
+    await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
     return {"ok": True}
 
@@ -140719,12 +141590,19 @@ async def patch_project_graph_node(project_id: str, node_type: str, node_id: str
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"{node_type}:{node_id} not found") from exc
+    if str(node_type or "").strip().lower().rstrip("s") in {"cast", "location", "prop"}:
+        await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
     return await _workspace_snapshot_async(project_id)
 
 
 @app.post("/api/projects/{project_id}/entities/{entity_id}/upload")
-async def upload_entity_image(project_id: str, entity_id: str, image: UploadFile = File(...)):
+async def upload_entity_image(
+    project_id: str,
+    entity_id: str,
+    image: UploadFile = File(...),
+    label: Optional[str] = Form(None),
+):
     _assert_project(project_id)
     entity = _project_entity_by_id(project_id, entity_id)
 
@@ -140766,7 +141644,7 @@ async def upload_entity_image(project_id: str, entity_id: str, image: UploadFile
     # with the card the user sees: rename the card, the next re-upload
     # picks up the new name. `force=True` because re-uploading at the
     # same canonical path would otherwise be skipped by the tag manifest.
-    card_label = (entity.get("name") or entity_id).strip() or entity_id
+    card_label = (str(label or "").strip() or entity.get("name") or entity_id).strip() or entity_id
     try:
         from image_tagger import tag_image
         tag_image(target, card_label, PROJECT_DIR, force=True)
@@ -140784,6 +141662,7 @@ async def upload_entity_image(project_id: str, entity_id: str, image: UploadFile
         storage_object_path=str((asset_row or {}).get("storage_object_path") or "") or None,
         storage_bucket=str((asset_row or {}).get("storage_bucket") or "") or None,
     )
+    await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
     return {"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))}
 
@@ -176242,6 +177121,26 @@ def _next_entity_id(collection: Any, node_type: str, preferred_name: str) -> str
     return candidate
 
 
+def _load_or_initialize_graph(store: Any, project_dir: Path) -> Any:
+    if store.exists():
+        return store.load()
+    manifest = load_json(project_dir / "project_manifest.json", {})
+    onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
+    project_name = manifest.get("projectName") or onboarding.get("projectName") or project_dir.name
+    return store.initialize(
+        project_dir.name,
+        title=str(project_name or project_dir.name),
+        pipeline=str(onboarding.get("pipeline") or "story_upload"),
+        creative_freedom=str(onboarding.get("creativeFreedom") or onboarding.get("creativeFreedomLevel") or "balanced"),
+        extra_details=str(onboarding.get("extraDetails") or ""),
+        source_files=[
+            str(item)
+            for item in (onboarding.get("sourceFiles") or [])
+            if isinstance(item, str)
+        ],
+    )
+
+
 def create_graph_node(
     project_dir: Path,
     node_type: str,
@@ -176260,7 +177159,7 @@ def create_graph_node(
     collection_name, id_field = _entity_collection_and_id_field(normalized_type)
     sync_graph_snapshot_to_local(project_dir, force=True)
     store = GraphStore(project_dir)
-    graph = store.load()
+    graph = _load_or_initialize_graph(store, project_dir)
     registry = getattr(graph, collection_name)
 
     name = str(data.get("name") or "").strip()
@@ -176278,9 +177177,9 @@ def create_graph_node(
             "display_name": name,
             "source_name": name,
             "personality": description,
-            "story_summary": str(metadata.get("story_summary") or ""),
+            "story_summary": str(metadata.get("story_summary") or description),
             "identity": {
-                "physical_description": str(metadata.get("physical_description") or description),
+                "physical_description": str(metadata.get("physical_description") or metadata.get("appearance") or description),
                 "wardrobe_description": str(metadata.get("wardrobe_description") or ""),
             },
         }
@@ -176290,8 +177189,9 @@ def create_graph_node(
             "name": name,
             "description": description,
             "atmosphere": str(metadata.get("atmosphere") or ""),
-            "story_summary": str(metadata.get("story_summary") or ""),
+            "story_summary": str(metadata.get("story_summary") or description),
             "location_type": str(metadata.get("location_type") or "exterior"),
+            "parent_location_id": str(metadata.get("parent_location_id") or metadata.get("parent") or "").strip() or None,
         }
     else:
         payload = {
@@ -176299,7 +177199,8 @@ def create_graph_node(
             "name": name,
             "description": description,
             "narrative_significance": str(metadata.get("narrative_significance") or ""),
-            "story_summary": str(metadata.get("story_summary") or ""),
+            "story_summary": str(metadata.get("story_summary") or description),
+            "state_variants": metadata.get("state_variants") if isinstance(metadata.get("state_variants"), dict) else {},
         }
 
     upsert_node(
@@ -176333,6 +177234,131 @@ def create_graph_node(
         clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
     )
     return getattr(graph, collection_name)[node_id].model_dump()
+
+
+def _context_review_field(value: Any) -> str:
+    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    return text.replace("|", "/")
+
+
+def _context_review_entity_image(entity_type: str, item: dict[str, Any]) -> str:
+    if entity_type == "cast":
+        return _context_review_field(item.get("composite_path") or item.get("storage_object_path") or "")
+    if entity_type == "location":
+        return _context_review_field(item.get("primary_image_path") or item.get("storage_object_path") or "")
+    return _context_review_field(item.get("image_path") or item.get("storage_object_path") or "")
+
+
+def write_context_review_from_graph(project_dir: Path) -> Path:
+    """Mirror UI-authored graph entity notes into source_files.
+
+    Phase 1 reads source_files directly. Keeping this compact text mirror
+    lets the Creative Coordinator see operator-provided entities, image
+    labels, and embedded state/sublocation hints before it writes the
+    parser-owned skeleton, without making graph edits rewrite Phase 1 on
+    already-running projects.
+    """
+
+    graph = load_json(graph_path(project_dir), {})
+    onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
+    starting_idea = onboarding.get("extraDetails") or read_text(project_dir / "source_files" / "pitch.md")
+    out_path = project_dir / "source_files" / "context_review.md"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    lines: list[str] = [
+        "# Context_Review",
+        "",
+        "Starting idea:",
+        _context_review_field(starting_idea),
+        "",
+        "These operator-provided graph hints are suggestions for Phase 1. Preserve ids/names when they match the source, reconcile contradictions with the uploaded story, and keep one persona per cast id.",
+        "",
+        "**Cast",
+    ]
+
+    cast_registry = _graph_registry(graph, "cast")
+    for cast_id, item in sorted(cast_registry.items()):
+        identity = item.get("identity") if isinstance(item.get("identity"), dict) else {}
+        appearance = _context_review_field(
+            " ".join(
+                part
+                for part in [
+                    str(identity.get("physical_description") or ""),
+                    str(identity.get("wardrobe_description") or ""),
+                ]
+                if part
+            )
+        )
+        description = _context_review_field(item.get("story_summary") or item.get("personality") or item.get("arc_summary") or "")
+        lines.extend(
+            [
+                f"///CAST: id={cast_id}",
+                f"/:name={_context_review_field(item.get('name') or item.get('display_name') or cast_id)}",
+                f"/:description={description}",
+                f"/:appearance={appearance}",
+                f"/:image_path={_context_review_entity_image('cast', item)}",
+            ]
+        )
+        variants = item.get("state_variants") if isinstance(item.get("state_variants"), dict) else {}
+        for tag, raw in sorted(variants.items()):
+            if str(tag) == "base" or not isinstance(raw, dict):
+                continue
+            lines.extend(
+                [
+                    "[//:variants",
+                    f"/:name={_context_review_field(raw.get('state_tag') or tag)}",
+                    f"/:description={_context_review_field(raw.get('description') or '')}",
+                    "]",
+                ]
+            )
+        lines.append("")
+
+    lines.append("**Location")
+    location_registry = _graph_registry(graph, "locations")
+    for location_id, item in sorted(location_registry.items()):
+        lines.extend(
+            [
+                f"///LOCATION: id={location_id}",
+                f"/:name={_context_review_field(item.get('name') or location_id)}",
+                f"/:description={_context_review_field(item.get('story_summary') or item.get('description') or '')}",
+                f"/:appearance={_context_review_field(item.get('atmosphere') or item.get('description') or '')}",
+                f"/:parent={_context_review_field(item.get('parent_location_id') or '')}",
+                f"/:image_path={_context_review_entity_image('location', item)}",
+                "",
+            ]
+        )
+
+    lines.append("**Props")
+    prop_registry = _graph_registry(graph, "props")
+    for prop_id, item in sorted(prop_registry.items()):
+        lines.extend(
+            [
+                f"///PROP: id={prop_id}",
+                f"/:name={_context_review_field(item.get('name') or prop_id)}",
+                f"/:description={_context_review_field(item.get('story_summary') or item.get('description') or '')}",
+                f"/:appearance={_context_review_field(item.get('description') or '')}",
+                f"/:operation={_context_review_field(item.get('narrative_significance') or '')}",
+                f"/:image_path={_context_review_entity_image('prop', item)}",
+            ]
+        )
+        variants = item.get("state_variants") if isinstance(item.get("state_variants"), dict) else {}
+        for tag, raw in sorted(variants.items()):
+            if not isinstance(raw, dict):
+                continue
+            lines.extend(
+                [
+                    "[//:variants",
+                    f"/:name={_context_review_field(raw.get('name') or raw.get('state_tag') or tag)}",
+                    f"/:description={_context_review_field(raw.get('description') or raw.get('appearance') or '')}",
+                    f"/:operation={_context_review_field(raw.get('operation') or '')}",
+                    "]",
+                ]
+            )
+        lines.append("")
+
+    out_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+    invalidate_workspace_snapshot_cache(project_dir)
+    return out_path
 
 
 def delete_graph_node(

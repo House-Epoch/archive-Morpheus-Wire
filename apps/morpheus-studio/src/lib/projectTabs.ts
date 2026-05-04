@@ -1,5 +1,5 @@
 // Shared project-tab definitions and population predicate. Both
-// LeftPanel and DetailPanel render the same Outline / Script / Cast /
+// LeftPanel and DetailPanel render the same Idea / Script / Cast /
 // Locations / Props / Storyboard / Video tab strip; centralizing the
 // list + the "is this tab populated yet" logic keeps the two surfaces
 // in lockstep so a tab that's clickable in one is clickable in the
@@ -28,8 +28,8 @@ export interface ProjectTabDef {
 }
 
 export const PROJECT_TABS: ProjectTabDef[] = [
-  { id: 'outline', label: 'Outline', icon: FileText },
-  { id: 'script', label: 'Shot List', icon: Scroll },
+  { id: 'outline', label: 'Idea', icon: FileText },
+  { id: 'script', label: 'Script', icon: Scroll },
   { id: 'cast', label: 'Cast', icon: Users },
   { id: 'locations', label: 'Locations', icon: MapPin },
   { id: 'props', label: 'Props', icon: Package },
@@ -55,15 +55,7 @@ export interface TabPopulationContext {
 export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boolean {
   switch (tabId) {
     case 'outline': {
-      const sections = ctx.skeletonPlan?.outlineSections ?? [];
-      const sectionHasItems = (kind: string) =>
-        sections.some((section) => section.kind === kind && Array.isArray(section.items) && section.items.length > 0);
-      const hasStructuredOutline =
-        sectionHasItems('summary') &&
-        sectionHasItems('beats') &&
-        sectionHasItems('cast') &&
-        sectionHasItems('locations');
-      return hasStructuredOutline;
+      return true;
     }
     case 'script':
       return Boolean((ctx.scriptText ?? '').trim()) ||
@@ -88,9 +80,9 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
 export function tabUnlockHint(tabId: TabType): string {
   switch (tabId) {
     case 'outline':
-      return 'Outline unlocks once Phase 1 generates the scene plan.';
+      return 'Idea is available as soon as the project opens.';
     case 'script':
-      return 'Shot List unlocks once Phase 2 finishes the prose pass.';
+      return 'Script unlocks once Phase 1 writes frame beats.';
     case 'cast':
       return 'Cast unlocks once Phase 1 names the characters.';
     case 'locations':

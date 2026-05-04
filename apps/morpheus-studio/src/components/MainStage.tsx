@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useMorpheusStore } from '../store';
-import type { AgentFocusItem, TimelineFrame } from '../types';
+import type { TimelineFrame } from '../types';
 import {
   Play,
   SkipBack,
@@ -8,8 +8,7 @@ import {
   Volume2,
   Maximize
 } from 'lucide-react';
-import { SceneOutlineCard } from './SceneOutlineCard';
-import { OutlineSectionBlocks } from './OutlineSectionBlocks';
+import { IdeaContextReview } from './IdeaContextReview';
 
 function textField(item: Record<string, unknown>, ...keys: string[]): string {
   for (const key of keys) {
@@ -40,10 +39,7 @@ export function MainStage() {
     selectedFrameId,
     dialogueBlocks,
     reports,
-    entities,
     setIsExportWizardOpen,
-    focusedItem,
-    injectFocusToChat,
   } = useMorpheusStore();
 
   const status = currentProject?.status;
@@ -144,14 +140,14 @@ export function MainStage() {
           }}
         >
           <span style={{ fontSize: '13px', color: 'var(--accent)' }}>
-            Creative outline is ready
+            Context Review is ready
           </span>
         </div>
         <h2 style={{ fontSize: '28px', fontWeight: 600, marginBottom: '8px' }}>
-          Review Your Story Structure
+          Review Your Materials
         </h2>
         <p style={{ color: 'var(--text-secondary)' }}>
-          This is the Phase 1 outline that guides REP scene writing and graphing.
+          Organize the idea, entity notes, and uploaded references before the next build step.
         </p>
       </div>
 
@@ -159,38 +155,14 @@ export function MainStage() {
 
       <div className="skeleton-viewer" style={{ marginBottom: '24px' }}>
         {skeletonPlan ? (
-          <>
-            <OutlineSectionBlocks
-              sections={skeletonPlan.outlineSections}
-              focusedItemId={focusedItem?.id ?? null}
-              onFocusItem={(item: AgentFocusItem) => injectFocusToChat(item)}
-            />
-            {skeletonPlan.scenes.map((scene) => (
-              <SceneOutlineCard
-                key={scene.id}
-                scene={scene}
-                entities={entities}
-                defaultExpanded
-                onClick={() =>
-                  injectFocusToChat({
-                    type: 'scene',
-                    id: scene.id,
-                    name: `Scene ${scene.number}`,
-                    context: `Outline scene card: ${scene.heading || scene.title || scene.id}. Entry: ${scene.entryConditions || 'none'}. Exit: ${scene.exitConditions || 'none'}.`,
-                    editSectionType: 'scene_spec',
-                    editEntityId: scene.id,
-                  })
-                }
-              />
-            ))}
-          </>
+          <IdeaContextReview />
         ) : (
           <div style={{ textAlign: 'center', padding: '40px' }}>
             <div className="loading-dots" style={{ justifyContent: 'center', marginBottom: '16px' }}>
               <span /><span /><span />
             </div>
             <p style={{ color: 'var(--text-secondary)' }}>
-              Generating creative outline...
+              Preparing context review...
             </p>
           </div>
         )}

@@ -11,7 +11,7 @@ import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
 import { MediaImage } from './MediaImage';
 import { MediaLightbox, type LightboxItem } from './MediaLightbox';
-import { OutlineSectionBlocks } from './OutlineSectionBlocks';
+import { IdeaContextReview } from './IdeaContextReview';
 import { LoadingScreen, type HeadlineItem } from './LoadingScreen';
 import { ShotListView } from './ShotListView';
 // StagingBlockMap import removed with the deleted detail-editor-bar block.
@@ -44,7 +44,7 @@ const TAB_WAIT_TIPS: HeadlineItem[] = [
   { kind: 'snippet', kicker: 'Shift focus', text: 'Click a story card, then ask Morpheus for that exact change.' },
   { kind: 'tip', kicker: 'Reference', text: 'Drop your own face, prop, place, or mood image to steer the next pass.' },
   { kind: 'tip', kicker: 'Tools', text: 'Icons are commands. Hover them when the button looks too mysterious.' },
-  { kind: 'snippet', kicker: 'Outline', text: 'The first readable draft appears only after the full structure lands.' },
+  { kind: 'snippet', kicker: 'Script', text: 'Frames appear after the full structure lands.' },
   { kind: 'tip', kicker: 'Dialogue', text: 'Lines are tracked per frame, not dumped in one dramatic soup bowl.' },
 ];
 
@@ -196,7 +196,7 @@ export function DetailPanel() {
   } = useMorpheusStore();
 
   const [dragState, setDragState] = useState<DragState>({ isDragging: false, entityId: null });
-  // Script tab: prose view (denoised) by default, raw outline behind a toggle.
+  // Script tab: frame-card view by default, raw prose behind a toggle.
   const [showRawScript, setShowRawScript] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoPreviewRefs = useRef<Array<HTMLVideoElement | null>>([null, null]);
@@ -999,31 +999,7 @@ export function DetailPanel() {
     switch (activeTab) {
       case 'outline':
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div className="skeleton-viewer">
-              {isTabPopulated('outline', {
-                skeletonPlan,
-                scriptText,
-                cast: entities.filter((e) => e.type === 'cast' || e.type === 'cast_variant'),
-                locations: entities.filter((e) => e.type === 'location'),
-                props: entities.filter((e) => e.type === 'prop'),
-                storyboardFrames,
-                timelineFrames,
-                finalExport: reports?.finalExport ?? null,
-              }) ? (
-                <OutlineSectionBlocks
-                  sections={skeletonPlan?.outlineSections}
-                  focusedItemId={focusedItem?.id ?? null}
-                  onFocusItem={injectFocusToChat}
-                  dialogueBlocks={dialogueBlocks}
-                  storyboardFrames={storyboardFrames}
-                  timelineFrames={timelineFrames}
-                />
-              ) : (
-                <TabWaitSurface message="Writing the outline..." />
-              )}
-            </div>
-          </div>
+          <IdeaContextReview />
         );
 
       case 'script': {
@@ -1042,7 +1018,7 @@ export function DetailPanel() {
               onToggleRaw={() => setShowRawScript((v) => !v)}
             />
           ) : (
-            <TabWaitSurface message="Building the shot list..." />
+            <TabWaitSurface message="Building the script..." />
           )
         );
       }

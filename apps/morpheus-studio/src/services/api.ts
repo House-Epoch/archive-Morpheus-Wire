@@ -1007,6 +1007,14 @@ export const CreativeConceptAPI = {
   },
 };
 
+export const ContextReviewAPI = {
+  saveIdea: (projectId: string, sourceText: string): Promise<WorkspaceSnapshot> =>
+    fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/context-review/idea`, {
+      method: 'PUT',
+      body: JSON.stringify({ sourceText }),
+    }).then(normalizeWorkspace),
+};
+
 // ============================================================================
 // Skeleton Plan API
 // ============================================================================
@@ -1100,9 +1108,12 @@ export const EntitiesAPI = {
     fetchApi(`/api/projects/${projectId}/entities/${entityId}`, { method: 'DELETE' }),
 
   // POST /api/projects/:id/entities/:entityId/upload - Upload entity image
-  uploadImage: (projectId: string, entityId: string, file: File): Promise<{ imageUrl: string }> => {
+  uploadImage: (projectId: string, entityId: string, file: File, label?: string): Promise<{ imageUrl: string }> => {
     const formData = new FormData();
     formData.append('image', file);
+    if (label?.trim()) {
+      formData.append('label', label.trim());
+    }
     return fetchApi<{ imageUrl: string }>(`/api/projects/${projectId}/entities/${entityId}/upload`, {
       method: 'POST',
       body: formData,
@@ -1847,6 +1858,7 @@ export const API = {
   workspace: WorkspaceAPI,
   projects: ProjectsAPI,
   concept: CreativeConceptAPI,
+  contextReview: ContextReviewAPI,
   skeleton: SkeletonAPI,
   entities: EntitiesAPI,
   graph: GraphAPI,

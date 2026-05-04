@@ -292,6 +292,26 @@ class CastStateVariant(BaseModel):
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
+class PropStateVariant(BaseModel):
+    """A named static visual state for a prop.
+
+    Frame-level PropFrameState still handles normal movement, holding, and
+    visibility. These variants are for operator or Stage 1 declarations where
+    the prop has a distinct renderable state such as open, broken, powered,
+    bloodied, or transformed.
+    """
+
+    state_tag: str = ""
+    name: str = ""
+    description: str = ""
+    appearance: str = ""
+    operation: str = ""
+    derived_from: str = "base"
+    image_path: Optional[str] = None
+
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
+
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -917,6 +937,7 @@ class PropNode(BaseModel):
     narrative_significance: str = ""
     story_summary: str = ""
     material_context: list[str] = Field(default_factory=list)  # from Lucid Lines EntityFields
+    state_variants: dict[str, PropStateVariant] = Field(default_factory=dict)
 
     # World-lock fields (AUDIT-2 from 2026-05-02 audit) — see CastIdentity.
     era: str = ""

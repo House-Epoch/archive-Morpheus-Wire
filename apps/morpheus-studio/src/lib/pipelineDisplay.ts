@@ -5,7 +5,7 @@ export type WorkflowGate = 'skeleton' | 'entity_review' | 'references' | 'timeli
 export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   draft: 'Draft',
   onboarding: 'Setup',
-  skeleton_review: 'Creative Outline Review',
+  skeleton_review: 'Context Review',
   generating_assets: 'Creative Writing + Graphing',
   entity_review: 'Graph Review',
   generating_references: 'Reference Image Populate',
@@ -24,7 +24,7 @@ export const GENERATING_PROJECT_STATUSES: readonly ProjectStatus[] = [
 ];
 
 export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
-  skeleton: 'Creative Outline Review',
+  skeleton: 'Context Review',
   entity_review: 'Graph Review',
   references: 'Reference Image Review',
   timeline: 'Frame Review',
@@ -32,7 +32,7 @@ export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
 };
 
 export const PIPELINE_WORKER_NAMES = {
-  creativeOutline: 'Creative Outline',
+  creativeOutline: 'Script Build',
   creativeBuild: 'Creative Writing + Graphing',
   referencePopulate: 'Reference Image Populate',
   frameGeneration: 'Frame Generation',

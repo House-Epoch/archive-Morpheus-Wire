@@ -5128,14 +5128,14 @@ def phase_0_verify(dry_run: bool) -> dict:
     source = None
     for sf in onboarding_cfg.get("sourceFiles", []):
         candidate = PROJECT_DIR / sf
-        if candidate.exists():
+        if candidate.exists() and candidate.stat().st_size > 0:
             source = candidate
             break
     if source is None:
         # Legacy fallback
         for name in ("story_seed.txt", "pitch.md"):
             candidate = PROJECT_DIR / "source_files" / name
-            if candidate.exists():
+            if candidate.exists() and candidate.stat().st_size > 0:
                 source = candidate
                 break
     if source is None:
@@ -5184,6 +5184,8 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
         "- Use renderable section labels in this order where applicable: **Summary, **Beats, **Cast, **Location, **Props, **Setting. Keep canonical /// tags inside those readable blocks so both UI and graph parser see the same data.\n"
         "- **Summary is only scene entry and exit conditions. Do not put camera, frame, beat, shot, dialogue, or staging details in **Summary; those belong under **Beats as ///FRAME tags.\n"
         "- Parse grammar: /// is a main graph tag; //: is an embedded child record under the previous main tag; /: is a field. Use //:variants for cast/prop variants and //:sublocations for embedded location subareas, with bracketed /: fields.\n"
+        "- If source_files/context_review.md exists, treat it as operator-provided Context_Review input from the Idea tab. Preserve its entity ids, names, /:description summaries, and image_path hints when they fit the source; reconcile contradictions with the uploaded story instead of dropping the operator hint silently.\n"
+        "- Every ///CAST, ///LOCATION, ///PROP, and every embedded //:variants or //:sublocations record must include /:description as a brief natural-language summary of that entity or state in this story.\n"
         "- Every scene section must include exact Stage 1 frame blueprints as ///FRAME tags. One ///FRAME tag equals one intended graph frame; Stage 2 may enrich it but must not invent the scene's frame count.\n"
         "- Do not write legacy numbered [camera: ...] beat lines. Convert every camera beat into ///FRAME: scene=scene_XX | local_frame=N | camera=... | shot_type_tag=... | location=loc_... | cast=cast_id[:state_tag],... | props=prop_id,... | has_dialogue=true|false | dialogue=... | description=...\n"
         "- One cast ID equals one persona/body/voice/continuity track. Split Reporter 1 and Reporter 2 into separate ///CAST tags; named individuals such as Zane must have their own ///CAST tag.\n"
@@ -5318,7 +5320,7 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
                     fpath = source_dir / name
                     if not fpath.exists() or not fpath.is_file():
                         return
-                    if name in {"onboarding_config.json", "scene_map.json"}:
+                    if name in {"onboarding_config.json", "scene_map.json", "context_review.md"}:
                         return
                     try:
                         content = fpath.read_text(encoding="utf-8")

@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { TabType, Entity, StoryboardFrame } from '../types';
 import { MediaImage } from './MediaImage';
-import { OutlineSectionBlocks } from './OutlineSectionBlocks';
+import { IdeaContextReview } from './IdeaContextReview';
 import { ShotListView } from './ShotListView';
 
 type TabPopCtx = {
@@ -34,10 +34,7 @@ type TabPopCtx = {
 function isMobileTabPopulated(tabId: TabType, ctx: TabPopCtx): boolean {
   switch (tabId) {
     case 'outline': {
-      const sections = ctx.skeletonPlan?.outlineSections ?? [];
-      const sectionHasItems = (kind: string) =>
-        sections.some((section) => section.kind === kind && Array.isArray(section.items) && section.items.length > 0);
-      return sectionHasItems('summary') && sectionHasItems('beats') && sectionHasItems('cast') && sectionHasItems('locations');
+      return true;
     }
     case 'script':
       return Boolean((ctx.scriptText ?? '').trim()) ||
@@ -60,8 +57,8 @@ function isMobileTabPopulated(tabId: TabType, ctx: TabPopCtx): boolean {
 }
 
 const tabs: { id: TabType; label: string; icon: React.ElementType }[] = [
-  { id: 'outline', label: 'Outline', icon: FileText },
-  { id: 'script', label: 'Shot List', icon: Scroll },
+  { id: 'outline', label: 'Idea', icon: FileText },
+  { id: 'script', label: 'Script', icon: Scroll },
   { id: 'cast', label: 'Cast', icon: Users },
   { id: 'locations', label: 'Locs', icon: MapPin },
   { id: 'props', label: 'Props', icon: Package },
@@ -305,30 +302,9 @@ export function MobileDetailView() {
   const renderContent = () => {
     switch (activeTabState) {
       case 'outline': {
-        const outlineReady = isMobileTabPopulated('outline', {
-          skeletonPlan,
-          scriptText,
-          cast,
-          locations,
-          props,
-          storyboardFrames,
-          timelineFrames,
-          finalExport: reports?.finalExport ?? null,
-        });
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            {outlineReady ? (
-              <OutlineSectionBlocks
-                sections={skeletonPlan?.outlineSections}
-                dialogueBlocks={dialogueBlocks}
-                storyboardFrames={storyboardFrames}
-                timelineFrames={timelineFrames}
-              />
-            ) : (
-              <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>
-                <p>The outline appears after Morpheus finishes the full scene and frame structure.</p>
-              </div>
-            )}
+            <IdeaContextReview />
           </div>
         );
       }

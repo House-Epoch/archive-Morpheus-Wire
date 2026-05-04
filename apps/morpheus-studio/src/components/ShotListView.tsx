@@ -69,7 +69,7 @@ export function ShotListView({
           <span>Raw creative output</span>
           {onToggleRaw ? (
             <button type="button" onClick={onToggleRaw}>
-              Shot list
+              Script
             </button>
           ) : null}
         </div>

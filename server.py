@@ -104,6 +104,7 @@ from workspace_api import (
     phase_completion_state,
     save_timeline_overrides,
     save_workspace_state,
+    write_context_review_from_graph,
     write_ui_phase_report,
 )
 from supabase_persistence import (
@@ -1136,6 +1137,10 @@ class UIEntityUpdateRequest(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class UIContextIdeaRequest(BaseModel):
+    sourceText: str = ""
 
 
 class TimelineFrameUpdateRequest(BaseModel):
@@ -6336,6 +6341,35 @@ async def upload_project_concept_file(project_id: str, file: UploadFile = File(.
     return {"text": extracted_text, "path": str(target.relative_to(PROJECT_DIR))}
 
 
+@app.put("/api/projects/{project_id}/context-review/idea")
+async def update_context_review_idea(project_id: str, req: UIContextIdeaRequest):
+    _assert_project(project_id)
+    source_text = str(req.sourceText or "").strip()
+
+    onboarding_path = PROJECT_DIR / "source_files" / "onboarding_config.json"
+    onboarding_path.parent.mkdir(parents=True, exist_ok=True)
+    onboarding = load_json(onboarding_path, {})
+    if not isinstance(onboarding, dict):
+        onboarding = {}
+    onboarding["extraDetails"] = source_text
+    onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
+    mark_project_file_change(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR), source="ui_context_review")
+    await _sync_project_asset_if_needed(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR))
+
+    pitch_path = PROJECT_DIR / "source_files" / "pitch.md"
+    pitch_path.parent.mkdir(parents=True, exist_ok=True)
+    if source_text:
+        pitch_path.write_text(source_text + "\n", encoding="utf-8")
+    elif pitch_path.exists():
+        pitch_path.write_text("", encoding="utf-8")
+    mark_project_file_change(PROJECT_DIR, pitch_path.relative_to(PROJECT_DIR), source="ui_context_review")
+    await _sync_project_asset_if_needed(PROJECT_DIR, pitch_path.relative_to(PROJECT_DIR))
+
+    await _sync_context_review_if_needed()
+    await _ensure_pipeline_catchup(project_id)
+    return await _workspace_snapshot_async(project_id)
+
+
 @app.get("/api/projects/{project_id}/skeleton")
 async def get_project_skeleton(project_id: str):
     return _workspace_snapshot(project_id)["skeletonPlan"]
@@ -6371,14 +6405,15 @@ def _assert_skeleton_ready(project_dir: Path) -> None:
         if (project_dir / rel).exists():
             return
     for legacy in ("source_files/story_seed.txt", "source_files/pitch.md"):
-        if (project_dir / legacy).exists():
+        legacy_path = project_dir / legacy
+        if legacy_path.exists() and legacy_path.stat().st_size > 0:
             return
     source_dir = project_dir / "source_files"
     if source_dir.is_dir():
         for entry in source_dir.iterdir():
             if not entry.is_file():
                 continue
-            if entry.name == "onboarding_config.json":
+            if entry.name in {"onboarding_config.json", "scene_map.json", "context_review.md"}:
                 continue
             if entry.stat().st_size == 0:
                 continue
@@ -6555,6 +6590,20 @@ async def get_project_entity(project_id: str, entity_id: str):
     return _project_entity_by_id(project_id, entity_id)
 
 
+async def _sync_context_review_if_needed() -> None:
+    try:
+        path = write_context_review_from_graph(PROJECT_DIR)
+        await _sync_project_asset_if_needed(PROJECT_DIR, path.relative_to(PROJECT_DIR))
+    except Exception as exc:
+        log_exception_with_context(
+            "ContextReview",
+            "context_review_sync_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=PROJECT_DIR.name,
+        )
+
+
 @app.post("/api/projects/{project_id}/entities")
 async def create_project_entity(project_id: str, req: UIEntityCreateRequest):
     _assert_project(project_id)
@@ -6578,6 +6627,7 @@ async def create_project_entity(project_id: str, req: UIEntityCreateRequest):
         or created.get("prop_id")
         or ""
     )
+    await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
     return _project_entity_by_id(project_id, entity_id)
 
@@ -6634,6 +6684,7 @@ async def update_project_entity(project_id: str, entity_id: str, req: UIEntityUp
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"{node_type}:{entity_id} not found") from exc
+    await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
     return _project_entity_by_id(project_id, entity_id)
 
@@ -6648,6 +6699,7 @@ async def delete_project_entity(project_id: str, entity_id: str):
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"{entity['type']}:{entity_id} not found") from exc
+    await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
     return {"ok": True}
 
@@ -6683,12 +6735,19 @@ async def patch_project_graph_node(project_id: str, node_type: str, node_id: str
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"{node_type}:{node_id} not found") from exc
+    if str(node_type or "").strip().lower().rstrip("s") in {"cast", "location", "prop"}:
+        await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
     return await _workspace_snapshot_async(project_id)
 
 
 @app.post("/api/projects/{project_id}/entities/{entity_id}/upload")
-async def upload_entity_image(project_id: str, entity_id: str, image: UploadFile = File(...)):
+async def upload_entity_image(
+    project_id: str,
+    entity_id: str,
+    image: UploadFile = File(...),
+    label: Optional[str] = Form(None),
+):
     _assert_project(project_id)
     entity = _project_entity_by_id(project_id, entity_id)
 
@@ -6730,7 +6789,7 @@ async def upload_entity_image(project_id: str, entity_id: str, image: UploadFile
     # with the card the user sees: rename the card, the next re-upload
     # picks up the new name. `force=True` because re-uploading at the
     # same canonical path would otherwise be skipped by the tag manifest.
-    card_label = (entity.get("name") or entity_id).strip() or entity_id
+    card_label = (str(label or "").strip() or entity.get("name") or entity_id).strip() or entity_id
     try:
         from image_tagger import tag_image
         tag_image(target, card_label, PROJECT_DIR, force=True)
@@ -6748,6 +6807,7 @@ async def upload_entity_image(project_id: str, entity_id: str, image: UploadFile
         storage_object_path=str((asset_row or {}).get("storage_object_path") or "") or None,
         storage_bucket=str((asset_row or {}).get("storage_bucket") or "") or None,
     )
+    await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
     return {"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))}
 

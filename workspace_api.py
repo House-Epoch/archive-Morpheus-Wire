@@ -267,6 +267,26 @@ def _next_entity_id(collection: Any, node_type: str, preferred_name: str) -> str
     return candidate
 
 
+def _load_or_initialize_graph(store: Any, project_dir: Path) -> Any:
+    if store.exists():
+        return store.load()
+    manifest = load_json(project_dir / "project_manifest.json", {})
+    onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
+    project_name = manifest.get("projectName") or onboarding.get("projectName") or project_dir.name
+    return store.initialize(
+        project_dir.name,
+        title=str(project_name or project_dir.name),
+        pipeline=str(onboarding.get("pipeline") or "story_upload"),
+        creative_freedom=str(onboarding.get("creativeFreedom") or onboarding.get("creativeFreedomLevel") or "balanced"),
+        extra_details=str(onboarding.get("extraDetails") or ""),
+        source_files=[
+            str(item)
+            for item in (onboarding.get("sourceFiles") or [])
+            if isinstance(item, str)
+        ],
+    )
+
+
 def create_graph_node(
     project_dir: Path,
     node_type: str,
@@ -285,7 +305,7 @@ def create_graph_node(
     collection_name, id_field = _entity_collection_and_id_field(normalized_type)
     sync_graph_snapshot_to_local(project_dir, force=True)
     store = GraphStore(project_dir)
-    graph = store.load()
+    graph = _load_or_initialize_graph(store, project_dir)
     registry = getattr(graph, collection_name)
 
     name = str(data.get("name") or "").strip()
@@ -303,9 +323,9 @@ def create_graph_node(
             "display_name": name,
             "source_name": name,
             "personality": description,
-            "story_summary": str(metadata.get("story_summary") or ""),
+            "story_summary": str(metadata.get("story_summary") or description),
             "identity": {
-                "physical_description": str(metadata.get("physical_description") or description),
+                "physical_description": str(metadata.get("physical_description") or metadata.get("appearance") or description),
                 "wardrobe_description": str(metadata.get("wardrobe_description") or ""),
             },
         }
@@ -315,8 +335,9 @@ def create_graph_node(
             "name": name,
             "description": description,
             "atmosphere": str(metadata.get("atmosphere") or ""),
-            "story_summary": str(metadata.get("story_summary") or ""),
+            "story_summary": str(metadata.get("story_summary") or description),
             "location_type": str(metadata.get("location_type") or "exterior"),
+            "parent_location_id": str(metadata.get("parent_location_id") or metadata.get("parent") or "").strip() or None,
         }
     else:
         payload = {
@@ -324,7 +345,8 @@ def create_graph_node(
             "name": name,
             "description": description,
             "narrative_significance": str(metadata.get("narrative_significance") or ""),
-            "story_summary": str(metadata.get("story_summary") or ""),
+            "story_summary": str(metadata.get("story_summary") or description),
+            "state_variants": metadata.get("state_variants") if isinstance(metadata.get("state_variants"), dict) else {},
         }
 
     upsert_node(
@@ -358,6 +380,131 @@ def create_graph_node(
         clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
     )
     return getattr(graph, collection_name)[node_id].model_dump()
+
+
+def _context_review_field(value: Any) -> str:
+    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    return text.replace("|", "/")
+
+
+def _context_review_entity_image(entity_type: str, item: dict[str, Any]) -> str:
+    if entity_type == "cast":
+        return _context_review_field(item.get("composite_path") or item.get("storage_object_path") or "")
+    if entity_type == "location":
+        return _context_review_field(item.get("primary_image_path") or item.get("storage_object_path") or "")
+    return _context_review_field(item.get("image_path") or item.get("storage_object_path") or "")
+
+
+def write_context_review_from_graph(project_dir: Path) -> Path:
+    """Mirror UI-authored graph entity notes into source_files.
+
+    Phase 1 reads source_files directly. Keeping this compact text mirror
+    lets the Creative Coordinator see operator-provided entities, image
+    labels, and embedded state/sublocation hints before it writes the
+    parser-owned skeleton, without making graph edits rewrite Phase 1 on
+    already-running projects.
+    """
+
+    graph = load_json(graph_path(project_dir), {})
+    onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
+    starting_idea = onboarding.get("extraDetails") or read_text(project_dir / "source_files" / "pitch.md")
+    out_path = project_dir / "source_files" / "context_review.md"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    lines: list[str] = [
+        "# Context_Review",
+        "",
+        "Starting idea:",
+        _context_review_field(starting_idea),
+        "",
+        "These operator-provided graph hints are suggestions for Phase 1. Preserve ids/names when they match the source, reconcile contradictions with the uploaded story, and keep one persona per cast id.",
+        "",
+        "**Cast",
+    ]
+
+    cast_registry = _graph_registry(graph, "cast")
+    for cast_id, item in sorted(cast_registry.items()):
+        identity = item.get("identity") if isinstance(item.get("identity"), dict) else {}
+        appearance = _context_review_field(
+            " ".join(
+                part
+                for part in [
+                    str(identity.get("physical_description") or ""),
+                    str(identity.get("wardrobe_description") or ""),
+                ]
+                if part
+            )
+        )
+        description = _context_review_field(item.get("story_summary") or item.get("personality") or item.get("arc_summary") or "")
+        lines.extend(
+            [
+                f"///CAST: id={cast_id}",
+                f"/:name={_context_review_field(item.get('name') or item.get('display_name') or cast_id)}",
+                f"/:description={description}",
+                f"/:appearance={appearance}",
+                f"/:image_path={_context_review_entity_image('cast', item)}",
+            ]
+        )
+        variants = item.get("state_variants") if isinstance(item.get("state_variants"), dict) else {}
+        for tag, raw in sorted(variants.items()):
+            if str(tag) == "base" or not isinstance(raw, dict):
+                continue
+            lines.extend(
+                [
+                    "[//:variants",
+                    f"/:name={_context_review_field(raw.get('state_tag') or tag)}",
+                    f"/:description={_context_review_field(raw.get('description') or '')}",
+                    "]",
+                ]
+            )
+        lines.append("")
+
+    lines.append("**Location")
+    location_registry = _graph_registry(graph, "locations")
+    for location_id, item in sorted(location_registry.items()):
+        lines.extend(
+            [
+                f"///LOCATION: id={location_id}",
+                f"/:name={_context_review_field(item.get('name') or location_id)}",
+                f"/:description={_context_review_field(item.get('story_summary') or item.get('description') or '')}",
+                f"/:appearance={_context_review_field(item.get('atmosphere') or item.get('description') or '')}",
+                f"/:parent={_context_review_field(item.get('parent_location_id') or '')}",
+                f"/:image_path={_context_review_entity_image('location', item)}",
+                "",
+            ]
+        )
+
+    lines.append("**Props")
+    prop_registry = _graph_registry(graph, "props")
+    for prop_id, item in sorted(prop_registry.items()):
+        lines.extend(
+            [
+                f"///PROP: id={prop_id}",
+                f"/:name={_context_review_field(item.get('name') or prop_id)}",
+                f"/:description={_context_review_field(item.get('story_summary') or item.get('description') or '')}",
+                f"/:appearance={_context_review_field(item.get('description') or '')}",
+                f"/:operation={_context_review_field(item.get('narrative_significance') or '')}",
+                f"/:image_path={_context_review_entity_image('prop', item)}",
+            ]
+        )
+        variants = item.get("state_variants") if isinstance(item.get("state_variants"), dict) else {}
+        for tag, raw in sorted(variants.items()):
+            if not isinstance(raw, dict):
+                continue
+            lines.extend(
+                [
+                    "[//:variants",
+                    f"/:name={_context_review_field(raw.get('name') or raw.get('state_tag') or tag)}",
+                    f"/:description={_context_review_field(raw.get('description') or raw.get('appearance') or '')}",
+                    f"/:operation={_context_review_field(raw.get('operation') or '')}",
+                    "]",
+                ]
+            )
+        lines.append("")
+
+    out_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+    invalidate_workspace_snapshot_cache(project_dir)
+    return out_path
 
 
 def delete_graph_node(

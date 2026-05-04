@@ -41,6 +41,7 @@ from .schema import (
     CastStateVariant,
     CastFrameState,
     CastFrameRole,
+    PropStateVariant,
     PropFrameState,
     PropFrameRole,
     LocationFrameState,
@@ -764,6 +765,7 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
             personality=", ".join(_parse_csv(fields.get('personality', ''))),
             role=_resolve_narrative_role(fields.get('role', 'supporting')),
             arc_summary=fields.get('arc', ''),
+            story_summary=fields.get('description', ''),
             state_variants=state_variants,
             provenance=_make_provenance(raw),
         )
@@ -917,6 +919,20 @@ def extract_prop_tags(skeleton_text: str, warnings: list[str]) -> list[PropNode]
             continue
 
         embedded_variants = _parse_embedded_slash_fields(embedded_block, ("variants", "variant"))
+        prop_state_variants: dict[str, PropStateVariant] = {}
+        for variant in embedded_variants:
+            raw_tag = variant.get("state_tag") or variant.get("tag") or variant.get("name") or ""
+            tag = _slugify(raw_tag)
+            if not tag:
+                continue
+            prop_state_variants[tag] = PropStateVariant(
+                state_tag=tag,
+                name=variant.get("name") or tag,
+                description=variant.get("description") or "",
+                appearance=variant.get("appearance") or variant.get("description") or "",
+                operation=variant.get("operation") or "",
+                derived_from="base",
+            )
         variant_summary = "; ".join(
             " / ".join(
                 part for part in (
@@ -928,13 +944,22 @@ def extract_prop_tags(skeleton_text: str, warnings: list[str]) -> list[PropNode]
             )
             for variant in embedded_variants
         )
+        prop_summary = "; ".join(
+            part
+            for part in [
+                fields.get('story_summary') or fields.get('summary') or fields.get('description', ''),
+                variant_summary,
+            ]
+            if part
+        )
 
         node = PropNode(
             prop_id=prop_id,
             name=name,
             description=fields.get('description', ''),
             narrative_significance=fields.get('significance', ''),
-            story_summary=variant_summary,
+            story_summary=prop_summary,
+            state_variants=prop_state_variants,
             associated_cast=_parse_csv(fields.get('associated_cast', '')),
             material_context=_parse_csv(fields.get('materials', '')),
             # AUDIT-2 — lift Phase 2 enrichment world-lock fields.
