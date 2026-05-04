@@ -3780,13 +3780,11 @@
   gap: 18px;
 }
 
-/* Three-column redesign — last/selected portrait card · description ·
-   recent-list. Matches the user's "User project Design change.png"
-   mockup. Left column is intentionally narrower so the cover card
-   reads as a tall portrait poster, center takes the most space, and
-   the right column stays compact for the quick-list scan. */
+/* Three-column redesign — last/selected cover card · description ·
+   recent-list. The cover card stays at a 3:4 poster ratio by widening
+   this column instead of shortening the card. */
 .project-directory-top.three-col {
-  grid-template-columns: 200px minmax(0, 1.2fr) minmax(260px, 0.65fr);
+  grid-template-columns: clamp(268px, 22vw, 320px) minmax(0, 1.15fr) minmax(260px, 0.65fr);
   gap: 16px;
 }
 
@@ -3812,9 +3810,16 @@
     0 0 0 1px rgba(255, 255, 255, 0.08),
     0 18px 40px rgba(0, 0, 0, 0.48);
 }
+
+.directory-feature-card-portrait > .media-image-wrapper {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 4;
+}
+
 .directory-feature-portrait-image {
   width: 100%;
-  aspect-ratio: 3 / 4;
+  height: 100%;
   object-fit: cover;
   opacity: 0.85;
   display: block;
