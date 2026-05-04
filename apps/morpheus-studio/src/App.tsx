@@ -232,14 +232,23 @@ function StudioRuntime({
         }
 
         const bridgeProjects = projectPage.items;
-        setProjects(bridgeProjects);
+        const isTransientOnboardingProject =
+          Boolean(currentProjectId && currentProject && currentView === 'onboarding') &&
+          ['onboarding', 'draft'].includes(String(currentProjectStatus || '').toLowerCase());
+        const reconciledProjects =
+          isTransientOnboardingProject &&
+          currentProject &&
+          !bridgeProjects.some((project) => project.id === currentProjectId)
+            ? [currentProject, ...bridgeProjects]
+            : bridgeProjects;
+        setProjects(reconciledProjects);
 
         const persistedStillValid = currentProjectId
-          ? bridgeProjects.some((project) => project.id === currentProjectId)
+          ? reconciledProjects.some((project) => project.id === currentProjectId)
           : false;
 
         const persistedProject = currentProjectId
-          ? bridgeProjects.find((project) => project.id === currentProjectId) || null
+          ? reconciledProjects.find((project) => project.id === currentProjectId) || null
           : null;
 
         if (persistedProject && persistedStillValid) {
