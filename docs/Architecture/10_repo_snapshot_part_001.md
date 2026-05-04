@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-04T09:36:13.930638+00:00`
+- Generated at: `2026-05-04T10:17:51.654894+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `485`
-- Text files embedded: `449`
+- Included files: `487`
+- Text files embedded: `451`
 - Binary files summarized: `36`
-- Total bytes scanned: `10244627`
+- Total bytes scanned: `10276450`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -117315,6 +117315,12 @@ EXIT_CODE_CONTINUITY_HALTED  = 87
 # without parsing stdout.
 EXIT_CODE_PREFLIGHT_BLOCKED  = 88
 FRAME_GEN_CONCURRENCY = 10
+FRAME_CONTINUITY_LADDER = os.getenv(
+    "MORPHEUSWIRE_FRAME_CONTINUITY_LADDER", "1"
+).strip().lower() not in {"0", "false", "no", "off"}
+FRAME_CONTINUITY_LOOKBACK = max(
+    1, int(os.getenv("MORPHEUSWIRE_FRAME_CONTINUITY_LOOKBACK", "12"))
+)
 VIDEO_GEN_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_CONCURRENCY", "2")))
 VIDEO_REFINE_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_REFINE_CONCURRENCY", "5")))
 VIDEO_GEN_RETRIES = max(1, int(os.getenv("SCREENWIRE_VIDEO_RETRIES", "3")))
@@ -117424,6 +117430,19 @@ def emit_substage(*, phase: int, stage: str, label: str, **extra: object) -> Non
     parts = [f"[SUBSTAGE]", f"phase={phase}", f"stage={stage}"]
     safe_label = str(label).replace('"', "'")
     parts.append(f'label="{safe_label}"')
+    for key, value in extra.items():
+        if value is None:
+            continue
+        text = str(value)
+        if any(ch.isspace() for ch in text) or "=" in text:
+            text = '"' + text.replace('"', "'") + '"'
+        parts.append(f"{key}={text}")
+    print(" ".join(parts), flush=True)
+
+
+def emit_checkpoint(*, kind: str, item_id: str, status: str, **extra: object) -> None:
+    """Emit a structured item-completion marker for the worker progress sink."""
+    parts = ["[CHECKPOINT]", f"kind={kind}", f"id={item_id}", f"status={status}"]
     for key, value in extra.items():
         if value is None:
             continue
@@ -125260,6 +125279,154 @@ def _run_final_frame_worker(
     }
 
 
+def _frame_primary_location_id(graph: Any, frame_id: str) -> str:
+    frame = graph.frames.get(frame_id)
+    if frame is None:
+        return ""
+    location_id = str(getattr(frame, "location_id", "") or "").strip()
+    if location_id:
+        return location_id
+    scene_id = str(getattr(frame, "scene_id", "") or "").strip()
+    scene = graph.scenes.get(scene_id) if scene_id else None
+    return str(getattr(scene, "location_id", "") or "").strip() if scene is not None else ""
+
+
+def _frame_visible_cast_ids(graph: Any, frame_id: str) -> set[str]:
+    visible: set[str] = set()
+    for key, state in getattr(graph, "cast_frame_states", {}).items():
+        if str(getattr(state, "frame_id", "") or "") == frame_id:
+            cast_id = str(getattr(state, "cast_id", "") or "").strip()
+            if cast_id:
+                visible.add(cast_id)
+    frame = graph.frames.get(frame_id)
+    if frame is not None:
+        for state in getattr(frame, "cast_states", []) or []:
+            cast_id = str(getattr(state, "cast_id", "") or "").strip()
+            if cast_id:
+                visible.add(cast_id)
+    if not visible and frame is not None:
+        scene_id = str(getattr(frame, "scene_id", "") or "").strip()
+        scene = graph.scenes.get(scene_id) if scene_id else None
+        for cast_id in getattr(scene, "cast_present", []) or []:
+            cast_id = str(cast_id or "").strip()
+            if cast_id:
+                visible.add(cast_id)
+    return visible
+
+
+def _field_text(obj: Any, field: str) -> str:
+    return str(getattr(obj, field, "") or "").strip()
+
+
+def _frame_ladder_score(graph: Any, frame_id: str, candidate_id: str, distance: int) -> int:
+    frame = graph.frames.get(frame_id)
+    candidate = graph.frames.get(candidate_id)
+    if frame is None or candidate is None:
+        return -10_000
+    score = 0
+    if _field_text(frame, "previous_frame_id") == candidate_id:
+        score += 120
+    if bool(getattr(frame, "continuity_chain", False)) and distance == 1:
+        score += 80
+    if _field_text(frame, "scene_id") and _field_text(frame, "scene_id") == _field_text(candidate, "scene_id"):
+        score += 50
+    current_cast = _frame_visible_cast_ids(graph, frame_id)
+    candidate_cast = _frame_visible_cast_ids(graph, candidate_id)
+    if current_cast and candidate_cast:
+        overlap = current_cast.intersection(candidate_cast)
+        score += len(overlap) * 18
+        if current_cast == candidate_cast:
+            score += 14
+    if _field_text(frame, "time_of_day") and _field_text(frame, "time_of_day") == _field_text(candidate, "time_of_day"):
+        score += 8
+
+    frame_comp = getattr(frame, "composition", None)
+    candidate_comp = getattr(candidate, "composition", None)
+    for field, weight in (("shot", 8), ("angle", 5), ("focus", 5), ("movement", 3)):
+        if _field_text(frame_comp, field) and _field_text(frame_comp, field) == _field_text(candidate_comp, field):
+            score += weight
+
+    frame_bg = getattr(frame, "background", None)
+    candidate_bg = getattr(candidate, "background", None)
+    if _field_text(frame_bg, "camera_facing") and _field_text(frame_bg, "camera_facing") == _field_text(candidate_bg, "camera_facing"):
+        score += 10
+
+    score -= min(distance, FRAME_CONTINUITY_LOOKBACK) * 2
+    return score
+
+
+def _select_frame_ladder_reference(
+    graph: Any,
+    frame_id: str,
+    available_refs: dict[str, str],
+) -> tuple[str, str] | None:
+    location_id = _frame_primary_location_id(graph, frame_id)
+    if not location_id or not available_refs:
+        return None
+    order = list(getattr(graph, "frame_order", []) or [])
+    try:
+        current_idx = order.index(frame_id)
+    except ValueError:
+        return None
+    candidates: list[tuple[int, int, str, str]] = []
+    for distance, candidate_id in enumerate(reversed(order[:current_idx]), start=1):
+        if distance > FRAME_CONTINUITY_LOOKBACK:
+            break
+        candidate_rel = available_refs.get(candidate_id)
+        if not candidate_rel:
+            continue
+        if _frame_primary_location_id(graph, candidate_id) != location_id:
+            continue
+        candidate_path = PROJECT_DIR / candidate_rel
+        if not candidate_path.exists() or candidate_path.stat().st_size <= 1000:
+            continue
+        score = _frame_ladder_score(graph, frame_id, candidate_id, distance)
+        candidates.append((score, -distance, candidate_id, candidate_rel))
+    if not candidates:
+        return None
+    _score, _neg_distance, selected_id, selected_rel = max(candidates)
+    return selected_id, selected_rel
+
+
+def _apply_frame_continuity_ladder(
+    prompt_data: dict,
+    *,
+    previous_frame_id: str,
+    previous_rel: str,
+) -> dict:
+    updated = dict(prompt_data)
+    original_storyboard = str(updated.get("storyboard_image") or "").strip()
+    refs: list[str] = []
+    seen: set[str] = set()
+
+    def add_ref(rel: str) -> None:
+        normalized = str(rel or "").strip()
+        if normalized and normalized != previous_rel and normalized not in seen:
+            refs.append(normalized)
+            seen.add(normalized)
+
+    if original_storyboard:
+        add_ref(original_storyboard)
+    for rel in list(updated.get("reference_images") or []):
+        add_ref(str(rel))
+
+    updated["storyboard_image"] = previous_rel
+    updated["reference_images"] = refs
+    updated["continuity_ladder_reference"] = {
+        "frame_id": previous_frame_id,
+        "path": previous_rel,
+    }
+    ladder_lines = [
+        "",
+        "CONTINUITY LADDER:",
+        f"Use the primary image input from {previous_frame_id} as the closest same-location continuity lock.",
+        "Preserve the established architecture, lighting direction, background geography, character identities, wardrobe, seating or standing positions, scale, and relative blocking unless this frame explicitly changes them.",
+        "Change only the action, expression, camera move, or framing required by the current frame packet.",
+    ]
+    updated["prompt"] = str(updated.get("prompt") or "").rstrip() + "\n".join(ladder_lines)
+    return updated
+
+
 _SENSITIVE_FRAME_TOKENS = [REDACTED]
     "vial",
     "dropper",
@@ -125287,7 +125454,13 @@ def _frame_prompt_requires_sensitive_context(prompt_data: dict) -> bool:
 
 
 def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
-    """Generate final frames with a continuously topped-up worker pool."""
+    """Generate final frames.
+
+    Default mode is a sequential continuity ladder: each frame can use the
+    closest already-rendered prior frame from the same primary location as the
+    primary composition input. Set MORPHEUSWIRE_FRAME_CONTINUITY_LADDER=0 to
+    return to the older continuously topped-up worker pool.
+    """
     from graph.prompt_assembler import assemble_image_prompt
     from graph.runtime_state import mark_frame_composed, project_relative_path, save_graph_projection
     from graph.store import GraphStore
@@ -125303,8 +125476,67 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     failed = 0
     total = len(graph.frame_order)
     graph_dirty = False
+    available_frame_refs: dict[str, str] = {}
 
     pending_jobs: list[tuple[int, str, str, dict]] = []
+
+    def _handle_worker_completion(job_idx: int, job_frame_id: str, worker_result: dict | None, exc: Exception | None) -> None:
+        nonlocal failed, generated, graph_dirty
+        if exc is not None:
+            failed += 1
+            log_err(f"  [{job_idx}/{total}] {job_frame_id}: final frame generation crashed: {exc}")
+            return
+
+        assert worker_result is not None
+        worker_out_path = worker_result["out_path"]
+        if worker_result["returncode"] == 0 and worker_out_path.exists() and worker_out_path.stat().st_size > 1000:
+            storyboard_ref = worker_result["storyboard_ref"]
+            other_refs = worker_result["other_refs"]
+            normalized_refs = [
+                ref for ref in (
+                    [project_relative_path(PROJECT_DIR, storyboard_ref)] if storyboard_ref else []
+                ) + [
+                    project_relative_path(PROJECT_DIR, ref) for ref in other_refs
+                ]
+                if ref
+            ]
+            mark_frame_composed(
+                graph,
+                job_frame_id,
+                worker_result["out_rel"],
+                refs_used=normalized_refs,
+                run_id=PIPELINE_RUN_ID,
+                actor="frame_generation",
+                phase=os.environ.get(PHASE_ENV, ""),
+            )
+            available_frame_refs[job_frame_id] = worker_result["out_rel"]
+            generated += 1
+            graph_dirty = True
+            return
+
+        # Previously this branch just logged "final frame generation failed"
+        # and swallowed stdout/stderr from the sw_generate_frame subprocess,
+        # so production frame-gen runs showed 13/13 failed with no way to
+        # tell whether it was a missing ref image, a 5xx from Replicate, a
+        # sidecar-url misconfig, or something else. Attach the actual
+        # return-code and the tail of stderr (or stdout if stderr was
+        # empty) so Phase 5 failures are diagnosable from Railway logs.
+        failed += 1
+        rc = worker_result.get("returncode")
+        err_blob = str(worker_result.get("stderr") or "").strip()
+        out_blob = str(worker_result.get("stdout") or "").strip()
+        detail = err_blob or out_blob
+        if detail:
+            tail = "\n".join(detail.splitlines()[-6:])[-800:]
+            log_err(
+                f"  [{job_idx}/{total}] {job_frame_id}: final frame generation failed "
+                f"(exit={rc})\n{tail}"
+            )
+        else:
+            log_err(
+                f"  [{job_idx}/{total}] {job_frame_id}: final frame generation failed "
+                f"(exit={rc}, no stderr/stdout)"
+            )
 
     for i, frame_id in enumerate(graph.frame_order, 1):
         out_rel = frame_image_path(frame_id)
@@ -125320,20 +125552,60 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 phase=os.environ.get(PHASE_ENV, ""),
             )
             skipped += 1
+            available_frame_refs[frame_id] = out_rel
             log(f"  [{i}/{total}] {frame_id}: composed frame exists ({out_path.stat().st_size:,}B) — skipping")
             graph_dirty = True
+            if FRAME_CONTINUITY_LADDER and not dry_run:
+                save_graph_projection(graph, PROJECT_DIR, store=store)
+                graph_dirty = False
             continue
 
         prompt_data = assemble_image_prompt(graph, frame_id, project_dir=PROJECT_DIR)
+        ladder_ref = None
+        if FRAME_CONTINUITY_LADDER:
+            ladder_ref = _select_frame_ladder_reference(graph, frame_id, available_frame_refs)
+            if ladder_ref:
+                previous_frame_id, previous_rel = ladder_ref
+                prompt_data = _apply_frame_continuity_ladder(
+                    prompt_data,
+                    previous_frame_id=previous_frame_id,
+                    previous_rel=previous_rel,
+                )
 
         if dry_run:
+            ladder_text = f", ladder={ladder_ref[0]}" if ladder_ref else ""
             log(
                 f"  [{i}/{total}] [DRY-RUN] Would generate {frame_id} "
                 f"{'with storyboard + ' if prompt_data.get('storyboard_image') else 'with '}"
-                f"{len(list(prompt_data.get('reference_images') or []))} ref(s)",
+                f"{len(list(prompt_data.get('reference_images') or []))} ref(s){ladder_text}",
                 YELLOW,
             )
             generated += 1
+            continue
+
+        if FRAME_CONTINUITY_LADDER:
+            ladder_text = f" · continuity input {ladder_ref[0]}" if ladder_ref else " · no same-location continuity input"
+            log(
+                f"  [{i}/{total}] {frame_id}: generating final frame sequentially "
+                f"{'storyboard+' if prompt_data.get('storyboard_image') else ''}"
+                f"{len(list(prompt_data.get('reference_images') or []))} refs{ladder_text}"
+            )
+            try:
+                worker_result = _run_final_frame_worker(frame_id, prompt_data, out_rel)
+                _handle_worker_completion(i, frame_id, worker_result, None)
+            except Exception as exc:
+                _handle_worker_completion(i, frame_id, None, exc)
+            if graph_dirty:
+                save_graph_projection(graph, PROJECT_DIR, store=store)
+                graph_dirty = False
+                if frame_id in available_frame_refs:
+                    emit_checkpoint(
+                        kind="frame",
+                        item_id=frame_id,
+                        status="succeeded",
+                        path=available_frame_refs[frame_id],
+                        graph_saved="true",
+                    )
             continue
 
         log(
@@ -125344,63 +125616,6 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
         pending_jobs.append((i, frame_id, out_rel, prompt_data))
 
     if not dry_run and pending_jobs:
-        def _handle_worker_completion(job_idx: int, job_frame_id: str, worker_result: dict | None, exc: Exception | None) -> None:
-            nonlocal failed, generated, graph_dirty
-            if exc is not None:
-                failed += 1
-                log_err(f"  [{job_idx}/{total}] {job_frame_id}: final frame generation crashed: {exc}")
-                return
-
-            assert worker_result is not None
-            worker_out_path = worker_result["out_path"]
-            if worker_result["returncode"] == 0 and worker_out_path.exists() and worker_out_path.stat().st_size > 1000:
-                storyboard_ref = worker_result["storyboard_ref"]
-                other_refs = worker_result["other_refs"]
-                normalized_refs = [
-                    ref for ref in (
-                        [project_relative_path(PROJECT_DIR, storyboard_ref)] if storyboard_ref else []
-                    ) + [
-                        project_relative_path(PROJECT_DIR, ref) for ref in other_refs
-                    ]
-                    if ref
-                ]
-                mark_frame_composed(
-                    graph,
-                    job_frame_id,
-                    worker_result["out_rel"],
-                    refs_used=normalized_refs,
-                    run_id=PIPELINE_RUN_ID,
-                    actor="frame_generation",
-                    phase=os.environ.get(PHASE_ENV, ""),
-                )
-                generated += 1
-                graph_dirty = True
-                return
-
-            # Previously this branch just logged "final frame generation failed"
-            # and swallowed stdout/stderr from the sw_generate_frame subprocess,
-            # so production frame-gen runs showed 13/13 failed with no way to
-            # tell whether it was a missing ref image, a 5xx from Replicate, a
-            # sidecar-url misconfig, or something else. Attach the actual
-            # return-code and the tail of stderr (or stdout if stderr was
-            # empty) so Phase 4 failures are diagnosable from Railway logs.
-            failed += 1
-            rc = worker_result.get("returncode")
-            err_blob = str(worker_result.get("stderr") or "").strip()
-            out_blob = str(worker_result.get("stdout") or "").strip()
-            detail = err_blob or out_blob
-            if detail:
-                tail = "\n".join(detail.splitlines()[-6:])[-800:]
-                log_err(
-                    f"  [{job_idx}/{total}] {job_frame_id}: final frame generation failed "
-                    f"(exit={rc})\n{tail}"
-                )
-            else:
-                log_err(
-                    f"  [{job_idx}/{total}] {job_frame_id}: final frame generation failed "
-                    f"(exit={rc}, no stderr/stdout)"
-                )
-
         with ThreadPoolExecutor(max_workers=min(FRAME_GEN_CONCURRENCY, len(pending_jobs))) as executor:
             pending_iter = iter(pending_jobs)
             active_futures: dict = {}
@@ -125444,8 +125659,8 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
 
 
 def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 5 -- Generate final frames with a continuous worker pool."""
-    log_header("PHASE 5 -- Continuous Final Frame Generation")
+    """Phase 5 -- Generate final frames."""
+    log_header("PHASE 5 -- Final Frame Generation")
     emit_substage(phase=5, stage="5", label="Generating final frames")
     timer = Timer()
     phase_timers["phase_5"] = timer
@@ -125515,7 +125730,13 @@ def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
             log_warn(f"  Storyboards: {', '.join(audit['missing_storyboards'])}")
             log("Proceeding without those storyboard guidance refs; prompts will fall back to core refs.")
 
-    log(f"Generating final frames with a continuously topped-up pool ({FRAME_GEN_CONCURRENCY} concurrent workers)...")
+    if FRAME_CONTINUITY_LADDER:
+        log(
+            "Generating final frames with the sequential continuity ladder "
+            f"(same-location lookback={FRAME_CONTINUITY_LOOKBACK})..."
+        )
+    else:
+        log(f"Generating final frames with a continuously topped-up pool ({FRAME_GEN_CONCURRENCY} concurrent workers)...")
     generated, skipped, failed = _generate_final_frames(dry_run)
     log_ok(f"Final frame generation done: {generated} generated, {skipped} skipped, {failed} failed")
 
@@ -131260,6 +131481,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from pathlib import Path
 from typing import Any, Optional
 
@@ -131286,6 +131508,7 @@ from llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from media_paths import (
     cast_composites_dir,
     cast_id_from_composite_path,
+    entity_image_candidates,
     entity_descriptor_from_relative_path,
     frame_composed_dir,
     frame_id_from_frame_image_path,
@@ -133185,18 +133408,139 @@ def _project_file_url(rel_path: str | Path | None) -> str | None:
     return url
 
 
-async def _sync_project_asset_if_needed(project_dir: Path, rel_path: str | Path) -> None:
-    normalized = Path(rel_path).as_posix().lstrip("./")
-    if not normalized or not should_persist_rel_path(normalized):
+_ENTITY_UPLOAD_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+
+
+def _entity_image_candidate_rels(entity_type: str, entity_id: str) -> list[str]:
+    rels: list[str] = []
+    seen: set[str] = set()
+    for candidate in entity_image_candidates(entity_type, entity_id):
+        normalized = Path(candidate).as_posix().lstrip("./")
+        if not normalized:
+            continue
+        if any(token in normalized for token in ("*", "?", "[")):
+            if normalized.endswith(".*"):
+                expanded = [
+                    f"{normalized[:-2]}{suffix}"
+                    for suffix in _ENTITY_UPLOAD_IMAGE_SUFFIXES
+                ]
+            else:
+                expanded = []
+        else:
+            expanded = [normalized]
+        for rel in expanded:
+            if rel and rel not in seen:
+                rels.append(rel)
+                seen.add(rel)
+    return rels
+
+
+def _remove_stale_entity_image_files(
+    project_dir: Path,
+    entity_type: str,
+    entity_id: str,
+    *,
+    keep: Path,
+) -> list[str]:
+    keep_resolved = keep.resolve()
+    removed: list[str] = []
+    for rel in _entity_image_candidate_rels(entity_type, entity_id):
+        candidate = project_dir / rel
+        if candidate.suffix.lower() not in _ENTITY_UPLOAD_IMAGE_SUFFIXES:
+            continue
+        try:
+            if candidate.resolve() == keep_resolved:
+                continue
+            if not candidate.exists() or not candidate.is_file():
+                continue
+            candidate.unlink()
+            removed.append(rel)
+        except OSError as exc:
+            log_exception_with_context(
+                "EntityUpload",
+                "stale_entity_image_unlink_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_dir.name,
+                entity_id=entity_id,
+                rel_path=rel,
+            )
+    return removed
+
+
+def _save_entity_upload_as_png(
+    project_dir: Path,
+    entity_id: str,
+    entity_type: str,
+    raw_bytes: bytes,
+) -> tuple[Path, list[str]]:
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded image is empty")
+
+    target = entity_upload_path(project_dir, entity_id, entity_type, ".png")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    stale_rel_paths = [
+        rel
+        for rel in _entity_image_candidate_rels(entity_type, entity_id)
+        if rel != target.relative_to(project_dir).as_posix()
+    ]
+
+    try:
+        with Image.open(BytesIO(raw_bytes)) as source:
+            if getattr(source, "is_animated", False):
+                source.seek(0)
+            image = ImageOps.exif_transpose(source)
+            has_alpha = image.mode in {"RGBA", "LA"} or "transparency" in image.info
+            if image.mode not in {"RGB", "RGBA"}:
+                image = image.convert("RGBA" if has_alpha else "RGB")
+            image.save(target, format="PNG", optimize=True)
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=415, detail=f"Unable to decode uploaded image: {exc}") from exc
+
+    _remove_stale_entity_image_files(
+        project_dir,
+        entity_type,
+        entity_id,
+        keep=target,
+    )
+    return target, stale_rel_paths
+
+
+async def _delete_stale_project_assets_if_needed(project_dir: Path, rel_paths: list[str]) -> None:
+    if not rel_paths:
         return
     persistence = get_supabase_persistence(http_client)
-    if persistence is None:
+    delete_asset = getattr(persistence, "delete_asset_by_rel_path", None) if persistence is not None else None
+    if delete_asset is None:
         return
+    for rel in rel_paths:
+        if not should_persist_rel_path(rel):
+            continue
+        try:
+            await delete_asset(project_dir.name, rel)
+        except Exception as exc:
+            log_exception_with_context(
+                "SupabasePersistence",
+                "stale_entity_asset_row_delete_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_dir.name,
+                asset_path=rel,
+            )
+
+
+async def _sync_project_asset_if_needed(project_dir: Path, rel_path: str | Path) -> dict[str, Any] | None:
+    normalized = Path(rel_path).as_posix().lstrip("./")
+    if not normalized or not should_persist_rel_path(normalized):
+        return None
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        return None
     target = (project_dir / normalized).resolve()
     if not target.exists() or not target.is_file():
-        return
+        return None
     try:
-        await persistence.ensure_asset_synced(project_dir, normalized, local_path=target)
+        return await persistence.ensure_asset_synced(project_dir, normalized, local_path=target)
     except Exception as exc:
         log_exception_with_context(
             "SupabasePersistence",
@@ -133206,6 +133550,7 @@ async def _sync_project_asset_if_needed(project_dir: Path, rel_path: str | Path)
             project_id=project_dir.name,
             asset_path=normalized,
         )
+    return None
 
 
 _MEDIA_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".mov"}
@@ -135278,7 +135623,8 @@ async def _overlay_asset_index_onto_local_graph(
     decisions: list[str] = []
     for row in rows:
         logical = str(row.get("logical_path") or "")
-        parsed = _parse_logical_path_for_overlay(logical)
+        logical_norm = Path(logical).as_posix().lstrip("./")
+        parsed = _parse_logical_path_for_overlay(logical_norm)
         if parsed is None:
             decisions.append(f"skip_unparsed:{logical}")
             continue
@@ -135313,8 +135659,18 @@ async def _overlay_asset_index_onto_local_graph(
         if not isinstance(node, dict):
             decisions.append(f"skip_node_missing:{collection_name}/{node_id}")
             continue
+        entity_path_field = {
+            "cast": "composite_path",
+            "locations": "primary_image_path",
+            "props": "image_path",
+        }.get(collection_name)
+        if entity_path_field:
+            canonical_rel = Path(str(node.get(entity_path_field) or "").strip()).as_posix().lstrip("./")
+            if canonical_rel and canonical_rel != logical_norm:
+                decisions.append(f"skip_noncanonical_entity_asset:{collection_name}/{node_id}:{logical_norm}")
+                continue
         existing_sop = node.get("storage_object_path")
-        if not existing_sop:
+        if not existing_sop or (entity_path_field and existing_sop != object_path):
             node["storage_object_path"] = object_path
             changed = True
             decisions.append(f"patched_sop:{collection_name}/{node_id}")
@@ -137774,22 +138130,13 @@ async def upload_entity_image(project_id: str, entity_id: str, image: UploadFile
     # Force every upload to the canonical .png path so it OVERWRITES
     # any prior generated composite. PIL handles JPEG/WEBP/etc. → PNG
     # transparently. Pure-PNG uploads round-trip with no quality loss.
-    target = entity_upload_path(PROJECT_DIR, entity_id, entity["type"], ".png")
-    target.parent.mkdir(parents=True, exist_ok=True)
     raw_bytes = await image.read()
-    try:
-        from io import BytesIO
-        from PIL import Image as _PILImage
-        with _PILImage.open(BytesIO(raw_bytes)) as _img:
-            if _img.mode not in {"RGB", "RGBA"}:
-                _img = _img.convert("RGBA" if "A" in _img.mode else "RGB")
-            _img.save(target, format="PNG")
-    except Exception:
-        # If PIL can't open it (corrupt / unsupported format) write the
-        # raw bytes anyway so the user at least sees what they uploaded;
-        # the next pipeline phase will surface a friendlier error than
-        # silently swallowing the upload.
-        target.write_bytes(raw_bytes)
+    target, stale_rel_paths = _save_entity_upload_as_png(
+        PROJECT_DIR,
+        entity_id,
+        entity["type"],
+        raw_bytes,
+    )
 
     # Tag the uploaded image with the entity name IN-LINE, before the
     # Supabase sync. The Sentinel watcher is race-prone (watchdog fires
@@ -137816,8 +138163,17 @@ async def upload_entity_image(project_id: str, entity_id: str, image: UploadFile
     except Exception as exc:
         log("ImageTagger", f"Inline tag failed for upload {target.name}: {exc}")
 
-    await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
-    attach_entity_image(PROJECT_DIR, entity["type"], entity_id, target, modified_by="ui_upload")
+    asset_row = await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
+    await _delete_stale_project_assets_if_needed(PROJECT_DIR, stale_rel_paths)
+    attach_entity_image(
+        PROJECT_DIR,
+        entity["type"],
+        entity_id,
+        target,
+        modified_by="ui_upload",
+        storage_object_path=str((asset_row or {}).get("storage_object_path") or "") or None,
+        storage_bucket=str((asset_row or {}).get("storage_bucket") or "") or None,
+    )
     await _ensure_pipeline_catchup(project_id)
     return {"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))}
 
@@ -140923,6 +141279,7 @@ import sys
 from pathlib import Path
 
 import httpx
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -140941,12 +141298,13 @@ from graph.runtime_state import (
 )
 from graph.schema import CastStateVariant
 from graph.store import GraphStore
-from media_paths import cast_composite_path, cast_variant_path
+from media_paths import cast_composite_path, cast_variant_path, entity_image_candidates
 from telemetry import current_phase, current_run_id
 
 
 SERVER_URL = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
 MIN_VALID_SIZE = 10240
+ENTITY_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
 
 
 def _emit_marker(marker_type: str, **fields: object) -> None:
@@ -141028,6 +141386,213 @@ def _build_work_item(graph, project_dir: Path, category: str, entity_id: str) ->
         "out_rel": out_rel,
         "out_abs": out_abs,
     }
+
+
+def _entity_type_for_category(category: str) -> str:
+    if category == "locations":
+        return "location"
+    if category == "props":
+        return "prop"
+    return "cast"
+
+
+def _is_decodable_entity_asset(path: Path) -> bool:
+    if not path.exists() or not path.is_file() or path.stat().st_size <= 0:
+        return False
+    if path.suffix.lower() not in ENTITY_IMAGE_SUFFIXES:
+        return False
+    try:
+        with Image.open(path) as image_file:
+            image_file.verify()
+        return True
+    except (UnidentifiedImageError, OSError, ValueError):
+        return False
+
+
+def _entity_status(graph, category: str, entity_id: str) -> str:
+    if category == "cast":
+        node = graph.cast.get(entity_id)
+        return str(getattr(node, "composite_status", "") or "").strip() if node else ""
+    if category == "locations":
+        node = graph.locations.get(entity_id)
+        return str(getattr(node, "image_status", "") or "").strip() if node else ""
+    if category == "props":
+        node = graph.props.get(entity_id)
+        return str(getattr(node, "image_status", "") or "").strip() if node else ""
+    return ""
+
+
+def _set_entity_status(graph, category: str, entity_id: str, status: str) -> None:
+    if not status:
+        return
+    if category == "cast":
+        node = graph.cast.get(entity_id)
+        if node:
+            node.composite_status = status
+    elif category == "locations":
+        node = graph.locations.get(entity_id)
+        if node:
+            node.image_status = status
+    elif category == "props":
+        node = graph.props.get(entity_id)
+        if node:
+            node.image_status = status
+
+
+def _declared_entity_asset_rel(graph, category: str, entity_id: str) -> str:
+    if category == "cast":
+        node = graph.cast.get(entity_id)
+        return str(getattr(node, "composite_path", "") or "").strip() if node else ""
+    if category == "locations":
+        node = graph.locations.get(entity_id)
+        return str(getattr(node, "primary_image_path", "") or "").strip() if node else ""
+    if category == "props":
+        node = graph.props.get(entity_id)
+        return str(getattr(node, "image_path", "") or "").strip() if node else ""
+    return ""
+
+
+def _expanded_entity_candidate_rels(
+    category: str,
+    entity_id: str,
+    *,
+    declared_rel: str,
+    out_rel: str,
+) -> list[str]:
+    rels: list[str] = []
+    seen: set[str] = set()
+
+    def add(rel: str) -> None:
+        normalized = Path(str(rel or "")).as_posix().lstrip("./")
+        if normalized and normalized not in seen:
+            rels.append(normalized)
+            seen.add(normalized)
+
+    add(declared_rel)
+    add(out_rel)
+    for candidate in entity_image_candidates(_entity_type_for_category(category), entity_id):
+        normalized = Path(candidate).as_posix().lstrip("./")
+        if not normalized:
+            continue
+        if any(token in normalized for token in ("*", "?", "[")):
+            if normalized.endswith(".*"):
+                for suffix in ENTITY_IMAGE_SUFFIXES:
+                    add(f"{normalized[:-2]}{suffix}")
+            continue
+        add(normalized)
+    return rels
+
+
+def _iter_existing_entity_asset_paths(
+    project_dir: Path,
+    category: str,
+    entity_id: str,
+    *,
+    declared_rel: str,
+    out_rel: str,
+) -> list[Path]:
+    paths: list[Path] = []
+    seen: set[Path] = set()
+    for rel in _expanded_entity_candidate_rels(
+        category,
+        entity_id,
+        declared_rel=declared_rel,
+        out_rel=out_rel,
+    ):
+        candidate = project_dir / rel
+        if candidate.suffix.lower() not in ENTITY_IMAGE_SUFFIXES:
+            continue
+        if not _is_decodable_entity_asset(candidate):
+            continue
+        resolved = candidate.resolve()
+        if resolved in seen:
+            continue
+        paths.append(candidate)
+        seen.add(resolved)
+    return paths
+
+
+def _save_image_as_png(source: Path, target: Path) -> bool:
+    try:
+        with Image.open(source) as image_file:
+            if getattr(image_file, "is_animated", False):
+                image_file.seek(0)
+            image = ImageOps.exif_transpose(image_file)
+            has_alpha = image.mode in {"RGBA", "LA"} or "transparency" in image.info
+            if image.mode not in {"RGB", "RGBA"}:
+                image = image.convert("RGBA" if has_alpha else "RGB")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            image.save(target, format="PNG", optimize=True)
+        return _is_decodable_entity_asset(target)
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        print(f"  WARN: unable to canonicalize {source.name} as PNG — {exc}")
+        return False
+
+
+def _remove_stale_entity_asset_files(
+    project_dir: Path,
+    category: str,
+    entity_id: str,
+    *,
+    declared_rel: str,
+    out_rel: str,
+    keep: Path,
+) -> None:
+    keep_resolved = keep.resolve()
+    for rel in _expanded_entity_candidate_rels(
+        category,
+        entity_id,
+        declared_rel=declared_rel,
+        out_rel=out_rel,
+    ):
+        candidate = project_dir / rel
+        if candidate.suffix.lower() not in ENTITY_IMAGE_SUFFIXES:
+            continue
+        try:
+            if candidate.resolve() == keep_resolved:
+                continue
+            if candidate.exists() and candidate.is_file():
+                candidate.unlink()
+        except OSError as exc:
+            print(f"  WARN: unable to remove stale {candidate.name} — {exc}")
+
+
+def _canonicalize_existing_entity_asset(
+    project_dir: Path,
+    graph,
+    category: str,
+    entity_id: str,
+    item: dict,
+) -> Path | None:
+    declared_rel = _declared_entity_asset_rel(graph, category, entity_id)
+    out_rel = str(item["out_rel"])
+    out_abs: Path = item["out_abs"]
+    existing = _iter_existing_entity_asset_paths(
+        project_dir,
+        category,
+        entity_id,
+        declared_rel=declared_rel,
+        out_rel=out_rel,
+    )
+    if not existing:
+        return None
+
+    latest = max(existing, key=lambda path: (path.stat().st_mtime_ns, path.name))
+    keep = latest
+    if latest.resolve() != out_abs.resolve() or latest.suffix.lower() != ".png":
+        if not _save_image_as_png(latest, out_abs):
+            return None
+        keep = out_abs
+
+    _remove_stale_entity_asset_files(
+        project_dir,
+        category,
+        entity_id,
+        declared_rel=declared_rel,
+        out_rel=out_rel,
+        keep=keep,
+    )
+    return keep if _is_decodable_entity_asset(keep) else None
 
 
 async def generate_one(
@@ -141527,12 +142092,15 @@ async def generate_cast_variant_batch(
 
 
 def _mark_graph_asset(graph, category: str, entity_id: str, rel_path: str, *, run_id: str, phase: str) -> None:
+    previous_status = _entity_status(graph, category, entity_id)
     if category == "cast":
         mark_cast_asset(graph, entity_id, rel_path, run_id=run_id, actor="graph_generate_assets", phase=phase)
     elif category == "locations":
         mark_location_asset(graph, entity_id, rel_path, run_id=run_id, actor="graph_generate_assets", phase=phase)
     elif category == "props":
         mark_prop_asset(graph, entity_id, rel_path, run_id=run_id, actor="graph_generate_assets", phase=phase)
+    if previous_status == "user_uploaded":
+        _set_entity_status(graph, category, entity_id, previous_status)
 
 
 def main() -> None:
@@ -141577,6 +142145,26 @@ def main() -> None:
             out_abs: Path = item["out_abs"]
             total += 1
 
+            if args.skip_existing:
+                existing_abs = _canonicalize_existing_entity_asset(
+                    project_dir,
+                    graph,
+                    category,
+                    entity_id,
+                    item,
+                )
+                if existing_abs is not None:
+                    projected_results.append(
+                        {
+                            "success": True,
+                            "existing": True,
+                            "category": category,
+                            "entity_id": entity_id,
+                            "path": str(existing_abs),
+                        }
+                    )
+                    continue
+
             # Honour user uploads — never regenerate over them.
             # `attach_entity_image` (workspace_api.py) marks composites
             # as composite_status="user_uploaded" / image_status=
@@ -141589,7 +142177,7 @@ def main() -> None:
             if category == "cast":
                 entity_obj = graph.cast.get(entity_id)
                 if entity_obj and getattr(entity_obj, "composite_status", "") == "user_uploaded":
-                    if out_abs.exists() and out_abs.stat().st_size >= MIN_VALID_SIZE:
+                    if _is_decodable_entity_asset(out_abs):
                         projected_results.append(
                             {"success": True, "existing": True, "user_uploaded": True,
                              "category": category, "entity_id": entity_id,
@@ -141599,7 +142187,17 @@ def main() -> None:
             elif category == "locations":
                 entity_obj = graph.locations.get(entity_id)
                 if entity_obj and getattr(entity_obj, "image_status", "") == "user_uploaded":
-                    if out_abs.exists() and out_abs.stat().st_size >= MIN_VALID_SIZE:
+                    if _is_decodable_entity_asset(out_abs):
+                        projected_results.append(
+                            {"success": True, "existing": True, "user_uploaded": True,
+                             "category": category, "entity_id": entity_id,
+                             "path": str(out_abs)},
+                        )
+                        continue
+            elif category == "props":
+                entity_obj = graph.props.get(entity_id)
+                if entity_obj and getattr(entity_obj, "image_status", "") == "user_uploaded":
+                    if _is_decodable_entity_asset(out_abs):
                         projected_results.append(
                             {"success": True, "existing": True, "user_uploaded": True,
                              "category": category, "entity_id": entity_id,
@@ -141607,7 +142205,7 @@ def main() -> None:
                         )
                         continue
 
-            if args.skip_existing and out_abs.exists() and out_abs.stat().st_size >= MIN_VALID_SIZE:
+            if args.skip_existing and _is_valid_asset(out_abs):
                 projected_results.append(
                     {
                         "success": True,
@@ -155530,6 +156128,30 @@ class SupabasePersistence:
         )
         return rows[0] if rows else None
 
+    async def delete_asset_by_rel_path(self, project_id: str, rel_path: str) -> dict[str, Any] | None:
+        """Delete a single logical asset-index row.
+
+        Used when an entity upload is normalized from JPG/WebP/etc. to the
+        canonical PNG path. The Storage object may still exist as an orphan,
+        but deleting the index row prevents signed-URL lookup and graph overlay
+        from reviving the stale sibling.
+        """
+        normalized = _normalize_rel_path(rel_path)
+        response = await self._request(
+            "DELETE",
+            f"/rest/v1/{SCREENWIRE_PROJECT_ASSETS_TABLE}",
+            params={
+                "project_id": f"eq.{project_id}",
+                "logical_path": f"eq.{normalized}",
+            },
+            headers=self._headers({"Prefer": "return=representation"}),
+        )
+        try:
+            data = response.json() if response.content else []
+        except Exception:
+            data = []
+        return data[0] if isinstance(data, list) and data else None
+
     async def list_project_assets(
         self,
         project_id: str,
@@ -156234,6 +156856,23 @@ class SupabasePersistence:
                 return
             node = registry[entity_id]
             if not isinstance(node, dict):
+                return
+            path_field = {
+                "cast_asset": "composite_path",
+                "location_asset": "primary_image_path",
+                "prop_asset": "image_path",
+            }.get(asset_kind)
+            canonical_rel = str(node.get(path_field) or "").strip() if path_field else ""
+            if canonical_rel and _normalize_rel_path(canonical_rel) != _normalize_rel_path(rel):
+                log_event(
+                    LOGGER,
+                    logging.DEBUG,
+                    "patch_entity_storage_path_skip_noncanonical",
+                    asset_kind=asset_kind,
+                    entity_id=entity_id,
+                    rel=rel,
+                    canonical_rel=canonical_rel,
+                )
                 return
             node["storage_object_path"] = storage_object_path
             node["storage_bucket"] = storage_bucket
@@ -160522,6 +161161,225 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+```
+
+## `tests/test_entity_media_canonicalization.py`
+
+```python
+from __future__ import annotations
+
+import importlib.machinery
+import importlib.util
+import os
+from io import BytesIO
+from pathlib import Path
+
+from PIL import Image
+
+import server
+import workspace_api
+from graph.store import GraphStore
+from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
+
+
+def _image_bytes(fmt: str = "JPEG", *, color: tuple[int, int, int] = (180, 40, 90)) -> bytes:
+    buffer = BytesIO()
+    image = Image.new("RGB", (96, 96), color)
+    image.save(buffer, format=fmt)
+    return buffer.getvalue()
+
+
+def _write_image(path: Path, fmt: str = "PNG", *, color: tuple[int, int, int] = (40, 90, 180)) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (96, 96), color).save(path, format=fmt)
+
+
+def _load_graph_generate_assets_module():
+    path = Path(__file__).resolve().parents[1] / "skills" / "graph_generate_assets"
+    loader = importlib.machinery.SourceFileLoader("graph_generate_assets_under_test", str(path))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    assert spec is not None
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def test_entity_upload_jpeg_is_saved_as_canonical_png_and_removes_stale_sibling(tmp_path: Path) -> None:
+    stale = workspace_api.entity_upload_path(tmp_path, "cast_nova", "cast", "upload.jpg")
+    _write_image(stale, "JPEG")
+
+    target, stale_rels = server._save_entity_upload_as_png(
+        tmp_path,
+        "cast_nova",
+        "cast",
+        _image_bytes("JPEG"),
+    )
+
+    assert target == workspace_api.entity_upload_path(tmp_path, "cast_nova", "cast", ".png")
+    assert target.exists()
+    assert not stale.exists()
+    assert "cast/composites/cast_nova_ref.jpg" in stale_rels
+    with Image.open(target) as image:
+        assert image.format == "PNG"
+
+
+def test_attach_entity_image_marks_prop_upload_and_replaces_storage_pointer(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    GraphStore(tmp_path).save(graph)
+    target = workspace_api.entity_upload_path(tmp_path, "prop_signal_pager", "prop", ".png")
+    _write_image(target, "PNG")
+
+    monkeypatch.setattr(workspace_api, "sync_graph_snapshot_to_local", lambda *args, **kwargs: None)
+    monkeypatch.setattr(workspace_api, "schedule_graph_persistence", lambda *args, **kwargs: None)
+
+    workspace_api.attach_entity_image(
+        tmp_path,
+        "prop",
+        "prop_signal_pager",
+        target,
+        modified_by="ui_upload",
+        storage_object_path="project-a/props/generated/prop_signal_pager.png",
+        storage_bucket="project-assets",
+    )
+
+    saved = GraphStore(tmp_path).load()
+    prop = saved.props["prop_signal_pager"]
+    assert prop.image_path == "props/generated/prop_signal_pager.png"
+    assert prop.image_status == "user_uploaded"
+    assert prop.storage_object_path == "project-a/props/generated/prop_signal_pager.png"
+    assert prop.storage_bucket == "project-assets"
+
+
+def test_phase4_existing_asset_uses_latest_sibling_and_canonicalizes_to_png(tmp_path: Path) -> None:
+    module = _load_graph_generate_assets_module()
+    graph = build_live_smoke_graph(tmp_path)
+    cast = graph.cast["cast_nova"]
+    cast.composite_path = "cast/composites/cast_nova_ref.jpeg"
+    cast.composite_status = "user_uploaded"
+
+    canonical_png = tmp_path / "cast/composites/cast_nova_ref.png"
+    uploaded_jpeg = tmp_path / "cast/composites/cast_nova_ref.jpeg"
+    _write_image(canonical_png, "PNG", color=(20, 30, 40))
+    _write_image(uploaded_jpeg, "JPEG", color=(200, 180, 30))
+    os.utime(canonical_png, (100, 100))
+    os.utime(uploaded_jpeg, (200, 200))
+
+    item = {
+        "out_rel": "cast/composites/cast_nova_ref.png",
+        "out_abs": canonical_png,
+    }
+
+    selected = module._canonicalize_existing_entity_asset(
+        tmp_path,
+        graph,
+        "cast",
+        "cast_nova",
+        item,
+    )
+
+    assert selected == canonical_png
+    assert canonical_png.exists()
+    assert not uploaded_jpeg.exists()
+    with Image.open(canonical_png) as image:
+        assert image.format == "PNG"
+```
+
+## `tests/test_frame_continuity_ladder.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+
+from PIL import Image
+
+import run_pipeline
+from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
+from workers.supabase_pipeline_worker import JobProgressState
+
+
+def _write_frame(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    image = Image.new("RGB", (640, 360), (30, 60, 90))
+    pixels = image.load()
+    for x in range(0, 640, 8):
+        for y in range(0, 360, 8):
+            pixels[x, y] = ((x * 3) % 255, (y * 5) % 255, (x + y) % 255)
+    image.save(path, format="PNG")
+
+
+def test_selects_previous_same_location_frame_as_ladder_reference(tmp_path: Path, monkeypatch) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    monkeypatch.setattr(run_pipeline, "PROJECT_DIR", tmp_path)
+
+    f001_rel = "frames/composed/f_001_gen.png"
+    _write_frame(tmp_path / f001_rel)
+
+    selected = run_pipeline._select_frame_ladder_reference(
+        graph,
+        "f_002",
+        {"f_001": f001_rel},
+    )
+
+    assert selected == ("f_001", f001_rel)
+
+
+def test_apply_frame_continuity_ladder_promotes_previous_frame_to_primary_input() -> None:
+    prompt_data = {
+        "prompt": "Generate one final cinematic frame.",
+        "storyboard_image": "frames/storyboards/grid_01/f_002.png",
+        "reference_images": [
+            "cast/composites/cast_nova_ref.png",
+            "frames/composed/f_001_gen.png",
+        ],
+    }
+
+    updated = run_pipeline._apply_frame_continuity_ladder(
+        prompt_data,
+        previous_frame_id="f_001",
+        previous_rel="frames/composed/f_001_gen.png",
+    )
+
+    assert updated["storyboard_image"] == "frames/composed/f_001_gen.png"
+    assert updated["reference_images"] == [
+        "frames/storyboards/grid_01/f_002.png",
+        "cast/composites/cast_nova_ref.png",
+    ]
+    assert "CONTINUITY LADDER" in updated["prompt"]
+    assert "f_001" in updated["prompt"]
+
+
+def test_phase5_frame_checkpoint_requests_immediate_sync() -> None:
+    state = JobProgressState(target_phase=5)
+
+    state.apply_checkpoint(
+        {
+            "kind": "frame",
+            "id": "f_001",
+            "status": "succeeded",
+            "path": "frames/composed/f_001_gen.png",
+        }
+    )
+
+    assert state.sync_requested is True
+
+
+def test_non_frame_checkpoint_does_not_request_immediate_sync() -> None:
+    state = JobProgressState(target_phase=4)
+
+    state.apply_checkpoint(
+        {
+            "kind": "cast",
+            "id": "cast_nova",
+            "status": "succeeded",
+            "path": "cast/composites/cast_nova_ref.png",
+        }
+    )
+
+    assert state.sync_requested is False
 ```
 
 ## `tests/test_phase2_node_rep.py`
@@ -169512,6 +170370,7 @@ class JobProgressState:
         self.failed_items: list[dict[str, Any]] = []
         self.completed_keys: set[str] = set()
         self.started_at = _utc_iso()
+        self.sync_requested = False
         self.dirty = True
 
     def _key(self, fields: dict[str, str]) -> str:
@@ -169566,6 +170425,12 @@ class JobProgressState:
                         self.completed_keys.discard(self._key({"kind": stale["kind"], "id": stale["id"]}))
                     self.completed_items = self.completed_items[drop:]
             self.last_completed = entry
+            if (
+                self.target_phase == 5
+                and entry["kind"] == "frame"
+                and str(entry.get("path") or "").strip()
+            ):
+                self.sync_requested = True
         else:
             self.failed_items.append(entry)
         # Once an item finishes the "now doing" pointer should stop pointing
@@ -171245,13 +172110,16 @@ async def _run_claimed_job_body(
             )
 
             now = time.monotonic()
-            if now >= next_sync_not_before and now - last_sync_at >= MID_PHASE_SYNC_INTERVAL_SECONDS:
+            checkpoint_sync_requested = bool(progress_state.sync_requested and now >= next_sync_not_before)
+            periodic_sync_due = now >= next_sync_not_before and now - last_sync_at >= MID_PHASE_SYNC_INTERVAL_SECONDS
+            if checkpoint_sync_requested or periodic_sync_due:
                 try:
+                    progress_state.sync_requested = False
                     sync_result = await persistence.sync_project_tree(project_dir)
                     log_event(
                         LOGGER,
                         logging.INFO,
-                        "worker_mid_phase_sync",
+                        "worker_checkpoint_sync" if checkpoint_sync_requested else "worker_mid_phase_sync",
                         project_id=project_id,
                         job_key=job_key,
                         active_phase=active_phase,
@@ -171261,6 +172129,8 @@ async def _run_claimed_job_body(
                     sync_failures = 0
                     next_sync_not_before = 0.0
                 except Exception as sync_exc:
+                    if checkpoint_sync_requested:
+                        progress_state.sync_requested = True
                     sync_failures += 1
                     backoff = min(30 * (2 ** (sync_failures - 1)), 300)
                     next_sync_not_before = now + backoff
@@ -172573,6 +173443,8 @@ def attach_entity_image(
     target_path: Path,
     *,
     modified_by: str = "ui_upload",
+    storage_object_path: str | None = None,
+    storage_bucket: str | None = None,
 ) -> dict[str, Any]:
     rel_path = target_path.relative_to(project_dir).as_posix()
     is_user_upload = modified_by.startswith("ui_") or modified_by == "user_upload"
@@ -172594,7 +173466,13 @@ def attach_entity_image(
     else:
         updates = {
             "image_path": rel_path,
+            "image_status": composite_status,
         }
+    # Keep the graph's storage pointer aligned with the canonical logical path.
+    # A user upload can replace `*.jpg` with canonical `*.png`; leaving the old
+    # storage pointer lets web-only snapshots keep serving the stale sibling.
+    updates["storage_object_path"] = str(storage_object_path or "").strip() or None
+    updates["storage_bucket"] = str(storage_bucket or "").strip() or None
     updated = patch_graph_node(project_dir, entity_type, entity_id, updates, modified_by=modified_by)
     record_review_entity_change(project_dir, entity_type, entity_id, action="image_updated", image_path=rel_path)
     # User uploads should NOT trigger Phase 4 regen — they ARE the
@@ -176540,11 +177418,15 @@ def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, An
 
 
 def entity_upload_path(project_dir: Path, entity_id: str, entity_type: str, filename_suffix: str) -> Path:
-    ext = Path(filename_suffix).suffix.lower() or ".png"
+    raw = str(filename_suffix or "").strip()
+    ext = raw.lower() if raw.startswith(".") and "/" not in raw and "\\" not in raw else Path(raw).suffix.lower()
+    ext = ext or ".png"
     return project_dir / entity_upload_media_path(entity_type, entity_id, ext)
 
 
 def frame_upload_path(project_dir: Path, frame_id: str, filename_suffix: str) -> Path:
-    ext = Path(filename_suffix).suffix.lower() or ".png"
+    raw = str(filename_suffix or "").strip()
+    ext = raw.lower() if raw.startswith(".") and "/" not in raw and "\\" not in raw else Path(raw).suffix.lower()
+    ext = ext or ".png"
     return project_dir / frame_image_path(frame_id, ext)
 ```

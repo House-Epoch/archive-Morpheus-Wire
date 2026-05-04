@@ -1,10 +1,10 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-04T09:36:13.958715+00:00`
+- Generated at: `2026-05-04T10:17:51.682815+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `103`
-- Internal dependency edges: `253`
-- Standard-library modules referenced: `47`
+- Python modules indexed: `105`
+- Internal dependency edges: `260`
+- Standard-library modules referenced: `48`
 - Third-party packages referenced: `18`
 
 ## Mermaid Graph
@@ -17,54 +17,54 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `server` -> `19` internal imports
 - `web_gateway` -> `13` internal imports
 - `handlers.base` -> `9` internal imports
-- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
-- `handlers` -> `7` internal imports
-- `graph.prompt_assembler` -> `7` internal imports
-- `workers.supabase_pipeline_worker` -> `7` internal imports
 - `graph.cc_parser` -> `7` internal imports
+- `handlers` -> `7` internal imports
+- `workers.supabase_pipeline_worker` -> `7` internal imports
+- `graph.prompt_assembler` -> `7` internal imports
 - `graph.frame_enricher` -> `7` internal imports
-- `graph.continuity_validator` -> `6` internal imports
-- `graph.reference_collector` -> `6` internal imports
+- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
 - `llm.project_tools` -> `6` internal imports
+- `graph.reference_collector` -> `6` internal imports
+- `graph.continuity_validator` -> `6` internal imports
 - `workspace_api` -> `6` internal imports
 - `graph.runtime_state` -> `5` internal imports
 - `handlers.frame` -> `5` internal imports
 - `graph.materializer` -> `4` internal imports
 - `handlers.video_clip` -> `4` internal imports
-- `supabase_persistence` -> `3` internal imports
-- `graph.dialogue_validator` -> `3` internal imports
+- `tests.test_entity_media_canonicalization` -> `4` internal imports
+- `graph.prompt_pair_validator` -> `3` internal imports
 
 ## Highest Fan-In Modules
 
 - `media_paths` <- `17` internal dependents
 - `graph.api` <- `15` internal dependents
+- `graph.store` <- `15` internal dependents
 - `graph.schema` <- `15` internal dependents
-- `graph.store` <- `14` internal dependents
 - `llm.xai_client` <- `13` internal dependents
 - `supabase_persistence` <- `13` internal dependents
 - `usage_tracking` <- `9` internal dependents
-- `graph.prompt_assembler` <- `7` internal dependents
 - `handlers.models` <- `7` internal dependents
+- `workspace_api` <- `7` internal dependents
 - `telemetry` <- `7` internal dependents
-- `workspace_api` <- `6` internal dependents
+- `graph.prompt_assembler` <- `7` internal dependents
 - `graph.field_provenance` <- `6` internal dependents
-- `screenwire_contracts` <- `6` internal dependents
 - `handlers.base` <- `6` internal dependents
-- `graph.reference_collector` <- `5` internal dependents
+- `screenwire_contracts` <- `6` internal dependents
 - `graph.cc_parser` <- `5` internal dependents
 - `runtime_logging` <- `5` internal dependents
-- `graph.runtime_state` <- `4` internal dependents
-- `agent_prompts` <- `4` internal dependents
+- `graph.reference_collector` <- `5` internal dependents
 - `circuit_breaker` <- `4` internal dependents
+- `handlers.reference_pack` <- `4` internal dependents
+- `graph.runtime_state` <- `4` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `89` time(s)
-- `pathlib` referenced `73` time(s)
+- `__future__` referenced `91` time(s)
+- `pathlib` referenced `75` time(s)
 - `typing` referenced `71` time(s)
 - `json` referenced `54` time(s)
+- `os` referenced `51` time(s)
 - `logging` referenced `50` time(s)
-- `os` referenced `50` time(s)
 - `re` referenced `48` time(s)
 - `datetime` referenced `40` time(s)
 - `asyncio` referenced `39` time(s)
@@ -85,8 +85,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `uuid` referenced `5` time(s)
 - `base64` referenced `5` time(s)
 - `contextvars` referenced `4` time(s)
+- `io` referenced `4` time(s)
 - `copy` referenced `3` time(s)
-- `io` referenced `3` time(s)
 - `ast` referenced `2` time(s)
 - `itertools` referenced `2` time(s)
 - `functools` referenced `2` time(s)
@@ -96,14 +96,14 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `atexit` referenced `2` time(s)
 - `signal` referenced `2` time(s)
 - `queue` referenced `2` time(s)
+- `importlib` referenced `2` time(s)
 - `socket` referenced `2` time(s)
 - `weakref` referenced `1` time(s)
-- `difflib` referenced `1` time(s)
 
 ## Third-Party Packages
 
+- `PIL` referenced `15` time(s)
 - `httpx` referenced `15` time(s)
-- `PIL` referenced `14` time(s)
 - `fastapi` referenced `9` time(s)
 - `watchdog` referenced `8` time(s)
 - `dotenv` referenced `7` time(s)
@@ -212,6 +212,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `telemetry` -> `telemetry.py`
 - `tests` -> `tests/__init__.py`
 - `tests.conftest` -> `tests/conftest.py`
+- `tests.test_entity_media_canonicalization` -> `tests/test_entity_media_canonicalization.py`
+- `tests.test_frame_continuity_ladder` -> `tests/test_frame_continuity_ladder.py`
 - `tests.test_phase2_node_rep` -> `tests/test_phase2_node_rep.py`
 - `tests.test_pipeline_smoke_e2e` -> `tests/test_pipeline_smoke_e2e.py`
 - `tests.test_server_phase_gate_routing` -> `tests/test_server_phase_gate_routing.py`
@@ -437,6 +439,13 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `team_console_api` -> `gateway_metrics`
 - `team_console_api` -> `supabase_persistence`
 - `team_console_api` -> `web_gateway`
+- `tests.test_entity_media_canonicalization` -> `graph.store`
+- `tests.test_entity_media_canonicalization` -> `server`
+- `tests.test_entity_media_canonicalization` -> `tests.test_pipeline_smoke_e2e`
+- `tests.test_entity_media_canonicalization` -> `workspace_api`
+- `tests.test_frame_continuity_ladder` -> `run_pipeline`
+- `tests.test_frame_continuity_ladder` -> `tests.test_pipeline_smoke_e2e`
+- `tests.test_frame_continuity_ladder` -> `workers.supabase_pipeline_worker`
 - `tests.test_phase2_node_rep` -> `graph.cc_parser`
 - `tests.test_phase2_node_rep` -> `graph.phase2_node_rep`
 - `tests.test_phase2_node_rep` -> `graph.schema`

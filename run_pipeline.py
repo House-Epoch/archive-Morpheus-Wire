@@ -175,6 +175,12 @@ EXIT_CODE_CONTINUITY_HALTED  = 87
 # without parsing stdout.
 EXIT_CODE_PREFLIGHT_BLOCKED  = 88
 FRAME_GEN_CONCURRENCY = 10
+FRAME_CONTINUITY_LADDER = os.getenv(
+    "MORPHEUSWIRE_FRAME_CONTINUITY_LADDER", "1"
+).strip().lower() not in {"0", "false", "no", "off"}
+FRAME_CONTINUITY_LOOKBACK = max(
+    1, int(os.getenv("MORPHEUSWIRE_FRAME_CONTINUITY_LOOKBACK", "12"))
+)
 VIDEO_GEN_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_CONCURRENCY", "2")))
 VIDEO_REFINE_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_REFINE_CONCURRENCY", "5")))
 VIDEO_GEN_RETRIES = max(1, int(os.getenv("SCREENWIRE_VIDEO_RETRIES", "3")))
@@ -284,6 +290,19 @@ def emit_substage(*, phase: int, stage: str, label: str, **extra: object) -> Non
     parts = [f"[SUBSTAGE]", f"phase={phase}", f"stage={stage}"]
     safe_label = str(label).replace('"', "'")
     parts.append(f'label="{safe_label}"')
+    for key, value in extra.items():
+        if value is None:
+            continue
+        text = str(value)
+        if any(ch.isspace() for ch in text) or "=" in text:
+            text = '"' + text.replace('"', "'") + '"'
+        parts.append(f"{key}={text}")
+    print(" ".join(parts), flush=True)
+
+
+def emit_checkpoint(*, kind: str, item_id: str, status: str, **extra: object) -> None:
+    """Emit a structured item-completion marker for the worker progress sink."""
+    parts = ["[CHECKPOINT]", f"kind={kind}", f"id={item_id}", f"status={status}"]
     for key, value in extra.items():
         if value is None:
             continue
@@ -8120,6 +8139,154 @@ def _run_final_frame_worker(
     }
 
 
+def _frame_primary_location_id(graph: Any, frame_id: str) -> str:
+    frame = graph.frames.get(frame_id)
+    if frame is None:
+        return ""
+    location_id = str(getattr(frame, "location_id", "") or "").strip()
+    if location_id:
+        return location_id
+    scene_id = str(getattr(frame, "scene_id", "") or "").strip()
+    scene = graph.scenes.get(scene_id) if scene_id else None
+    return str(getattr(scene, "location_id", "") or "").strip() if scene is not None else ""
+
+
+def _frame_visible_cast_ids(graph: Any, frame_id: str) -> set[str]:
+    visible: set[str] = set()
+    for key, state in getattr(graph, "cast_frame_states", {}).items():
+        if str(getattr(state, "frame_id", "") or "") == frame_id:
+            cast_id = str(getattr(state, "cast_id", "") or "").strip()
+            if cast_id:
+                visible.add(cast_id)
+    frame = graph.frames.get(frame_id)
+    if frame is not None:
+        for state in getattr(frame, "cast_states", []) or []:
+            cast_id = str(getattr(state, "cast_id", "") or "").strip()
+            if cast_id:
+                visible.add(cast_id)
+    if not visible and frame is not None:
+        scene_id = str(getattr(frame, "scene_id", "") or "").strip()
+        scene = graph.scenes.get(scene_id) if scene_id else None
+        for cast_id in getattr(scene, "cast_present", []) or []:
+            cast_id = str(cast_id or "").strip()
+            if cast_id:
+                visible.add(cast_id)
+    return visible
+
+
+def _field_text(obj: Any, field: str) -> str:
+    return str(getattr(obj, field, "") or "").strip()
+
+
+def _frame_ladder_score(graph: Any, frame_id: str, candidate_id: str, distance: int) -> int:
+    frame = graph.frames.get(frame_id)
+    candidate = graph.frames.get(candidate_id)
+    if frame is None or candidate is None:
+        return -10_000
+    score = 0
+    if _field_text(frame, "previous_frame_id") == candidate_id:
+        score += 120
+    if bool(getattr(frame, "continuity_chain", False)) and distance == 1:
+        score += 80
+    if _field_text(frame, "scene_id") and _field_text(frame, "scene_id") == _field_text(candidate, "scene_id"):
+        score += 50
+    current_cast = _frame_visible_cast_ids(graph, frame_id)
+    candidate_cast = _frame_visible_cast_ids(graph, candidate_id)
+    if current_cast and candidate_cast:
+        overlap = current_cast.intersection(candidate_cast)
+        score += len(overlap) * 18
+        if current_cast == candidate_cast:
+            score += 14
+    if _field_text(frame, "time_of_day") and _field_text(frame, "time_of_day") == _field_text(candidate, "time_of_day"):
+        score += 8
+
+    frame_comp = getattr(frame, "composition", None)
+    candidate_comp = getattr(candidate, "composition", None)
+    for field, weight in (("shot", 8), ("angle", 5), ("focus", 5), ("movement", 3)):
+        if _field_text(frame_comp, field) and _field_text(frame_comp, field) == _field_text(candidate_comp, field):
+            score += weight
+
+    frame_bg = getattr(frame, "background", None)
+    candidate_bg = getattr(candidate, "background", None)
+    if _field_text(frame_bg, "camera_facing") and _field_text(frame_bg, "camera_facing") == _field_text(candidate_bg, "camera_facing"):
+        score += 10
+
+    score -= min(distance, FRAME_CONTINUITY_LOOKBACK) * 2
+    return score
+
+
+def _select_frame_ladder_reference(
+    graph: Any,
+    frame_id: str,
+    available_refs: dict[str, str],
+) -> tuple[str, str] | None:
+    location_id = _frame_primary_location_id(graph, frame_id)
+    if not location_id or not available_refs:
+        return None
+    order = list(getattr(graph, "frame_order", []) or [])
+    try:
+        current_idx = order.index(frame_id)
+    except ValueError:
+        return None
+    candidates: list[tuple[int, int, str, str]] = []
+    for distance, candidate_id in enumerate(reversed(order[:current_idx]), start=1):
+        if distance > FRAME_CONTINUITY_LOOKBACK:
+            break
+        candidate_rel = available_refs.get(candidate_id)
+        if not candidate_rel:
+            continue
+        if _frame_primary_location_id(graph, candidate_id) != location_id:
+            continue
+        candidate_path = PROJECT_DIR / candidate_rel
+        if not candidate_path.exists() or candidate_path.stat().st_size <= 1000:
+            continue
+        score = _frame_ladder_score(graph, frame_id, candidate_id, distance)
+        candidates.append((score, -distance, candidate_id, candidate_rel))
+    if not candidates:
+        return None
+    _score, _neg_distance, selected_id, selected_rel = max(candidates)
+    return selected_id, selected_rel
+
+
+def _apply_frame_continuity_ladder(
+    prompt_data: dict,
+    *,
+    previous_frame_id: str,
+    previous_rel: str,
+) -> dict:
+    updated = dict(prompt_data)
+    original_storyboard = str(updated.get("storyboard_image") or "").strip()
+    refs: list[str] = []
+    seen: set[str] = set()
+
+    def add_ref(rel: str) -> None:
+        normalized = str(rel or "").strip()
+        if normalized and normalized != previous_rel and normalized not in seen:
+            refs.append(normalized)
+            seen.add(normalized)
+
+    if original_storyboard:
+        add_ref(original_storyboard)
+    for rel in list(updated.get("reference_images") or []):
+        add_ref(str(rel))
+
+    updated["storyboard_image"] = previous_rel
+    updated["reference_images"] = refs
+    updated["continuity_ladder_reference"] = {
+        "frame_id": previous_frame_id,
+        "path": previous_rel,
+    }
+    ladder_lines = [
+        "",
+        "CONTINUITY LADDER:",
+        f"Use the primary image input from {previous_frame_id} as the closest same-location continuity lock.",
+        "Preserve the established architecture, lighting direction, background geography, character identities, wardrobe, seating or standing positions, scale, and relative blocking unless this frame explicitly changes them.",
+        "Change only the action, expression, camera move, or framing required by the current frame packet.",
+    ]
+    updated["prompt"] = str(updated.get("prompt") or "").rstrip() + "\n".join(ladder_lines)
+    return updated
+
+
 _SENSITIVE_FRAME_TOKENS = (
     "vial",
     "dropper",
@@ -8147,7 +8314,13 @@ def _frame_prompt_requires_sensitive_context(prompt_data: dict) -> bool:
 
 
 def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
-    """Generate final frames with a continuously topped-up worker pool."""
+    """Generate final frames.
+
+    Default mode is a sequential continuity ladder: each frame can use the
+    closest already-rendered prior frame from the same primary location as the
+    primary composition input. Set MORPHEUSWIRE_FRAME_CONTINUITY_LADDER=0 to
+    return to the older continuously topped-up worker pool.
+    """
     from graph.prompt_assembler import assemble_image_prompt
     from graph.runtime_state import mark_frame_composed, project_relative_path, save_graph_projection
     from graph.store import GraphStore
@@ -8163,8 +8336,67 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     failed = 0
     total = len(graph.frame_order)
     graph_dirty = False
+    available_frame_refs: dict[str, str] = {}
 
     pending_jobs: list[tuple[int, str, str, dict]] = []
+
+    def _handle_worker_completion(job_idx: int, job_frame_id: str, worker_result: dict | None, exc: Exception | None) -> None:
+        nonlocal failed, generated, graph_dirty
+        if exc is not None:
+            failed += 1
+            log_err(f"  [{job_idx}/{total}] {job_frame_id}: final frame generation crashed: {exc}")
+            return
+
+        assert worker_result is not None
+        worker_out_path = worker_result["out_path"]
+        if worker_result["returncode"] == 0 and worker_out_path.exists() and worker_out_path.stat().st_size > 1000:
+            storyboard_ref = worker_result["storyboard_ref"]
+            other_refs = worker_result["other_refs"]
+            normalized_refs = [
+                ref for ref in (
+                    [project_relative_path(PROJECT_DIR, storyboard_ref)] if storyboard_ref else []
+                ) + [
+                    project_relative_path(PROJECT_DIR, ref) for ref in other_refs
+                ]
+                if ref
+            ]
+            mark_frame_composed(
+                graph,
+                job_frame_id,
+                worker_result["out_rel"],
+                refs_used=normalized_refs,
+                run_id=PIPELINE_RUN_ID,
+                actor="frame_generation",
+                phase=os.environ.get(PHASE_ENV, ""),
+            )
+            available_frame_refs[job_frame_id] = worker_result["out_rel"]
+            generated += 1
+            graph_dirty = True
+            return
+
+        # Previously this branch just logged "final frame generation failed"
+        # and swallowed stdout/stderr from the sw_generate_frame subprocess,
+        # so production frame-gen runs showed 13/13 failed with no way to
+        # tell whether it was a missing ref image, a 5xx from Replicate, a
+        # sidecar-url misconfig, or something else. Attach the actual
+        # return-code and the tail of stderr (or stdout if stderr was
+        # empty) so Phase 5 failures are diagnosable from Railway logs.
+        failed += 1
+        rc = worker_result.get("returncode")
+        err_blob = str(worker_result.get("stderr") or "").strip()
+        out_blob = str(worker_result.get("stdout") or "").strip()
+        detail = err_blob or out_blob
+        if detail:
+            tail = "\n".join(detail.splitlines()[-6:])[-800:]
+            log_err(
+                f"  [{job_idx}/{total}] {job_frame_id}: final frame generation failed "
+                f"(exit={rc})\n{tail}"
+            )
+        else:
+            log_err(
+                f"  [{job_idx}/{total}] {job_frame_id}: final frame generation failed "
+                f"(exit={rc}, no stderr/stdout)"
+            )
 
     for i, frame_id in enumerate(graph.frame_order, 1):
         out_rel = frame_image_path(frame_id)
@@ -8180,20 +8412,60 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 phase=os.environ.get(PHASE_ENV, ""),
             )
             skipped += 1
+            available_frame_refs[frame_id] = out_rel
             log(f"  [{i}/{total}] {frame_id}: composed frame exists ({out_path.stat().st_size:,}B) — skipping")
             graph_dirty = True
+            if FRAME_CONTINUITY_LADDER and not dry_run:
+                save_graph_projection(graph, PROJECT_DIR, store=store)
+                graph_dirty = False
             continue
 
         prompt_data = assemble_image_prompt(graph, frame_id, project_dir=PROJECT_DIR)
+        ladder_ref = None
+        if FRAME_CONTINUITY_LADDER:
+            ladder_ref = _select_frame_ladder_reference(graph, frame_id, available_frame_refs)
+            if ladder_ref:
+                previous_frame_id, previous_rel = ladder_ref
+                prompt_data = _apply_frame_continuity_ladder(
+                    prompt_data,
+                    previous_frame_id=previous_frame_id,
+                    previous_rel=previous_rel,
+                )
 
         if dry_run:
+            ladder_text = f", ladder={ladder_ref[0]}" if ladder_ref else ""
             log(
                 f"  [{i}/{total}] [DRY-RUN] Would generate {frame_id} "
                 f"{'with storyboard + ' if prompt_data.get('storyboard_image') else 'with '}"
-                f"{len(list(prompt_data.get('reference_images') or []))} ref(s)",
+                f"{len(list(prompt_data.get('reference_images') or []))} ref(s){ladder_text}",
                 YELLOW,
             )
             generated += 1
+            continue
+
+        if FRAME_CONTINUITY_LADDER:
+            ladder_text = f" · continuity input {ladder_ref[0]}" if ladder_ref else " · no same-location continuity input"
+            log(
+                f"  [{i}/{total}] {frame_id}: generating final frame sequentially "
+                f"{'storyboard+' if prompt_data.get('storyboard_image') else ''}"
+                f"{len(list(prompt_data.get('reference_images') or []))} refs{ladder_text}"
+            )
+            try:
+                worker_result = _run_final_frame_worker(frame_id, prompt_data, out_rel)
+                _handle_worker_completion(i, frame_id, worker_result, None)
+            except Exception as exc:
+                _handle_worker_completion(i, frame_id, None, exc)
+            if graph_dirty:
+                save_graph_projection(graph, PROJECT_DIR, store=store)
+                graph_dirty = False
+                if frame_id in available_frame_refs:
+                    emit_checkpoint(
+                        kind="frame",
+                        item_id=frame_id,
+                        status="succeeded",
+                        path=available_frame_refs[frame_id],
+                        graph_saved="true",
+                    )
             continue
 
         log(
@@ -8204,63 +8476,6 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
         pending_jobs.append((i, frame_id, out_rel, prompt_data))
 
     if not dry_run and pending_jobs:
-        def _handle_worker_completion(job_idx: int, job_frame_id: str, worker_result: dict | None, exc: Exception | None) -> None:
-            nonlocal failed, generated, graph_dirty
-            if exc is not None:
-                failed += 1
-                log_err(f"  [{job_idx}/{total}] {job_frame_id}: final frame generation crashed: {exc}")
-                return
-
-            assert worker_result is not None
-            worker_out_path = worker_result["out_path"]
-            if worker_result["returncode"] == 0 and worker_out_path.exists() and worker_out_path.stat().st_size > 1000:
-                storyboard_ref = worker_result["storyboard_ref"]
-                other_refs = worker_result["other_refs"]
-                normalized_refs = [
-                    ref for ref in (
-                        [project_relative_path(PROJECT_DIR, storyboard_ref)] if storyboard_ref else []
-                    ) + [
-                        project_relative_path(PROJECT_DIR, ref) for ref in other_refs
-                    ]
-                    if ref
-                ]
-                mark_frame_composed(
-                    graph,
-                    job_frame_id,
-                    worker_result["out_rel"],
-                    refs_used=normalized_refs,
-                    run_id=PIPELINE_RUN_ID,
-                    actor="frame_generation",
-                    phase=os.environ.get(PHASE_ENV, ""),
-                )
-                generated += 1
-                graph_dirty = True
-                return
-
-            # Previously this branch just logged "final frame generation failed"
-            # and swallowed stdout/stderr from the sw_generate_frame subprocess,
-            # so production frame-gen runs showed 13/13 failed with no way to
-            # tell whether it was a missing ref image, a 5xx from Replicate, a
-            # sidecar-url misconfig, or something else. Attach the actual
-            # return-code and the tail of stderr (or stdout if stderr was
-            # empty) so Phase 4 failures are diagnosable from Railway logs.
-            failed += 1
-            rc = worker_result.get("returncode")
-            err_blob = str(worker_result.get("stderr") or "").strip()
-            out_blob = str(worker_result.get("stdout") or "").strip()
-            detail = err_blob or out_blob
-            if detail:
-                tail = "\n".join(detail.splitlines()[-6:])[-800:]
-                log_err(
-                    f"  [{job_idx}/{total}] {job_frame_id}: final frame generation failed "
-                    f"(exit={rc})\n{tail}"
-                )
-            else:
-                log_err(
-                    f"  [{job_idx}/{total}] {job_frame_id}: final frame generation failed "
-                    f"(exit={rc}, no stderr/stdout)"
-                )
-
         with ThreadPoolExecutor(max_workers=min(FRAME_GEN_CONCURRENCY, len(pending_jobs))) as executor:
             pending_iter = iter(pending_jobs)
             active_futures: dict = {}
@@ -8304,8 +8519,8 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
 
 
 def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 5 -- Generate final frames with a continuous worker pool."""
-    log_header("PHASE 5 -- Continuous Final Frame Generation")
+    """Phase 5 -- Generate final frames."""
+    log_header("PHASE 5 -- Final Frame Generation")
     emit_substage(phase=5, stage="5", label="Generating final frames")
     timer = Timer()
     phase_timers["phase_5"] = timer
@@ -8375,7 +8590,13 @@ def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
             log_warn(f"  Storyboards: {', '.join(audit['missing_storyboards'])}")
             log("Proceeding without those storyboard guidance refs; prompts will fall back to core refs.")
 
-    log(f"Generating final frames with a continuously topped-up pool ({FRAME_GEN_CONCURRENCY} concurrent workers)...")
+    if FRAME_CONTINUITY_LADDER:
+        log(
+            "Generating final frames with the sequential continuity ladder "
+            f"(same-location lookback={FRAME_CONTINUITY_LOOKBACK})..."
+        )
+    else:
+        log(f"Generating final frames with a continuously topped-up pool ({FRAME_GEN_CONCURRENCY} concurrent workers)...")
     generated, skipped, failed = _generate_final_frames(dry_run)
     log_ok(f"Final frame generation done: {generated} generated, {skipped} skipped, {failed} failed")
 

@@ -484,6 +484,8 @@ def attach_entity_image(
     target_path: Path,
     *,
     modified_by: str = "ui_upload",
+    storage_object_path: str | None = None,
+    storage_bucket: str | None = None,
 ) -> dict[str, Any]:
     rel_path = target_path.relative_to(project_dir).as_posix()
     is_user_upload = modified_by.startswith("ui_") or modified_by == "user_upload"
@@ -505,7 +507,13 @@ def attach_entity_image(
     else:
         updates = {
             "image_path": rel_path,
+            "image_status": composite_status,
         }
+    # Keep the graph's storage pointer aligned with the canonical logical path.
+    # A user upload can replace `*.jpg` with canonical `*.png`; leaving the old
+    # storage pointer lets web-only snapshots keep serving the stale sibling.
+    updates["storage_object_path"] = str(storage_object_path or "").strip() or None
+    updates["storage_bucket"] = str(storage_bucket or "").strip() or None
     updated = patch_graph_node(project_dir, entity_type, entity_id, updates, modified_by=modified_by)
     record_review_entity_change(project_dir, entity_type, entity_id, action="image_updated", image_path=rel_path)
     # User uploads should NOT trigger Phase 4 regen — they ARE the
@@ -4451,10 +4459,14 @@ def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, An
 
 
 def entity_upload_path(project_dir: Path, entity_id: str, entity_type: str, filename_suffix: str) -> Path:
-    ext = Path(filename_suffix).suffix.lower() or ".png"
+    raw = str(filename_suffix or "").strip()
+    ext = raw.lower() if raw.startswith(".") and "/" not in raw and "\\" not in raw else Path(raw).suffix.lower()
+    ext = ext or ".png"
     return project_dir / entity_upload_media_path(entity_type, entity_id, ext)
 
 
 def frame_upload_path(project_dir: Path, frame_id: str, filename_suffix: str) -> Path:
-    ext = Path(filename_suffix).suffix.lower() or ".png"
+    raw = str(filename_suffix or "").strip()
+    ext = raw.lower() if raw.startswith(".") and "/" not in raw and "\\" not in raw else Path(raw).suffix.lower()
+    ext = ext or ".png"
     return project_dir / frame_image_path(frame_id, ext)

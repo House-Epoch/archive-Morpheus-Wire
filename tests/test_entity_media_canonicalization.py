@@ -1,0 +1,119 @@
+from __future__ import annotations
+
+import importlib.machinery
+import importlib.util
+import os
+from io import BytesIO
+from pathlib import Path
+
+from PIL import Image
+
+import server
+import workspace_api
+from graph.store import GraphStore
+from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
+
+
+def _image_bytes(fmt: str = "JPEG", *, color: tuple[int, int, int] = (180, 40, 90)) -> bytes:
+    buffer = BytesIO()
+    image = Image.new("RGB", (96, 96), color)
+    image.save(buffer, format=fmt)
+    return buffer.getvalue()
+
+
+def _write_image(path: Path, fmt: str = "PNG", *, color: tuple[int, int, int] = (40, 90, 180)) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (96, 96), color).save(path, format=fmt)
+
+
+def _load_graph_generate_assets_module():
+    path = Path(__file__).resolve().parents[1] / "skills" / "graph_generate_assets"
+    loader = importlib.machinery.SourceFileLoader("graph_generate_assets_under_test", str(path))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    assert spec is not None
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def test_entity_upload_jpeg_is_saved_as_canonical_png_and_removes_stale_sibling(tmp_path: Path) -> None:
+    stale = workspace_api.entity_upload_path(tmp_path, "cast_nova", "cast", "upload.jpg")
+    _write_image(stale, "JPEG")
+
+    target, stale_rels = server._save_entity_upload_as_png(
+        tmp_path,
+        "cast_nova",
+        "cast",
+        _image_bytes("JPEG"),
+    )
+
+    assert target == workspace_api.entity_upload_path(tmp_path, "cast_nova", "cast", ".png")
+    assert target.exists()
+    assert not stale.exists()
+    assert "cast/composites/cast_nova_ref.jpg" in stale_rels
+    with Image.open(target) as image:
+        assert image.format == "PNG"
+
+
+def test_attach_entity_image_marks_prop_upload_and_replaces_storage_pointer(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    GraphStore(tmp_path).save(graph)
+    target = workspace_api.entity_upload_path(tmp_path, "prop_signal_pager", "prop", ".png")
+    _write_image(target, "PNG")
+
+    monkeypatch.setattr(workspace_api, "sync_graph_snapshot_to_local", lambda *args, **kwargs: None)
+    monkeypatch.setattr(workspace_api, "schedule_graph_persistence", lambda *args, **kwargs: None)
+
+    workspace_api.attach_entity_image(
+        tmp_path,
+        "prop",
+        "prop_signal_pager",
+        target,
+        modified_by="ui_upload",
+        storage_object_path="project-a/props/generated/prop_signal_pager.png",
+        storage_bucket="project-assets",
+    )
+
+    saved = GraphStore(tmp_path).load()
+    prop = saved.props["prop_signal_pager"]
+    assert prop.image_path == "props/generated/prop_signal_pager.png"
+    assert prop.image_status == "user_uploaded"
+    assert prop.storage_object_path == "project-a/props/generated/prop_signal_pager.png"
+    assert prop.storage_bucket == "project-assets"
+
+
+def test_phase4_existing_asset_uses_latest_sibling_and_canonicalizes_to_png(tmp_path: Path) -> None:
+    module = _load_graph_generate_assets_module()
+    graph = build_live_smoke_graph(tmp_path)
+    cast = graph.cast["cast_nova"]
+    cast.composite_path = "cast/composites/cast_nova_ref.jpeg"
+    cast.composite_status = "user_uploaded"
+
+    canonical_png = tmp_path / "cast/composites/cast_nova_ref.png"
+    uploaded_jpeg = tmp_path / "cast/composites/cast_nova_ref.jpeg"
+    _write_image(canonical_png, "PNG", color=(20, 30, 40))
+    _write_image(uploaded_jpeg, "JPEG", color=(200, 180, 30))
+    os.utime(canonical_png, (100, 100))
+    os.utime(uploaded_jpeg, (200, 200))
+
+    item = {
+        "out_rel": "cast/composites/cast_nova_ref.png",
+        "out_abs": canonical_png,
+    }
+
+    selected = module._canonicalize_existing_entity_asset(
+        tmp_path,
+        graph,
+        "cast",
+        "cast_nova",
+        item,
+    )
+
+    assert selected == canonical_png
+    assert canonical_png.exists()
+    assert not uploaded_jpeg.exists()
+    with Image.open(canonical_png) as image:
+        assert image.format == "PNG"

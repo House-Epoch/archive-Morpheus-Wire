@@ -901,6 +901,30 @@ class SupabasePersistence:
         )
         return rows[0] if rows else None
 
+    async def delete_asset_by_rel_path(self, project_id: str, rel_path: str) -> dict[str, Any] | None:
+        """Delete a single logical asset-index row.
+
+        Used when an entity upload is normalized from JPG/WebP/etc. to the
+        canonical PNG path. The Storage object may still exist as an orphan,
+        but deleting the index row prevents signed-URL lookup and graph overlay
+        from reviving the stale sibling.
+        """
+        normalized = _normalize_rel_path(rel_path)
+        response = await self._request(
+            "DELETE",
+            f"/rest/v1/{SCREENWIRE_PROJECT_ASSETS_TABLE}",
+            params={
+                "project_id": f"eq.{project_id}",
+                "logical_path": f"eq.{normalized}",
+            },
+            headers=self._headers({"Prefer": "return=representation"}),
+        )
+        try:
+            data = response.json() if response.content else []
+        except Exception:
+            data = []
+        return data[0] if isinstance(data, list) and data else None
+
     async def list_project_assets(
         self,
         project_id: str,
@@ -1605,6 +1629,23 @@ class SupabasePersistence:
                 return
             node = registry[entity_id]
             if not isinstance(node, dict):
+                return
+            path_field = {
+                "cast_asset": "composite_path",
+                "location_asset": "primary_image_path",
+                "prop_asset": "image_path",
+            }.get(asset_kind)
+            canonical_rel = str(node.get(path_field) or "").strip() if path_field else ""
+            if canonical_rel and _normalize_rel_path(canonical_rel) != _normalize_rel_path(rel):
+                log_event(
+                    LOGGER,
+                    logging.DEBUG,
+                    "patch_entity_storage_path_skip_noncanonical",
+                    asset_kind=asset_kind,
+                    entity_id=entity_id,
+                    rel=rel,
+                    canonical_rel=canonical_rel,
+                )
                 return
             node["storage_object_path"] = storage_object_path
             node["storage_bucket"] = storage_bucket

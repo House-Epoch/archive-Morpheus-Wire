@@ -514,6 +514,7 @@ class JobProgressState:
         self.failed_items: list[dict[str, Any]] = []
         self.completed_keys: set[str] = set()
         self.started_at = _utc_iso()
+        self.sync_requested = False
         self.dirty = True
 
     def _key(self, fields: dict[str, str]) -> str:
@@ -568,6 +569,12 @@ class JobProgressState:
                         self.completed_keys.discard(self._key({"kind": stale["kind"], "id": stale["id"]}))
                     self.completed_items = self.completed_items[drop:]
             self.last_completed = entry
+            if (
+                self.target_phase == 5
+                and entry["kind"] == "frame"
+                and str(entry.get("path") or "").strip()
+            ):
+                self.sync_requested = True
         else:
             self.failed_items.append(entry)
         # Once an item finishes the "now doing" pointer should stop pointing
@@ -2247,13 +2254,16 @@ async def _run_claimed_job_body(
             )
 
             now = time.monotonic()
-            if now >= next_sync_not_before and now - last_sync_at >= MID_PHASE_SYNC_INTERVAL_SECONDS:
+            checkpoint_sync_requested = bool(progress_state.sync_requested and now >= next_sync_not_before)
+            periodic_sync_due = now >= next_sync_not_before and now - last_sync_at >= MID_PHASE_SYNC_INTERVAL_SECONDS
+            if checkpoint_sync_requested or periodic_sync_due:
                 try:
+                    progress_state.sync_requested = False
                     sync_result = await persistence.sync_project_tree(project_dir)
                     log_event(
                         LOGGER,
                         logging.INFO,
-                        "worker_mid_phase_sync",
+                        "worker_checkpoint_sync" if checkpoint_sync_requested else "worker_mid_phase_sync",
                         project_id=project_id,
                         job_key=job_key,
                         active_phase=active_phase,
@@ -2263,6 +2273,8 @@ async def _run_claimed_job_body(
                     sync_failures = 0
                     next_sync_not_before = 0.0
                 except Exception as sync_exc:
+                    if checkpoint_sync_requested:
+                        progress_state.sync_requested = True
                     sync_failures += 1
                     backoff = min(30 * (2 ** (sync_failures - 1)), 300)
                     next_sync_not_before = now + backoff

@@ -23,6 +23,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from pathlib import Path
 from typing import Any, Optional
 
@@ -49,6 +50,7 @@ from llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from media_paths import (
     cast_composites_dir,
     cast_id_from_composite_path,
+    entity_image_candidates,
     entity_descriptor_from_relative_path,
     frame_composed_dir,
     frame_id_from_frame_image_path,
@@ -1948,18 +1950,139 @@ def _project_file_url(rel_path: str | Path | None) -> str | None:
     return url
 
 
-async def _sync_project_asset_if_needed(project_dir: Path, rel_path: str | Path) -> None:
-    normalized = Path(rel_path).as_posix().lstrip("./")
-    if not normalized or not should_persist_rel_path(normalized):
+_ENTITY_UPLOAD_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+
+
+def _entity_image_candidate_rels(entity_type: str, entity_id: str) -> list[str]:
+    rels: list[str] = []
+    seen: set[str] = set()
+    for candidate in entity_image_candidates(entity_type, entity_id):
+        normalized = Path(candidate).as_posix().lstrip("./")
+        if not normalized:
+            continue
+        if any(token in normalized for token in ("*", "?", "[")):
+            if normalized.endswith(".*"):
+                expanded = [
+                    f"{normalized[:-2]}{suffix}"
+                    for suffix in _ENTITY_UPLOAD_IMAGE_SUFFIXES
+                ]
+            else:
+                expanded = []
+        else:
+            expanded = [normalized]
+        for rel in expanded:
+            if rel and rel not in seen:
+                rels.append(rel)
+                seen.add(rel)
+    return rels
+
+
+def _remove_stale_entity_image_files(
+    project_dir: Path,
+    entity_type: str,
+    entity_id: str,
+    *,
+    keep: Path,
+) -> list[str]:
+    keep_resolved = keep.resolve()
+    removed: list[str] = []
+    for rel in _entity_image_candidate_rels(entity_type, entity_id):
+        candidate = project_dir / rel
+        if candidate.suffix.lower() not in _ENTITY_UPLOAD_IMAGE_SUFFIXES:
+            continue
+        try:
+            if candidate.resolve() == keep_resolved:
+                continue
+            if not candidate.exists() or not candidate.is_file():
+                continue
+            candidate.unlink()
+            removed.append(rel)
+        except OSError as exc:
+            log_exception_with_context(
+                "EntityUpload",
+                "stale_entity_image_unlink_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_dir.name,
+                entity_id=entity_id,
+                rel_path=rel,
+            )
+    return removed
+
+
+def _save_entity_upload_as_png(
+    project_dir: Path,
+    entity_id: str,
+    entity_type: str,
+    raw_bytes: bytes,
+) -> tuple[Path, list[str]]:
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded image is empty")
+
+    target = entity_upload_path(project_dir, entity_id, entity_type, ".png")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    stale_rel_paths = [
+        rel
+        for rel in _entity_image_candidate_rels(entity_type, entity_id)
+        if rel != target.relative_to(project_dir).as_posix()
+    ]
+
+    try:
+        with Image.open(BytesIO(raw_bytes)) as source:
+            if getattr(source, "is_animated", False):
+                source.seek(0)
+            image = ImageOps.exif_transpose(source)
+            has_alpha = image.mode in {"RGBA", "LA"} or "transparency" in image.info
+            if image.mode not in {"RGB", "RGBA"}:
+                image = image.convert("RGBA" if has_alpha else "RGB")
+            image.save(target, format="PNG", optimize=True)
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=415, detail=f"Unable to decode uploaded image: {exc}") from exc
+
+    _remove_stale_entity_image_files(
+        project_dir,
+        entity_type,
+        entity_id,
+        keep=target,
+    )
+    return target, stale_rel_paths
+
+
+async def _delete_stale_project_assets_if_needed(project_dir: Path, rel_paths: list[str]) -> None:
+    if not rel_paths:
         return
     persistence = get_supabase_persistence(http_client)
-    if persistence is None:
+    delete_asset = getattr(persistence, "delete_asset_by_rel_path", None) if persistence is not None else None
+    if delete_asset is None:
         return
+    for rel in rel_paths:
+        if not should_persist_rel_path(rel):
+            continue
+        try:
+            await delete_asset(project_dir.name, rel)
+        except Exception as exc:
+            log_exception_with_context(
+                "SupabasePersistence",
+                "stale_entity_asset_row_delete_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_dir.name,
+                asset_path=rel,
+            )
+
+
+async def _sync_project_asset_if_needed(project_dir: Path, rel_path: str | Path) -> dict[str, Any] | None:
+    normalized = Path(rel_path).as_posix().lstrip("./")
+    if not normalized or not should_persist_rel_path(normalized):
+        return None
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        return None
     target = (project_dir / normalized).resolve()
     if not target.exists() or not target.is_file():
-        return
+        return None
     try:
-        await persistence.ensure_asset_synced(project_dir, normalized, local_path=target)
+        return await persistence.ensure_asset_synced(project_dir, normalized, local_path=target)
     except Exception as exc:
         log_exception_with_context(
             "SupabasePersistence",
@@ -1969,6 +2092,7 @@ async def _sync_project_asset_if_needed(project_dir: Path, rel_path: str | Path)
             project_id=project_dir.name,
             asset_path=normalized,
         )
+    return None
 
 
 _MEDIA_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".mov"}
@@ -4041,7 +4165,8 @@ async def _overlay_asset_index_onto_local_graph(
     decisions: list[str] = []
     for row in rows:
         logical = str(row.get("logical_path") or "")
-        parsed = _parse_logical_path_for_overlay(logical)
+        logical_norm = Path(logical).as_posix().lstrip("./")
+        parsed = _parse_logical_path_for_overlay(logical_norm)
         if parsed is None:
             decisions.append(f"skip_unparsed:{logical}")
             continue
@@ -4076,8 +4201,18 @@ async def _overlay_asset_index_onto_local_graph(
         if not isinstance(node, dict):
             decisions.append(f"skip_node_missing:{collection_name}/{node_id}")
             continue
+        entity_path_field = {
+            "cast": "composite_path",
+            "locations": "primary_image_path",
+            "props": "image_path",
+        }.get(collection_name)
+        if entity_path_field:
+            canonical_rel = Path(str(node.get(entity_path_field) or "").strip()).as_posix().lstrip("./")
+            if canonical_rel and canonical_rel != logical_norm:
+                decisions.append(f"skip_noncanonical_entity_asset:{collection_name}/{node_id}:{logical_norm}")
+                continue
         existing_sop = node.get("storage_object_path")
-        if not existing_sop:
+        if not existing_sop or (entity_path_field and existing_sop != object_path):
             node["storage_object_path"] = object_path
             changed = True
             decisions.append(f"patched_sop:{collection_name}/{node_id}")
@@ -6537,22 +6672,13 @@ async def upload_entity_image(project_id: str, entity_id: str, image: UploadFile
     # Force every upload to the canonical .png path so it OVERWRITES
     # any prior generated composite. PIL handles JPEG/WEBP/etc. → PNG
     # transparently. Pure-PNG uploads round-trip with no quality loss.
-    target = entity_upload_path(PROJECT_DIR, entity_id, entity["type"], ".png")
-    target.parent.mkdir(parents=True, exist_ok=True)
     raw_bytes = await image.read()
-    try:
-        from io import BytesIO
-        from PIL import Image as _PILImage
-        with _PILImage.open(BytesIO(raw_bytes)) as _img:
-            if _img.mode not in {"RGB", "RGBA"}:
-                _img = _img.convert("RGBA" if "A" in _img.mode else "RGB")
-            _img.save(target, format="PNG")
-    except Exception:
-        # If PIL can't open it (corrupt / unsupported format) write the
-        # raw bytes anyway so the user at least sees what they uploaded;
-        # the next pipeline phase will surface a friendlier error than
-        # silently swallowing the upload.
-        target.write_bytes(raw_bytes)
+    target, stale_rel_paths = _save_entity_upload_as_png(
+        PROJECT_DIR,
+        entity_id,
+        entity["type"],
+        raw_bytes,
+    )
 
     # Tag the uploaded image with the entity name IN-LINE, before the
     # Supabase sync. The Sentinel watcher is race-prone (watchdog fires
@@ -6579,8 +6705,17 @@ async def upload_entity_image(project_id: str, entity_id: str, image: UploadFile
     except Exception as exc:
         log("ImageTagger", f"Inline tag failed for upload {target.name}: {exc}")
 
-    await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
-    attach_entity_image(PROJECT_DIR, entity["type"], entity_id, target, modified_by="ui_upload")
+    asset_row = await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
+    await _delete_stale_project_assets_if_needed(PROJECT_DIR, stale_rel_paths)
+    attach_entity_image(
+        PROJECT_DIR,
+        entity["type"],
+        entity_id,
+        target,
+        modified_by="ui_upload",
+        storage_object_path=str((asset_row or {}).get("storage_object_path") or "") or None,
+        storage_bucket=str((asset_row or {}).get("storage_bucket") or "") or None,
+    )
     await _ensure_pipeline_catchup(project_id)
     return {"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))}
 
