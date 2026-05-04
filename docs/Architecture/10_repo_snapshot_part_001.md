@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-04T10:17:51.654894+00:00`
+- Generated at: `2026-05-04T10:31:28.057654+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `487`
-- Text files embedded: `451`
+- Included files: `488`
+- Text files embedded: `452`
 - Binary files summarized: `36`
-- Total bytes scanned: `10276450`
+- Total bytes scanned: `10287178`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -25281,7 +25281,7 @@ if __name__ == "__main__":
 
 .project-card-cover {
   position: relative;
-  aspect-ratio: 4 / 5;
+  aspect-ratio: 3 / 4;
   border-radius: 24px;
   overflow: hidden;
   border: 1px solid var(--border-subtle);
@@ -25585,7 +25585,7 @@ if __name__ == "__main__":
 }
 .directory-feature-portrait-image {
   width: 100%;
-  aspect-ratio: 9 / 16;
+  aspect-ratio: 3 / 4;
   object-fit: cover;
   opacity: 0.85;
   display: block;
@@ -26279,12 +26279,11 @@ if __name__ == "__main__":
 
 .directory-project-card-cover {
   position: relative;
-  /* Match the generated cover artwork aspect — `portrait_2_3` from
-     nano-banana-2 → 2:3 portrait. The card fills without cropping.
+  /* Match generated and uploaded cover artwork at a consistent 3:4 poster ratio.
      The image fills the WHOLE card; the bottom name strip rides on
      top of the picture as a gradient overlay (see the .namebar rule
      below) — matches the New Camelot reference. */
-  aspect-ratio: 9 / 16;
+  aspect-ratio: 3 / 4;
   overflow: hidden;
   flex: 1 1 100%;
 }
@@ -31865,7 +31864,7 @@ if __name__ == "__main__":
   }
 
   .project-card-cover {
-    aspect-ratio: 16 / 10;
+    aspect-ratio: 3 / 4;
   }
 
   .project-card-title {
@@ -117170,6 +117169,8 @@ from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
+from PIL import Image, ImageDraw, ImageFont
+
 APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parent)).resolve()
 # Skip dotenv loading when a parent process already handled it — otherwise
 # override=True would clobber per-spawn overrides like SCREENWIRE_PROJECTS_ROOT.
@@ -118412,6 +118413,174 @@ def _write_project_cover_summary(project_dir: Path, payload: dict[str, Any]) -> 
     return summary_path
 
 
+def _cover_font(size: int, *, bold: bool = False) -> ImageFont.ImageFont:
+    candidates = (
+        ("DejaVuSans-Bold.ttf", "DejaVuSans.ttf")
+        if bold
+        else ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf")
+    )
+    for candidate in candidates:
+        try:
+            return ImageFont.truetype(candidate, size=size)
+        except Exception:
+            continue
+    return ImageFont.load_default()
+
+
+def _wrapped_cover_lines(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    font: ImageFont.ImageFont,
+    *,
+    max_width: int,
+    max_lines: int,
+) -> list[str]:
+    words = str(text or "").replace("\n", " ").split()
+    lines: list[str] = []
+    current = ""
+    for word in words:
+        candidate = f"{current} {word}".strip()
+        if not current or draw.textlength(candidate, font=font) <= max_width:
+            current = candidate
+            continue
+        lines.append(current)
+        current = word
+        if len(lines) >= max_lines:
+            break
+    if current and len(lines) < max_lines:
+        lines.append(current)
+    if len(lines) == max_lines and len(words) > len(" ".join(lines).split()):
+        lines[-1] = lines[-1].rstrip(".") + "..."
+    return lines
+
+
+def _draw_cover_lines(
+    draw: ImageDraw.ImageDraw,
+    lines: list[str],
+    *,
+    x: int,
+    y: int,
+    font: ImageFont.ImageFont,
+    fill: tuple[int, int, int],
+    line_gap: int,
+) -> int:
+    for line in lines:
+        draw.text((x, y), line, font=font, fill=fill)
+        bbox = draw.textbbox((x, y), line, font=font)
+        y += (bbox[3] - bbox[1]) + line_gap
+    return y
+
+
+def _write_project_cover_fallback(
+    project_dir: Path,
+    payload: dict[str, Any],
+    cover_path: Path,
+) -> None:
+    """Write a deterministic 3:4 fallback poster when model cover generation fails."""
+    width, height = 1536, 2048
+    image = Image.new("RGB", (width, height), (7, 10, 16))
+    draw = ImageDraw.Draw(image)
+
+    for y in range(height):
+        t = y / max(height - 1, 1)
+        r = int(12 + 22 * (1 - t))
+        g = int(16 + 18 * (1 - t))
+        b = int(24 + 34 * (1 - t))
+        draw.line((0, y, width, y), fill=(r, g, b))
+
+    accent = (92, 215, 255)
+    warm = (255, 210, 132)
+    draw.rectangle((82, 92, width - 82, height - 92), outline=(225, 235, 245), width=5)
+    draw.rectangle((114, 124, width - 114, height - 124), outline=accent, width=2)
+    draw.line((160, 330, width - 160, 330), fill=warm, width=4)
+    draw.line((160, height - 380, width - 160, height - 380), fill=accent, width=4)
+
+    title_font = _cover_font(106, bold=True)
+    tagline_font = _cover_font(48, bold=True)
+    body_font = _cover_font(38)
+    small_font = _cover_font(30)
+
+    title = str(payload.get("projectName") or project_dir.name).strip()
+    tagline = str(payload.get("tagline") or "").strip()
+    summary = str(payload.get("summary") or "").strip()
+    top_entities = payload.get("topEntities") or []
+    entity_names = " / ".join(str(item.get("name") or "").strip() for item in top_entities[:3] if item.get("name"))
+
+    y = 430
+    title_lines = _wrapped_cover_lines(draw, title.upper(), title_font, max_width=width - 300, max_lines=4)
+    for line in title_lines:
+        bbox = draw.textbbox((0, 0), line, font=title_font)
+        draw.text(((width - (bbox[2] - bbox[0])) / 2, y), line, font=title_font, fill=(246, 250, 255))
+        y += (bbox[3] - bbox[1]) + 18
+
+    if tagline:
+        y += 44
+        tagline_lines = _wrapped_cover_lines(draw, tagline, tagline_font, max_width=width - 300, max_lines=2)
+        for line in tagline_lines:
+            bbox = draw.textbbox((0, 0), line, font=tagline_font)
+            draw.text(((width - (bbox[2] - bbox[0])) / 2, y), line, font=tagline_font, fill=warm)
+            y += (bbox[3] - bbox[1]) + 12
+
+    if summary:
+        y = max(y + 110, 1130)
+        summary_lines = _wrapped_cover_lines(draw, summary, body_font, max_width=width - 360, max_lines=7)
+        y = _draw_cover_lines(
+            draw,
+            summary_lines,
+            x=180,
+            y=y,
+            font=body_font,
+            fill=(218, 228, 239),
+            line_gap=12,
+        )
+
+    if entity_names:
+        footer = _wrapped_cover_lines(draw, entity_names.upper(), small_font, max_width=width - 300, max_lines=2)
+        _draw_cover_lines(
+            draw,
+            footer,
+            x=180,
+            y=height - 310,
+            font=small_font,
+            fill=(170, 226, 255),
+            line_gap=10,
+        )
+
+    draw.text(
+        (180, height - 190),
+        "SCREENWIRE PROJECT COVER",
+        font=small_font,
+        fill=(116, 132, 150),
+    )
+
+    cover_path.parent.mkdir(parents=True, exist_ok=True)
+    image.save(cover_path, format="PNG", optimize=True)
+
+
+def _write_project_cover_meta(
+    project_dir: Path,
+    payload: dict[str, Any],
+    *,
+    summary_path: Path,
+    cover_prompt: str,
+    model: str,
+    status: str,
+    error: str = "",
+) -> None:
+    meta_path = project_dir / "reports" / "project_cover_meta.json"
+    payload["imagePath"] = "reports/project_cover.png"
+    payload["summaryPath"] = str(summary_path.relative_to(project_dir).as_posix())
+    payload["prompt"] = cover_prompt
+    payload["model"] = model
+    payload["generationStatus"] = status
+    if error:
+        payload["generationError"] = error[-1200:]
+    else:
+        payload.pop("generationError", None)
+    payload["generatedAt"] = datetime.now(timezone.utc).isoformat()
+    meta_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
 def _generate_project_cover_art(project_dir: Path, *, dry_run: bool) -> None:
     if dry_run:
         log("[DRY-RUN] Would generate project cover artwork poster", YELLOW)
@@ -118421,6 +118590,17 @@ def _generate_project_cover_art(project_dir: Path, *, dry_run: bool) -> None:
     summary_path = _write_project_cover_summary(project_dir, payload)
     reports_dir = project_dir / "reports"
     cover_path = reports_dir / "project_cover.png"
+    if cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE:
+        _write_project_cover_meta(
+            project_dir,
+            payload,
+            summary_path=summary_path,
+            cover_prompt="",
+            model="existing",
+            status="existing",
+        )
+        log_ok("Project cover artwork already exists")
+        return
 
     top_entities = payload.get("topEntities") or []
     ref_images = [str(project_dir / item["imagePath"]) for item in top_entities if item.get("imagePath")]
@@ -118467,7 +118647,7 @@ def _generate_project_cover_art(project_dir: Path, *, dry_run: bool) -> None:
         "--prompt",
         cover_prompt,
         "--size",
-        "portrait_2_3",
+        "portrait_3_4",
         "--out",
         str(cover_path),
         "--run-id",
@@ -118478,23 +118658,77 @@ def _generate_project_cover_art(project_dir: Path, *, dry_run: bool) -> None:
     if ref_images:
         args.extend(["--ref-images", ",".join(ref_images)])
 
-    result = _stream_subprocess(
-        args,
-        cwd=project_dir,
-        timeout=240,
-        label="project_cover",
+    try:
+        result = _stream_subprocess(
+            args,
+            cwd=project_dir,
+            timeout=900,
+            label="project_cover",
+        )
+    except subprocess.TimeoutExpired as exc:
+        result = subprocess.CompletedProcess(
+            args,
+            returncode=-1,
+            stdout="",
+            stderr=f"Project cover generation timed out after {exc.timeout} seconds",
+        )
+    except OSError as exc:
+        result = subprocess.CompletedProcess(
+            args,
+            returncode=-1,
+            stdout="",
+            stderr=f"Project cover generation could not start: {exc}",
+        )
+    error_detail = "\n".join(
+        part.strip()
+        for part in (result.stderr or "", result.stdout or "")
+        if str(part or "").strip()
     )
-    if result.returncode != 0:
-        log_warn("Project cover artwork generation failed")
+    cover_valid = cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE
+    if result.returncode != 0 and cover_valid:
+        _write_project_cover_meta(
+            project_dir,
+            payload,
+            summary_path=summary_path,
+            cover_prompt=cover_prompt,
+            model="google/nano-banana-2 -> google/nano-banana-pro",
+            status="generated_with_warning",
+            error=error_detail or f"cover_generation_returncode_{result.returncode}",
+        )
+        log_warn("Project cover command returned nonzero after writing a valid cover; keeping cover")
+        return
+    if result.returncode != 0 or not cover_valid:
+        reason = (
+            f"cover_generation_failed exit={result.returncode}"
+            if result.returncode != 0
+            else "cover_generation_missing_output"
+        )
+        log_warn("Project cover artwork generation did not produce a valid PNG; writing fallback cover")
+        _write_project_cover_fallback(
+            project_dir,
+            payload,
+            cover_path,
+        )
+        _write_project_cover_meta(
+            project_dir,
+            payload,
+            summary_path=summary_path,
+            cover_prompt=cover_prompt,
+            model="local/fallback-poster",
+            status="fallback",
+            error=error_detail or reason,
+        )
+        log_ok("Project cover fallback artwork saved")
         return
 
-    meta_path = reports_dir / "project_cover_meta.json"
-    payload["imagePath"] = "reports/project_cover.png"
-    payload["summaryPath"] = str(summary_path.relative_to(project_dir).as_posix())
-    payload["prompt"] = cover_prompt
-    payload["model"] = "google/nano-banana-2 -> google/nano-banana-pro"
-    payload["generatedAt"] = datetime.now(timezone.utc).isoformat()
-    meta_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    _write_project_cover_meta(
+        project_dir,
+        payload,
+        summary_path=summary_path,
+        cover_prompt=cover_prompt,
+        model="google/nano-banana-2 -> google/nano-banana-pro",
+        status="generated",
+    )
     log_ok("Project cover artwork generated")
 
 
@@ -120334,6 +120568,12 @@ def quality_gate_phase_4(base: Path) -> list[str]:
     loc_imgs = list((base / "locations" / "primary").glob("*.png"))
     if len(loc_imgs) < 1:
         issues.append("No location images generated")
+
+    cover_img = base / "reports" / "project_cover.png"
+    if not cover_img.exists():
+        issues.append("Project cover image not generated")
+    elif cover_img.stat().st_size < 10240:
+        issues.append(f"Project cover image is only {cover_img.stat().st_size} bytes - may be corrupt")
 
     return issues
 
@@ -144429,7 +144669,7 @@ def main():
 
     try:
         server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
-        resp = httpx.post(f"{server_url}/internal/fresh-generation", json=body, timeout=180)
+        resp = httpx.post(f"{server_url}/internal/fresh-generation", json=body, timeout=900)
         if resp.status_code == 502:
             _handle_prediction_failure(resp, args.prompt, out_abs)
             return
@@ -148553,6 +148793,11 @@ a {
   min-height: 260px;
 }
 
+.project-card-media {
+  aspect-ratio: 3 / 4;
+  min-height: 0;
+}
+
 .featured-media img,
 .project-card-media img {
   width: 100%;
@@ -148609,10 +148854,6 @@ a {
 .project-card.is-selected {
   border-color: rgba(121, 208, 255, 0.36);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.22);
-}
-
-.project-card-media {
-  min-height: 180px;
 }
 
 .project-card-copy h4 {
@@ -149132,7 +149373,7 @@ a {
 
 .directory-project-card-cover {
   position: relative;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 3 / 4;
   overflow: hidden;
 }
 
@@ -149260,10 +149501,6 @@ a {
     display: grid;
     align-items: stretch;
     justify-content: stretch;
-  }
-
-  .project-card-media {
-    min-height: 150px;
   }
 
   .home-splash-copy {
@@ -162575,6 +162812,78 @@ class PipelineSmokeE2ETest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+```
+
+## `tests/test_project_cover_generation.py`
+
+```python
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+from PIL import Image
+
+import run_pipeline
+
+
+def _cover_summary() -> dict:
+    return {
+        "projectName": "Power Rangers Rise Of",
+        "tagline": "A city under pressure answers the signal.",
+        "summary": (
+            "Teen heroes discover a threat moving through their city and have "
+            "to align their identities before the first battle breaks open."
+        ),
+        "topEntities": [
+            {"name": "Zane", "entityType": "cast", "frameCount": 8, "description": "red ranger lead"},
+            {"name": "Reporter 1", "entityType": "cast", "frameCount": 2, "description": "newsroom witness"},
+        ],
+    }
+
+
+def test_project_cover_failure_writes_fallback_png_and_meta(tmp_path: Path, monkeypatch) -> None:
+    def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        assert "--size" in cmd
+        assert cmd[cmd.index("--size") + 1] == "portrait_3_4"
+        assert timeout == 900
+        return subprocess.CompletedProcess(cmd, returncode=1, stdout="server unavailable", stderr="")
+
+    monkeypatch.setattr(run_pipeline, "_build_project_cover_summary", lambda project_dir: _cover_summary())
+    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fake_stream_subprocess)
+
+    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False)
+
+    cover_path = tmp_path / "reports" / "project_cover.png"
+    meta_path = tmp_path / "reports" / "project_cover_meta.json"
+
+    assert cover_path.exists()
+    assert cover_path.stat().st_size >= run_pipeline.MIN_VALID_SIZE
+    with Image.open(cover_path) as image:
+        assert image.format == "PNG"
+        assert image.size == (1536, 2048)
+
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    assert meta["imagePath"] == "reports/project_cover.png"
+    assert meta["generationStatus"] == "fallback"
+    assert meta["model"] == "local/fallback-poster"
+    assert "server unavailable" in meta["generationError"]
+
+
+def test_project_cover_timeout_writes_fallback_instead_of_bubbling(tmp_path: Path, monkeypatch) -> None:
+    def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        raise subprocess.TimeoutExpired(cmd, timeout)
+
+    monkeypatch.setattr(run_pipeline, "_build_project_cover_summary", lambda project_dir: _cover_summary())
+    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fake_stream_subprocess)
+
+    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False)
+
+    meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    assert (tmp_path / meta["imagePath"]).exists()
+    assert meta["generationStatus"] == "fallback"
+    assert "timed out" in meta["generationError"]
 ```
 
 ## `tests/test_server_phase_gate_routing.py`

@@ -3510,7 +3510,7 @@
 
 .project-card-cover {
   position: relative;
-  aspect-ratio: 4 / 5;
+  aspect-ratio: 3 / 4;
   border-radius: 24px;
   overflow: hidden;
   border: 1px solid var(--border-subtle);
@@ -3814,7 +3814,7 @@
 }
 .directory-feature-portrait-image {
   width: 100%;
-  aspect-ratio: 9 / 16;
+  aspect-ratio: 3 / 4;
   object-fit: cover;
   opacity: 0.85;
   display: block;
@@ -4508,12 +4508,11 @@
 
 .directory-project-card-cover {
   position: relative;
-  /* Match the generated cover artwork aspect — `portrait_2_3` from
-     nano-banana-2 → 2:3 portrait. The card fills without cropping.
+  /* Match generated and uploaded cover artwork at a consistent 3:4 poster ratio.
      The image fills the WHOLE card; the bottom name strip rides on
      top of the picture as a gradient overlay (see the .namebar rule
      below) — matches the New Camelot reference. */
-  aspect-ratio: 9 / 16;
+  aspect-ratio: 3 / 4;
   overflow: hidden;
   flex: 1 1 100%;
 }
@@ -10094,7 +10093,7 @@
   }
 
   .project-card-cover {
-    aspect-ratio: 16 / 10;
+    aspect-ratio: 3 / 4;
   }
 
   .project-card-title {

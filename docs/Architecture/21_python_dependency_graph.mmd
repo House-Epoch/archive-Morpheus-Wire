@@ -92,6 +92,7 @@ graph TD
     tests_test_frame_continuity_ladder["tests.test_frame_continuity_ladder"]
     tests_test_phase2_node_rep["tests.test_phase2_node_rep"]
     tests_test_pipeline_smoke_e2e["tests.test_pipeline_smoke_e2e"]
+    tests_test_project_cover_generation["tests.test_project_cover_generation"]
     tests_test_server_phase_gate_routing["tests.test_server_phase_gate_routing"]
     tests_test_xai_client_json_parse["tests.test_xai_client_json_parse"]
     tier_guard["tier_guard"]
@@ -329,6 +330,7 @@ graph TD
     tests_test_pipeline_smoke_e2e --> graph_schema
     tests_test_pipeline_smoke_e2e --> graph_store
     tests_test_pipeline_smoke_e2e --> handlers_storyboard
+    tests_test_project_cover_generation --> run_pipeline
     tests_test_server_phase_gate_routing --> server
     tests_test_xai_client_json_parse --> llm_xai_client
     tier_guard --> alerts

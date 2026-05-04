@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-04T10:17:51.682815+00:00`
+- Generated at: `2026-05-04T10:31:28.084921+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `105`
-- Internal dependency edges: `260`
+- Python modules indexed: `106`
+- Internal dependency edges: `261`
 - Standard-library modules referenced: `48`
 - Third-party packages referenced: `18`
 
@@ -17,52 +17,52 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `server` -> `19` internal imports
 - `web_gateway` -> `13` internal imports
 - `handlers.base` -> `9` internal imports
-- `graph.cc_parser` -> `7` internal imports
 - `handlers` -> `7` internal imports
+- `graph.cc_parser` -> `7` internal imports
+- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
+- `graph.frame_enricher` -> `7` internal imports
 - `workers.supabase_pipeline_worker` -> `7` internal imports
 - `graph.prompt_assembler` -> `7` internal imports
-- `graph.frame_enricher` -> `7` internal imports
-- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
-- `llm.project_tools` -> `6` internal imports
-- `graph.reference_collector` -> `6` internal imports
-- `graph.continuity_validator` -> `6` internal imports
 - `workspace_api` -> `6` internal imports
+- `graph.continuity_validator` -> `6` internal imports
+- `graph.reference_collector` -> `6` internal imports
+- `llm.project_tools` -> `6` internal imports
 - `graph.runtime_state` -> `5` internal imports
 - `handlers.frame` -> `5` internal imports
+- `tests.test_entity_media_canonicalization` -> `4` internal imports
 - `graph.materializer` -> `4` internal imports
 - `handlers.video_clip` -> `4` internal imports
-- `tests.test_entity_media_canonicalization` -> `4` internal imports
-- `graph.prompt_pair_validator` -> `3` internal imports
+- `graph.qa_agent` -> `3` internal imports
 
 ## Highest Fan-In Modules
 
 - `media_paths` <- `17` internal dependents
+- `graph.schema` <- `15` internal dependents
 - `graph.api` <- `15` internal dependents
 - `graph.store` <- `15` internal dependents
-- `graph.schema` <- `15` internal dependents
-- `llm.xai_client` <- `13` internal dependents
 - `supabase_persistence` <- `13` internal dependents
+- `llm.xai_client` <- `13` internal dependents
 - `usage_tracking` <- `9` internal dependents
-- `handlers.models` <- `7` internal dependents
-- `workspace_api` <- `7` internal dependents
 - `telemetry` <- `7` internal dependents
+- `handlers.models` <- `7` internal dependents
 - `graph.prompt_assembler` <- `7` internal dependents
-- `graph.field_provenance` <- `6` internal dependents
+- `workspace_api` <- `7` internal dependents
 - `handlers.base` <- `6` internal dependents
 - `screenwire_contracts` <- `6` internal dependents
+- `graph.field_provenance` <- `6` internal dependents
+- `graph.reference_collector` <- `5` internal dependents
 - `graph.cc_parser` <- `5` internal dependents
 - `runtime_logging` <- `5` internal dependents
-- `graph.reference_collector` <- `5` internal dependents
-- `circuit_breaker` <- `4` internal dependents
-- `handlers.reference_pack` <- `4` internal dependents
 - `graph.runtime_state` <- `4` internal dependents
+- `handlers.reference_pack` <- `4` internal dependents
+- `agent_prompts` <- `4` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `91` time(s)
-- `pathlib` referenced `75` time(s)
+- `__future__` referenced `92` time(s)
+- `pathlib` referenced `76` time(s)
 - `typing` referenced `71` time(s)
-- `json` referenced `54` time(s)
+- `json` referenced `55` time(s)
 - `os` referenced `51` time(s)
 - `logging` referenced `50` time(s)
 - `re` referenced `48` time(s)
@@ -76,8 +76,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `shutil` referenced `10` time(s)
 - `collections` referenced `10` time(s)
 - `urllib` referenced `10` time(s)
+- `subprocess` referenced `9` time(s)
 - `math` referenced `8` time(s)
-- `subprocess` referenced `8` time(s)
 - `contextlib` referenced `8` time(s)
 - `mimetypes` referenced `6` time(s)
 - `tempfile` referenced `6` time(s)
@@ -102,7 +102,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Third-Party Packages
 
-- `PIL` referenced `15` time(s)
+- `PIL` referenced `17` time(s)
 - `httpx` referenced `15` time(s)
 - `fastapi` referenced `9` time(s)
 - `watchdog` referenced `8` time(s)
@@ -216,6 +216,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_frame_continuity_ladder` -> `tests/test_frame_continuity_ladder.py`
 - `tests.test_phase2_node_rep` -> `tests/test_phase2_node_rep.py`
 - `tests.test_pipeline_smoke_e2e` -> `tests/test_pipeline_smoke_e2e.py`
+- `tests.test_project_cover_generation` -> `tests/test_project_cover_generation.py`
 - `tests.test_server_phase_gate_routing` -> `tests/test_server_phase_gate_routing.py`
 - `tests.test_xai_client_json_parse` -> `tests/test_xai_client_json_parse.py`
 - `tier_guard` -> `tier_guard.py`
@@ -456,6 +457,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_pipeline_smoke_e2e` -> `graph.schema`
 - `tests.test_pipeline_smoke_e2e` -> `graph.store`
 - `tests.test_pipeline_smoke_e2e` -> `handlers.storyboard`
+- `tests.test_project_cover_generation` -> `run_pipeline`
 - `tests.test_server_phase_gate_routing` -> `server`
 - `tests.test_xai_client_json_parse` -> `llm.xai_client`
 - `tier_guard` -> `alerts`
