@@ -3400,6 +3400,24 @@ def _phase_6_reuse_issues(project_dir: Path) -> list[str]:
 
 
 def _phase_reuse_status(phase_num: int, project_dir: Path) -> tuple[bool, list[str]]:
+    # Operator override — comma list of phase numbers whose reuse-
+    # check is forced to "reusable=True". Used during audit runs
+    # when the manifest is force-advanced past a phase and the
+    # operator has manually verified the artifacts are good
+    # enough to skip re-derivation. Logs a warning so the bypass
+    # is visible.
+    _force_reuse = (os.getenv("MORPHEUSWIRE_FORCE_PHASE_REUSE", "") or "").strip()
+    if _force_reuse:
+        try:
+            forced_set = {int(x.strip()) for x in _force_reuse.split(",") if x.strip()}
+        except ValueError:
+            forced_set = set()
+        if phase_num in forced_set:
+            log_warn(
+                f"phase_{phase_num}_reuse_forced: MORPHEUSWIRE_FORCE_PHASE_REUSE "
+                f"includes {phase_num}; skipping reuse-validation check"
+            )
+            return (True, [])
     if phase_num == 1:
         issues = _phase_1_reuse_issues(project_dir)
         return (not issues, issues)
