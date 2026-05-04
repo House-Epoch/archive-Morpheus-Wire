@@ -1,7 +1,12 @@
 import asyncio
 from pathlib import Path
 
-from graph.cc_parser import parse_cc_output
+from graph.cc_parser import (
+    extract_cast_tags,
+    extract_location_tags,
+    extract_prop_tags,
+    parse_cc_output,
+)
 from graph.phase2_node_rep import (
     _apply_dialogue_plan_to_stagers,
     _estimate_dialogue_required_duration,
@@ -465,6 +470,78 @@ def test_parse_scene_blocks_uses_stage1_frame_blueprints_as_exact_budget() -> No
     assert scenes[0]["cast_states"] == {"cast_ava": "base", "cast_zane": "base"}
     assert scenes[0]["frame_blueprints"][1]["has_dialogue"] is True
     assert scenes[0]["frame_blueprints"][1]["dialogue"] == "Zane tells Ava the signal is live"
+
+
+def test_slash_outline_fields_and_embedded_records_parse_to_graph_nodes() -> None:
+    skeleton = "\n".join(
+        [
+            "///CAST:",
+            "/:id=cast_zane",
+            "/:name=Zane",
+            "/:role=supporting",
+            "/:gender=male",
+            "/:age=teen",
+            "/:build=lean",
+            "/:hair=short,straight,black",
+            "/:eye=brown",
+            "/:skin=medium",
+            "/:clothing=red jacket,dark jeans",
+            "/:personality=brave,guarded",
+            "/:wardrobe=red jacket over dark jeans",
+            "/:state_tags=base,transformed",
+            "[//:variants",
+            "/:name=transformed",
+            "/:age=teen",
+            "/:appearance=armored ranger suit with helmet clipped to belt",
+            "/:hair=short,straight,black",
+            "/:eye=brown",
+            "/:build=lean athletic",
+            "]",
+            "///LOCATION:",
+            "/:id=loc_command_center",
+            "/:name=Command Center",
+            "/:type=interior",
+            "/:atmosphere=charged technical air",
+            "/:description=underground command chamber",
+            "[//:sublocations",
+            "/:name=Viewing Alcove",
+            "/:description=raised console nook with glowing wall display",
+            "/:directional_views=north: display wall; south: main floor",
+            "]",
+            "///PROP:",
+            "/:id=prop_morpher",
+            "/:name=Morpher",
+            "/:description=compact wrist device",
+            "/:significance=activates transformation",
+            "[//:variants",
+            "/:name=active",
+            "/:appearance=lit faceplate with red energy",
+            "/:operation=ready to transform",
+            "]",
+        ]
+    )
+    warnings: list[str] = []
+
+    cast_nodes = extract_cast_tags(skeleton, warnings)
+    location_nodes = extract_location_tags(skeleton, warnings)
+    prop_nodes = extract_prop_tags(skeleton, warnings)
+
+    zane = cast_nodes[0]
+    assert zane.cast_id == "cast_zane"
+    assert "transformed" in zane.state_variants
+    assert "armored ranger suit" in zane.state_variants["transformed"].description
+
+    locations = {loc.location_id: loc for loc in location_nodes}
+    sublocation_id = "loc_command_center_viewing_alcove"
+    assert sublocation_id in locations
+    assert locations[sublocation_id].parent_location_id == "loc_command_center"
+    assert locations[sublocation_id].description.startswith("raised console nook")
+
+    prop = prop_nodes[0]
+    assert prop.prop_id == "prop_morpher"
+    assert "active" in prop.story_summary
+    assert "lit faceplate" in prop.story_summary
+    assert warnings == []
 
 
 def test_scene_stager_preserves_stage1_frame_blueprints_without_llm() -> None:

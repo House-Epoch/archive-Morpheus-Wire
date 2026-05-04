@@ -4001,13 +4001,13 @@ def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
             f"only {scene_count} explicit ///SCENE tags found; expected {scene_map_count} "
             "from source_files/scene_map.json"
         )
-    scene_tag_matches = list(re.finditer(r"^///SCENE:\s*(.+)$", text, re.MULTILINE))
+    scene_tag_matches = list(re.finditer(r"^///SCENE:\s*(.*)$", text, re.MULTILINE))
     scenes_without_frames: list[str] = []
     for index, match in enumerate(scene_tag_matches):
-        fields = _parse_pipe_tag_fields(match.group(1))
-        scene_id = fields.get("id") or f"scene_{index + 1:02d}"
         block_end = scene_tag_matches[index + 1].start() if index + 1 < len(scene_tag_matches) else len(text)
         scene_block = text[match.end():block_end]
+        fields = _merge_phase1_tag_fields(match.group(1), scene_block)
+        scene_id = fields.get("id") or f"scene_{index + 1:02d}"
         if not re.search(r"^///FRAME:\s*", scene_block, re.MULTILINE):
             scenes_without_frames.append(scene_id)
     if scenes_without_frames:
@@ -4057,9 +4057,9 @@ def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
         issues.append("missing prop roster section")
 
     declared_cast_ids = {
-        match
-        for match in re.findall(r"^///CAST:\s*.*?\bid=([^\s|]+)", text, re.MULTILINE)
-        if match not in _CAST_ID_META_TOKENS
+        cast_id
+        for cast_id in _phase1_ids_for_tag(text, "CAST")
+        if cast_id not in _CAST_ID_META_TOKENS
     }
     reference_scope_lines = []
     for line in text.splitlines():
@@ -4114,7 +4114,51 @@ def _parse_pipe_tag_fields(body: str) -> dict[str, str]:
         match = re.match(r"([\w\-]+)\s*=\s*(.*)$", segment)
         if match:
             fields[match.group(1).strip()] = match.group(2).strip()
+    for key, value in _parse_slash_tag_fields(body).items():
+        fields.setdefault(key, value)
     return fields
+
+
+def _parse_slash_tag_fields(text: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    for match in re.finditer(
+        r"/:\s*([\w\-]+)\s*(?:=|:)?\s*(.*?)(?=(?:\s*/:\s*[\w\-]+\s*(?:=|:)?|\s*//:\s*[\w\-]+|\Z))",
+        text or "",
+        re.DOTALL,
+    ):
+        key = match.group(1).strip()
+        value = re.sub(r"\s+", " ", match.group(2)).strip(" ,;\n\t")
+        if key and value:
+            fields[key] = value
+    return fields
+
+
+def _phase1_block_after_tag(text: str, start_index: int) -> str:
+    match = re.search(
+        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DLG|ADDITION_JUSTIFICATION):",
+        text[start_index:],
+        flags=re.MULTILINE,
+    )
+    end_index = start_index + match.start() if match else len(text)
+    return text[start_index:end_index]
+
+
+def _merge_phase1_tag_fields(raw: str, block: str = "") -> dict[str, str]:
+    fields = _parse_pipe_tag_fields(raw)
+    parent_text = raw + "\n" + re.sub(r"\[\s*//:\s*[\w\-]+.*?\]", "", block or "", flags=re.DOTALL)
+    for key, value in _parse_slash_tag_fields(parent_text).items():
+        fields.setdefault(key, value)
+    return fields
+
+
+def _phase1_ids_for_tag(text: str, tag_name: str) -> set[str]:
+    ids: set[str] = set()
+    for match in re.finditer(rf"^///{re.escape(tag_name)}:\s*(.*)$", text, re.MULTILINE):
+        fields = _merge_phase1_tag_fields(match.group(1), _phase1_block_after_tag(text, match.end()))
+        entity_id = fields.get("id") or fields.get(f"{tag_name.lower()}_id") or ""
+        if entity_id:
+            ids.add(entity_id)
+    return ids
 
 
 def _synthetic_phase1_cast_tag(cast_id: str, name: str) -> str:
@@ -4211,7 +4255,7 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
         return {"applied": False, "reason": "empty_scene_map"}
 
     scene_count = len(re.findall(r"^///SCENE:\s*", text, re.MULTILINE))
-    scene_tags_for_repair = list(re.finditer(r"^///SCENE:\s*(.+)$", text, re.MULTILINE))
+    scene_tags_for_repair = list(re.finditer(r"^///SCENE:\s*(.*)$", text, re.MULTILINE))
     scenes_missing_frames = 0
     for index, match in enumerate(scene_tags_for_repair):
         block_end = scene_tags_for_repair[index + 1].start() if index + 1 < len(scene_tags_for_repair) else len(text)
@@ -4231,8 +4275,8 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
 
     cast_fields_by_id: dict[str, dict[str, str]] = {}
     cast_id_by_name: dict[str, str] = {}
-    for match in re.finditer(r"^///CAST:\s*(.+)$", text, re.MULTILINE):
-        fields = _parse_pipe_tag_fields(match.group(1))
+    for match in re.finditer(r"^///CAST:\s*(.*)$", text, re.MULTILINE):
+        fields = _merge_phase1_tag_fields(match.group(1), _phase1_block_after_tag(text, match.end()))
         cast_id = fields.get("id") or ""
         if not cast_id:
             continue
@@ -4243,8 +4287,8 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
 
     location_fields_by_id: dict[str, dict[str, str]] = {}
     location_id_by_name: dict[str, str] = {}
-    for match in re.finditer(r"^///LOCATION:\s*(.+)$", text, re.MULTILINE):
-        fields = _parse_pipe_tag_fields(match.group(1))
+    for match in re.finditer(r"^///LOCATION:\s*(.*)$", text, re.MULTILINE):
+        fields = _merge_phase1_tag_fields(match.group(1), _phase1_block_after_tag(text, match.end()))
         location_id = fields.get("id") or ""
         if not location_id:
             continue
@@ -4256,8 +4300,8 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
     prop_ids = {
         fields.get("id") or ""
         for fields in (
-            _parse_pipe_tag_fields(match.group(1))
-            for match in re.finditer(r"^///PROP:\s*(.+)$", text, re.MULTILINE)
+            _merge_phase1_tag_fields(match.group(1), _phase1_block_after_tag(text, match.end()))
+            for match in re.finditer(r"^///PROP:\s*(.*)$", text, re.MULTILINE)
         )
     }
     prop_ids.discard("")
@@ -5104,6 +5148,7 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
         "NON-NEGOTIABLE OUTPUT CONTRACT:\n"
         "- Write every required ///CAST, ///LOCATION, ///LOCATION_DIR, ///PROP, ///SCENE, and ///FRAME tag explicitly.\n"
         "- Use renderable section labels in this order where applicable: **Summary, **Beats, **Cast, **Location, **Props, **Setting. Keep canonical /// tags inside those readable blocks so both UI and graph parser see the same data.\n"
+        "- Parse grammar: /// is a main graph tag; //: is an embedded child record under the previous main tag; /: is a field. Use //:variants for cast/prop variants and //:sublocations for embedded location subareas, with bracketed /: fields.\n"
         "- Every scene section must include exact Stage 1 frame blueprints as ///FRAME tags. One ///FRAME tag equals one intended graph frame; Stage 2 may enrich it but must not invent the scene's frame count.\n"
         "- Do not write legacy numbered [camera: ...] beat lines. Convert every camera beat into ///FRAME: scene=scene_XX | local_frame=N | camera=... | shot_type_tag=... | location=loc_... | cast=cast_id[:state_tag],... | props=prop_id,... | has_dialogue=true|false | dialogue=... | description=...\n"
         "- One cast ID equals one persona/body/voice/continuity track. Split Reporter 1 and Reporter 2 into separate ///CAST tags; named individuals such as Zane must have their own ///CAST tag.\n"

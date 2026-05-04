@@ -27,7 +27,7 @@ import re
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from media_paths import frame_video_path
 from media.ffmpeg_runner import run_ffprobe
@@ -72,12 +72,12 @@ log = logging.getLogger(__name__)
 # REGEX PATTERNS — Section 2.3 of the spec
 # ═══════════════════════════════════════════════════════════════════════════════
 
-RE_CAST_TAG      = re.compile(r'^///CAST:\s*(.+)$', re.MULTILINE)
-RE_LOCATION_TAG  = re.compile(r'^///LOCATION:\s*(.+)$', re.MULTILINE)
-RE_LOCATION_DIR  = re.compile(r'^///LOCATION_DIR:\s*(.+)$', re.MULTILINE)
-RE_PROP_TAG      = re.compile(r'^///PROP:\s*(.+)$', re.MULTILINE)
-RE_SCENE_TAG     = re.compile(r'^///SCENE:\s*(.+)$', re.MULTILINE)
-RE_DIALOGUE_TAG  = re.compile(r'^///DLG:\s*(.+)$', re.MULTILINE)
+RE_CAST_TAG      = re.compile(r'^///CAST:\s*(.*)$', re.MULTILINE)
+RE_LOCATION_TAG  = re.compile(r'^///LOCATION:\s*(.*)$', re.MULTILINE)
+RE_LOCATION_DIR  = re.compile(r'^///LOCATION_DIR:\s*(.*)$', re.MULTILINE)
+RE_PROP_TAG      = re.compile(r'^///PROP:\s*(.*)$', re.MULTILINE)
+RE_SCENE_TAG     = re.compile(r'^///SCENE:\s*(.*)$', re.MULTILINE)
+RE_DIALOGUE_TAG  = re.compile(r'^///DLG:\s*(.*)$', re.MULTILINE)
 
 # Frame marker — lines starting with /// but NOT entity/meta tag keywords
 RE_FRAME_MARKER  = re.compile(
@@ -356,6 +356,73 @@ def _parse_csv(value: str) -> list[str]:
     return [v.strip() for v in value.split(',') if v.strip()]
 
 
+def _block_after_tag(source_text: str, start_index: int) -> str:
+    """Return non-/// text immediately following a tag.
+
+    Stage 1's readable outline can attach bracketed embedded records such as
+    `[//:variants /:name=wet ...]` directly after a canonical parser tag. The
+    parser still treats the canonical `///` line as the owner and only scans
+    until the next parser tag.
+    """
+    next_tag = re.search(
+        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DLG|ADDITION_JUSTIFICATION):",
+        source_text[start_index:],
+        re.MULTILINE,
+    )
+    end_index = start_index + next_tag.start() if next_tag else len(source_text)
+    return source_text[start_index:end_index]
+
+
+def _parse_embedded_slash_fields(block: str, group_names: tuple[str, ...]) -> list[dict[str, str]]:
+    """Parse bracketed `//:` records with `/:field` children.
+
+    Accepted shapes are intentionally forgiving:
+      [//:variants /:name=wet /:appearance=rain-soaked coat]
+      [//:sublocations
+       /:name: record booth
+       /:description: soundproof booth
+      ]
+    Each bracketed group becomes one item. Multiple items should be emitted as
+    multiple bracket groups.
+    """
+    if not block:
+        return []
+    group_alt = "|".join(re.escape(name) for name in group_names)
+    records: list[dict[str, str]] = []
+    for match in re.finditer(rf"\[\s*//:\s*(?:{group_alt})\b(?P<body>.*?)\]", block, re.IGNORECASE | re.DOTALL):
+        body = match.group("body")
+        fields = _parse_slash_field_pairs(body)
+        if fields:
+            records.append(fields)
+    return records
+
+
+def _parse_slash_field_pairs(text: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    if not text:
+        return fields
+    for field_match in re.finditer(
+        r"/:\s*([\w\-]+)\s*(?:=|:)?\s*(.*?)(?=(?:\s*/:\s*[\w\-]+\s*(?:=|:)?|\s*//:\s*[\w\-]+|\Z))",
+        text,
+        re.DOTALL,
+    ):
+        key = field_match.group(1).strip()
+        value = re.sub(r"\s+", " ", field_match.group(2)).strip(" ,;\n\t")
+        if key and value:
+            fields[key] = value
+    return fields
+
+
+def _merge_main_slash_fields(fields: dict[str, str], raw_tag: str, owned_block: str) -> dict[str, str]:
+    # Remove embedded records first; their `/:` fields belong to the child
+    # `//:` item, not the parent `///` tag.
+    parent_text = raw_tag + "\n" + re.sub(r"\[\s*//:\s*[\w\-]+.*?\]", "", owned_block or "", flags=re.DOTALL)
+    merged = dict(fields)
+    for key, value in _parse_slash_field_pairs(parent_text).items():
+        merged.setdefault(key, value)
+    return merged
+
+
 def _parse_hair(value: str) -> tuple[str, str, str]:
     """Parse hair field: 'length,style,color' → (hair_length, hair_style, hair_color)."""
     parts = [v.strip() for v in value.split(',')]
@@ -610,7 +677,8 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
 
     for m in RE_CAST_TAG.finditer(skeleton_text):
         raw = m.group(1)
-        fields = _parse_tag_fields(raw)
+        embedded_block = _block_after_tag(skeleton_text, m.end())
+        fields = _merge_main_slash_fields(_parse_tag_fields(raw), raw, embedded_block)
 
         cast_id = fields.get('id', '').strip()
         source_name = fields.get('name', '').strip()
@@ -661,6 +729,31 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
         for tag in _parse_csv(fields.get('state_tags', '')):
             if tag and tag != 'base':
                 state_variants[tag] = CastStateVariant(state_tag=tag, derived_from="base")
+        for variant_fields in _parse_embedded_slash_fields(embedded_block, ("variants", "variant")):
+            raw_tag = (
+                variant_fields.get("state_tag")
+                or variant_fields.get("tag")
+                or variant_fields.get("name")
+                or ""
+            )
+            tag = _slugify(raw_tag)
+            if not tag or tag == "base":
+                continue
+            details = [
+                variant_fields.get("description") or "",
+                variant_fields.get("appearance") or "",
+                variant_fields.get("wardrobe") or "",
+                variant_fields.get("hair") or "",
+                variant_fields.get("eye") or variant_fields.get("eyes") or "",
+                variant_fields.get("build") or "",
+                variant_fields.get("age") or "",
+            ]
+            description = "; ".join(part for part in (d.strip() for d in details) if part)
+            state_variants[tag] = CastStateVariant(
+                state_tag=tag,
+                description=description,
+                derived_from="base",
+            )
 
         node = CastNode(
             cast_id=cast_id,
@@ -697,7 +790,8 @@ def extract_location_tags(skeleton_text: str, warnings: list[str]) -> list[Locat
     # First pass: base LocationNodes
     for m in RE_LOCATION_TAG.finditer(skeleton_text):
         raw = m.group(1)
-        fields = _parse_tag_fields(raw)
+        embedded_block = _block_after_tag(skeleton_text, m.end())
+        fields = _merge_main_slash_fields(_parse_tag_fields(raw), raw, embedded_block)
 
         loc_id = fields.get('id', '').strip()
         name   = fields.get('name', '').strip()
@@ -737,10 +831,39 @@ def extract_location_tags(skeleton_text: str, warnings: list[str]) -> list[Locat
         _stamp_initial_fields(node, raw, fields)
         loc_map[loc_id] = node
 
+        for index, sub_fields in enumerate(_parse_embedded_slash_fields(embedded_block, ("sublocations", "sublocation", "variants", "variant")), start=1):
+            sub_name = (sub_fields.get("name") or sub_fields.get("title") or "").strip()
+            if not sub_name:
+                warnings.append(f"WARN: LOCATION '{loc_id}' has embedded sublocation without /:name")
+                continue
+            sub_id = (
+                sub_fields.get("id")
+                or sub_fields.get("location_id")
+                or f"{loc_id}_{_slugify(sub_name) or index}"
+            ).strip()
+            if sub_id in loc_map:
+                continue
+            sub_node = LocationNode(
+                location_id=sub_id,
+                name=sub_name,
+                location_type=sub_fields.get("type") or fields.get("type", "exterior") or "exterior",
+                atmosphere=sub_fields.get("atmosphere") or fields.get("atmosphere", ""),
+                material_palette=_parse_csv(sub_fields.get("material_palette") or sub_fields.get("materials") or ""),
+                architecture_keywords=_parse_csv(sub_fields.get("architecture") or ""),
+                flora=sub_fields.get("flora") or None,
+                description=sub_fields.get("description") or sub_fields.get("appearance") or "",
+                era=sub_fields.get("era", fields.get("era", "")).strip(),
+                cultural_grounding=sub_fields.get("cultural_grounding", fields.get("cultural_grounding", "")).strip(),
+                parent_location_id=loc_id,
+                provenance=_make_provenance(str(sub_fields)),
+            )
+            _stamp_initial_fields(sub_node, str(sub_fields), sub_fields)
+            loc_map[sub_id] = sub_node
+
     # Second pass: attach direction views from ///LOCATION_DIR tags
     for m in RE_LOCATION_DIR.finditer(skeleton_text):
         raw = m.group(1)
-        fields = _parse_tag_fields(raw)
+        fields = _merge_main_slash_fields(_parse_tag_fields(raw), raw, _block_after_tag(skeleton_text, m.end()))
 
         loc_id    = fields.get('id', '').strip()
         direction = fields.get('direction', '').lower().strip()
@@ -784,7 +907,8 @@ def extract_prop_tags(skeleton_text: str, warnings: list[str]) -> list[PropNode]
 
     for m in RE_PROP_TAG.finditer(skeleton_text):
         raw = m.group(1)
-        fields = _parse_tag_fields(raw)
+        embedded_block = _block_after_tag(skeleton_text, m.end())
+        fields = _merge_main_slash_fields(_parse_tag_fields(raw), raw, embedded_block)
 
         prop_id = fields.get('id', '').strip()
         name    = fields.get('name', '').strip()
@@ -792,11 +916,25 @@ def extract_prop_tags(skeleton_text: str, warnings: list[str]) -> list[PropNode]
             warnings.append(f"WARN: PROP tag missing id or name: {raw[:100]}")
             continue
 
+        embedded_variants = _parse_embedded_slash_fields(embedded_block, ("variants", "variant"))
+        variant_summary = "; ".join(
+            " / ".join(
+                part for part in (
+                    variant.get("name") or "",
+                    variant.get("appearance") or variant.get("description") or "",
+                    variant.get("operation") or "",
+                )
+                if part
+            )
+            for variant in embedded_variants
+        )
+
         node = PropNode(
             prop_id=prop_id,
             name=name,
             description=fields.get('description', ''),
             narrative_significance=fields.get('significance', ''),
+            story_summary=variant_summary,
             associated_cast=_parse_csv(fields.get('associated_cast', '')),
             material_context=_parse_csv(fields.get('materials', '')),
             # AUDIT-2 — lift Phase 2 enrichment world-lock fields.

@@ -663,7 +663,7 @@ def _insert_missing_cast_tags(
     if not repair_ids:
         return skeleton, []
 
-    existing_ids = set(re.findall(r"^///CAST:\s*.*?\bid=([^\s|]+)", skeleton, re.M))
+    existing_ids = set(_tag_ids(skeleton, "CAST"))
     repair_ids = [cid for cid in repair_ids if cid not in existing_ids]
     if not repair_ids:
         return skeleton, []
@@ -716,11 +716,11 @@ def derive_spawn_manifest(project_dir: Path) -> dict[str, Any]:
 
     # Cast / prop / location rosters from outline tags. Stage 2 only spawns
     # individual cast nodes; aggregate/cohort labels are background action.
-    raw_cast_roster = sorted(set(re.findall(r"^///CAST: id=(\S+)", skeleton, re.M)))
+    raw_cast_roster = sorted(set(_tag_ids(skeleton, "CAST")))
     aggregate_cast_ids = {cid for cid in raw_cast_roster if _is_aggregate_cast_id(cid)}
     cast_roster = sorted(cid for cid in raw_cast_roster if cid not in aggregate_cast_ids)
-    loc_roster = sorted(set(re.findall(r"^///LOCATION: id=(\S+)", skeleton, re.M)))
-    prop_roster = sorted(set(re.findall(r"^///PROP: id=(\S+)", skeleton, re.M)))
+    loc_roster = sorted(set(_tag_ids(skeleton, "LOCATION")))
+    prop_roster = sorted(set(_tag_ids(skeleton, "PROP")))
 
     # Per-cast seed (one-sentence description from the tag)
     cast_seeds = {
@@ -904,13 +904,50 @@ def _parse_tag_fields(line_body: str) -> dict[str, str]:
         m = _KV_RE.search(seg)
         if m:
             fields[m.group(1).strip()] = m.group(2).strip()
+    for key, value in _parse_slash_field_pairs(line_body).items():
+        fields.setdefault(key, value)
     return fields
+
+
+def _parse_slash_field_pairs(text: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    if not text:
+        return fields
+    for field_match in re.finditer(
+        r"/:\s*([\w\-]+)\s*(?:=|:)?\s*(.*?)(?=(?:\s*/:\s*[\w\-]+\s*(?:=|:)?|\s*//:\s*[\w\-]+|\Z))",
+        text,
+        re.DOTALL,
+    ):
+        key = field_match.group(1).strip()
+        value = re.sub(r"\s+", " ", field_match.group(2)).strip(" ,;\n\t")
+        if key and value:
+            fields[key] = value
+    return fields
+
+
+def _block_after_tag(source_text: str, start_index: int) -> str:
+    next_tag = re.search(
+        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DLG|ADDITION_JUSTIFICATION):",
+        source_text[start_index:],
+        re.MULTILINE,
+    )
+    end_index = start_index + next_tag.start() if next_tag else len(source_text)
+    return source_text[start_index:end_index]
+
+
+def _merge_main_slash_fields(fields: dict[str, str], raw_tag: str, owned_block: str) -> dict[str, str]:
+    parent_text = raw_tag + "\n" + re.sub(r"\[\s*//:\s*[\w\-]+.*?\]", "", owned_block or "", flags=re.DOTALL)
+    merged = dict(fields)
+    for key, value in _parse_slash_field_pairs(parent_text).items():
+        merged.setdefault(key, value)
+    return merged
 
 
 def _parse_cast_seeds(skeleton: str) -> dict[str, dict[str, str]]:
     out: dict[str, dict[str, str]] = {}
-    for m in re.finditer(r"^///CAST:\s*(.+)$", skeleton, re.M):
-        f = _parse_tag_fields(m.group(1))
+    for m in re.finditer(r"^///CAST:\s*(.*)$", skeleton, re.M):
+        raw = m.group(1)
+        f = _merge_main_slash_fields(_parse_tag_fields(raw), raw, _block_after_tag(skeleton, m.end()))
         cid = f.get("id") or ""
         if not cid:
             continue
@@ -926,10 +963,22 @@ def _parse_cast_seeds(skeleton: str) -> dict[str, dict[str, str]]:
     return out
 
 
+def _tag_ids(skeleton: str, tag_name: str) -> list[str]:
+    out: list[str] = []
+    for m in re.finditer(rf"^///{re.escape(tag_name)}:\s*(.*)$", skeleton, re.M):
+        raw = m.group(1)
+        fields = _merge_main_slash_fields(_parse_tag_fields(raw), raw, _block_after_tag(skeleton, m.end()))
+        entity_id = fields.get("id") or fields.get(f"{tag_name.lower()}_id") or ""
+        if entity_id:
+            out.append(entity_id)
+    return out
+
+
 def _parse_prop_seeds(skeleton: str) -> dict[str, dict[str, str]]:
     out: dict[str, dict[str, str]] = {}
-    for m in re.finditer(r"^///PROP:\s*(.+)$", skeleton, re.M):
-        f = _parse_tag_fields(m.group(1))
+    for m in re.finditer(r"^///PROP:\s*(.*)$", skeleton, re.M):
+        raw = m.group(1)
+        f = _merge_main_slash_fields(_parse_tag_fields(raw), raw, _block_after_tag(skeleton, m.end()))
         pid = f.get("id") or ""
         if not pid:
             continue
@@ -1083,8 +1132,9 @@ def _legacy_beat_lines(scene_block: str) -> list[str]:
 
 def _parse_frame_blueprints_for_scene(scene_block: str, scene_id: str) -> list[dict[str, Any]]:
     blueprints: list[dict[str, Any]] = []
-    for match in re.finditer(r"^///FRAME:\s*(.+)$", scene_block, re.M):
-        fields = _parse_tag_fields(match.group(1))
+    for match in re.finditer(r"^///FRAME:\s*(.*)$", scene_block, re.M):
+        raw = match.group(1)
+        fields = _merge_main_slash_fields(_parse_tag_fields(raw), raw, _block_after_tag(scene_block, match.end()))
         frame_scene_id = fields.get("scene") or fields.get("scene_id") or scene_id
         if frame_scene_id and frame_scene_id != scene_id:
             continue
@@ -1180,7 +1230,7 @@ def _parse_scene_blocks(
     """Extract per-scene metadata + frame budget allocation."""
     scenes: list[dict[str, Any]] = []
 
-    scene_tags = list(re.finditer(r"^///SCENE:\s*(.+)$", skeleton, re.M))
+    scene_tags = list(re.finditer(r"^///SCENE:\s*(.*)$", skeleton, re.M))
     n_scenes = len(scene_tags)
     if n_scenes == 0:
         return scenes
@@ -1214,10 +1264,11 @@ def _parse_scene_blocks(
 
     # Parse scene tags
     for idx, m in enumerate(scene_tags, start=1):
-        f = _parse_tag_fields(m.group(1))
-        sid = f.get("id") or f"scene_{idx:02d}"
         block_end = scene_tags[idx].start() if idx < len(scene_tags) else len(skeleton)
         scene_block = skeleton[m.end():block_end]
+        raw = m.group(1)
+        f = _merge_main_slash_fields(_parse_tag_fields(raw), raw, scene_block)
+        sid = f.get("id") or f"scene_{idx:02d}"
         frame_blueprints = _parse_frame_blueprints_for_scene(scene_block, sid)
 
         cast_csv = f.get("cast") or ""

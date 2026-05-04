@@ -240,6 +240,33 @@ Read all source files. If `logs/director/project_brief.md` exists, use it as sup
 
 **Renderable outline sections.** The review UI reads the same data the graph parser reads. Use visible `**Summary`, `**Beats`, `**Cast`, `**Location`, `**Props`, and `**Setting` separators where applicable, and keep the canonical `///` tags inside those sections. Do not create a pretty outline that disagrees with the parser tags.
 
+**Outline parse grammar.** Use three marker levels:
+
+- `///` = the main graph tag. It owns a cast, location, prop, scene, or frame record.
+- `//:` = an embedded child record inside the previous main tag. Use it for cast variants, location sublocations, and prop variants only.
+- `/:` = a field on either the main `///` record or an embedded `//:` record.
+
+Canonical `key=value` fields are still allowed, but the readable outline should prefer `/:` fields when expanding a block for review. Example:
+
+```text
+///CAST: id=cast_zane
+/:name=Zane
+/:age=teen
+/:appearance=lean teen in source-grounded clothes
+/:hair=short,straight,black
+/:eye=brown
+/:build=lean
+[//:variants
+/:name=transformed
+/:appearance=armored Ranger suit, helmet off, power glow visible
+/:hair=unchanged under helmet
+/:eye=brown
+/:build=lean athletic
+]
+```
+
+The parser treats the `//:` block as embedded data for the preceding `///CAST`. It does not become a separate cast persona.
+
 #### Field-Identification Protocol — read this BEFORE you draft any tags
 
 The single most common Phase 1 failure mode is **under-identification**: the skeleton lists 1–2 cast members when the source has 5; lists 1 location when the source has 4; declares zero `state_tags` and zero sub-area variants on every entity. Every missed entity becomes a Phase 3 graph fault and a Phase 4 missing reference image. The schema already supports the full taxonomy; your job is to fill it.
@@ -356,9 +383,19 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 
 **Default to `state_tags=base`** unless the story explicitly narrates a clothing change or accumulated physical condition. Every additional state_tag costs one Replicate generation in Phase 4 and one continuity surface to maintain across the timeline. The `cast_states` field on each `///SCENE` references which state_tag is active for each character in that scene; characters not listed default to `base`. Mood and emotional arc-points are EXPRESSED per-frame via `cast.<id>.emotion` and `cast.<id>.posture`, not via separate references.
 
+**Embedded cast variant block.** For every non-base `state_tags` entry, add one bracketed embedded `//:variants` block immediately under the owning `///CAST`. The embedded record must carry its own `/:name`, `/:age`, `/:appearance`, `/:hair`, `/:eye`, and `/:build` fields. The `/:name` value must match the state tag or be slug-equivalent to it.
+
 **Example:**
 ```
 ///CAST: id=cast_watanabe | name=Dr. Watanabe | role=protagonist | gender=male | age=50s | build=slender | hair=short,cropped,grey | eye=dark brown | skin=medium | clothing=rumpled lab coat,wire-rimmed glasses,khaki trousers | clothing_style=academic | clothing_fabric=cotton | footwear=scuffed loafers | accessories=pocket watch | personality=obsessive,brilliant,isolated | wardrobe=Rumpled white cotton lab coat over khaki trousers, wire-rimmed glasses perpetually sliding down his nose, scuffed brown loafers, a dull brass pocket watch | arc=isolated obsessive -> connected mentor | state_tags=base,disheveled
+[//:variants
+/:name=disheveled
+/:age=50s
+/:appearance=lab coat rumpled harder, collar askew, glasses slipped low, pocket watch chain exposed
+/:hair=short,mussed,grey
+/:eye=dark brown
+/:build=slender
+]
 ```
 
 **Every character MUST have a `///CAST` tag.** If the source material specifies clothing, use it. If not, infer from era, culture, and role.
@@ -377,6 +414,17 @@ The schema supports two relationships between locations:
 The parser sets `LocationNode.parent_location_id` from the `parent` field. Phase 4 generates one reference image per sub-area variant; the renderer hangs the variant's atmosphere off the parent when the parent is what the rest of the production already locked in.
 
 **Declare a sub-area variant ONLY when the story actually frames that sub-space as its own visual beat.** Don't list every nook a character could theoretically walk past — if the parent's base description and four `///LOCATION_DIR` directional views already cover everything the prose will frame, do not emit sub-area variants for that parent. Variants cost one extra Replicate generation each in Phase 4.
+
+**Embedded location sublocation block.** A sublocation is a visually distinct sub-area inside a parent location, not a new independent place. Use `[//:sublocations ...]` under the parent `///LOCATION` when the camera isolates that subspace but it should remain owned by the parent environment. Each embedded sublocation must carry `/:name`, `/:description`, and `/:directional_views`. If the sublocation needs its own reference image or can appear as a frame `location=...`, also emit a canonical child `///LOCATION` with `parent=loc_parent`. The embedded block is still required for UI readability.
+
+```text
+///LOCATION: id=loc_command_center | name=Command Center | type=interior | atmosphere=charged,technical | description=high-tech underground command chamber
+[//:sublocations
+/:name=Viewing Alcove
+/:description=raised console nook with glowing wall display and tighter character blocking
+/:directional_views=north: display wall; south: main floor; east: equipment racks; west: entry stairs
+]
+```
 
 One `///LOCATION` tag per location (root or sub-area), followed by one `///LOCATION_DIR` tag per cardinal direction used inside that location.
 
@@ -452,7 +500,14 @@ One tag per significant prop.
 **Example:**
 ```
 ///PROP: id=prop_coin_pouch | name=Jade Coin Pouch | description=A worn leather pouch cinched with a brass clasp, containing a dozen jade coins that clink softly when moved | significance=Mei's entire savings and the wager stake in the Go game | associated_cast=cast_mei_lin | materials=aged leather,brass clasp,jade coins
+[//:variants
+/:name=open
+/:appearance=pouch loosened with jade coins visible at the lip
+/:operation=coins can be removed or spilled; clasp hangs open
+]
 ```
+
+**Embedded prop variant block.** Use `[//:variants ...]` under a `///PROP` only when the prop has a visually distinct state that matters to continuity: opened/closed, broken/intact, powered/unpowered, transformed, bloodied, burned, assembled/disassembled, held with a visible attachment, etc. Do not create variants for ordinary position changes; frame-level prop states handle holding, placement, and interaction.
 
 #### E. Per-Scene Construction Specs — `///SCENE`, `///SCENE_STAGING`, `///DLG` Tags
 

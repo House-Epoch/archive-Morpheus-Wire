@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-04T19:53:39.200226+00:00`
+- Generated at: `2026-05-04T20:22:52.801444+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `489`
 - Text files embedded: `453`
 - Binary files summarized: `36`
-- Total bytes scanned: `10339334`
+- Total bytes scanned: `10359505`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -7315,6 +7315,33 @@ Read all source files. If `logs/director/project_brief.md` exists, use it as sup
 
 **Renderable outline sections.** The review UI reads the same data the graph parser reads. Use visible `**Summary`, `**Beats`, `**Cast`, `**Location`, `**Props`, and `**Setting` separators where applicable, and keep the canonical `///` tags inside those sections. Do not create a pretty outline that disagrees with the parser tags.
 
+**Outline parse grammar.** Use three marker levels:
+
+- `///` = the main graph tag. It owns a cast, location, prop, scene, or frame record.
+- `//:` = an embedded child record inside the previous main tag. Use it for cast variants, location sublocations, and prop variants only.
+- `/:` = a field on either the main `///` record or an embedded `//:` record.
+
+Canonical `key=value` fields are still allowed, but the readable outline should prefer `/:` fields when expanding a block for review. Example:
+
+```text
+///CAST: id=cast_zane
+/:name=Zane
+/:age=teen
+/:appearance=lean teen in source-grounded clothes
+/:hair=short,straight,black
+/:eye=brown
+/:build=lean
+[//:variants
+/:name=transformed
+/:appearance=armored Ranger suit, helmet off, power glow visible
+/:hair=unchanged under helmet
+/:eye=brown
+/:build=lean athletic
+]
+```
+
+The parser treats the `//:` block as embedded data for the preceding `///CAST`. It does not become a separate cast persona.
+
 #### Field-Identification Protocol — read this BEFORE you draft any tags
 
 The single most common Phase 1 failure mode is **under-identification**: the skeleton lists 1–2 cast members when the source has 5; lists 1 location when the source has 4; declares zero `state_tags` and zero sub-area variants on every entity. Every missed entity becomes a Phase 3 graph fault and a Phase 4 missing reference image. The schema already supports the full taxonomy; your job is to fill it.
@@ -7431,9 +7458,19 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 
 **Default to `state_tags=base`** unless the story explicitly narrates a clothing change or accumulated physical condition. Every additional state_tag costs one Replicate generation in Phase 4 and one continuity surface to maintain across the timeline. The `cast_states` field on each `///SCENE` references which state_tag is active for each character in that scene; characters not listed default to `base`. Mood and emotional arc-points are EXPRESSED per-frame via `cast.<id>.emotion` and `cast.<id>.posture`, not via separate references.
 
+**Embedded cast variant block.** For every non-base `state_tags` entry, add one bracketed embedded `//:variants` block immediately under the owning `///CAST`. The embedded record must carry its own `/:name`, `/:age`, `/:appearance`, `/:hair`, `/:eye`, and `/:build` fields. The `/:name` value must match the state tag or be slug-equivalent to it.
+
 **Example:**
 ```
 ///CAST: id=cast_watanabe | name=Dr. Watanabe | role=protagonist | gender=male | age=50s | build=slender | hair=short,cropped,grey | eye=dark brown | skin=medium | clothing=rumpled lab coat,wire-rimmed glasses,khaki trousers | clothing_style=academic | clothing_fabric=cotton | footwear=scuffed loafers | accessories=pocket watch | personality=obsessive,brilliant,isolated | wardrobe=Rumpled white cotton lab coat over khaki trousers, wire-rimmed glasses perpetually sliding down his nose, scuffed brown loafers, a dull brass pocket watch | arc=isolated obsessive -> connected mentor | state_tags=base,disheveled
+[//:variants
+/:name=disheveled
+/:age=50s
+/:appearance=lab coat rumpled harder, collar askew, glasses slipped low, pocket watch chain exposed
+/:hair=short,mussed,grey
+/:eye=dark brown
+/:build=slender
+]
 ```
 
 **Every character MUST have a `///CAST` tag.** If the source material specifies clothing, use it. If not, infer from era, culture, and role.
@@ -7452,6 +7489,17 @@ The schema supports two relationships between locations:
 The parser sets `LocationNode.parent_location_id` from the `parent` field. Phase 4 generates one reference image per sub-area variant; the renderer hangs the variant's atmosphere off the parent when the parent is what the rest of the production already locked in.
 
 **Declare a sub-area variant ONLY when the story actually frames that sub-space as its own visual beat.** Don't list every nook a character could theoretically walk past — if the parent's base description and four `///LOCATION_DIR` directional views already cover everything the prose will frame, do not emit sub-area variants for that parent. Variants cost one extra Replicate generation each in Phase 4.
+
+**Embedded location sublocation block.** A sublocation is a visually distinct sub-area inside a parent location, not a new independent place. Use `[//:sublocations ...]` under the parent `///LOCATION` when the camera isolates that subspace but it should remain owned by the parent environment. Each embedded sublocation must carry `/:name`, `/:description`, and `/:directional_views`. If the sublocation needs its own reference image or can appear as a frame `location=...`, also emit a canonical child `///LOCATION` with `parent=loc_parent`. The embedded block is still required for UI readability.
+
+```text
+///LOCATION: id=loc_command_center | name=Command Center | type=interior | atmosphere=charged,technical | description=high-tech underground command chamber
+[//:sublocations
+/:name=Viewing Alcove
+/:description=raised console nook with glowing wall display and tighter character blocking
+/:directional_views=north: display wall; south: main floor; east: equipment racks; west: entry stairs
+]
+```
 
 One `///LOCATION` tag per location (root or sub-area), followed by one `///LOCATION_DIR` tag per cardinal direction used inside that location.
 
@@ -7527,7 +7575,14 @@ One tag per significant prop.
 **Example:**
 ```
 ///PROP: id=prop_coin_pouch | name=Jade Coin Pouch | description=A worn leather pouch cinched with a brass clasp, containing a dozen jade coins that clink softly when moved | significance=Mei's entire savings and the wager stake in the Go game | associated_cast=cast_mei_lin | materials=aged leather,brass clasp,jade coins
+[//:variants
+/:name=open
+/:appearance=pouch loosened with jade coins visible at the lip
+/:operation=coins can be removed or spilled; clasp hangs open
+]
 ```
+
+**Embedded prop variant block.** Use `[//:variants ...]` under a `///PROP` only when the prop has a visually distinct state that matters to continuity: opened/closed, broken/intact, powered/unpowered, transformed, bloodied, burned, assembled/disassembled, held with a visible attachment, etc. Do not create variants for ordinary position changes; frame-level prop states handle holding, placement, and interaction.
 
 #### E. Per-Scene Construction Specs — `///SCENE`, `///SCENE_STAGING`, `///DLG` Tags
 
@@ -78478,7 +78533,7 @@ import re
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from media_paths import frame_video_path
 from media.ffmpeg_runner import run_ffprobe
@@ -78523,12 +78578,12 @@ log = logging.getLogger(__name__)
 # REGEX PATTERNS — Section 2.3 of the spec
 # ═══════════════════════════════════════════════════════════════════════════════
 
-RE_CAST_TAG      = re.compile(r'^///CAST:\s*(.+)$', re.MULTILINE)
-RE_LOCATION_TAG  = re.compile(r'^///LOCATION:\s*(.+)$', re.MULTILINE)
-RE_LOCATION_DIR  = re.compile(r'^///LOCATION_DIR:\s*(.+)$', re.MULTILINE)
-RE_PROP_TAG      = re.compile(r'^///PROP:\s*(.+)$', re.MULTILINE)
-RE_SCENE_TAG     = re.compile(r'^///SCENE:\s*(.+)$', re.MULTILINE)
-RE_DIALOGUE_TAG  = re.compile(r'^///DLG:\s*(.+)$', re.MULTILINE)
+RE_CAST_TAG      = re.compile(r'^///CAST:\s*(.*)$', re.MULTILINE)
+RE_LOCATION_TAG  = re.compile(r'^///LOCATION:\s*(.*)$', re.MULTILINE)
+RE_LOCATION_DIR  = re.compile(r'^///LOCATION_DIR:\s*(.*)$', re.MULTILINE)
+RE_PROP_TAG      = re.compile(r'^///PROP:\s*(.*)$', re.MULTILINE)
+RE_SCENE_TAG     = re.compile(r'^///SCENE:\s*(.*)$', re.MULTILINE)
+RE_DIALOGUE_TAG  = re.compile(r'^///DLG:\s*(.*)$', re.MULTILINE)
 
 # Frame marker — lines starting with /// but NOT entity/meta tag keywords
 RE_FRAME_MARKER  = re.compile(
@@ -78807,6 +78862,73 @@ def _parse_csv(value: str) -> list[str]:
     return [v.strip() for v in value.split(',') if v.strip()]
 
 
+def _block_after_tag(source_text: str, start_index: int) -> str:
+    """Return non-/// text immediately following a tag.
+
+    Stage 1's readable outline can attach bracketed embedded records such as
+    `[//:variants /:name=wet ...]` directly after a canonical parser tag. The
+    parser still treats the canonical `///` line as the owner and only scans
+    until the next parser tag.
+    """
+    next_tag = re.search(
+        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DLG|ADDITION_JUSTIFICATION):",
+        source_text[start_index:],
+        re.MULTILINE,
+    )
+    end_index = start_index + next_tag.start() if next_tag else len(source_text)
+    return source_text[start_index:end_index]
+
+
+def _parse_embedded_slash_fields(block: str, group_names: tuple[str, ...]) -> list[dict[str, str]]:
+    """Parse bracketed `//:` records with `/:field` children.
+
+    Accepted shapes are intentionally forgiving:
+      [//:variants /:name=wet /:appearance=rain-soaked coat]
+      [//:sublocations
+       /:name: record booth
+       /:description: soundproof booth
+      ]
+    Each bracketed group becomes one item. Multiple items should be emitted as
+    multiple bracket groups.
+    """
+    if not block:
+        return []
+    group_alt = "|".join(re.escape(name) for name in group_names)
+    records: list[dict[str, str]] = []
+    for match in re.finditer(rf"\[\s*//:\s*(?:{group_alt})\b(?P<body>.*?)\]", block, re.IGNORECASE | re.DOTALL):
+        body = match.group("body")
+        fields = _parse_slash_field_pairs(body)
+        if fields:
+            records.append(fields)
+    return records
+
+
+def _parse_slash_field_pairs(text: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    if not text:
+        return fields
+    for field_match in re.finditer(
+        r"/:\s*([\w\-]+)\s*(?:=|:)?\s*(.*?)(?=(?:\s*/:\s*[\w\-]+\s*(?:=|:)?|\s*//:\s*[\w\-]+|\Z))",
+        text,
+        re.DOTALL,
+    ):
+        key = field_match.group(1).strip()
+        value = re.sub(r"\s+", " ", field_match.group(2)).strip(" ,;\n\t")
+        if key and value:
+            fields[key] = value
+    return fields
+
+
+def _merge_main_slash_fields(fields: dict[str, str], raw_tag: str, owned_block: str) -> dict[str, str]:
+    # Remove embedded records first; their `/:` fields belong to the child
+    # `//:` item, not the parent `///` tag.
+    parent_text = raw_tag + "\n" + re.sub(r"\[\s*//:\s*[\w\-]+.*?\]", "", owned_block or "", flags=re.DOTALL)
+    merged = dict(fields)
+    for key, value in _parse_slash_field_pairs(parent_text).items():
+        merged.setdefault(key, value)
+    return merged
+
+
 def _parse_hair(value: str) -> tuple[str, str, str]:
     """Parse hair field: 'length,style,color' → (hair_length, hair_style, hair_color)."""
     parts = [v.strip() for v in value.split(',')]
@@ -79061,7 +79183,8 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
 
     for m in RE_CAST_TAG.finditer(skeleton_text):
         raw = m.group(1)
-        fields = _parse_tag_fields(raw)
+        embedded_block = _block_after_tag(skeleton_text, m.end())
+        fields = _merge_main_slash_fields(_parse_tag_fields(raw), raw, embedded_block)
 
         cast_id = fields.get('id', '').strip()
         source_name = fields.get('name', '').strip()
@@ -79112,6 +79235,31 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
         for tag in _parse_csv(fields.get('state_tags', '')):
             if tag and tag != 'base':
                 state_variants[tag] = CastStateVariant(state_tag=tag, derived_from="base")
+        for variant_fields in _parse_embedded_slash_fields(embedded_block, ("variants", "variant")):
+            raw_tag = (
+                variant_fields.get("state_tag")
+                or variant_fields.get("tag")
+                or variant_fields.get("name")
+                or ""
+            )
+            tag = _slugify(raw_tag)
+            if not tag or tag == "base":
+                continue
+            details = [
+                variant_fields.get("description") or "",
+                variant_fields.get("appearance") or "",
+                variant_fields.get("wardrobe") or "",
+                variant_fields.get("hair") or "",
+                variant_fields.get("eye") or variant_fields.get("eyes") or "",
+                variant_fields.get("build") or "",
+                variant_fields.get("age") or "",
+            ]
+            description = "; ".join(part for part in (d.strip() for d in details) if part)
+            state_variants[tag] = CastStateVariant(
+                state_tag=tag,
+                description=description,
+                derived_from="base",
+            )
 
         node = CastNode(
             cast_id=cast_id,
@@ -79148,7 +79296,8 @@ def extract_location_tags(skeleton_text: str, warnings: list[str]) -> list[Locat
     # First pass: base LocationNodes
     for m in RE_LOCATION_TAG.finditer(skeleton_text):
         raw = m.group(1)
-        fields = _parse_tag_fields(raw)
+        embedded_block = _block_after_tag(skeleton_text, m.end())
+        fields = _merge_main_slash_fields(_parse_tag_fields(raw), raw, embedded_block)
 
         loc_id = fields.get('id', '').strip()
         name   = fields.get('name', '').strip()
@@ -79188,10 +79337,39 @@ def extract_location_tags(skeleton_text: str, warnings: list[str]) -> list[Locat
         _stamp_initial_fields(node, raw, fields)
         loc_map[loc_id] = node
 
+        for index, sub_fields in enumerate(_parse_embedded_slash_fields(embedded_block, ("sublocations", "sublocation", "variants", "variant")), start=1):
+            sub_name = (sub_fields.get("name") or sub_fields.get("title") or "").strip()
+            if not sub_name:
+                warnings.append(f"WARN: LOCATION '{loc_id}' has embedded sublocation without /:name")
+                continue
+            sub_id = (
+                sub_fields.get("id")
+                or sub_fields.get("location_id")
+                or f"{loc_id}_{_slugify(sub_name) or index}"
+            ).strip()
+            if sub_id in loc_map:
+                continue
+            sub_node = LocationNode(
+                location_id=sub_id,
+                name=sub_name,
+                location_type=sub_fields.get("type") or fields.get("type", "exterior") or "exterior",
+                atmosphere=sub_fields.get("atmosphere") or fields.get("atmosphere", ""),
+                material_palette=_parse_csv(sub_fields.get("material_palette") or sub_fields.get("materials") or ""),
+                architecture_keywords=_parse_csv(sub_fields.get("architecture") or ""),
+                flora=sub_fields.get("flora") or None,
+                description=sub_fields.get("description") or sub_fields.get("appearance") or "",
+                era=sub_fields.get("era", fields.get("era", "")).strip(),
+                cultural_grounding=sub_fields.get("cultural_grounding", fields.get("cultural_grounding", "")).strip(),
+                parent_location_id=loc_id,
+                provenance=_make_provenance(str(sub_fields)),
+            )
+            _stamp_initial_fields(sub_node, str(sub_fields), sub_fields)
+            loc_map[sub_id] = sub_node
+
     # Second pass: attach direction views from ///LOCATION_DIR tags
     for m in RE_LOCATION_DIR.finditer(skeleton_text):
         raw = m.group(1)
-        fields = _parse_tag_fields(raw)
+        fields = _merge_main_slash_fields(_parse_tag_fields(raw), raw, _block_after_tag(skeleton_text, m.end()))
 
         loc_id    = fields.get('id', '').strip()
         direction = fields.get('direction', '').lower().strip()
@@ -79235,7 +79413,8 @@ def extract_prop_tags(skeleton_text: str, warnings: list[str]) -> list[PropNode]
 
     for m in RE_PROP_TAG.finditer(skeleton_text):
         raw = m.group(1)
-        fields = _parse_tag_fields(raw)
+        embedded_block = _block_after_tag(skeleton_text, m.end())
+        fields = _merge_main_slash_fields(_parse_tag_fields(raw), raw, embedded_block)
 
         prop_id = fields.get('id', '').strip()
         name    = fields.get('name', '').strip()
@@ -79243,11 +79422,25 @@ def extract_prop_tags(skeleton_text: str, warnings: list[str]) -> list[PropNode]
             warnings.append(f"WARN: PROP tag missing id or name: {raw[:100]}")
             continue
 
+        embedded_variants = _parse_embedded_slash_fields(embedded_block, ("variants", "variant"))
+        variant_summary = "; ".join(
+            " / ".join(
+                part for part in (
+                    variant.get("name") or "",
+                    variant.get("appearance") or variant.get("description") or "",
+                    variant.get("operation") or "",
+                )
+                if part
+            )
+            for variant in embedded_variants
+        )
+
         node = PropNode(
             prop_id=prop_id,
             name=name,
             description=fields.get('description', ''),
             narrative_significance=fields.get('significance', ''),
+            story_summary=variant_summary,
             associated_cast=_parse_csv(fields.get('associated_cast', '')),
             material_context=_parse_csv(fields.get('materials', '')),
             # AUDIT-2 — lift Phase 2 enrichment world-lock fields.
@@ -89657,7 +89850,7 @@ def _insert_missing_cast_tags(
     if not repair_ids:
         return skeleton, []
 
-    existing_ids = set(re.findall(r"^///CAST:\s*.*?\bid=([^\s|]+)", skeleton, re.M))
+    existing_ids = set(_tag_ids(skeleton, "CAST"))
     repair_ids = [cid for cid in repair_ids if cid not in existing_ids]
     if not repair_ids:
         return skeleton, []
@@ -89710,11 +89903,11 @@ def derive_spawn_manifest(project_dir: Path) -> dict[str, Any]:
 
     # Cast / prop / location rosters from outline tags. Stage 2 only spawns
     # individual cast nodes; aggregate/cohort labels are background action.
-    raw_cast_roster = sorted(set(re.findall(r"^///CAST: id=(\S+)", skeleton, re.M)))
+    raw_cast_roster = sorted(set(_tag_ids(skeleton, "CAST")))
     aggregate_cast_ids = {cid for cid in raw_cast_roster if _is_aggregate_cast_id(cid)}
     cast_roster = sorted(cid for cid in raw_cast_roster if cid not in aggregate_cast_ids)
-    loc_roster = sorted(set(re.findall(r"^///LOCATION: id=(\S+)", skeleton, re.M)))
-    prop_roster = sorted(set(re.findall(r"^///PROP: id=(\S+)", skeleton, re.M)))
+    loc_roster = sorted(set(_tag_ids(skeleton, "LOCATION")))
+    prop_roster = sorted(set(_tag_ids(skeleton, "PROP")))
 
     # Per-cast seed (one-sentence description from the tag)
     cast_seeds = {
@@ -89898,13 +90091,50 @@ def _parse_tag_fields(line_body: str) -> dict[str, str]:
         m = _KV_RE.search(seg)
         if m:
             fields[m.group(1).strip()] = m.group(2).strip()
+    for key, value in _parse_slash_field_pairs(line_body).items():
+        fields.setdefault(key, value)
     return fields
+
+
+def _parse_slash_field_pairs(text: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    if not text:
+        return fields
+    for field_match in re.finditer(
+        r"/:\s*([\w\-]+)\s*(?:=|:)?\s*(.*?)(?=(?:\s*/:\s*[\w\-]+\s*(?:=|:)?|\s*//:\s*[\w\-]+|\Z))",
+        text,
+        re.DOTALL,
+    ):
+        key = field_match.group(1).strip()
+        value = re.sub(r"\s+", " ", field_match.group(2)).strip(" ,;\n\t")
+        if key and value:
+            fields[key] = value
+    return fields
+
+
+def _block_after_tag(source_text: str, start_index: int) -> str:
+    next_tag = re.search(
+        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DLG|ADDITION_JUSTIFICATION):",
+        source_text[start_index:],
+        re.MULTILINE,
+    )
+    end_index = start_index + next_tag.start() if next_tag else len(source_text)
+    return source_text[start_index:end_index]
+
+
+def _merge_main_slash_fields(fields: dict[str, str], raw_tag: str, owned_block: str) -> dict[str, str]:
+    parent_text = raw_tag + "\n" + re.sub(r"\[\s*//:\s*[\w\-]+.*?\]", "", owned_block or "", flags=re.DOTALL)
+    merged = dict(fields)
+    for key, value in _parse_slash_field_pairs(parent_text).items():
+        merged.setdefault(key, value)
+    return merged
 
 
 def _parse_cast_seeds(skeleton: str) -> dict[str, dict[str, str]]:
     out: dict[str, dict[str, str]] = {}
-    for m in re.finditer(r"^///CAST:\s*(.+)$", skeleton, re.M):
-        f = _parse_tag_fields(m.group(1))
+    for m in re.finditer(r"^///CAST:\s*(.*)$", skeleton, re.M):
+        raw = m.group(1)
+        f = _merge_main_slash_fields(_parse_tag_fields(raw), raw, _block_after_tag(skeleton, m.end()))
         cid = f.get("id") or ""
         if not cid:
             continue
@@ -89920,10 +90150,22 @@ def _parse_cast_seeds(skeleton: str) -> dict[str, dict[str, str]]:
     return out
 
 
+def _tag_ids(skeleton: str, tag_name: str) -> list[str]:
+    out: list[str] = []
+    for m in re.finditer(rf"^///{re.escape(tag_name)}:\s*(.*)$", skeleton, re.M):
+        raw = m.group(1)
+        fields = _merge_main_slash_fields(_parse_tag_fields(raw), raw, _block_after_tag(skeleton, m.end()))
+        entity_id = fields.get("id") or fields.get(f"{tag_name.lower()}_id") or ""
+        if entity_id:
+            out.append(entity_id)
+    return out
+
+
 def _parse_prop_seeds(skeleton: str) -> dict[str, dict[str, str]]:
     out: dict[str, dict[str, str]] = {}
-    for m in re.finditer(r"^///PROP:\s*(.+)$", skeleton, re.M):
-        f = _parse_tag_fields(m.group(1))
+    for m in re.finditer(r"^///PROP:\s*(.*)$", skeleton, re.M):
+        raw = m.group(1)
+        f = _merge_main_slash_fields(_parse_tag_fields(raw), raw, _block_after_tag(skeleton, m.end()))
         pid = f.get("id") or ""
         if not pid:
             continue
@@ -90077,8 +90319,9 @@ def _legacy_beat_lines(scene_block: str) -> list[str]:
 
 def _parse_frame_blueprints_for_scene(scene_block: str, scene_id: str) -> list[dict[str, Any]]:
     blueprints: list[dict[str, Any]] = []
-    for match in re.finditer(r"^///FRAME:\s*(.+)$", scene_block, re.M):
-        fields = _parse_tag_fields(match.group(1))
+    for match in re.finditer(r"^///FRAME:\s*(.*)$", scene_block, re.M):
+        raw = match.group(1)
+        fields = _merge_main_slash_fields(_parse_tag_fields(raw), raw, _block_after_tag(scene_block, match.end()))
         frame_scene_id = fields.get("scene") or fields.get("scene_id") or scene_id
         if frame_scene_id and frame_scene_id != scene_id:
             continue
@@ -90174,7 +90417,7 @@ def _parse_scene_blocks(
     """Extract per-scene metadata + frame budget allocation."""
     scenes: list[dict[str, Any]] = []
 
-    scene_tags = list(re.finditer(r"^///SCENE:\s*(.+)$", skeleton, re.M))
+    scene_tags = list(re.finditer(r"^///SCENE:\s*(.*)$", skeleton, re.M))
     n_scenes = len(scene_tags)
     if n_scenes == 0:
         return scenes
@@ -90208,10 +90451,11 @@ def _parse_scene_blocks(
 
     # Parse scene tags
     for idx, m in enumerate(scene_tags, start=1):
-        f = _parse_tag_fields(m.group(1))
-        sid = f.get("id") or f"scene_{idx:02d}"
         block_end = scene_tags[idx].start() if idx < len(scene_tags) else len(skeleton)
         scene_block = skeleton[m.end():block_end]
+        raw = m.group(1)
+        f = _merge_main_slash_fields(_parse_tag_fields(raw), raw, scene_block)
+        sid = f.get("id") or f"scene_{idx:02d}"
         frame_blueprints = _parse_frame_blueprints_for_scene(scene_block, sid)
 
         cast_csv = f.get("cast") or ""
@@ -122076,13 +122320,13 @@ def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
             f"only {scene_count} explicit ///SCENE tags found; expected {scene_map_count} "
             "from source_files/scene_map.json"
         )
-    scene_tag_matches = list(re.finditer(r"^///SCENE:\s*(.+)$", text, re.MULTILINE))
+    scene_tag_matches = list(re.finditer(r"^///SCENE:\s*(.*)$", text, re.MULTILINE))
     scenes_without_frames: list[str] = []
     for index, match in enumerate(scene_tag_matches):
-        fields = _parse_pipe_tag_fields(match.group(1))
-        scene_id = fields.get("id") or f"scene_{index + 1:02d}"
         block_end = scene_tag_matches[index + 1].start() if index + 1 < len(scene_tag_matches) else len(text)
         scene_block = text[match.end():block_end]
+        fields = _merge_phase1_tag_fields(match.group(1), scene_block)
+        scene_id = fields.get("id") or f"scene_{index + 1:02d}"
         if not re.search(r"^///FRAME:\s*", scene_block, re.MULTILINE):
             scenes_without_frames.append(scene_id)
     if scenes_without_frames:
@@ -122132,9 +122376,9 @@ def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
         issues.append("missing prop roster section")
 
     declared_cast_ids = {
-        match
-        for match in re.findall(r"^///CAST:\s*.*?\bid=([^\s|]+)", text, re.MULTILINE)
-        if match not in _CAST_ID_META_TOKENS
+        cast_id
+        for cast_id in _phase1_ids_for_tag(text, "CAST")
+        if cast_id not in _CAST_ID_META_TOKENS
     }
     reference_scope_lines = []
     for line in text.splitlines():
@@ -122189,7 +122433,51 @@ def _parse_pipe_tag_fields(body: str) -> dict[str, str]:
         match = re.match(r"([\w\-]+)\s*=\s*(.*)$", segment)
         if match:
             fields[match.group(1).strip()] = match.group(2).strip()
+    for key, value in _parse_slash_tag_fields(body).items():
+        fields.setdefault(key, value)
     return fields
+
+
+def _parse_slash_tag_fields(text: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    for match in re.finditer(
+        r"/:\s*([\w\-]+)\s*(?:=|:)?\s*(.*?)(?=(?:\s*/:\s*[\w\-]+\s*(?:=|:)?|\s*//:\s*[\w\-]+|\Z))",
+        text or "",
+        re.DOTALL,
+    ):
+        key = match.group(1).strip()
+        value = re.sub(r"\s+", " ", match.group(2)).strip(" ,;\n\t")
+        if key and value:
+            fields[key] = value
+    return fields
+
+
+def _phase1_block_after_tag(text: str, start_index: int) -> str:
+    match = re.search(
+        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DLG|ADDITION_JUSTIFICATION):",
+        text[start_index:],
+        flags=re.MULTILINE,
+    )
+    end_index = start_index + match.start() if match else len(text)
+    return text[start_index:end_index]
+
+
+def _merge_phase1_tag_fields(raw: str, block: str = "") -> dict[str, str]:
+    fields = _parse_pipe_tag_fields(raw)
+    parent_text = raw + "\n" + re.sub(r"\[\s*//:\s*[\w\-]+.*?\]", "", block or "", flags=re.DOTALL)
+    for key, value in _parse_slash_tag_fields(parent_text).items():
+        fields.setdefault(key, value)
+    return fields
+
+
+def _phase1_ids_for_tag(text: str, tag_name: str) -> set[str]:
+    ids: set[str] = set()
+    for match in re.finditer(rf"^///{re.escape(tag_name)}:\s*(.*)$", text, re.MULTILINE):
+        fields = _merge_phase1_tag_fields(match.group(1), _phase1_block_after_tag(text, match.end()))
+        entity_id = fields.get("id") or fields.get(f"{tag_name.lower()}_id") or ""
+        if entity_id:
+            ids.add(entity_id)
+    return ids
 
 
 def _synthetic_phase1_cast_tag(cast_id: str, name: str) -> str:
@@ -122286,7 +122574,7 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
         return {"applied": False, "reason": "empty_scene_map"}
 
     scene_count = len(re.findall(r"^///SCENE:\s*", text, re.MULTILINE))
-    scene_tags_for_repair = list(re.finditer(r"^///SCENE:\s*(.+)$", text, re.MULTILINE))
+    scene_tags_for_repair = list(re.finditer(r"^///SCENE:\s*(.*)$", text, re.MULTILINE))
     scenes_missing_frames = 0
     for index, match in enumerate(scene_tags_for_repair):
         block_end = scene_tags_for_repair[index + 1].start() if index + 1 < len(scene_tags_for_repair) else len(text)
@@ -122306,8 +122594,8 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
 
     cast_fields_by_id: dict[str, dict[str, str]] = {}
     cast_id_by_name: dict[str, str] = {}
-    for match in re.finditer(r"^///CAST:\s*(.+)$", text, re.MULTILINE):
-        fields = _parse_pipe_tag_fields(match.group(1))
+    for match in re.finditer(r"^///CAST:\s*(.*)$", text, re.MULTILINE):
+        fields = _merge_phase1_tag_fields(match.group(1), _phase1_block_after_tag(text, match.end()))
         cast_id = fields.get("id") or ""
         if not cast_id:
             continue
@@ -122318,8 +122606,8 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
 
     location_fields_by_id: dict[str, dict[str, str]] = {}
     location_id_by_name: dict[str, str] = {}
-    for match in re.finditer(r"^///LOCATION:\s*(.+)$", text, re.MULTILINE):
-        fields = _parse_pipe_tag_fields(match.group(1))
+    for match in re.finditer(r"^///LOCATION:\s*(.*)$", text, re.MULTILINE):
+        fields = _merge_phase1_tag_fields(match.group(1), _phase1_block_after_tag(text, match.end()))
         location_id = fields.get("id") or ""
         if not location_id:
             continue
@@ -122331,8 +122619,8 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
     prop_ids = {
         fields.get("id") or ""
         for fields in (
-            _parse_pipe_tag_fields(match.group(1))
-            for match in re.finditer(r"^///PROP:\s*(.+)$", text, re.MULTILINE)
+            _merge_phase1_tag_fields(match.group(1), _phase1_block_after_tag(text, match.end()))
+            for match in re.finditer(r"^///PROP:\s*(.*)$", text, re.MULTILINE)
         )
     }
     prop_ids.discard("")
@@ -123179,6 +123467,7 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
         "NON-NEGOTIABLE OUTPUT CONTRACT:\n"
         "- Write every required ///CAST, ///LOCATION, ///LOCATION_DIR, ///PROP, ///SCENE, and ///FRAME tag explicitly.\n"
         "- Use renderable section labels in this order where applicable: **Summary, **Beats, **Cast, **Location, **Props, **Setting. Keep canonical /// tags inside those readable blocks so both UI and graph parser see the same data.\n"
+        "- Parse grammar: /// is a main graph tag; //: is an embedded child record under the previous main tag; /: is a field. Use //:variants for cast/prop variants and //:sublocations for embedded location subareas, with bracketed /: fields.\n"
         "- Every scene section must include exact Stage 1 frame blueprints as ///FRAME tags. One ///FRAME tag equals one intended graph frame; Stage 2 may enrich it but must not invent the scene's frame count.\n"
         "- Do not write legacy numbered [camera: ...] beat lines. Convert every camera beat into ///FRAME: scene=scene_XX | local_frame=N | camera=... | shot_type_tag=... | location=loc_... | cast=cast_id[:state_tag],... | props=prop_id,... | has_dialogue=true|false | dialogue=... | description=...\n"
         "- One cast ID equals one persona/body/voice/continuity track. Split Reporter 1 and Reporter 2 into separate ///CAST tags; named individuals such as Zane must have their own ///CAST tag.\n"
@@ -162617,7 +162906,12 @@ def test_non_frame_checkpoint_does_not_request_immediate_sync() -> None:
 import asyncio
 from pathlib import Path
 
-from graph.cc_parser import parse_cc_output
+from graph.cc_parser import (
+    extract_cast_tags,
+    extract_location_tags,
+    extract_prop_tags,
+    parse_cc_output,
+)
 from graph.phase2_node_rep import (
     _apply_dialogue_plan_to_stagers,
     _estimate_dialogue_required_duration,
@@ -163081,6 +163375,78 @@ def test_parse_scene_blocks_uses_stage1_frame_blueprints_as_exact_budget() -> No
     assert scenes[0]["cast_states"] == {"cast_ava": "base", "cast_zane": "base"}
     assert scenes[0]["frame_blueprints"][1]["has_dialogue"] is True
     assert scenes[0]["frame_blueprints"][1]["dialogue"] == "Zane tells Ava the signal is live"
+
+
+def test_slash_outline_fields_and_embedded_records_parse_to_graph_nodes() -> None:
+    skeleton = "\n".join(
+        [
+            "///CAST:",
+            "/:id=cast_zane",
+            "/:name=Zane",
+            "/:role=supporting",
+            "/:gender=male",
+            "/:age=teen",
+            "/:build=lean",
+            "/:hair=short,straight,black",
+            "/:eye=brown",
+            "/:skin=medium",
+            "/:clothing=red jacket,dark jeans",
+            "/:personality=brave,guarded",
+            "/:wardrobe=red jacket over dark jeans",
+            "/:state_tags=base,transformed",
+            "[//:variants",
+            "/:name=transformed",
+            "/:age=teen",
+            "/:appearance=armored ranger suit with helmet clipped to belt",
+            "/:hair=short,straight,black",
+            "/:eye=brown",
+            "/:build=lean athletic",
+            "]",
+            "///LOCATION:",
+            "/:id=loc_command_center",
+            "/:name=Command Center",
+            "/:type=interior",
+            "/:atmosphere=charged technical air",
+            "/:description=underground command chamber",
+            "[//:sublocations",
+            "/:name=Viewing Alcove",
+            "/:description=raised console nook with glowing wall display",
+            "/:directional_views=north: display wall; south: main floor",
+            "]",
+            "///PROP:",
+            "/:id=prop_morpher",
+            "/:name=Morpher",
+            "/:description=compact wrist device",
+            "/:significance=activates transformation",
+            "[//:variants",
+            "/:name=active",
+            "/:appearance=lit faceplate with red energy",
+            "/:operation=ready to transform",
+            "]",
+        ]
+    )
+    warnings: list[str] = []
+
+    cast_nodes = extract_cast_tags(skeleton, warnings)
+    location_nodes = extract_location_tags(skeleton, warnings)
+    prop_nodes = extract_prop_tags(skeleton, warnings)
+
+    zane = cast_nodes[0]
+    assert zane.cast_id == "cast_zane"
+    assert "transformed" in zane.state_variants
+    assert "armored ranger suit" in zane.state_variants["transformed"].description
+
+    locations = {loc.location_id: loc for loc in location_nodes}
+    sublocation_id = "loc_command_center_viewing_alcove"
+    assert sublocation_id in locations
+    assert locations[sublocation_id].parent_location_id == "loc_command_center"
+    assert locations[sublocation_id].description.startswith("raised console nook")
+
+    prop = prop_nodes[0]
+    assert prop.prop_id == "prop_morpher"
+    assert "active" in prop.story_summary
+    assert "lit faceplate" in prop.story_summary
+    assert warnings == []
 
 
 def test_scene_stager_preserves_stage1_frame_blueprints_without_llm() -> None:
@@ -176994,6 +177360,52 @@ def _parse_outline_tag_fields(body: str) -> dict[str, str]:
     return fields
 
 
+def _parse_outline_slash_fields(text: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    if not text:
+        return fields
+    for match in re.finditer(
+        r"/:\s*([\w\-]+)\s*(?:=|:)?\s*(.*?)(?=(?:\s*/:\s*[\w\-]+\s*(?:=|:)?|\s*//:\s*[\w\-]+|\Z))",
+        text,
+        re.DOTALL,
+    ):
+        key = match.group(1).strip()
+        value = re.sub(r"\s+", " ", match.group(2)).strip(" ,;\n\t")
+        if key and value:
+            fields[key] = value
+    return fields
+
+
+def _outline_block_after_tag(markdown: str, start_index: int) -> str:
+    match = re.search(
+        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DLG|ADDITION_JUSTIFICATION):",
+        markdown[start_index:],
+        re.MULTILINE,
+    )
+    end_index = start_index + match.start() if match else len(markdown)
+    return markdown[start_index:end_index]
+
+
+def _merge_outline_main_fields(fields: dict[str, str], raw: str, block: str) -> dict[str, str]:
+    parent_text = raw + "\n" + re.sub(r"\[\s*//:\s*[\w\-]+.*?\]", "", block or "", flags=re.DOTALL)
+    merged = dict(fields)
+    for key, value in _parse_outline_slash_fields(parent_text).items():
+        merged.setdefault(key, value)
+    return merged
+
+
+def _parse_outline_embedded_fields(block: str, names: tuple[str, ...]) -> list[dict[str, str]]:
+    if not block:
+        return []
+    group_alt = "|".join(re.escape(name) for name in names)
+    out: list[dict[str, str]] = []
+    for match in re.finditer(rf"\[\s*//:\s*(?:{group_alt})\b(?P<body>.*?)\]", block, re.IGNORECASE | re.DOTALL):
+        fields = _parse_outline_slash_fields(match.group("body"))
+        if fields:
+            out.append(fields)
+    return out
+
+
 def _outline_csv(value: Any) -> list[str]:
     return [part.strip() for part in str(value or "").split(",") if part.strip()]
 
@@ -177018,7 +177430,7 @@ def _outline_cam(value: Any, fallback_index: int = 0) -> str:
 
 
 def _outline_scene_blocks(markdown: str) -> list[tuple[str, str, int]]:
-    matches = list(re.finditer(r"^///SCENE:\s*(.+)$", markdown, re.MULTILINE))
+    matches = list(re.finditer(r"^///SCENE:\s*(.*)$", markdown, re.MULTILINE))
     blocks: list[tuple[str, str, int]] = []
     for index, match in enumerate(matches):
         fields = _parse_outline_tag_fields(match.group(1))
@@ -177052,8 +177464,9 @@ def _parse_outline_frames(markdown: str) -> dict[str, list[dict[str, Any]]]:
     by_scene: dict[str, list[dict[str, Any]]] = {}
     for scene_id, block, _number in _outline_scene_blocks(markdown):
         frames: list[dict[str, Any]] = []
-        for match in re.finditer(r"^///FRAME:\s*(.+)$", block, re.MULTILINE):
-            fields = _parse_outline_tag_fields(match.group(1))
+        for match in re.finditer(r"^///FRAME:\s*(.*)$", block, re.MULTILINE):
+            raw = match.group(1)
+            fields = _merge_outline_main_fields(_parse_outline_tag_fields(raw), raw, _outline_block_after_tag(markdown, match.end()))
             try:
                 local_frame = int(fields.get("local_frame") or fields.get("frame") or len(frames) + 1)
             except (TypeError, ValueError):
@@ -177107,8 +177520,9 @@ def _outline_entity_cards(markdown: str) -> dict[str, list[dict[str, Any]]]:
     props: list[dict[str, Any]] = []
     location_dirs: dict[str, list[dict[str, str]]] = defaultdict(list)
 
-    for match in re.finditer(r"^///LOCATION_DIR:\s*(.+)$", markdown, re.MULTILINE):
-        fields = _parse_outline_tag_fields(match.group(1))
+    for match in re.finditer(r"^///LOCATION_DIR:\s*(.*)$", markdown, re.MULTILINE):
+        raw = match.group(1)
+        fields = _merge_outline_main_fields(_parse_outline_tag_fields(raw), raw, _outline_block_after_tag(markdown, match.end()))
         loc_id = fields.get("id") or fields.get("location") or ""
         if loc_id:
             location_dirs[loc_id].append({
@@ -177117,9 +177531,26 @@ def _outline_entity_cards(markdown: str) -> dict[str, list[dict[str, Any]]]:
                 "features": fields.get("features") or "",
             })
 
-    for match in re.finditer(r"^///CAST:\s*(.+)$", markdown, re.MULTILINE):
-        fields = _parse_outline_tag_fields(match.group(1))
+    for match in re.finditer(r"^///CAST:\s*(.*)$", markdown, re.MULTILINE):
+        raw = match.group(1)
+        block = _outline_block_after_tag(markdown, match.end())
+        fields = _merge_outline_main_fields(_parse_outline_tag_fields(raw), raw, block)
         state_tags = [tag for tag in _outline_csv(fields.get("state_tags") or "") if tag and tag != "base"]
+        embedded_variants = _parse_outline_embedded_fields(block, ("variants", "variant"))
+        variant_cards = [{"name": tag, "stateTag": tag} for tag in state_tags]
+        for variant in embedded_variants:
+            name = variant.get("name") or variant.get("state_tag") or variant.get("tag") or ""
+            if not name:
+                continue
+            variant_cards.append({
+                "name": name,
+                "stateTag": variant.get("state_tag") or variant.get("tag") or name,
+                "age": variant.get("age") or "",
+                "appearance": variant.get("appearance") or variant.get("description") or variant.get("wardrobe") or "",
+                "hair": variant.get("hair") or "",
+                "eye": variant.get("eye") or variant.get("eyes") or "",
+                "build": variant.get("build") or "",
+            })
         cast.append({
             "id": fields.get("id") or "",
             "name": fields.get("name") or fields.get("id") or "",
@@ -177128,20 +177559,32 @@ def _outline_entity_cards(markdown: str) -> dict[str, list[dict[str, Any]]]:
             "hair": fields.get("hair") or "",
             "eye": fields.get("eye") or fields.get("eyes") or "",
             "build": fields.get("build") or "",
-            "variants": [{"name": tag, "stateTag": tag} for tag in state_tags],
+            "variants": variant_cards,
         })
 
     raw_locations: list[dict[str, Any]] = []
-    for match in re.finditer(r"^///LOCATION:\s*(.+)$", markdown, re.MULTILINE):
-        fields = _parse_outline_tag_fields(match.group(1))
+    for match in re.finditer(r"^///LOCATION:\s*(.*)$", markdown, re.MULTILINE):
+        raw = match.group(1)
+        block = _outline_block_after_tag(markdown, match.end())
+        fields = _merge_outline_main_fields(_parse_outline_tag_fields(raw), raw, block)
         loc_id = fields.get("id") or ""
+        embedded_sublocations = _parse_outline_embedded_fields(block, ("sublocations", "sublocation", "variants", "variant"))
         raw_locations.append({
             "id": loc_id,
             "name": fields.get("name") or loc_id,
             "description": fields.get("description") or fields.get("atmosphere") or "",
             "directionalViews": location_dirs.get(loc_id, []),
             "parent": fields.get("parent") or "",
-            "sublocations": [],
+            "sublocations": [
+                {
+                    "id": item.get("id") or item.get("location_id") or "",
+                    "name": item.get("name") or "",
+                    "description": item.get("description") or item.get("appearance") or "",
+                    "directionalViews": item.get("directional_views") or item.get("directionalViews") or "",
+                }
+                for item in embedded_sublocations
+                if item.get("name")
+            ],
         })
     locations_by_id = {str(item.get("id") or ""): item for item in raw_locations}
     for item in raw_locations:
@@ -177151,13 +177594,17 @@ def _outline_entity_cards(markdown: str) -> dict[str, list[dict[str, Any]]]:
         elif not parent:
             locations.append(item)
 
-    for match in re.finditer(r"^///PROP:\s*(.+)$", markdown, re.MULTILINE):
-        fields = _parse_outline_tag_fields(match.group(1))
+    for match in re.finditer(r"^///PROP:\s*(.*)$", markdown, re.MULTILINE):
+        raw = match.group(1)
+        block = _outline_block_after_tag(markdown, match.end())
+        fields = _merge_outline_main_fields(_parse_outline_tag_fields(raw), raw, block)
+        embedded_variants = _parse_outline_embedded_fields(block, ("variants", "variant"))
         props.append({
             "id": fields.get("id") or "",
             "name": fields.get("name") or fields.get("id") or "",
             "appearance": fields.get("appearance") or fields.get("description") or "",
             "operation": fields.get("operation") or fields.get("function") or fields.get("significance") or "",
+            "variants": embedded_variants,
         })
 
     return {"cast": cast, "locations": locations, "props": props}

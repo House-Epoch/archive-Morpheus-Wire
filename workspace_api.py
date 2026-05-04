@@ -2653,6 +2653,52 @@ def _parse_outline_tag_fields(body: str) -> dict[str, str]:
     return fields
 
 
+def _parse_outline_slash_fields(text: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    if not text:
+        return fields
+    for match in re.finditer(
+        r"/:\s*([\w\-]+)\s*(?:=|:)?\s*(.*?)(?=(?:\s*/:\s*[\w\-]+\s*(?:=|:)?|\s*//:\s*[\w\-]+|\Z))",
+        text,
+        re.DOTALL,
+    ):
+        key = match.group(1).strip()
+        value = re.sub(r"\s+", " ", match.group(2)).strip(" ,;\n\t")
+        if key and value:
+            fields[key] = value
+    return fields
+
+
+def _outline_block_after_tag(markdown: str, start_index: int) -> str:
+    match = re.search(
+        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DLG|ADDITION_JUSTIFICATION):",
+        markdown[start_index:],
+        re.MULTILINE,
+    )
+    end_index = start_index + match.start() if match else len(markdown)
+    return markdown[start_index:end_index]
+
+
+def _merge_outline_main_fields(fields: dict[str, str], raw: str, block: str) -> dict[str, str]:
+    parent_text = raw + "\n" + re.sub(r"\[\s*//:\s*[\w\-]+.*?\]", "", block or "", flags=re.DOTALL)
+    merged = dict(fields)
+    for key, value in _parse_outline_slash_fields(parent_text).items():
+        merged.setdefault(key, value)
+    return merged
+
+
+def _parse_outline_embedded_fields(block: str, names: tuple[str, ...]) -> list[dict[str, str]]:
+    if not block:
+        return []
+    group_alt = "|".join(re.escape(name) for name in names)
+    out: list[dict[str, str]] = []
+    for match in re.finditer(rf"\[\s*//:\s*(?:{group_alt})\b(?P<body>.*?)\]", block, re.IGNORECASE | re.DOTALL):
+        fields = _parse_outline_slash_fields(match.group("body"))
+        if fields:
+            out.append(fields)
+    return out
+
+
 def _outline_csv(value: Any) -> list[str]:
     return [part.strip() for part in str(value or "").split(",") if part.strip()]
 
@@ -2677,7 +2723,7 @@ def _outline_cam(value: Any, fallback_index: int = 0) -> str:
 
 
 def _outline_scene_blocks(markdown: str) -> list[tuple[str, str, int]]:
-    matches = list(re.finditer(r"^///SCENE:\s*(.+)$", markdown, re.MULTILINE))
+    matches = list(re.finditer(r"^///SCENE:\s*(.*)$", markdown, re.MULTILINE))
     blocks: list[tuple[str, str, int]] = []
     for index, match in enumerate(matches):
         fields = _parse_outline_tag_fields(match.group(1))
@@ -2711,8 +2757,9 @@ def _parse_outline_frames(markdown: str) -> dict[str, list[dict[str, Any]]]:
     by_scene: dict[str, list[dict[str, Any]]] = {}
     for scene_id, block, _number in _outline_scene_blocks(markdown):
         frames: list[dict[str, Any]] = []
-        for match in re.finditer(r"^///FRAME:\s*(.+)$", block, re.MULTILINE):
-            fields = _parse_outline_tag_fields(match.group(1))
+        for match in re.finditer(r"^///FRAME:\s*(.*)$", block, re.MULTILINE):
+            raw = match.group(1)
+            fields = _merge_outline_main_fields(_parse_outline_tag_fields(raw), raw, _outline_block_after_tag(markdown, match.end()))
             try:
                 local_frame = int(fields.get("local_frame") or fields.get("frame") or len(frames) + 1)
             except (TypeError, ValueError):
@@ -2766,8 +2813,9 @@ def _outline_entity_cards(markdown: str) -> dict[str, list[dict[str, Any]]]:
     props: list[dict[str, Any]] = []
     location_dirs: dict[str, list[dict[str, str]]] = defaultdict(list)
 
-    for match in re.finditer(r"^///LOCATION_DIR:\s*(.+)$", markdown, re.MULTILINE):
-        fields = _parse_outline_tag_fields(match.group(1))
+    for match in re.finditer(r"^///LOCATION_DIR:\s*(.*)$", markdown, re.MULTILINE):
+        raw = match.group(1)
+        fields = _merge_outline_main_fields(_parse_outline_tag_fields(raw), raw, _outline_block_after_tag(markdown, match.end()))
         loc_id = fields.get("id") or fields.get("location") or ""
         if loc_id:
             location_dirs[loc_id].append({
@@ -2776,9 +2824,26 @@ def _outline_entity_cards(markdown: str) -> dict[str, list[dict[str, Any]]]:
                 "features": fields.get("features") or "",
             })
 
-    for match in re.finditer(r"^///CAST:\s*(.+)$", markdown, re.MULTILINE):
-        fields = _parse_outline_tag_fields(match.group(1))
+    for match in re.finditer(r"^///CAST:\s*(.*)$", markdown, re.MULTILINE):
+        raw = match.group(1)
+        block = _outline_block_after_tag(markdown, match.end())
+        fields = _merge_outline_main_fields(_parse_outline_tag_fields(raw), raw, block)
         state_tags = [tag for tag in _outline_csv(fields.get("state_tags") or "") if tag and tag != "base"]
+        embedded_variants = _parse_outline_embedded_fields(block, ("variants", "variant"))
+        variant_cards = [{"name": tag, "stateTag": tag} for tag in state_tags]
+        for variant in embedded_variants:
+            name = variant.get("name") or variant.get("state_tag") or variant.get("tag") or ""
+            if not name:
+                continue
+            variant_cards.append({
+                "name": name,
+                "stateTag": variant.get("state_tag") or variant.get("tag") or name,
+                "age": variant.get("age") or "",
+                "appearance": variant.get("appearance") or variant.get("description") or variant.get("wardrobe") or "",
+                "hair": variant.get("hair") or "",
+                "eye": variant.get("eye") or variant.get("eyes") or "",
+                "build": variant.get("build") or "",
+            })
         cast.append({
             "id": fields.get("id") or "",
             "name": fields.get("name") or fields.get("id") or "",
@@ -2787,20 +2852,32 @@ def _outline_entity_cards(markdown: str) -> dict[str, list[dict[str, Any]]]:
             "hair": fields.get("hair") or "",
             "eye": fields.get("eye") or fields.get("eyes") or "",
             "build": fields.get("build") or "",
-            "variants": [{"name": tag, "stateTag": tag} for tag in state_tags],
+            "variants": variant_cards,
         })
 
     raw_locations: list[dict[str, Any]] = []
-    for match in re.finditer(r"^///LOCATION:\s*(.+)$", markdown, re.MULTILINE):
-        fields = _parse_outline_tag_fields(match.group(1))
+    for match in re.finditer(r"^///LOCATION:\s*(.*)$", markdown, re.MULTILINE):
+        raw = match.group(1)
+        block = _outline_block_after_tag(markdown, match.end())
+        fields = _merge_outline_main_fields(_parse_outline_tag_fields(raw), raw, block)
         loc_id = fields.get("id") or ""
+        embedded_sublocations = _parse_outline_embedded_fields(block, ("sublocations", "sublocation", "variants", "variant"))
         raw_locations.append({
             "id": loc_id,
             "name": fields.get("name") or loc_id,
             "description": fields.get("description") or fields.get("atmosphere") or "",
             "directionalViews": location_dirs.get(loc_id, []),
             "parent": fields.get("parent") or "",
-            "sublocations": [],
+            "sublocations": [
+                {
+                    "id": item.get("id") or item.get("location_id") or "",
+                    "name": item.get("name") or "",
+                    "description": item.get("description") or item.get("appearance") or "",
+                    "directionalViews": item.get("directional_views") or item.get("directionalViews") or "",
+                }
+                for item in embedded_sublocations
+                if item.get("name")
+            ],
         })
     locations_by_id = {str(item.get("id") or ""): item for item in raw_locations}
     for item in raw_locations:
@@ -2810,13 +2887,17 @@ def _outline_entity_cards(markdown: str) -> dict[str, list[dict[str, Any]]]:
         elif not parent:
             locations.append(item)
 
-    for match in re.finditer(r"^///PROP:\s*(.+)$", markdown, re.MULTILINE):
-        fields = _parse_outline_tag_fields(match.group(1))
+    for match in re.finditer(r"^///PROP:\s*(.*)$", markdown, re.MULTILINE):
+        raw = match.group(1)
+        block = _outline_block_after_tag(markdown, match.end())
+        fields = _merge_outline_main_fields(_parse_outline_tag_fields(raw), raw, block)
+        embedded_variants = _parse_outline_embedded_fields(block, ("variants", "variant"))
         props.append({
             "id": fields.get("id") or "",
             "name": fields.get("name") or fields.get("id") or "",
             "appearance": fields.get("appearance") or fields.get("description") or "",
             "operation": fields.get("operation") or fields.get("function") or fields.get("significance") or "",
+            "variants": embedded_variants,
         })
 
     return {"cast": cast, "locations": locations, "props": props}
