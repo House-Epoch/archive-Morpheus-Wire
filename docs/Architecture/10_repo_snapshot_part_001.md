@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-04T08:47:18.774442+00:00`
+- Generated at: `2026-05-04T09:36:13.930638+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `484`
-- Text files embedded: `448`
+- Included files: `485`
+- Text files embedded: `449`
 - Binary files summarized: `36`
-- Total bytes scanned: `10242652`
+- Total bytes scanned: `10244627`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -27130,23 +27130,24 @@ if __name__ == "__main__":
   aspect-ratio: 16 / 9;
 }
 
-/* Cast + prop cards lock to a 1:1 square; the image is fitted
-   (object-fit: contain) inside so the full picture is visible
-   regardless of its source aspect — letterbox bands are acceptable
-   here because the user wants a uniform grid of square cards.
-   Locations (.wide) keep their natural flex so 16:9 landscapes
-   read full-bleed. */
-/* CARD IS THE IMAGE — not an image inside chrome. The card itself
-   carries the aspect-ratio (1:1 for cast/prop, intrinsic for wide
-   locations); the image fills it absolutely inset:0, and the name
-   pill + hover overlay float on top. Removes the empty dark band
-   below the image that previously appeared whenever the source
-   image had its own intrinsic aspect different from the box. */
+/* Populated cards are image cards. The card owns the aspect ratio and
+   every media wrapper inside it stretches inset:0, including the
+   upload path's OverflowMediaImage slot. That prevents the global
+   16:9 overflow-media slot from clipping cast portraits halfway down
+   inside square character cards. */
+.entity-card.has-image {
+  padding: 0;
+}
+
 .entity-card.has-image:not(.entity-card-wide) {
   aspect-ratio: 1 / 1;
 }
-.entity-card.has-image .entity-card-image,
-.entity-card.has-image .entity-card-image.cast {
+
+.entity-card.has-image.entity-card-wide {
+  aspect-ratio: 16 / 9;
+}
+
+.entity-card.has-image .entity-card-image {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -27155,53 +27156,22 @@ if __name__ == "__main__":
   background: var(--bg-tertiary);
 }
 
-/* Locations stay flex-to-intrinsic so 16:9 landscapes read full-bleed. */
-.entity-card.has-image .entity-card-image.wide {
-  position: relative;
+.entity-card.has-image .entity-card-image .overflow-media-slot,
+.entity-card.has-image .entity-card-image .media-image-wrapper,
+.entity-card.has-image .entity-card-image img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
   aspect-ratio: auto;
-  background: transparent;
-}
-.entity-card.has-image .entity-card-image.wide img {
-  width: 100%;
-  height: auto;
   display: block;
 }
 
-.entity-card.has-image .entity-card-image:not(.wide) img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center center;
-  display: block;
-}
-
-.entity-card-image img {
-  width: 100%;
-  height: 100%;
-  /* Default for image-cards: fill the box. Cast (1:1) and prop (1:1)
-     want full-bleed coverage; locations override below to flex to
-     intrinsic ratio. */
-  object-fit: cover;
-  object-position: center center;
-  background: var(--bg-tertiary);
-}
-
+.entity-card.has-image .entity-card-image img,
+.entity-card.has-image .entity-card-image .media-image,
 .entity-card-img-cast {
   object-fit: cover;
   object-position: center center;
-}
-
-/* Image-as-card layout: image fills the full card; the overlay
-   carries name + caption + tag chips and is REVEALED ON HOVER so the
-   art reads first and the metadata layers in only when the operator
-   wants it. Card aspect ratio matches the underlying media (cast 1:1,
-   location 16/9, prop 3/4) so no padding or letterboxing. */
-.entity-card.has-image {
-  padding: 0;
-}
-
-.entity-card.has-image .entity-card-image {
-  height: 100%;
+  background: var(--bg-tertiary);
 }
 
 /* Hover-reveal overlay (every card type — cast, prop, wide
@@ -134050,6 +134020,16 @@ def _phase_complete(manifest: dict[str, Any], phase_number: int) -> bool:
     return is_phase_artifact_complete(PROJECT_DIR, manifest, phase_number)
 
 
+def _manifest_phase_complete(manifest: dict[str, Any], phase_number: int) -> bool:
+    phases = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
+    phase = phases.get(f"phase_{phase_number}") if isinstance(phases, dict) else {}
+    return str((phase or {}).get("status") or "").strip().lower() == "complete"
+
+
+def _phase_ready_for_downstream(manifest: dict[str, Any], phase_number: int) -> bool:
+    return _manifest_phase_complete(manifest, phase_number) and _phase_complete(manifest, phase_number)
+
+
 def _phases_complete_through(manifest: dict[str, Any], target_phase: int) -> bool:
     return all(_phase_complete(manifest, phase_number) for phase_number in range(target_phase + 1))
 
@@ -134131,10 +134111,8 @@ def _next_pipeline_target(
             return ("preproduction_build", 3)
         return None
 
-    if not _phase_complete(manifest, 4) or 4 in dirty_phases:
-        if references_gate_approved:
-            return ("frame_generation", 5)
-        if pre_assets_gate_approved:
+    if not _phase_ready_for_downstream(manifest, 4) or 4 in dirty_phases:
+        if pre_assets_gate_approved or references_gate_approved:
             return ("reference_build", 4)
         return None
 
@@ -136195,9 +136173,11 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         pre_asset_gate = normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets"}
         references_gate = normalized_gate in {"reference", "references"}
         existing_approvals = state.get("approvals") or {}
+        phase4_ready_for_frames = _phase_ready_for_downstream(manifest, 4)
         # References gate (post-Phase-4 review): the user has reviewed the
-        # generated cast/locations/props and is approving them. Trust that
-        # explicit approval over the local artifact-completion check.
+        # generated cast/locations/props and is approving them. Only move to
+        # Phase 5 when Phase 4 is complete in both the manifest and artifact
+        # evidence; run_pipeline.py --phase 5 enforces the manifest prerequisite.
         #
         # The graph desync that originally motivated this branch (Phase 4
         # worker writing `storage_object_path` for cast composites but not
@@ -136210,10 +136190,10 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         # This branch is retained as belt-and-suspenders for the residual
         # race where the user POSTs the references gate inside the catchup
         # debounce window before the self-heal lands, AND for any future
-        # desync class we haven't anticipated. Cost: 8 lines + two unit
-        # tests. Pre-asset gate keeps the legacy spawn behavior because
-        # that gate signals the *start* of asset gen, not its completion.
-        if references_gate and existing_approvals.get("preAssetsApprovedAt"):
+        # desync class we haven't anticipated. Pre-asset gate keeps the legacy
+        # spawn behavior because that gate signals the *start* of asset gen, not
+        # its completion.
+        if references_gate and existing_approvals.get("preAssetsApprovedAt") and phase4_ready_for_frames:
             approvals = _apply_gate_approval(state, gate)
             await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
             await _spawn_pipeline_phase_job(
@@ -136222,9 +136202,11 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                 display_name="Frame Generation",
                 **_pipeline_spawn_kwargs("frame_generation", 5),
             )
-        elif pre_asset_gate or not _phase_complete(manifest, 4):
+        elif pre_asset_gate or not phase4_ready_for_frames:
             approvals = dict(existing_approvals)
             approvals["preAssetsApprovedAt"] = datetime.now(timezone.utc).isoformat()
+            if references_gate:
+                approvals.pop("referencesApprovedAt", None)
             state["approvals"] = approvals
             _save_workspace_state_file(state)
             await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
@@ -136413,6 +136395,23 @@ async def _spawn_pipeline_phase_job(
     started_at = datetime.now(timezone.utc)
     project_id = _current_project_id()
     project_dir = _assert_project(project_id)
+    manifest = load_json(project_dir / "project_manifest.json", {})
+    if target_phase == 5 and not _phase_ready_for_downstream(manifest, 4):
+        log(
+            "Pipeline",
+            "Routing phase 5 request through phase 4 because references are not downstream-ready",
+            project_id=project_id,
+            requested_job_name=job_name,
+            requested_target_phase=target_phase,
+        )
+        job_name = "reference_build"
+        phases = [4]
+        target_phase = 4
+        display_name = "Reference Image Populate"
+        running_message = None
+        completion_message = None
+        prelaunch = None
+        prelaunch_message = None
     prelaunch_completed = False
     # Owner attribution captured once at the top of the spawn so every
     # update_pipeline_job call below stamps the same identity. Reads
@@ -161718,6 +161717,76 @@ class PipelineSmokeE2ETest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+```
+
+## `tests/test_server_phase_gate_routing.py`
+
+```python
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import server
+
+
+def _manifest(phase_4_status: str = "ready") -> dict:
+    return {
+        "phases": {
+            "phase_0": {"status": "complete"},
+            "phase_1": {"status": "complete"},
+            "phase_2": {"status": "complete"},
+            "phase_3": {"status": "complete"},
+            "phase_4": {"status": phase_4_status},
+            "phase_5": {"status": "pending"},
+        }
+    }
+
+
+def _approved() -> dict:
+    now = datetime.now(timezone.utc).isoformat()
+    return {
+        "preAssetsApprovedAt": now,
+        "referencesApprovedAt": now,
+    }
+
+
+def test_reference_approval_routes_to_phase_4_when_manifest_phase_4_ready(monkeypatch) -> None:
+    monkeypatch.setattr(
+        server,
+        "_phase_complete",
+        lambda _manifest, phase_number: phase_number in {1, 2, 3},
+    )
+
+    assert server._next_pipeline_target(_manifest("ready"), _approved()) == (
+        "reference_build",
+        4,
+    )
+
+
+def test_reference_approval_heals_phase_4_manifest_when_artifacts_are_complete(monkeypatch) -> None:
+    monkeypatch.setattr(
+        server,
+        "_phase_complete",
+        lambda _manifest, phase_number: phase_number in {1, 2, 3, 4},
+    )
+
+    assert server._next_pipeline_target(_manifest("ready"), _approved()) == (
+        "reference_build",
+        4,
+    )
+
+
+def test_reference_approval_routes_to_phase_5_after_phase_4_is_complete(monkeypatch) -> None:
+    monkeypatch.setattr(
+        server,
+        "_phase_complete",
+        lambda _manifest, phase_number: phase_number in {0, 1, 2, 3, 4},
+    )
+
+    assert server._next_pipeline_target(_manifest("complete"), _approved()) == (
+        "frame_generation",
+        5,
+    )
 ```
 
 ## `tests/test_xai_client_json_parse.py`

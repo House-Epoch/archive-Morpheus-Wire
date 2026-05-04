@@ -5359,23 +5359,24 @@
   aspect-ratio: 16 / 9;
 }
 
-/* Cast + prop cards lock to a 1:1 square; the image is fitted
-   (object-fit: contain) inside so the full picture is visible
-   regardless of its source aspect — letterbox bands are acceptable
-   here because the user wants a uniform grid of square cards.
-   Locations (.wide) keep their natural flex so 16:9 landscapes
-   read full-bleed. */
-/* CARD IS THE IMAGE — not an image inside chrome. The card itself
-   carries the aspect-ratio (1:1 for cast/prop, intrinsic for wide
-   locations); the image fills it absolutely inset:0, and the name
-   pill + hover overlay float on top. Removes the empty dark band
-   below the image that previously appeared whenever the source
-   image had its own intrinsic aspect different from the box. */
+/* Populated cards are image cards. The card owns the aspect ratio and
+   every media wrapper inside it stretches inset:0, including the
+   upload path's OverflowMediaImage slot. That prevents the global
+   16:9 overflow-media slot from clipping cast portraits halfway down
+   inside square character cards. */
+.entity-card.has-image {
+  padding: 0;
+}
+
 .entity-card.has-image:not(.entity-card-wide) {
   aspect-ratio: 1 / 1;
 }
-.entity-card.has-image .entity-card-image,
-.entity-card.has-image .entity-card-image.cast {
+
+.entity-card.has-image.entity-card-wide {
+  aspect-ratio: 16 / 9;
+}
+
+.entity-card.has-image .entity-card-image {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -5384,53 +5385,22 @@
   background: var(--bg-tertiary);
 }
 
-/* Locations stay flex-to-intrinsic so 16:9 landscapes read full-bleed. */
-.entity-card.has-image .entity-card-image.wide {
-  position: relative;
+.entity-card.has-image .entity-card-image .overflow-media-slot,
+.entity-card.has-image .entity-card-image .media-image-wrapper,
+.entity-card.has-image .entity-card-image img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
   aspect-ratio: auto;
-  background: transparent;
-}
-.entity-card.has-image .entity-card-image.wide img {
-  width: 100%;
-  height: auto;
   display: block;
 }
 
-.entity-card.has-image .entity-card-image:not(.wide) img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center center;
-  display: block;
-}
-
-.entity-card-image img {
-  width: 100%;
-  height: 100%;
-  /* Default for image-cards: fill the box. Cast (1:1) and prop (1:1)
-     want full-bleed coverage; locations override below to flex to
-     intrinsic ratio. */
-  object-fit: cover;
-  object-position: center center;
-  background: var(--bg-tertiary);
-}
-
+.entity-card.has-image .entity-card-image img,
+.entity-card.has-image .entity-card-image .media-image,
 .entity-card-img-cast {
   object-fit: cover;
   object-position: center center;
-}
-
-/* Image-as-card layout: image fills the full card; the overlay
-   carries name + caption + tag chips and is REVEALED ON HOVER so the
-   art reads first and the metadata layers in only when the operator
-   wants it. Card aspect ratio matches the underlying media (cast 1:1,
-   location 16/9, prop 3/4) so no padding or letterboxing. */
-.entity-card.has-image {
-  padding: 0;
-}
-
-.entity-card.has-image .entity-card-image {
-  height: 100%;
+  background: var(--bg-tertiary);
 }
 
 /* Hover-reveal overlay (every card type — cast, prop, wide
