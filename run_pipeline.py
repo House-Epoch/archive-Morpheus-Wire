@@ -4653,6 +4653,59 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
     if not skeleton_path.exists():
         fail(f"Cannot run Phase 2 prose; skeleton missing: {skeleton_path}")
 
+    # ── Phase 2 node-REP fan-out (default; legacy via env flag) ─────────
+    # Replaces the single-prose-worker-per-scene REP loop with a per-node
+    # agent fan-out: one agent per declared scene/frame/cast-in-frame/
+    # prop-in-frame node, each owning ONE narrow job. Structurally
+    # eliminates the count-drift / vocab-violation / missing-field
+    # convergence killers the legacy REP loop hit on Grok-fast.
+    #
+    # Set MORPHEUSWIRE_PHASE2_LEGACY_REP=1 to revert to the old prose REP
+    # coordinator (kept as the rollback escape hatch during initial
+    # rollout).
+    legacy_rep = os.getenv("MORPHEUSWIRE_PHASE2_LEGACY_REP", "0").strip().lower() in {"1", "true", "yes", "on"}
+    enrich_key = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
+    if not legacy_rep and enrich_key:
+        try:
+            from graph.phase2_node_rep import run_phase2_node_rep
+            from llm.xai_client import XAIClient
+
+            log("Phase 2 node-REP fan-out — per-node agents from the start...")
+            client = XAIClient(api_key=enrich_key)
+
+            class _NodeRepAdapter:
+                async def generate_json(self, **kwargs: Any) -> dict[str, Any]:
+                    return await client.generate_json(**kwargs)
+
+            adapter = _NodeRepAdapter()
+            node_rep_summary = asyncio.run(run_phase2_node_rep(base, llm=adapter))
+            errors = node_rep_summary.get("errors") or []
+            log_ok(
+                f"Phase 2 node-REP complete: "
+                f"{node_rep_summary.get('scenes', 0)} scenes / "
+                f"{node_rep_summary.get('frames', 0)} frames / "
+                f"{node_rep_summary.get('cast_bundles', 0)} cast bundles / "
+                f"{node_rep_summary.get('prop_bundles', 0)} prop bundles "
+                f"({len(errors)} agent errors)"
+            )
+            if errors:
+                for err in errors[:6]:
+                    log_warn(f"  agent error: {err}")
+            # Run quality gate against the assembled creative_output.
+            # If it passes, advance; if not, fall through to legacy
+            # path (which may itself fail but at least gives the
+            # operator the same diagnostic surface they're used to).
+            if run_quality_gate(2, base):
+                advance_phase(2, 3, dry_run)
+                log_ok(f"Phase 2 Creative Writer node-REP complete in {timer.elapsed_str()}")
+                return
+            log_warn("Phase 2 node-REP output failed quality gate; falling through to legacy REP for diagnostics")
+        except Exception as _node_rep_exc:
+            log_warn(
+                f"Phase 2 node-REP failed: {type(_node_rep_exc).__name__}: {_node_rep_exc}; "
+                "falling through to legacy prose REP"
+            )
+
     state = _scan_phase_1_state(base)
     scene_numbers = list(state["expected_scene_numbers"])
     if not scene_numbers:
