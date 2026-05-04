@@ -869,6 +869,47 @@ def collect_phase2_schema_counter_signals(project_dir: str | Path) -> list[Graph
             elif parts[0] == "location":
                 location_fields.setdefault(parts[1], set()).add(".".join(parts[2:]))
 
+        # Bare-name coercion (added 2026-05-03 power-rangers audit run):
+        # the prose REP repeatedly emitted `cast.marvin_crane.posture`
+        # instead of the canonical `cast.cast_marvin_crane.posture`,
+        # creating a convergence-killer where the validator flagged
+        # unknown_cast_id, the LLM "fixed" it but re-emitted the same
+        # bare-prefix pattern, and the issue set never changed →
+        # rep_did_not_converge after 2 unchanged rounds. Resolving
+        # bare names deterministically against the canonical roster
+        # closes the loop: if `marvin_crane` is the unique suffix
+        # match for `cast_marvin_crane`, we re-key to canonical and
+        # the validator no longer raises unknown_cast_id.
+        def _coerce_bare_keys(
+            fields_map: dict[str, set[str]],
+            roster: set[str],
+            prefix: str,
+        ) -> None:
+            if not roster:
+                return
+            # roster ids look like "cast_marvin_crane"; build a
+            # bare→canonical lookup keyed by the suffix-after-prefix.
+            bare_to_canon: dict[str, str] = {}
+            for canon in roster:
+                if canon.startswith(prefix):
+                    bare = canon[len(prefix):]
+                    if bare:
+                        bare_to_canon[bare] = canon
+            for raw_id in list(fields_map.keys()):
+                if raw_id in roster:
+                    continue
+                canon = bare_to_canon.get(raw_id)
+                if canon is None:
+                    continue
+                # Merge into canonical bucket (in case both shapes exist).
+                fields_map.setdefault(canon, set()).update(fields_map.pop(raw_id))
+
+        _coerce_bare_keys(cast_fields, set(cast_ids or set()), "cast_")
+        if prop_ids:
+            _coerce_bare_keys(prop_fields, set(prop_ids), "prop_")
+        if location_ids:
+            _coerce_bare_keys(location_fields, set(location_ids), "loc_")
+
         visible_cast_ids, unknown_marker_cast = _visible_cast_ids_from_marker(block.frame_marker, cast_aliases)
         if len(visible_cast_ids) >= 2 and not block.key_values.get("directing.power_dynamic", "").strip():
             signals.append(
