@@ -1,7 +1,9 @@
-import type { OutlineSection } from '../types';
+import type { AgentFocusItem, OutlineSection } from '../types';
 
 interface OutlineSectionBlocksProps {
   sections?: OutlineSection[];
+  focusedItemId?: string | null;
+  onFocusItem?: (item: AgentFocusItem) => void;
 }
 
 function textValue(value: unknown): string {
@@ -26,23 +28,90 @@ function labelFromKey(key: string): string {
     .replace(/^./, (char) => char.toUpperCase());
 }
 
-function renderItem(section: OutlineSection, item: Record<string, unknown>, index: number) {
-  const title = textValue(item.name) || textValue(item.title) || textValue(item.sceneId) || `${section.title} ${index + 1}`;
+function focusItemFor(section: OutlineSection, item: Record<string, unknown>, index: number): AgentFocusItem {
+  const inferredType =
+    section.kind === 'locations' ? 'location' :
+      section.kind === 'props' ? 'prop' :
+        section.kind === 'beats' ? 'outline_frame' :
+          section.kind;
+  const inferredEditSection =
+    inferredType === 'location' ? 'location' :
+      inferredType === 'prop' ? 'prop' :
+        inferredType === 'cast' ? 'cast' :
+          inferredType === 'scene' || inferredType === 'outline_frame' || section.kind === 'summary' ? 'scene_spec' :
+            '';
+  const id =
+    textValue(item.id) ||
+    textValue(item.cast_id) ||
+    textValue(item.location_id) ||
+    textValue(item.prop_id) ||
+    textValue(item.sceneId) ||
+    `${section.kind}-${index + 1}`;
+  const name =
+    textValue(item.focusName) ||
+    textValue(item.name) ||
+    textValue(item.title) ||
+    textValue(item.sceneId) ||
+    `${section.kind} ${index + 1}`;
+  return {
+    type: textValue(item.focusType) || inferredType || 'outline',
+    id,
+    name,
+    context: textValue(item.focusContext),
+    editSectionType: textValue(item.editSectionType) || inferredEditSection,
+    editEntityId: textValue(item.editEntityId) || id,
+  };
+}
+
+function renderItem(
+  section: OutlineSection,
+  item: Record<string, unknown>,
+  index: number,
+  onFocusItem?: (item: AgentFocusItem) => void,
+  focusedItemId?: string | null,
+) {
+  const focusItem = focusItemFor(section, item, index);
+  const title = textValue(item.name) || textValue(item.title) || textValue(item.sceneId) || `${section.kind} ${index + 1}`;
+  const showTitle = section.kind !== 'summary' && Boolean(title);
+  const hiddenKeys = [
+    'id',
+    'cast_id',
+    'location_id',
+    'prop_id',
+    'name',
+    'title',
+    'sceneId',
+    'frames',
+    'variants',
+    'sublocations',
+    'directionalViews',
+    'focusName',
+    'focusType',
+    'focusContext',
+    'editSectionType',
+    'editEntityId',
+  ];
   const bodyKeys = Object.keys(item).filter((key) => {
     const value = item[key];
-    return !['id', 'name', 'title', 'sceneId', 'frames', 'variants', 'sublocations', 'directionalViews'].includes(key)
-      && textValue(value);
+    if (section.kind === 'summary') {
+      return ['entry', 'exit'].includes(key) && textValue(value);
+    }
+    return !hiddenKeys.includes(key) && textValue(value);
   });
   const frames = Array.isArray(item.frames) ? item.frames as Record<string, unknown>[] : [];
   const variants = Array.isArray(item.variants) ? item.variants as Record<string, unknown>[] : [];
   const sublocations = Array.isArray(item.sublocations) ? item.sublocations as Record<string, unknown>[] : [];
-
-  return (
-    <div key={`${section.kind}-${title}-${index}`} className="outline-section-item">
-      <div className="outline-section-item-title">{title}</div>
+  const cardClassName = [
+    'outline-section-item',
+    onFocusItem ? 'is-focusable' : '',
+    focusedItemId && focusedItemId === focusItem.id ? 'is-focused' : '',
+  ].filter(Boolean).join(' ');
+  const content = (
+    <>
+      {showTitle ? <div className="outline-section-item-title">{title}</div> : null}
       {bodyKeys.length > 0 && (
         <div className="outline-section-item-fields">
-          {bodyKeys.slice(0, 6).map((key) => (
+          {bodyKeys.slice(0, section.kind === 'summary' ? 2 : 6).map((key) => (
             <div key={key}>
               <span>{labelFromKey(key)}</span>
               <p>{textValue(item[key])}</p>
@@ -73,11 +142,36 @@ function renderItem(section: OutlineSection, item: Record<string, unknown>, inde
           ))}
         </div>
       )}
+    </>
+  );
+
+  if (onFocusItem) {
+    return (
+      <button
+        key={`${section.kind}-${focusItem.id}-${index}`}
+        type="button"
+        className={cardClassName}
+        data-outline-section={section.kind}
+        data-outline-focus-id={focusItem.id}
+        data-outline-edit-section={focusItem.editSectionType}
+        data-outline-edit-id={focusItem.editEntityId}
+        aria-label={`Focus ${focusItem.name} for Morpheus outline edits`}
+        title={`Focus ${focusItem.name} for Morpheus outline edits`}
+        onClick={() => onFocusItem(focusItem)}
+      >
+        {content}
+      </button>
+    );
+  }
+
+  return (
+    <div key={`${section.kind}-${focusItem.id}-${index}`} className={cardClassName}>
+      {content}
     </div>
   );
 }
 
-export function OutlineSectionBlocks({ sections = [] }: OutlineSectionBlocksProps) {
+export function OutlineSectionBlocks({ sections = [], focusedItemId = null, onFocusItem }: OutlineSectionBlocksProps) {
   const visibleSections = sections.filter((section) => Array.isArray(section.items) && section.items.length > 0);
   if (visibleSections.length === 0) {
     return null;
@@ -86,13 +180,11 @@ export function OutlineSectionBlocks({ sections = [] }: OutlineSectionBlocksProp
   return (
     <div className="outline-section-blocks">
       {visibleSections.map((section) => (
-        <section key={`${section.kind}-${section.title}`} className="outline-section-block">
-          <div className="outline-section-heading">
-            <span>{section.title}</span>
-            <small>{section.items.length}</small>
-          </div>
+        <section key={`${section.kind}-${section.title}`} className="outline-section-block" aria-label={section.title}>
           <div className="outline-section-items">
-            {section.items.slice(0, section.kind === 'beats' ? 20 : 12).map((item, index) => renderItem(section, item, index))}
+            {section.items
+              .slice(0, section.kind === 'beats' ? 120 : 24)
+              .map((item, index) => renderItem(section, item, index, onFocusItem, focusedItemId))}
           </div>
         </section>
       ))}

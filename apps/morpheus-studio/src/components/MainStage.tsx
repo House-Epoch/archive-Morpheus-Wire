@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useMorpheusStore } from '../store';
-import type { TimelineFrame } from '../types';
+import type { AgentFocusItem, TimelineFrame } from '../types';
 import {
   Play,
   SkipBack,
@@ -42,6 +42,8 @@ export function MainStage() {
     reports,
     entities,
     setIsExportWizardOpen,
+    focusedItem,
+    injectFocusToChat,
   } = useMorpheusStore();
 
   const status = currentProject?.status;
@@ -158,9 +160,28 @@ export function MainStage() {
       <div className="skeleton-viewer" style={{ marginBottom: '24px' }}>
         {skeletonPlan ? (
           <>
-            <OutlineSectionBlocks sections={skeletonPlan.outlineSections} />
+            <OutlineSectionBlocks
+              sections={skeletonPlan.outlineSections}
+              focusedItemId={focusedItem?.id ?? null}
+              onFocusItem={(item: AgentFocusItem) => injectFocusToChat(item)}
+            />
             {skeletonPlan.scenes.map((scene) => (
-              <SceneOutlineCard key={scene.id} scene={scene} entities={entities} defaultExpanded />
+              <SceneOutlineCard
+                key={scene.id}
+                scene={scene}
+                entities={entities}
+                defaultExpanded
+                onClick={() =>
+                  injectFocusToChat({
+                    type: 'scene',
+                    id: scene.id,
+                    name: `Scene ${scene.number}`,
+                    context: `Outline scene card: ${scene.heading || scene.title || scene.id}. Entry: ${scene.entryConditions || 'none'}. Exit: ${scene.exitConditions || 'none'}.`,
+                    editSectionType: 'scene_spec',
+                    editEntityId: scene.id,
+                  })
+                }
+              />
             ))}
           </>
         ) : (

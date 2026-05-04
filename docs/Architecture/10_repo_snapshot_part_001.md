@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-04T20:36:04.914083+00:00`
+- Generated at: `2026-05-04T20:54:05.275210+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `489`
-- Text files embedded: `453`
+- Included files: `490`
+- Text files embedded: `454`
 - Binary files summarized: `36`
-- Total bytes scanned: `10366296`
+- Total bytes scanned: `10381049`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -27915,10 +27915,40 @@ if __name__ == "__main__":
   display: grid;
   gap: 8px;
   min-width: 0;
+  width: 100%;
   padding: 10px;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.06);
   background: rgba(0, 0, 0, 0.14);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.outline-section-item {
+  appearance: none;
+}
+
+.outline-section-item.is-focusable {
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 140ms ease;
+}
+
+.outline-section-item.is-focusable:hover,
+.outline-section-item.is-focusable:focus-visible {
+  border-color: rgba(118, 255, 210, 0.45);
+  background: rgba(118, 255, 210, 0.07);
+  outline: none;
+}
+
+.outline-section-item.is-focusable:hover {
+  transform: translateY(-1px);
+}
+
+.outline-section-item.is-focused {
+  border-color: rgba(118, 255, 210, 0.72);
+  background: rgba(118, 255, 210, 0.1);
+  box-shadow: 0 0 0 1px rgba(118, 255, 210, 0.18);
 }
 
 .outline-section-item-title {
@@ -34769,9 +34799,12 @@ export function AgentChat() {
     const content = inputValue.trim();
     const focusTarget = focusedItem
       ? {
-          type: focusedItem.type as 'storyboard' | 'entity' | 'scene' | 'frame',
+          type: String(focusedItem.type),
           id: focusedItem.id,
           name: focusedItem.name,
+          context: focusedItem.context,
+          editSectionType: focusedItem.editSectionType,
+          editEntityId: focusedItem.editEntityId,
         }
       : undefined;
     // selectedItems may carry transient UI-only fields; project to a tight
@@ -34782,6 +34815,9 @@ export function AgentChat() {
           type: String(item.type),
           id: String(item.id),
           name: String(item.name),
+          context: 'context' in item ? String(item.context || '') : undefined,
+          editSectionType: 'editSectionType' in item ? String(item.editSectionType || '') : undefined,
+          editEntityId: 'editEntityId' in item ? String(item.editEntityId || '') : undefined,
         }))
       : undefined;
 
@@ -35739,6 +35775,7 @@ export function DetailPanel() {
     toggleItemSelection,
     isItemSelected,
     selectedItems,
+    focusedItem,
     uploadEntityImage,
     injectFocusToChat,
     clearSelection,
@@ -36553,7 +36590,11 @@ export function DetailPanel() {
             <div className="skeleton-viewer">
               {skeletonPlan && skeletonPlan.scenes.length > 0 ? (
                 <>
-                  <OutlineSectionBlocks sections={skeletonPlan.outlineSections} />
+                  <OutlineSectionBlocks
+                    sections={skeletonPlan.outlineSections}
+                    focusedItemId={focusedItem?.id ?? null}
+                    onFocusItem={injectFocusToChat}
+                  />
                   {skeletonPlan.scenes.map((scene) => {
                     const isSelected = isItemSelected(scene.id);
                     return (
@@ -36562,7 +36603,16 @@ export function DetailPanel() {
                         scene={scene}
                         entities={entities}
                         selected={isSelected}
-                        onClick={(event) => handleItemClick({ type: 'scene', id: scene.id, name: `Scene ${scene.number}` }, event)}
+                        onClick={() =>
+                          injectFocusToChat({
+                            type: 'scene',
+                            id: scene.id,
+                            name: `Scene ${scene.number}`,
+                            context: `Outline scene card: ${scene.heading || scene.title || scene.id}. Entry: ${scene.entryConditions || 'none'}. Exit: ${scene.exitConditions || 'none'}.`,
+                            editSectionType: 'scene_spec',
+                            editEntityId: scene.id,
+                          })
+                        }
                       />
                     );
                   })}
@@ -39769,7 +39819,7 @@ function escapeHtml(s: string): string {
 ```tsx
 import { useEffect, useMemo, useRef } from 'react';
 import { useMorpheusStore } from '../store';
-import type { TimelineFrame } from '../types';
+import type { AgentFocusItem, TimelineFrame } from '../types';
 import {
   Play,
   SkipBack,
@@ -39811,6 +39861,8 @@ export function MainStage() {
     reports,
     entities,
     setIsExportWizardOpen,
+    focusedItem,
+    injectFocusToChat,
   } = useMorpheusStore();
 
   const status = currentProject?.status;
@@ -39927,9 +39979,28 @@ export function MainStage() {
       <div className="skeleton-viewer" style={{ marginBottom: '24px' }}>
         {skeletonPlan ? (
           <>
-            <OutlineSectionBlocks sections={skeletonPlan.outlineSections} />
+            <OutlineSectionBlocks
+              sections={skeletonPlan.outlineSections}
+              focusedItemId={focusedItem?.id ?? null}
+              onFocusItem={(item: AgentFocusItem) => injectFocusToChat(item)}
+            />
             {skeletonPlan.scenes.map((scene) => (
-              <SceneOutlineCard key={scene.id} scene={scene} entities={entities} defaultExpanded />
+              <SceneOutlineCard
+                key={scene.id}
+                scene={scene}
+                entities={entities}
+                defaultExpanded
+                onClick={() =>
+                  injectFocusToChat({
+                    type: 'scene',
+                    id: scene.id,
+                    name: `Scene ${scene.number}`,
+                    context: `Outline scene card: ${scene.heading || scene.title || scene.id}. Entry: ${scene.entryConditions || 'none'}. Exit: ${scene.exitConditions || 'none'}.`,
+                    editSectionType: 'scene_spec',
+                    editEntityId: scene.id,
+                  })
+                }
+              />
             ))}
           </>
         ) : (
@@ -40920,16 +40991,22 @@ export function MobileAgentChat() {
     const content = inputValue.trim();
     const focusTarget = focusedItem
       ? {
-          type: focusedItem.type as 'storyboard' | 'entity' | 'scene' | 'frame',
+          type: String(focusedItem.type),
           id: focusedItem.id,
           name: focusedItem.name,
+          context: focusedItem.context,
+          editSectionType: focusedItem.editSectionType,
+          editEntityId: focusedItem.editEntityId,
         }
       : undefined;
     const focusTargets = selectedItems.length
       ? selectedItems.map((item) => ({
-          type: item.type,
-          id: item.id,
-          name: item.name,
+          type: String(item.type),
+          id: String(item.id),
+          name: String(item.name),
+          context: 'context' in item ? String(item.context || '') : undefined,
+          editSectionType: 'editSectionType' in item ? String(item.editSectionType || '') : undefined,
+          editEntityId: 'editEntityId' in item ? String(item.editEntityId || '') : undefined,
         }))
       : undefined;
 
@@ -43504,10 +43581,12 @@ export function OnboardingWizard() {
 ## `apps/morpheus-studio/src/components/OutlineSectionBlocks.tsx`
 
 ```tsx
-import type { OutlineSection } from '../types';
+import type { AgentFocusItem, OutlineSection } from '../types';
 
 interface OutlineSectionBlocksProps {
   sections?: OutlineSection[];
+  focusedItemId?: string | null;
+  onFocusItem?: (item: AgentFocusItem) => void;
 }
 
 function textValue(value: unknown): string {
@@ -43532,23 +43611,90 @@ function labelFromKey(key: string): string {
     .replace(/^./, (char) => char.toUpperCase());
 }
 
-function renderItem(section: OutlineSection, item: Record<string, unknown>, index: number) {
-  const title = textValue(item.name) || textValue(item.title) || textValue(item.sceneId) || `${section.title} ${index + 1}`;
+function focusItemFor(section: OutlineSection, item: Record<string, unknown>, index: number): AgentFocusItem {
+  const inferredType =
+    section.kind === 'locations' ? 'location' :
+      section.kind === 'props' ? 'prop' :
+        section.kind === 'beats' ? 'outline_frame' :
+          section.kind;
+  const inferredEditSection =
+    inferredType === 'location' ? 'location' :
+      inferredType === 'prop' ? 'prop' :
+        inferredType === 'cast' ? 'cast' :
+          inferredType === 'scene' || inferredType === 'outline_frame' || section.kind === 'summary' ? 'scene_spec' :
+            '';
+  const id =
+    textValue(item.id) ||
+    textValue(item.cast_id) ||
+    textValue(item.location_id) ||
+    textValue(item.prop_id) ||
+    textValue(item.sceneId) ||
+    `${section.kind}-${index + 1}`;
+  const name =
+    textValue(item.focusName) ||
+    textValue(item.name) ||
+    textValue(item.title) ||
+    textValue(item.sceneId) ||
+    `${section.kind} ${index + 1}`;
+  return {
+    type: textValue(item.focusType) || inferredType || 'outline',
+    id,
+    name,
+    context: textValue(item.focusContext),
+    editSectionType: textValue(item.editSectionType) || inferredEditSection,
+    editEntityId: textValue(item.editEntityId) || id,
+  };
+}
+
+function renderItem(
+  section: OutlineSection,
+  item: Record<string, unknown>,
+  index: number,
+  onFocusItem?: (item: AgentFocusItem) => void,
+  focusedItemId?: string | null,
+) {
+  const focusItem = focusItemFor(section, item, index);
+  const title = textValue(item.name) || textValue(item.title) || textValue(item.sceneId) || `${section.kind} ${index + 1}`;
+  const showTitle = section.kind !== 'summary' && Boolean(title);
+  const hiddenKeys = [
+    'id',
+    'cast_id',
+    'location_id',
+    'prop_id',
+    'name',
+    'title',
+    'sceneId',
+    'frames',
+    'variants',
+    'sublocations',
+    'directionalViews',
+    'focusName',
+    'focusType',
+    'focusContext',
+    'editSectionType',
+    'editEntityId',
+  ];
   const bodyKeys = Object.keys(item).filter((key) => {
     const value = item[key];
-    return !['id', 'name', 'title', 'sceneId', 'frames', 'variants', 'sublocations', 'directionalViews'].includes(key)
-      && textValue(value);
+    if (section.kind === 'summary') {
+      return ['entry', 'exit'].includes(key) && textValue(value);
+    }
+    return !hiddenKeys.includes(key) && textValue(value);
   });
   const frames = Array.isArray(item.frames) ? item.frames as Record<string, unknown>[] : [];
   const variants = Array.isArray(item.variants) ? item.variants as Record<string, unknown>[] : [];
   const sublocations = Array.isArray(item.sublocations) ? item.sublocations as Record<string, unknown>[] : [];
-
-  return (
-    <div key={`${section.kind}-${title}-${index}`} className="outline-section-item">
-      <div className="outline-section-item-title">{title}</div>
+  const cardClassName = [
+    'outline-section-item',
+    onFocusItem ? 'is-focusable' : '',
+    focusedItemId && focusedItemId === focusItem.id ? 'is-focused' : '',
+  ].filter(Boolean).join(' ');
+  const content = (
+    <>
+      {showTitle ? <div className="outline-section-item-title">{title}</div> : null}
       {bodyKeys.length > 0 && (
         <div className="outline-section-item-fields">
-          {bodyKeys.slice(0, 6).map((key) => (
+          {bodyKeys.slice(0, section.kind === 'summary' ? 2 : 6).map((key) => (
             <div key={key}>
               <span>{labelFromKey(key)}</span>
               <p>{textValue(item[key])}</p>
@@ -43579,11 +43725,36 @@ function renderItem(section: OutlineSection, item: Record<string, unknown>, inde
           ))}
         </div>
       )}
+    </>
+  );
+
+  if (onFocusItem) {
+    return (
+      <button
+        key={`${section.kind}-${focusItem.id}-${index}`}
+        type="button"
+        className={cardClassName}
+        data-outline-section={section.kind}
+        data-outline-focus-id={focusItem.id}
+        data-outline-edit-section={focusItem.editSectionType}
+        data-outline-edit-id={focusItem.editEntityId}
+        aria-label={`Focus ${focusItem.name} for Morpheus outline edits`}
+        title={`Focus ${focusItem.name} for Morpheus outline edits`}
+        onClick={() => onFocusItem(focusItem)}
+      >
+        {content}
+      </button>
+    );
+  }
+
+  return (
+    <div key={`${section.kind}-${focusItem.id}-${index}`} className={cardClassName}>
+      {content}
     </div>
   );
 }
 
-export function OutlineSectionBlocks({ sections = [] }: OutlineSectionBlocksProps) {
+export function OutlineSectionBlocks({ sections = [], focusedItemId = null, onFocusItem }: OutlineSectionBlocksProps) {
   const visibleSections = sections.filter((section) => Array.isArray(section.items) && section.items.length > 0);
   if (visibleSections.length === 0) {
     return null;
@@ -43592,13 +43763,11 @@ export function OutlineSectionBlocks({ sections = [] }: OutlineSectionBlocksProp
   return (
     <div className="outline-section-blocks">
       {visibleSections.map((section) => (
-        <section key={`${section.kind}-${section.title}`} className="outline-section-block">
-          <div className="outline-section-heading">
-            <span>{section.title}</span>
-            <small>{section.items.length}</small>
-          </div>
+        <section key={`${section.kind}-${section.title}`} className="outline-section-block" aria-label={section.title}>
           <div className="outline-section-items">
-            {section.items.slice(0, section.kind === 'beats' ? 20 : 12).map((item, index) => renderItem(section, item, index))}
+            {section.items
+              .slice(0, section.kind === 'beats' ? 120 : 24)
+              .map((item, index) => renderItem(section, item, index, onFocusItem, focusedItemId))}
           </div>
         </section>
       ))}
@@ -61222,7 +61391,7 @@ export function useAgentChat(projectId: string | null) {
 
   const sendMessage = useCallback(async (
     content: string,
-    focusTarget?: { type: 'storyboard' | 'entity' | 'scene' | 'frame'; id: string; name: string }
+    focusTarget?: { type: string; id: string; name: string; context?: string; editSectionType?: string; editEntityId?: string }
   ) => {
     if (!projectId) return;
     setIsLoading(true);
@@ -61238,7 +61407,7 @@ export function useAgentChat(projectId: string | null) {
     }
   }, [projectId]);
 
-  const setFocus = useCallback(async (focus: { type: string; id: string; name: string } | null) => {
+  const setFocus = useCallback(async (focus: { type: string; id: string; name: string; context?: string; editSectionType?: string; editEntityId?: string } | null) => {
     if (!projectId) return;
     try {
       await API.chat.setFocus(projectId, focus);
@@ -68334,14 +68503,20 @@ export const AgentChatAPI = {
     mode?: 'suggest' | 'apply' | 'regenerate';
     conversationId?: string;
     focusTarget?: {
-      type: 'storyboard' | 'entity' | 'scene' | 'frame' | 'cast' | 'location' | 'prop';
+      type: string;
       id: string;
       name: string;
+      context?: string;
+      editSectionType?: string;
+      editEntityId?: string;
     };
     focusTargets?: Array<{
       type: string;
       id: string;
       name: string;
+      context?: string;
+      editSectionType?: string;
+      editEntityId?: string;
     }>;
   }): Promise<{ response: AgentMessage; conversationId: string }> => {
     const payload = await fetchApi<{ response: AgentMessage; conversation_id?: string }>(
@@ -69086,6 +69261,7 @@ import type {
   TabType,
   VideoExport,
   SelectedItem,
+  AgentFocusItem,
   WorkflowState,
 } from '../types';
 
@@ -69165,8 +69341,8 @@ interface MorpheusState {
   addMessage: (message: Omit<AgentMessage, 'id' | 'timestamp'>) => void;
   updateMessage: (id: string, updater: (message: AgentMessage) => AgentMessage) => void;
   resolveCheckpoint: (messageId: string) => void;
-  focusedItem: { type: string; id: string; name: string } | null;
-  setFocusedItem: (item: { type: string; id: string; name: string } | null) => void;
+  focusedItem: AgentFocusItem | null;
+  setFocusedItem: (item: AgentFocusItem | null) => void;
 
   // Conversations (multi-thread chat per project, LLM-standard pattern).
   conversations: import('../services/api').ChatConversationSummary[];
@@ -69248,9 +69424,9 @@ interface MorpheusState {
   setMobileView: (view: 'chat' | 'details') => void;
   isTimelineTrayOpen: boolean;
   setIsTimelineTrayOpen: (open: boolean) => void;
-  highlightedItem: { type: string; id: string; name: string } | null;
-  setHighlightedItem: (item: { type: string; id: string; name: string } | null) => void;
-  injectFocusToChat: (item: { type: string; id: string; name: string }) => void;
+  highlightedItem: AgentFocusItem | null;
+  setHighlightedItem: (item: AgentFocusItem | null) => void;
+  injectFocusToChat: (item: AgentFocusItem) => void;
   
   // Multi-select State (Shift+Click)
   selectedItems: SelectedItem[];
@@ -70196,6 +70372,15 @@ export interface SelectedItem {
   name: string;
 }
 
+export interface AgentFocusItem {
+  type: string;
+  id: string;
+  name: string;
+  context?: string;
+  editSectionType?: string;
+  editEntityId?: string;
+}
+
 export interface TimelineSegment {
   id: string;
   frames: TimelineFrame[];
@@ -70216,11 +70401,7 @@ export interface AgentMessage {
     resolved?: boolean;
     projectId?: string;
   };
-  focusTarget?: {
-    type: 'entity' | 'scene' | 'frame' | 'storyboard' | 'cast' | 'location' | 'prop';
-    id: string;
-    name: string;
-  };
+  focusTarget?: AgentFocusItem;
   attachments?: AgentMessageAttachment[];
 }
 
@@ -123570,6 +123751,7 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
         "NON-NEGOTIABLE OUTPUT CONTRACT:\n"
         "- Write every required ///CAST, ///LOCATION, ///LOCATION_DIR, ///PROP, ///SCENE, and ///FRAME tag explicitly.\n"
         "- Use renderable section labels in this order where applicable: **Summary, **Beats, **Cast, **Location, **Props, **Setting. Keep canonical /// tags inside those readable blocks so both UI and graph parser see the same data.\n"
+        "- **Summary is only scene entry and exit conditions. Do not put camera, frame, beat, shot, dialogue, or staging details in **Summary; those belong under **Beats as ///FRAME tags.\n"
         "- Parse grammar: /// is a main graph tag; //: is an embedded child record under the previous main tag; /: is a field. Use //:variants for cast/prop variants and //:sublocations for embedded location subareas, with bracketed /: fields.\n"
         "- Every scene section must include exact Stage 1 frame blueprints as ///FRAME tags. One ///FRAME tag equals one intended graph frame; Stage 2 may enrich it but must not invent the scene's frame count.\n"
         "- Do not write legacy numbered [camera: ...] beat lines. Convert every camera beat into ///FRAME: scene=scene_XX | local_frame=N | camera=... | shot_type_tag=... | location=loc_... | cast=cast_id[:state_tag],... | props=prop_id,... | has_dialogue=true|false | dialogue=... | description=...\n"
@@ -137968,6 +138150,17 @@ async def _finalize_entity_edits_before_phase5(job: dict[str, Any] | None = None
 def _focus_target_context_summary(target: dict[str, Any]) -> str:
     target_type = str(target.get("type") or "").strip().lower()
     target_id = str(target.get("id") or "").strip()
+    outline_context = str(target.get("context") or target.get("focusContext") or "").strip()
+    edit_section_type = str(target.get("editSectionType") or target.get("edit_section_type") or "").strip()
+    edit_entity_id = str(target.get("editEntityId") or target.get("edit_entity_id") or "").strip()
+    if outline_context or edit_section_type or edit_entity_id:
+        edit_hint = ""
+        if edit_section_type and edit_entity_id:
+            edit_hint = (
+                f" For execute-mode outline edits, prefer edit_skeleton_section("
+                f"section_type={edit_section_type!r}, entity_id={edit_entity_id!r}, new_content=...)."
+            )
+        return f" Outline focus context: {outline_context or target_id}.{edit_hint}"
     if target_type not in {"frame", "storyboard"} or not target_id:
         return ""
     try:
@@ -163003,6 +163196,73 @@ def test_non_frame_checkpoint_does_not_request_immediate_sync() -> None:
     assert state.sync_requested is False
 ```
 
+## `tests/test_outline_sections.py`
+
+```python
+from workspace_api import _build_outline_sections
+
+
+def test_outline_sections_keep_summary_entry_exit_only_and_flatten_frames() -> None:
+    markdown = "\n".join(
+        [
+            "///SCENE: id=scene_01 | title=Platform Delay",
+            "**Summary",
+            "Entry: Danny is alone, mildly frustrated by delay, observant of surroundings.",
+            "Exit: Danny still waiting, aware of isolation and the platform's theater.",
+            "**Beats",
+            "///FRAME: scene=scene_01 | local_frame=1 | camera=north | shot_type_tag=wide | location=loc_platform | cast=cast_danny:base | props=prop_duffel | has_dialogue=false | dialogue=none | description=Danny checks his watch",
+        ]
+    )
+    scenes = [
+        {
+            "id": "scene_01",
+            "number": 1,
+            "title": "Platform Delay",
+            "heading": "Platform Delay",
+            "description": "This should not render inside Summary.",
+            "frames": [
+                {
+                    "localFrame": 1,
+                    "description": "Danny checks his watch",
+                    "camera": "north",
+                    "shotTypeTag": "wide",
+                    "locationId": "loc_platform",
+                    "cast": ["cast_danny"],
+                    "props": ["prop_duffel"],
+                    "hasDialogue": False,
+                    "dialogue": "none",
+                }
+            ],
+        }
+    ]
+
+    sections = _build_outline_sections(markdown, scenes, {"summary": {}})
+    summary = next(section for section in sections if section["kind"] == "summary")
+    beats = next(section for section in sections if section["kind"] == "beats")
+
+    assert summary["items"] == [
+        {
+            "id": "scene_01:summary",
+            "sceneId": "scene_01",
+            "sceneNumber": 1,
+            "focusName": "Scene 1 Summary",
+            "entry": "Danny is alone, mildly frustrated by delay, observant of surroundings.",
+            "exit": "Danny still waiting, aware of isolation and the platform's theater.",
+            "focusType": "scene",
+            "editSectionType": "scene_spec",
+            "editEntityId": "scene_01",
+            "focusContext": (
+                "Outline Summary for Platform Delay. Entry: Danny is alone, mildly frustrated by delay, "
+                "observant of surroundings. Exit: Danny still waiting, aware of isolation and the platform's theater."
+            ),
+        }
+    ]
+    assert len(beats["items"]) == 1
+    assert beats["items"][0]["id"] == "scene_01:frame_1"
+    assert beats["items"][0]["focusType"] == "outline_frame"
+    assert beats["items"][0]["editSectionType"] == "scene_spec"
+```
+
 ## `tests/test_phase2_node_rep.py`
 
 ```python
@@ -177570,6 +177830,53 @@ def _outline_scene_blocks(markdown: str) -> list[tuple[str, str, int]]:
     return blocks
 
 
+def _outline_section_text(scene_block: str, section_name: str) -> str:
+    active = False
+    collected: list[str] = []
+    section_pattern = re.compile(
+        r"^(?:#+\s*)?\*\*\s*(summary|beats|cast|location|props|setting)\b",
+        re.IGNORECASE,
+    )
+    for raw_line in scene_block.splitlines():
+        stripped = raw_line.strip()
+        heading = section_pattern.match(stripped)
+        if heading:
+            if active:
+                break
+            active = heading.group(1).lower() == section_name.lower()
+            continue
+        if not active:
+            continue
+        if stripped.startswith("///FRAME:") or stripped.startswith("///SCENE:") or stripped.startswith("///SCENE_STAGING:"):
+            break
+        collected.append(raw_line)
+    return "\n".join(collected).strip()
+
+
+def _outline_summary_conditions(markdown: str) -> dict[str, dict[str, str]]:
+    out: dict[str, dict[str, str]] = {}
+    for scene_id, block, _number in _outline_scene_blocks(markdown):
+        summary_text = _outline_section_text(block, "summary")
+        if not summary_text:
+            continue
+        fields = {"entry": "", "exit": ""}
+        current_key = ""
+        for raw_line in summary_text.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            match = re.match(r"^(entry(?:\s+conditions)?|exit(?:\s+conditions)?)\s*[:=-]\s*(.*)$", line, re.IGNORECASE)
+            if match:
+                current_key = "entry" if match.group(1).lower().startswith("entry") else "exit"
+                fields[current_key] = " ".join(part for part in (fields[current_key], match.group(2).strip()) if part)
+                continue
+            if current_key:
+                fields[current_key] = " ".join(part for part in (fields[current_key], line) if part)
+        if fields["entry"] or fields["exit"]:
+            out[scene_id] = fields
+    return out
+
+
 def _legacy_outline_beat_lines(scene_block: str) -> list[str]:
     active = False
     beats: list[str] = []
@@ -177690,6 +177997,9 @@ def _outline_entity_cards(markdown: str) -> dict[str, list[dict[str, Any]]]:
             "eye": fields.get("eye") or fields.get("eyes") or "",
             "build": fields.get("build") or "",
             "variants": variant_cards,
+            "focusType": "cast",
+            "editSectionType": "cast",
+            "editEntityId": fields.get("id") or "",
         })
 
     raw_locations: list[dict[str, Any]] = []
@@ -177705,6 +178015,9 @@ def _outline_entity_cards(markdown: str) -> dict[str, list[dict[str, Any]]]:
             "description": fields.get("description") or fields.get("atmosphere") or "",
             "directionalViews": location_dirs.get(loc_id, []),
             "parent": fields.get("parent") or "",
+            "focusType": "location",
+            "editSectionType": "location",
+            "editEntityId": loc_id,
             "sublocations": [
                 {
                     "id": item.get("id") or item.get("location_id") or "",
@@ -177735,6 +178048,9 @@ def _outline_entity_cards(markdown: str) -> dict[str, list[dict[str, Any]]]:
             "appearance": fields.get("appearance") or fields.get("description") or "",
             "operation": fields.get("operation") or fields.get("function") or fields.get("significance") or "",
             "variants": embedded_variants,
+            "focusType": "prop",
+            "editSectionType": "prop",
+            "editEntityId": fields.get("id") or "",
         })
 
     return {"cast": cast, "locations": locations, "props": props}
@@ -177747,33 +178063,77 @@ def _build_outline_sections(
 ) -> list[dict[str, Any]]:
     entity_cards = _outline_entity_cards(markdown)
     summary = bible.get("summary") if isinstance(bible.get("summary"), dict) else {}
+    summary_by_scene = _outline_summary_conditions(markdown)
+    summary_items: list[dict[str, Any]] = []
+    beat_items: list[dict[str, Any]] = []
+
+    def _focus_sentence(value: Any) -> str:
+        return str(value or "none").strip().rstrip(".") or "none"
+
+    for scene in scenes:
+        scene_id = str(scene.get("id") or "").strip()
+        scene_number = _safe_int(scene.get("number"), len(summary_items) + 1)
+        scene_title = str(scene.get("title") or scene.get("heading") or scene_id or f"Scene {scene_number}").strip()
+        conditions = summary_by_scene.get(scene_id) or {}
+        entry = str(conditions.get("entry") or scene.get("entryConditions") or "").strip()
+        exit_value = str(conditions.get("exit") or scene.get("exitConditions") or "").strip()
+        if entry or exit_value:
+            summary_items.append({
+                "id": f"{scene_id}:summary" if scene_id else f"scene_{scene_number:02d}:summary",
+                "sceneId": scene_id,
+                "sceneNumber": scene_number,
+                "focusName": f"Scene {scene_number} Summary",
+                "entry": entry,
+                "exit": exit_value,
+                "focusType": "scene",
+                "editSectionType": "scene_spec",
+                "editEntityId": scene_id,
+                "focusContext": f"Outline Summary for {scene_title}. Entry: {_focus_sentence(entry)}. Exit: {_focus_sentence(exit_value)}.",
+            })
+        for frame in scene.get("frames") or []:
+            if not isinstance(frame, dict):
+                continue
+            local_frame = _safe_int(frame.get("localFrame"), len(beat_items) + 1)
+            frame_id = f"{scene_id}:frame_{local_frame}" if scene_id else f"scene_{scene_number:02d}:frame_{local_frame}"
+            cast_ids = frame.get("cast") if isinstance(frame.get("cast"), list) else []
+            prop_ids = frame.get("props") if isinstance(frame.get("props"), list) else []
+            dialogue = str(frame.get("dialogue") or "").strip()
+            beat_items.append({
+                "id": frame_id,
+                "sceneId": scene_id,
+                "sceneNumber": scene_number,
+                "name": f"Scene {scene_number} · Frame {local_frame}",
+                "localFrame": local_frame,
+                "description": frame.get("description") or "",
+                "camera": frame.get("camera") or "",
+                "shotTypeTag": frame.get("shotTypeTag") or "",
+                "locationId": frame.get("locationId") or "",
+                "cast": cast_ids,
+                "castVariants": frame.get("castVariants") if isinstance(frame.get("castVariants"), dict) else {},
+                "props": prop_ids,
+                "hasDialogue": bool(frame.get("hasDialogue")),
+                "dialogue": dialogue if dialogue.lower() not in {"none", "false", "0", "no"} else "",
+                "blocking": frame.get("blocking") or "",
+                "focusType": "outline_frame",
+                "editSectionType": "scene_spec",
+                "editEntityId": scene_id,
+                "focusContext": (
+                    f"Stage 1 frame blueprint in {scene_title}: local_frame={local_frame}; "
+                    f"description={frame.get('description') or 'none'}; camera={frame.get('camera') or 'unspecified'}; "
+                    f"shot={frame.get('shotTypeTag') or 'unspecified'}; cast={', '.join(str(item) for item in cast_ids) or 'none'}; "
+                    f"props={', '.join(str(item) for item in prop_ids) or 'none'}; dialogue={dialogue or 'none'}."
+                ),
+            })
     return [
         {
             "title": "Summary",
             "kind": "summary",
-            "items": [
-                {
-                    "sceneId": scene.get("id"),
-                    "title": scene.get("title") or scene.get("heading"),
-                    "entry": scene.get("entryConditions"),
-                    "exit": scene.get("exitConditions"),
-                    "description": scene.get("description"),
-                }
-                for scene in scenes
-            ],
+            "items": summary_items,
         },
         {
             "title": "Beats",
             "kind": "beats",
-            "items": [
-                {
-                    "sceneId": scene.get("id"),
-                    "title": scene.get("title") or scene.get("heading"),
-                    "frames": scene.get("frames") or [],
-                }
-                for scene in scenes
-                if scene.get("frames")
-            ],
+            "items": beat_items,
         },
         {"title": "Cast", "kind": "cast", "items": entity_cards.get("cast") or bible.get("cast") or []},
         {"title": "Location", "kind": "locations", "items": entity_cards.get("locations") or bible.get("locations") or []},
@@ -177786,6 +178146,9 @@ def _build_outline_sections(
                 "year": "",
                 "technologyLevel": "",
                 "principles": summary.get("thematicThroughLines") or [],
+                "focusType": "setting",
+                "editSectionType": "story_foundation",
+                "editEntityId": "story_foundation",
             }],
         },
     ]

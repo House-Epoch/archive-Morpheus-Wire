@@ -2733,6 +2733,53 @@ def _outline_scene_blocks(markdown: str) -> list[tuple[str, str, int]]:
     return blocks
 
 
+def _outline_section_text(scene_block: str, section_name: str) -> str:
+    active = False
+    collected: list[str] = []
+    section_pattern = re.compile(
+        r"^(?:#+\s*)?\*\*\s*(summary|beats|cast|location|props|setting)\b",
+        re.IGNORECASE,
+    )
+    for raw_line in scene_block.splitlines():
+        stripped = raw_line.strip()
+        heading = section_pattern.match(stripped)
+        if heading:
+            if active:
+                break
+            active = heading.group(1).lower() == section_name.lower()
+            continue
+        if not active:
+            continue
+        if stripped.startswith("///FRAME:") or stripped.startswith("///SCENE:") or stripped.startswith("///SCENE_STAGING:"):
+            break
+        collected.append(raw_line)
+    return "\n".join(collected).strip()
+
+
+def _outline_summary_conditions(markdown: str) -> dict[str, dict[str, str]]:
+    out: dict[str, dict[str, str]] = {}
+    for scene_id, block, _number in _outline_scene_blocks(markdown):
+        summary_text = _outline_section_text(block, "summary")
+        if not summary_text:
+            continue
+        fields = {"entry": "", "exit": ""}
+        current_key = ""
+        for raw_line in summary_text.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            match = re.match(r"^(entry(?:\s+conditions)?|exit(?:\s+conditions)?)\s*[:=-]\s*(.*)$", line, re.IGNORECASE)
+            if match:
+                current_key = "entry" if match.group(1).lower().startswith("entry") else "exit"
+                fields[current_key] = " ".join(part for part in (fields[current_key], match.group(2).strip()) if part)
+                continue
+            if current_key:
+                fields[current_key] = " ".join(part for part in (fields[current_key], line) if part)
+        if fields["entry"] or fields["exit"]:
+            out[scene_id] = fields
+    return out
+
+
 def _legacy_outline_beat_lines(scene_block: str) -> list[str]:
     active = False
     beats: list[str] = []
@@ -2853,6 +2900,9 @@ def _outline_entity_cards(markdown: str) -> dict[str, list[dict[str, Any]]]:
             "eye": fields.get("eye") or fields.get("eyes") or "",
             "build": fields.get("build") or "",
             "variants": variant_cards,
+            "focusType": "cast",
+            "editSectionType": "cast",
+            "editEntityId": fields.get("id") or "",
         })
 
     raw_locations: list[dict[str, Any]] = []
@@ -2868,6 +2918,9 @@ def _outline_entity_cards(markdown: str) -> dict[str, list[dict[str, Any]]]:
             "description": fields.get("description") or fields.get("atmosphere") or "",
             "directionalViews": location_dirs.get(loc_id, []),
             "parent": fields.get("parent") or "",
+            "focusType": "location",
+            "editSectionType": "location",
+            "editEntityId": loc_id,
             "sublocations": [
                 {
                     "id": item.get("id") or item.get("location_id") or "",
@@ -2898,6 +2951,9 @@ def _outline_entity_cards(markdown: str) -> dict[str, list[dict[str, Any]]]:
             "appearance": fields.get("appearance") or fields.get("description") or "",
             "operation": fields.get("operation") or fields.get("function") or fields.get("significance") or "",
             "variants": embedded_variants,
+            "focusType": "prop",
+            "editSectionType": "prop",
+            "editEntityId": fields.get("id") or "",
         })
 
     return {"cast": cast, "locations": locations, "props": props}
@@ -2910,33 +2966,77 @@ def _build_outline_sections(
 ) -> list[dict[str, Any]]:
     entity_cards = _outline_entity_cards(markdown)
     summary = bible.get("summary") if isinstance(bible.get("summary"), dict) else {}
+    summary_by_scene = _outline_summary_conditions(markdown)
+    summary_items: list[dict[str, Any]] = []
+    beat_items: list[dict[str, Any]] = []
+
+    def _focus_sentence(value: Any) -> str:
+        return str(value or "none").strip().rstrip(".") or "none"
+
+    for scene in scenes:
+        scene_id = str(scene.get("id") or "").strip()
+        scene_number = _safe_int(scene.get("number"), len(summary_items) + 1)
+        scene_title = str(scene.get("title") or scene.get("heading") or scene_id or f"Scene {scene_number}").strip()
+        conditions = summary_by_scene.get(scene_id) or {}
+        entry = str(conditions.get("entry") or scene.get("entryConditions") or "").strip()
+        exit_value = str(conditions.get("exit") or scene.get("exitConditions") or "").strip()
+        if entry or exit_value:
+            summary_items.append({
+                "id": f"{scene_id}:summary" if scene_id else f"scene_{scene_number:02d}:summary",
+                "sceneId": scene_id,
+                "sceneNumber": scene_number,
+                "focusName": f"Scene {scene_number} Summary",
+                "entry": entry,
+                "exit": exit_value,
+                "focusType": "scene",
+                "editSectionType": "scene_spec",
+                "editEntityId": scene_id,
+                "focusContext": f"Outline Summary for {scene_title}. Entry: {_focus_sentence(entry)}. Exit: {_focus_sentence(exit_value)}.",
+            })
+        for frame in scene.get("frames") or []:
+            if not isinstance(frame, dict):
+                continue
+            local_frame = _safe_int(frame.get("localFrame"), len(beat_items) + 1)
+            frame_id = f"{scene_id}:frame_{local_frame}" if scene_id else f"scene_{scene_number:02d}:frame_{local_frame}"
+            cast_ids = frame.get("cast") if isinstance(frame.get("cast"), list) else []
+            prop_ids = frame.get("props") if isinstance(frame.get("props"), list) else []
+            dialogue = str(frame.get("dialogue") or "").strip()
+            beat_items.append({
+                "id": frame_id,
+                "sceneId": scene_id,
+                "sceneNumber": scene_number,
+                "name": f"Scene {scene_number} · Frame {local_frame}",
+                "localFrame": local_frame,
+                "description": frame.get("description") or "",
+                "camera": frame.get("camera") or "",
+                "shotTypeTag": frame.get("shotTypeTag") or "",
+                "locationId": frame.get("locationId") or "",
+                "cast": cast_ids,
+                "castVariants": frame.get("castVariants") if isinstance(frame.get("castVariants"), dict) else {},
+                "props": prop_ids,
+                "hasDialogue": bool(frame.get("hasDialogue")),
+                "dialogue": dialogue if dialogue.lower() not in {"none", "false", "0", "no"} else "",
+                "blocking": frame.get("blocking") or "",
+                "focusType": "outline_frame",
+                "editSectionType": "scene_spec",
+                "editEntityId": scene_id,
+                "focusContext": (
+                    f"Stage 1 frame blueprint in {scene_title}: local_frame={local_frame}; "
+                    f"description={frame.get('description') or 'none'}; camera={frame.get('camera') or 'unspecified'}; "
+                    f"shot={frame.get('shotTypeTag') or 'unspecified'}; cast={', '.join(str(item) for item in cast_ids) or 'none'}; "
+                    f"props={', '.join(str(item) for item in prop_ids) or 'none'}; dialogue={dialogue or 'none'}."
+                ),
+            })
     return [
         {
             "title": "Summary",
             "kind": "summary",
-            "items": [
-                {
-                    "sceneId": scene.get("id"),
-                    "title": scene.get("title") or scene.get("heading"),
-                    "entry": scene.get("entryConditions"),
-                    "exit": scene.get("exitConditions"),
-                    "description": scene.get("description"),
-                }
-                for scene in scenes
-            ],
+            "items": summary_items,
         },
         {
             "title": "Beats",
             "kind": "beats",
-            "items": [
-                {
-                    "sceneId": scene.get("id"),
-                    "title": scene.get("title") or scene.get("heading"),
-                    "frames": scene.get("frames") or [],
-                }
-                for scene in scenes
-                if scene.get("frames")
-            ],
+            "items": beat_items,
         },
         {"title": "Cast", "kind": "cast", "items": entity_cards.get("cast") or bible.get("cast") or []},
         {"title": "Location", "kind": "locations", "items": entity_cards.get("locations") or bible.get("locations") or []},
@@ -2949,6 +3049,9 @@ def _build_outline_sections(
                 "year": "",
                 "technologyLevel": "",
                 "principles": summary.get("thematicThroughLines") or [],
+                "focusType": "setting",
+                "editSectionType": "story_foundation",
+                "editEntityId": "story_foundation",
             }],
         },
     ]

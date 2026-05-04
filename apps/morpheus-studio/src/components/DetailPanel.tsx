@@ -166,6 +166,7 @@ export function DetailPanel() {
     toggleItemSelection,
     isItemSelected,
     selectedItems,
+    focusedItem,
     uploadEntityImage,
     injectFocusToChat,
     clearSelection,
@@ -980,7 +981,11 @@ export function DetailPanel() {
             <div className="skeleton-viewer">
               {skeletonPlan && skeletonPlan.scenes.length > 0 ? (
                 <>
-                  <OutlineSectionBlocks sections={skeletonPlan.outlineSections} />
+                  <OutlineSectionBlocks
+                    sections={skeletonPlan.outlineSections}
+                    focusedItemId={focusedItem?.id ?? null}
+                    onFocusItem={injectFocusToChat}
+                  />
                   {skeletonPlan.scenes.map((scene) => {
                     const isSelected = isItemSelected(scene.id);
                     return (
@@ -989,7 +994,16 @@ export function DetailPanel() {
                         scene={scene}
                         entities={entities}
                         selected={isSelected}
-                        onClick={(event) => handleItemClick({ type: 'scene', id: scene.id, name: `Scene ${scene.number}` }, event)}
+                        onClick={() =>
+                          injectFocusToChat({
+                            type: 'scene',
+                            id: scene.id,
+                            name: `Scene ${scene.number}`,
+                            context: `Outline scene card: ${scene.heading || scene.title || scene.id}. Entry: ${scene.entryConditions || 'none'}. Exit: ${scene.exitConditions || 'none'}.`,
+                            editSectionType: 'scene_spec',
+                            editEntityId: scene.id,
+                          })
+                        }
                       />
                     );
                   })}

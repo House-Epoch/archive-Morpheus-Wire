@@ -1404,14 +1404,20 @@ export const AgentChatAPI = {
     mode?: 'suggest' | 'apply' | 'regenerate';
     conversationId?: string;
     focusTarget?: {
-      type: 'storyboard' | 'entity' | 'scene' | 'frame' | 'cast' | 'location' | 'prop';
+      type: string;
       id: string;
       name: string;
+      context?: string;
+      editSectionType?: string;
+      editEntityId?: string;
     };
     focusTargets?: Array<{
       type: string;
       id: string;
       name: string;
+      context?: string;
+      editSectionType?: string;
+      editEntityId?: string;
     }>;
   }): Promise<{ response: AgentMessage; conversationId: string }> => {
     const payload = await fetchApi<{ response: AgentMessage; conversation_id?: string }>(

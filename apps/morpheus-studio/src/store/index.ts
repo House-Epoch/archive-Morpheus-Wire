@@ -17,6 +17,7 @@ import type {
   TabType,
   VideoExport,
   SelectedItem,
+  AgentFocusItem,
   WorkflowState,
 } from '../types';
 
@@ -96,8 +97,8 @@ interface MorpheusState {
   addMessage: (message: Omit<AgentMessage, 'id' | 'timestamp'>) => void;
   updateMessage: (id: string, updater: (message: AgentMessage) => AgentMessage) => void;
   resolveCheckpoint: (messageId: string) => void;
-  focusedItem: { type: string; id: string; name: string } | null;
-  setFocusedItem: (item: { type: string; id: string; name: string } | null) => void;
+  focusedItem: AgentFocusItem | null;
+  setFocusedItem: (item: AgentFocusItem | null) => void;
 
   // Conversations (multi-thread chat per project, LLM-standard pattern).
   conversations: import('../services/api').ChatConversationSummary[];
@@ -179,9 +180,9 @@ interface MorpheusState {
   setMobileView: (view: 'chat' | 'details') => void;
   isTimelineTrayOpen: boolean;
   setIsTimelineTrayOpen: (open: boolean) => void;
-  highlightedItem: { type: string; id: string; name: string } | null;
-  setHighlightedItem: (item: { type: string; id: string; name: string } | null) => void;
-  injectFocusToChat: (item: { type: string; id: string; name: string }) => void;
+  highlightedItem: AgentFocusItem | null;
+  setHighlightedItem: (item: AgentFocusItem | null) => void;
+  injectFocusToChat: (item: AgentFocusItem) => void;
   
   // Multi-select State (Shift+Click)
   selectedItems: SelectedItem[];

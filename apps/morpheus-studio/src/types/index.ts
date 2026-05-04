@@ -357,6 +357,15 @@ export interface SelectedItem {
   name: string;
 }
 
+export interface AgentFocusItem {
+  type: string;
+  id: string;
+  name: string;
+  context?: string;
+  editSectionType?: string;
+  editEntityId?: string;
+}
+
 export interface TimelineSegment {
   id: string;
   frames: TimelineFrame[];
@@ -377,11 +386,7 @@ export interface AgentMessage {
     resolved?: boolean;
     projectId?: string;
   };
-  focusTarget?: {
-    type: 'entity' | 'scene' | 'frame' | 'storyboard' | 'cast' | 'location' | 'prop';
-    id: string;
-    name: string;
-  };
+  focusTarget?: AgentFocusItem;
   attachments?: AgentMessageAttachment[];
 }
 

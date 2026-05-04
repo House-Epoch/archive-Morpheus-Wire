@@ -300,9 +300,12 @@ export function AgentChat() {
     const content = inputValue.trim();
     const focusTarget = focusedItem
       ? {
-          type: focusedItem.type as 'storyboard' | 'entity' | 'scene' | 'frame',
+          type: String(focusedItem.type),
           id: focusedItem.id,
           name: focusedItem.name,
+          context: focusedItem.context,
+          editSectionType: focusedItem.editSectionType,
+          editEntityId: focusedItem.editEntityId,
         }
       : undefined;
     // selectedItems may carry transient UI-only fields; project to a tight
@@ -313,6 +316,9 @@ export function AgentChat() {
           type: String(item.type),
           id: String(item.id),
           name: String(item.name),
+          context: 'context' in item ? String(item.context || '') : undefined,
+          editSectionType: 'editSectionType' in item ? String(item.editSectionType || '') : undefined,
+          editEntityId: 'editEntityId' in item ? String(item.editEntityId || '') : undefined,
         }))
       : undefined;
 

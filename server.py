@@ -4886,6 +4886,17 @@ async def _finalize_entity_edits_before_phase5(job: dict[str, Any] | None = None
 def _focus_target_context_summary(target: dict[str, Any]) -> str:
     target_type = str(target.get("type") or "").strip().lower()
     target_id = str(target.get("id") or "").strip()
+    outline_context = str(target.get("context") or target.get("focusContext") or "").strip()
+    edit_section_type = str(target.get("editSectionType") or target.get("edit_section_type") or "").strip()
+    edit_entity_id = str(target.get("editEntityId") or target.get("edit_entity_id") or "").strip()
+    if outline_context or edit_section_type or edit_entity_id:
+        edit_hint = ""
+        if edit_section_type and edit_entity_id:
+            edit_hint = (
+                f" For execute-mode outline edits, prefer edit_skeleton_section("
+                f"section_type={edit_section_type!r}, entity_id={edit_entity_id!r}, new_content=...)."
+            )
+        return f" Outline focus context: {outline_context or target_id}.{edit_hint}"
     if target_type not in {"frame", "storyboard"} or not target_id:
         return ""
     try:
