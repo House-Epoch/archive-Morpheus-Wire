@@ -94,6 +94,7 @@ SPEAKER NAME
 | environment.atmosphere.ambient_motion: fabric_sway, console_flicker
 | background.visible_description: what is visibly behind the subject
 | background.background_action: specific non-subject/background action in the frame
+| background.background_sound: concrete non-dialogue room tone / atmosphere / SFX bed for this frame
 | background.depth_layers: foreground object, midground subject, background feature
 | directing.dramatic_purpose: reveal|intimacy|tension|reaction|transition
 | directing.beat_turn: what changes by the end of this frame

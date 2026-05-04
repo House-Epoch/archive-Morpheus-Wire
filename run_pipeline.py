@@ -3015,6 +3015,7 @@ def quality_gate_phase_2(base: Path) -> list[str]:
                 "environment.atmosphere.ambient_motion",
                 "background.visible_description",
                 "background.background_action",
+                "background.background_sound",
                 "background.depth_layers",
                 "directing.dramatic_purpose",
                 "directing.beat_turn",
@@ -4820,6 +4821,7 @@ _REQUIRED_CONTRACT_KEYS: tuple[str, ...] = (
     "environment.atmosphere.ambient_motion",
     "background.visible_description",
     "background.background_action",
+    "background.background_sound",
     "background.depth_layers",
     "directing.dramatic_purpose",
     "directing.beat_turn",
@@ -4849,6 +4851,7 @@ _CONTRACT_KEY_DEFAULTS: dict[str, str] = {
     "environment.atmosphere.ambient_motion": "still",
     "background.visible_description": "scene location",
     "background.background_action": "ambient",
+    "background.background_sound": "steady location room tone",
     "background.depth_layers": "near, mid, far",
     "directing.dramatic_purpose": "beat continuation",
     "directing.beat_turn": "frame beat",
@@ -5567,13 +5570,13 @@ def _spawn_prose_worker(scene_num: int, *, prompt_file: str, dry_run: bool, coor
         "Never put two contract keys on the same line, even if they are both cast fields. "
         "Each ///FRAME_CONTRACT must include action_summary, video_optimized_prompt_block, visual_flow_element, "
         "emotional_arc, composition.shot/angle/movement/focus, environment.lighting.direction/quality, "
-        "environment.atmosphere.ambient_motion, background.visible_description/background_action/depth_layers, "
+        "environment.atmosphere.ambient_motion, background.visible_description/background_action/background_sound/depth_layers, "
         "suggested_duration, directing.dramatic_purpose/beat_turn/pov_owner/viewer_knowledge_delta/"
         "tension_source/camera_motivation/movement_motivation, dialogue.coverage, and cast.cast_id "
         "screen_position/looking_at/facing_direction/eye_direction/emotion/posture for every visible cast member. "
         "Multi-character frames must include directing.power_dynamic. Non-static movement must include "
         "directing.movement_path. Reaction frames must include directing.reaction_target. "
-        "Every frame must define background action or background life; Phase 3 will not infer it.\n"
+        "Every frame must define background action/background life and background.background_sound; Phase 3 will not infer it.\n"
         "Controlled vocabulary fields must use exactly one parser token. For posture, only use: "
         "standing, sitting, crouching, kneeling, lying, walking, running, leaning, hunched, "
         "falling, striking, lunging. "

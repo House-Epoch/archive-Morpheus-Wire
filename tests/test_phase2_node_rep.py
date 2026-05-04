@@ -426,6 +426,33 @@ def test_rep_coordination_wave_uses_dialogue_text_for_duration() -> None:
     assert contracts[0]["suggested_duration"] == required_duration
 
 
+def test_rep_coordination_wave_fills_frame_soundscape() -> None:
+    scene = {
+        "scene_id": "scene_01",
+        "title": "Command Center",
+        "location": "loc_command_center",
+        "int_ext": "INT",
+        "cast_in_scene": ["cast_ava"],
+        "prop_in_scene": [],
+    }
+    frame_spawn = [
+        (
+            scene,
+            {"local_frame": 1, "cast_in_frame": ["cast_ava"], "has_dialogue": False},
+            _frame_id_for("scene_01", 1),
+        )
+    ]
+    contracts = [_contract("scene_01", 1)]
+    contracts[0]["background"]["background_sound"] = ""
+    contracts[0]["environment"]["atmosphere"]["ambient_motion"] = ""
+
+    wave = _run_rep_coordination_wave({"scenes": [scene]}, frame_spawn, contracts, [], [])
+
+    assert "electrical hum" in contracts[0]["background"]["background_sound"]
+    assert "console flicker" in contracts[0]["environment"]["atmosphere"]["ambient_motion"]
+    assert "soundscape_completeness" in {sensitivity["kind"] for sensitivity in wave["sensitivities"]}
+
+
 def test_parse_scene_blocks_accepts_auto_frame_budget() -> None:
     skeleton = "\n".join(
         [

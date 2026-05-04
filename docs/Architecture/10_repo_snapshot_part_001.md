@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-04T20:22:52.801444+00:00`
+- Generated at: `2026-05-04T20:36:04.914083+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `489`
 - Text files embedded: `453`
 - Binary files summarized: `36`
-- Total bytes scanned: `10359505`
+- Total bytes scanned: `10366296`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -8326,6 +8326,7 @@ SPEAKER NAME
 | environment.atmosphere.ambient_motion: fabric_sway, console_flicker
 | background.visible_description: what is visibly behind the subject
 | background.background_action: specific non-subject/background action in the frame
+| background.background_sound: concrete non-dialogue room tone / atmosphere / SFX bed for this frame
 | background.depth_layers: foreground object, midground subject, background feature
 | directing.dramatic_purpose: reveal|intimacy|tension|reaction|transition
 | directing.beat_turn: what changes by the end of this frame
@@ -10402,7 +10403,7 @@ enforces controlled-vocab enums.
   "background": {
     "visible_description": "<one phrase — what's seen behind cast>",
     "background_action": "<ambient activity in background>",
-    "background_sound": "<implied audible>",
+    "background_sound": "<concrete non-dialogue sound bed and SFX layer>",
     "background_music": "<diegetic music if any, else 'none'>",
     "depth_layers": "<fg / mid / bg layer description>"
   },
@@ -10451,6 +10452,16 @@ enforces controlled-vocab enums.
 - **`suggested_duration`** scales with beat type: cuts and reaction
   beats 2-3s, dialogue beats 4-6s, establishing 5-8s, climactic
   10s.
+- **`background.background_sound` is mandatory per frame.** Treat it
+  as the frame's audible atmosphere plus any non-dialogue SFX that
+  should sit under the shot: room tone, wind, crowd bed, footsteps,
+  console hum, distant traffic, cloth movement, prop hums, impacts, or
+  power resonance. It may repeat across neighboring frames when the
+  location is stable, but tune it to the frame's action and keep it
+  compatible with `environment.atmosphere.ambient_motion`.
+- Dialogue frames still need `background.background_sound`, but the
+  sound should sit under dialogue and never replace or obscure the
+  spoken turn.
 - **NO cast.<id>.* fields here.** Per-Cast Bundle Writers own
   those. Your job ends at the FRAME_CONTRACT shell.
 - When you reference cast in `directing.pov_owner`, `power_dynamic`,
@@ -89401,6 +89412,7 @@ def _stub_frame_contract(
     pov_owner = cast_in_frame[0] if cast_in_frame else "observer"
     visual_flow = "dialogue" if has_dlg else ("establishment" if lf == 1 else "motion")
     focus = "character" if cast_in_frame else "environment"
+    background_sound = _default_background_sound(scene, marker, {})
 
     return {
         "frame_id": frame_id,
@@ -89434,7 +89446,11 @@ def _stub_frame_contract(
             },
             "atmosphere": {
                 "weather": scene.get("time_of_day") or "indoor",
-                "ambient_motion": "still",
+                "ambient_motion": _default_ambient_motion(
+                    scene,
+                    marker,
+                    {"background": {"background_sound": background_sound}},
+                ),
             },
             "materials_present": ["scene environment"],
             "foreground_objects": "subject in foreground",
@@ -89444,7 +89460,7 @@ def _stub_frame_contract(
         "background": {
             "visible_description": scene.get("location") or "scene location",
             "background_action": "ambient",
-            "background_sound": "ambient",
+            "background_sound": background_sound,
             "background_music": "diegetic",
             "depth_layers": "near, mid, far",
         },
@@ -91406,6 +91422,58 @@ def _alternate_shot(shot: Any) -> str:
     return "medium"
 
 
+def _default_background_sound(scene: dict[str, Any], marker: dict[str, Any], contract: dict[str, Any]) -> str:
+    """Derive a concrete audible bed when a frame contract omits one."""
+    background = contract.get("background") if isinstance(contract.get("background"), dict) else {}
+    background_action = str((background or {}).get("background_action") or "").strip()
+    location = " ".join(
+        str(value or "")
+        for value in (
+            marker.get("location"),
+            scene.get("location"),
+            scene.get("title"),
+            scene.get("int_ext"),
+        )
+    ).lower()
+
+    if any(token in location for token in ("street", "city", "rooftop", "alley", "ext", "outside")):
+        return "distant traffic, air movement, and location room tone"
+    if any(token in location for token in ("command", "control", "lab", "base", "ship", "station")):
+        return "low electrical hum, console beeps, and room tone"
+    if any(token in location for token in ("forest", "woods", "jungle", "park")):
+        return "wind through foliage, distant insects, and open-air tone"
+    if any(token in location for token in ("school", "hall", "office", "home", "house", "room", "int")):
+        return "muffled interior ambience and steady room tone"
+    if any(token in location for token in ("battle", "arena", "warehouse", "industrial")):
+        return "distant impacts, structural rumble, and atmospheric room tone"
+    if background_action and background_action.lower() not in {"ambient", "none", "n/a"}:
+        return f"{background_action} under steady room tone"
+    return "steady location room tone"
+
+
+def _default_ambient_motion(scene: dict[str, Any], marker: dict[str, Any], contract: dict[str, Any]) -> str:
+    background = contract.get("background") if isinstance(contract.get("background"), dict) else {}
+    sound = str((background or {}).get("background_sound") or "").lower()
+    location = " ".join(
+        str(value or "")
+        for value in (
+            marker.get("location"),
+            scene.get("location"),
+            scene.get("title"),
+            scene.get("int_ext"),
+        )
+    ).lower()
+    if any(token in sound or token in location for token in ("traffic", "street", "city", "rooftop", "alley")):
+        return "distant traffic movement and air drift"
+    if any(token in sound or token in location for token in ("hum", "console", "lab", "command", "control")):
+        return "subtle console flicker and electrical ambience"
+    if any(token in sound or token in location for token in ("forest", "foliage", "wind", "leaves", "insects")):
+        return "foliage movement and drifting air"
+    if any(token in sound or token in location for token in ("interior", "room", "office", "school", "hall")):
+        return "soft interior air movement"
+    return "subtle atmospheric movement"
+
+
 def _coerce_emotion_intensity(value: Any) -> Optional[float]:
     try:
         numeric = float(value)
@@ -91677,6 +91745,18 @@ def _run_rep_coordination_wave(
         if not isinstance(directing, dict):
             directing = {}
             contract["directing"] = directing
+        environment = contract.get("environment")
+        if not isinstance(environment, dict):
+            environment = {}
+            contract["environment"] = environment
+        atmosphere = environment.get("atmosphere")
+        if not isinstance(atmosphere, dict):
+            atmosphere = {}
+            environment["atmosphere"] = atmosphere
+        background = contract.get("background")
+        if not isinstance(background, dict):
+            background = {}
+            contract["background"] = background
 
         if contract.get("visual_flow_element") not in VISUAL_FLOW_VOCAB:
             _apply_contract_value(
@@ -91766,6 +91846,25 @@ def _run_rep_coordination_wave(
                 kind="field_completeness",
                 severity="medium",
                 reason="Stage 2 requires movement_motivation for downstream directing nodes.",
+            )
+
+        if _is_blank_value(_contract_get(contract, ("background", "background_sound"))):
+            _apply_contract_value(
+                contract, ("background", "background_sound"),
+                _default_background_sound(scene_by_id.get(str(contract.get("scene_id") or "")) or {}, marker, contract),
+                sensitivities,
+                kind="soundscape_completeness",
+                severity="medium",
+                reason="Every Stage 2 frame needs a concrete background sound bed for native audio and atmosphere continuity.",
+            )
+        if _is_blank_value(_contract_get(contract, ("environment", "atmosphere", "ambient_motion"))):
+            _apply_contract_value(
+                contract, ("environment", "atmosphere", "ambient_motion"),
+                _default_ambient_motion(scene_by_id.get(str(contract.get("scene_id") or "")) or {}, marker, contract),
+                sensitivities,
+                kind="soundscape_completeness",
+                severity="medium",
+                reason="Every Stage 2 frame needs atmosphere motion that matches the audible background bed.",
             )
 
     for frame_ids in frame_ids_by_scene.values():
@@ -97767,6 +97866,7 @@ REQUIRED_FRAME_CONTRACT_KEYS = [REDACTED]
     "environment.atmosphere.ambient_motion",
     "background.visible_description",
     "background.background_action",
+    "background.background_sound",
     "background.depth_layers",
     "directing.dramatic_purpose",
     "directing.beat_turn",
@@ -99222,7 +99322,7 @@ def build_schema_template_context_by_scene(
             "- Multi-character frames require directing.power_dynamic.",
             "- Non-static composition.movement requires directing.movement_path.",
             "- visual_flow_element=reaction requires directing.reaction_target.",
-            "- Every frame needs authored background action/life through background.background_action, directing.background_life, or environment.atmosphere.ambient_motion.",
+            "- Every frame needs authored background action/life through background.background_action, directing.background_life, or environment.atmosphere.ambient_motion, plus a concrete background.background_sound bed.",
             "- | dlg frames require dialogue.coverage=primary or under_dialogue and suggested_duration long enough for spoken text, capped at 10s.",
             "- Each | dlg parser frame may contain only one primary screenplay speaker turn. If two speakers talk, split them into adjacent | dlg frames, one ///FRAME_CONTRACT per turn.",
             "- reaction/listener/under_dialogue coverage inherits the anchored dialogue node; either set suggested_duration long enough for that dialogue or set coverage=none.",
@@ -121334,6 +121434,7 @@ def quality_gate_phase_2(base: Path) -> list[str]:
                 "environment.atmosphere.ambient_motion",
                 "background.visible_description",
                 "background.background_action",
+                "background.background_sound",
                 "background.depth_layers",
                 "directing.dramatic_purpose",
                 "directing.beat_turn",
@@ -123139,6 +123240,7 @@ _REQUIRED_CONTRACT_KEYS: tuple[str, ...] = (
     "environment.atmosphere.ambient_motion",
     "background.visible_description",
     "background.background_action",
+    "background.background_sound",
     "background.depth_layers",
     "directing.dramatic_purpose",
     "directing.beat_turn",
@@ -123168,6 +123270,7 @@ _CONTRACT_KEY_DEFAULTS: dict[str, str] = {
     "environment.atmosphere.ambient_motion": "still",
     "background.visible_description": "scene location",
     "background.background_action": "ambient",
+    "background.background_sound": "steady location room tone",
     "background.depth_layers": "near, mid, far",
     "directing.dramatic_purpose": "beat continuation",
     "directing.beat_turn": "frame beat",
@@ -123886,13 +123989,13 @@ def _spawn_prose_worker(scene_num: int, *, prompt_file: str, dry_run: bool, coor
         "Never put two contract keys on the same line, even if they are both cast fields. "
         "Each ///FRAME_CONTRACT must include action_summary, video_optimized_prompt_block, visual_flow_element, "
         "emotional_arc, composition.shot/angle/movement/focus, environment.lighting.direction/quality, "
-        "environment.atmosphere.ambient_motion, background.visible_description/background_action/depth_layers, "
+        "environment.atmosphere.ambient_motion, background.visible_description/background_action/background_sound/depth_layers, "
         "suggested_duration, directing.dramatic_purpose/beat_turn/pov_owner/viewer_knowledge_delta/"
         "tension_source/camera_motivation/movement_motivation, dialogue.coverage, and cast.cast_id "
         "screen_position/looking_at/facing_direction/eye_direction/emotion/posture for every visible cast member. "
         "Multi-character frames must include directing.power_dynamic. Non-static movement must include "
         "directing.movement_path. Reaction frames must include directing.reaction_target. "
-        "Every frame must define background action or background life; Phase 3 will not infer it.\n"
+        "Every frame must define background action/background life and background.background_sound; Phase 3 will not infer it.\n"
         "Controlled vocabulary fields must use exactly one parser token. For posture, only use: "
         "standing, sitting, crouching, kneeling, lying, walking, running, leaning, hunched, "
         "falling, striking, lunging. "
@@ -163329,6 +163432,33 @@ def test_rep_coordination_wave_uses_dialogue_text_for_duration() -> None:
     assert contracts[1]["suggested_duration"] == required_duration
     assert contracts[0]["dialogue"]["coverage"] == "listener"
     assert contracts[0]["suggested_duration"] == required_duration
+
+
+def test_rep_coordination_wave_fills_frame_soundscape() -> None:
+    scene = {
+        "scene_id": "scene_01",
+        "title": "Command Center",
+        "location": "loc_command_center",
+        "int_ext": "INT",
+        "cast_in_scene": ["cast_ava"],
+        "prop_in_scene": [],
+    }
+    frame_spawn = [
+        (
+            scene,
+            {"local_frame": 1, "cast_in_frame": ["cast_ava"], "has_dialogue": False},
+            _frame_id_for("scene_01", 1),
+        )
+    ]
+    contracts = [_contract("scene_01", 1)]
+    contracts[0]["background"]["background_sound"] = ""
+    contracts[0]["environment"]["atmosphere"]["ambient_motion"] = ""
+
+    wave = _run_rep_coordination_wave({"scenes": [scene]}, frame_spawn, contracts, [], [])
+
+    assert "electrical hum" in contracts[0]["background"]["background_sound"]
+    assert "console flicker" in contracts[0]["environment"]["atmosphere"]["ambient_motion"]
+    assert "soundscape_completeness" in {sensitivity["kind"] for sensitivity in wave["sensitivities"]}
 
 
 def test_parse_scene_blocks_accepts_auto_frame_budget() -> None:

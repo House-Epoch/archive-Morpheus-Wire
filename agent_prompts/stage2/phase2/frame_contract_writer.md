@@ -75,7 +75,7 @@ enforces controlled-vocab enums.
   "background": {
     "visible_description": "<one phrase — what's seen behind cast>",
     "background_action": "<ambient activity in background>",
-    "background_sound": "<implied audible>",
+    "background_sound": "<concrete non-dialogue sound bed and SFX layer>",
     "background_music": "<diegetic music if any, else 'none'>",
     "depth_layers": "<fg / mid / bg layer description>"
   },
@@ -124,6 +124,16 @@ enforces controlled-vocab enums.
 - **`suggested_duration`** scales with beat type: cuts and reaction
   beats 2-3s, dialogue beats 4-6s, establishing 5-8s, climactic
   10s.
+- **`background.background_sound` is mandatory per frame.** Treat it
+  as the frame's audible atmosphere plus any non-dialogue SFX that
+  should sit under the shot: room tone, wind, crowd bed, footsteps,
+  console hum, distant traffic, cloth movement, prop hums, impacts, or
+  power resonance. It may repeat across neighboring frames when the
+  location is stable, but tune it to the frame's action and keep it
+  compatible with `environment.atmosphere.ambient_motion`.
+- Dialogue frames still need `background.background_sound`, but the
+  sound should sit under dialogue and never replace or obscure the
+  spoken turn.
 - **NO cast.<id>.* fields here.** Per-Cast Bundle Writers own
   those. Your job ends at the FRAME_CONTRACT shell.
 - When you reference cast in `directing.pov_owner`, `power_dynamic`,

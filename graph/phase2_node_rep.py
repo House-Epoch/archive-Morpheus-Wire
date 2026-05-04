@@ -214,6 +214,7 @@ def _stub_frame_contract(
     pov_owner = cast_in_frame[0] if cast_in_frame else "observer"
     visual_flow = "dialogue" if has_dlg else ("establishment" if lf == 1 else "motion")
     focus = "character" if cast_in_frame else "environment"
+    background_sound = _default_background_sound(scene, marker, {})
 
     return {
         "frame_id": frame_id,
@@ -247,7 +248,11 @@ def _stub_frame_contract(
             },
             "atmosphere": {
                 "weather": scene.get("time_of_day") or "indoor",
-                "ambient_motion": "still",
+                "ambient_motion": _default_ambient_motion(
+                    scene,
+                    marker,
+                    {"background": {"background_sound": background_sound}},
+                ),
             },
             "materials_present": ["scene environment"],
             "foreground_objects": "subject in foreground",
@@ -257,7 +262,7 @@ def _stub_frame_contract(
         "background": {
             "visible_description": scene.get("location") or "scene location",
             "background_action": "ambient",
-            "background_sound": "ambient",
+            "background_sound": background_sound,
             "background_music": "diegetic",
             "depth_layers": "near, mid, far",
         },
@@ -2219,6 +2224,58 @@ def _alternate_shot(shot: Any) -> str:
     return "medium"
 
 
+def _default_background_sound(scene: dict[str, Any], marker: dict[str, Any], contract: dict[str, Any]) -> str:
+    """Derive a concrete audible bed when a frame contract omits one."""
+    background = contract.get("background") if isinstance(contract.get("background"), dict) else {}
+    background_action = str((background or {}).get("background_action") or "").strip()
+    location = " ".join(
+        str(value or "")
+        for value in (
+            marker.get("location"),
+            scene.get("location"),
+            scene.get("title"),
+            scene.get("int_ext"),
+        )
+    ).lower()
+
+    if any(token in location for token in ("street", "city", "rooftop", "alley", "ext", "outside")):
+        return "distant traffic, air movement, and location room tone"
+    if any(token in location for token in ("command", "control", "lab", "base", "ship", "station")):
+        return "low electrical hum, console beeps, and room tone"
+    if any(token in location for token in ("forest", "woods", "jungle", "park")):
+        return "wind through foliage, distant insects, and open-air tone"
+    if any(token in location for token in ("school", "hall", "office", "home", "house", "room", "int")):
+        return "muffled interior ambience and steady room tone"
+    if any(token in location for token in ("battle", "arena", "warehouse", "industrial")):
+        return "distant impacts, structural rumble, and atmospheric room tone"
+    if background_action and background_action.lower() not in {"ambient", "none", "n/a"}:
+        return f"{background_action} under steady room tone"
+    return "steady location room tone"
+
+
+def _default_ambient_motion(scene: dict[str, Any], marker: dict[str, Any], contract: dict[str, Any]) -> str:
+    background = contract.get("background") if isinstance(contract.get("background"), dict) else {}
+    sound = str((background or {}).get("background_sound") or "").lower()
+    location = " ".join(
+        str(value or "")
+        for value in (
+            marker.get("location"),
+            scene.get("location"),
+            scene.get("title"),
+            scene.get("int_ext"),
+        )
+    ).lower()
+    if any(token in sound or token in location for token in ("traffic", "street", "city", "rooftop", "alley")):
+        return "distant traffic movement and air drift"
+    if any(token in sound or token in location for token in ("hum", "console", "lab", "command", "control")):
+        return "subtle console flicker and electrical ambience"
+    if any(token in sound or token in location for token in ("forest", "foliage", "wind", "leaves", "insects")):
+        return "foliage movement and drifting air"
+    if any(token in sound or token in location for token in ("interior", "room", "office", "school", "hall")):
+        return "soft interior air movement"
+    return "subtle atmospheric movement"
+
+
 def _coerce_emotion_intensity(value: Any) -> Optional[float]:
     try:
         numeric = float(value)
@@ -2490,6 +2547,18 @@ def _run_rep_coordination_wave(
         if not isinstance(directing, dict):
             directing = {}
             contract["directing"] = directing
+        environment = contract.get("environment")
+        if not isinstance(environment, dict):
+            environment = {}
+            contract["environment"] = environment
+        atmosphere = environment.get("atmosphere")
+        if not isinstance(atmosphere, dict):
+            atmosphere = {}
+            environment["atmosphere"] = atmosphere
+        background = contract.get("background")
+        if not isinstance(background, dict):
+            background = {}
+            contract["background"] = background
 
         if contract.get("visual_flow_element") not in VISUAL_FLOW_VOCAB:
             _apply_contract_value(
@@ -2579,6 +2648,25 @@ def _run_rep_coordination_wave(
                 kind="field_completeness",
                 severity="medium",
                 reason="Stage 2 requires movement_motivation for downstream directing nodes.",
+            )
+
+        if _is_blank_value(_contract_get(contract, ("background", "background_sound"))):
+            _apply_contract_value(
+                contract, ("background", "background_sound"),
+                _default_background_sound(scene_by_id.get(str(contract.get("scene_id") or "")) or {}, marker, contract),
+                sensitivities,
+                kind="soundscape_completeness",
+                severity="medium",
+                reason="Every Stage 2 frame needs a concrete background sound bed for native audio and atmosphere continuity.",
+            )
+        if _is_blank_value(_contract_get(contract, ("environment", "atmosphere", "ambient_motion"))):
+            _apply_contract_value(
+                contract, ("environment", "atmosphere", "ambient_motion"),
+                _default_ambient_motion(scene_by_id.get(str(contract.get("scene_id") or "")) or {}, marker, contract),
+                sensitivities,
+                kind="soundscape_completeness",
+                severity="medium",
+                reason="Every Stage 2 frame needs atmosphere motion that matches the audible background bed.",
             )
 
     for frame_ids in frame_ids_by_scene.values():
