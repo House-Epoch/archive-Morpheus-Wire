@@ -12,6 +12,7 @@ import API, { preloadMediaWindow } from '../services/api';
 import { MediaImage } from './MediaImage';
 import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { SceneOutlineCard } from './SceneOutlineCard';
+import { OutlineSectionBlocks } from './OutlineSectionBlocks';
 import { denoiseScript } from '../lib/scriptFormatter';
 // StagingBlockMap import removed with the deleted detail-editor-bar block.
 import {
@@ -978,18 +979,21 @@ export function DetailPanel() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="skeleton-viewer">
               {skeletonPlan && skeletonPlan.scenes.length > 0 ? (
-                skeletonPlan.scenes.map((scene) => {
-                  const isSelected = isItemSelected(scene.id);
-                  return (
-                    <SceneOutlineCard
-                      key={scene.id}
-                      scene={scene}
-                      entities={entities}
-                      selected={isSelected}
-                      onClick={(event) => handleItemClick({ type: 'scene', id: scene.id, name: `Scene ${scene.number}` }, event)}
-                    />
-                  );
-                })
+                <>
+                  <OutlineSectionBlocks sections={skeletonPlan.outlineSections} />
+                  {skeletonPlan.scenes.map((scene) => {
+                    const isSelected = isItemSelected(scene.id);
+                    return (
+                      <SceneOutlineCard
+                        key={scene.id}
+                        scene={scene}
+                        entities={entities}
+                        selected={isSelected}
+                        onClick={(event) => handleItemClick({ type: 'scene', id: scene.id, name: `Scene ${scene.number}` }, event)}
+                      />
+                    );
+                  })}
+                </>
               ) : skeletonPlan?.markdown ? (
                 <pre style={{
                   whiteSpace: 'pre-wrap',

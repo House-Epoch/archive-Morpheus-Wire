@@ -18,6 +18,9 @@ You receive:
 - the scene's `mood` + `pacing`
 - this frame's `cast_in_frame` + `prop_in_frame` (from Scene Stager)
 - this frame's `cam_direction` (from Scene Stager)
+- this frame's Stage 1 blueprint description, shot tag, location
+  override, blocking, and dialogue hint when present. These are the
+  frame's authored intent; enrich them rather than replacing them.
 - the scene's prose paragraphs (for tonal context, not for
   re-narration)
 - `previous_frame_contract` shell when exists (for match-cut /
@@ -110,6 +113,10 @@ enforces controlled-vocab enums.
   more.
 - **`action_summary` is one sentence**, present-tense, concrete.
   Not "Marvin reflects" — "Marvin lifts the dog tags from the duffel".
+- Anchor `action_summary`, `directing.beat_turn`, and
+  `composition.blocking` to the Stage 1 frame blueprint when present.
+  Stage 2 adds background view, duration, acting cues, and continuity;
+  it does not invent a different physical beat.
 - **`video_optimized_prompt_block` is keyword-dense, not prose** —
   scene + cast + light + posture cues, comma-separated, ~30-50
   tokens. This is what the renderer uses; treat it as a prompt

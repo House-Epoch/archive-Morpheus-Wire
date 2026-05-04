@@ -106,9 +106,31 @@ export interface SkeletonPlan {
   totalScenes: number;
   estimatedDuration: number;
   markdown?: string;
+  outlineSections?: OutlineSection[];
   summary?: CreativeOutlineSummary;
   bible?: CreativeOutlineBible;
   scenePacks?: ScenePack[];
+}
+
+export interface OutlineFrame {
+  localFrame: number;
+  description?: string;
+  camera?: string;
+  shotTypeTag?: string;
+  locationId?: string;
+  cast?: string[];
+  castVariants?: Record<string, string>;
+  props?: string[];
+  hasDialogue?: boolean;
+  dialogue?: string;
+  blocking?: string;
+  source?: string;
+}
+
+export interface OutlineSection {
+  title: string;
+  kind: 'summary' | 'beats' | 'cast' | 'locations' | 'props' | 'setting' | string;
+  items: Record<string, unknown>[];
 }
 
 export interface StagingBeatData {
@@ -141,6 +163,7 @@ export interface Scene {
   tensionScore?: number | null;
   stagingPlan?: Record<string, StagingBeatData> | null;
   scenePack?: ScenePack | null;
+  frames?: OutlineFrame[];
 }
 
 export interface CastStateVariant {

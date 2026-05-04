@@ -7,6 +7,7 @@ from graph.phase2_node_rep import (
     _estimate_dialogue_required_duration,
     _frame_id_for,
     _parse_scene_blocks,
+    _run_scene_stager,
     _run_checkpointed_jobs,
     _run_rep_coordination_wave,
     _write_scene_drafts,
@@ -436,6 +437,86 @@ def test_parse_scene_blocks_accepts_auto_frame_budget() -> None:
     )
 
     assert [scene["frame_count"] for scene in scenes] == [5, 5]
+
+
+def test_parse_scene_blocks_uses_stage1_frame_blueprints_as_exact_budget() -> None:
+    skeleton = "\n".join(
+        [
+            "///CAST: id=cast_ava | name=Ava | role=lead",
+            "///CAST: id=cast_zane | name=Zane | role=support",
+            "///LOCATION: id=loc_command | name=Command Center",
+            "///PROP: id=prop_morpher | name=Morpher",
+            "///SCENE: id=scene_01 | title=Signal | location=loc_command | cast=cast_ava | props=prop_morpher",
+            "**Beats",
+            "///FRAME: scene=scene_01 | local_frame=1 | camera=south | shot_type_tag=wide | location=loc_command | cast=cast_ava:base | props=prop_morpher | has_dialogue=false | dialogue=none | description=Ava finds the morpher",
+            "///FRAME: scene=scene_01 | local_frame=2 | camera=north | shot_type_tag=medium_two_shot | location=loc_command | cast=cast_ava:base,cast_zane:base | props=prop_morpher | has_dialogue=true | dialogue=Zane tells Ava the signal is live | description=Zane steps into the frame beside Ava",
+        ]
+    )
+
+    scenes = _parse_scene_blocks(
+        skeleton,
+        manifest={},
+        onboarding={"frameBudget": 24},
+        scene_map={},
+    )
+
+    assert scenes[0]["frame_count"] == 2
+    assert scenes[0]["cast_in_scene"] == ["cast_ava", "cast_zane"]
+    assert scenes[0]["cast_states"] == {"cast_ava": "base", "cast_zane": "base"}
+    assert scenes[0]["frame_blueprints"][1]["has_dialogue"] is True
+    assert scenes[0]["frame_blueprints"][1]["dialogue"] == "Zane tells Ava the signal is live"
+
+
+def test_scene_stager_preserves_stage1_frame_blueprints_without_llm() -> None:
+    class FailingLLM:
+        async def generate_json(self, **_kwargs):
+            raise AssertionError("stage1 frame blueprints should skip stager LLM")
+
+    scene = {
+        "scene_id": "scene_01",
+        "cast_in_scene": ["cast_ava", "cast_zane"],
+        "prop_in_scene": ["prop_morpher"],
+        "frame_count": 2,
+        "frame_blueprints": [
+            {
+                "local_frame": 1,
+                "cam_direction": "south",
+                "cast_in_frame": ["cast_ava"],
+                "prop_in_frame": ["prop_morpher"],
+                "cast_states_map": {"cast_ava": "base"},
+                "has_dialogue": False,
+                "description": "Ava finds the morpher",
+            },
+            {
+                "local_frame": 2,
+                "cam_direction": "north",
+                "cast_in_frame": ["cast_zane", "cast_ava"],
+                "prop_in_frame": ["prop_morpher"],
+                "cast_states_map": {"cast_zane": "base"},
+                "has_dialogue": True,
+                "dialogue": "The signal is live.",
+                "description": "Zane steps into the frame",
+            },
+        ],
+    }
+
+    result = asyncio.run(
+        _run_scene_stager(
+            FailingLLM(),
+            scene,
+            ["cast_ava", "cast_zane"],
+            ["prop_morpher"],
+            {},
+            asyncio.Semaphore(1),
+            "system",
+        )
+    )
+
+    assert result["_stage1_frame_blueprints"] is True
+    assert [marker["local_frame"] for marker in result["markers"]] == [1, 2]
+    assert result["markers"][1]["cast_in_frame"] == ["cast_zane", "cast_ava"]
+    assert result["markers"][1]["has_dialogue"] is True
+    assert result["markers"][1]["description"] == "Zane steps into the frame"
 
 
 def test_derive_spawn_manifest_repairs_missing_individual_cast_and_drops_aggregates(tmp_path: Path) -> None:

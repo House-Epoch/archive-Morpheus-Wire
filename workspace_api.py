@@ -2643,6 +2643,236 @@ def _staging_plan_from_pack(raw: Any) -> dict[str, Any]:
     return out
 
 
+def _parse_outline_tag_fields(body: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    for segment in (body.split(" | ") if " | " in body else body.split("|")):
+        segment = segment.strip()
+        match = re.match(r"([\w\-]+)\s*=\s*(.*)$", segment)
+        if match:
+            fields[match.group(1).strip()] = match.group(2).strip()
+    return fields
+
+
+def _outline_csv(value: Any) -> list[str]:
+    return [part.strip() for part in str(value or "").split(",") if part.strip()]
+
+
+def _outline_bool(value: Any) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "y", "dlg", "dialogue", "spoken"}
+
+
+def _outline_cam(value: Any, fallback_index: int = 0) -> str:
+    raw = str(value or "").strip().lower()
+    if "→" in raw:
+        raw = raw.split("→", 1)[0].strip()
+    if "->" in raw:
+        raw = raw.split("->", 1)[0].strip()
+    aliases = {"overhead": "above", "top": "above", "high": "above", "ground": "low", "floor": "low"}
+    choices = ("north", "south", "east", "west", "above", "low")
+    for token in re.split(r"[^a-z]+", raw):
+        candidate = aliases.get(token, token)
+        if candidate in choices:
+            return candidate
+    return choices[fallback_index % len(choices)]
+
+
+def _outline_scene_blocks(markdown: str) -> list[tuple[str, str, int]]:
+    matches = list(re.finditer(r"^///SCENE:\s*(.+)$", markdown, re.MULTILINE))
+    blocks: list[tuple[str, str, int]] = []
+    for index, match in enumerate(matches):
+        fields = _parse_outline_tag_fields(match.group(1))
+        scene_id = fields.get("id") or f"scene_{index + 1:02d}"
+        block_end = matches[index + 1].start() if index + 1 < len(matches) else len(markdown)
+        blocks.append((scene_id, markdown[match.end():block_end], index + 1))
+    return blocks
+
+
+def _legacy_outline_beat_lines(scene_block: str) -> list[str]:
+    active = False
+    beats: list[str] = []
+    for line in scene_block.splitlines():
+        stripped = line.strip()
+        lower = stripped.lower()
+        if re.match(r"^(?:#+\s*)?(?:\*\*)?beats\b", lower) or lower == "beats:":
+            active = True
+            continue
+        if active and (
+            re.match(r"^(?:#+\s*)?(?:\*\*)?(dialogue|exit|continuity|visual|summary|cast|location|props|setting)\b", lower)
+            or stripped.startswith("///SCENE:")
+            or stripped.startswith("///SCENE_STAGING:")
+        ):
+            break
+        if active and re.match(r"^\d+\.\s+", stripped):
+            beats.append(stripped)
+    return beats
+
+
+def _parse_outline_frames(markdown: str) -> dict[str, list[dict[str, Any]]]:
+    by_scene: dict[str, list[dict[str, Any]]] = {}
+    for scene_id, block, _number in _outline_scene_blocks(markdown):
+        frames: list[dict[str, Any]] = []
+        for match in re.finditer(r"^///FRAME:\s*(.+)$", block, re.MULTILINE):
+            fields = _parse_outline_tag_fields(match.group(1))
+            try:
+                local_frame = int(fields.get("local_frame") or fields.get("frame") or len(frames) + 1)
+            except (TypeError, ValueError):
+                local_frame = len(frames) + 1
+            cast_tokens = _outline_csv(fields.get("cast") or fields.get("visible_cast") or "")
+            frames.append({
+                "localFrame": max(1, local_frame),
+                "description": fields.get("description") or fields.get("action") or fields.get("beat") or fields.get("summary") or "",
+                "camera": _outline_cam(fields.get("camera") or fields.get("cam") or fields.get("camera_direction"), len(frames)),
+                "shotTypeTag": fields.get("shot_type_tag") or fields.get("shot") or "",
+                "locationId": fields.get("location") or fields.get("loc") or "",
+                "cast": [token.split(":", 1)[0].strip() for token in cast_tokens if token.strip()],
+                "castVariants": {
+                    token.split(":", 1)[0].strip(): token.split(":", 1)[1].strip()
+                    for token in cast_tokens
+                    if ":" in token and token.split(":", 1)[0].strip()
+                },
+                "props": _outline_csv(fields.get("props") or fields.get("prop") or ""),
+                "hasDialogue": _outline_bool(fields.get("has_dialogue")) or str(fields.get("dialogue") or "").strip().lower() not in {"", "none", "false", "0", "no"},
+                "dialogue": fields.get("dialogue") or fields.get("dialogue_gist") or "",
+                "blocking": fields.get("blocking") or fields.get("position") or "",
+                "source": "stage1_frame",
+            })
+        if not frames:
+            for beat in _legacy_outline_beat_lines(block):
+                m = re.match(r"^(\d+)\.\s*(?:\[camera:\s*([^\]]+)\]\s*)?(.*)$", beat, re.I)
+                if not m:
+                    continue
+                frames.append({
+                    "localFrame": int(m.group(1)),
+                    "description": (m.group(3) or "").strip(),
+                    "camera": _outline_cam(m.group(2) or "", len(frames)),
+                    "shotTypeTag": "",
+                    "locationId": "",
+                    "cast": [],
+                    "castVariants": {},
+                    "props": [],
+                    "hasDialogue": bool(re.search(r"\b(says|asks|answers|tells|whispers|shouts|speaks|dialogue)\b", m.group(3) or "", re.I)),
+                    "dialogue": "",
+                    "blocking": "",
+                    "source": "legacy_beat",
+                })
+        if frames:
+            by_scene[scene_id] = sorted(frames, key=lambda item: _safe_int(item.get("localFrame"), 0))
+    return by_scene
+
+
+def _outline_entity_cards(markdown: str) -> dict[str, list[dict[str, Any]]]:
+    cast: list[dict[str, Any]] = []
+    locations: list[dict[str, Any]] = []
+    props: list[dict[str, Any]] = []
+    location_dirs: dict[str, list[dict[str, str]]] = defaultdict(list)
+
+    for match in re.finditer(r"^///LOCATION_DIR:\s*(.+)$", markdown, re.MULTILINE):
+        fields = _parse_outline_tag_fields(match.group(1))
+        loc_id = fields.get("id") or fields.get("location") or ""
+        if loc_id:
+            location_dirs[loc_id].append({
+                "direction": fields.get("direction") or "",
+                "description": fields.get("description") or "",
+                "features": fields.get("features") or "",
+            })
+
+    for match in re.finditer(r"^///CAST:\s*(.+)$", markdown, re.MULTILINE):
+        fields = _parse_outline_tag_fields(match.group(1))
+        state_tags = [tag for tag in _outline_csv(fields.get("state_tags") or "") if tag and tag != "base"]
+        cast.append({
+            "id": fields.get("id") or "",
+            "name": fields.get("name") or fields.get("id") or "",
+            "age": fields.get("age") or "",
+            "appearance": fields.get("appearance") or fields.get("wardrobe") or fields.get("clothing") or "",
+            "hair": fields.get("hair") or "",
+            "eye": fields.get("eye") or fields.get("eyes") or "",
+            "build": fields.get("build") or "",
+            "variants": [{"name": tag, "stateTag": tag} for tag in state_tags],
+        })
+
+    raw_locations: list[dict[str, Any]] = []
+    for match in re.finditer(r"^///LOCATION:\s*(.+)$", markdown, re.MULTILINE):
+        fields = _parse_outline_tag_fields(match.group(1))
+        loc_id = fields.get("id") or ""
+        raw_locations.append({
+            "id": loc_id,
+            "name": fields.get("name") or loc_id,
+            "description": fields.get("description") or fields.get("atmosphere") or "",
+            "directionalViews": location_dirs.get(loc_id, []),
+            "parent": fields.get("parent") or "",
+            "sublocations": [],
+        })
+    locations_by_id = {str(item.get("id") or ""): item for item in raw_locations}
+    for item in raw_locations:
+        parent = str(item.get("parent") or "")
+        if parent and parent in locations_by_id:
+            locations_by_id[parent].setdefault("sublocations", []).append(item)
+        elif not parent:
+            locations.append(item)
+
+    for match in re.finditer(r"^///PROP:\s*(.+)$", markdown, re.MULTILINE):
+        fields = _parse_outline_tag_fields(match.group(1))
+        props.append({
+            "id": fields.get("id") or "",
+            "name": fields.get("name") or fields.get("id") or "",
+            "appearance": fields.get("appearance") or fields.get("description") or "",
+            "operation": fields.get("operation") or fields.get("function") or fields.get("significance") or "",
+        })
+
+    return {"cast": cast, "locations": locations, "props": props}
+
+
+def _build_outline_sections(
+    markdown: str,
+    scenes: list[dict[str, Any]],
+    bible: dict[str, Any],
+) -> list[dict[str, Any]]:
+    entity_cards = _outline_entity_cards(markdown)
+    summary = bible.get("summary") if isinstance(bible.get("summary"), dict) else {}
+    return [
+        {
+            "title": "Summary",
+            "kind": "summary",
+            "items": [
+                {
+                    "sceneId": scene.get("id"),
+                    "title": scene.get("title") or scene.get("heading"),
+                    "entry": scene.get("entryConditions"),
+                    "exit": scene.get("exitConditions"),
+                    "description": scene.get("description"),
+                }
+                for scene in scenes
+            ],
+        },
+        {
+            "title": "Beats",
+            "kind": "beats",
+            "items": [
+                {
+                    "sceneId": scene.get("id"),
+                    "title": scene.get("title") or scene.get("heading"),
+                    "frames": scene.get("frames") or [],
+                }
+                for scene in scenes
+                if scene.get("frames")
+            ],
+        },
+        {"title": "Cast", "kind": "cast", "items": entity_cards.get("cast") or bible.get("cast") or []},
+        {"title": "Location", "kind": "locations", "items": entity_cards.get("locations") or bible.get("locations") or []},
+        {"title": "Props", "kind": "props", "items": entity_cards.get("props") or bible.get("props") or []},
+        {
+            "title": "Setting",
+            "kind": "setting",
+            "items": [{
+                "worldDescription": summary.get("foundationExcerpt") or summary.get("storyPremise") or "",
+                "year": "",
+                "technologyLevel": "",
+                "principles": summary.get("thematicThroughLines") or [],
+            }],
+        },
+    ]
+
+
 def _scene_items_from_scene_packs(scene_packs: list[dict[str, Any]], bible: dict[str, Any]) -> list[dict[str, Any]]:
     location_names = _location_name_map_from_bible(bible)
     items: list[dict[str, Any]] = []
@@ -2687,6 +2917,7 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
     bible = _build_outline_bible(project_dir)
     scene_packs = _build_outline_scene_packs(project_dir)
     scene_pack_by_id = {str(pack.get("sceneId") or ""): pack for pack in scene_packs}
+    outline_frames_by_scene = _parse_outline_frames(skeleton_markdown)
 
     def _staging_plan(raw: Any) -> dict[str, Any]:
         if not isinstance(raw, dict):
@@ -2738,6 +2969,7 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
                 "tensionScore": scene.get("tension_score") if scene.get("tension_score") is not None else None,
                 "stagingPlan": staging_plan or None,
                 "scenePack": scene_pack,
+                "frames": outline_frames_by_scene.get(str(scene_id), []),
             }
         )
 
@@ -2745,12 +2977,15 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
     # authoritative structured outline in that window.
     if not items:
         items = _scene_items_from_scene_packs(scene_packs, bible) or _parse_scene_drafts(project_dir)
+        for item in items:
+            item["frames"] = outline_frames_by_scene.get(str(item.get("id") or ""), [])
 
     return {
         "scenes": items,
         "totalScenes": len(items),
         "estimatedDuration": max(0, len(items) * 8),
         "markdown": skeleton_markdown,
+        "outlineSections": _build_outline_sections(skeleton_markdown, items, bible),
         "summary": bible.get("summary") or {},
         "bible": bible,
         "scenePacks": scene_packs,

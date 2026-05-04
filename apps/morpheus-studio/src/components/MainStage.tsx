@@ -9,6 +9,7 @@ import {
   Maximize
 } from 'lucide-react';
 import { SceneOutlineCard } from './SceneOutlineCard';
+import { OutlineSectionBlocks } from './OutlineSectionBlocks';
 
 function textField(item: Record<string, unknown>, ...keys: string[]): string {
   for (const key of keys) {
@@ -156,9 +157,12 @@ export function MainStage() {
 
       <div className="skeleton-viewer" style={{ marginBottom: '24px' }}>
         {skeletonPlan ? (
-          skeletonPlan.scenes.map((scene) => (
-            <SceneOutlineCard key={scene.id} scene={scene} entities={entities} defaultExpanded />
-          ))
+          <>
+            <OutlineSectionBlocks sections={skeletonPlan.outlineSections} />
+            {skeletonPlan.scenes.map((scene) => (
+              <SceneOutlineCard key={scene.id} scene={scene} entities={entities} defaultExpanded />
+            ))}
+          </>
         ) : (
           <div style={{ textAlign: 'center', padding: '40px' }}>
             <div className="loading-dots" style={{ justifyContent: 'center', marginBottom: '16px' }}>

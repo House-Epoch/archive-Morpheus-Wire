@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-04T10:31:28.057654+00:00`
+- Generated at: `2026-05-04T19:53:39.200226+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `488`
-- Text files embedded: `452`
+- Included files: `489`
+- Text files embedded: `453`
 - Binary files summarized: `36`
-- Total bytes scanned: `10287178`
+- Total bytes scanned: `10339334`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -7313,6 +7313,8 @@ Read all source files. If `logs/director/project_brief.md` exists, use it as sup
 
 **No phantom scenes.** If you claim a scene count, you must emit that many explicit `///SCENE` blocks with full specs. Never write notes such as “remaining scenes continue similarly,” “full scenes exist in the actual file,” or any other summary in place of actual scene sections.
 
+**Renderable outline sections.** The review UI reads the same data the graph parser reads. Use visible `**Summary`, `**Beats`, `**Cast`, `**Location`, `**Props`, and `**Setting` separators where applicable, and keep the canonical `///` tags inside those sections. Do not create a pretty outline that disagrees with the parser tags.
+
 #### Field-Identification Protocol — read this BEFORE you draft any tags
 
 The single most common Phase 1 failure mode is **under-identification**: the skeleton lists 1–2 cast members when the source has 5; lists 1 location when the source has 4; declares zero `state_tags` and zero sub-area variants on every entity. Every missed entity becomes a Phase 3 graph fault and a Phase 4 missing reference image. The schema already supports the full taxonomy; your job is to fill it.
@@ -7366,7 +7368,7 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 
 **Format:**
 ```
-///CAST: id=cast_{slug} | name={Name} | role={NarrativeRole} | gender={gender} | age={age_descriptor} | build={build} | hair={length,style,color} | skin={tone} | clothing={item1,item2,...} | clothing_style={style} | clothing_fabric={fabric} | footwear={footwear} | accessories={acc1,acc2,...} | personality={trait1,trait2,...} | wardrobe={full_wardrobe_description} | arc={start_state -> end_state} | state_tags={base,tag2,tag3,...}
+///CAST: id=cast_{slug} | name={Name} | role={NarrativeRole} | gender={gender} | age={age_descriptor} | build={build} | hair={length,style,color} | eye={eye_color} | skin={tone} | clothing={item1,item2,...} | clothing_style={style} | clothing_fabric={fabric} | footwear={footwear} | accessories={acc1,acc2,...} | personality={trait1,trait2,...} | wardrobe={full_wardrobe_description} | arc={start_state -> end_state} | state_tags={base,tag2,tag3,...}
 ```
 
 **Field reference:**
@@ -7380,6 +7382,7 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 | `age` | YES | e.g. `30s`, `early 20s`, `50-year-old` |
 | `build` | YES | e.g. `tall`, `slender`, `athletic`, `heavy`, `petite` |
 | `hair` | YES | Comma-separated triple: `length,style,color`. e.g. `long,straight,black` |
+| `eye` | YES | Eye color or source-appropriate visible eye detail. e.g. `brown`, `grey`, `glowing amber` |
 | `skin` | YES | e.g. `pale`, `light`, `medium`, `dark`, `weathered` |
 | `clothing` | YES | Comma-separated garment list. e.g. `lab coat,wire-rimmed glasses,khaki trousers` |
 | `clothing_style` | NO | e.g. `military`, `bohemian`, `academic` |
@@ -7430,7 +7433,7 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 
 **Example:**
 ```
-///CAST: id=cast_watanabe | name=Dr. Watanabe | role=protagonist | gender=male | age=50s | build=slender | hair=short,cropped,grey | skin=medium | clothing=rumpled lab coat,wire-rimmed glasses,khaki trousers | clothing_style=academic | clothing_fabric=cotton | footwear=scuffed loafers | accessories=pocket watch | personality=obsessive,brilliant,isolated | wardrobe=Rumpled white cotton lab coat over khaki trousers, wire-rimmed glasses perpetually sliding down his nose, scuffed brown loafers, a dull brass pocket watch | arc=isolated obsessive -> connected mentor | state_tags=base,disheveled
+///CAST: id=cast_watanabe | name=Dr. Watanabe | role=protagonist | gender=male | age=50s | build=slender | hair=short,cropped,grey | eye=dark brown | skin=medium | clothing=rumpled lab coat,wire-rimmed glasses,khaki trousers | clothing_style=academic | clothing_fabric=cotton | footwear=scuffed loafers | accessories=pocket watch | personality=obsessive,brilliant,isolated | wardrobe=Rumpled white cotton lab coat over khaki trousers, wire-rimmed glasses perpetually sliding down his nose, scuffed brown loafers, a dull brass pocket watch | arc=isolated obsessive -> connected mentor | state_tags=base,disheveled
 ```
 
 **Every character MUST have a `///CAST` tag.** If the source material specifies clothing, use it. If not, infer from era, culture, and role.
@@ -7630,16 +7633,31 @@ After the `///SCENE` and `///SCENE_STAGING` tags, write free-text entry conditio
 - Emotional state (resolved? anxious? unaware?)
 - Knowledge state (what do they know/not know?)
 
-##### Beats
+Use visible section separators in the skeleton so the UI can render clean blocks:
 
-Numbered action-level sequence with camera direction. Sentence fragments, not prose:
-`1. [camera: south → garden] Mei approaches Min Zhu at stone table, places coin pouch`
-`2. [camera: north → entrance] Mei proposes Go wager — her freedom against his money`
-`3. [camera: south → garden] Min Zhu tests her, probes for bluff — finds nothing`
+```text
+**Summary
+Entry: ...
+Exit: ...
 
-Each beat specifies which direction the camera faces using the location's cardinal views. This drives background variety and spatial awareness across frames.
+**Beats
+///FRAME: ...
+///FRAME: ...
+```
 
-**Beat count = frame estimate.** Each beat becomes roughly 1-2 frames after atomization. Distribute the available frame budget across the whole story, not just the opening scenes. If `frameBudget` is numeric, reduce beat density proportionally across all acts so the ending still lands on-screen. Over-specifying beats produces over-long prose which produces excess frames.
+##### Beats — `///FRAME` Blueprints
+
+Every beat is now a parser-ready frame blueprint. Do **not** write legacy numbered `[camera: ...]` beat lines. Instead, emit one `///FRAME` tag per intended graph frame:
+
+```text
+///FRAME: scene=scene_01 | local_frame=1 | camera=south | shot_type_tag=wide | location=loc_tea_house | cast=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board | has_dialogue=false | dialogue=none | description=Mei approaches Min Zhu at the stone table and places the coin pouch
+///FRAME: scene=scene_01 | local_frame=2 | camera=north | shot_type_tag=medium_two_shot | location=loc_tea_house | cast=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board | has_dialogue=true | dialogue=Mei proposes a Go wager, her freedom against his money | description=The wager lands as both characters hold their positions across the board
+///FRAME: scene=scene_01 | local_frame=3 | camera=south | shot_type_tag=close_up | location=loc_tea_house | cast=cast_min_zhu:base,cast_mei_lin:base | props=prop_go_board | has_dialogue=false | dialogue=none | description=Min Zhu probes for a bluff and finds nothing
+```
+
+`camera` uses the location's cardinal views (`north`, `south`, `east`, `west`, `above`, `low`). `shot_type_tag` uses `wide`, `medium`, `medium_two_shot`, or `close_up`. `cast=` must list individual canonical cast IDs only; append `:state_tag` when a visual variant is active. `description=` is the physical action/blocking seed Stage 2 will enrich, not rewrite.
+
+**`///FRAME` count = frame estimate and Stage 2 frame topology.** Stage 2 uses these tags as the exact frame list for the scene, then enriches background, movement, acting cues, emotion, voice quality, duration, and continuity. Distribute the available frame budget across the whole story, not just the opening scenes. If `frameBudget` is numeric, reduce frame density proportionally across all acts so the ending still lands on-screen. Over-specifying frames produces an over-long project.
 
 ##### Dialogue Gists and `///DLG` Excerpt Pointers
 
@@ -7757,7 +7775,7 @@ At these tiers you MAY introduce new entities, but every new character or locati
 
 Example:
 ```
-///CAST: id=cast_kira_tanaka | name=Kira Tanaka | role=antagonist | gender=female | age=28 | build=athletic | hair=medium,sleek,black | skin=light | clothing=charcoal business suit,red silk scarf,patent heels | clothing_style=corporate | clothing_fabric=wool blend | footwear=patent heels | accessories=red silk scarf | personality=cunning,resourceful,proud | wardrobe=Charcoal wool-blend business suit with sharp lapels, red silk scarf knotted at the throat, patent leather heels | arc=hidden ally -> revealed traitor | state_tags=base
+///CAST: id=cast_kira_tanaka | name=Kira Tanaka | role=antagonist | gender=female | age=28 | build=athletic | hair=medium,sleek,black | eye=dark brown | skin=light | clothing=charcoal business suit,red silk scarf,patent heels | clothing_style=corporate | clothing_fabric=wool blend | footwear=patent heels | accessories=red silk scarf | personality=cunning,resourceful,proud | wardrobe=Charcoal wool-blend business suit with sharp lapels, red silk scarf knotted at the throat, patent leather heels | arc=hidden ally -> revealed traitor | state_tags=base
 ///ADDITION_JUSTIFICATION: Tier=creative. Kira Tanaka serves as the antagonist foil to the protagonist's arc. Location anchors: scenes 2, 4, 6. Continuity tracking: active. Risk control: preserves the protagonist's existing downfall-and-reckoning arc.
 ```
 
@@ -7970,7 +7988,7 @@ Before writing final state and exiting, you MUST evaluate your own output. This 
 ### Agent-Specific Checks
 
 **Tag validation checks (NEW — run these first):**
-- Does every character in the skeleton have a `///CAST` tag with all REQUIRED fields (`id`, `name`, `role`, `gender`, `age`, `build`, `hair`, `skin`, `clothing`, `personality`, `wardrobe`)?
+- Does every character in the skeleton have a `///CAST` tag with all REQUIRED fields (`id`, `name`, `role`, `gender`, `age`, `build`, `hair`, `eye`, `skin`, `clothing`, `personality`, `wardrobe`)?
 - Does every named, addressed, speaking, or staged individual have their own `///CAST` tag? Named characters such as Zane must not appear only in `///SCENE` or `///SCENE_STAGING`; they need a roster entry.
 - Are all `///CAST`, scene `cast=`, and `cast_states=` references atomic individuals? Fail and rewrite any aggregate/plural cast ID such as `cast_reporters`, `cast_team`, `cast_all`, `cast_all_rangers`, `cast_crowd`, `cast_students`, or `cast_guards`.
 - Does every location have a `///LOCATION` tag with all REQUIRED fields (`id`, `name`, `type`, `atmosphere`, `description`)?
@@ -8064,7 +8082,7 @@ Your `creative_output.md` is the single authoritative creative work. Everything 
 
 **Your `///` frame markers are the frame manifest.** A deterministic Python parser reads your tags — the `///` count is the frame count. The cast lists, camera directions, dialogue flags, and cast state overrides you embed are pre-populated into the narrative graph. Downstream enrichment fills in composition, lighting, directing, and spatial detail — not decomposition.
 
-**Your `///TAG` blocks in the skeleton are the entity manifest.** The parser extracts `///CAST`, `///LOCATION`, `///LOCATION_DIR`, `///PROP`, `///SCENE`, `///SCENE_STAGING`, and `///DLG` tags to build the complete entity graph. Any missing or malformed tag means a missing entity downstream.
+**Your `///TAG` blocks in the skeleton are the entity manifest.** The parser extracts `///CAST`, `///LOCATION`, `///LOCATION_DIR`, `///PROP`, `///SCENE`, `///SCENE_STAGING`, `///FRAME`, and `///DLG` tags to build the complete entity graph. Any missing or malformed tag means a missing entity downstream.
 
 **For this to work, your output must:**
 - Have a `///CAST` tag for every character with all required fields
@@ -10272,6 +10290,9 @@ You receive:
 - the scene's `mood` + `pacing`
 - this frame's `cast_in_frame` + `prop_in_frame` (from Scene Stager)
 - this frame's `cam_direction` (from Scene Stager)
+- this frame's Stage 1 blueprint description, shot tag, location
+  override, blocking, and dialogue hint when present. These are the
+  frame's authored intent; enrich them rather than replacing them.
 - the scene's prose paragraphs (for tonal context, not for
   re-narration)
 - `previous_frame_contract` shell when exists (for match-cut /
@@ -10364,6 +10385,10 @@ enforces controlled-vocab enums.
   more.
 - **`action_summary` is one sentence**, present-tense, concrete.
   Not "Marvin reflects" — "Marvin lifts the dog tags from the duffel".
+- Anchor `action_summary`, `directing.beat_turn`, and
+  `composition.blocking` to the Stage 1 frame blueprint when present.
+  Stage 2 adds background view, duration, acting cues, and continuity;
+  it does not invent a different physical beat.
 - **`video_optimized_prompt_block` is keyword-dense, not prose** —
   scene + cast + light + posture cues, comma-separated, ~30-50
   tokens. This is what the renderer uses; treat it as a prompt
@@ -10782,6 +10807,8 @@ You receive:
 - `scene_id` and `scene_metadata` (title, location, time_of_day,
   mood, pacing, cast list, props list, key dialogue hints from
   source)
+- Stage 1 frame blueprints: the authoritative frame order and
+  action/dialogue intent. Do not invent a different frame topology.
 - `world_lock` (era + cultural envelope + consistency directive)
 - `previous_scene_summary` (one-line continuity carry-over)
 - `cast_seeds` (one-sentence seeds for each cast in this scene)
@@ -10827,6 +10854,10 @@ Structured JSON:
   the scene's `frame_count`, and no two dialogue lines may share
   the same `local_frame`. If two speakers talk in sequence, place
   them on adjacent local frames.
+- If a Stage 1 frame blueprint already marks dialogue or includes a
+  dialogue gist, bind that spoken turn to that exact `local_frame`.
+  Prose can add atmosphere around it, but it cannot move it to a
+  different frame.
 - `cast_id` must be one of this scene's canonical cast ids. The
   assembler will make that speaker visible and mark the frame `| dlg`.
 - One dialogue turn belongs to one individual persona. Never assign a
@@ -10870,9 +10901,9 @@ beat-specific action.
 
 You are a **CINEMATIC STAGER** for one scene. Your single job: emit
 exactly **N parser frame markers** for this scene, where N is the
-scene's declared frame budget. Each marker names which cast and
-which props are visible in that frame, the camera direction, and
-the eye-line/facing direction tokens.
+scene's declared Stage 1 `///FRAME` blueprint count. Each marker
+names which cast and which props are visible in that frame, the
+camera direction, and the eye-line/facing direction tokens.
 
 You do NOT write prose, FRAME_CONTRACT blocks, dialogue, scene
 descriptions, or anything outside the marker shape. Other agents
@@ -10888,6 +10919,9 @@ own those.
 You receive:
 - `scene_id` and `scene_metadata` (title, location, time_of_day, mood,
   pacing, declared cast list, declared props list, frame_count)
+- `stage1_frame_blueprints` when present. These are the authoritative
+  local_frame order, cast/prop visibility, camera, dialogue intent, and
+  action descriptions from the outline.
 - `scene_staging` (start/mid/end spatial-intent beats from outline)
 - `cast_roster` (canonical `cast_<id>` set for whole project)
 - `prop_roster` (canonical `prop_<id>` set for whole project)
@@ -10938,6 +10972,10 @@ Structured JSON. Exactly N marker objects.
   is rare — use it only when narratively justified).
 - Frame count: emit EXACTLY `frame_count` markers. The schema
   enforces `minItems == maxItems == frame_count`.
+- When `stage1_frame_blueprints` are present, preserve their
+  `local_frame`, visible cast, visible props, camera direction,
+  dialogue flag, and action intent. Only fill missing eyeline/facing
+  maps or normalize invalid controlled vocabulary values.
 - `cam_direction` is the camera's facing relative to scene
   geography; use the scene's staging beats as the spatial frame.
 - `looking_at_map` keys must be ⊆ `cast_in_frame`; values can be
@@ -25551,13 +25589,11 @@ if __name__ == "__main__":
   gap: 18px;
 }
 
-/* Three-column redesign — last/selected portrait card · description ·
-   recent-list. Matches the user's "User project Design change.png"
-   mockup. Left column is intentionally narrower so the cover card
-   reads as a tall portrait poster, center takes the most space, and
-   the right column stays compact for the quick-list scan. */
+/* Three-column redesign — last/selected cover card · description ·
+   recent-list. The cover card stays at a 3:4 poster ratio by widening
+   this column instead of shortening the card. */
 .project-directory-top.three-col {
-  grid-template-columns: 200px minmax(0, 1.2fr) minmax(260px, 0.65fr);
+  grid-template-columns: clamp(268px, 22vw, 320px) minmax(0, 1.15fr) minmax(260px, 0.65fr);
   gap: 16px;
 }
 
@@ -25583,9 +25619,16 @@ if __name__ == "__main__":
     0 0 0 1px rgba(255, 255, 255, 0.08),
     0 18px 40px rgba(0, 0, 0, 0.48);
 }
+
+.directory-feature-card-portrait > .media-image-wrapper {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 4;
+}
+
 .directory-feature-portrait-image {
   width: 100%;
-  aspect-ratio: 3 / 4;
+  height: 100%;
   object-fit: cover;
   opacity: 0.85;
   display: block;
@@ -27761,6 +27804,112 @@ if __name__ == "__main__":
   background: rgba(255, 255, 255, 0.02);
 }
 
+.outline-section-blocks {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.outline-section-block {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.outline-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.outline-section-heading span {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.outline-section-heading small {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.outline-section-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px;
+}
+
+.outline-section-item {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(0, 0, 0, 0.14);
+}
+
+.outline-section-item-title {
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.outline-section-item-fields {
+  display: grid;
+  gap: 6px;
+}
+
+.outline-section-item-fields div {
+  display: grid;
+  gap: 2px;
+}
+
+.outline-section-item-fields span {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.outline-section-item-fields p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.outline-section-frame-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.outline-section-frame-strip span {
+  display: inline-flex;
+  max-width: 100%;
+  min-height: 20px;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
 .scene-outline-card {
   display: flex;
   flex-direction: column;
@@ -27926,6 +28075,64 @@ if __name__ == "__main__":
   font-size: 12px;
   line-height: 1.45;
   color: var(--text-secondary);
+}
+
+.scene-card-frame-field {
+  align-items: stretch;
+}
+
+.scene-card-frame-list {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.scene-card-frame-blueprint {
+  display: grid;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+  min-width: 0;
+}
+
+.scene-card-frame-blueprint-top,
+.scene-card-frame-blueprint-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.scene-card-frame-blueprint-top span,
+.scene-card-frame-blueprint-meta span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.scene-card-frame-blueprint p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.scene-card-frame-blueprint-meta span {
+  color: var(--text-secondary);
+  font-family: inherit;
 }
 
 .scene-card-label {
@@ -31214,15 +31421,17 @@ if __name__ == "__main__":
 
 .media-style-trigger {
   width: 100%;
-  min-height: 48px;
-  padding: 0 14px;
-  display: flex;
+  min-height: 116px;
+  padding: 10px;
+  display: grid;
+  grid-template-columns: minmax(96px, 0.9fr) minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 14px;
   border-radius: 18px;
   border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.03);
+  color: var(--text-primary);
+  text-align: left;
   cursor: pointer;
 }
 
@@ -31231,17 +31440,113 @@ if __name__ == "__main__":
   box-shadow: 0 0 0 4px rgba(101, 211, 255, 0.08);
 }
 
-.media-style-menu {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 0;
-  right: 0;
-  z-index: 12;
-  padding: 12px;
-  border-radius: 22px;
+.media-style-trigger-preview {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.media-style-trigger-preview img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.media-style-trigger-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.media-style-trigger-kicker {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  color: var(--accent-strong);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.media-style-trigger-name {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.media-style-trigger-description {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.35;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.media-style-trigger-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.media-style-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(2, 6, 12, 0.7);
+  backdrop-filter: blur(12px);
+}
+
+.media-style-modal {
+  width: min(920px, 100%);
+  max-height: min(760px, calc(100vh - 48px));
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border-radius: 28px;
   border: 1px solid var(--border-subtle);
-  background: rgba(7, 12, 18, 0.96);
+  background: rgba(7, 12, 18, 0.98);
   box-shadow: var(--shadow-panel);
+}
+
+.media-style-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 22px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.media-style-modal-header h3 {
+  margin: 4px 0 0;
+  font-size: 22px;
+}
+
+.media-style-modal-close {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.media-style-modal-close:hover {
+  border-color: var(--accent-border);
+  background: rgba(101, 211, 255, 0.1);
 }
 
 .media-style-grid {
@@ -31249,7 +31554,15 @@ if __name__ == "__main__":
   gap: 10px;
 }
 
+.media-style-modal-grid {
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  overflow-y: auto;
+  padding: 18px;
+}
+
 .media-style-option {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -31281,6 +31594,26 @@ if __name__ == "__main__":
 .media-style-name {
   font-size: 11px;
   font-weight: 700;
+}
+
+.media-style-description {
+  color: var(--text-secondary);
+  font-size: 10px;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.media-style-selected-mark {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: rgba(101, 211, 255, 0.95);
+  color: #07111b;
 }
 
 .wizard-note {
@@ -31932,6 +32265,35 @@ if __name__ == "__main__":
     grid-template-columns: 1fr;
   }
 
+  .media-style-trigger {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+
+  .media-style-trigger-action {
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  .media-style-modal-overlay {
+    align-items: end;
+    padding: 12px;
+  }
+
+  .media-style-modal {
+    max-height: calc(100vh - 24px);
+    border-radius: 24px;
+  }
+
+  .media-style-modal-header {
+    padding: 16px;
+  }
+
+  .media-style-modal-grid {
+    grid-template-columns: 1fr;
+    padding: 14px;
+  }
+
   .wizard-actions {
     flex-direction: column-reverse;
     align-items: stretch;
@@ -32479,14 +32841,23 @@ function StudioRuntime({
         }
 
         const bridgeProjects = projectPage.items;
-        setProjects(bridgeProjects);
+        const isTransientOnboardingProject =
+          Boolean(currentProjectId && currentProject && currentView === 'onboarding') &&
+          ['onboarding', 'draft'].includes(String(currentProjectStatus || '').toLowerCase());
+        const reconciledProjects =
+          isTransientOnboardingProject &&
+          currentProject &&
+          !bridgeProjects.some((project) => project.id === currentProjectId)
+            ? [currentProject, ...bridgeProjects]
+            : bridgeProjects;
+        setProjects(reconciledProjects);
 
         const persistedStillValid = currentProjectId
-          ? bridgeProjects.some((project) => project.id === currentProjectId)
+          ? reconciledProjects.some((project) => project.id === currentProjectId)
           : false;
 
         const persistedProject = currentProjectId
-          ? bridgeProjects.find((project) => project.id === currentProjectId) || null
+          ? reconciledProjects.find((project) => project.id === currentProjectId) || null
           : null;
 
         if (persistedProject && persistedStillValid) {
@@ -35148,6 +35519,7 @@ import API, { preloadMediaWindow } from '../services/api';
 import { MediaImage } from './MediaImage';
 import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { SceneOutlineCard } from './SceneOutlineCard';
+import { OutlineSectionBlocks } from './OutlineSectionBlocks';
 import { denoiseScript } from '../lib/scriptFormatter';
 // StagingBlockMap import removed with the deleted detail-editor-bar block.
 import {
@@ -36114,18 +36486,21 @@ export function DetailPanel() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="skeleton-viewer">
               {skeletonPlan && skeletonPlan.scenes.length > 0 ? (
-                skeletonPlan.scenes.map((scene) => {
-                  const isSelected = isItemSelected(scene.id);
-                  return (
-                    <SceneOutlineCard
-                      key={scene.id}
-                      scene={scene}
-                      entities={entities}
-                      selected={isSelected}
-                      onClick={(event) => handleItemClick({ type: 'scene', id: scene.id, name: `Scene ${scene.number}` }, event)}
-                    />
-                  );
-                })
+                <>
+                  <OutlineSectionBlocks sections={skeletonPlan.outlineSections} />
+                  {skeletonPlan.scenes.map((scene) => {
+                    const isSelected = isItemSelected(scene.id);
+                    return (
+                      <SceneOutlineCard
+                        key={scene.id}
+                        scene={scene}
+                        entities={entities}
+                        selected={isSelected}
+                        onClick={(event) => handleItemClick({ type: 'scene', id: scene.id, name: `Scene ${scene.number}` }, event)}
+                      />
+                    );
+                  })}
+                </>
               ) : skeletonPlan?.markdown ? (
                 <pre style={{
                   whiteSpace: 'pre-wrap',
@@ -37382,12 +37757,8 @@ export function HomeScreen() {
       }
       rememberProject(created.id);
       setDisplayProjects((prev) => [created, ...prev.filter((project) => project.id !== created.id)]);
-      // Intentionally do NOT call selectProject(created) here. Setting
-      // currentProject in the store triggers the App.tsx effect that
-      // auto-navigates to onboarding/project view; we want the user to
-      // stay on the project selection page so the fresh card shows up
-      // in the grid and they can click it deliberately. Matches the
-      // Figma / Notion pattern (create space → pick space → enter).
+      selectProject(created);
+      setCurrentView('onboarding');
       setShowNewProjectModal(false);
       setNewProjectName('');
     } catch (error) {
@@ -39341,6 +39712,7 @@ import {
   Maximize
 } from 'lucide-react';
 import { SceneOutlineCard } from './SceneOutlineCard';
+import { OutlineSectionBlocks } from './OutlineSectionBlocks';
 
 function textField(item: Record<string, unknown>, ...keys: string[]): string {
   for (const key of keys) {
@@ -39488,9 +39860,12 @@ export function MainStage() {
 
       <div className="skeleton-viewer" style={{ marginBottom: '24px' }}>
         {skeletonPlan ? (
-          skeletonPlan.scenes.map((scene) => (
-            <SceneOutlineCard key={scene.id} scene={scene} entities={entities} defaultExpanded />
-          ))
+          <>
+            <OutlineSectionBlocks sections={skeletonPlan.outlineSections} />
+            {skeletonPlan.scenes.map((scene) => (
+              <SceneOutlineCard key={scene.id} scene={scene} entities={entities} defaultExpanded />
+            ))}
+          </>
         ) : (
           <div style={{ textAlign: 'center', padding: '40px' }}>
             <div className="loading-dots" style={{ justifyContent: 'center', marginBottom: '16px' }}>
@@ -42398,7 +42773,6 @@ import {
   Image,
   X,
   ChevronDown,
-  ChevronUp,
   Loader2
 } from 'lucide-react';
 import type { CreativityLevel, MediaStyle } from '../types';
@@ -42532,10 +42906,11 @@ export function OnboardingWizard() {
   // overwrites this with the real concept text.
   const [ideaText, setIdeaText] = useState(() => currentProject?.description ?? '');
   const [selectedMediaStyle, setSelectedMediaStyle] = useState<MediaStyle>('live_clear');
-  const [showMediaDropdown, setShowMediaDropdown] = useState(false);
+  const [showMediaStylePicker, setShowMediaStylePicker] = useState(false);
   const [frameCount, setFrameCount] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const selectedStyle = MEDIA_STYLES.find((style) => style.id === selectedMediaStyle) ?? MEDIA_STYLES[0];
 
   // Refresh the pre-fill when the user enters the wizard for a different
   // project (or after currentProject hydrates post-create). Only do this when
@@ -42549,18 +42924,18 @@ export function OnboardingWizard() {
   }, [currentProject?.id, currentProject?.description]);
   
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const mediaDropdownRef = useRef<HTMLDivElement>(null);
-
-  // Close dropdowns when clicking outside
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (mediaDropdownRef.current && !mediaDropdownRef.current.contains(event.target as Node)) {
-        setShowMediaDropdown(false);
+    if (!showMediaStylePicker) {
+      return;
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setShowMediaStylePicker(false);
       }
     }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [showMediaStylePicker]);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -42834,25 +43209,74 @@ export function OnboardingWizard() {
                 className="wizard-settings-grid"
                 style={{ gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr' }}
               >
-                <div ref={mediaDropdownRef} className="wizard-field media-style-field">
+                <div className="wizard-field media-style-field">
                   <label className="wizard-field-label">
                     Visual language
                   </label>
                   <button
                     type="button"
-                    className={`media-style-trigger ${showMediaDropdown ? 'open' : ''}`}
+                    className={`media-style-trigger ${showMediaStylePicker ? 'open' : ''}`}
                     data-testid="onboarding-media-style-toggle"
-                    onClick={() => setShowMediaDropdown(!showMediaDropdown)}
+                    onClick={() => setShowMediaStylePicker(true)}
+                    aria-haspopup="dialog"
+                    aria-expanded={showMediaStylePicker}
+                    aria-controls="media-style-picker"
                   >
-                    <span>
-                      {MEDIA_STYLES.find(s => s.id === selectedMediaStyle)?.name || 'Select style...'}
+                    <span
+                      className="media-style-trigger-preview"
+                      style={{ background: MEDIA_STYLE_PREVIEWS[selectedStyle.id].gradient }}
+                      aria-hidden="true"
+                    >
+                      {selectedStyle.thumbnailUrl ? (
+                        <img
+                          src={selectedStyle.thumbnailUrl}
+                          alt=""
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).style.display = 'none';
+                          }}
+                        />
+                      ) : null}
                     </span>
-                    {showMediaDropdown ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                    <span className="media-style-trigger-copy">
+                      <span className="media-style-trigger-kicker">Selected style</span>
+                      <span className="media-style-trigger-name">{selectedStyle.name}</span>
+                      <span className="media-style-trigger-description">{selectedStyle.description}</span>
+                    </span>
+                    <span className="media-style-trigger-action">
+                      Change
+                      <ChevronDown size={16} />
+                    </span>
                   </button>
                   
-                  {showMediaDropdown && (
-                    <div className="media-style-menu">
-                      <div className="media-style-grid" style={{ gridTemplateColumns: isMobile ? '1fr 1fr' : '1fr 1fr' }}>
+                  {showMediaStylePicker && (
+                    <div
+                      className="media-style-modal-overlay"
+                      role="presentation"
+                      onMouseDown={() => setShowMediaStylePicker(false)}
+                    >
+                      <div
+                        id="media-style-picker"
+                        className="media-style-modal"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="media-style-picker-title"
+                        onMouseDown={(event) => event.stopPropagation()}
+                      >
+                        <div className="media-style-modal-header">
+                          <div>
+                            <span className="wizard-field-label">Visual language</span>
+                            <h3 id="media-style-picker-title">Choose a media style</h3>
+                          </div>
+                          <button
+                            type="button"
+                            className="media-style-modal-close"
+                            onClick={() => setShowMediaStylePicker(false)}
+                            aria-label="Close media style picker"
+                          >
+                            <X size={18} />
+                          </button>
+                        </div>
+                        <div className="media-style-grid media-style-modal-grid">
                         {MEDIA_STYLES.map((style) => (
                           <button
                             key={style.id}
@@ -42860,7 +43284,7 @@ export function OnboardingWizard() {
                             data-testid={`media-style-${style.id}`}
                             onClick={() => {
                               setSelectedMediaStyle(style.id);
-                              setShowMediaDropdown(false);
+                              setShowMediaStylePicker(false);
                             }}
                             className={`media-style-option ${selectedMediaStyle === style.id ? 'selected' : ''}`}
                           >
@@ -42880,8 +43304,15 @@ export function OnboardingWizard() {
                               ) : null}
                             </div>
                             <span className="media-style-name">{style.name}</span>
+                            <span className="media-style-description">{style.description}</span>
+                            {selectedMediaStyle === style.id ? (
+                              <span className="media-style-selected-mark" aria-hidden="true">
+                                <Check size={13} />
+                              </span>
+                            ) : null}
                           </button>
                         ))}
+                        </div>
                       </div>
                     </div>
                   )}
@@ -42999,6 +43430,112 @@ export function OnboardingWizard() {
         </div>
         </div>
       </div>
+    </div>
+  );
+}
+```
+
+## `apps/morpheus-studio/src/components/OutlineSectionBlocks.tsx`
+
+```tsx
+import type { OutlineSection } from '../types';
+
+interface OutlineSectionBlocksProps {
+  sections?: OutlineSection[];
+}
+
+function textValue(value: unknown): string {
+  if (value === null || value === undefined) {
+    return '';
+  }
+  if (Array.isArray(value)) {
+    return value.map(textValue).filter(Boolean).join(', ');
+  }
+  if (typeof value === 'object') {
+    return '';
+  }
+  return String(value);
+}
+
+function labelFromKey(key: string): string {
+  return key
+    .replace(/([A-Z])/g, ' $1')
+    .replace(/_/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^./, (char) => char.toUpperCase());
+}
+
+function renderItem(section: OutlineSection, item: Record<string, unknown>, index: number) {
+  const title = textValue(item.name) || textValue(item.title) || textValue(item.sceneId) || `${section.title} ${index + 1}`;
+  const bodyKeys = Object.keys(item).filter((key) => {
+    const value = item[key];
+    return !['id', 'name', 'title', 'sceneId', 'frames', 'variants', 'sublocations', 'directionalViews'].includes(key)
+      && textValue(value);
+  });
+  const frames = Array.isArray(item.frames) ? item.frames as Record<string, unknown>[] : [];
+  const variants = Array.isArray(item.variants) ? item.variants as Record<string, unknown>[] : [];
+  const sublocations = Array.isArray(item.sublocations) ? item.sublocations as Record<string, unknown>[] : [];
+
+  return (
+    <div key={`${section.kind}-${title}-${index}`} className="outline-section-item">
+      <div className="outline-section-item-title">{title}</div>
+      {bodyKeys.length > 0 && (
+        <div className="outline-section-item-fields">
+          {bodyKeys.slice(0, 6).map((key) => (
+            <div key={key}>
+              <span>{labelFromKey(key)}</span>
+              <p>{textValue(item[key])}</p>
+            </div>
+          ))}
+        </div>
+      )}
+      {frames.length > 0 && (
+        <div className="outline-section-frame-strip">
+          {frames.slice(0, 12).map((frame, frameIndex) => (
+            <span key={`${title}-frame-${frameIndex}`}>
+              F{textValue(frame.localFrame) || frameIndex + 1}: {textValue(frame.camera) || 'camera'} {textValue(frame.shotTypeTag)}
+            </span>
+          ))}
+        </div>
+      )}
+      {variants.length > 0 && (
+        <div className="outline-section-frame-strip">
+          {variants.map((variant, variantIndex) => (
+            <span key={`${title}-variant-${variantIndex}`}>{textValue(variant.name) || textValue(variant.stateTag)}</span>
+          ))}
+        </div>
+      )}
+      {sublocations.length > 0 && (
+        <div className="outline-section-frame-strip">
+          {sublocations.map((sub, subIndex) => (
+            <span key={`${title}-sub-${subIndex}`}>{textValue(sub.name) || textValue(sub.id)}</span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function OutlineSectionBlocks({ sections = [] }: OutlineSectionBlocksProps) {
+  const visibleSections = sections.filter((section) => Array.isArray(section.items) && section.items.length > 0);
+  if (visibleSections.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="outline-section-blocks">
+      {visibleSections.map((section) => (
+        <section key={`${section.kind}-${section.title}`} className="outline-section-block">
+          <div className="outline-section-heading">
+            <span>{section.title}</span>
+            <small>{section.items.length}</small>
+          </div>
+          <div className="outline-section-items">
+            {section.items.slice(0, section.kind === 'beats' ? 20 : 12).map((item, index) => renderItem(section, item, index))}
+          </div>
+        </section>
+      ))}
     </div>
   );
 }
@@ -43873,6 +44410,7 @@ export function SceneOutlineCard({
   const hasExpandedData = Boolean(
     scene.moodKeywords?.length ||
     scene.pacing ||
+    scene.frames?.length ||
     scene.propsPresent?.length ||
     scene.entryConditions ||
     scene.exitConditions ||
@@ -43881,6 +44419,7 @@ export function SceneOutlineCard({
     scene.stagingPlan,
   );
   const isExpanded = expanded && hasExpandedData;
+  const frameCountLabel = scene.frames?.length ? `${scene.frames.length} frames` : `~${scene.estimatedFrames} frames`;
   const rootClassName = [
     'skeleton-scene',
     'scene-outline-card',
@@ -43915,7 +44454,7 @@ export function SceneOutlineCard({
               <Focus size={14} />
             </button>
           )}
-          <span className="scene-card-frame-count">~{scene.estimatedFrames} frames</span>
+          <span className="scene-card-frame-count">{frameCountLabel}</span>
           {hasExpandedData && !compact && (
             <button
               type="button"
@@ -43986,6 +44525,38 @@ export function SceneOutlineCard({
               <span>{scene.exitConditions}</span>
             </div>
           )}
+          {scene.frames?.length && !compact ? (
+            <div className="scene-card-field scene-card-frame-field">
+              <span className="scene-card-label">Frames</span>
+              <div className="scene-card-frame-list">
+                {scene.frames.map((frame) => {
+                  const castList = frame.cast?.map((castId) => {
+                    const variant = frame.castVariants?.[castId];
+                    return `${displayName(castId, names)}${variant ? ` / ${variant}` : ''}`;
+                  }).join(', ');
+                  const propList = frame.props?.map((propId) => displayName(propId, names)).join(', ');
+                  return (
+                    <div key={`${scene.id}-${frame.localFrame}`} className="scene-card-frame-blueprint">
+                      <div className="scene-card-frame-blueprint-top">
+                        <span>Frame {frame.localFrame}</span>
+                        {frame.camera && <span>{frame.camera}</span>}
+                        {frame.shotTypeTag && <span>{frame.shotTypeTag}</span>}
+                        {frame.hasDialogue && <span>dialogue</span>}
+                      </div>
+                      {frame.description && <p>{frame.description}</p>}
+                      {(castList || propList || frame.locationId) && (
+                        <div className="scene-card-frame-blueprint-meta">
+                          {castList && <span>{castList}</span>}
+                          {propList && <span>{propList}</span>}
+                          {frame.locationId && <span>{displayName(frame.locationId, names)}</span>}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
           {scene.continuityNotes && !compact && (
             <div className="scene-card-field">
               <span className="scene-card-label">Continuity</span>
@@ -69308,9 +69879,31 @@ export interface SkeletonPlan {
   totalScenes: number;
   estimatedDuration: number;
   markdown?: string;
+  outlineSections?: OutlineSection[];
   summary?: CreativeOutlineSummary;
   bible?: CreativeOutlineBible;
   scenePacks?: ScenePack[];
+}
+
+export interface OutlineFrame {
+  localFrame: number;
+  description?: string;
+  camera?: string;
+  shotTypeTag?: string;
+  locationId?: string;
+  cast?: string[];
+  castVariants?: Record<string, string>;
+  props?: string[];
+  hasDialogue?: boolean;
+  dialogue?: string;
+  blocking?: string;
+  source?: string;
+}
+
+export interface OutlineSection {
+  title: string;
+  kind: 'summary' | 'beats' | 'cast' | 'locations' | 'props' | 'setting' | string;
+  items: Record<string, unknown>[];
 }
 
 export interface StagingBeatData {
@@ -69343,6 +69936,7 @@ export interface Scene {
   tensionScore?: number | null;
   stagingPlan?: Record<string, StagingBeatData> | null;
   scenePack?: ScenePack | null;
+  frames?: OutlineFrame[];
 }
 
 export interface CastStateVariant {
@@ -88596,6 +89190,7 @@ def _stub_frame_contract(
     n_cast = len(cast_in_frame)
     mood_csv = ", ".join(scene.get("mood") or [])
     pacing = scene.get("pacing") or "measured"
+    stage1_description = str(marker.get("description") or "").strip()
 
     if n_cast >= 3:
         shot = "wide"
@@ -88618,7 +89213,7 @@ def _stub_frame_contract(
         "frame_id": frame_id,
         "scene_id": sid,
         "local_frame": lf,
-        "action_summary": f"Frame {lf} of {sid}: {pacing} beat in {scene.get('location') or 'scene'}",
+        "action_summary": stage1_description[:220] or f"Frame {lf} of {sid}: {pacing} beat in {scene.get('location') or 'scene'}",
         "video_optimized_prompt_block": (
             f"{shot.lower()} {angle} of {', '.join(cast_in_frame) or 'scene'} "
             f"in {scene.get('location') or 'location'}; "
@@ -88731,6 +89326,15 @@ def _stub_stager(scene: dict[str, Any]) -> dict[str, Any]:
     too if Tier-2 also fails on these, which is fine — stubs are valid.
     """
     sid = scene.get("scene_id") or ""
+    blueprint_markers = _markers_from_stage1_frame_blueprints(scene)
+    if blueprint_markers:
+        return {
+            "scene_id": sid,
+            "markers": blueprint_markers,
+            "_stage1_frame_blueprints": True,
+            "_stub": True,
+        }
+
     frame_count = int(scene.get("frame_count") or 1)
     cast_in_scene = list(scene.get("cast_in_scene") or [])
     prop_in_scene = list(scene.get("prop_in_scene") or [])
@@ -88828,7 +89432,7 @@ def _checkpoint_safe_key(value: str) -> str:
 
 def _spawn_checkpoint_namespace(spawn: dict[str, Any]) -> str:
     payload = {
-        "version": 2,
+        "version": 3,
         "scenes": spawn.get("scenes") or [],
         "cast_roster": spawn.get("cast_roster") or [],
         "prop_roster": spawn.get("prop_roster") or [],
@@ -89028,6 +89632,7 @@ def _synthetic_cast_tag(cast_id: str) -> str:
         f"///CAST: id={cast_id} | name={name} | role=supporting | "
         "gender=unspecified | age=adult | build=average | "
         "hair=source-appropriate,source-appropriate,source-appropriate | "
+        "eye=source-appropriate | "
         "skin=source-appropriate | clothing=source-appropriate attire | "
         "clothing_style=source-appropriate | clothing_fabric=source-appropriate | "
         "footwear=practical footwear | accessories=none | "
@@ -89133,6 +89738,17 @@ def derive_spawn_manifest(project_dir: Path) -> dict[str, Any]:
             cid for cid in (scene.get("cast_states") or {}).keys()
             if isinstance(cid, str) and cid.startswith("cast_")
         )
+        for blueprint in scene.get("frame_blueprints") or []:
+            if not isinstance(blueprint, dict):
+                continue
+            scene_cast_refs.update(
+                cid for cid in (blueprint.get("cast_in_frame") or [])
+                if isinstance(cid, str) and cid.startswith("cast_")
+            )
+            scene_cast_refs.update(
+                cid for cid in (blueprint.get("cast_states_map") or {}).keys()
+                if isinstance(cid, str) and cid.startswith("cast_")
+            )
     missing_individual_cast_ids = sorted(
         cid for cid in scene_cast_refs
         if cid not in cast_roster and not _is_aggregate_cast_id(cid)
@@ -89177,6 +89793,21 @@ def derive_spawn_manifest(project_dir: Path) -> dict[str, Any]:
             cid: tag for cid, tag in (scene.get("cast_states") or {}).items()
             if cid in canonical_cast and not _is_aggregate_cast_id(cid)
         }
+        for blueprint in scene.get("frame_blueprints") or []:
+            if not isinstance(blueprint, dict):
+                continue
+            blueprint["cast_in_frame"] = [
+                cid for cid in (blueprint.get("cast_in_frame") or [])
+                if cid in canonical_cast and not _is_aggregate_cast_id(cid)
+            ]
+            blueprint["cast_states_map"] = {
+                cid: tag for cid, tag in (blueprint.get("cast_states_map") or {}).items()
+                if cid in canonical_cast and not _is_aggregate_cast_id(cid)
+            }
+            blueprint["prop_in_frame"] = [
+                pid for pid in (blueprint.get("prop_in_frame") or [])
+                if pid in prop_roster
+            ]
     for scene in scenes:
         scene["scene_pack"] = scene_pack_contexts.get(scene["scene_id"], {})
     frame_budget_total = _node_rep_frame_budget_total(onboarding, len(scenes))
@@ -89305,6 +89936,235 @@ def _parse_prop_seeds(skeleton: str) -> dict[str, dict[str, str]]:
     return out
 
 
+def _split_csv(value: Any) -> list[str]:
+    return [part.strip() for part in str(value or "").split(",") if part.strip()]
+
+
+def _truthy(value: Any) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "y", "dlg", "dialogue", "spoken"}
+
+
+def _normalize_cam_direction(value: Any, fallback_index: int = 0) -> str:
+    raw = str(value or "").strip().lower()
+    if "→" in raw:
+        raw = raw.split("→", 1)[0].strip()
+    if "->" in raw:
+        raw = raw.split("->", 1)[0].strip()
+    raw = re.sub(r"[^a-z_ -]+", " ", raw)
+    aliases = {
+        "overhead": "above",
+        "top": "above",
+        "high": "above",
+        "ground": "low",
+        "floor": "low",
+    }
+    tokens = [token for token in re.split(r"[\s_-]+", raw) if token]
+    for token in tokens:
+        candidate = aliases.get(token, token)
+        if candidate in CAM_DIRECTION_VOCAB:
+            return candidate
+    return CAM_DIRECTION_VOCAB[fallback_index % len(CAM_DIRECTION_VOCAB)]
+
+
+def _parse_assignment_map(raw: Any) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for item in _split_csv(raw):
+        if "=" in item:
+            key, value = item.split("=", 1)
+        elif ":" in item:
+            key, value = item.split(":", 1)
+        else:
+            continue
+        key = key.strip()
+        value = value.strip()
+        if key and value:
+            out[key] = value
+    return out
+
+
+def _parse_cast_frame_tokens(raw: Any) -> tuple[list[str], dict[str, str]]:
+    cast_ids: list[str] = []
+    state_map: dict[str, str] = {}
+    for item in _split_csv(raw):
+        cid = item
+        state = ""
+        if ":" in item:
+            cid, state = item.split(":", 1)
+        cid = cid.strip()
+        if not cid:
+            continue
+        cast_ids.append(cid)
+        if state.strip():
+            state_map[cid] = state.strip()
+    return cast_ids, state_map
+
+
+def _dialogue_hint_from_fields(fields: dict[str, str]) -> str:
+    for key in ("dialogue", "dialogue_gist", "dlg", "line"):
+        value = str(fields.get(key) or "").strip()
+        if value and value.lower() not in {"0", "false", "none", "no", "silent"}:
+            return value
+    return ""
+
+
+def _frame_blueprint_from_fields(
+    fields: dict[str, str],
+    *,
+    scene_id: str,
+    default_local_frame: int,
+    fallback_index: int,
+) -> dict[str, Any]:
+    try:
+        local_frame = int(fields.get("local_frame") or fields.get("frame") or fields.get("index") or default_local_frame)
+    except (TypeError, ValueError):
+        local_frame = default_local_frame
+
+    cast_ids, state_map = _parse_cast_frame_tokens(fields.get("cast") or fields.get("visible_cast") or "")
+    state_map.update(_parse_assignment_map(fields.get("cast_states") or ""))
+    dialogue_hint = _dialogue_hint_from_fields(fields)
+    has_dialogue = _truthy(fields.get("has_dialogue")) or bool(dialogue_hint)
+    description = (
+        fields.get("description")
+        or fields.get("action")
+        or fields.get("beat")
+        or fields.get("summary")
+        or ""
+    )
+
+    return {
+        "scene_id": fields.get("scene") or fields.get("scene_id") or scene_id,
+        "local_frame": max(1, local_frame),
+        "description": str(description).strip(),
+        "cam_direction": _normalize_cam_direction(
+            fields.get("camera") or fields.get("cam") or fields.get("camera_direction") or fields.get("direction"),
+            fallback_index,
+        ),
+        "shot_type_tag": str(fields.get("shot_type_tag") or fields.get("shot") or "").strip(),
+        "location": str(fields.get("loc") or fields.get("location") or "").strip(),
+        "cast_in_frame": cast_ids,
+        "prop_in_frame": _split_csv(fields.get("props") or fields.get("prop") or fields.get("prop_in_frame") or ""),
+        "cast_states_map": state_map,
+        "looking_at_map": _parse_assignment_map(fields.get("looking_at") or ""),
+        "facing_towards_map": _parse_assignment_map(fields.get("facing_towards") or fields.get("facing") or ""),
+        "eye_direction_map": _parse_assignment_map(fields.get("eye_direction") or fields.get("eyes") or ""),
+        "has_dialogue": has_dialogue,
+        "dialogue": dialogue_hint,
+        "blocking": str(fields.get("blocking") or fields.get("position") or fields.get("positions") or "").strip(),
+        "source": "stage1_frame",
+    }
+
+
+def _legacy_beat_lines(scene_block: str) -> list[str]:
+    lines = scene_block.splitlines()
+    active = False
+    beats: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        lower = stripped.lower()
+        if re.match(r"^(?:#+\s*)?(?:\*\*)?beats\b", lower) or lower == "beats:":
+            active = True
+            continue
+        if active and (
+            re.match(r"^(?:#+\s*)?(?:\*\*)?(dialogue|exit|continuity|visual|summary|cast|location|props|setting)\b", lower)
+            or stripped.startswith("///SCENE:")
+            or stripped.startswith("///SCENE_STAGING:")
+        ):
+            break
+        if active and re.match(r"^\d+\.\s+", stripped):
+            beats.append(stripped)
+    return beats
+
+
+def _parse_frame_blueprints_for_scene(scene_block: str, scene_id: str) -> list[dict[str, Any]]:
+    blueprints: list[dict[str, Any]] = []
+    for match in re.finditer(r"^///FRAME:\s*(.+)$", scene_block, re.M):
+        fields = _parse_tag_fields(match.group(1))
+        frame_scene_id = fields.get("scene") or fields.get("scene_id") or scene_id
+        if frame_scene_id and frame_scene_id != scene_id:
+            continue
+        blueprints.append(
+            _frame_blueprint_from_fields(
+                fields,
+                scene_id=scene_id,
+                default_local_frame=len(blueprints) + 1,
+                fallback_index=len(blueprints),
+            )
+        )
+    if blueprints:
+        return sorted(blueprints, key=lambda item: int(item.get("local_frame") or 0))
+
+    for beat in _legacy_beat_lines(scene_block):
+        m = re.match(r"^(\d+)\.\s*(?:\[camera:\s*([^\]]+)\]\s*)?(.*)$", beat, re.I)
+        if not m:
+            continue
+        local_frame = int(m.group(1))
+        cam_hint = m.group(2) or ""
+        description = (m.group(3) or "").strip()
+        blueprints.append({
+            "scene_id": scene_id,
+            "local_frame": local_frame,
+            "description": description,
+            "cam_direction": _normalize_cam_direction(cam_hint, local_frame - 1),
+            "shot_type_tag": "",
+            "location": "",
+            "cast_in_frame": [],
+            "prop_in_frame": [],
+            "cast_states_map": {},
+            "looking_at_map": {},
+            "facing_towards_map": {},
+            "eye_direction_map": {},
+            "has_dialogue": bool(re.search(r"\b(says|asks|answers|tells|whispers|shouts|speaks|dialogue)\b", description, re.I)),
+            "dialogue": "",
+            "blocking": "",
+            "source": "legacy_beat",
+        })
+    return blueprints
+
+
+def _markers_from_stage1_frame_blueprints(scene: dict[str, Any]) -> list[dict[str, Any]]:
+    blueprints = scene.get("frame_blueprints") or []
+    if not isinstance(blueprints, list) or not blueprints:
+        return []
+
+    scene_cast = [
+        cid for cid in (scene.get("cast_in_scene") or [])
+        if isinstance(cid, str) and not _is_aggregate_cast_id(cid)
+    ]
+    scene_props = [pid for pid in (scene.get("prop_in_scene") or []) if isinstance(pid, str)]
+    markers: list[dict[str, Any]] = []
+    for index, blueprint in enumerate(blueprints, start=1):
+        if not isinstance(blueprint, dict):
+            continue
+        cast_ids = [
+            cid for cid in (blueprint.get("cast_in_frame") or [])
+            if isinstance(cid, str) and not _is_aggregate_cast_id(cid)
+        ] or list(scene_cast)
+        prop_ids = [
+            pid for pid in (blueprint.get("prop_in_frame") or [])
+            if isinstance(pid, str) and pid.startswith("prop_")
+        ] or list(scene_props)
+        local_frame = _coerce_local_frame(blueprint.get("local_frame"), len(blueprints)) or index
+        primary = cast_ids[0] if cast_ids else ""
+        markers.append({
+            "local_frame": local_frame,
+            "cast_in_frame": cast_ids,
+            "prop_in_frame": prop_ids,
+            "cam_direction": _normalize_cam_direction(blueprint.get("cam_direction"), index - 1),
+            "looking_at_map": blueprint.get("looking_at_map") if isinstance(blueprint.get("looking_at_map"), dict) else ({primary: "scene"} if primary else {}),
+            "facing_towards_map": blueprint.get("facing_towards_map") if isinstance(blueprint.get("facing_towards_map"), dict) else ({primary: "forward"} if primary else {}),
+            "eye_direction_map": blueprint.get("eye_direction_map") if isinstance(blueprint.get("eye_direction_map"), dict) else ({primary: "forward"} if primary else {}),
+            "cast_states_map": blueprint.get("cast_states_map") if isinstance(blueprint.get("cast_states_map"), dict) else {},
+            "has_dialogue": bool(blueprint.get("has_dialogue")),
+            "description": str(blueprint.get("description") or "").strip(),
+            "shot_type_tag": str(blueprint.get("shot_type_tag") or "").strip(),
+            "location": str(blueprint.get("location") or "").strip(),
+            "dialogue": str(blueprint.get("dialogue") or "").strip(),
+            "blocking": str(blueprint.get("blocking") or "").strip(),
+            "_stage1_frame_blueprint": True,
+        })
+    return markers
+
+
 def _parse_scene_blocks(
     skeleton: str,
     manifest: dict,
@@ -89350,6 +90210,9 @@ def _parse_scene_blocks(
     for idx, m in enumerate(scene_tags, start=1):
         f = _parse_tag_fields(m.group(1))
         sid = f.get("id") or f"scene_{idx:02d}"
+        block_end = scene_tags[idx].start() if idx < len(scene_tags) else len(skeleton)
+        scene_block = skeleton[m.end():block_end]
+        frame_blueprints = _parse_frame_blueprints_for_scene(scene_block, sid)
 
         cast_csv = f.get("cast") or ""
         cast_list = [c.strip() for c in cast_csv.split(",") if c.strip()]
@@ -89364,6 +90227,16 @@ def _parse_scene_blocks(
                 cid, tag = entry.split(":", 1)
                 cast_states[cid.strip()] = tag.strip()
 
+        for blueprint in frame_blueprints:
+            for cid in blueprint.get("cast_in_frame") or []:
+                if cid not in cast_list:
+                    cast_list.append(cid)
+            for pid in blueprint.get("prop_in_frame") or []:
+                if pid not in prop_list:
+                    prop_list.append(pid)
+            for cid, tag in (blueprint.get("cast_states_map") or {}).items():
+                cast_states.setdefault(cid, tag)
+
         scenes.append({
             "scene_id": sid,
             "title": f.get("title") or "",
@@ -89375,7 +90248,8 @@ def _parse_scene_blocks(
             "cast_in_scene": cast_list,
             "cast_states": cast_states,
             "prop_in_scene": prop_list,
-            "frame_count": per_scene.get(sid, max(1, total_budget // n_scenes)),
+            "frame_count": len(frame_blueprints) if frame_blueprints else per_scene.get(sid, max(1, total_budget // n_scenes)),
+            "frame_blueprints": frame_blueprints,
         })
     return scenes
 
@@ -89449,8 +90323,17 @@ async def _run_scene_stager(
     system_prompt: str,
 ) -> dict[str, Any]:
     sid = scene["scene_id"]
+    blueprint_markers = _markers_from_stage1_frame_blueprints(scene)
+    if blueprint_markers:
+        return {
+            "scene_id": sid,
+            "markers": blueprint_markers,
+            "_stage1_frame_blueprints": True,
+        }
+
     schema = _scene_stager_schema(cast_roster, prop_roster, scene["frame_count"])
     scene_pack = scene.get("scene_pack") or {}
+    frame_blueprints = scene.get("frame_blueprints") or []
     prompt = (
         f"## Scene\n"
         f"scene_id: {sid}\n"
@@ -89464,8 +90347,10 @@ async def _run_scene_stager(
         f"prop_in_scene: {scene.get('prop_in_scene', [])}\n"
         f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:1800]}\n"
         f"\n## Stage 1 Staging Beats\n{_json_excerpt(scene_pack.get('staging_beats'), 1200)}\n"
+        f"\n## Stage 1 Frame Blueprints\n{_json_excerpt(frame_blueprints, 1800)}\n"
         f"\n## World Lock\nera: {world_lock.get('era','')}\n"
-        f"\nReturn EXACTLY {scene['frame_count']} markers."
+        f"\nReturn EXACTLY {scene['frame_count']} markers. If Stage 1 Frame Blueprints are present, "
+        f"preserve their local_frame order, cast, props, camera direction, dialogue intent, and action description; enrich only missing eyeline/facing details."
     )
     async with sem:
         return await llm.generate_json(
@@ -89530,6 +90415,7 @@ async def _run_prose_writer(
     frame_count = int(scene.get("frame_count") or 1)
     schema = _prose_writer_schema(list(scene.get("cast_in_scene") or []), frame_count)
     scene_pack = scene.get("scene_pack") or {}
+    frame_blueprints = scene.get("frame_blueprints") or []
     prompt = (
         f"## Scene\nscene_id: {sid}\n"
         f"title: {scene.get('title','')}\n"
@@ -89541,11 +90427,14 @@ async def _run_prose_writer(
         f"\n## Cast in scene\n{cast_brief}\n"
         f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:2200]}\n"
         f"\n## Stage 1 Dialogue Hints\n{_json_excerpt(scene_pack.get('dialogue_by_speaker'), 1200)}\n"
+        f"\n## Stage 1 Frame Blueprints\n{_json_excerpt(frame_blueprints, 2200)}\n"
         f"\n## World Lock\nera: {world_lock.get('era','')}\n"
         f"cultural_envelope: {(world_lock.get('cultural_envelope') or '')[:400]}\n"
         f"\nDialogue discipline: assign each spoken turn to exactly one local_frame "
         f"from 1..{frame_count}. Do not assign two speakers to the same local_frame; "
-        f"use an empty dialogue_lines array when the scene is silent.\n"
+        f"use an empty dialogue_lines array when the scene is silent. When Stage 1 Frame Blueprints "
+        f"mark dialogue or include dialogue gist text, bind that spoken turn to the matching local_frame "
+        f"instead of inventing a different frame.\n"
     )
     async with sem:
         return await llm.generate_json(
@@ -89712,6 +90601,11 @@ async def _run_frame_contract_writer(
         f"cast_in_frame: {marker.get('cast_in_frame', [])}\n"
         f"prop_in_frame: {marker.get('prop_in_frame', [])}\n"
         f"has_dialogue: {marker.get('has_dialogue')}\n"
+        f"stage1_description: {marker.get('description','')}\n"
+        f"stage1_shot_type_tag: {marker.get('shot_type_tag','')}\n"
+        f"stage1_location_override: {marker.get('location','')}\n"
+        f"stage1_blocking: {marker.get('blocking','')}\n"
+        f"stage1_dialogue_hint: {marker.get('dialogue','')}\n"
         f"\n## Prose context (atmosphere only — do not narrate)\n"
         f"{prose_excerpt}\n"
         f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:900]}\n"
@@ -89793,6 +90687,8 @@ async def _run_per_cast_bundle(
         f"pacing: {scene.get('pacing','')}\n"
         f"cast_in_frame: {marker.get('cast_in_frame', [])}\n"
         f"prop_in_frame: {marker.get('prop_in_frame', [])}\n"
+        f"stage1_frame_description: {marker.get('description','')}\n"
+        f"stage1_blocking: {marker.get('blocking','')}\n"
         f"\n## Contract shell hints (already chosen)\n"
         f"composition.shot: {(contract_shell.get('composition') or {}).get('shot','')}\n"
         f"composition.angle: {(contract_shell.get('composition') or {}).get('angle','')}\n"
@@ -89864,6 +90760,7 @@ async def _run_per_prop_bundle(
         f"narrative_significance: {(prop_seed.get('narrative_significance') or '')[:200]}\n"
         f"\n## Frame context\n"
         f"cast_in_frame: {marker.get('cast_in_frame', [])}\n"
+        f"stage1_frame_description: {marker.get('description','')}\n"
         f"directing.beat_turn: {(contract_shell.get('directing') or {}).get('beat_turn','')}\n"
         + prev_block
     )
@@ -89978,6 +90875,37 @@ def _apply_dialogue_plan_to_stagers(
             d for d in (prose.get("dialogue_lines") or [])
             if isinstance(d, dict) and str(d.get("line") or "").strip()
         ]
+        prose_dialogue_lines = prose.get("dialogue_lines")
+        if not isinstance(prose_dialogue_lines, list):
+            prose_dialogue_lines = []
+            prose["dialogue_lines"] = prose_dialogue_lines
+        existing_dialogue_frames = {
+            _coerce_local_frame(d.get("local_frame"), len(markers))
+            for d in dialogue_lines
+            if isinstance(d, dict)
+        }
+        for index, marker in enumerate(markers):
+            local_frame = _coerce_local_frame(marker.get("local_frame"), len(markers)) or index + 1
+            if local_frame in existing_dialogue_frames:
+                continue
+            hint = str(marker.get("dialogue") or "").strip()
+            if not hint or hint.lower() in {"none", "false", "no", "silent"}:
+                continue
+            cast_id = next((cid for cid in (marker.get("cast_in_frame") or []) if isinstance(cid, str) and cid.startswith("cast_")), "")
+            if not cast_id:
+                cast_id = next((cid for cid in (scene.get("cast_in_scene") or []) if isinstance(cid, str) and cid.startswith("cast_")), "")
+            seed = (spawn.get("cast_seeds") or {}).get(cast_id) or {}
+            synthetic_dialogue = {
+                "local_frame": local_frame,
+                "cast_id": cast_id,
+                "speaker": seed.get("name") or _display_name_from_cast_id(cast_id) if cast_id else "Speaker",
+                "line": hint,
+                "performance_note": "source-indicated",
+                "_stage1_frame_dialogue": True,
+            }
+            prose_dialogue_lines.append(synthetic_dialogue)
+            dialogue_lines.append(synthetic_dialogue)
+            existing_dialogue_frames.add(local_frame)
         marker_by_local = {
             _coerce_local_frame(marker.get("local_frame"), len(markers)) or index + 1: marker
             for index, marker in enumerate(markers)
@@ -90066,6 +90994,9 @@ def _render_frame_text(
             f"{scene.get('title') or scene.get('scene_id') or 'The scene'} holds on "
             f"{', '.join(marker.get('cast_in_frame') or []) or scene.get('location') or 'the location'}."
         )
+    stage1_description = re.sub(r"\s+", " ", str(marker.get("description") or "").strip())
+    if stage1_description:
+        paragraph = f"{stage1_description}. {paragraph}" if paragraph else stage1_description
 
     parts = [paragraph]
     for dialogue in dialogue_lines:
@@ -90975,15 +91906,20 @@ def _render_marker_line(sid: str, marker: dict[str, Any]) -> str:
     look = marker.get("looking_at_map") or {}
     face = marker.get("facing_towards_map") or {}
     eye = marker.get("eye_direction_map") or {}
+    states = marker.get("cast_states_map") or {}
     look_csv = ",".join(f"{k}={v}" for k, v in look.items())
     face_csv = ",".join(f"{k}={v}" for k, v in face.items())
     eye_csv = ",".join(f"{k}={v}" for k, v in eye.items())
+    states_csv = ",".join(f"{k}={v}" for k, v in states.items())
     dlg = " | dlg" if marker.get("has_dialogue") else ""
+    loc = str(marker.get("location") or "").strip()
+    loc_part = f" | loc:{loc}" if loc else ""
+    states_part = f" | cast_states:{states_csv}" if states_csv else ""
     return (
         f"/// cast:{cast_csv} | cam:{cam} | "
         f"looking_at:{look_csv} | "
         f"facing_towards:{face_csv} | "
-        f"eye_direction:{eye_csv}{dlg}\n"
+        f"eye_direction:{eye_csv}{states_part}{loc_part}{dlg}\n"
     )
 
 
@@ -121140,6 +122076,21 @@ def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
             f"only {scene_count} explicit ///SCENE tags found; expected {scene_map_count} "
             "from source_files/scene_map.json"
         )
+    scene_tag_matches = list(re.finditer(r"^///SCENE:\s*(.+)$", text, re.MULTILINE))
+    scenes_without_frames: list[str] = []
+    for index, match in enumerate(scene_tag_matches):
+        fields = _parse_pipe_tag_fields(match.group(1))
+        scene_id = fields.get("id") or f"scene_{index + 1:02d}"
+        block_end = scene_tag_matches[index + 1].start() if index + 1 < len(scene_tag_matches) else len(text)
+        scene_block = text[match.end():block_end]
+        if not re.search(r"^///FRAME:\s*", scene_block, re.MULTILINE):
+            scenes_without_frames.append(scene_id)
+    if scenes_without_frames:
+        issues.append(
+            "scene section(s) missing explicit ///FRAME blueprint tags: "
+            + ", ".join(scenes_without_frames[:8])
+            + ("..." if len(scenes_without_frames) > 8 else "")
+        )
 
     placeholder_patterns = (
         r"\(Additional [^)]+ would follow",
@@ -121188,7 +122139,7 @@ def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
     reference_scope_lines = []
     for line in text.splitlines():
         stripped = line.strip()
-        if stripped.startswith("///SCENE:") or stripped.startswith("///SCENE_STAGING:"):
+        if stripped.startswith("///SCENE:") or stripped.startswith("///SCENE_STAGING:") or stripped.startswith("///FRAME:"):
             reference_scope_lines.append(stripped)
         elif stripped.startswith("| start:") or stripped.startswith("| mid:") or stripped.startswith("| end:"):
             reference_scope_lines.append(stripped)
@@ -121247,6 +122198,7 @@ def _synthetic_phase1_cast_tag(cast_id: str, name: str) -> str:
         f"///CAST: id={cast_id} | name={display} | role=supporting | "
         "gender=unspecified | age=adult | build=average | "
         "hair=source-appropriate,source-appropriate,source-appropriate | "
+        "eye=source-appropriate | "
         "skin=source-appropriate | clothing=source-appropriate attire | "
         "clothing_style=source-appropriate | clothing_fabric=source-appropriate | "
         "footwear=practical footwear | accessories=none | "
@@ -121313,6 +122265,10 @@ def _phase1_props_for_scene(summary: str, prop_ids: set[str]) -> list[str]:
     return props
 
 
+def _phase1_tag_value(value: str) -> str:
+    return re.sub(r"\s+", " ", str(value or "").replace("|", " ").strip())
+
+
 def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]:
     """Use scene_map.json as a structural backstop for truncated Stage 1 output."""
     skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
@@ -121330,6 +122286,12 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
         return {"applied": False, "reason": "empty_scene_map"}
 
     scene_count = len(re.findall(r"^///SCENE:\s*", text, re.MULTILINE))
+    scene_tags_for_repair = list(re.finditer(r"^///SCENE:\s*(.+)$", text, re.MULTILINE))
+    scenes_missing_frames = 0
+    for index, match in enumerate(scene_tags_for_repair):
+        block_end = scene_tags_for_repair[index + 1].start() if index + 1 < len(scene_tags_for_repair) else len(text)
+        if not re.search(r"^///FRAME:\s*", text[match.end():block_end], re.MULTILINE):
+            scenes_missing_frames += 1
     needs_repair = scene_count < len(mapped_scenes) or any(
         re.search(pattern, text, re.IGNORECASE)
         for pattern in (
@@ -121338,7 +122300,7 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
             r"Additional .* follow",
             r"Continuing for all",
         )
-    )
+    ) or scenes_missing_frames > 0
     if not needs_repair:
         return {"applied": False, "reason": "not_needed"}
 
@@ -121432,6 +122394,8 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
         cast_states = ",".join(f"{cid}:base" for cid in cast_ids)
         cast_csv = ",".join(cast_ids)
         prop_csv = ",".join(props)
+        frame_count = max(1, _safe_int(raw_scene.get("estimated_frames"), 3) or 3)
+        camera_cycle = ("north", "east", "south", "west", "above", "low")
         scene_blocks.append("")
         scene_blocks.append(
             f"///SCENE: id={scene_id} | title={title} | location={location_id} | "
@@ -121461,23 +122425,48 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
         line_span = ""
         if isinstance(source_lines, list) and len(source_lines) >= 2:
             line_span = f" Source lines {source_lines[0]}-{source_lines[1]}."
-        scene_blocks.append(f"Entry conditions: Source-mapped scene begins at {location_hint}.{line_span}")
-        scene_blocks.append("Beats:")
-        scene_blocks.append(f"1. {summary or title}")
-        scene_blocks.append("2. Stage the scene so every listed individual cast member has separate blocking and continuity.")
-        scene_blocks.append("3. Close on the concrete change described by the source map.")
         dialogue_hints = [
             str(item).strip()
             for item in (raw_scene.get("key_dialogue_hints") or [])
             if str(item).strip()
         ]
+        scene_blocks.append("**Summary")
+        scene_blocks.append(f"Entry: Source-mapped scene begins at {location_hint}.{line_span}")
+        scene_blocks.append(f"Exit: {summary or title}")
+        scene_blocks.append("**Beats")
+        for frame_index in range(1, frame_count + 1):
+            dialogue_hint = ""
+            if dialogue_hints and 1 < frame_index <= len(dialogue_hints) + 1:
+                dialogue_hint = dialogue_hints[frame_index - 2]
+            if frame_count == 1:
+                description = summary or title
+                shot = "wide"
+            elif frame_index == 1:
+                description = f"Establish {location_hint} and the separate positions of {', '.join(cast_ids) or 'the scene subjects'}"
+                shot = "wide"
+            elif frame_index == frame_count:
+                description = f"Close on the concrete change: {summary or title}"
+                shot = "close_up"
+            elif dialogue_hint:
+                description = f"Dialogue turn lands while individual blocking remains clear: {dialogue_hint}"
+                shot = "medium_two_shot" if len(cast_ids) >= 2 else "medium"
+            else:
+                description = "Advance the source-mapped action while preserving separate cast positions and continuity"
+                shot = "medium_two_shot" if len(cast_ids) >= 2 else "medium"
+            scene_blocks.append(
+                f"///FRAME: scene={scene_id} | local_frame={frame_index} | "
+                f"camera={camera_cycle[(frame_index - 1) % len(camera_cycle)]} | "
+                f"shot_type_tag={shot} | location={location_id} | "
+                f"cast={cast_csv} | props={prop_csv} | "
+                f"has_dialogue={'true' if dialogue_hint else 'false'} | "
+                f"dialogue={_phase1_tag_value(dialogue_hint) if dialogue_hint else 'none'} | "
+                f"description={_phase1_tag_value(description)}"
+            )
         if dialogue_hints:
             scene_blocks.append("Dialogue gists:")
             speaker = cast_ids[0] if cast_ids else "unknown"
-            for index, hint in enumerate(dialogue_hints, start=1):
-                scene_blocks.append(
-                    f"///DLG: id=dlg_{scene_id}_{index:02d} | speaker={speaker} | gist={hint}"
-                )
+            for hint in dialogue_hints:
+                scene_blocks.append(f"{speaker}: {_phase1_tag_value(hint)}")
         else:
             scene_blocks.append("Dialogue gists: none")
         scene_blocks.append(f"Exit conditions: {summary or title}")
@@ -122188,7 +123177,10 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
         "Do NOT proceed to Phase 2 or Phase 3. Skeleton ONLY. "
         "Stop after the skeleton is complete and update your state.\n\n"
         "NON-NEGOTIABLE OUTPUT CONTRACT:\n"
-        "- Write every required ///CAST, ///LOCATION, ///LOCATION_DIR, ///PROP, and ///SCENE tag explicitly.\n"
+        "- Write every required ///CAST, ///LOCATION, ///LOCATION_DIR, ///PROP, ///SCENE, and ///FRAME tag explicitly.\n"
+        "- Use renderable section labels in this order where applicable: **Summary, **Beats, **Cast, **Location, **Props, **Setting. Keep canonical /// tags inside those readable blocks so both UI and graph parser see the same data.\n"
+        "- Every scene section must include exact Stage 1 frame blueprints as ///FRAME tags. One ///FRAME tag equals one intended graph frame; Stage 2 may enrich it but must not invent the scene's frame count.\n"
+        "- Do not write legacy numbered [camera: ...] beat lines. Convert every camera beat into ///FRAME: scene=scene_XX | local_frame=N | camera=... | shot_type_tag=... | location=loc_... | cast=cast_id[:state_tag],... | props=prop_id,... | has_dialogue=true|false | dialogue=... | description=...\n"
         "- One cast ID equals one persona/body/voice/continuity track. Split Reporter 1 and Reporter 2 into separate ///CAST tags; named individuals such as Zane must have their own ///CAST tag.\n"
         "- Never use aggregate cast IDs such as cast_reporters, cast_team, cast_all, cast_all_rangers, cast_crowd, cast_students, or cast_guards. True crowds are background action, not cast entities.\n"
         "- If you claim N scenes, you must emit N distinct explicit ///SCENE blocks and N distinct scene sections.\n"
@@ -161631,6 +162623,7 @@ from graph.phase2_node_rep import (
     _estimate_dialogue_required_duration,
     _frame_id_for,
     _parse_scene_blocks,
+    _run_scene_stager,
     _run_checkpointed_jobs,
     _run_rep_coordination_wave,
     _write_scene_drafts,
@@ -162060,6 +163053,86 @@ def test_parse_scene_blocks_accepts_auto_frame_budget() -> None:
     )
 
     assert [scene["frame_count"] for scene in scenes] == [5, 5]
+
+
+def test_parse_scene_blocks_uses_stage1_frame_blueprints_as_exact_budget() -> None:
+    skeleton = "\n".join(
+        [
+            "///CAST: id=cast_ava | name=Ava | role=lead",
+            "///CAST: id=cast_zane | name=Zane | role=support",
+            "///LOCATION: id=loc_command | name=Command Center",
+            "///PROP: id=prop_morpher | name=Morpher",
+            "///SCENE: id=scene_01 | title=Signal | location=loc_command | cast=cast_ava | props=prop_morpher",
+            "**Beats",
+            "///FRAME: scene=scene_01 | local_frame=1 | camera=south | shot_type_tag=wide | location=loc_command | cast=cast_ava:base | props=prop_morpher | has_dialogue=false | dialogue=none | description=Ava finds the morpher",
+            "///FRAME: scene=scene_01 | local_frame=2 | camera=north | shot_type_tag=medium_two_shot | location=loc_command | cast=cast_ava:base,cast_zane:base | props=prop_morpher | has_dialogue=true | dialogue=Zane tells Ava the signal is live | description=Zane steps into the frame beside Ava",
+        ]
+    )
+
+    scenes = _parse_scene_blocks(
+        skeleton,
+        manifest={},
+        onboarding={"frameBudget": 24},
+        scene_map={},
+    )
+
+    assert scenes[0]["frame_count"] == 2
+    assert scenes[0]["cast_in_scene"] == ["cast_ava", "cast_zane"]
+    assert scenes[0]["cast_states"] == {"cast_ava": "base", "cast_zane": "base"}
+    assert scenes[0]["frame_blueprints"][1]["has_dialogue"] is True
+    assert scenes[0]["frame_blueprints"][1]["dialogue"] == "Zane tells Ava the signal is live"
+
+
+def test_scene_stager_preserves_stage1_frame_blueprints_without_llm() -> None:
+    class FailingLLM:
+        async def generate_json(self, **_kwargs):
+            raise AssertionError("stage1 frame blueprints should skip stager LLM")
+
+    scene = {
+        "scene_id": "scene_01",
+        "cast_in_scene": ["cast_ava", "cast_zane"],
+        "prop_in_scene": ["prop_morpher"],
+        "frame_count": 2,
+        "frame_blueprints": [
+            {
+                "local_frame": 1,
+                "cam_direction": "south",
+                "cast_in_frame": ["cast_ava"],
+                "prop_in_frame": ["prop_morpher"],
+                "cast_states_map": {"cast_ava": "base"},
+                "has_dialogue": False,
+                "description": "Ava finds the morpher",
+            },
+            {
+                "local_frame": 2,
+                "cam_direction": "north",
+                "cast_in_frame": ["cast_zane", "cast_ava"],
+                "prop_in_frame": ["prop_morpher"],
+                "cast_states_map": {"cast_zane": "base"},
+                "has_dialogue": True,
+                "dialogue": "The signal is live.",
+                "description": "Zane steps into the frame",
+            },
+        ],
+    }
+
+    result = asyncio.run(
+        _run_scene_stager(
+            FailingLLM(),
+            scene,
+            ["cast_ava", "cast_zane"],
+            ["prop_morpher"],
+            {},
+            asyncio.Semaphore(1),
+            "system",
+        )
+    )
+
+    assert result["_stage1_frame_blueprints"] is True
+    assert [marker["local_frame"] for marker in result["markers"]] == [1, 2]
+    assert result["markers"][1]["cast_in_frame"] == ["cast_zane", "cast_ava"]
+    assert result["markers"][1]["has_dialogue"] is True
+    assert result["markers"][1]["description"] == "Zane steps into the frame"
 
 
 def test_derive_spawn_manifest_repairs_missing_individual_cast_and_drops_aggregates(tmp_path: Path) -> None:
@@ -175911,6 +176984,236 @@ def _staging_plan_from_pack(raw: Any) -> dict[str, Any]:
     return out
 
 
+def _parse_outline_tag_fields(body: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    for segment in (body.split(" | ") if " | " in body else body.split("|")):
+        segment = segment.strip()
+        match = re.match(r"([\w\-]+)\s*=\s*(.*)$", segment)
+        if match:
+            fields[match.group(1).strip()] = match.group(2).strip()
+    return fields
+
+
+def _outline_csv(value: Any) -> list[str]:
+    return [part.strip() for part in str(value or "").split(",") if part.strip()]
+
+
+def _outline_bool(value: Any) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "y", "dlg", "dialogue", "spoken"}
+
+
+def _outline_cam(value: Any, fallback_index: int = 0) -> str:
+    raw = str(value or "").strip().lower()
+    if "→" in raw:
+        raw = raw.split("→", 1)[0].strip()
+    if "->" in raw:
+        raw = raw.split("->", 1)[0].strip()
+    aliases = {"overhead": "above", "top": "above", "high": "above", "ground": "low", "floor": "low"}
+    choices = ("north", "south", "east", "west", "above", "low")
+    for token in re.split(r"[^a-z]+", raw):
+        candidate = aliases.get(token, token)
+        if candidate in choices:
+            return candidate
+    return choices[fallback_index % len(choices)]
+
+
+def _outline_scene_blocks(markdown: str) -> list[tuple[str, str, int]]:
+    matches = list(re.finditer(r"^///SCENE:\s*(.+)$", markdown, re.MULTILINE))
+    blocks: list[tuple[str, str, int]] = []
+    for index, match in enumerate(matches):
+        fields = _parse_outline_tag_fields(match.group(1))
+        scene_id = fields.get("id") or f"scene_{index + 1:02d}"
+        block_end = matches[index + 1].start() if index + 1 < len(matches) else len(markdown)
+        blocks.append((scene_id, markdown[match.end():block_end], index + 1))
+    return blocks
+
+
+def _legacy_outline_beat_lines(scene_block: str) -> list[str]:
+    active = False
+    beats: list[str] = []
+    for line in scene_block.splitlines():
+        stripped = line.strip()
+        lower = stripped.lower()
+        if re.match(r"^(?:#+\s*)?(?:\*\*)?beats\b", lower) or lower == "beats:":
+            active = True
+            continue
+        if active and (
+            re.match(r"^(?:#+\s*)?(?:\*\*)?(dialogue|exit|continuity|visual|summary|cast|location|props|setting)\b", lower)
+            or stripped.startswith("///SCENE:")
+            or stripped.startswith("///SCENE_STAGING:")
+        ):
+            break
+        if active and re.match(r"^\d+\.\s+", stripped):
+            beats.append(stripped)
+    return beats
+
+
+def _parse_outline_frames(markdown: str) -> dict[str, list[dict[str, Any]]]:
+    by_scene: dict[str, list[dict[str, Any]]] = {}
+    for scene_id, block, _number in _outline_scene_blocks(markdown):
+        frames: list[dict[str, Any]] = []
+        for match in re.finditer(r"^///FRAME:\s*(.+)$", block, re.MULTILINE):
+            fields = _parse_outline_tag_fields(match.group(1))
+            try:
+                local_frame = int(fields.get("local_frame") or fields.get("frame") or len(frames) + 1)
+            except (TypeError, ValueError):
+                local_frame = len(frames) + 1
+            cast_tokens = _outline_csv(fields.get("cast") or fields.get("visible_cast") or "")
+            frames.append({
+                "localFrame": max(1, local_frame),
+                "description": fields.get("description") or fields.get("action") or fields.get("beat") or fields.get("summary") or "",
+                "camera": _outline_cam(fields.get("camera") or fields.get("cam") or fields.get("camera_direction"), len(frames)),
+                "shotTypeTag": fields.get("shot_type_tag") or fields.get("shot") or "",
+                "locationId": fields.get("location") or fields.get("loc") or "",
+                "cast": [token.split(":", 1)[0].strip() for token in cast_tokens if token.strip()],
+                "castVariants": {
+                    token.split(":", 1)[0].strip(): token.split(":", 1)[1].strip()
+                    for token in cast_tokens
+                    if ":" in token and token.split(":", 1)[0].strip()
+                },
+                "props": _outline_csv(fields.get("props") or fields.get("prop") or ""),
+                "hasDialogue": _outline_bool(fields.get("has_dialogue")) or str(fields.get("dialogue") or "").strip().lower() not in {"", "none", "false", "0", "no"},
+                "dialogue": fields.get("dialogue") or fields.get("dialogue_gist") or "",
+                "blocking": fields.get("blocking") or fields.get("position") or "",
+                "source": "stage1_frame",
+            })
+        if not frames:
+            for beat in _legacy_outline_beat_lines(block):
+                m = re.match(r"^(\d+)\.\s*(?:\[camera:\s*([^\]]+)\]\s*)?(.*)$", beat, re.I)
+                if not m:
+                    continue
+                frames.append({
+                    "localFrame": int(m.group(1)),
+                    "description": (m.group(3) or "").strip(),
+                    "camera": _outline_cam(m.group(2) or "", len(frames)),
+                    "shotTypeTag": "",
+                    "locationId": "",
+                    "cast": [],
+                    "castVariants": {},
+                    "props": [],
+                    "hasDialogue": bool(re.search(r"\b(says|asks|answers|tells|whispers|shouts|speaks|dialogue)\b", m.group(3) or "", re.I)),
+                    "dialogue": "",
+                    "blocking": "",
+                    "source": "legacy_beat",
+                })
+        if frames:
+            by_scene[scene_id] = sorted(frames, key=lambda item: _safe_int(item.get("localFrame"), 0))
+    return by_scene
+
+
+def _outline_entity_cards(markdown: str) -> dict[str, list[dict[str, Any]]]:
+    cast: list[dict[str, Any]] = []
+    locations: list[dict[str, Any]] = []
+    props: list[dict[str, Any]] = []
+    location_dirs: dict[str, list[dict[str, str]]] = defaultdict(list)
+
+    for match in re.finditer(r"^///LOCATION_DIR:\s*(.+)$", markdown, re.MULTILINE):
+        fields = _parse_outline_tag_fields(match.group(1))
+        loc_id = fields.get("id") or fields.get("location") or ""
+        if loc_id:
+            location_dirs[loc_id].append({
+                "direction": fields.get("direction") or "",
+                "description": fields.get("description") or "",
+                "features": fields.get("features") or "",
+            })
+
+    for match in re.finditer(r"^///CAST:\s*(.+)$", markdown, re.MULTILINE):
+        fields = _parse_outline_tag_fields(match.group(1))
+        state_tags = [tag for tag in _outline_csv(fields.get("state_tags") or "") if tag and tag != "base"]
+        cast.append({
+            "id": fields.get("id") or "",
+            "name": fields.get("name") or fields.get("id") or "",
+            "age": fields.get("age") or "",
+            "appearance": fields.get("appearance") or fields.get("wardrobe") or fields.get("clothing") or "",
+            "hair": fields.get("hair") or "",
+            "eye": fields.get("eye") or fields.get("eyes") or "",
+            "build": fields.get("build") or "",
+            "variants": [{"name": tag, "stateTag": tag} for tag in state_tags],
+        })
+
+    raw_locations: list[dict[str, Any]] = []
+    for match in re.finditer(r"^///LOCATION:\s*(.+)$", markdown, re.MULTILINE):
+        fields = _parse_outline_tag_fields(match.group(1))
+        loc_id = fields.get("id") or ""
+        raw_locations.append({
+            "id": loc_id,
+            "name": fields.get("name") or loc_id,
+            "description": fields.get("description") or fields.get("atmosphere") or "",
+            "directionalViews": location_dirs.get(loc_id, []),
+            "parent": fields.get("parent") or "",
+            "sublocations": [],
+        })
+    locations_by_id = {str(item.get("id") or ""): item for item in raw_locations}
+    for item in raw_locations:
+        parent = str(item.get("parent") or "")
+        if parent and parent in locations_by_id:
+            locations_by_id[parent].setdefault("sublocations", []).append(item)
+        elif not parent:
+            locations.append(item)
+
+    for match in re.finditer(r"^///PROP:\s*(.+)$", markdown, re.MULTILINE):
+        fields = _parse_outline_tag_fields(match.group(1))
+        props.append({
+            "id": fields.get("id") or "",
+            "name": fields.get("name") or fields.get("id") or "",
+            "appearance": fields.get("appearance") or fields.get("description") or "",
+            "operation": fields.get("operation") or fields.get("function") or fields.get("significance") or "",
+        })
+
+    return {"cast": cast, "locations": locations, "props": props}
+
+
+def _build_outline_sections(
+    markdown: str,
+    scenes: list[dict[str, Any]],
+    bible: dict[str, Any],
+) -> list[dict[str, Any]]:
+    entity_cards = _outline_entity_cards(markdown)
+    summary = bible.get("summary") if isinstance(bible.get("summary"), dict) else {}
+    return [
+        {
+            "title": "Summary",
+            "kind": "summary",
+            "items": [
+                {
+                    "sceneId": scene.get("id"),
+                    "title": scene.get("title") or scene.get("heading"),
+                    "entry": scene.get("entryConditions"),
+                    "exit": scene.get("exitConditions"),
+                    "description": scene.get("description"),
+                }
+                for scene in scenes
+            ],
+        },
+        {
+            "title": "Beats",
+            "kind": "beats",
+            "items": [
+                {
+                    "sceneId": scene.get("id"),
+                    "title": scene.get("title") or scene.get("heading"),
+                    "frames": scene.get("frames") or [],
+                }
+                for scene in scenes
+                if scene.get("frames")
+            ],
+        },
+        {"title": "Cast", "kind": "cast", "items": entity_cards.get("cast") or bible.get("cast") or []},
+        {"title": "Location", "kind": "locations", "items": entity_cards.get("locations") or bible.get("locations") or []},
+        {"title": "Props", "kind": "props", "items": entity_cards.get("props") or bible.get("props") or []},
+        {
+            "title": "Setting",
+            "kind": "setting",
+            "items": [{
+                "worldDescription": summary.get("foundationExcerpt") or summary.get("storyPremise") or "",
+                "year": "",
+                "technologyLevel": "",
+                "principles": summary.get("thematicThroughLines") or [],
+            }],
+        },
+    ]
+
+
 def _scene_items_from_scene_packs(scene_packs: list[dict[str, Any]], bible: dict[str, Any]) -> list[dict[str, Any]]:
     location_names = _location_name_map_from_bible(bible)
     items: list[dict[str, Any]] = []
@@ -175955,6 +177258,7 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
     bible = _build_outline_bible(project_dir)
     scene_packs = _build_outline_scene_packs(project_dir)
     scene_pack_by_id = {str(pack.get("sceneId") or ""): pack for pack in scene_packs}
+    outline_frames_by_scene = _parse_outline_frames(skeleton_markdown)
 
     def _staging_plan(raw: Any) -> dict[str, Any]:
         if not isinstance(raw, dict):
@@ -176006,6 +177310,7 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
                 "tensionScore": scene.get("tension_score") if scene.get("tension_score") is not None else None,
                 "stagingPlan": staging_plan or None,
                 "scenePack": scene_pack,
+                "frames": outline_frames_by_scene.get(str(scene_id), []),
             }
         )
 
@@ -176013,12 +177318,15 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
     # authoritative structured outline in that window.
     if not items:
         items = _scene_items_from_scene_packs(scene_packs, bible) or _parse_scene_drafts(project_dir)
+        for item in items:
+            item["frames"] = outline_frames_by_scene.get(str(item.get("id") or ""), [])
 
     return {
         "scenes": items,
         "totalScenes": len(items),
         "estimatedDuration": max(0, len(items) * 8),
         "markdown": skeleton_markdown,
+        "outlineSections": _build_outline_sections(skeleton_markdown, items, bible),
         "summary": bible.get("summary") or {},
         "bible": bible,
         "scenePacks": scene_packs,

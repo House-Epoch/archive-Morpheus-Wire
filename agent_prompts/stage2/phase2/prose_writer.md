@@ -16,6 +16,8 @@ You receive:
 - `scene_id` and `scene_metadata` (title, location, time_of_day,
   mood, pacing, cast list, props list, key dialogue hints from
   source)
+- Stage 1 frame blueprints: the authoritative frame order and
+  action/dialogue intent. Do not invent a different frame topology.
 - `world_lock` (era + cultural envelope + consistency directive)
 - `previous_scene_summary` (one-line continuity carry-over)
 - `cast_seeds` (one-sentence seeds for each cast in this scene)
@@ -61,6 +63,10 @@ Structured JSON:
   the scene's `frame_count`, and no two dialogue lines may share
   the same `local_frame`. If two speakers talk in sequence, place
   them on adjacent local frames.
+- If a Stage 1 frame blueprint already marks dialogue or includes a
+  dialogue gist, bind that spoken turn to that exact `local_frame`.
+  Prose can add atmosphere around it, but it cannot move it to a
+  different frame.
 - `cast_id` must be one of this scene's canonical cast ids. The
   assembler will make that speaker visible and mark the frame `| dlg`.
 - One dialogue turn belongs to one individual persona. Never assign a

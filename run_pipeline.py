@@ -4001,6 +4001,21 @@ def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
             f"only {scene_count} explicit ///SCENE tags found; expected {scene_map_count} "
             "from source_files/scene_map.json"
         )
+    scene_tag_matches = list(re.finditer(r"^///SCENE:\s*(.+)$", text, re.MULTILINE))
+    scenes_without_frames: list[str] = []
+    for index, match in enumerate(scene_tag_matches):
+        fields = _parse_pipe_tag_fields(match.group(1))
+        scene_id = fields.get("id") or f"scene_{index + 1:02d}"
+        block_end = scene_tag_matches[index + 1].start() if index + 1 < len(scene_tag_matches) else len(text)
+        scene_block = text[match.end():block_end]
+        if not re.search(r"^///FRAME:\s*", scene_block, re.MULTILINE):
+            scenes_without_frames.append(scene_id)
+    if scenes_without_frames:
+        issues.append(
+            "scene section(s) missing explicit ///FRAME blueprint tags: "
+            + ", ".join(scenes_without_frames[:8])
+            + ("..." if len(scenes_without_frames) > 8 else "")
+        )
 
     placeholder_patterns = (
         r"\(Additional [^)]+ would follow",
@@ -4049,7 +4064,7 @@ def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
     reference_scope_lines = []
     for line in text.splitlines():
         stripped = line.strip()
-        if stripped.startswith("///SCENE:") or stripped.startswith("///SCENE_STAGING:"):
+        if stripped.startswith("///SCENE:") or stripped.startswith("///SCENE_STAGING:") or stripped.startswith("///FRAME:"):
             reference_scope_lines.append(stripped)
         elif stripped.startswith("| start:") or stripped.startswith("| mid:") or stripped.startswith("| end:"):
             reference_scope_lines.append(stripped)
@@ -4108,6 +4123,7 @@ def _synthetic_phase1_cast_tag(cast_id: str, name: str) -> str:
         f"///CAST: id={cast_id} | name={display} | role=supporting | "
         "gender=unspecified | age=adult | build=average | "
         "hair=source-appropriate,source-appropriate,source-appropriate | "
+        "eye=source-appropriate | "
         "skin=source-appropriate | clothing=source-appropriate attire | "
         "clothing_style=source-appropriate | clothing_fabric=source-appropriate | "
         "footwear=practical footwear | accessories=none | "
@@ -4174,6 +4190,10 @@ def _phase1_props_for_scene(summary: str, prop_ids: set[str]) -> list[str]:
     return props
 
 
+def _phase1_tag_value(value: str) -> str:
+    return re.sub(r"\s+", " ", str(value or "").replace("|", " ").strip())
+
+
 def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]:
     """Use scene_map.json as a structural backstop for truncated Stage 1 output."""
     skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
@@ -4191,6 +4211,12 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
         return {"applied": False, "reason": "empty_scene_map"}
 
     scene_count = len(re.findall(r"^///SCENE:\s*", text, re.MULTILINE))
+    scene_tags_for_repair = list(re.finditer(r"^///SCENE:\s*(.+)$", text, re.MULTILINE))
+    scenes_missing_frames = 0
+    for index, match in enumerate(scene_tags_for_repair):
+        block_end = scene_tags_for_repair[index + 1].start() if index + 1 < len(scene_tags_for_repair) else len(text)
+        if not re.search(r"^///FRAME:\s*", text[match.end():block_end], re.MULTILINE):
+            scenes_missing_frames += 1
     needs_repair = scene_count < len(mapped_scenes) or any(
         re.search(pattern, text, re.IGNORECASE)
         for pattern in (
@@ -4199,7 +4225,7 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
             r"Additional .* follow",
             r"Continuing for all",
         )
-    )
+    ) or scenes_missing_frames > 0
     if not needs_repair:
         return {"applied": False, "reason": "not_needed"}
 
@@ -4293,6 +4319,8 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
         cast_states = ",".join(f"{cid}:base" for cid in cast_ids)
         cast_csv = ",".join(cast_ids)
         prop_csv = ",".join(props)
+        frame_count = max(1, _safe_int(raw_scene.get("estimated_frames"), 3) or 3)
+        camera_cycle = ("north", "east", "south", "west", "above", "low")
         scene_blocks.append("")
         scene_blocks.append(
             f"///SCENE: id={scene_id} | title={title} | location={location_id} | "
@@ -4322,23 +4350,48 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
         line_span = ""
         if isinstance(source_lines, list) and len(source_lines) >= 2:
             line_span = f" Source lines {source_lines[0]}-{source_lines[1]}."
-        scene_blocks.append(f"Entry conditions: Source-mapped scene begins at {location_hint}.{line_span}")
-        scene_blocks.append("Beats:")
-        scene_blocks.append(f"1. {summary or title}")
-        scene_blocks.append("2. Stage the scene so every listed individual cast member has separate blocking and continuity.")
-        scene_blocks.append("3. Close on the concrete change described by the source map.")
         dialogue_hints = [
             str(item).strip()
             for item in (raw_scene.get("key_dialogue_hints") or [])
             if str(item).strip()
         ]
+        scene_blocks.append("**Summary")
+        scene_blocks.append(f"Entry: Source-mapped scene begins at {location_hint}.{line_span}")
+        scene_blocks.append(f"Exit: {summary or title}")
+        scene_blocks.append("**Beats")
+        for frame_index in range(1, frame_count + 1):
+            dialogue_hint = ""
+            if dialogue_hints and 1 < frame_index <= len(dialogue_hints) + 1:
+                dialogue_hint = dialogue_hints[frame_index - 2]
+            if frame_count == 1:
+                description = summary or title
+                shot = "wide"
+            elif frame_index == 1:
+                description = f"Establish {location_hint} and the separate positions of {', '.join(cast_ids) or 'the scene subjects'}"
+                shot = "wide"
+            elif frame_index == frame_count:
+                description = f"Close on the concrete change: {summary or title}"
+                shot = "close_up"
+            elif dialogue_hint:
+                description = f"Dialogue turn lands while individual blocking remains clear: {dialogue_hint}"
+                shot = "medium_two_shot" if len(cast_ids) >= 2 else "medium"
+            else:
+                description = "Advance the source-mapped action while preserving separate cast positions and continuity"
+                shot = "medium_two_shot" if len(cast_ids) >= 2 else "medium"
+            scene_blocks.append(
+                f"///FRAME: scene={scene_id} | local_frame={frame_index} | "
+                f"camera={camera_cycle[(frame_index - 1) % len(camera_cycle)]} | "
+                f"shot_type_tag={shot} | location={location_id} | "
+                f"cast={cast_csv} | props={prop_csv} | "
+                f"has_dialogue={'true' if dialogue_hint else 'false'} | "
+                f"dialogue={_phase1_tag_value(dialogue_hint) if dialogue_hint else 'none'} | "
+                f"description={_phase1_tag_value(description)}"
+            )
         if dialogue_hints:
             scene_blocks.append("Dialogue gists:")
             speaker = cast_ids[0] if cast_ids else "unknown"
-            for index, hint in enumerate(dialogue_hints, start=1):
-                scene_blocks.append(
-                    f"///DLG: id=dlg_{scene_id}_{index:02d} | speaker={speaker} | gist={hint}"
-                )
+            for hint in dialogue_hints:
+                scene_blocks.append(f"{speaker}: {_phase1_tag_value(hint)}")
         else:
             scene_blocks.append("Dialogue gists: none")
         scene_blocks.append(f"Exit conditions: {summary or title}")
@@ -5049,7 +5102,10 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
         "Do NOT proceed to Phase 2 or Phase 3. Skeleton ONLY. "
         "Stop after the skeleton is complete and update your state.\n\n"
         "NON-NEGOTIABLE OUTPUT CONTRACT:\n"
-        "- Write every required ///CAST, ///LOCATION, ///LOCATION_DIR, ///PROP, and ///SCENE tag explicitly.\n"
+        "- Write every required ///CAST, ///LOCATION, ///LOCATION_DIR, ///PROP, ///SCENE, and ///FRAME tag explicitly.\n"
+        "- Use renderable section labels in this order where applicable: **Summary, **Beats, **Cast, **Location, **Props, **Setting. Keep canonical /// tags inside those readable blocks so both UI and graph parser see the same data.\n"
+        "- Every scene section must include exact Stage 1 frame blueprints as ///FRAME tags. One ///FRAME tag equals one intended graph frame; Stage 2 may enrich it but must not invent the scene's frame count.\n"
+        "- Do not write legacy numbered [camera: ...] beat lines. Convert every camera beat into ///FRAME: scene=scene_XX | local_frame=N | camera=... | shot_type_tag=... | location=loc_... | cast=cast_id[:state_tag],... | props=prop_id,... | has_dialogue=true|false | dialogue=... | description=...\n"
         "- One cast ID equals one persona/body/voice/continuity track. Split Reporter 1 and Reporter 2 into separate ///CAST tags; named individuals such as Zane must have their own ///CAST tag.\n"
         "- Never use aggregate cast IDs such as cast_reporters, cast_team, cast_all, cast_all_rangers, cast_crowd, cast_students, or cast_guards. True crowds are background action, not cast entities.\n"
         "- If you claim N scenes, you must emit N distinct explicit ///SCENE blocks and N distinct scene sections.\n"

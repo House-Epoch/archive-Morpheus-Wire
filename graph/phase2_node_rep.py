@@ -196,6 +196,7 @@ def _stub_frame_contract(
     n_cast = len(cast_in_frame)
     mood_csv = ", ".join(scene.get("mood") or [])
     pacing = scene.get("pacing") or "measured"
+    stage1_description = str(marker.get("description") or "").strip()
 
     if n_cast >= 3:
         shot = "wide"
@@ -218,7 +219,7 @@ def _stub_frame_contract(
         "frame_id": frame_id,
         "scene_id": sid,
         "local_frame": lf,
-        "action_summary": f"Frame {lf} of {sid}: {pacing} beat in {scene.get('location') or 'scene'}",
+        "action_summary": stage1_description[:220] or f"Frame {lf} of {sid}: {pacing} beat in {scene.get('location') or 'scene'}",
         "video_optimized_prompt_block": (
             f"{shot.lower()} {angle} of {', '.join(cast_in_frame) or 'scene'} "
             f"in {scene.get('location') or 'location'}; "
@@ -331,6 +332,15 @@ def _stub_stager(scene: dict[str, Any]) -> dict[str, Any]:
     too if Tier-2 also fails on these, which is fine — stubs are valid.
     """
     sid = scene.get("scene_id") or ""
+    blueprint_markers = _markers_from_stage1_frame_blueprints(scene)
+    if blueprint_markers:
+        return {
+            "scene_id": sid,
+            "markers": blueprint_markers,
+            "_stage1_frame_blueprints": True,
+            "_stub": True,
+        }
+
     frame_count = int(scene.get("frame_count") or 1)
     cast_in_scene = list(scene.get("cast_in_scene") or [])
     prop_in_scene = list(scene.get("prop_in_scene") or [])
@@ -428,7 +438,7 @@ def _checkpoint_safe_key(value: str) -> str:
 
 def _spawn_checkpoint_namespace(spawn: dict[str, Any]) -> str:
     payload = {
-        "version": 2,
+        "version": 3,
         "scenes": spawn.get("scenes") or [],
         "cast_roster": spawn.get("cast_roster") or [],
         "prop_roster": spawn.get("prop_roster") or [],
@@ -628,6 +638,7 @@ def _synthetic_cast_tag(cast_id: str) -> str:
         f"///CAST: id={cast_id} | name={name} | role=supporting | "
         "gender=unspecified | age=adult | build=average | "
         "hair=source-appropriate,source-appropriate,source-appropriate | "
+        "eye=source-appropriate | "
         "skin=source-appropriate | clothing=source-appropriate attire | "
         "clothing_style=source-appropriate | clothing_fabric=source-appropriate | "
         "footwear=practical footwear | accessories=none | "
@@ -733,6 +744,17 @@ def derive_spawn_manifest(project_dir: Path) -> dict[str, Any]:
             cid for cid in (scene.get("cast_states") or {}).keys()
             if isinstance(cid, str) and cid.startswith("cast_")
         )
+        for blueprint in scene.get("frame_blueprints") or []:
+            if not isinstance(blueprint, dict):
+                continue
+            scene_cast_refs.update(
+                cid for cid in (blueprint.get("cast_in_frame") or [])
+                if isinstance(cid, str) and cid.startswith("cast_")
+            )
+            scene_cast_refs.update(
+                cid for cid in (blueprint.get("cast_states_map") or {}).keys()
+                if isinstance(cid, str) and cid.startswith("cast_")
+            )
     missing_individual_cast_ids = sorted(
         cid for cid in scene_cast_refs
         if cid not in cast_roster and not _is_aggregate_cast_id(cid)
@@ -777,6 +799,21 @@ def derive_spawn_manifest(project_dir: Path) -> dict[str, Any]:
             cid: tag for cid, tag in (scene.get("cast_states") or {}).items()
             if cid in canonical_cast and not _is_aggregate_cast_id(cid)
         }
+        for blueprint in scene.get("frame_blueprints") or []:
+            if not isinstance(blueprint, dict):
+                continue
+            blueprint["cast_in_frame"] = [
+                cid for cid in (blueprint.get("cast_in_frame") or [])
+                if cid in canonical_cast and not _is_aggregate_cast_id(cid)
+            ]
+            blueprint["cast_states_map"] = {
+                cid: tag for cid, tag in (blueprint.get("cast_states_map") or {}).items()
+                if cid in canonical_cast and not _is_aggregate_cast_id(cid)
+            }
+            blueprint["prop_in_frame"] = [
+                pid for pid in (blueprint.get("prop_in_frame") or [])
+                if pid in prop_roster
+            ]
     for scene in scenes:
         scene["scene_pack"] = scene_pack_contexts.get(scene["scene_id"], {})
     frame_budget_total = _node_rep_frame_budget_total(onboarding, len(scenes))
@@ -905,6 +942,235 @@ def _parse_prop_seeds(skeleton: str) -> dict[str, dict[str, str]]:
     return out
 
 
+def _split_csv(value: Any) -> list[str]:
+    return [part.strip() for part in str(value or "").split(",") if part.strip()]
+
+
+def _truthy(value: Any) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "y", "dlg", "dialogue", "spoken"}
+
+
+def _normalize_cam_direction(value: Any, fallback_index: int = 0) -> str:
+    raw = str(value or "").strip().lower()
+    if "→" in raw:
+        raw = raw.split("→", 1)[0].strip()
+    if "->" in raw:
+        raw = raw.split("->", 1)[0].strip()
+    raw = re.sub(r"[^a-z_ -]+", " ", raw)
+    aliases = {
+        "overhead": "above",
+        "top": "above",
+        "high": "above",
+        "ground": "low",
+        "floor": "low",
+    }
+    tokens = [token for token in re.split(r"[\s_-]+", raw) if token]
+    for token in tokens:
+        candidate = aliases.get(token, token)
+        if candidate in CAM_DIRECTION_VOCAB:
+            return candidate
+    return CAM_DIRECTION_VOCAB[fallback_index % len(CAM_DIRECTION_VOCAB)]
+
+
+def _parse_assignment_map(raw: Any) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for item in _split_csv(raw):
+        if "=" in item:
+            key, value = item.split("=", 1)
+        elif ":" in item:
+            key, value = item.split(":", 1)
+        else:
+            continue
+        key = key.strip()
+        value = value.strip()
+        if key and value:
+            out[key] = value
+    return out
+
+
+def _parse_cast_frame_tokens(raw: Any) -> tuple[list[str], dict[str, str]]:
+    cast_ids: list[str] = []
+    state_map: dict[str, str] = {}
+    for item in _split_csv(raw):
+        cid = item
+        state = ""
+        if ":" in item:
+            cid, state = item.split(":", 1)
+        cid = cid.strip()
+        if not cid:
+            continue
+        cast_ids.append(cid)
+        if state.strip():
+            state_map[cid] = state.strip()
+    return cast_ids, state_map
+
+
+def _dialogue_hint_from_fields(fields: dict[str, str]) -> str:
+    for key in ("dialogue", "dialogue_gist", "dlg", "line"):
+        value = str(fields.get(key) or "").strip()
+        if value and value.lower() not in {"0", "false", "none", "no", "silent"}:
+            return value
+    return ""
+
+
+def _frame_blueprint_from_fields(
+    fields: dict[str, str],
+    *,
+    scene_id: str,
+    default_local_frame: int,
+    fallback_index: int,
+) -> dict[str, Any]:
+    try:
+        local_frame = int(fields.get("local_frame") or fields.get("frame") or fields.get("index") or default_local_frame)
+    except (TypeError, ValueError):
+        local_frame = default_local_frame
+
+    cast_ids, state_map = _parse_cast_frame_tokens(fields.get("cast") or fields.get("visible_cast") or "")
+    state_map.update(_parse_assignment_map(fields.get("cast_states") or ""))
+    dialogue_hint = _dialogue_hint_from_fields(fields)
+    has_dialogue = _truthy(fields.get("has_dialogue")) or bool(dialogue_hint)
+    description = (
+        fields.get("description")
+        or fields.get("action")
+        or fields.get("beat")
+        or fields.get("summary")
+        or ""
+    )
+
+    return {
+        "scene_id": fields.get("scene") or fields.get("scene_id") or scene_id,
+        "local_frame": max(1, local_frame),
+        "description": str(description).strip(),
+        "cam_direction": _normalize_cam_direction(
+            fields.get("camera") or fields.get("cam") or fields.get("camera_direction") or fields.get("direction"),
+            fallback_index,
+        ),
+        "shot_type_tag": str(fields.get("shot_type_tag") or fields.get("shot") or "").strip(),
+        "location": str(fields.get("loc") or fields.get("location") or "").strip(),
+        "cast_in_frame": cast_ids,
+        "prop_in_frame": _split_csv(fields.get("props") or fields.get("prop") or fields.get("prop_in_frame") or ""),
+        "cast_states_map": state_map,
+        "looking_at_map": _parse_assignment_map(fields.get("looking_at") or ""),
+        "facing_towards_map": _parse_assignment_map(fields.get("facing_towards") or fields.get("facing") or ""),
+        "eye_direction_map": _parse_assignment_map(fields.get("eye_direction") or fields.get("eyes") or ""),
+        "has_dialogue": has_dialogue,
+        "dialogue": dialogue_hint,
+        "blocking": str(fields.get("blocking") or fields.get("position") or fields.get("positions") or "").strip(),
+        "source": "stage1_frame",
+    }
+
+
+def _legacy_beat_lines(scene_block: str) -> list[str]:
+    lines = scene_block.splitlines()
+    active = False
+    beats: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        lower = stripped.lower()
+        if re.match(r"^(?:#+\s*)?(?:\*\*)?beats\b", lower) or lower == "beats:":
+            active = True
+            continue
+        if active and (
+            re.match(r"^(?:#+\s*)?(?:\*\*)?(dialogue|exit|continuity|visual|summary|cast|location|props|setting)\b", lower)
+            or stripped.startswith("///SCENE:")
+            or stripped.startswith("///SCENE_STAGING:")
+        ):
+            break
+        if active and re.match(r"^\d+\.\s+", stripped):
+            beats.append(stripped)
+    return beats
+
+
+def _parse_frame_blueprints_for_scene(scene_block: str, scene_id: str) -> list[dict[str, Any]]:
+    blueprints: list[dict[str, Any]] = []
+    for match in re.finditer(r"^///FRAME:\s*(.+)$", scene_block, re.M):
+        fields = _parse_tag_fields(match.group(1))
+        frame_scene_id = fields.get("scene") or fields.get("scene_id") or scene_id
+        if frame_scene_id and frame_scene_id != scene_id:
+            continue
+        blueprints.append(
+            _frame_blueprint_from_fields(
+                fields,
+                scene_id=scene_id,
+                default_local_frame=len(blueprints) + 1,
+                fallback_index=len(blueprints),
+            )
+        )
+    if blueprints:
+        return sorted(blueprints, key=lambda item: int(item.get("local_frame") or 0))
+
+    for beat in _legacy_beat_lines(scene_block):
+        m = re.match(r"^(\d+)\.\s*(?:\[camera:\s*([^\]]+)\]\s*)?(.*)$", beat, re.I)
+        if not m:
+            continue
+        local_frame = int(m.group(1))
+        cam_hint = m.group(2) or ""
+        description = (m.group(3) or "").strip()
+        blueprints.append({
+            "scene_id": scene_id,
+            "local_frame": local_frame,
+            "description": description,
+            "cam_direction": _normalize_cam_direction(cam_hint, local_frame - 1),
+            "shot_type_tag": "",
+            "location": "",
+            "cast_in_frame": [],
+            "prop_in_frame": [],
+            "cast_states_map": {},
+            "looking_at_map": {},
+            "facing_towards_map": {},
+            "eye_direction_map": {},
+            "has_dialogue": bool(re.search(r"\b(says|asks|answers|tells|whispers|shouts|speaks|dialogue)\b", description, re.I)),
+            "dialogue": "",
+            "blocking": "",
+            "source": "legacy_beat",
+        })
+    return blueprints
+
+
+def _markers_from_stage1_frame_blueprints(scene: dict[str, Any]) -> list[dict[str, Any]]:
+    blueprints = scene.get("frame_blueprints") or []
+    if not isinstance(blueprints, list) or not blueprints:
+        return []
+
+    scene_cast = [
+        cid for cid in (scene.get("cast_in_scene") or [])
+        if isinstance(cid, str) and not _is_aggregate_cast_id(cid)
+    ]
+    scene_props = [pid for pid in (scene.get("prop_in_scene") or []) if isinstance(pid, str)]
+    markers: list[dict[str, Any]] = []
+    for index, blueprint in enumerate(blueprints, start=1):
+        if not isinstance(blueprint, dict):
+            continue
+        cast_ids = [
+            cid for cid in (blueprint.get("cast_in_frame") or [])
+            if isinstance(cid, str) and not _is_aggregate_cast_id(cid)
+        ] or list(scene_cast)
+        prop_ids = [
+            pid for pid in (blueprint.get("prop_in_frame") or [])
+            if isinstance(pid, str) and pid.startswith("prop_")
+        ] or list(scene_props)
+        local_frame = _coerce_local_frame(blueprint.get("local_frame"), len(blueprints)) or index
+        primary = cast_ids[0] if cast_ids else ""
+        markers.append({
+            "local_frame": local_frame,
+            "cast_in_frame": cast_ids,
+            "prop_in_frame": prop_ids,
+            "cam_direction": _normalize_cam_direction(blueprint.get("cam_direction"), index - 1),
+            "looking_at_map": blueprint.get("looking_at_map") if isinstance(blueprint.get("looking_at_map"), dict) else ({primary: "scene"} if primary else {}),
+            "facing_towards_map": blueprint.get("facing_towards_map") if isinstance(blueprint.get("facing_towards_map"), dict) else ({primary: "forward"} if primary else {}),
+            "eye_direction_map": blueprint.get("eye_direction_map") if isinstance(blueprint.get("eye_direction_map"), dict) else ({primary: "forward"} if primary else {}),
+            "cast_states_map": blueprint.get("cast_states_map") if isinstance(blueprint.get("cast_states_map"), dict) else {},
+            "has_dialogue": bool(blueprint.get("has_dialogue")),
+            "description": str(blueprint.get("description") or "").strip(),
+            "shot_type_tag": str(blueprint.get("shot_type_tag") or "").strip(),
+            "location": str(blueprint.get("location") or "").strip(),
+            "dialogue": str(blueprint.get("dialogue") or "").strip(),
+            "blocking": str(blueprint.get("blocking") or "").strip(),
+            "_stage1_frame_blueprint": True,
+        })
+    return markers
+
+
 def _parse_scene_blocks(
     skeleton: str,
     manifest: dict,
@@ -950,6 +1216,9 @@ def _parse_scene_blocks(
     for idx, m in enumerate(scene_tags, start=1):
         f = _parse_tag_fields(m.group(1))
         sid = f.get("id") or f"scene_{idx:02d}"
+        block_end = scene_tags[idx].start() if idx < len(scene_tags) else len(skeleton)
+        scene_block = skeleton[m.end():block_end]
+        frame_blueprints = _parse_frame_blueprints_for_scene(scene_block, sid)
 
         cast_csv = f.get("cast") or ""
         cast_list = [c.strip() for c in cast_csv.split(",") if c.strip()]
@@ -964,6 +1233,16 @@ def _parse_scene_blocks(
                 cid, tag = entry.split(":", 1)
                 cast_states[cid.strip()] = tag.strip()
 
+        for blueprint in frame_blueprints:
+            for cid in blueprint.get("cast_in_frame") or []:
+                if cid not in cast_list:
+                    cast_list.append(cid)
+            for pid in blueprint.get("prop_in_frame") or []:
+                if pid not in prop_list:
+                    prop_list.append(pid)
+            for cid, tag in (blueprint.get("cast_states_map") or {}).items():
+                cast_states.setdefault(cid, tag)
+
         scenes.append({
             "scene_id": sid,
             "title": f.get("title") or "",
@@ -975,7 +1254,8 @@ def _parse_scene_blocks(
             "cast_in_scene": cast_list,
             "cast_states": cast_states,
             "prop_in_scene": prop_list,
-            "frame_count": per_scene.get(sid, max(1, total_budget // n_scenes)),
+            "frame_count": len(frame_blueprints) if frame_blueprints else per_scene.get(sid, max(1, total_budget // n_scenes)),
+            "frame_blueprints": frame_blueprints,
         })
     return scenes
 
@@ -1049,8 +1329,17 @@ async def _run_scene_stager(
     system_prompt: str,
 ) -> dict[str, Any]:
     sid = scene["scene_id"]
+    blueprint_markers = _markers_from_stage1_frame_blueprints(scene)
+    if blueprint_markers:
+        return {
+            "scene_id": sid,
+            "markers": blueprint_markers,
+            "_stage1_frame_blueprints": True,
+        }
+
     schema = _scene_stager_schema(cast_roster, prop_roster, scene["frame_count"])
     scene_pack = scene.get("scene_pack") or {}
+    frame_blueprints = scene.get("frame_blueprints") or []
     prompt = (
         f"## Scene\n"
         f"scene_id: {sid}\n"
@@ -1064,8 +1353,10 @@ async def _run_scene_stager(
         f"prop_in_scene: {scene.get('prop_in_scene', [])}\n"
         f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:1800]}\n"
         f"\n## Stage 1 Staging Beats\n{_json_excerpt(scene_pack.get('staging_beats'), 1200)}\n"
+        f"\n## Stage 1 Frame Blueprints\n{_json_excerpt(frame_blueprints, 1800)}\n"
         f"\n## World Lock\nera: {world_lock.get('era','')}\n"
-        f"\nReturn EXACTLY {scene['frame_count']} markers."
+        f"\nReturn EXACTLY {scene['frame_count']} markers. If Stage 1 Frame Blueprints are present, "
+        f"preserve their local_frame order, cast, props, camera direction, dialogue intent, and action description; enrich only missing eyeline/facing details."
     )
     async with sem:
         return await llm.generate_json(
@@ -1130,6 +1421,7 @@ async def _run_prose_writer(
     frame_count = int(scene.get("frame_count") or 1)
     schema = _prose_writer_schema(list(scene.get("cast_in_scene") or []), frame_count)
     scene_pack = scene.get("scene_pack") or {}
+    frame_blueprints = scene.get("frame_blueprints") or []
     prompt = (
         f"## Scene\nscene_id: {sid}\n"
         f"title: {scene.get('title','')}\n"
@@ -1141,11 +1433,14 @@ async def _run_prose_writer(
         f"\n## Cast in scene\n{cast_brief}\n"
         f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:2200]}\n"
         f"\n## Stage 1 Dialogue Hints\n{_json_excerpt(scene_pack.get('dialogue_by_speaker'), 1200)}\n"
+        f"\n## Stage 1 Frame Blueprints\n{_json_excerpt(frame_blueprints, 2200)}\n"
         f"\n## World Lock\nera: {world_lock.get('era','')}\n"
         f"cultural_envelope: {(world_lock.get('cultural_envelope') or '')[:400]}\n"
         f"\nDialogue discipline: assign each spoken turn to exactly one local_frame "
         f"from 1..{frame_count}. Do not assign two speakers to the same local_frame; "
-        f"use an empty dialogue_lines array when the scene is silent.\n"
+        f"use an empty dialogue_lines array when the scene is silent. When Stage 1 Frame Blueprints "
+        f"mark dialogue or include dialogue gist text, bind that spoken turn to the matching local_frame "
+        f"instead of inventing a different frame.\n"
     )
     async with sem:
         return await llm.generate_json(
@@ -1312,6 +1607,11 @@ async def _run_frame_contract_writer(
         f"cast_in_frame: {marker.get('cast_in_frame', [])}\n"
         f"prop_in_frame: {marker.get('prop_in_frame', [])}\n"
         f"has_dialogue: {marker.get('has_dialogue')}\n"
+        f"stage1_description: {marker.get('description','')}\n"
+        f"stage1_shot_type_tag: {marker.get('shot_type_tag','')}\n"
+        f"stage1_location_override: {marker.get('location','')}\n"
+        f"stage1_blocking: {marker.get('blocking','')}\n"
+        f"stage1_dialogue_hint: {marker.get('dialogue','')}\n"
         f"\n## Prose context (atmosphere only — do not narrate)\n"
         f"{prose_excerpt}\n"
         f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:900]}\n"
@@ -1393,6 +1693,8 @@ async def _run_per_cast_bundle(
         f"pacing: {scene.get('pacing','')}\n"
         f"cast_in_frame: {marker.get('cast_in_frame', [])}\n"
         f"prop_in_frame: {marker.get('prop_in_frame', [])}\n"
+        f"stage1_frame_description: {marker.get('description','')}\n"
+        f"stage1_blocking: {marker.get('blocking','')}\n"
         f"\n## Contract shell hints (already chosen)\n"
         f"composition.shot: {(contract_shell.get('composition') or {}).get('shot','')}\n"
         f"composition.angle: {(contract_shell.get('composition') or {}).get('angle','')}\n"
@@ -1464,6 +1766,7 @@ async def _run_per_prop_bundle(
         f"narrative_significance: {(prop_seed.get('narrative_significance') or '')[:200]}\n"
         f"\n## Frame context\n"
         f"cast_in_frame: {marker.get('cast_in_frame', [])}\n"
+        f"stage1_frame_description: {marker.get('description','')}\n"
         f"directing.beat_turn: {(contract_shell.get('directing') or {}).get('beat_turn','')}\n"
         + prev_block
     )
@@ -1578,6 +1881,37 @@ def _apply_dialogue_plan_to_stagers(
             d for d in (prose.get("dialogue_lines") or [])
             if isinstance(d, dict) and str(d.get("line") or "").strip()
         ]
+        prose_dialogue_lines = prose.get("dialogue_lines")
+        if not isinstance(prose_dialogue_lines, list):
+            prose_dialogue_lines = []
+            prose["dialogue_lines"] = prose_dialogue_lines
+        existing_dialogue_frames = {
+            _coerce_local_frame(d.get("local_frame"), len(markers))
+            for d in dialogue_lines
+            if isinstance(d, dict)
+        }
+        for index, marker in enumerate(markers):
+            local_frame = _coerce_local_frame(marker.get("local_frame"), len(markers)) or index + 1
+            if local_frame in existing_dialogue_frames:
+                continue
+            hint = str(marker.get("dialogue") or "").strip()
+            if not hint or hint.lower() in {"none", "false", "no", "silent"}:
+                continue
+            cast_id = next((cid for cid in (marker.get("cast_in_frame") or []) if isinstance(cid, str) and cid.startswith("cast_")), "")
+            if not cast_id:
+                cast_id = next((cid for cid in (scene.get("cast_in_scene") or []) if isinstance(cid, str) and cid.startswith("cast_")), "")
+            seed = (spawn.get("cast_seeds") or {}).get(cast_id) or {}
+            synthetic_dialogue = {
+                "local_frame": local_frame,
+                "cast_id": cast_id,
+                "speaker": seed.get("name") or _display_name_from_cast_id(cast_id) if cast_id else "Speaker",
+                "line": hint,
+                "performance_note": "source-indicated",
+                "_stage1_frame_dialogue": True,
+            }
+            prose_dialogue_lines.append(synthetic_dialogue)
+            dialogue_lines.append(synthetic_dialogue)
+            existing_dialogue_frames.add(local_frame)
         marker_by_local = {
             _coerce_local_frame(marker.get("local_frame"), len(markers)) or index + 1: marker
             for index, marker in enumerate(markers)
@@ -1666,6 +2000,9 @@ def _render_frame_text(
             f"{scene.get('title') or scene.get('scene_id') or 'The scene'} holds on "
             f"{', '.join(marker.get('cast_in_frame') or []) or scene.get('location') or 'the location'}."
         )
+    stage1_description = re.sub(r"\s+", " ", str(marker.get("description") or "").strip())
+    if stage1_description:
+        paragraph = f"{stage1_description}. {paragraph}" if paragraph else stage1_description
 
     parts = [paragraph]
     for dialogue in dialogue_lines:
@@ -2575,15 +2912,20 @@ def _render_marker_line(sid: str, marker: dict[str, Any]) -> str:
     look = marker.get("looking_at_map") or {}
     face = marker.get("facing_towards_map") or {}
     eye = marker.get("eye_direction_map") or {}
+    states = marker.get("cast_states_map") or {}
     look_csv = ",".join(f"{k}={v}" for k, v in look.items())
     face_csv = ",".join(f"{k}={v}" for k, v in face.items())
     eye_csv = ",".join(f"{k}={v}" for k, v in eye.items())
+    states_csv = ",".join(f"{k}={v}" for k, v in states.items())
     dlg = " | dlg" if marker.get("has_dialogue") else ""
+    loc = str(marker.get("location") or "").strip()
+    loc_part = f" | loc:{loc}" if loc else ""
+    states_part = f" | cast_states:{states_csv}" if states_csv else ""
     return (
         f"/// cast:{cast_csv} | cam:{cam} | "
         f"looking_at:{look_csv} | "
         f"facing_towards:{face_csv} | "
-        f"eye_direction:{eye_csv}{dlg}\n"
+        f"eye_direction:{eye_csv}{states_part}{loc_part}{dlg}\n"
     )
 
 

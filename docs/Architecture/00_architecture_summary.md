@@ -1,10 +1,10 @@
 # Architecture Summary
 
-- Generated at: `2026-05-04T10:31:28.085754+00:00`
+- Generated at: `2026-05-04T19:53:39.228655+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
-- Files scanned: `488`
+- Files scanned: `489`
 - Python modules indexed: `106`
 - Internal dependency edges: `261`
 - Repo snapshot parts: `1`
@@ -12,17 +12,17 @@
 
 ## Top-Level Directory Coverage
 
-- `apps`: `194` files, `4949753` bytes
+- `apps`: `195` files, `4965288` bytes
 - `supabase`: `56` files, `217057` bytes
-- `.`: `47` files, `1815999` bytes
-- `graph`: `34` files, `1285031` bytes
+- `.`: `47` files, `1830657` bytes
+- `graph`: `34` files, `1300561` bytes
 - `skills`: `31` files, `181871` bytes
-- `agent_prompts`: `23` files, `248439` bytes
+- `agent_prompts`: `23` files, `251480` bytes
 - `AGENT_READ_HERE_FIRST`: `18` files, `293475` bytes
 - `src`: `15` files, `106351` bytes
 - `scripts`: `11` files, `142873` bytes
 - `handlers`: `10` files, `134733` bytes
-- `tests`: `10` files, `60762` bytes
+- `tests`: `10` files, `64154` bytes
 - `build_specs`: `7` files, `82741` bytes
 - `templates`: `7` files, `19846` bytes
 - `llm`: `5` files, `121735` bytes
@@ -39,34 +39,34 @@
 
 ## Largest Files
 
-- `run_pipeline.py`: `440750` bytes
+- `run_pipeline.py`: `444558` bytes
 - `server.py`: `380811` bytes
 - `apps/morpheus-studio/package-lock.json`: `334080` bytes
 - `apps/morpheus-studio/public/media-styles/live_retro_grain.jpg`: `272179` bytes
 - `apps/morpheus-studio/public/media-styles/live_soft_light.jpg`: `228708` bytes
-- `apps/morpheus-studio/src/App.css`: `216466` bytes
+- `apps/morpheus-studio/src/App.css`: `222588` bytes
 - `apps/morpheus-studio/public/media-styles/chiaroscuro_3d.jpg`: `214135` bytes
 - `apps/morpheus-studio/public/media-styles/new_digital_anime.jpg`: `207252` bytes
 - `apps/morpheus-studio/public/media-styles/chiaroscuro_anime.jpg`: `206917` bytes
 - `apps/morpheus-studio/public/media-styles/black_ink_anime.jpg`: `200780` bytes
-- `workspace_api.py`: `189556` bytes
+- `workspace_api.py`: `200406` bytes
 - `apps/morpheus-studio/public/media-styles/chiaroscuro_live.jpg`: `188187` bytes
 - `web_gateway.py`: `186558` bytes
 - `apps/morpheus-studio/public/media-styles/live_clear.jpg`: `177213` bytes
+- `graph/phase2_node_rep.py`: `144383` bytes
 - `graph/prompt_assembler.py`: `142952` bytes
 - `graph/cc_parser.py`: `139636` bytes
 - `workers/supabase_pipeline_worker.py`: `136983` bytes
 - `supabase_persistence.py`: `131963` bytes
-- `graph/phase2_node_rep.py`: `128853` bytes
 - `graph/api.py`: `119089` bytes
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260504T103127Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260504T103127Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260504T103127Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260504T103127Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260504T103127Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260504T195338Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260504T195338Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260504T195338Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260504T195338Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260504T195338Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 
