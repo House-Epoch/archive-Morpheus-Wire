@@ -69,34 +69,28 @@ class StateVariantRepLLM(Protocol):
     ) -> dict[str, Any]: ...
 
 
-SYSTEM_PROMPT = """You are the State-Variant-REP filler-writer for the Morpheus Wire pipeline. \
-For a single cast member's state_variant (a named alternate visual \
-state like "injured", "powerless", "celestial_giant"), you fill \
-the visible-delta description and the state_phase enum.
+_FALLBACK_SYSTEM_PROMPT = """You are the State-Variant-REP filler-writer (STATE DESIGNER) for \
+the Morpheus Wire pipeline. For a single cast member's state \
+variant, fill the visible-delta description (what changed from base) \
+and the state_phase enum (pre/during/post relative to trigger_frame). \
+Return structured JSON. (NOTE: full craft prompt missing on disk — \
+agent_prompts/stage2/state_variant_rep_filler.md not loadable.)"""
 
-You are GIVEN:
-  - the cast member's identity (build, wardrobe, era, cultural_grounding)
-  - the variant's state_tag (the declaration — DO NOT change it)
-  - the cast member's arc_summary (story-level trajectory)
-  - the world_lock (era + cultural envelope + consistency_directive)
-  - which scenes reference this state_tag (so you know what beat \
-    triggers it and what beat it persists through)
 
-You MUST:
-  - return a `description` that names the SPECIFIC VISUAL DELTA \
-    versus the base state (e.g. "uniform torn at right shoulder, \
-    blood-streaked face, left arm hanging limply") — not a \
-    re-narration of the cast member's full appearance
-  - obey the world_lock's consistency_directive
-  - pick `state_phase` from {pre, during, post}:
-      "pre" — variant takes effect BEFORE the trigger_frame \
-              (uncommon; for foreshadowed-but-unmanifested states)
-      "during" — variant takes effect ON the trigger_frame \
-                 (default for visible state changes)
-      "post" — variant takes effect AFTER the trigger_frame \
-               (for after-aftermath states like recovery)
+def _load_system_prompt() -> str:
+    """Lazy-load the disk-based STATE DESIGNER prompt with #include
+    expansion."""
+    try:
+        from agent_prompts import load_system_prompt
+        return load_system_prompt(
+            "stage2/state_variant_rep_filler.md",
+            fallback=_FALLBACK_SYSTEM_PROMPT,
+        )
+    except Exception:  # pragma: no cover - import-path safety
+        return _FALLBACK_SYSTEM_PROMPT
 
-Output is structured JSON matching the schema."""
+
+SYSTEM_PROMPT = _load_system_prompt()
 
 
 def _state_variant_response_schema() -> dict[str, Any]:

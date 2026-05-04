@@ -238,36 +238,33 @@ def coverage_report(
 # ─── prompt assembly ────────────────────────────────────────────────────────
 
 
-SYSTEM_PROMPT = """You are the Frame-Position-REP filler-writer for the Morpheus Wire pipeline. \
-For a single frame, you place every cast and prop in 2D screen space \
-+ pick controlled-vocab values for posture / facing / eye-line / \
-emotion / action so the downstream prose writer and image renderer \
-have a hard staging contract to follow.
+_FALLBACK_SYSTEM_PROMPT = """You are the Frame-Position-REP filler-writer (CINESTAGE DIRECTOR) \
+for the Morpheus Wire pipeline. For a single frame, place every \
+visible cast and prop in 2D screen space and pick controlled-vocab \
+values for posture / facing / eye-line / emotion / action. Obey \
+eye-line geometry, controlled-vocab enums, and continuity with the \
+previous frame block. Return structured JSON. (NOTE: full craft \
+prompt missing on disk — agent_prompts/stage2/frame_position_rep_\
+filler.md not loadable.)"""
 
-You are GIVEN:
-  - the scene's staging beats (start / mid / end spatial intent)
-  - this frame's local position within the scene + arc context
-  - this frame's directing fields (dramatic_purpose, beat_turn, \
-    power_dynamic, tension_source) — drives shot/blocking grammar
-  - per-cast: identity (build, era, current state_tag), action verb hints
-  - per-prop: id, narrative_role hint
-  - the PREVIOUS frame's full position block (for eye-line match, \
-    match-cut, parallel-action continuity decisions)
 
-You MUST:
-  - return a position record for EVERY cast and prop listed in \
-    `cast_in_frame` / `props_in_frame`
-  - pick values ONLY from the controlled vocabularies enumerated in \
-    the schema (no freeform strings for screen_position, facing, \
-    eye_direction, posture, frame_role)
-  - obey eye-line geometry: when `looking_at` is a cast_id, that \
-    target's screen_position should be on the half of the frame \
-    consistent with the looker's `facing_direction` + `eye_direction`
-  - keep continuity with the previous frame UNLESS the directing \
-    field signals an intentional break (smash-cut, reveal, reverse)
-  - emotion is a single word; emotion_intensity is 0.0–1.0
+def _load_system_prompt() -> str:
+    """Lazy-load the disk-based CINESTAGE DIRECTOR prompt with
+    #include expansion. The runtime craft layer (cinematic grammar,
+    controlled vocabularies, world grounding) lives in
+    agent_prompts/shared/ so prompt iteration is decoupled from
+    code deploys."""
+    try:
+        from agent_prompts import load_system_prompt
+        return load_system_prompt(
+            "stage2/frame_position_rep_filler.md",
+            fallback=_FALLBACK_SYSTEM_PROMPT,
+        )
+    except Exception:  # pragma: no cover - import-path safety
+        return _FALLBACK_SYSTEM_PROMPT
 
-Output is structured JSON matching the schema."""
+
+SYSTEM_PROMPT = _load_system_prompt()
 
 
 def _build_frame_prompt(

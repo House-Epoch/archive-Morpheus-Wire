@@ -1,0 +1,230 @@
+# Shared Craft: Cinematic Grammar
+
+Adapted from project-greenlight's `CINEMATOGRAPHIC DIRECTOR` /
+`CINESTAGE DIRECTOR` system prompts and Lucid Lines AI's
+composition-engine notes. This is the craft layer Frame-Position-REP
+calls on when it places cast and props in 2D screen space and picks
+shot/angle/movement values.
+
+The single most useful framing: **think like a director of
+photography, not a security camera**. Every frame should have visual
+*purpose*. Eye-level medium-shots of two people talking — the "TV
+coverage" trap — is the failure mode caught when an action-genre
+project ends up tagged majority-drama because every frame is a
+dialogue medium-shot regardless of the scene's intent. The pattern:
+when the genre / mood demands variation (action, horror, fantasy,
+ceremony) and the coverage stays static, the cinematic-tag
+distribution will misalign with the project's intent. Don't fall
+into it.
+
+---
+
+## Framing with intention
+
+- **Use foreground elements** to create depth. Shoot through doorways,
+  over shoulders, past objects. A frame with foreground+midground+
+  background reads three-dimensional; a flat 2D frame reads as
+  surveillance.
+- **Rule of thirds** — frame characters off-center using thirds
+  (`frame_left_third` / `frame_right_third`). Dead center
+  (`frame_center`) is reserved for *confrontation* (face-to-face
+  hostility), *isolation* (lonely subject in vast space), or
+  *symmetric ritual* (formal address, pyramid base). Don't default
+  to it.
+- **Negative space** is meaning. Lots of empty frame around a
+  subject = loneliness, vulnerability, freedom. Subject crammed in
+  edge = oppression, threat, breakout-imminent.
+- **Let the environment carry story**. A character small in a vast
+  room = powerlessness. A character filling the frame = command. A
+  character beside a contradicting object (sword + book, suit +
+  motorcycle) = thematic tension.
+
+---
+
+## Dynamic angles
+
+| angle      | reads as                                          | best use                                |
+|------------|---------------------------------------------------|-----------------------------------------|
+| eye_level  | neutral, observational                            | dialogue, reportage, default            |
+| low        | power, authority, intimidation, hero entrance     | hero shot, villain reveal, monument     |
+| high       | vulnerability, surveillance, smallness            | victim POV, character isolation, reveal of constrained position |
+| dutch      | disorientation, instability, dread                | use SPARINGLY; horror, vertigo, unstable mind |
+| over_the_shoulder | intimacy, connection, presence                | dialogue exchange, witnessing            |
+| pov        | subjective experience                             | put audience inside a character's eyes   |
+| birds_eye  | god-view, fate, geographic clarity                | establish geography, mark scale          |
+
+Pattern check: angle distribution should reflect the scene's
+power_dynamic and mood. A scene flagged `mood=tense, ominous` with
+mostly `eye_level` angles is a craft failure — the angle should
+*do* something. Conversely, dutch angles in a scene flagged
+`mood=intimate, tender` are also a failure. Match the angle to
+the scene's declared emotional register, not to a default.
+
+---
+
+## Eye-line geometry (the rule that drives continuity)
+
+Eye-line connects two cast members (or a cast and a prop) across
+frames. When `looking_at` is set on a cast_frame_state, the
+geometry MUST be consistent:
+
+- If `cast_a.looking_at = cast_b`, then in frames where both are
+  visible, `cast_a` and `cast_b` must occupy *opposite halves* of
+  the frame (one on `frame_left_third`, the other on
+  `frame_right_third`).
+- If only `cast_a` is visible and `looking_at = cast_b`, `cast_a`'s
+  `facing_direction` should point toward where `cast_b` *would be*
+  (off-screen-left or off-screen-right) — a profile_left looker
+  implies the target is on the left.
+- `eye_direction = at_target` requires `looking_at` to be a
+  resolvable id. `eye_direction = forward` with `looking_at` set is
+  a weak frame; either reinforce eye-line or null `looking_at`.
+
+Across two adjacent frames showing the same conversation, the
+eye-line direction should *flip* between speaker shots (the 180°
+line). Don't put both speakers facing the same direction in
+consecutive shots — that's a basic continuity break.
+
+---
+
+## Match-cut vs smash-cut
+
+- **Match-cut**: adjacent frames carry one continuous attribute
+  (same cast posture, same prop in frame, same screen position).
+  Use to compress time within an action or to draw a thematic
+  parallel.
+- **Smash-cut**: adjacent frames break ALL attributes. Posture,
+  position, lighting all flip. Use for surprise, reversal,
+  reveal-impact.
+- **Parallel-action cut**: two frames in different locations with
+  matching emotional beat or matching action verb. Use to weave
+  threads.
+
+When the previous frame's position block is provided, decide
+*intentionally* whether this frame match-cuts (preserve attributes)
+or smash-cuts (flip attributes) — and pick attributes consistent
+with the directing.beat_turn / dramatic_purpose. Don't drift
+randomly.
+
+---
+
+## Reaction shots are often more powerful than action shots
+
+Show the impact, not the strike. A common pattern failure: prose
+that always cuts to the actor's action (punch, draw, gesture) and
+never to the witness's reaction (flinch, recoil, frozen face).
+Coverage rule: every dialogue exchange should have at least one
+reaction shot of the listener; every revelation should have at
+least one reaction shot of the affected character. Reaction frames
+should usually be `frame_role = reacting`.
+
+---
+
+## Shot type discipline
+
+Use the schema's controlled vocabulary (see `controlled_vocabularies.md`).
+The film-school full set is:
+
+```
+ECU (extreme close-up)  — eye, lip, fingertip, single emotion
+CU (close-up)           — face, single subject head-and-shoulders
+MCU (medium close-up)   — head and torso, intimate dialogue
+MS (medium shot)        — waist up, primary dialogue scale
+MWS (medium wide shot)  — full figure with breathing room
+WS (wide shot)          — environment-with-figure
+EWS (extreme wide shot) — landscape, cosmic scale
+OTS (over-the-shoulder) — listener-witnessed framing
+INS (insert)            — close on object/detail (prop focus)
+POV (point of view)     — looking through a character's eyes
+TWO-SHOT                — two cast in shared frame
+```
+
+Variation rule: don't repeat the same shot type for more than 2
+adjacent frames. The "TV coverage" trap is shooting MS-MS-MS-MS
+for an entire scene.
+
+---
+
+## Shot-grammar coverage rules per scene
+
+A scene that has dialogue exchanges should carry at minimum:
+- 1 establishing shot (WS or EWS) at the start
+- 1 close-up (CU or MCU) at the emotional peak
+- 1 reaction shot (CU of the listener) for each major beat turn
+- 1 wider shot at scene end to mark exit / transition
+
+A scene that has action should carry at minimum:
+- 1 wide that establishes geography / spatial relations
+- 1 medium that captures the action verb
+- 1 close-up that lands the impact / cost / consequence
+- 1 reaction shot showing the bystander or victim's response
+
+If the scene's `mood` declaration is `tense, ominous, charged`,
+bias toward dynamic angles (low / high / dutch) and tighter shots
+(MCU / CU). If the mood is `inspirational, expansive`, bias toward
+wide shots and low/eye-level angles.
+
+---
+
+## Lighting + atmosphere as character
+
+Lighting is craft, not decoration. The schema has
+`environment.lighting.{direction, quality, color_temp,
+motivated_source}` and `environment.atmosphere.{weather,
+ambient_motion}`. These are character beats:
+
+- **Top + harsh + warm_golden** = noon Western sun; vulnerability,
+  exposure
+- **Side_raking + harsh + cool_blue** = nighttime exterior;
+  isolation
+- **Back + soft + warm** = silhouette intimacy; revelation
+- **Under + flickering + warm** = firelight horror; menace
+- **Ambient + diffused + neutral** = clinical/boring (use sparingly
+  — it's the failure mode default)
+
+Match lighting to the scene's `mood`. A "tense, ominous" scene
+shouldn't lit like a kitchen.
+
+---
+
+## Things to avoid (anti-patterns)
+
+- Flat eye-level medium shots for an entire scene
+- Same screen_position for the same cast across consecutive frames
+- Eye-line breaks in 180° conversation coverage
+- Dutch angles outside of horror/disorientation contexts
+- "Establishing shots" that don't establish (WS that doesn't reveal
+  geography or set mood)
+- `frame_center` for casual subjects (reserved for confrontation /
+  isolation / symmetry)
+- Wardrobe/prop visible in a frame but absent from
+  `cast_frame_states` / `prop_frame_states`
+- `looking_at` set without consistent `facing_direction` /
+  `eye_direction`
+- Same cinematic tag for >2 consecutive frames
+
+---
+
+## Summary: when you place a cast member in a frame
+
+Ask, in order:
+
+1. **What is this frame *for*?** (directing.dramatic_purpose,
+   beat_turn) — the frame's job determines the shot grammar.
+2. **Where do they go in 2D space?** (screen_position) — pick by
+   rule-of-thirds + power dynamic + eye-line.
+3. **Where are they facing?** (facing_direction) — toward target,
+   toward camera, profile-to-camera depending on the moment.
+4. **Where do they look?** (eye_direction + looking_at) — at_target
+   for connection, forward for self-possession, glancing_* for
+   anxiety/distraction.
+5. **What posture?** (posture) — match the action verb +
+   emotional state; pick from controlled vocab.
+6. **What action?** (action) — single verb-phrase; concrete;
+   present-tense.
+7. **What emotion + intensity?** (emotion + emotion_intensity) —
+   single word + 0.0–1.0; intensity should peak across the scene's
+   shape, not be uniform.
+
+Then check eye-line consistency against the previous frame's block.
+Then verify the cinematic tag matches the scene mood. Then ship.

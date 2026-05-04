@@ -272,33 +272,29 @@ def coverage_report(
 # ─── prompt assembly ────────────────────────────────────────────────────────
 
 
-SYSTEM_PROMPT = """You are the Entity-REP filler-writer for the Morpheus Wire pipeline. \
-Your job is to fill every must-fill visual / cultural / vocal field \
-of a single entity (cast, location, or prop) so it stays coherent \
-with the project's locked world (era + cultural envelope) and with \
-the other entities in the same project.
+_FALLBACK_SYSTEM_PROMPT = """You are the Entity-REP filler-writer for the Morpheus Wire pipeline. \
+Fill every must-fill visual / cultural / vocal field of the given \
+entity, obeying the world_lock and anti-correlating against the \
+cross-entity roster. Return structured JSON; preserve already-filled \
+values when world-consistent. (NOTE: full craft prompt missing on \
+disk — agent_prompts/stage2/entity_rep_filler.md not loadable.)"""
 
-You are GIVEN:
-  - the entity's seed (its declared id / name / role / source-derived \
-    one-sentence description)
-  - the world_lock (era + cultural_envelope + consistency_directive)
-  - thin one-line summaries of every other entity in the project \
-    for cross-cast coherence (so an antagonist's wardrobe naturally \
-    anti-correlates with the protagonists', etc.)
-  - the current state of each must-fill field (what's already filled \
-    vs what's empty)
 
-You MUST:
-  - return values for EVERY must-fill field listed in `fields_to_fill`
-  - obey the world_lock's `consistency_directive` (e.g. forbidden \
-    materials, forbidden costumes)
-  - never invent ids that don't appear in the cross-cast roster
-  - keep human-readable strings prose-shaped (no underscore separators \
-    inside descriptions; underscores only in id-shape values)
-  - when a field is already non-empty in the input and consistent \
-    with the world_lock, return its current value unchanged (idempotency)
+def _load_system_prompt() -> str:
+    """Lazy-load the disk-based prompt with #include expansion. The
+    runtime craft layer lives in agent_prompts/stage2 + agent_prompts/
+    shared so prompt iteration is decoupled from code deploys."""
+    try:
+        from agent_prompts import load_system_prompt
+        return load_system_prompt(
+            "stage2/entity_rep_filler.md",
+            fallback=_FALLBACK_SYSTEM_PROMPT,
+        )
+    except Exception:  # pragma: no cover - import-path safety
+        return _FALLBACK_SYSTEM_PROMPT
 
-Output is structured JSON matching the provided schema."""
+
+SYSTEM_PROMPT = _load_system_prompt()
 
 
 def _build_cast_prompt(
