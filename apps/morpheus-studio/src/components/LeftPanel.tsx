@@ -10,7 +10,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import type { Entity } from '../types';
-import { SceneOutlineCard } from './SceneOutlineCard';
+import { OutlineSectionBlocks } from './OutlineSectionBlocks';
 import { PROJECT_TABS, isTabPopulated, tabUnlockHint } from '../lib/projectTabs';
 
 export function LeftPanel() {
@@ -53,25 +53,34 @@ export function LeftPanel() {
 
   const renderContent = () => {
     switch (activeTab) {
-      case 'outline':
+      case 'outline': {
+        const outlineReady = isTabPopulated('outline', {
+          skeletonPlan,
+          scriptText,
+          cast,
+          locations,
+          props,
+          storyboardFrames,
+          timelineFrames,
+          finalExport: reports?.finalExport ?? null,
+        });
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="skeleton-viewer">
-              {skeletonPlan ? (
-                skeletonPlan.scenes.map((scene) => (
-                  <SceneOutlineCard key={scene.id} scene={scene} entities={entities} compact />
-                ))
+              {outlineReady ? (
+                <OutlineSectionBlocks sections={skeletonPlan?.outlineSections} />
               ) : (
                 <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>
-                  <p>No outline generated yet.</p>
+                  <p>Outline is still writing.</p>
                   <p style={{ fontSize: '13px', marginTop: '8px' }}>
-                    The agent will create a scene breakdown based on your concept.
+                    The first readable version appears after the full structure lands.
                   </p>
                 </div>
               )}
             </div>
           </div>
         );
+      }
 
       case 'script':
         return (

@@ -72,7 +72,7 @@ function renderItem(
 ) {
   const focusItem = focusItemFor(section, item, index);
   const title = textValue(item.name) || textValue(item.title) || textValue(item.sceneId) || `${section.kind} ${index + 1}`;
-  const showTitle = section.kind !== 'summary' && Boolean(title);
+  const showTitle = !['summary', 'beats'].includes(section.kind) && Boolean(title);
   const hiddenKeys = [
     'id',
     'cast_id',
@@ -106,12 +106,42 @@ function renderItem(
     onFocusItem ? 'is-focusable' : '',
     focusedItemId && focusedItemId === focusItem.id ? 'is-focused' : '',
   ].filter(Boolean).join(' ');
-  const content = (
+  const summaryEntry = textValue(item.entry);
+  const summaryExit = textValue(item.exit);
+  const beatFrame = textValue(item.localFrame) || String(index + 1);
+  const beatScene = textValue(item.sceneNumber);
+  const beatDescription = textValue(item.description) || textValue(item.camera);
+  const beatDialogue = textValue(item.dialogue);
+  const beatShot = textValue(item.shotTypeTag);
+  const beatLocation = textValue(item.locationId);
+  const beatCast = textValue(item.cast);
+  const beatBlocking = textValue(item.blocking);
+
+  const content = section.kind === 'summary' ? (
+    <div className="outline-summary-card">
+      <p>{[summaryEntry, summaryExit].filter(Boolean).join(' ')}</p>
+    </div>
+  ) : section.kind === 'beats' ? (
+    <div className="outline-event-card">
+      <div className="outline-event-topline">
+        <span>{beatScene ? `S${beatScene}` : 'Scene'}</span>
+        <strong>F{beatFrame}</strong>
+        {beatShot ? <em>{beatShot}</em> : null}
+      </div>
+      {beatDescription ? <p className="outline-event-action">{beatDescription}</p> : null}
+      {beatDialogue ? <p className="outline-event-dialogue">{beatDialogue}</p> : null}
+      <div className="outline-event-meta">
+        {beatLocation ? <span>{beatLocation}</span> : null}
+        {beatCast ? <span>{beatCast}</span> : null}
+      </div>
+      {beatBlocking ? <p className="outline-event-blocking">{beatBlocking}</p> : null}
+    </div>
+  ) : (
     <>
       {showTitle ? <div className="outline-section-item-title">{title}</div> : null}
       {bodyKeys.length > 0 && (
         <div className="outline-section-item-fields">
-          {bodyKeys.slice(0, section.kind === 'summary' ? 2 : 6).map((key) => (
+          {bodyKeys.slice(0, 4).map((key) => (
             <div key={key}>
               <span>{labelFromKey(key)}</span>
               <p>{textValue(item[key])}</p>
@@ -183,7 +213,7 @@ export function OutlineSectionBlocks({ sections = [], focusedItemId = null, onFo
         <section key={`${section.kind}-${section.title}`} className="outline-section-block" aria-label={section.title}>
           <div className="outline-section-items">
             {section.items
-              .slice(0, section.kind === 'beats' ? 120 : 24)
+              .slice(0, section.kind === 'beats' ? 160 : 32)
               .map((item, index) => renderItem(section, item, index, onFocusItem, focusedItemId))}
           </div>
         </section>

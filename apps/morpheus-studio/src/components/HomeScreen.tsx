@@ -3,8 +3,6 @@ import { useMorpheusStore } from '../store';
 import API from '../services/api';
 import {
   ArrowRight,
-  ChevronDown,
-  ChevronUp,
   Clock3,
   ImagePlus,
   Link as LinkIcon,
@@ -124,6 +122,7 @@ export function HomeScreen() {
   const [renameDraft, setRenameDraft] = useState('');
   const [uploadingCoverId, setUploadingCoverId] = useState<string | null>(null);
   const [coverDragOverId, setCoverDragOverId] = useState<string | null>(null);
+  const [coverCacheBusters, setCoverCacheBusters] = useState<Record<string, number>>({});
   const [shareToastId, setShareToastId] = useState<string | null>(null);
 
   const handleRenameProject = useCallback(
@@ -177,6 +176,7 @@ export function HomeScreen() {
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
         }
+        setCoverCacheBusters((prev) => ({ ...prev, [projectId]: Date.now() }));
         // Bust the cover image cache for this project so the new one
         // shows up immediately.
         setDisplayProjects((prev) => prev.map((p) => ({ ...p })));
@@ -190,7 +190,6 @@ export function HomeScreen() {
     },
     [],
   );
-  const [showAllProjects, setShowAllProjects] = useState(false);
   const [lastOpenedProjectId, setLastOpenedProjectId] = useState<string | null>(() =>
     getStoredProjectId(LAST_OPENED_PROJECT_KEY),
   );
@@ -444,19 +443,15 @@ export function HomeScreen() {
     () => sortedProjects.filter((project) => project.id !== featuredProject?.id),
     [featuredProject?.id, sortedProjects],
   );
-  // Show every non-featured project in the directory by default. The
-  // old "Browse all" affordance is kept as a compact/expanded toggle
-  // (collapse to RECENT_PROJECT_LIMIT on user click) but the initial
-  // render exposes the full list so a returning user sees the whole
-  // portfolio without a second interaction.
-  const visibleProjects = showAllProjects
-    ? recentProjects.slice(0, RECENT_PROJECT_LIMIT)
-    : recentProjects;
-  const hasHiddenProjects = recentProjects.length > RECENT_PROJECT_LIMIT;
+  const visibleProjects = recentProjects;
 
   const getProjectCover = (index: number) => PROJECT_COVERS[index % PROJECT_COVERS.length];
-  const coverForProject = (project: Project, index: number) =>
-    withBridgeAccessToken(project.coverImageUrl) || getProjectCover(index);
+  const coverForProject = (project: Project, index: number) => {
+    const primary = withBridgeAccessToken(project.coverImageUrl);
+    const bust = coverCacheBusters[project.id];
+    if (!primary) return getProjectCover(index);
+    return bust ? `${primary}${primary.includes('?') ? '&' : '?'}coverUpload=${bust}` : primary;
+  };
 
   const formatDate = (date: Date) =>
     new Intl.DateTimeFormat('en-US', {
@@ -792,16 +787,6 @@ export function HomeScreen() {
               >
                 {isManageMode ? 'Done' : 'Manage projects'}
               </button>
-              {hasHiddenProjects ? (
-                <button
-                  type="button"
-                  className="btn-secondary directory-browse-toggle"
-                  onClick={() => setShowAllProjects((value) => !value)}
-                >
-                  {showAllProjects ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
-                  {showAllProjects ? 'Show all' : 'Show fewer'}
-                </button>
-              ) : null}
             </div>
           </div>
 

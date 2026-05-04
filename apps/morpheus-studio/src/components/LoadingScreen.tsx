@@ -17,6 +17,10 @@ interface LoadingScreenProps {
   // the access boot flow to display auth progress ("Verifying whitelist…")
   // while the rest of the cycle continues after the first dwell.
   message?: string;
+  headlineItems?: HeadlineItem[];
+  compact?: boolean;
+  showProgress?: boolean;
+  bottomNote?: string;
   // Total expected duration in seconds for the ambient progress line. The
   // line fills to 100 % over this window. 34 s matches the loader's original
   // "warming the wire" arc.
@@ -24,7 +28,7 @@ interface LoadingScreenProps {
 }
 
 type HeadlineKind = 'title' | 'snippet' | 'tip';
-interface HeadlineItem {
+export interface HeadlineItem {
   kind: HeadlineKind;
   kicker?: string;
   text: string;
@@ -121,15 +125,20 @@ const ECHO_CONFIG = Array.from({ length: ECHO_COUNT }, (_, i) => {
 
 export function LoadingScreen({
   message,
+  headlineItems,
+  compact = false,
+  showProgress = true,
+  bottomNote = 'Dream · Connect · Build',
   totalDurationSeconds = 34,
 }: LoadingScreenProps) {
   // Build the headline cycle. If a `message` is provided, prepend it as the
   // first title so the dwell opens with the authentication context the caller
   // asked us to show — then fall through to the rotating tips.
   const headline = useMemo<HeadlineItem[]>(() => {
-    if (!message) return HEADLINE_DEFAULT;
-    return [{ kind: 'title', text: escapeHtml(message) }, ...HEADLINE_DEFAULT];
-  }, [message]);
+    const base = headlineItems && headlineItems.length > 0 ? headlineItems : HEADLINE_DEFAULT;
+    if (!message) return base;
+    return [{ kind: 'title', text: escapeHtml(message) }, ...base];
+  }, [headlineItems, message]);
 
   const [hlIdx, setHlIdx] = useState(0);
   const [progress, setProgress] = useState(0);
@@ -262,7 +271,11 @@ export function LoadingScreen({
   }, [totalDurationSeconds]);
 
   return (
-    <section className="mw-loader" aria-label="Loading Morpheus Wire" aria-live="polite">
+    <section
+      className={`mw-loader ${compact ? 'mw-loader-compact' : ''}`.trim()}
+      aria-label="Loading Morpheus Wire"
+      aria-live="polite"
+    >
       {/* The faint full-bleed BrandBackdrop ribbon was removed —
           it competed with the centered featured ribbon for attention.
           Now the only animated brand element on this screen is the
@@ -380,13 +393,15 @@ export function LoadingScreen({
             ))}
           </div>
 
-          <div className="mw-loader-progress" role="presentation">
-            <div className="mw-loader-progress-fill" style={{ width: `${(progress * 100).toFixed(1)}%` }} />
-          </div>
+          {showProgress ? (
+            <div className="mw-loader-progress" role="presentation">
+              <div className="mw-loader-progress-fill" style={{ width: `${(progress * 100).toFixed(1)}%` }} />
+            </div>
+          ) : null}
         </main>
 
         <footer className="mw-loader-bottom">
-          <div className="mw-loader-bottom-note">Dream · Connect · Build</div>
+          <div className="mw-loader-bottom-note">{bottomNote}</div>
           <div className="mw-loader-bottom-right">
             <span>
               <span className="mw-loader-bottom-dot" /> Guided build

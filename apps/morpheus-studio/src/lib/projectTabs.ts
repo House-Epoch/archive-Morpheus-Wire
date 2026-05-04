@@ -29,7 +29,7 @@ export interface ProjectTabDef {
 
 export const PROJECT_TABS: ProjectTabDef[] = [
   { id: 'outline', label: 'Outline', icon: FileText },
-  { id: 'script', label: 'Script', icon: Scroll },
+  { id: 'script', label: 'Shot List', icon: Scroll },
   { id: 'cast', label: 'Cast', icon: Users },
   { id: 'locations', label: 'Locations', icon: MapPin },
   { id: 'props', label: 'Props', icon: Package },
@@ -38,7 +38,11 @@ export const PROJECT_TABS: ProjectTabDef[] = [
 ];
 
 export interface TabPopulationContext {
-  skeletonPlan: { scenes?: Array<unknown>; markdown?: string | null } | null | undefined;
+  skeletonPlan: {
+    scenes?: Array<unknown>;
+    markdown?: string | null;
+    outlineSections?: Array<{ kind?: string; items?: Array<Record<string, unknown>> }>;
+  } | null | undefined;
   scriptText: string | null | undefined;
   cast: Array<unknown>;
   locations: Array<unknown>;
@@ -51,13 +55,21 @@ export interface TabPopulationContext {
 export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boolean {
   switch (tabId) {
     case 'outline': {
-      const scenes = ctx.skeletonPlan?.scenes ?? [];
-      return Array.isArray(scenes) && scenes.length > 0
-        ? true
-        : Boolean((ctx.skeletonPlan?.markdown ?? '').trim());
+      const sections = ctx.skeletonPlan?.outlineSections ?? [];
+      const sectionHasItems = (kind: string) =>
+        sections.some((section) => section.kind === kind && Array.isArray(section.items) && section.items.length > 0);
+      const hasStructuredOutline =
+        sectionHasItems('summary') &&
+        sectionHasItems('beats') &&
+        sectionHasItems('cast') &&
+        sectionHasItems('locations');
+      return hasStructuredOutline;
     }
     case 'script':
-      return Boolean((ctx.scriptText ?? '').trim());
+      return Boolean((ctx.scriptText ?? '').trim()) ||
+        Boolean(ctx.skeletonPlan?.outlineSections?.some((section) =>
+          section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
+        ));
     case 'cast':
       return ctx.cast.length > 0;
     case 'locations':
@@ -78,7 +90,7 @@ export function tabUnlockHint(tabId: TabType): string {
     case 'outline':
       return 'Outline unlocks once Phase 1 generates the scene plan.';
     case 'script':
-      return 'Script unlocks once Phase 2 finishes the prose pass.';
+      return 'Shot List unlocks once Phase 2 finishes the prose pass.';
     case 'cast':
       return 'Cast unlocks once Phase 1 names the characters.';
     case 'locations':

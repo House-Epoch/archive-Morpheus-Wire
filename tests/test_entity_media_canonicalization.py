@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.machinery
 import importlib.util
 import os
+import asyncio
 from io import BytesIO
 from pathlib import Path
 
@@ -117,3 +118,44 @@ def test_phase4_existing_asset_uses_latest_sibling_and_canonicalizes_to_png(tmp_
     assert not uploaded_jpeg.exists()
     with Image.open(canonical_png) as image:
         assert image.format == "PNG"
+
+
+def test_cast_variant_generation_serializes_prompts_per_cast(tmp_path: Path, monkeypatch) -> None:
+    module = _load_graph_generate_assets_module()
+    active: dict[str, int] = {}
+    max_active: dict[str, int] = {}
+    calls: list[str] = []
+
+    async def fake_generate_one(client, item, *, run_id: str = "", phase: str = ""):
+        cast_id = item["entity_id"]
+        active[cast_id] = active.get(cast_id, 0) + 1
+        max_active[cast_id] = max(max_active.get(cast_id, 0), active[cast_id])
+        calls.append(f"{cast_id}:{item['variant_tag']}")
+        await asyncio.sleep(0.01)
+        active[cast_id] -= 1
+        return {
+            "success": True,
+            "category": "cast_variant",
+            "entity_id": cast_id,
+            "variant_tag": item["variant_tag"],
+            "path": str(tmp_path / f"{cast_id}_{item['variant_tag']}.png"),
+        }
+
+    monkeypatch.setattr(module, "generate_cast_variant_one", fake_generate_one)
+
+    success, failed, results = asyncio.run(
+        module.generate_cast_variant_batch(
+            [
+                {"entity_id": "cast_a", "variant_tag": "wet"},
+                {"entity_id": "cast_a", "variant_tag": "dirty"},
+                {"entity_id": "cast_b", "variant_tag": "formal"},
+            ],
+            batch_size=10,
+        )
+    )
+
+    assert success == 3
+    assert failed == 0
+    assert len(results) == 3
+    assert max_active["cast_a"] == 1
+    assert calls.index("cast_a:wet") < calls.index("cast_a:dirty")

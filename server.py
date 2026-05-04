@@ -2048,6 +2048,25 @@ def _save_entity_upload_as_png(
     return target, stale_rel_paths
 
 
+def _save_cover_upload_as_png(project_dir: Path, raw_bytes: bytes) -> Path:
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Empty upload")
+    target = project_dir / "reports" / "project_cover.png"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with Image.open(BytesIO(raw_bytes)) as source:
+            if getattr(source, "is_animated", False):
+                source.seek(0)
+            image = ImageOps.exif_transpose(source)
+            has_alpha = image.mode in {"RGBA", "LA"} or "transparency" in image.info
+            if image.mode not in {"RGB", "RGBA"}:
+                image = image.convert("RGBA" if has_alpha else "RGB")
+            image.save(target, format="PNG", optimize=True)
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=415, detail=f"Unable to decode uploaded cover: {exc}") from exc
+    return target
+
+
 async def _delete_stale_project_assets_if_needed(project_dir: Path, rel_paths: list[str]) -> None:
     if not rel_paths:
         return
@@ -6099,14 +6118,16 @@ async def post_project_cover_upload(project_id: str, file: UploadFile = File(...
     project_dir = _assert_project(project_id)
     if file.content_type and not file.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail=f"Cover must be an image, got {file.content_type}")
-    target = project_dir / "reports" / "project_cover.png"
-    target.parent.mkdir(parents=True, exist_ok=True)
     data = await file.read()
-    if not data:
-        raise HTTPException(status_code=400, detail="Empty upload")
-    target.write_bytes(data)
-    await _sync_project_asset_if_needed(project_dir, "reports/project_cover.png")
-    return {"applied": True, "path": "reports/project_cover.png", "bytes": len(data)}
+    target = _save_cover_upload_as_png(project_dir, data)
+    asset_row = await _sync_project_asset_if_needed(project_dir, "reports/project_cover.png")
+    return {
+        "applied": True,
+        "path": "reports/project_cover.png",
+        "imageUrl": _project_file_url(target.relative_to(PROJECT_DIR)),
+        "storageObjectPath": (asset_row or {}).get("storage_object_path"),
+        "bytes": target.stat().st_size,
+    }
 
 
 @app.post("/api/projects/{project_id}/r2v/downsample")

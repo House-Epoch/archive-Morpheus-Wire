@@ -1442,6 +1442,33 @@ def _write_project_cover_meta(
     meta_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
 
+def _sync_project_cover_outputs(project_dir: Path, *, status: str) -> None:
+    try:
+        from supabase_persistence import get_supabase_persistence
+
+        persistence = get_supabase_persistence()
+        if persistence is None:
+            return
+        async def _sync_all() -> None:
+            for rel in (
+                "reports/project_cover.png",
+                "reports/project_cover_summary.md",
+                "reports/project_cover_meta.json",
+            ):
+                path = project_dir / rel
+                if not path.exists() or not path.is_file():
+                    continue
+                await persistence.ensure_asset_synced(
+                    project_dir,
+                    rel,
+                    local_path=path,
+                    metadata={"source": "project_cover", "status": status},
+                )
+        asyncio.run(_sync_all())
+    except Exception as exc:
+        log_warn(f"Project cover Supabase sync skipped: {exc}")
+
+
 def _generate_project_cover_art(project_dir: Path, *, dry_run: bool) -> None:
     if dry_run:
         log("[DRY-RUN] Would generate project cover artwork poster", YELLOW)
@@ -1460,6 +1487,7 @@ def _generate_project_cover_art(project_dir: Path, *, dry_run: bool) -> None:
             model="existing",
             status="existing",
         )
+        _sync_project_cover_outputs(project_dir, status="existing")
         log_ok("Project cover artwork already exists")
         return
 
@@ -1556,6 +1584,7 @@ def _generate_project_cover_art(project_dir: Path, *, dry_run: bool) -> None:
             status="generated_with_warning",
             error=error_detail or f"cover_generation_returncode_{result.returncode}",
         )
+        _sync_project_cover_outputs(project_dir, status="generated_with_warning")
         log_warn("Project cover command returned nonzero after writing a valid cover; keeping cover")
         return
     if result.returncode != 0 or not cover_valid:
@@ -1579,6 +1608,7 @@ def _generate_project_cover_art(project_dir: Path, *, dry_run: bool) -> None:
             status="fallback",
             error=error_detail or reason,
         )
+        _sync_project_cover_outputs(project_dir, status="fallback")
         log_ok("Project cover fallback artwork saved")
         return
 
@@ -1590,6 +1620,7 @@ def _generate_project_cover_art(project_dir: Path, *, dry_run: bool) -> None:
         model="google/nano-banana-2 -> google/nano-banana-pro",
         status="generated",
     )
+    _sync_project_cover_outputs(project_dir, status="generated")
     log_ok("Project cover artwork generated")
 
 

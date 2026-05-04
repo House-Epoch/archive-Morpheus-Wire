@@ -452,8 +452,7 @@ export function AgentChat() {
     <div className="agent-panel" data-testid="agent-panel" data-tour="agent-panel">
       <div className="agent-header">
         <div className="agent-header-copy">
-          <span className="agent-header-kicker">Prompt the production</span>
-          <span className="agent-header-title">Morpheus Wire</span>
+          <span className="agent-header-title">Morpheus Agent</span>
         </div>
         <div className="agent-conversations-anchor" ref={dropdownRef}>
           <button

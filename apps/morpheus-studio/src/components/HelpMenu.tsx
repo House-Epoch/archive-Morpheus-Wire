@@ -63,6 +63,15 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
     };
   }, [open]);
 
+  useEffect(() => {
+    const onOpen = () => {
+      setView('menu');
+      setOpen(true);
+    };
+    window.addEventListener('morpheus:open-help-menu', onOpen);
+    return () => window.removeEventListener('morpheus:open-help-menu', onOpen);
+  }, []);
+
   const handleSubmitNote = async () => {
     const body = noteBody.trim();
     if (!body) {
@@ -108,7 +117,7 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
         title="Help & feedback"
         data-tour="help-button"
       >
-        <HelpCircle size={18} />
+        <HelpCircle size={14} />
       </button>
 
       {open && (

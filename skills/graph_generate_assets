@@ -15,6 +15,7 @@ import argparse
 import asyncio
 import os
 import sys
+from collections import defaultdict
 from pathlib import Path
 
 import httpx
@@ -125,6 +126,26 @@ def _build_work_item(graph, project_dir: Path, category: str, entity_id: str) ->
         "out_rel": out_rel,
         "out_abs": out_abs,
     }
+
+
+def _dedupe_generation_work_items(items: list[dict], *, include_variant: bool = False) -> list[dict]:
+    deduped: list[dict] = []
+    seen: set[tuple[str, str, str]] = set()
+    for item in items:
+        key = (
+            str(item.get("category") or ""),
+            str(item.get("entity_id") or ""),
+            str(item.get("variant_tag") or "") if include_variant else "",
+        )
+        if key in seen:
+            print(
+                "  SKIP: duplicate generation work item "
+                f"{key[0]}:{key[1]}{':' + key[2] if key[2] else ''}"
+            )
+            continue
+        seen.add(key)
+        deduped.append(item)
+    return deduped
 
 
 def _entity_type_for_category(category: str) -> str:
@@ -792,36 +813,56 @@ async def generate_cast_variant_batch(
     success = 0
     failed = 0
     results: list[dict] = []
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    for item in items:
+        grouped[str(item.get("entity_id") or "")].append(item)
+    cast_groups = list(grouped.items())
+
+    async def generate_variant_group(client: httpx.AsyncClient, group_items: list[dict]) -> list[dict]:
+        # A cast may have several state variants, but identity-lock edits
+        # should not race each other for the same source composite. Running
+        # one prompt at a time per cast keeps logs, output paths, and model
+        # context deterministic while still allowing different cast members
+        # to render in parallel.
+        group_results: list[dict] = []
+        for group_item in group_items:
+            group_results.append(await generate_cast_variant_one(client, group_item, run_id=run_id, phase=phase))
+        return group_results
 
     async with httpx.AsyncClient() as client:
-        for i in range(0, len(items), batch_size):
-            batch = items[i:i + batch_size]
+        for i in range(0, len(cast_groups), batch_size):
+            batch = cast_groups[i:i + batch_size]
             batch_num = (i // batch_size) + 1
-            total_batches = (len(items) + batch_size - 1) // batch_size
-            print(f"  Variant batch {batch_num}/{total_batches} — dispatching {len(batch)} item(s)")
+            total_batches = (len(cast_groups) + batch_size - 1) // batch_size
+            prompt_count = sum(len(group_items) for _, group_items in batch)
+            print(
+                f"  Variant batch {batch_num}/{total_batches} — dispatching "
+                f"{prompt_count} item(s) across {len(batch)} cast member(s)"
+            )
             tasks = [
-                asyncio.create_task(generate_cast_variant_one(client, item, run_id=run_id, phase=phase))
-                for item in batch
+                asyncio.create_task(generate_variant_group(client, group_items))
+                for _, group_items in batch
             ]
             batch_success = 0
             batch_failed = 0
             for completed_idx, task in enumerate(asyncio.as_completed(tasks), 1):
-                result = await task
-                results.append(result)
-                if result.get("success"):
-                    success += 1
-                    batch_success += 1
-                    print(
-                        f"  OK: {Path(result['path']).name} "
-                        f"({completed_idx}/{len(batch)} in variant batch)"
-                    )
-                else:
-                    failed += 1
-                    batch_failed += 1
-                    print(
-                        f"  FAIL: {Path(result['path']).name} — "
-                        f"{result.get('error', 'unknown')}"
-                    )
+                group_results = await task
+                for result in group_results:
+                    results.append(result)
+                    if result.get("success"):
+                        success += 1
+                        batch_success += 1
+                        print(
+                            f"  OK: {Path(result['path']).name} "
+                            f"({completed_idx}/{len(batch)} cast group in variant batch)"
+                        )
+                    else:
+                        failed += 1
+                        batch_failed += 1
+                        print(
+                            f"  FAIL: {Path(result['path']).name} — "
+                            f"{result.get('error', 'unknown')}"
+                        )
             print(
                 f"  Variant batch {batch_num}/{total_batches} complete — "
                 f"{batch_success} OK, {batch_failed} failed"
@@ -964,6 +1005,7 @@ def main() -> None:
             "props": "Props",
         }[category]
         substage_id, substage_label = _SUBSTAGE_LABELS.get(category, ("3a", label))
+        work_items = _dedupe_generation_work_items(work_items)
         # Tell the worker we've moved into a new sub-step so the UI label
         # changes from "Generating entity references" to e.g. "Cast composites".
         _emit_marker(
@@ -1031,6 +1073,7 @@ def main() -> None:
                 project_dir,
                 skip_existing=args.skip_existing,
             )
+            variant_work_items = _dedupe_generation_work_items(variant_work_items, include_variant=True)
             variant_total = len(variant_work_items) + len(variant_projected_results)
             if variant_total:
                 _emit_marker(
