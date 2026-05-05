@@ -17,7 +17,7 @@ import {
   ChevronDown,
   Loader2
 } from 'lucide-react';
-import type { CreativityLevel, MediaStyle } from '../types';
+import type { CreativityLevel, MediaStyle, SourceDocument } from '../types';
 import { MEDIA_STYLES } from '../types';
 import { PIPELINE_WORKER_NAMES } from '../lib/pipelineDisplay';
 
@@ -253,20 +253,44 @@ export function OnboardingWizard() {
 
       setIsSubmitting(true);
       try {
+        const uploadedTextBlocks: string[] = [];
+        const uploadedSourceDocuments: SourceDocument[] = [];
         for (const upload of uploadedFiles) {
           if (upload.file) {
-            await API.concept.uploadFile(currentProject.id, upload.file);
+            const uploaded = await API.concept.uploadFile(currentProject.id, upload.file);
+            if (uploaded.text?.trim()) {
+              const text = uploaded.text.trim();
+              uploadedTextBlocks.push(`# ${upload.name}\n${text}`);
+              uploadedSourceDocuments.push({
+                name: upload.name,
+                path: uploaded.path || upload.name,
+                size: upload.file.size,
+                text,
+                truncated: false,
+              });
+            }
           }
         }
+        const sourceTextForSubmit = [
+          ideaText.trim(),
+          ...uploadedTextBlocks,
+        ].filter(Boolean).join('\n\n');
+        setCreativeConcept({
+          ...concept,
+          synopsis: sourceTextForSubmit || concept.synopsis,
+          sourceText: sourceTextForSubmit,
+          sourceDocuments: uploadedSourceDocuments,
+        });
 
-        await API.concept.set(currentProject.id, {
-          sourceText: ideaText,
+        const savedConcept = await API.concept.set(currentProject.id, {
+          sourceText: sourceTextForSubmit,
           mediaStyle: selectedMediaStyle,
           frameCount: frameCount.trim().toLowerCase() === 'auto' || !frameCount.trim()
             ? 'auto'
             : Math.max(0, Number(frameCount) || 0),
           creativityLevel,
         });
+        setCreativeConcept(savedConcept);
 
         const job = await API.skeleton.generate(currentProject.id);
         setWorkers([

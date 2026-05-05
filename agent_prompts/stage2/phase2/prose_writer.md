@@ -18,6 +18,9 @@ You receive:
   source)
 - Stage 1 frame blueprints: the authoritative frame order and
   action/dialogue intent. Do not invent a different frame topology.
+- dialogue policy from onboarding. `strict` and `balanced` may only
+  preserve exact supplied/source dialogue. `creative` and `unbounded`
+  may create new dialogue when the story needs it.
 - `world_lock` (era + cultural envelope + consistency directive)
 - `previous_scene_summary` (one-line continuity carry-over)
 - `cast_seeds` (one-sentence seeds for each cast in this scene)
@@ -57,16 +60,19 @@ Structured JSON:
   typical for a 6-frame scene; the frame markers carry the
   per-frame action.
 - Dialogue lines are **verbatim from source** when available
-  (preserve meaning + cadence); if no source dialogue exists for
-  the scene, emit an empty list (the scene is silent).
+  (preserve meaning + cadence). At `strict` and `balanced`, if no
+  exact source dialogue exists for the scene, emit an empty list.
+  At `creative` and `unbounded`, you may create dialogue, but every
+  created turn must be written in full in `dialogue_lines`.
 - Each dialogue line must name exactly one `local_frame` within
   the scene's `frame_count`, and no two dialogue lines may share
   the same `local_frame`. If two speakers talk in sequence, place
   them on adjacent local frames.
-- If a Stage 1 frame blueprint already marks dialogue or includes a
-  dialogue gist, bind that spoken turn to that exact `local_frame`.
-  Prose can add atmosphere around it, but it cannot move it to a
-  different frame.
+- If a Stage 1 frame blueprint includes `dialogue_lines`, copy those
+  full lines exactly to the same `local_frame`. If it only includes a
+  short `dialogue` intent label, bind the turn to that frame but do
+  not turn the label into invented speech unless the dialogue policy
+  is `creative` or `unbounded`.
 - `cast_id` must be one of this scene's canonical cast ids. The
   assembler will make that speaker visible and mark the frame `| dlg`.
 - One dialogue turn belongs to one individual persona. Never assign a

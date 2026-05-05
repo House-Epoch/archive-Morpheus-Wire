@@ -1,11 +1,11 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-04T23:39:07.481148+00:00`
+- Generated at: `2026-05-05T00:32:20.337980+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `107`
 - Internal dependency edges: `262`
 - Standard-library modules referenced: `48`
-- Third-party packages referenced: `18`
+- Third-party packages referenced: `20`
 
 ## Mermaid Graph
 
@@ -18,51 +18,51 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web_gateway` -> `13` internal imports
 - `handlers.base` -> `9` internal imports
 - `graph.cc_parser` -> `7` internal imports
-- `handlers` -> `7` internal imports
-- `graph.prompt_assembler` -> `7` internal imports
 - `workers.supabase_pipeline_worker` -> `7` internal imports
+- `graph.prompt_assembler` -> `7` internal imports
 - `tests.test_pipeline_smoke_e2e` -> `7` internal imports
 - `graph.frame_enricher` -> `7` internal imports
-- `graph.reference_collector` -> `6` internal imports
+- `handlers` -> `7` internal imports
 - `workspace_api` -> `6` internal imports
-- `graph.continuity_validator` -> `6` internal imports
+- `graph.reference_collector` -> `6` internal imports
 - `llm.project_tools` -> `6` internal imports
-- `handlers.frame` -> `5` internal imports
+- `graph.continuity_validator` -> `6` internal imports
 - `graph.runtime_state` -> `5` internal imports
+- `handlers.frame` -> `5` internal imports
 - `graph.materializer` -> `4` internal imports
-- `tests.test_entity_media_canonicalization` -> `4` internal imports
 - `handlers.video_clip` -> `4` internal imports
+- `tests.test_entity_media_canonicalization` -> `4` internal imports
 - `llm.morpheus_agent` -> `3` internal imports
 
 ## Highest Fan-In Modules
 
 - `media_paths` <- `17` internal dependents
-- `graph.api` <- `15` internal dependents
 - `graph.store` <- `15` internal dependents
+- `graph.api` <- `15` internal dependents
 - `graph.schema` <- `15` internal dependents
-- `llm.xai_client` <- `13` internal dependents
 - `supabase_persistence` <- `13` internal dependents
+- `llm.xai_client` <- `13` internal dependents
 - `usage_tracking` <- `9` internal dependents
 - `workspace_api` <- `8` internal dependents
-- `handlers.models` <- `7` internal dependents
 - `telemetry` <- `7` internal dependents
+- `handlers.models` <- `7` internal dependents
 - `graph.prompt_assembler` <- `7` internal dependents
 - `screenwire_contracts` <- `6` internal dependents
-- `graph.field_provenance` <- `6` internal dependents
 - `handlers.base` <- `6` internal dependents
-- `graph.reference_collector` <- `5` internal dependents
+- `graph.field_provenance` <- `6` internal dependents
 - `graph.cc_parser` <- `5` internal dependents
+- `graph.reference_collector` <- `5` internal dependents
 - `runtime_logging` <- `5` internal dependents
-- `run_pipeline` <- `4` internal dependents
+- `handlers.reference_pack` <- `4` internal dependents
+- `graph.runtime_state` <- `4` internal dependents
 - `agent_prompts` <- `4` internal dependents
-- `circuit_breaker` <- `4` internal dependents
 
 ## Standard Library Modules
 
 - `__future__` referenced `92` time(s)
-- `pathlib` referenced `76` time(s)
+- `pathlib` referenced `77` time(s)
 - `typing` referenced `71` time(s)
-- `json` referenced `55` time(s)
+- `json` referenced `56` time(s)
 - `os` referenced `51` time(s)
 - `logging` referenced `50` time(s)
 - `re` referenced `48` time(s)
@@ -120,6 +120,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `playwright` referenced `1` time(s)
 - `websockets` referenced `1` time(s)
 - `opentelemetry` referenced `1` time(s)
+- `pypdf` referenced `1` time(s)
+- `docx` referenced `1` time(s)
 
 ## Module Inventory
 

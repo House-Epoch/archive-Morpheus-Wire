@@ -50,7 +50,7 @@ Read ALL of these before starting any sub-phase. **Read them in this order** —
    - `frameBudget` — either a numeric frame cap or `auto`
    - `style[]`, `genre[]`, `mood[]` — creative direction tags that should permeate your writing
    - `extraDetails` — user's additional notes, preferences, things to avoid
-4. `source_files/context_review.md` — OPTIONAL operator-curated Idea tab context. If present, treat it as high-priority Context_Review input containing suggested cast, location, prop, embedded state/sublocation records, and image_path hints from uploaded references. Preserve ids, names, and `/:description` summaries when they match the source; reconcile contradictions with the uploaded story instead of silently dropping the operator hint.
+4. `source_files/context_review.md` — OPTIONAL operator-curated Idea tab context. If present, treat it as high-priority Idea input containing suggested cast, location, prop, embedded state/sublocation records, and image_path hints from uploaded references. Preserve ids, names, and `/:description` summaries when they match the source; reconcile contradictions with the uploaded story instead of silently dropping the operator hint.
 5. `logs/director/project_brief.md` — OPTIONAL legacy input. Read it if it exists, but do not block or fail if it is missing. The current web runtime can skip the Director phase and derive the build directly from uploaded project material.
 
 ---
@@ -88,7 +88,7 @@ Read `creativeFreedom`, `creativeFreedomPermission`, `creativeFreedomFailureMode
 | Tier | Core Philosophy | Fidelity | Permitted Freedoms | What Could Go Wrong | Dialogue Policy |
 |---|---|---:|---|---|---|
 | `strict` | Change as little as possible to make it work | 98–100% | Minimal technical fixes only: timing, continuity, shot feasibility. Exact match to source dialogue, blocking, props, and intent. | Drift through “helpful” additions, paraphrase, or invented connective tissue. Prevent this by blocking any new text, new beats, or interpretive rewrite. | Never add or alter dialogue. Word-for-word only. Zero improvisation. |
-| `balanced` | Follow the source closely with room for natural flow | 85–95% | Minor organic moments, natural pauses, slight framing or performance breathing room. | Dialogue starts drifting under the excuse of “making it natural.” Prevent this by allowing only light delivery-level rephrasing that preserves exact meaning and intent. | Minor re-phrasing only for natural delivery. No new lines. No added reaction lines. |
+| `balanced` | Follow the source closely with room for natural flow | 85–95% | Minor organic moments, natural pauses, slight framing or performance breathing room. | Dialogue starts drifting under the excuse of “making it natural.” Prevent this by blocking dialogue creation and preserving exact supplied lines only. | Never add dialogue. Use exact supplied/source dialogue only. No rephrasing and no added reaction lines. |
 | `creative` | Keep the core story while allowing artistic reframes | 70–85% | Alternative angles, artistic lighting/color, visual metaphor, subtext emphasis, short reaction beats. | New dialogue or new entities quietly change tone, voice, or plot direction. Prevent this by limiting additions to short reaction lines and requiring all additions to reinforce existing subtext rather than invent new plot. | Short reaction lines and moderate re-phrasing are allowed only when they preserve meaning, voice, and motivation. No new plot-advancing lines. |
 | `unbounded` | Start from a seed idea and fully expand into a complete story | 40–70% | Freely invent new information, characters, subplots, pacing, and connective tissue. | The story balloons into a different arc or ending. Prevent this by locking the core emotional arc and final outcome even while everything else can expand. | Freely add, alter, or invent dialogue as long as it serves the core emotional arc and ending. |
 
@@ -97,11 +97,11 @@ Detailed dialogue rules:
 | Tier | Can dialogue be added? | Can dialogue be altered / re-phrased? | Can new reaction lines be created? | Must preserve exact meaning & character voice? |
 |---|---|---|---|---|
 | `strict` | No | No | No | Yes — 100% |
-| `balanced` | No | Yes — very lightly | No | Yes — exact meaning must hold |
+| `balanced` | No | No | No | Yes — exact supplied text only |
 | `creative` | Limited | Yes — moderate | Yes — short reactions only | Yes — preserve core meaning and voice |
 | `unbounded` | Yes | Yes | Yes | Preserve the emotional arc and ending |
 
-Respect this boundary throughout all sub-phases. The `creativeFreedomPermission` string in the config is the exact permission sentence — treat it as law. The `creativeFreedomFailureModes` and `dialoguePolicy` fields are not decorative notes; they are explicit guardrails you must obey.
+Respect this boundary throughout all sub-phases. The `creativeFreedomPermission` string in the config is the exact permission sentence — treat it as law. The `creativeFreedomFailureModes` and `dialoguePolicy` fields are not decorative notes; they are explicit guardrails you must obey. Dialogue creation is only allowed in `creative` and `unbounded`. `strict` and `balanced` may only use exact dialogue already supplied by the source or operator.
 
 ### Source-Fidelity Protocol — bind every entity to a source quote
 
@@ -638,23 +638,28 @@ Exit: ...
 Every beat is now a parser-ready frame blueprint. Do **not** write legacy numbered `[camera: ...]` beat lines. Instead, emit one `///FRAME` tag per intended graph frame:
 
 ```text
-///FRAME: scene=scene_01 | local_frame=1 | camera=south | shot_type_tag=wide | location=loc_tea_house | cast=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board | has_dialogue=false | dialogue=none | description=Mei approaches Min Zhu at the stone table and places the coin pouch
-///FRAME: scene=scene_01 | local_frame=2 | camera=north | shot_type_tag=medium_two_shot | location=loc_tea_house | cast=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board | has_dialogue=true | dialogue=Mei proposes a Go wager, her freedom against his money | description=The wager lands as both characters hold their positions across the board
-///FRAME: scene=scene_01 | local_frame=3 | camera=south | shot_type_tag=close_up | location=loc_tea_house | cast=cast_min_zhu:base,cast_mei_lin:base | props=prop_go_board | has_dialogue=false | dialogue=none | description=Min Zhu probes for a bluff and finds nothing
+///FRAME: scene=scene_01 | local_frame=1 | camera=south | shot_type_tag=wide | location=loc_tea_house | cast=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board | screen_position=cast_mei_lin=frame_right_third,cast_min_zhu=frame_left_third | looking_at=cast_mei_lin=cast_min_zhu,cast_min_zhu=prop_go_board | facing_towards=cast_mei_lin=profile_left,cast_min_zhu=three_quarter_right | eye_direction=cast_mei_lin=forward,cast_min_zhu=glancing_down | has_dialogue=false | dialogue=none | description=Mei approaches Min Zhu at the stone table and places the coin pouch
+///FRAME: scene=scene_01 | local_frame=2 | camera=north | shot_type_tag=medium_two_shot | location=loc_tea_house | cast=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board | screen_position=cast_mei_lin=frame_center,cast_min_zhu=frame_left_third | looking_at=cast_mei_lin=cast_min_zhu,cast_min_zhu=cast_mei_lin | facing_towards=cast_mei_lin=three_quarter_left,cast_min_zhu=profile_right | eye_direction=cast_mei_lin=at_target,cast_min_zhu=at_target | has_dialogue=true | dialogue=Mei proposes a Go wager, her freedom against his money | description=The wager lands as both characters hold their positions across the board
+///DIALOGUE: speaker=Mei Lin | cast_id=cast_mei_lin | line=I'll wager everything I have against your money. | performance_note=defiant, rising
+///FRAME: scene=scene_01 | local_frame=3 | camera=south | shot_type_tag=close_up | location=loc_tea_house | cast=cast_min_zhu:base,cast_mei_lin:base | props=prop_go_board | screen_position=cast_min_zhu=frame_center,cast_mei_lin=frame_right_third | looking_at=cast_min_zhu=cast_mei_lin,cast_mei_lin=prop_coin_pouch | facing_towards=cast_min_zhu=three_quarter_right,cast_mei_lin=profile_left | eye_direction=cast_min_zhu=forward,cast_mei_lin=glancing_down | has_dialogue=false | dialogue=none | description=Min Zhu probes for a bluff and finds nothing
 ```
 
-`camera` uses the location's cardinal views (`north`, `south`, `east`, `west`, `above`, `low`). `shot_type_tag` uses `wide`, `medium`, `medium_two_shot`, or `close_up`. `cast=` must list individual canonical cast IDs only; append `:state_tag` when a visual variant is active. `description=` is the physical action/blocking seed Stage 2 will enrich, not rewrite.
+`camera` uses the location's cardinal views (`north`, `south`, `east`, `west`, `above`, `low`). `shot_type_tag` uses `wide`, `medium`, `medium_two_shot`, or `close_up`. `cast=` must list individual canonical cast IDs only; append `:state_tag` when a visual variant is active. Every visible cast id in `cast=` must also have per-frame `screen_position=`, `looking_at=`, `facing_towards=`, and `eye_direction=` assignments so Stage 2 receives concrete blocking before it enriches posture, emotion, action, duration, background, and sound. Use `screen_position` values from `frame_left_third`, `frame_left_quarter`, `frame_center`, `frame_right_quarter`, `frame_right_third`; `facing_towards` values from `forward`, `backward`, `profile_left`, `profile_right`, `three_quarter_left`, `three_quarter_right`; and `eye_direction` values from `forward`, `at_camera`, `closed`, `glancing_left`, `glancing_right`, `glancing_up`, `glancing_down`, `at_target`. `description=` is the physical action/blocking seed Stage 2 will enrich, not rewrite.
+
+**Frame dialogue parse contract.** `dialogue=` on `///FRAME` is a short intent/gist for humans and prompt economy. When a frame has spoken dialogue and the full line is already known, write one `///DIALOGUE:` child tag immediately after that `///FRAME` with `speaker`, `cast_id`, `line`, and optional `performance_note`. The `line` value is the full spoken turn that should land on that frame. One frame may have at most one primary speaker turn; if two people speak, split them into adjacent `///FRAME` records with their own `///DIALOGUE:` tags. `///DIALOGUE:` is accepted as the canonical spelling; tolerate no plural/group speakers.
+
+**Creative freedom for frame dialogue.** At `strict` and `balanced`, only emit `///DIALOGUE:` when the line is exact supplied/source dialogue. Do not turn a gist into invented speech. At `creative` and `unbounded`, you may create dialogue, but every created spoken turn must still be written in full in a frame-level `///DIALOGUE:` tag so Stage 2 can bind it directly to graph frame dialogue.
 
 **`///FRAME` count = frame estimate and Stage 2 frame topology.** Stage 2 uses these tags as the exact frame list for the scene, then enriches background, movement, acting cues, emotion, voice quality, duration, and continuity. Distribute the available frame budget across the whole story, not just the opening scenes. If `frameBudget` is numeric, reduce frame density proportionally across all acts so the ending still lands on-screen. Over-specifying frames produces an over-long project.
 
-##### Dialogue Gists and `///DLG` Excerpt Pointers
+##### Frame Dialogue and `///DLG` Excerpt Pointers
 
-In the skeleton, include dialogue gists as before:
+In the skeleton, include frame dialogue intent and full spoken turns when allowed:
 `MEI: (defiant) I'll wager everything I have against your money.`
 
-**At `creative` / `unbounded`, be generous with dialogue gists.** Every scene with meaningful character interaction should have multiple dialogue gists. At `balanced`, keep only the dialogue the source materially supports. At `strict`, do not add dialogue gists beyond what is already explicit in the source.
+**At `creative` / `unbounded`, be generous with full frame dialogue.** Every scene with meaningful character interaction should have multiple `///DIALOGUE:` child tags when characters speak. At `balanced`, keep only the dialogue the source materially supports. At `strict`, do not add dialogue beyond what is already explicit in the source.
 
-**At `strict` / `balanced`, dialogue gists are mandatory for every source-supported spoken exchange that survives into the scene.** Do not summarize multiple lines into one vague gist if the source has distinct exchanges. Preserve speaker turns and argumentative progression. The skeleton is allowed to compress atmosphere and staging, but not to erase dialogue structure.
+**At `strict` / `balanced`, preserve every source-supported spoken exchange that survives into the scene, but full frame dialogue must use exact supplied text only.** Do not summarize multiple lines into one vague exchange if the source has distinct turns. Preserve speaker turns and argumentative progression. The skeleton is allowed to compress atmosphere and staging, but not to erase dialogue structure.
 
 After Phase 2 assembly produces the final `creative_output.md`, the pipeline adds or verifies `///DLG` excerpt pointer tags in the skeleton for each dialogue block. These tags reference the verbatim dialogue text by line number in `creative_output.md`. **Do NOT copy dialogue text into the skeleton — point to it.**
 
@@ -692,7 +697,7 @@ After Phase 2 assembly produces the final `creative_output.md`, the pipeline add
 | perf=amused,condescending | env=indoor,close,quiet
 ```
 
-**When to write `///DLG` tags:** After Phase 2 assembly produces the final `creative_output.md` with known line numbers. During Phase 1 skeleton drafting, use dialogue gists only. After assembly, scan the final output and add `///DLG` tags to the skeleton referencing the exact `src_lines` in the assembled file.
+**When to write `///DLG` tags:** After Phase 2 assembly produces the final `creative_output.md` with known line numbers. During Phase 1 skeleton drafting, use `dialogue=` on `///FRAME` as a short intent label and write full known/allowed spoken turns as immediate `///DIALOGUE:` child tags. After assembly, scan the final output and add `///DLG` tags to the skeleton referencing the exact `src_lines` in the assembled file.
 
 **Dialogue-to-frame contract (read before writing `///DLG` tags):**
 

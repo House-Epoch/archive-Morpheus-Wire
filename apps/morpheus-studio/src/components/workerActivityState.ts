@@ -16,7 +16,7 @@ export function fallbackWorkers(status: string | undefined, progress: number): W
       name: PIPELINE_WORKER_NAMES.creativeBuild,
       status: 'running',
       progress,
-      message: 'Writing scenes with REP coordination and graphing the result...',
+      message: 'Writing scenes with REP coordination and preparing the timeline...',
     },
     generating_references: {
       id: 'phase-references',

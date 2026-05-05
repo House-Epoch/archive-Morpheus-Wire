@@ -72,6 +72,7 @@ _WORKSPACE_SNAPSHOT_KEY_FILES = (
 # recursive walk over media-heavy folders on every workspace GET. Local UI-side
 # edits still call invalidate_workspace_snapshot_cache(...) directly.
 _WORKSPACE_SNAPSHOT_KEY_DIRS = (
+    "source_files",
     cast_composites_dir(),
     location_primary_dir(),
     prop_generated_dir(),
@@ -82,6 +83,19 @@ _WORKSPACE_SNAPSHOT_KEY_DIRS = (
     "bible",
     "scene_packs",
 )
+_SOURCE_DOCUMENT_PREVIEW_CHARS = 120_000
+_SOURCE_DOCUMENT_TEXT_EXTENSIONS = {
+    ".txt",
+    ".md",
+    ".markdown",
+    ".json",
+    ".csv",
+    ".tsv",
+    ".srt",
+    ".vtt",
+    ".pdf",
+    ".docx",
+}
 
 
 def load_json(path: Path, fallback: Any) -> Any:
@@ -2608,7 +2622,79 @@ def _build_creative_concept(
         "synopsis": source_summary,
         "tone": tone,
         "genre": genre_text,
+        "sourceText": source_summary,
+        "sourceDocuments": _build_source_documents(project_dir),
     }
+
+
+def _build_source_documents(project_dir: Path) -> list[dict[str, Any]]:
+    source_dir = project_dir / "source_files"
+    if not source_dir.is_dir():
+        return []
+
+    system_names = {"onboarding_config.json", "scene_map.json", "context_review.md"}
+    onboarding = load_json(source_dir / "onboarding_config.json", {})
+    declared_paths: list[Path] = []
+    seen_declared: set[Path] = set()
+    for item in (onboarding.get("sourceFiles") or []) if isinstance(onboarding, dict) else []:
+        if not isinstance(item, str) or not item.strip():
+            continue
+        raw_path = Path(item.strip())
+        candidates = [project_dir / raw_path]
+        if not raw_path.is_absolute():
+            candidates.append(source_dir / raw_path)
+        for candidate in candidates:
+            if candidate in seen_declared:
+                continue
+            if candidate.is_file():
+                declared_paths.append(candidate)
+                seen_declared.add(candidate)
+                break
+
+    declared_user_uploads = [path for path in declared_paths if path.name != "pitch.md"]
+    candidate_paths = declared_user_uploads or declared_paths or sorted(source_dir.iterdir(), key=lambda item: item.name.lower())
+    documents: list[dict[str, Any]] = []
+    for path in candidate_paths:
+        if not path.is_file() or path.name in system_names:
+            continue
+        suffix = path.suffix.lower()
+        if suffix not in _SOURCE_DOCUMENT_TEXT_EXTENSIONS:
+            continue
+        try:
+            text = _read_source_document_text(path)
+            size = path.stat().st_size
+        except OSError:
+            continue
+        if not text.strip():
+            continue
+        truncated = len(text) > _SOURCE_DOCUMENT_PREVIEW_CHARS
+        documents.append({
+            "name": path.name,
+            "path": str(path.relative_to(project_dir)),
+            "size": size,
+            "text": text[:_SOURCE_DOCUMENT_PREVIEW_CHARS],
+            "truncated": truncated,
+        })
+    return documents
+
+
+def _read_source_document_text(path: Path) -> str:
+    suffix = path.suffix.lower()
+    if suffix == ".pdf":
+        try:
+            from pypdf import PdfReader
+            reader = PdfReader(str(path))
+            return "\n\n".join((page.extract_text() or "").strip() for page in reader.pages).strip()
+        except Exception:
+            return ""
+    if suffix == ".docx":
+        try:
+            from docx import Document
+            document = Document(str(path))
+            return "\n".join(paragraph.text for paragraph in document.paragraphs).strip()
+        except Exception:
+            return ""
+    return path.read_text(encoding="utf-8", errors="replace")
 
 
 def _graph_data(project_dir: Path) -> dict[str, Any]:
@@ -2818,9 +2904,19 @@ def _parse_outline_slash_fields(text: str) -> dict[str, str]:
 
 def _outline_block_after_tag(markdown: str, start_index: int) -> str:
     match = re.search(
+        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DIALOGUE|DIALGOUE|DLG|ADDITION_JUSTIFICATION):",
+        markdown[start_index:],
+        re.MULTILINE | re.IGNORECASE,
+    )
+    end_index = start_index + match.start() if match else len(markdown)
+    return markdown[start_index:end_index]
+
+
+def _outline_frame_child_block_after_tag(markdown: str, start_index: int) -> str:
+    match = re.search(
         r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DLG|ADDITION_JUSTIFICATION):",
         markdown[start_index:],
-        re.MULTILINE,
+        re.MULTILINE | re.IGNORECASE,
     )
     end_index = start_index + match.start() if match else len(markdown)
     return markdown[start_index:end_index]
@@ -2844,6 +2940,48 @@ def _parse_outline_embedded_fields(block: str, names: tuple[str, ...]) -> list[d
         if fields:
             out.append(fields)
     return out
+
+
+def _outline_frame_dialogue_line(fields: dict[str, str]) -> str:
+    for key in ("line", "dialogue", "dialogue_text", "text", "raw_line"):
+        value = re.sub(r"\s+", " ", str(fields.get(key) or "")).strip()
+        if value and value.lower() not in {"none", "false", "0", "no", "silent"}:
+            return value
+    return ""
+
+
+def _outline_frame_dialogue_records(markdown: str, frame_end_index: int) -> list[dict[str, str]]:
+    block = _outline_frame_child_block_after_tag(markdown, frame_end_index)
+    matches = list(re.finditer(r"^///DIA(?:LOGUE|LGOUE):\s*(.*)$", block, re.MULTILINE | re.IGNORECASE))
+    records: list[dict[str, str]] = []
+    for index, match in enumerate(matches):
+        raw = match.group(1)
+        child_end = matches[index + 1].start() if index + 1 < len(matches) else len(block)
+        owned = block[match.end():child_end]
+        fields = _merge_outline_main_fields(_parse_outline_tag_fields(raw), raw, owned)
+        line = _outline_frame_dialogue_line(fields)
+        if not line:
+            continue
+        cast_id = str(fields.get("cast_id") or fields.get("cast") or "").strip()
+        speaker = str(fields.get("speaker") or fields.get("name") or "").strip()
+        records.append({
+            "speaker": speaker,
+            "castId": cast_id,
+            "line": line,
+            "performanceNote": str(fields.get("performance_note") or fields.get("perf") or fields.get("delivery") or "").strip(),
+        })
+    return records
+
+
+def _outline_frame_dialogue_text(records: list[dict[str, str]]) -> str:
+    lines: list[str] = []
+    for record in records:
+        line = str(record.get("line") or "").strip()
+        if not line:
+            continue
+        speaker = str(record.get("speaker") or "").strip()
+        lines.append(f"{speaker}: {line}" if speaker else line)
+    return "\n".join(lines).strip()
 
 
 def _outline_csv(value: Any) -> list[str]:
@@ -2953,7 +3091,9 @@ def _parse_outline_frames(markdown: str) -> dict[str, list[dict[str, Any]]]:
         frames: list[dict[str, Any]] = []
         for match in re.finditer(r"^///FRAME:\s*(.*)$", block, re.MULTILINE):
             raw = match.group(1)
-            fields = _merge_outline_main_fields(_parse_outline_tag_fields(raw), raw, _outline_block_after_tag(markdown, match.end()))
+            fields = _merge_outline_main_fields(_parse_outline_tag_fields(raw), raw, _outline_block_after_tag(block, match.end()))
+            dialogue_records = _outline_frame_dialogue_records(block, match.end())
+            dialogue_text = _outline_frame_dialogue_text(dialogue_records) or fields.get("dialogue") or fields.get("dialogue_gist") or ""
             try:
                 local_frame = int(fields.get("local_frame") or fields.get("frame") or len(frames) + 1)
             except (TypeError, ValueError):
@@ -2972,8 +3112,9 @@ def _parse_outline_frames(markdown: str) -> dict[str, list[dict[str, Any]]]:
                     if ":" in token and token.split(":", 1)[0].strip()
                 },
                 "props": _outline_csv(fields.get("props") or fields.get("prop") or ""),
-                "hasDialogue": _outline_bool(fields.get("has_dialogue")) or str(fields.get("dialogue") or "").strip().lower() not in {"", "none", "false", "0", "no"},
-                "dialogue": fields.get("dialogue") or fields.get("dialogue_gist") or "",
+                "hasDialogue": _outline_bool(fields.get("has_dialogue")) or str(dialogue_text or "").strip().lower() not in {"", "none", "false", "0", "no"},
+                "dialogue": dialogue_text,
+                "dialogueLines": dialogue_records,
                 "blocking": fields.get("blocking") or fields.get("position") or "",
                 "source": "stage1_frame",
             })
@@ -2993,6 +3134,7 @@ def _parse_outline_frames(markdown: str) -> dict[str, list[dict[str, Any]]]:
                     "props": [],
                     "hasDialogue": bool(re.search(r"\b(says|asks|answers|tells|whispers|shouts|speaks|dialogue)\b", m.group(3) or "", re.I)),
                     "dialogue": "",
+                    "dialogueLines": [],
                     "blocking": "",
                     "source": "legacy_beat",
                 })
@@ -3148,6 +3290,7 @@ def _build_outline_sections(
             cast_ids = frame.get("cast") if isinstance(frame.get("cast"), list) else []
             prop_ids = frame.get("props") if isinstance(frame.get("props"), list) else []
             dialogue = str(frame.get("dialogue") or "").strip()
+            dialogue_lines = frame.get("dialogueLines") if isinstance(frame.get("dialogueLines"), list) else []
             beat_items.append({
                 "id": frame_id,
                 "sceneId": scene_id,
@@ -3163,6 +3306,7 @@ def _build_outline_sections(
                 "props": prop_ids,
                 "hasDialogue": bool(frame.get("hasDialogue")),
                 "dialogue": dialogue if dialogue.lower() not in {"none", "false", "0", "no"} else "",
+                "dialogueLines": dialogue_lines,
                 "blocking": frame.get("blocking") or "",
                 "focusType": "outline_frame",
                 "editSectionType": "scene_spec",

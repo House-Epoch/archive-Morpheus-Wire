@@ -114,7 +114,7 @@ export function MainStage() {
                   <div className="outline-artifact-counts">
                     <span>{frameBudget} frames</span>
                     {timeOfDay ? <span>{timeOfDay}</span> : null}
-                    <span>{dialogueCount(pack.dialogueBySpeaker)} dialogue gists</span>
+                    <span>{dialogueCount(pack.dialogueBySpeaker)} dialogue turns</span>
                   </div>
                 </div>
               );

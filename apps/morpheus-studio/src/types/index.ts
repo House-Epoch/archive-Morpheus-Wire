@@ -64,6 +64,16 @@ export interface CreativeConcept {
   synopsis: string;
   tone: string;
   genre: string;
+  sourceText?: string;
+  sourceDocuments?: SourceDocument[];
+}
+
+export interface SourceDocument {
+  name: string;
+  path: string;
+  size: number;
+  text: string;
+  truncated?: boolean;
 }
 
 export interface CreativeOutlineSummary {

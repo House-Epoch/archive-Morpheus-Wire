@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import { ChevronDown, MessageSquare, Plus, Upload } from 'lucide-react';
 import API from '../services/api';
 import { useMorpheusStore } from '../store';
-import type { Entity, EntityType } from '../types';
+import type { Entity, EntityType, SourceDocument } from '../types';
 
 type EditableEntityType = Exclude<EntityType, 'cast_variant'>;
 
@@ -158,6 +158,11 @@ function applyImageFile(file: File | null, onApply: (file: File, preview: string
   onApply(file, URL.createObjectURL(file));
 }
 
+function sourceDocumentLabel(document: SourceDocument): string {
+  const kb = document.size ? Math.max(1, Math.round(document.size / 1024)) : 0;
+  return kb ? `${document.name} · ${kb} KB` : document.name;
+}
+
 export function IdeaContextReview() {
   const {
     currentProject,
@@ -196,6 +201,7 @@ export function IdeaContextReview() {
   }, [baseEntities]);
 
   const startingIdea = (currentProject?.description || creativeConcept?.synopsis || '').trim();
+  const sourceDocuments = creativeConcept?.sourceDocuments || [];
 
   useEffect(() => {
     setIdeaDraft(startingIdea);
@@ -402,7 +408,7 @@ export function IdeaContextReview() {
       type: entity.type,
       id: entity.id,
       name: entity.name,
-      context: `Context Review entity: ${entityDescription(entity)}`,
+      context: `Idea item: ${entityDescription(entity)}`,
       editSectionType: 'entity',
       editEntityId: entity.id,
     });
@@ -410,9 +416,9 @@ export function IdeaContextReview() {
 
   return (
     <div className="idea-context-review">
-      <section className="idea-context-summary" aria-label="Context Review">
+      <section className="idea-context-summary" aria-label="Idea">
         <div>
-          <span className="idea-context-kicker">Context_Review</span>
+          <span className="idea-context-kicker">Source</span>
           <h2>Idea</h2>
         </div>
         <div className="idea-context-input">
@@ -426,10 +432,26 @@ export function IdeaContextReview() {
             Save idea
           </button>
         </div>
+        {sourceDocuments.length > 0 ? (
+          <div className="idea-source-documents">
+            <div className="idea-source-documents-head">
+              <span>Uploaded text</span>
+              <span>{sourceDocuments.length} file{sourceDocuments.length === 1 ? '' : 's'}</span>
+            </div>
+            <div className="idea-source-scroll" tabIndex={0}>
+              {sourceDocuments.map((document) => (
+                <section key={document.path || document.name} className="idea-source-document">
+                  <div className="idea-source-document-title">{sourceDocumentLabel(document)}</div>
+                  <pre>{document.text}{document.truncated ? '\n\n[Preview truncated]' : ''}</pre>
+                </section>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </section>
 
       <div className="idea-context-toolbar">
-        <span>{baseEntities.length} graph entities</span>
+        <span>{baseEntities.length} story item{baseEntities.length === 1 ? '' : 's'}</span>
         <div className="idea-add-menu">
           <button type="button" className="idea-add-button" onClick={() => setIsAddMenuOpen((open) => !open)}>
             <Plus size={14} />
@@ -517,7 +539,7 @@ export function IdeaContextReview() {
                         ...current,
                         [entity.id]: { ...(current[entity.id] || { name: '', description: '' }), name: event.target.value },
                       }))}
-                      placeholder="//:name"
+                      placeholder="State name"
                     />
                     <input
                       value={stateDraft.description}
@@ -525,7 +547,7 @@ export function IdeaContextReview() {
                         ...current,
                         [entity.id]: { ...(current[entity.id] || { name: '', description: '' }), description: event.target.value },
                       }))}
-                      placeholder="//:description"
+                      placeholder="State description"
                     />
                     <button type="button" onClick={() => void saveState(entity)} disabled={savingId === `state:${entity.id}`}>
                       Save
@@ -533,7 +555,7 @@ export function IdeaContextReview() {
                   </div>
                 ) : null}
                 <button type="button" className="idea-save-button" onClick={() => void saveEntity(entity)} disabled={savingId === `entity:${entity.id}`}>
-                  Save entity
+                  Save
                 </button>
               </div>
             </article>
@@ -566,7 +588,7 @@ export function IdeaContextReview() {
               <textarea value={draft.appearance} onChange={(event) => updateDraft(index, 'appearance', event.target.value)} placeholder="Appearance" rows={3} />
               <textarea value={draft.description} onChange={(event) => updateDraft(index, 'description', event.target.value)} placeholder="Description" rows={3} />
               <button type="button" className="idea-save-button" onClick={() => void saveDraft(draft, index)} disabled={savingId === `draft:${index}`}>
-                Save entity
+                Save
               </button>
             </div>
           </article>

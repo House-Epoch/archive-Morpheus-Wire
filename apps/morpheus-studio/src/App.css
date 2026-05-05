@@ -6590,6 +6590,53 @@ button.outline-section-item {
   line-height: 1.5;
 }
 
+.idea-source-documents {
+  grid-column: 2;
+  min-width: 0;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.idea-source-documents-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.idea-source-scroll {
+  max-height: 320px;
+  overflow: auto;
+  padding: 12px;
+  background: var(--bg-primary);
+}
+
+.idea-source-document + .idea-source-document {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.idea-source-document-title {
+  margin-bottom: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.idea-source-document pre {
+  margin: 0;
+  color: var(--text-primary);
+  font: 12px/1.55 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .idea-entity-fields textarea {
   min-height: 74px;
 }
@@ -6613,6 +6660,10 @@ button.outline-section-item {
   .idea-context-input,
   .idea-state-editor {
     grid-template-columns: 1fr;
+  }
+
+  .idea-source-documents {
+    grid-column: auto;
   }
 
   .idea-image-drop {

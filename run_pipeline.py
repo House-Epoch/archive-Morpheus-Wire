@@ -4270,6 +4270,64 @@ def _phase1_tag_value(value: str) -> str:
     return re.sub(r"\s+", " ", str(value or "").replace("|", " ").strip())
 
 
+def _safe_int(value: Any, fallback: int = 0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return fallback
+
+
+_PHASE1_SCREEN_POSITIONS = (
+    "frame_left_third",
+    "frame_center",
+    "frame_right_third",
+    "frame_left_quarter",
+    "frame_right_quarter",
+)
+_PHASE1_FACING_LADDER = (
+    "three_quarter_right",
+    "forward",
+    "three_quarter_left",
+    "profile_right",
+    "profile_left",
+)
+
+
+def _phase1_frame_cast_maps(
+    cast_ids: list[str],
+    frame_index: int,
+    *,
+    has_dialogue: bool = False,
+) -> tuple[str, str, str, str]:
+    screen_parts: list[str] = []
+    looking_parts: list[str] = []
+    facing_parts: list[str] = []
+    eye_parts: list[str] = []
+    for index, cast_id in enumerate(cast_ids):
+        position = _PHASE1_SCREEN_POSITIONS[(index + frame_index - 1) % len(_PHASE1_SCREEN_POSITIONS)]
+        screen_parts.append(f"{cast_id}={position}")
+
+        if len(cast_ids) > 1 and has_dialogue:
+            target = cast_ids[1] if index == 0 else cast_ids[0]
+            eye = "at_target"
+        elif len(cast_ids) > 1:
+            target = cast_ids[(index + 1) % len(cast_ids)]
+            eye = "forward"
+        else:
+            target = "scene"
+            eye = "forward"
+        looking_parts.append(f"{cast_id}={target}")
+        facing_parts.append(f"{cast_id}={_PHASE1_FACING_LADDER[(index + frame_index - 1) % len(_PHASE1_FACING_LADDER)]}")
+        eye_parts.append(f"{cast_id}={eye}")
+
+    return (
+        ",".join(screen_parts),
+        ",".join(looking_parts),
+        ",".join(facing_parts),
+        ",".join(eye_parts),
+    )
+
+
 def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]:
     """Use scene_map.json as a structural backstop for truncated Stage 1 output."""
     skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
@@ -4439,6 +4497,12 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
             dialogue_hint = ""
             if dialogue_hints and 1 < frame_index <= len(dialogue_hints) + 1:
                 dialogue_hint = dialogue_hints[frame_index - 2]
+            has_dialogue = bool(dialogue_hint)
+            screen_map, looking_map, facing_map, eye_map = _phase1_frame_cast_maps(
+                cast_ids,
+                frame_index,
+                has_dialogue=has_dialogue,
+            )
             if frame_count == 1:
                 description = summary or title
                 shot = "wide"
@@ -4459,7 +4523,9 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
                 f"camera={camera_cycle[(frame_index - 1) % len(camera_cycle)]} | "
                 f"shot_type_tag={shot} | location={location_id} | "
                 f"cast={cast_csv} | props={prop_csv} | "
-                f"has_dialogue={'true' if dialogue_hint else 'false'} | "
+                f"screen_position={screen_map} | looking_at={looking_map} | "
+                f"facing_towards={facing_map} | eye_direction={eye_map} | "
+                f"has_dialogue={'true' if has_dialogue else 'false'} | "
                 f"dialogue={_phase1_tag_value(dialogue_hint) if dialogue_hint else 'none'} | "
                 f"description={_phase1_tag_value(description)}"
             )

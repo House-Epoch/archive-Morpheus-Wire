@@ -996,7 +996,7 @@ export const CreativeConceptAPI = {
     }),
 
   // POST /api/projects/:id/concept/upload - Upload source file
-  uploadFile: (projectId: string, file: File): Promise<{ text: string }> => {
+  uploadFile: (projectId: string, file: File): Promise<{ text: string; path: string }> => {
     const formData = new FormData();
     formData.append('file', file);
     return fetchApi(`/api/projects/${projectId}/concept/upload`, {

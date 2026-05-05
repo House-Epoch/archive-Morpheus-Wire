@@ -89,6 +89,7 @@ from workspace_api import (
     load_pipeline_invalidations,
     load_review_entity_changes,
     load_json,
+    _build_source_documents,
     _status_from_phase_files,
     pipeline_runtime_progress,
     load_timeline_overrides,
@@ -99,6 +100,7 @@ from workspace_api import (
     pipeline_artifact_progress,
     rewind_manifest_phases,
     attach_entity_image,
+    _read_source_document_text,
     patch_graph_node,
     is_phase_artifact_complete,
     phase_completion_state,
@@ -1630,6 +1632,8 @@ def _creative_concept_payload(project_id: str) -> dict[str, Any]:
         "synopsis": source_summary,
         "tone": tone,
         "genre": genre_text,
+        "sourceText": source_summary,
+        "sourceDocuments": _build_source_documents(project_dir),
     }
 
 
@@ -2865,7 +2869,7 @@ def _default_job_name(job_name: str, target_phase: int) -> str:
     if job_name == "skeleton_generation":
         return "Creative Outline"
     if job_name == "preproduction_build" or target_phase == 3:
-        return "Creative Writing + Graphing"
+        return "Script Build"
     if job_name == "reference_build" or target_phase == 4:
         return "Reference Image Populate"
     if job_name == "frame_generation" or target_phase == 5:
@@ -2885,7 +2889,7 @@ def _default_job_running_message(job_name: str, target_phase: int, active_phase:
             return "Building creative outline..."
         if active_phase == 2:
             return "Writing scenes with REP coordination..."
-        return "Graphing writer-authored frame contracts..."
+        return "Preparing writer-authored frame contracts..."
     if job_name == "reference_build" or target_phase == 4:
         return "Populating reference images..."
     if job_name == "frame_generation" or target_phase == 5:
@@ -2899,7 +2903,7 @@ def _default_job_complete_message(job_name: str, target_phase: int) -> str:
     if job_name == "skeleton_generation":
         return "Creative outline completed"
     if job_name == "preproduction_build" or target_phase == 3:
-        return "Creative writing + graphing completed"
+        return "Script build completed"
     if job_name == "reference_build" or target_phase == 4:
         return "Reference image populate completed"
     if job_name == "frame_generation" or target_phase == 5:
@@ -5099,7 +5103,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         await _spawn_pipeline_phase_job(
             "preproduction_build",
             3,
-            display_name="Creative Writing + Graphing",
+            display_name="Script Build",
         )
     elif normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets", "reference", "references"}:
         manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
@@ -5167,7 +5171,7 @@ _PHASE_NAMES = {
     0: "Onboard",
     1: "Creative Outline",
     2: "Creative Writer Parallel (REP)",
-    3: "Graphing",
+    3: "Story Assembly",
     4: "Reference Image Populate",
     5: "Frame Generation",
     6: "Video Generation",
@@ -5221,7 +5225,7 @@ def _stage_context_summary() -> str:
     approvals = state.get("approvals") if isinstance(state.get("approvals"), dict) else {}
     approval_labels = {
         "skeletonApprovedAt": "Creative outline",
-        "preAssetsApprovedAt": "Graph review",
+        "preAssetsApprovedAt": "Story review",
         "referencesApprovedAt": "Reference images",
         "timelineApprovedAt": "Frames",
         "videoApprovedAt": "Video",
@@ -6332,13 +6336,29 @@ async def upload_project_concept_file(project_id: str, file: UploadFile = File(.
     target = source_dir / (file.filename or "upload.bin")
     content = await file.read()
     target.write_bytes(content)
+    rel_path = target.relative_to(PROJECT_DIR)
+    mark_project_file_change(PROJECT_DIR, rel_path, source="ui_concept_upload")
     await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
 
-    extracted_text = ""
-    if target.suffix.lower() in {".md", ".txt", ".json"}:
-        extracted_text = target.read_text(encoding="utf-8", errors="ignore")
+    onboarding_path = source_dir / "onboarding_config.json"
+    onboarding = load_json(onboarding_path, {})
+    if not isinstance(onboarding, dict):
+        onboarding = {}
+    source_files = [
+        str(item)
+        for item in (onboarding.get("sourceFiles") or [])
+        if isinstance(item, str) and item.strip()
+    ]
+    rel_text = str(rel_path)
+    if rel_text not in source_files:
+        onboarding["sourceFiles"] = [*source_files, rel_text]
+        onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
+        mark_project_file_change(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR), source="ui_concept_upload")
+        await _sync_project_asset_if_needed(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR))
 
-    return {"text": extracted_text, "path": str(target.relative_to(PROJECT_DIR))}
+    extracted_text = _read_source_document_text(target)
+
+    return {"text": extracted_text, "path": rel_text}
 
 
 @app.put("/api/projects/{project_id}/context-review/idea")

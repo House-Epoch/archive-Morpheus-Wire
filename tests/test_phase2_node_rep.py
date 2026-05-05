@@ -480,8 +480,9 @@ def test_parse_scene_blocks_uses_stage1_frame_blueprints_as_exact_budget() -> No
             "///PROP: id=prop_morpher | name=Morpher",
             "///SCENE: id=scene_01 | title=Signal | location=loc_command | cast=cast_ava | props=prop_morpher",
             "**Beats",
-            "///FRAME: scene=scene_01 | local_frame=1 | camera=south | shot_type_tag=wide | location=loc_command | cast=cast_ava:base | props=prop_morpher | has_dialogue=false | dialogue=none | description=Ava finds the morpher",
-            "///FRAME: scene=scene_01 | local_frame=2 | camera=north | shot_type_tag=medium_two_shot | location=loc_command | cast=cast_ava:base,cast_zane:base | props=prop_morpher | has_dialogue=true | dialogue=Zane tells Ava the signal is live | description=Zane steps into the frame beside Ava",
+            "///FRAME: scene=scene_01 | local_frame=1 | camera=south | shot_type_tag=wide | location=loc_command | cast=cast_ava:base | props=prop_morpher | screen_position=cast_ava=frame_center | looking_at=cast_ava=prop_morpher | facing_towards=cast_ava=forward | eye_direction=cast_ava=glancing_down | has_dialogue=false | dialogue=none | description=Ava finds the morpher",
+            "///FRAME: scene=scene_01 | local_frame=2 | camera=north | shot_type_tag=medium_two_shot | location=loc_command | cast=cast_ava:base,cast_zane:base | props=prop_morpher | screen_position=cast_ava=frame_left_third,cast_zane=frame_right_third | looking_at=cast_ava=cast_zane,cast_zane=cast_ava | facing_towards=cast_ava=profile_right,cast_zane=profile_left | eye_direction=cast_ava=at_target,cast_zane=at_target | has_dialogue=true | dialogue=Zane tells Ava the signal is live | description=Zane steps into the frame beside Ava",
+            "///DIALOGUE: speaker=Zane | cast_id=cast_zane | line=The signal is live. | performance_note=urgent",
         ]
     )
 
@@ -496,7 +497,67 @@ def test_parse_scene_blocks_uses_stage1_frame_blueprints_as_exact_budget() -> No
     assert scenes[0]["cast_in_scene"] == ["cast_ava", "cast_zane"]
     assert scenes[0]["cast_states"] == {"cast_ava": "base", "cast_zane": "base"}
     assert scenes[0]["frame_blueprints"][1]["has_dialogue"] is True
-    assert scenes[0]["frame_blueprints"][1]["dialogue"] == "Zane tells Ava the signal is live"
+    assert scenes[0]["frame_blueprints"][1]["dialogue"] == "Zane: The signal is live."
+    assert scenes[0]["frame_blueprints"][1]["dialogue_lines"][0]["line"] == "The signal is live."
+    assert scenes[0]["frame_blueprints"][1]["screen_position_map"] == {
+        "cast_ava": "frame_left_third",
+        "cast_zane": "frame_right_third",
+    }
+    assert scenes[0]["frame_blueprints"][1]["facing_towards_map"] == {
+        "cast_ava": "profile_right",
+        "cast_zane": "profile_left",
+    }
+    assert scenes[0]["frame_blueprints"][1]["eye_direction_map"] == {
+        "cast_ava": "at_target",
+        "cast_zane": "at_target",
+    }
+
+
+def test_dialogue_policy_prevents_strict_gist_synthesis_but_accepts_frame_lines() -> None:
+    spawn = {
+        "dialogue_policy": {"can_create_dialogue": False},
+        "scenes": [
+            {
+                "scene_id": "scene_01",
+                "cast_in_scene": ["cast_mei", "cast_min"],
+            }
+        ],
+        "cast_seeds": {
+            "cast_mei": {"name": "Mei"},
+            "cast_min": {"name": "Min"},
+        },
+    }
+    prose_results = [{"scene_id": "scene_01", "dialogue_lines": []}]
+    stager_results = [
+        {
+            "scene_id": "scene_01",
+            "markers": [
+                {
+                    "local_frame": 1,
+                    "cast_in_frame": ["cast_mei", "cast_min"],
+                    "has_dialogue": True,
+                    "dialogue": "Mei challenges Min",
+                }
+            ],
+        }
+    ]
+
+    assert _apply_dialogue_plan_to_stagers(spawn, prose_results, stager_results) == 0
+    assert prose_results[0]["dialogue_lines"] == []
+    assert stager_results[0]["markers"][0]["has_dialogue"] is False
+
+    stager_results[0]["markers"][0]["dialogue_lines"] = [
+        {
+            "speaker": "Mei",
+            "cast_id": "cast_mei",
+            "line": "I choose my own price.",
+            "performance_note": "quietly resolute",
+        }
+    ]
+
+    assert _apply_dialogue_plan_to_stagers(spawn, prose_results, stager_results) == 1
+    assert prose_results[0]["dialogue_lines"][0]["line"] == "I choose my own price."
+    assert stager_results[0]["markers"][0]["has_dialogue"] is True
 
 
 def test_slash_outline_fields_and_embedded_records_parse_to_graph_nodes() -> None:

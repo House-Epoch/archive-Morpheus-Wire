@@ -665,7 +665,7 @@ export function AgentChat() {
                 className={`agent-mode-pill ${chatMode === mode ? 'active' : ''}`}
                 title={mode === 'conversate'
                   ? 'Talk through ideas — Morpheus replies but does not modify the project'
-                  : 'Apply changes — Morpheus writes graph fields, regenerates assets, requeues phases'}
+                  : 'Apply changes — Morpheus updates the project, regenerates assets, and requeues phases'}
               >
                 {mode}
               </button>

@@ -82,7 +82,7 @@ RE_DIALOGUE_TAG  = re.compile(r'^///DLG:\s*(.*)$', re.MULTILINE)
 
 # Frame marker — lines starting with /// but NOT entity/meta tag keywords
 RE_FRAME_MARKER  = re.compile(
-    r'^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|SCENE:|SCENE_STAGING:|DLG:|ADDITION_JUSTIFICATION:)(.+)$',
+    r'^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|SCENE:|SCENE_STAGING:|DIALOGUE:|DIALGOUE:|DLG:|ADDITION_JUSTIFICATION:)(.+)$',
     re.MULTILINE,
 )
 
@@ -366,9 +366,9 @@ def _block_after_tag(source_text: str, start_index: int) -> str:
     until the next parser tag.
     """
     next_tag = re.search(
-        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DLG|ADDITION_JUSTIFICATION):",
+        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DIALOGUE|DIALGOUE|DLG|ADDITION_JUSTIFICATION):",
         source_text[start_index:],
-        re.MULTILINE,
+        re.MULTILINE | re.IGNORECASE,
     )
     end_index = start_index + next_tag.start() if next_tag else len(source_text)
     return source_text[start_index:end_index]
@@ -1201,7 +1201,8 @@ def _parse_marker_fields(marker_content: str) -> dict[str, str]:
     """Parse frame marker content into a structured fields dict.
 
     Handles: cast:{names} | cam:{dir} | dlg | cast_states:{...} |
-    looking_at:{...} | facing_towards:{...} | eye_direction:{...}
+    screen_position:{...} | looking_at:{...} | facing_towards:{...} |
+    eye_direction:{...}
     """
     fields: dict[str, str] = {}
     segments = [s.strip() for s in marker_content.split('|')]
@@ -1252,7 +1253,7 @@ def extract_frame_markers(
     re_scene_inline = re.compile(r'^///SCENE:\s*(.+)$')
     re_staging_inline = re.compile(r'^///SCENE_STAGING:')
     re_frame_inline = re.compile(
-        r'^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|SCENE:|SCENE_STAGING:|DLG:|ADDITION_JUSTIFICATION:)(.+)$'
+        r'^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|SCENE:|SCENE_STAGING:|DIALOGUE:|DIALGOUE:|DLG:|ADDITION_JUSTIFICATION:)(.+)$',
     )
 
     i = 0
@@ -1368,6 +1369,11 @@ def extract_frame_markers(
                 name_map,
                 warnings,
             )
+            frame_screen_position = _parse_named_assignments(
+                marker_fields.get('screen_position', ''),
+                name_map,
+                warnings,
+            )
             frame_looking_at = _parse_named_assignments(
                 marker_fields.get('looking_at', ''),
                 name_map,
@@ -1427,6 +1433,7 @@ def extract_frame_markers(
                     frame_id=frame_id,
                     frame_role=frame_role,
                     active_state_tag=active_tag,
+                    screen_position=frame_screen_position.get(c_id),
                     looking_at=frame_looking_at.get(c_id),
                     facing_direction=frame_facing.get(c_id),
                     eye_direction=frame_eye_direction.get(c_id),
