@@ -1486,6 +1486,7 @@ def _sync_project_cover_outputs(project_dir: Path, *, status: str) -> None:
                 "reports/project_cover.png",
                 "reports/project_cover_summary.md",
                 "reports/project_cover_meta.json",
+                "project_manifest.json",
             ):
                 path = project_dir / rel
                 if not path.exists() or not path.is_file():
@@ -1654,6 +1655,59 @@ def _generate_project_cover_art(project_dir: Path, *, dry_run: bool) -> None:
     )
     _sync_project_cover_outputs(project_dir, status="generated")
     log_ok("Project cover artwork generated")
+
+
+def _project_cover_is_valid(project_dir: Path) -> bool:
+    cover_path = project_dir / "reports" / "project_cover.png"
+    try:
+        return cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE
+    except OSError:
+        return False
+
+
+def _ensure_project_cover_art(project_dir: Path, *, dry_run: bool, reason: str) -> None:
+    """Create the project cover once the script graph is mature enough.
+
+    The home/project selection UI reads `reports/project_cover.png`, but
+    cover generation historically lived in Phase 4. Projects that stopped at
+    script approval or blocked before references therefore looked complete
+    enough to select while still missing a cover. This guard is intentionally
+    idempotent: user uploads and prior generated covers stay untouched.
+    """
+    if _project_cover_is_valid(project_dir):
+        log_ok("Project cover artwork already present; skipping cover heal")
+        return
+    log(f"Project cover missing after {reason}; generating cover artwork now...")
+    try:
+        _generate_project_cover_art(project_dir, dry_run=dry_run)
+    except Exception as exc:  # noqa: BLE001 - cover is cosmetic, never block graph approval
+        if dry_run:
+            log_warn(f"Project cover heal skipped during dry run: {exc}")
+            return
+        log_warn(f"Project cover heal failed unexpectedly: {exc}; writing fallback cover")
+        payload = {
+            "projectName": project_dir.name,
+            "mediaStyle": "live_clear",
+            "summary": f"{project_dir.name} is ready for script review.",
+            "tagline": "",
+            "topEntities": [],
+        }
+        reports_dir = project_dir / "reports"
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        summary_path = _write_project_cover_summary(project_dir, payload)
+        cover_path = reports_dir / "project_cover.png"
+        _write_project_cover_fallback(project_dir, payload, cover_path)
+        _write_project_cover_meta(
+            project_dir,
+            payload,
+            summary_path=summary_path,
+            cover_prompt="",
+            model="local/fallback-poster",
+            status="fallback",
+            error=str(exc),
+        )
+        _sync_project_cover_outputs(project_dir, status="fallback")
+        log_ok("Project cover fallback artwork saved")
 
 
 # ---------------------------------------------------------------------------
@@ -8805,6 +8859,11 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
                                 f"{len(_fp_graph.locations)} locations). Skipping parse / "
                                 "contract / token / validate."
                             )
+                            _ensure_project_cover_art(
+                                PROJECT_DIR,
+                                dry_run=dry_run,
+                                reason="Phase 3 fast-path",
+                            )
                             advance_phase(3, 4, dry_run)
                             log_ok(f"Phase 3 complete (fast-path) in {timer.elapsed_str()}")
                             return
@@ -9378,6 +9437,9 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
     # call does one final idempotent checkpoint as a safety net.
     if _phase2_watchdog is not None:
         _phase2_watchdog.stop(final_flush=True)
+
+    if not dry_run:
+        _ensure_project_cover_art(PROJECT_DIR, dry_run=dry_run, reason="Phase 3 completion")
 
     advance_phase(3, 4, dry_run)
     log_ok(f"Phase 3 complete in {timer.elapsed_str()}")

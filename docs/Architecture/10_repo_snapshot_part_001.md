@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-05T06:37:23.014068+00:00`
+- Generated at: `2026-05-05T10:57:32.200949+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `499`
 - Text files embedded: `465`
 - Binary files summarized: `34`
-- Total bytes scanned: `10680200`
+- Total bytes scanned: `10702687`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -44137,19 +44137,6 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onStartTo
 
       <div className="nav-actions">
         <div className="nav-actions-row">
-          {/* Team Console button intentionally hidden while inside a project.
-              Super-admins reach the console from the projects directory (home
-              view) only — mixing admin affordances into the creative workspace
-              was confusing users. */}
-          {viewer?.canSeeAdminPanel && onOpenTeamConsole && currentView === 'home' && !showProjectChrome ? (
-            <button
-              className="btn-secondary nav-console-btn"
-              type="button"
-              onClick={onOpenTeamConsole}
-            >
-              Team Console
-            </button>
-          ) : null}
           {viewer?.email && !showProjectChrome ? (
             <div className="nav-profile-menu" ref={profileRef}>
               <button
@@ -44176,6 +44163,20 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onStartTo
                     <Settings size={14} />
                     <span>Account Settings</span>
                   </button>
+                  {viewer?.canSeeAdminPanel && onOpenTeamConsole && currentView === 'home' ? (
+                    <button
+                      type="button"
+                      className="nav-profile-row"
+                      role="menuitem"
+                      onClick={() => {
+                        setProfileOpen(false);
+                        onOpenTeamConsole();
+                      }}
+                    >
+                      <Shield size={14} />
+                      <span>Team Console</span>
+                    </button>
+                  ) : null}
                   <button type="button" className="nav-profile-row" role="menuitem">
                     <AtSign size={14} />
                     <span>Social handle</span>
@@ -123863,6 +123864,7 @@ def _sync_project_cover_outputs(project_dir: Path, *, status: str) -> None:
                 "reports/project_cover.png",
                 "reports/project_cover_summary.md",
                 "reports/project_cover_meta.json",
+                "project_manifest.json",
             ):
                 path = project_dir / rel
                 if not path.exists() or not path.is_file():
@@ -124031,6 +124033,59 @@ def _generate_project_cover_art(project_dir: Path, *, dry_run: bool) -> None:
     )
     _sync_project_cover_outputs(project_dir, status="generated")
     log_ok("Project cover artwork generated")
+
+
+def _project_cover_is_valid(project_dir: Path) -> bool:
+    cover_path = project_dir / "reports" / "project_cover.png"
+    try:
+        return cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE
+    except OSError:
+        return False
+
+
+def _ensure_project_cover_art(project_dir: Path, *, dry_run: bool, reason: str) -> None:
+    """Create the project cover once the script graph is mature enough.
+
+    The home/project selection UI reads `reports/project_cover.png`, but
+    cover generation historically lived in Phase 4. Projects that stopped at
+    script approval or blocked before references therefore looked complete
+    enough to select while still missing a cover. This guard is intentionally
+    idempotent: user uploads and prior generated covers stay untouched.
+    """
+    if _project_cover_is_valid(project_dir):
+        log_ok("Project cover artwork already present; skipping cover heal")
+        return
+    log(f"Project cover missing after {reason}; generating cover artwork now...")
+    try:
+        _generate_project_cover_art(project_dir, dry_run=dry_run)
+    except Exception as exc:  # noqa: BLE001 - cover is cosmetic, never block graph approval
+        if dry_run:
+            log_warn(f"Project cover heal skipped during dry run: {exc}")
+            return
+        log_warn(f"Project cover heal failed unexpectedly: {exc}; writing fallback cover")
+        payload = {
+            "projectName": project_dir.name,
+            "mediaStyle": "live_clear",
+            "summary": f"{project_dir.name} is ready for script review.",
+            "tagline": "",
+            "topEntities": [],
+        }
+        reports_dir = project_dir / "reports"
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        summary_path = _write_project_cover_summary(project_dir, payload)
+        cover_path = reports_dir / "project_cover.png"
+        _write_project_cover_fallback(project_dir, payload, cover_path)
+        _write_project_cover_meta(
+            project_dir,
+            payload,
+            summary_path=summary_path,
+            cover_prompt="",
+            model="local/fallback-poster",
+            status="fallback",
+            error=str(exc),
+        )
+        _sync_project_cover_outputs(project_dir, status="fallback")
+        log_ok("Project cover fallback artwork saved")
 
 
 # ---------------------------------------------------------------------------
@@ -131182,6 +131237,11 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
                                 f"{len(_fp_graph.locations)} locations). Skipping parse / "
                                 "contract / token / validate."
                             )
+                            _ensure_project_cover_art(
+                                PROJECT_DIR,
+                                dry_run=dry_run,
+                                reason="Phase 3 fast-path",
+                            )
                             advance_phase(3, 4, dry_run)
                             log_ok(f"Phase 3 complete (fast-path) in {timer.elapsed_str()}")
                             return
@@ -131755,6 +131815,9 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
     # call does one final idempotent checkpoint as a safety net.
     if _phase2_watchdog is not None:
         _phase2_watchdog.stop(final_flush=True)
+
+    if not dry_run:
+        _ensure_project_cover_art(PROJECT_DIR, dry_run=dry_run, reason="Phase 3 completion")
 
     advance_phase(3, 4, dry_run)
     log_ok(f"Phase 3 complete in {timer.elapsed_str()}")
@@ -140900,6 +140963,73 @@ def _save_cover_upload_as_png(project_dir: Path, raw_bytes: bytes) -> Path:
     return target
 
 
+def _record_cover_upload_meta(project_dir: Path) -> None:
+    reports_dir = project_dir / "reports"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    now = datetime.now(timezone.utc).isoformat()
+    summary_path = reports_dir / "project_cover_summary.md"
+    meta_path = reports_dir / "project_cover_meta.json"
+    summary = "User uploaded project cover."
+    summary_path.write_text(
+        "\n".join(
+            [
+                "# Project Cover Summary",
+                "",
+                f"- Project: `{project_dir.name}`",
+                "",
+                summary,
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    meta_path.write_text(
+        json.dumps(
+            {
+                "projectName": project_dir.name,
+                "summary": summary,
+                "imagePath": "reports/project_cover.png",
+                "summaryPath": "reports/project_cover_summary.md",
+                "model": "user-upload",
+                "generationStatus": "uploaded",
+                "generatedAt": now,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    manifest_path = project_dir / "project_manifest.json"
+    if not manifest_path.exists():
+        return
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(manifest, dict):
+        return
+    project = manifest.setdefault("project", {})
+    if not isinstance(project, dict):
+        project = {}
+        manifest["project"] = project
+    cover = {
+        "imagePath": "reports/project_cover.png",
+        "summaryPath": "reports/project_cover_summary.md",
+        "metaPath": "reports/project_cover_meta.json",
+        "summary": summary,
+        "generationStatus": "uploaded",
+        "generatedAt": now,
+    }
+    project["cover"] = cover
+    project["coverImagePath"] = cover["imagePath"]
+    project["coverSummaryPath"] = cover["summaryPath"]
+    project["coverMetaPath"] = cover["metaPath"]
+    tmp_path = manifest_path.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp_path, manifest_path)
+
+
 async def _delete_stale_project_assets_if_needed(project_dir: Path, rel_paths: list[str]) -> None:
     if not rel_paths:
         return
@@ -144953,7 +145083,11 @@ async def post_project_cover_upload(project_id: str, file: UploadFile = File(...
         raise HTTPException(status_code=400, detail=f"Cover must be an image, got {file.content_type}")
     data = await file.read()
     target = _save_cover_upload_as_png(project_dir, data)
+    _record_cover_upload_meta(project_dir)
     asset_row = await _sync_project_asset_if_needed(project_dir, "reports/project_cover.png")
+    await _sync_project_asset_if_needed(project_dir, "reports/project_cover_summary.md")
+    await _sync_project_asset_if_needed(project_dir, "reports/project_cover_meta.json")
+    await _sync_project_asset_if_needed(project_dir, "project_manifest.json")
     return {
         "applied": True,
         "path": "reports/project_cover.png",
@@ -171207,11 +171341,14 @@ from __future__ import annotations
 
 import json
 import subprocess
+import asyncio
 from pathlib import Path
 
 from PIL import Image
 
 import run_pipeline
+import server
+import web_gateway
 import workspace_api
 
 
@@ -171289,6 +171426,83 @@ def test_project_cover_meta_stamps_manifest_for_cloud_scaffold(tmp_path: Path, m
     assert cover["imagePath"] == "reports/project_cover.png"
     assert cover["summaryPath"] == "reports/project_cover_summary.md"
     assert cover["metaPath"] == "reports/project_cover_meta.json"
+    assert manifest["project"]["coverImagePath"] == "reports/project_cover.png"
+
+
+def test_phase_three_cover_heal_skips_existing_cover(tmp_path: Path, monkeypatch) -> None:
+    cover_path = tmp_path / "reports" / "project_cover.png"
+    cover_path.parent.mkdir(parents=True)
+    cover_path.write_bytes(b"x" * (run_pipeline.MIN_VALID_SIZE + 1))
+
+    def fail_generate(project_dir: Path, *, dry_run: bool):
+        raise AssertionError("existing cover should not be regenerated")
+
+    monkeypatch.setattr(run_pipeline, "_generate_project_cover_art", fail_generate)
+
+    run_pipeline._ensure_project_cover_art(tmp_path, dry_run=False, reason="test")
+
+    assert cover_path.read_bytes() == b"x" * (run_pipeline.MIN_VALID_SIZE + 1)
+
+
+def test_bridge_cover_heal_writes_valid_cover_for_phase_three_project(tmp_path: Path, monkeypatch) -> None:
+    project_dir = tmp_path / "owner" / "cover_heal_project"
+    project_dir.mkdir(parents=True)
+    (project_dir / "creative_output").mkdir()
+    (project_dir / "creative_output" / "creative_output.md").write_text(
+        "A neon city faces a coordinated attack while Mei keeps the last signal alive. " * 20,
+        encoding="utf-8",
+    )
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps({"projectName": "Cover Heal", "phases": {"phase_3": {"status": "complete"}}}),
+        encoding="utf-8",
+    )
+    (project_dir / "graph").mkdir()
+    (project_dir / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frames": {"f_001": {"cinematic_tag": {"tag": "wide"}}},
+                "cast": {"cast_mei": {"display_name": "Mei", "description": "poised lead"}},
+                "cast_frame_states": {"cast_mei@f_001": {"cast_id": "cast_mei", "frame_id": "f_001"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    async def noop_touch(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(web_gateway, "get_supabase_persistence", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(web_gateway, "touch_user_project_row", noop_touch)
+
+    healed = asyncio.run(
+        web_gateway._ensure_bridge_project_cover(
+            "cover_heal_project",
+            "owner",
+            project_dir,
+        )
+    )
+
+    cover_path = project_dir / "reports" / "project_cover.png"
+    meta = json.loads((project_dir / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+
+    assert healed is True
+    assert meta["generationStatus"] == "healed_fallback"
+    with Image.open(cover_path) as image:
+        assert image.format == "PNG"
+        assert image.size == (1536, 2048)
+
+
+def test_cover_upload_records_uploaded_meta_and_manifest(tmp_path: Path) -> None:
+    (tmp_path / "project_manifest.json").write_text(json.dumps({"projectName": "Uploaded Cover"}), encoding="utf-8")
+
+    server._record_cover_upload_meta(tmp_path)
+
+    meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    manifest = json.loads((tmp_path / "project_manifest.json").read_text(encoding="utf-8"))
+
+    assert meta["generationStatus"] == "uploaded"
+    assert meta["imagePath"] == "reports/project_cover.png"
+    assert manifest["project"]["cover"]["generationStatus"] == "uploaded"
     assert manifest["project"]["coverImagePath"] == "reports/project_cover.png"
 
 
@@ -174723,6 +174937,7 @@ from media_paths import indexed_asset_kind_for_media_kind, relative_media_path_c
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from PIL import Image, ImageDraw, ImageFont
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from graph.api import (
@@ -178935,6 +179150,7 @@ async def bridge_cleanup_orphan_projects(request: Request) -> dict[str, Any]:
 # never age out before use.
 _COVER_REDIRECT_CACHE_CONTROL = "private, max-age=3300"
 _COVER_PLACEHOLDER_CACHE_CONTROL = "private, max-age=300"
+_COVER_MIN_VALID_SIZE = 10240
 _COVER_PLACEHOLDERS = (
     "/storyboard-01.jpg",
     "/storyboard-02.jpg",
@@ -178951,6 +179167,340 @@ _COVER_PLACEHOLDERS = (
 def _placeholder_project_cover_url(project_id: str) -> str:
     seed = sum(ord(ch) for ch in str(project_id or "project"))
     return _COVER_PLACEHOLDERS[seed % len(_COVER_PLACEHOLDERS)]
+
+
+def _bridge_cover_is_valid(project_dir: Path) -> bool:
+    cover_path = project_dir / "reports" / "project_cover.png"
+    try:
+        return cover_path.exists() and cover_path.stat().st_size >= _COVER_MIN_VALID_SIZE
+    except OSError:
+        return False
+
+
+def _bridge_cover_heal_allowed(project_dir: Path) -> bool:
+    manifest = read_json_if_exists(project_dir / "project_manifest.json", {})
+    if not isinstance(manifest, dict):
+        manifest = {}
+    try:
+        completion = phase_completion_state(project_dir, manifest)
+        if completion.get(2) or completion.get(3) or completion.get(4):
+            return True
+    except Exception:
+        pass
+    for rel in (
+        "graph/narrative_graph.json",
+        "creative_output/creative_output.md",
+        "creative_output/outline_skeleton.md",
+    ):
+        path = project_dir / rel
+        try:
+            if path.exists() and path.stat().st_size > 1000:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _bridge_cover_excerpt(project_dir: Path) -> str:
+    candidates = (
+        project_dir / "reports" / "project_cover_meta.json",
+        project_dir / "source_files" / "onboarding_config.json",
+        project_dir / "creative_output" / "creative_output.md",
+        project_dir / "creative_output" / "outline_skeleton.md",
+    )
+    meta = read_json_if_exists(candidates[0], {})
+    if isinstance(meta, dict) and isinstance(meta.get("summary"), str) and meta["summary"].strip():
+        return meta["summary"].strip()
+    onboarding = read_json_if_exists(candidates[1], {})
+    if isinstance(onboarding, dict):
+        for key in ("extraDetails", "initialDescription", "logline", "synopsis"):
+            value = str(onboarding.get(key) or "").strip()
+            if value:
+                return value
+    for path in candidates[2:]:
+        if not path.exists():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        cleaned: list[str] = []
+        for line in text.splitlines():
+            stripped = re.sub(r"^\s*(?:#+|\*\*|///+|//:|/:|\||[-*])\s*", "", line).strip(" *`")
+            if len(stripped) >= 24:
+                cleaned.append(stripped)
+            if len(" ".join(cleaned)) > 320:
+                break
+        if cleaned:
+            return " ".join(cleaned)[:620]
+    return "A cinematic Morpheus Wire project is ready for review."
+
+
+def _bridge_cover_entities(project_dir: Path) -> list[dict[str, Any]]:
+    graph = read_json_if_exists(project_dir / "graph" / "narrative_graph.json", {})
+    if not isinstance(graph, dict):
+        return []
+    counts: dict[str, int] = {}
+    for state in (graph.get("cast_frame_states") or {}).values():
+        if isinstance(state, dict) and state.get("cast_id"):
+            counts[str(state["cast_id"])] = counts.get(str(state["cast_id"]), 0) + 1
+    entities: list[dict[str, Any]] = []
+    for cast_id, node in (graph.get("cast") or {}).items():
+        if not isinstance(node, dict):
+            continue
+        identity = node.get("identity") if isinstance(node.get("identity"), dict) else {}
+        entities.append(
+            {
+                "name": str(node.get("display_name") or node.get("name") or cast_id),
+                "entityType": "cast",
+                "frameCount": counts.get(str(cast_id), 0),
+                "description": str(
+                    node.get("description")
+                    or identity.get("physical_description")
+                    or identity.get("wardrobe_description")
+                    or ""
+                ).strip(),
+            }
+        )
+    for location_id, node in (graph.get("locations") or {}).items():
+        if isinstance(node, dict):
+            entities.append(
+                {
+                    "name": str(node.get("name") or location_id),
+                    "entityType": "location",
+                    "frameCount": 0,
+                    "description": str(node.get("description") or node.get("atmosphere") or "").strip(),
+                }
+            )
+    entities.sort(key=lambda item: (-int(item.get("frameCount") or 0), str(item.get("name") or "")))
+    return entities[:3]
+
+
+def _bridge_cover_font(size: int, *, bold: bool = False) -> ImageFont.ImageFont:
+    names = ("DejaVuSans-Bold.ttf", "DejaVuSans.ttf") if bold else ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf")
+    for name in names:
+        try:
+            return ImageFont.truetype(name, size=size)
+        except Exception:
+            continue
+    return ImageFont.load_default()
+
+
+def _bridge_cover_lines(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    font: ImageFont.ImageFont,
+    *,
+    max_width: int,
+    max_lines: int,
+) -> list[str]:
+    words = str(text or "").replace("\n", " ").split()
+    lines: list[str] = []
+    current = ""
+    for word in words:
+        candidate = f"{current} {word}".strip()
+        if not current or draw.textlength(candidate, font=font) <= max_width:
+            current = candidate
+            continue
+        lines.append(current)
+        current = word
+        if len(lines) >= max_lines:
+            break
+    if current and len(lines) < max_lines:
+        lines.append(current)
+    if len(lines) == max_lines and len(words) > len(" ".join(lines).split()):
+        lines[-1] = lines[-1].rstrip(".") + "..."
+    return lines
+
+
+def _write_bridge_cover_fallback(project_dir: Path, payload: dict[str, Any]) -> Path:
+    width, height = 1536, 2048
+    image = Image.new("RGB", (width, height), (8, 11, 18))
+    draw = ImageDraw.Draw(image)
+    for y in range(height):
+        t = y / max(height - 1, 1)
+        draw.line((0, y, width, y), fill=(int(9 + 30 * t), int(14 + 20 * t), int(24 + 36 * t)))
+
+    accent = (94, 216, 255)
+    warm = (255, 210, 138)
+    draw.rectangle((78, 88, width - 78, height - 88), outline=(229, 237, 247), width=5)
+    draw.rectangle((116, 126, width - 116, height - 126), outline=accent, width=2)
+    draw.line((166, 346, width - 166, 346), fill=warm, width=4)
+    draw.line((166, height - 374, width - 166, height - 374), fill=accent, width=4)
+
+    title_font = _bridge_cover_font(106, bold=True)
+    body_font = _bridge_cover_font(40)
+    small_font = _bridge_cover_font(30, bold=True)
+
+    y = 430
+    title = str(payload.get("projectName") or project_dir.name).strip().upper()
+    for line in _bridge_cover_lines(draw, title, title_font, max_width=width - 300, max_lines=4):
+        bbox = draw.textbbox((0, 0), line, font=title_font)
+        draw.text(((width - (bbox[2] - bbox[0])) / 2, y), line, font=title_font, fill=(246, 250, 255))
+        y += (bbox[3] - bbox[1]) + 18
+
+    summary = str(payload.get("summary") or "").strip()
+    y = max(y + 110, 1110)
+    for line in _bridge_cover_lines(draw, summary, body_font, max_width=width - 360, max_lines=8):
+        draw.text((180, y), line, font=body_font, fill=(218, 228, 239))
+        bbox = draw.textbbox((180, y), line, font=body_font)
+        y += (bbox[3] - bbox[1]) + 12
+
+    entity_names = " / ".join(
+        str(item.get("name") or "").strip()
+        for item in (payload.get("topEntities") or [])[:3]
+        if item.get("name")
+    )
+    if entity_names:
+        footer_y = height - 306
+        for line in _bridge_cover_lines(draw, entity_names.upper(), small_font, max_width=width - 320, max_lines=2):
+            draw.text((180, footer_y), line, font=small_font, fill=(170, 226, 255))
+            bbox = draw.textbbox((180, footer_y), line, font=small_font)
+            footer_y += (bbox[3] - bbox[1]) + 10
+
+    draw.text((180, height - 188), "MORPHEUS WIRE PROJECT COVER", font=small_font, fill=(116, 132, 150))
+    cover_path = project_dir / "reports" / "project_cover.png"
+    cover_path.parent.mkdir(parents=True, exist_ok=True)
+    image.save(cover_path, format="PNG", optimize=True)
+    return cover_path
+
+
+def _write_bridge_cover_meta(project_dir: Path, payload: dict[str, Any], *, status: str) -> None:
+    reports_dir = project_dir / "reports"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    now = now_utc().isoformat()
+    summary_path = reports_dir / "project_cover_summary.md"
+    meta_path = reports_dir / "project_cover_meta.json"
+    summary_path.write_text(
+        "\n".join(
+            [
+                "# Project Cover Summary",
+                "",
+                f"- Project: `{payload.get('projectName') or project_dir.name}`",
+                "",
+                str(payload.get("summary") or "").strip(),
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    meta = dict(payload)
+    meta.update(
+        {
+            "imagePath": "reports/project_cover.png",
+            "summaryPath": "reports/project_cover_summary.md",
+            "model": "local/bridge-fallback-poster",
+            "generationStatus": status,
+            "generatedAt": now,
+        }
+    )
+    meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+
+    manifest_path = project_dir / "project_manifest.json"
+    manifest = read_json_if_exists(manifest_path, {})
+    if isinstance(manifest, dict):
+        project = manifest.setdefault("project", {})
+        if not isinstance(project, dict):
+            project = {}
+            manifest["project"] = project
+        cover = {
+            "imagePath": "reports/project_cover.png",
+            "summaryPath": "reports/project_cover_summary.md",
+            "metaPath": "reports/project_cover_meta.json",
+            "summary": str(payload.get("summary") or "").strip(),
+            "generationStatus": status,
+            "generatedAt": now,
+        }
+        project["cover"] = cover
+        project["coverImagePath"] = cover["imagePath"]
+        project["coverSummaryPath"] = cover["summaryPath"]
+        project["coverMetaPath"] = cover["metaPath"]
+        tmp_path = manifest_path.with_suffix(".json.tmp")
+        tmp_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp_path, manifest_path)
+
+
+def _build_bridge_cover_payload(project_dir: Path) -> dict[str, Any]:
+    manifest = read_json_if_exists(project_dir / "project_manifest.json", {})
+    onboarding = read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {})
+    if not isinstance(manifest, dict):
+        manifest = {}
+    if not isinstance(onboarding, dict):
+        onboarding = {}
+    return {
+        "projectName": manifest.get("projectName") or onboarding.get("projectName") or project_dir.name,
+        "mediaStyle": onboarding.get("mediaStyle") or "live_clear",
+        "summary": _bridge_cover_excerpt(project_dir),
+        "tagline": "",
+        "topEntities": _bridge_cover_entities(project_dir),
+    }
+
+
+async def _ensure_bridge_project_cover(
+    project_id: str,
+    owner_user_id: str,
+    project_dir: Path,
+) -> bool:
+    cover_path = project_dir / "reports" / "project_cover.png"
+    sync_status = "existing"
+    if not _bridge_cover_is_valid(project_dir):
+        if not _bridge_cover_heal_allowed(project_dir):
+            return False
+        payload = _build_bridge_cover_payload(project_dir)
+        _write_bridge_cover_fallback(project_dir, payload)
+        _write_bridge_cover_meta(project_dir, payload, status="healed_fallback")
+        sync_status = "healed_fallback"
+        gateway_log(
+            logging.INFO,
+            "bridge_cover_auto_healed",
+            project_id=project_id,
+            cover_path=str(cover_path),
+        )
+    else:
+        cover_meta = read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
+        if isinstance(cover_meta, dict):
+            sync_status = str(cover_meta.get("generationStatus") or sync_status).strip() or sync_status
+
+    persistence = get_supabase_persistence(None)
+    if persistence is not None:
+        for rel in (
+            "reports/project_cover.png",
+            "reports/project_cover_summary.md",
+            "reports/project_cover_meta.json",
+            "project_manifest.json",
+        ):
+            path = project_dir / rel
+            if not path.exists() or not path.is_file():
+                continue
+            try:
+                await persistence.ensure_asset_synced(
+                    project_dir,
+                    rel,
+                    local_path=path,
+                    metadata={"source": "bridge_cover_heal", "status": sync_status},
+                )
+            except Exception as exc:
+                gateway_log(
+                    logging.WARNING,
+                    "bridge_cover_heal_sync_failed",
+                    project_id=project_id,
+                    rel_path=rel,
+                    error=str(exc)[:300],
+                )
+    try:
+        await touch_user_project_row(
+            owner_user_id,
+            project_id,
+            cover_image_url=f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}",
+        )
+    except Exception as exc:
+        gateway_log(
+            logging.WARNING,
+            "bridge_cover_heal_project_row_patch_failed",
+            project_id=project_id,
+            error=str(exc)[:300],
+        )
+    return _bridge_cover_is_valid(project_dir)
 
 
 @app.get("/bridge/projects/{project_id}/cover")
@@ -178987,15 +179537,33 @@ async def bridge_project_cover(project_id: str, request: Request):
                 project_id=project_id,
                 error=str(exc),
             )
-    else:
-        # Supabase not configured — serve directly from disk (dev-only
-        # fallback when running without any cloud backend).
-        cover_path = project_dir / "reports" / "project_cover.png"
-        if cover_path.exists():
-            return FileResponse(
-                cover_path,
-                headers={"Cache-Control": _COVER_REDIRECT_CACHE_CONTROL},
-            )
+        if await _ensure_bridge_project_cover(project_id, owner_user_id, project_dir):
+            try:
+                signed_url = await persistence.get_signed_url_for_rel_path(
+                    project_dir,
+                    "reports/project_cover.png",
+                )
+                return RedirectResponse(
+                    signed_url,
+                    status_code=307,
+                    headers={"Cache-Control": _COVER_REDIRECT_CACHE_CONTROL},
+                )
+            except Exception as exc:
+                gateway_log(
+                    logging.WARNING,
+                    "bridge_cover_healed_signed_url_failed",
+                    project_id=project_id,
+                    error=str(exc),
+                )
+
+    # Supabase not configured, or signed-url repair could not complete —
+    # serve directly from disk when the heal produced a local cover.
+    if await _ensure_bridge_project_cover(project_id, owner_user_id, project_dir):
+        return FileResponse(
+            project_dir / "reports" / "project_cover.png",
+            headers={"Cache-Control": _COVER_REDIRECT_CACHE_CONTROL},
+        )
+
     gateway_log(
         logging.INFO,
         "bridge_cover_placeholder",

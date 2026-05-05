@@ -295,19 +295,6 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onStartTo
 
       <div className="nav-actions">
         <div className="nav-actions-row">
-          {/* Team Console button intentionally hidden while inside a project.
-              Super-admins reach the console from the projects directory (home
-              view) only — mixing admin affordances into the creative workspace
-              was confusing users. */}
-          {viewer?.canSeeAdminPanel && onOpenTeamConsole && currentView === 'home' && !showProjectChrome ? (
-            <button
-              className="btn-secondary nav-console-btn"
-              type="button"
-              onClick={onOpenTeamConsole}
-            >
-              Team Console
-            </button>
-          ) : null}
           {viewer?.email && !showProjectChrome ? (
             <div className="nav-profile-menu" ref={profileRef}>
               <button
@@ -334,6 +321,20 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onStartTo
                     <Settings size={14} />
                     <span>Account Settings</span>
                   </button>
+                  {viewer?.canSeeAdminPanel && onOpenTeamConsole && currentView === 'home' ? (
+                    <button
+                      type="button"
+                      className="nav-profile-row"
+                      role="menuitem"
+                      onClick={() => {
+                        setProfileOpen(false);
+                        onOpenTeamConsole();
+                      }}
+                    >
+                      <Shield size={14} />
+                      <span>Team Console</span>
+                    </button>
+                  ) : null}
                   <button type="button" className="nav-profile-row" role="menuitem">
                     <AtSign size={14} />
                     <span>Social handle</span>

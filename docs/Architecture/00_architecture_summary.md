@@ -1,25 +1,25 @@
 # Architecture Summary
 
-- Generated at: `2026-05-05T06:37:23.044822+00:00`
+- Generated at: `2026-05-05T10:57:32.232381+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
 - Files scanned: `499`
 - Python modules indexed: `112`
-- Internal dependency edges: `272`
+- Internal dependency edges: `274`
 - Repo snapshot parts: `1`
 - Repo snapshot max part size: `26214400` bytes
 
 ## Top-Level Directory Coverage
 
-- `apps`: `199` files, `5073560` bytes
+- `apps`: `199` files, `5073517` bytes
 - `supabase`: `56` files, `217057` bytes
-- `.`: `47` files, `1937052` bytes
+- `.`: `47` files, `1956295` bytes
 - `graph`: `34` files, `1352691` bytes
 - `skills`: `31` files, `184137` bytes
 - `agent_prompts`: `23` files, `265579` bytes
 - `AGENT_READ_HERE_FIRST`: `18` files, `293475` bytes
-- `tests`: `16` files, `118674` bytes
+- `tests`: `16` files, `121961` bytes
 - `src`: `15` files, `106351` bytes
 - `scripts`: `11` files, `142873` bytes
 - `handlers`: `10` files, `134914` bytes
@@ -39,8 +39,8 @@
 
 ## Largest Files
 
-- `run_pipeline.py`: `519114` bytes
-- `server.py`: `386503` bytes
+- `run_pipeline.py`: `521833` bytes
+- `server.py`: `389031` bytes
 - `apps/morpheus-studio/package-lock.json`: `334080` bytes
 - `apps/morpheus-studio/public/media-styles/live_retro_grain.jpg`: `272179` bytes
 - `apps/morpheus-studio/src/App.css`: `237550` bytes
@@ -50,8 +50,8 @@
 - `apps/morpheus-studio/public/media-styles/new_digital_anime.jpg`: `207252` bytes
 - `apps/morpheus-studio/public/media-styles/chiaroscuro_anime.jpg`: `206917` bytes
 - `apps/morpheus-studio/public/media-styles/black_ink_anime.jpg`: `200780` bytes
+- `web_gateway.py`: `200554` bytes
 - `apps/morpheus-studio/public/media-styles/chiaroscuro_live.jpg`: `188187` bytes
-- `web_gateway.py`: `186558` bytes
 - `apps/morpheus-studio/public/media-styles/live_clear.jpg`: `177213` bytes
 - `graph/phase2_node_rep.py`: `176316` bytes
 - `graph/cc_parser.py`: `155620` bytes
@@ -62,11 +62,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260505T063722Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260505T063722Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260505T063722Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260505T063722Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260505T063722Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260505T105731Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260505T105731Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260505T105731Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260505T105731Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260505T105731Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 

@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import json
 import subprocess
+import asyncio
 from pathlib import Path
 
 from PIL import Image
 
 import run_pipeline
+import server
+import web_gateway
 import workspace_api
 
 
@@ -84,6 +87,83 @@ def test_project_cover_meta_stamps_manifest_for_cloud_scaffold(tmp_path: Path, m
     assert cover["imagePath"] == "reports/project_cover.png"
     assert cover["summaryPath"] == "reports/project_cover_summary.md"
     assert cover["metaPath"] == "reports/project_cover_meta.json"
+    assert manifest["project"]["coverImagePath"] == "reports/project_cover.png"
+
+
+def test_phase_three_cover_heal_skips_existing_cover(tmp_path: Path, monkeypatch) -> None:
+    cover_path = tmp_path / "reports" / "project_cover.png"
+    cover_path.parent.mkdir(parents=True)
+    cover_path.write_bytes(b"x" * (run_pipeline.MIN_VALID_SIZE + 1))
+
+    def fail_generate(project_dir: Path, *, dry_run: bool):
+        raise AssertionError("existing cover should not be regenerated")
+
+    monkeypatch.setattr(run_pipeline, "_generate_project_cover_art", fail_generate)
+
+    run_pipeline._ensure_project_cover_art(tmp_path, dry_run=False, reason="test")
+
+    assert cover_path.read_bytes() == b"x" * (run_pipeline.MIN_VALID_SIZE + 1)
+
+
+def test_bridge_cover_heal_writes_valid_cover_for_phase_three_project(tmp_path: Path, monkeypatch) -> None:
+    project_dir = tmp_path / "owner" / "cover_heal_project"
+    project_dir.mkdir(parents=True)
+    (project_dir / "creative_output").mkdir()
+    (project_dir / "creative_output" / "creative_output.md").write_text(
+        "A neon city faces a coordinated attack while Mei keeps the last signal alive. " * 20,
+        encoding="utf-8",
+    )
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps({"projectName": "Cover Heal", "phases": {"phase_3": {"status": "complete"}}}),
+        encoding="utf-8",
+    )
+    (project_dir / "graph").mkdir()
+    (project_dir / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frames": {"f_001": {"cinematic_tag": {"tag": "wide"}}},
+                "cast": {"cast_mei": {"display_name": "Mei", "description": "poised lead"}},
+                "cast_frame_states": {"cast_mei@f_001": {"cast_id": "cast_mei", "frame_id": "f_001"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    async def noop_touch(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(web_gateway, "get_supabase_persistence", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(web_gateway, "touch_user_project_row", noop_touch)
+
+    healed = asyncio.run(
+        web_gateway._ensure_bridge_project_cover(
+            "cover_heal_project",
+            "owner",
+            project_dir,
+        )
+    )
+
+    cover_path = project_dir / "reports" / "project_cover.png"
+    meta = json.loads((project_dir / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+
+    assert healed is True
+    assert meta["generationStatus"] == "healed_fallback"
+    with Image.open(cover_path) as image:
+        assert image.format == "PNG"
+        assert image.size == (1536, 2048)
+
+
+def test_cover_upload_records_uploaded_meta_and_manifest(tmp_path: Path) -> None:
+    (tmp_path / "project_manifest.json").write_text(json.dumps({"projectName": "Uploaded Cover"}), encoding="utf-8")
+
+    server._record_cover_upload_meta(tmp_path)
+
+    meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    manifest = json.loads((tmp_path / "project_manifest.json").read_text(encoding="utf-8"))
+
+    assert meta["generationStatus"] == "uploaded"
+    assert meta["imagePath"] == "reports/project_cover.png"
+    assert manifest["project"]["cover"]["generationStatus"] == "uploaded"
     assert manifest["project"]["coverImagePath"] == "reports/project_cover.png"
 
 

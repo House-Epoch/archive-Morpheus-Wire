@@ -2076,6 +2076,73 @@ def _save_cover_upload_as_png(project_dir: Path, raw_bytes: bytes) -> Path:
     return target
 
 
+def _record_cover_upload_meta(project_dir: Path) -> None:
+    reports_dir = project_dir / "reports"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    now = datetime.now(timezone.utc).isoformat()
+    summary_path = reports_dir / "project_cover_summary.md"
+    meta_path = reports_dir / "project_cover_meta.json"
+    summary = "User uploaded project cover."
+    summary_path.write_text(
+        "\n".join(
+            [
+                "# Project Cover Summary",
+                "",
+                f"- Project: `{project_dir.name}`",
+                "",
+                summary,
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    meta_path.write_text(
+        json.dumps(
+            {
+                "projectName": project_dir.name,
+                "summary": summary,
+                "imagePath": "reports/project_cover.png",
+                "summaryPath": "reports/project_cover_summary.md",
+                "model": "user-upload",
+                "generationStatus": "uploaded",
+                "generatedAt": now,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    manifest_path = project_dir / "project_manifest.json"
+    if not manifest_path.exists():
+        return
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(manifest, dict):
+        return
+    project = manifest.setdefault("project", {})
+    if not isinstance(project, dict):
+        project = {}
+        manifest["project"] = project
+    cover = {
+        "imagePath": "reports/project_cover.png",
+        "summaryPath": "reports/project_cover_summary.md",
+        "metaPath": "reports/project_cover_meta.json",
+        "summary": summary,
+        "generationStatus": "uploaded",
+        "generatedAt": now,
+    }
+    project["cover"] = cover
+    project["coverImagePath"] = cover["imagePath"]
+    project["coverSummaryPath"] = cover["summaryPath"]
+    project["coverMetaPath"] = cover["metaPath"]
+    tmp_path = manifest_path.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp_path, manifest_path)
+
+
 async def _delete_stale_project_assets_if_needed(project_dir: Path, rel_paths: list[str]) -> None:
     if not rel_paths:
         return
@@ -6129,7 +6196,11 @@ async def post_project_cover_upload(project_id: str, file: UploadFile = File(...
         raise HTTPException(status_code=400, detail=f"Cover must be an image, got {file.content_type}")
     data = await file.read()
     target = _save_cover_upload_as_png(project_dir, data)
+    _record_cover_upload_meta(project_dir)
     asset_row = await _sync_project_asset_if_needed(project_dir, "reports/project_cover.png")
+    await _sync_project_asset_if_needed(project_dir, "reports/project_cover_summary.md")
+    await _sync_project_asset_if_needed(project_dir, "reports/project_cover_meta.json")
+    await _sync_project_asset_if_needed(project_dir, "project_manifest.json")
     return {
         "applied": True,
         "path": "reports/project_cover.png",
