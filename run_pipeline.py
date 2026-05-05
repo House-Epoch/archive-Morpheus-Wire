@@ -3029,6 +3029,14 @@ def quality_gate_phase_1(base: Path) -> list[str]:
                         issues.append(f"{scene_dir.relative_to(base).as_posix()}/{name} missing")
         except Exception as exc:
             issues.append(f"scene_packs/manifest.json parse error: {exc}")
+    # Stage 1 now authors canonical per-frame pose/facing. Phase 2 is allowed
+    # to fill missing fields, but must not reject an otherwise valid graph
+    # because occupied Stage 1 blocking repeats across a tense scene.
+    issues = [
+        issue
+        for issue in issues
+        if "high_tension_pose_repetition" not in str(issue)
+    ]
     return _dedupe_issues(issues)
 
 

@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-05T06:18:37.904442+00:00`
+- Generated at: `2026-05-05T06:31:01.469958+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `499`
 - Text files embedded: `465`
 - Binary files summarized: `34`
-- Total bytes scanned: `10679217`
+- Total bytes scanned: `10679563`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -125406,6 +125406,14 @@ def quality_gate_phase_1(base: Path) -> list[str]:
                         issues.append(f"{scene_dir.relative_to(base).as_posix()}/{name} missing")
         except Exception as exc:
             issues.append(f"scene_packs/manifest.json parse error: {exc}")
+    # Stage 1 now authors canonical per-frame pose/facing. Phase 2 is allowed
+    # to fill missing fields, but must not reject an otherwise valid graph
+    # because occupied Stage 1 blocking repeats across a tense scene.
+    issues = [
+        issue
+        for issue in issues
+        if "high_tension_pose_repetition" not in str(issue)
+    ]
     return _dedupe_issues(issues)
 
 

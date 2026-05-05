@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-05T06:18:37.933221+00:00`
+- Generated at: `2026-05-05T06:31:01.499650+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `112`
 - Internal dependency edges: `272`
@@ -18,21 +18,21 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web_gateway` -> `13` internal imports
 - `handlers.base` -> `9` internal imports
 - `workers.supabase_pipeline_worker` -> `8` internal imports
-- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
 - `handlers` -> `7` internal imports
-- `graph.frame_enricher` -> `7` internal imports
 - `graph.prompt_assembler` -> `7` internal imports
+- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
+- `graph.frame_enricher` -> `7` internal imports
 - `graph.cc_parser` -> `7` internal imports
-- `llm.project_tools` -> `6` internal imports
 - `graph.continuity_validator` -> `6` internal imports
-- `workspace_api` -> `6` internal imports
+- `llm.project_tools` -> `6` internal imports
 - `graph.reference_collector` -> `6` internal imports
+- `workspace_api` -> `6` internal imports
 - `graph.runtime_state` -> `5` internal imports
 - `handlers.frame` -> `5` internal imports
+- `handlers.video_clip` -> `4` internal imports
 - `tests.test_entity_media_canonicalization` -> `4` internal imports
 - `graph.materializer` -> `4` internal imports
-- `handlers.video_clip` -> `4` internal imports
-- `graph.dialogue_validator` -> `3` internal imports
+- `tests.test_frame_continuity_ladder` -> `3` internal imports
 
 ## Highest Fan-In Modules
 
@@ -44,17 +44,17 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `llm.xai_client` <- `13` internal dependents
 - `workspace_api` <- `9` internal dependents
 - `usage_tracking` <- `9` internal dependents
-- `screenwire_contracts` <- `8` internal dependents
 - `run_pipeline` <- `8` internal dependents
+- `screenwire_contracts` <- `8` internal dependents
 - `handlers.models` <- `7` internal dependents
-- `graph.prompt_assembler` <- `7` internal dependents
 - `telemetry` <- `7` internal dependents
-- `handlers.base` <- `6` internal dependents
+- `graph.prompt_assembler` <- `7` internal dependents
 - `graph.cc_parser` <- `6` internal dependents
+- `handlers.base` <- `6` internal dependents
 - `graph.field_provenance` <- `6` internal dependents
-- `runtime_logging` <- `5` internal dependents
 - `graph.reference_collector` <- `5` internal dependents
-- `agent_prompts` <- `4` internal dependents
+- `runtime_logging` <- `5` internal dependents
+- `handlers.reference_pack` <- `4` internal dependents
 - `circuit_breaker` <- `4` internal dependents
 
 ## Standard Library Modules
