@@ -3029,15 +3029,18 @@ def quality_gate_phase_1(base: Path) -> list[str]:
                         issues.append(f"{scene_dir.relative_to(base).as_posix()}/{name} missing")
         except Exception as exc:
             issues.append(f"scene_packs/manifest.json parse error: {exc}")
+    return _dedupe_issues(issues)
+
+
+def _phase2_drop_removed_pose_issues(issues: list[str]) -> list[str]:
     # Stage 1 now authors canonical per-frame pose/facing. Phase 2 is allowed
     # to fill missing fields, but must not reject an otherwise valid graph
     # because occupied Stage 1 blocking repeats across a tense scene.
-    issues = [
+    return [
         issue
         for issue in issues
         if "high_tension_pose_repetition" not in str(issue)
     ]
-    return _dedupe_issues(issues)
 
 
 def quality_gate_phase_2(base: Path) -> list[str]:
@@ -3233,7 +3236,7 @@ def quality_gate_phase_2(base: Path) -> list[str]:
                     f"Scene coverage check passed: {actual_scene_count}/{expected_scene_count} "
                     f"scenes covered ({coverage_ratio:.0%})"
                 )
-    return _dedupe_issues(issues)
+    return _dedupe_issues(_phase2_drop_removed_pose_issues(issues))
 
 
 def quality_gate_phase_3(base: Path) -> list[str]:
@@ -7955,10 +7958,10 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
             log_ok(f"Assembled creative_output.md from {len(scene_numbers)} scene draft(s) -> {output_path}")
             _write_phase_checkpoint(2, {"stage": f"integrated_rep_{schema_round}_assembly", **_scan_phase_1_state(base)})
             counter_signals = collect_phase2_schema_counter_signals(base)
-            final_issues = _dedupe_issues([
+            final_issues = _dedupe_issues(_phase2_drop_removed_pose_issues([
                 *quality_gate_phase_2(base),
                 *counter_signals_to_issues(counter_signals),
-            ])
+            ]))
             if final_issues and counter_signals:
                 repaired_paths = apply_phase2_schema_counter_repairs(base, counter_signals)
                 if repaired_paths:
@@ -7971,10 +7974,10 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
                         f"Reassembled creative_output.md after rule-layer repairs -> {output_path}"
                     )
                     counter_signals = collect_phase2_schema_counter_signals(base)
-                    final_issues = _dedupe_issues([
+                    final_issues = _dedupe_issues(_phase2_drop_removed_pose_issues([
                         *quality_gate_phase_2(base),
                         *counter_signals_to_issues(counter_signals),
-                    ])
+                    ]))
 
         if not final_issues:
             if schema_round < min_integrated_rounds:

@@ -105,6 +105,19 @@ def test_phase2_pose_repetition_gate_stays_disabled_when_env_requests_legacy_mod
     assert "high_tension_pose_repetition" not in issues
 
 
+def test_phase2_removed_pose_issue_filter_drops_legacy_counterwave_failures():
+    issues = run_pipeline._phase2_drop_removed_pose_issues(
+        [
+            "HARD scene_02 high_tension_pose_repetition at cast.*.posture/cast.*.facing_direction",
+            "FRAME_CONTRACT #1 missing required key(s): background.background_sound",
+        ]
+    )
+
+    assert issues == [
+        "FRAME_CONTRACT #1 missing required key(s): background.background_sound",
+    ]
+
+
 def test_phase2_graph_healer_payload_patches_only_allowed_contract_fields(tmp_path):
     scene_text = "\n".join(
         [

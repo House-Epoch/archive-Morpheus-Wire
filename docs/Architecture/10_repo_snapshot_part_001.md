@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-05T06:31:01.469958+00:00`
+- Generated at: `2026-05-05T06:37:23.014068+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `499`
 - Text files embedded: `465`
 - Binary files summarized: `34`
-- Total bytes scanned: `10679563`
+- Total bytes scanned: `10680200`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -125406,15 +125406,18 @@ def quality_gate_phase_1(base: Path) -> list[str]:
                         issues.append(f"{scene_dir.relative_to(base).as_posix()}/{name} missing")
         except Exception as exc:
             issues.append(f"scene_packs/manifest.json parse error: {exc}")
+    return _dedupe_issues(issues)
+
+
+def _phase2_drop_removed_pose_issues(issues: list[str]) -> list[str]:
     # Stage 1 now authors canonical per-frame pose/facing. Phase 2 is allowed
     # to fill missing fields, but must not reject an otherwise valid graph
     # because occupied Stage 1 blocking repeats across a tense scene.
-    issues = [
+    return [
         issue
         for issue in issues
         if "high_tension_pose_repetition" not in str(issue)
     ]
-    return _dedupe_issues(issues)
 
 
 def quality_gate_phase_2(base: Path) -> list[str]:
@@ -125610,7 +125613,7 @@ def quality_gate_phase_2(base: Path) -> list[str]:
                     f"Scene coverage check passed: {actual_scene_count}/{expected_scene_count} "
                     f"scenes covered ({coverage_ratio:.0%})"
                 )
-    return _dedupe_issues(issues)
+    return _dedupe_issues(_phase2_drop_removed_pose_issues(issues))
 
 
 def quality_gate_phase_3(base: Path) -> list[str]:
@@ -130332,10 +130335,10 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
             log_ok(f"Assembled creative_output.md from {len(scene_numbers)} scene draft(s) -> {output_path}")
             _write_phase_checkpoint(2, {"stage": f"integrated_rep_{schema_round}_assembly", **_scan_phase_1_state(base)})
             counter_signals = collect_phase2_schema_counter_signals(base)
-            final_issues = _dedupe_issues([
+            final_issues = _dedupe_issues(_phase2_drop_removed_pose_issues([
                 *quality_gate_phase_2(base),
                 *counter_signals_to_issues(counter_signals),
-            ])
+            ]))
             if final_issues and counter_signals:
                 repaired_paths = apply_phase2_schema_counter_repairs(base, counter_signals)
                 if repaired_paths:
@@ -130348,10 +130351,10 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
                         f"Reassembled creative_output.md after rule-layer repairs -> {output_path}"
                     )
                     counter_signals = collect_phase2_schema_counter_signals(base)
-                    final_issues = _dedupe_issues([
+                    final_issues = _dedupe_issues(_phase2_drop_removed_pose_issues([
                         *quality_gate_phase_2(base),
                         *counter_signals_to_issues(counter_signals),
-                    ])
+                    ]))
 
         if not final_issues:
             if schema_round < min_integrated_rounds:
@@ -169455,6 +169458,19 @@ def test_phase2_pose_repetition_gate_stays_disabled_when_env_requests_legacy_mod
     ]
 
     assert "high_tension_pose_repetition" not in issues
+
+
+def test_phase2_removed_pose_issue_filter_drops_legacy_counterwave_failures():
+    issues = run_pipeline._phase2_drop_removed_pose_issues(
+        [
+            "HARD scene_02 high_tension_pose_repetition at cast.*.posture/cast.*.facing_direction",
+            "FRAME_CONTRACT #1 missing required key(s): background.background_sound",
+        ]
+    )
+
+    assert issues == [
+        "FRAME_CONTRACT #1 missing required key(s): background.background_sound",
+    ]
 
 
 def test_phase2_graph_healer_payload_patches_only_allowed_contract_fields(tmp_path):
