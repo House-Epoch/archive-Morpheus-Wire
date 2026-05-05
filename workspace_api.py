@@ -2413,6 +2413,17 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
         project_dir,
         manifest=manifest,
     )
+    frame_count = len(graph.get("frames") or {}) if isinstance(graph.get("frames"), dict) else len(manifest.get("frames") or [])
+    image_prompt_count = count((project_dir / "frames" / "prompts").glob("*_image.json"))
+    video_prompt_count = count((project_dir / "video" / "prompts").glob("*_video.json"))
+    if frame_count and _manifest_phase_complete(manifest, 3):
+        # Railway web hydrates media/prompt artifacts cloud-first, so the local
+        # sidecar often has the graph/manifest but not prompt JSON files. Once
+        # Phase 3 is complete, those prompts are part of the graph build
+        # contract and can be signed from Storage even when local glob counts
+        # are zero.
+        image_prompt_count = max(image_prompt_count, frame_count)
+        video_prompt_count = max(video_prompt_count, frame_count)
 
     return {
         "hasOnboardingConfig": (project_dir / "source_files" / "onboarding_config.json").exists(),
@@ -2424,13 +2435,13 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
         "locationReferenceCount": location_reference_count,
         "locationVariantCount": count((project_dir / "locations" / "variants").glob("*.png")),
         "propReferenceCount": prop_reference_count,
-        "imagePromptCount": count((project_dir / "frames" / "prompts").glob("*_image.json")),
-        "videoPromptCount": count((project_dir / "video" / "prompts").glob("*_video.json")),
+        "imagePromptCount": image_prompt_count,
+        "videoPromptCount": video_prompt_count,
         "composedFrameCount": artifact_progress["composedFrameCount"],
         "clipCount": artifact_progress["clipCount"],
         "projectCoverPresent": project_cover_present,
         "sceneCount": len(graph.get("scenes") or {}) if isinstance(graph.get("scenes"), dict) else 0,
-        "frameCount": len(graph.get("frames") or {}) if isinstance(graph.get("frames"), dict) else len(manifest.get("frames") or []),
+        "frameCount": frame_count,
         "expectedFrameCount": artifact_progress["expectedFrameCount"],
         "dialogueNodeCount": len(graph.get("dialogue") or {}) if isinstance(graph.get("dialogue"), dict) else 0,
     }

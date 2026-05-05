@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-05T05:00:04.770730+00:00`
+- Generated at: `2026-05-05T05:18:35.548381+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `112`
 - Internal dependency edges: `272`
@@ -18,21 +18,21 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web_gateway` -> `13` internal imports
 - `handlers.base` -> `9` internal imports
 - `workers.supabase_pipeline_worker` -> `8` internal imports
+- `graph.frame_enricher` -> `7` internal imports
+- `graph.prompt_assembler` -> `7` internal imports
 - `handlers` -> `7` internal imports
 - `tests.test_pipeline_smoke_e2e` -> `7` internal imports
-- `graph.prompt_assembler` -> `7` internal imports
 - `graph.cc_parser` -> `7` internal imports
-- `graph.frame_enricher` -> `7` internal imports
-- `llm.project_tools` -> `6` internal imports
-- `graph.continuity_validator` -> `6` internal imports
 - `workspace_api` -> `6` internal imports
+- `graph.continuity_validator` -> `6` internal imports
+- `llm.project_tools` -> `6` internal imports
 - `graph.reference_collector` -> `6` internal imports
 - `graph.runtime_state` -> `5` internal imports
 - `handlers.frame` -> `5` internal imports
+- `handlers.video_clip` -> `4` internal imports
 - `tests.test_entity_media_canonicalization` -> `4` internal imports
 - `graph.materializer` -> `4` internal imports
-- `handlers.video_clip` -> `4` internal imports
-- `tests.test_frame_continuity_ladder` -> `3` internal imports
+- `tier_guard` -> `3` internal imports
 
 ## Highest Fan-In Modules
 
@@ -54,8 +54,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.cc_parser` <- `6` internal dependents
 - `graph.reference_collector` <- `5` internal dependents
 - `runtime_logging` <- `5` internal dependents
+- `agent_prompts` <- `4` internal dependents
 - `graph.runtime_state` <- `4` internal dependents
-- `handlers.reference_pack` <- `4` internal dependents
 
 ## Standard Library Modules
 

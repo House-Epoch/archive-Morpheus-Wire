@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-05T05:00:04.742863+00:00`
+- Generated at: `2026-05-05T05:18:35.518936+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `499`
+- Included files: `500`
 - Text files embedded: `463`
-- Binary files summarized: `36`
-- Total bytes scanned: `10670047`
+- Binary files summarized: `37`
+- Total bytes scanned: `11690659`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -118468,6 +118468,12 @@ def canonical_relative_media_path(kind: str, filename: str) -> str | None:
     return candidates[0] if candidates else None
 ```
 
+## `output/playwright/c3-storyboard-grid.png`
+
+- Type: binary
+- Size: `1019467` bytes
+- SHA256: `7237c0403d25422b6bfeb4905d1e4f667250ea81de87a414f3a1b9300cfa32e2`
+
 ## `package-lock.json`
 
 ```json
@@ -169853,6 +169859,21 @@ def test_workspace_exposes_cloud_cover_url_after_reference_phase(tmp_path: Path)
 
     assert summary["coverImageUrl"] == f"/api/projects/{project_dir.name}/file/reports/project_cover.png"
     assert stats["projectCoverPresent"] is True
+
+
+def test_workspace_counts_cloud_prompt_artifacts_after_phase_three(tmp_path: Path) -> None:
+    project_dir = tmp_path / "cloud_prompt_project"
+    project_dir.mkdir()
+    manifest = {
+        "phases": {"phase_3": {"status": "complete"}},
+        "frames": [{"frameId": "f_001"}, {"frameId": "f_002"}],
+    }
+
+    stats = workspace_api._artifact_stats(project_dir, {}, manifest)
+
+    assert stats["frameCount"] == 2
+    assert stats["imagePromptCount"] == 2
+    assert stats["videoPromptCount"] == 2
 ```
 
 ## `tests/test_server_phase_gate_routing.py`
@@ -182846,6 +182867,17 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
         project_dir,
         manifest=manifest,
     )
+    frame_count = len(graph.get("frames") or {}) if isinstance(graph.get("frames"), dict) else len(manifest.get("frames") or [])
+    image_prompt_count = count((project_dir / "frames" / "prompts").glob("*_image.json"))
+    video_prompt_count = count((project_dir / "video" / "prompts").glob("*_video.json"))
+    if frame_count and _manifest_phase_complete(manifest, 3):
+        # Railway web hydrates media/prompt artifacts cloud-first, so the local
+        # sidecar often has the graph/manifest but not prompt JSON files. Once
+        # Phase 3 is complete, those prompts are part of the graph build
+        # contract and can be signed from Storage even when local glob counts
+        # are zero.
+        image_prompt_count = max(image_prompt_count, frame_count)
+        video_prompt_count = max(video_prompt_count, frame_count)
 
     return {
         "hasOnboardingConfig": (project_dir / "source_files" / "onboarding_config.json").exists(),
@@ -182857,13 +182889,13 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
         "locationReferenceCount": location_reference_count,
         "locationVariantCount": count((project_dir / "locations" / "variants").glob("*.png")),
         "propReferenceCount": prop_reference_count,
-        "imagePromptCount": count((project_dir / "frames" / "prompts").glob("*_image.json")),
-        "videoPromptCount": count((project_dir / "video" / "prompts").glob("*_video.json")),
+        "imagePromptCount": image_prompt_count,
+        "videoPromptCount": video_prompt_count,
         "composedFrameCount": artifact_progress["composedFrameCount"],
         "clipCount": artifact_progress["clipCount"],
         "projectCoverPresent": project_cover_present,
         "sceneCount": len(graph.get("scenes") or {}) if isinstance(graph.get("scenes"), dict) else 0,
-        "frameCount": len(graph.get("frames") or {}) if isinstance(graph.get("frames"), dict) else len(manifest.get("frames") or []),
+        "frameCount": frame_count,
         "expectedFrameCount": artifact_progress["expectedFrameCount"],
         "dialogueNodeCount": len(graph.get("dialogue") or {}) if isinstance(graph.get("dialogue"), dict) else 0,
     }

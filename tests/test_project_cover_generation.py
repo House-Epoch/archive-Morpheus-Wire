@@ -109,3 +109,18 @@ def test_workspace_exposes_cloud_cover_url_after_reference_phase(tmp_path: Path)
 
     assert summary["coverImageUrl"] == f"/api/projects/{project_dir.name}/file/reports/project_cover.png"
     assert stats["projectCoverPresent"] is True
+
+
+def test_workspace_counts_cloud_prompt_artifacts_after_phase_three(tmp_path: Path) -> None:
+    project_dir = tmp_path / "cloud_prompt_project"
+    project_dir.mkdir()
+    manifest = {
+        "phases": {"phase_3": {"status": "complete"}},
+        "frames": [{"frameId": "f_001"}, {"frameId": "f_002"}],
+    }
+
+    stats = workspace_api._artifact_stats(project_dir, {}, manifest)
+
+    assert stats["frameCount"] == 2
+    assert stats["imagePromptCount"] == 2
+    assert stats["videoPromptCount"] == 2
