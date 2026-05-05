@@ -76,7 +76,7 @@ def test_phase2_pose_repetition_gate_disabled_by_default(tmp_path, monkeypatch):
     assert "high_tension_pose_repetition" not in issues
 
 
-def test_phase2_pose_repetition_gate_can_be_enabled(tmp_path, monkeypatch):
+def test_phase2_pose_repetition_gate_stays_disabled_when_env_requests_legacy_mode(tmp_path, monkeypatch):
     monkeypatch.setenv("MORPHEUSWIRE_PHASE2_ENFORCE_POSE_VARIATION", "1")
     scene_text = "\n".join(
         [
@@ -102,7 +102,7 @@ def test_phase2_pose_repetition_gate_can_be_enabled(tmp_path, monkeypatch):
         for signal in collect_phase2_schema_counter_signals(tmp_path)
     ]
 
-    assert "high_tension_pose_repetition" in issues
+    assert "high_tension_pose_repetition" not in issues
 
 
 def test_phase2_graph_healer_payload_patches_only_allowed_contract_fields(tmp_path):

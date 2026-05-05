@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-05T06:06:36.049009+00:00`
+- Generated at: `2026-05-05T06:18:37.904442+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `499`
 - Text files embedded: `465`
 - Binary files summarized: `34`
-- Total bytes scanned: `10679067`
+- Total bytes scanned: `10679217`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -102080,9 +102080,10 @@ def _is_high_tension_scene(fields: dict[str, str]) -> bool:
 
 
 def _enforce_high_tension_pose_variation() -> bool:
-    return os.getenv(
-        "MORPHEUSWIRE_PHASE2_ENFORCE_POSE_VARIATION", "0"
-    ).strip().lower() in {"1", "true", "yes", "on"}
+    # Deprecated: Stage 1 now owns per-frame blocking/facing as canonical
+    # authored state. Phase 2 may fill blanks, but it must not reject repeated
+    # occupied pose/facing signatures and force continuity-breaking rewrites.
+    return False
 
 
 def _primary_pose_signature_for_block(block: _FrameContractBlock, aliases: dict[str, str]) -> str:
@@ -169419,7 +169420,7 @@ def test_phase2_pose_repetition_gate_disabled_by_default(tmp_path, monkeypatch):
     assert "high_tension_pose_repetition" not in issues
 
 
-def test_phase2_pose_repetition_gate_can_be_enabled(tmp_path, monkeypatch):
+def test_phase2_pose_repetition_gate_stays_disabled_when_env_requests_legacy_mode(tmp_path, monkeypatch):
     monkeypatch.setenv("MORPHEUSWIRE_PHASE2_ENFORCE_POSE_VARIATION", "1")
     scene_text = "\n".join(
         [
@@ -169445,7 +169446,7 @@ def test_phase2_pose_repetition_gate_can_be_enabled(tmp_path, monkeypatch):
         for signal in collect_phase2_schema_counter_signals(tmp_path)
     ]
 
-    assert "high_tension_pose_repetition" in issues
+    assert "high_tension_pose_repetition" not in issues
 
 
 def test_phase2_graph_healer_payload_patches_only_allowed_contract_fields(tmp_path):

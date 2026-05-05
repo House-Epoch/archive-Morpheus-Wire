@@ -338,9 +338,10 @@ def _is_high_tension_scene(fields: dict[str, str]) -> bool:
 
 
 def _enforce_high_tension_pose_variation() -> bool:
-    return os.getenv(
-        "MORPHEUSWIRE_PHASE2_ENFORCE_POSE_VARIATION", "0"
-    ).strip().lower() in {"1", "true", "yes", "on"}
+    # Deprecated: Stage 1 now owns per-frame blocking/facing as canonical
+    # authored state. Phase 2 may fill blanks, but it must not reject repeated
+    # occupied pose/facing signatures and force continuity-breaking rewrites.
+    return False
 
 
 def _primary_pose_signature_for_block(block: _FrameContractBlock, aliases: dict[str, str]) -> str:
