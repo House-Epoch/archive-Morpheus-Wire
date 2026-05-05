@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-05T03:18:39.854869+00:00`
+- Generated at: `2026-05-05T03:36:45.656258+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `110`
-- Internal dependency edges: `268`
+- Internal dependency edges: `269`
 - Standard-library modules referenced: `48`
 - Third-party packages referenced: `20`
 
@@ -17,22 +17,22 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `server` -> `20` internal imports
 - `web_gateway` -> `13` internal imports
 - `handlers.base` -> `9` internal imports
-- `graph.frame_enricher` -> `7` internal imports
+- `workers.supabase_pipeline_worker` -> `8` internal imports
 - `graph.prompt_assembler` -> `7` internal imports
+- `graph.frame_enricher` -> `7` internal imports
 - `handlers` -> `7` internal imports
-- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
-- `workers.supabase_pipeline_worker` -> `7` internal imports
 - `graph.cc_parser` -> `7` internal imports
-- `workspace_api` -> `6` internal imports
+- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
 - `llm.project_tools` -> `6` internal imports
-- `graph.reference_collector` -> `6` internal imports
 - `graph.continuity_validator` -> `6` internal imports
-- `handlers.frame` -> `5` internal imports
+- `graph.reference_collector` -> `6` internal imports
+- `workspace_api` -> `6` internal imports
 - `graph.runtime_state` -> `5` internal imports
-- `handlers.video_clip` -> `4` internal imports
+- `handlers.frame` -> `5` internal imports
 - `graph.materializer` -> `4` internal imports
+- `handlers.video_clip` -> `4` internal imports
 - `tests.test_entity_media_canonicalization` -> `4` internal imports
-- `llm.morpheus_agent` -> `3` internal imports
+- `handlers.storyboard` -> `3` internal imports
 
 ## Highest Fan-In Modules
 
@@ -44,17 +44,17 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `supabase_persistence` <- `13` internal dependents
 - `usage_tracking` <- `9` internal dependents
 - `workspace_api` <- `8` internal dependents
-- `screenwire_contracts` <- `7` internal dependents
-- `handlers.models` <- `7` internal dependents
-- `telemetry` <- `7` internal dependents
+- `screenwire_contracts` <- `8` internal dependents
 - `graph.prompt_assembler` <- `7` internal dependents
+- `telemetry` <- `7` internal dependents
+- `handlers.models` <- `7` internal dependents
 - `graph.cc_parser` <- `6` internal dependents
-- `graph.field_provenance` <- `6` internal dependents
-- `handlers.base` <- `6` internal dependents
 - `run_pipeline` <- `6` internal dependents
-- `runtime_logging` <- `5` internal dependents
+- `handlers.base` <- `6` internal dependents
+- `graph.field_provenance` <- `6` internal dependents
 - `graph.reference_collector` <- `5` internal dependents
-- `graph.runtime_state` <- `4` internal dependents
+- `runtime_logging` <- `5` internal dependents
+- `handlers.reference_pack` <- `4` internal dependents
 - `agent_prompts` <- `4` internal dependents
 
 ## Standard Library Modules
@@ -497,6 +497,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `workers.supabase_pipeline_worker` -> `graph.api`
 - `workers.supabase_pipeline_worker` -> `rep_health_coordinator`
 - `workers.supabase_pipeline_worker` -> `runtime_logging`
+- `workers.supabase_pipeline_worker` -> `screenwire_contracts`
 - `workers.supabase_pipeline_worker` -> `supabase_persistence`
 - `workers.supabase_pipeline_worker` -> `usage_tracking`
 - `workers.supabase_pipeline_worker` -> `workspace_api`

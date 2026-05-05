@@ -1,12 +1,12 @@
 # Architecture Summary
 
-- Generated at: `2026-05-05T03:18:39.855718+00:00`
+- Generated at: `2026-05-05T03:36:45.657110+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
 - Files scanned: `497`
 - Python modules indexed: `110`
-- Internal dependency edges: `268`
+- Internal dependency edges: `269`
 - Repo snapshot parts: `1`
 - Repo snapshot max part size: `26214400` bytes
 
@@ -14,13 +14,13 @@
 
 - `apps`: `199` files, `5072915` bytes
 - `supabase`: `56` files, `217057` bytes
-- `.`: `47` files, `1924890` bytes
+- `.`: `47` files, `1927515` bytes
 - `graph`: `34` files, `1351627` bytes
 - `skills`: `31` files, `184137` bytes
 - `agent_prompts`: `23` files, `265579` bytes
 - `AGENT_READ_HERE_FIRST`: `18` files, `293475` bytes
 - `src`: `15` files, `106351` bytes
-- `tests`: `14` files, `96117` bytes
+- `tests`: `14` files, `100888` bytes
 - `scripts`: `11` files, `142873` bytes
 - `handlers`: `10` files, `134914` bytes
 - `build_specs`: `7` files, `82741` bytes
@@ -35,11 +35,11 @@
 - `.devin`: `1` files, `104` bytes
 - `PROJECT_STATUS`: `1` files, `20888` bytes
 - `runtime`: `1` files, `3464` bytes
-- `workers`: `1` files, `136983` bytes
+- `workers`: `1` files, `139986` bytes
 
 ## Largest Files
 
-- `run_pipeline.py`: `510652` bytes
+- `run_pipeline.py`: `513277` bytes
 - `server.py`: `386503` bytes
 - `apps/morpheus-studio/package-lock.json`: `334080` bytes
 - `apps/morpheus-studio/public/media-styles/live_retro_grain.jpg`: `272179` bytes
@@ -56,17 +56,17 @@
 - `graph/phase2_node_rep.py`: `175909` bytes
 - `graph/cc_parser.py`: `155620` bytes
 - `graph/prompt_assembler.py`: `144594` bytes
-- `workers/supabase_pipeline_worker.py`: `136983` bytes
+- `workers/supabase_pipeline_worker.py`: `139986` bytes
 - `supabase_persistence.py`: `132463` bytes
 - `graph/api.py`: `119456` bytes
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260505T031839Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260505T031839Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260505T031839Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260505T031839Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260505T031839Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260505T033645Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260505T033645Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260505T033645Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260505T033645Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260505T033645Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 

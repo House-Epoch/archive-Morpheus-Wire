@@ -4029,6 +4029,17 @@ def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
 
     text = skeleton_path.read_text(encoding="utf-8", errors="replace")
     issues: list[str] = []
+    total_frame_count = len(re.findall(r"^///FRAME:\s*", text, re.MULTILINE))
+    if total_frame_count == 0:
+        issues.append(
+            "outline_skeleton.md has 0 ///FRAME tags; Stage 1 must emit parser frame blueprints"
+        )
+    expected_frame_budget = _project_frame_budget(project_dir)
+    if expected_frame_budget is not None and total_frame_count != expected_frame_budget:
+        issues.append(
+            f"outline_skeleton.md has {total_frame_count} ///FRAME tags; expected exactly "
+            f"{expected_frame_budget} from frameBudget"
+        )
 
     scene_count = len(re.findall(r"^///SCENE:\s*", text, re.MULTILINE))
     min_scene_count = _phase_1_min_scene_count(project_dir)
@@ -4790,6 +4801,57 @@ def _phase1_frame_blueprint_issues(text: str) -> list[str]:
     return issues
 
 
+def _phase1_valid_scene_map_items(mapped_scenes: list[Any]) -> list[dict[str, Any]]:
+    valid_scenes: list[dict[str, Any]] = []
+    for raw_scene in mapped_scenes:
+        if not isinstance(raw_scene, dict):
+            continue
+        scene_number = _safe_int(raw_scene.get("scene_number"), 0)
+        if scene_number <= 0:
+            continue
+        valid_scenes.append(raw_scene)
+    return valid_scenes
+
+
+def _phase1_allocated_scene_frame_counts(
+    mapped_scenes: list[dict[str, Any]],
+    frame_budget: int | None,
+) -> list[int]:
+    estimates = [
+        max(1, _safe_int(raw_scene.get("estimated_frames"), 3) or 3)
+        for raw_scene in mapped_scenes
+    ]
+    if not estimates:
+        return []
+    if frame_budget is None:
+        return estimates
+
+    target = int(frame_budget)
+    if target < len(estimates):
+        # A single frame per mapped scene is the minimum structural shape.
+        # Let the quality gate surface the impossible budget mismatch.
+        return [1 for _ in estimates]
+
+    counts = [1 for _ in estimates]
+    remaining = target - len(estimates)
+    if remaining <= 0:
+        return counts
+
+    total_weight = sum(estimates) or len(estimates)
+    weighted: list[tuple[int, float]] = []
+    assigned = 0
+    for index, estimate in enumerate(estimates):
+        exact = remaining * (estimate / total_weight)
+        extra = int(exact)
+        counts[index] += extra
+        assigned += extra
+        weighted.append((index, exact - extra))
+
+    for index, _fraction in sorted(weighted, key=lambda item: item[1], reverse=True)[: remaining - assigned]:
+        counts[index] += 1
+    return counts
+
+
 def _slug_id(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "_", str(value or "").strip().lower()).strip("_")
     return slug or "unknown"
@@ -5037,15 +5099,20 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
     mapped_scenes = scene_map.get("scenes") if isinstance(scene_map, dict) else None
     if not isinstance(mapped_scenes, list) or not mapped_scenes:
         return {"applied": False, "reason": "empty_scene_map"}
+    valid_mapped_scenes = _phase1_valid_scene_map_items(mapped_scenes)
+    if not valid_mapped_scenes:
+        return {"applied": False, "reason": "empty_valid_scene_map"}
 
     scene_count = len(re.findall(r"^///SCENE:\s*", text, re.MULTILINE))
+    frame_count = len(re.findall(r"^///FRAME:\s*", text, re.MULTILINE))
+    frame_budget = _project_frame_budget(project_dir)
     scene_tags_for_repair = list(re.finditer(r"^///SCENE:\s*(.*)$", text, re.MULTILINE))
     scenes_missing_frames = 0
     for index, match in enumerate(scene_tags_for_repair):
         block_end = scene_tags_for_repair[index + 1].start() if index + 1 < len(scene_tags_for_repair) else len(text)
         if not re.search(r"^///FRAME:\s*", text[match.end():block_end], re.MULTILINE):
             scenes_missing_frames += 1
-    needs_repair = scene_count < len(mapped_scenes) or any(
+    needs_repair = scene_count < len(valid_mapped_scenes) or any(
         re.search(pattern, text, re.IGNORECASE)
         for pattern in (
             r"Repeat full block",
@@ -5053,7 +5120,9 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
             r"Additional .* follow",
             r"Continuing for all",
         )
-    ) or scenes_missing_frames > 0
+    ) or scenes_missing_frames > 0 or (
+        frame_budget is not None and frame_count != frame_budget
+    )
     if not needs_repair:
         return {"applied": False, "reason": "not_needed"}
 
@@ -5119,15 +5188,12 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
         return location_id
 
     scene_blocks: list[str] = ["## E. Per-Scene Construction Specs — ///SCENE, ///SCENE_STAGING, ///DLG Tags"]
-    for raw_scene in mapped_scenes:
-        if not isinstance(raw_scene, dict):
-            continue
-        try:
-            scene_number = int(raw_scene.get("scene_number") or 0)
-        except (TypeError, ValueError):
-            continue
-        if scene_number <= 0:
-            continue
+    allocated_frame_counts = _phase1_allocated_scene_frame_counts(
+        valid_mapped_scenes,
+        frame_budget,
+    )
+    for raw_scene, allocated_frame_count in zip(valid_mapped_scenes, allocated_frame_counts):
+        scene_number = _safe_int(raw_scene.get("scene_number"), 0)
         scene_id = f"scene_{scene_number:02d}"
         title = str(raw_scene.get("title") or f"Scene {scene_number}").strip()
         location_hint = str(raw_scene.get("location_hint") or "Source Setting").strip()
@@ -5147,7 +5213,7 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
         cast_states = ",".join(f"{cid}:base" for cid in cast_ids)
         cast_csv = ",".join(cast_ids)
         prop_csv = ",".join(props)
-        frame_count = max(1, _safe_int(raw_scene.get("estimated_frames"), 3) or 3)
+        frame_count = max(1, int(allocated_frame_count or 1))
         camera_cycle = ("north", "east", "south", "west", "above", "low")
         scene_blocks.append("")
         scene_blocks.append(
@@ -5289,7 +5355,8 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
     skeleton_path.write_text(repaired_text, encoding="utf-8")
     return {
         "applied": True,
-        "scene_count": len(mapped_scenes),
+        "scene_count": len(valid_mapped_scenes),
+        "frame_count": sum(allocated_frame_counts),
         "added_cast": len(extra_cast_tags),
         "added_locations": len(extra_location_tags),
     }

@@ -45,7 +45,7 @@ def test_phase1_frame_blueprint_normalization_drops_unknown_cast_map_keys(tmp_pa
     (tmp_path / "source_files").mkdir()
     (tmp_path / "creative_output").mkdir()
     (tmp_path / "source_files" / "onboarding_config.json").write_text(
-        json.dumps({"frameBudget": 10}),
+        json.dumps({"frameBudget": "auto"}),
         encoding="utf-8",
     )
     skeleton = "\n".join(
@@ -73,6 +73,94 @@ def test_phase1_frame_blueprint_normalization_drops_unknown_cast_map_keys(tmp_pa
     assert "cast_rita=" not in text
     assert "action=cast_gregory=returns coins,cast_rita_repulsa=reacts within the frame" in text
     assert "acting_cue=cast_gregory=redemption,cast_rita_repulsa=listen and react" in text
+    assert run_pipeline._phase_1_skeleton_issues(tmp_path) == []
+
+
+def test_phase1_skeleton_quality_requires_frame_budget_exact_count(tmp_path):
+    (tmp_path / "source_files").mkdir()
+    (tmp_path / "creative_output").mkdir()
+    (tmp_path / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"frameBudget": 3}),
+        encoding="utf-8",
+    )
+    skeleton = "\n".join(
+        [
+            "## B. Character Roster",
+            "///CAST: id=cast_zane | name=Zane | role=lead | age=adult | build=athletic | hair=dark | eye=brown | clothing=ranger suit | description=red ranger",
+            "## C. Location Roster",
+            "///LOCATION: id=loc_command_center | name=Command Center | type=interior | description=control room",
+            "## D. Prop Roster",
+            "///PROP: id=prop_morpher | name=Morpher | appearance=metal device | operation=morph",
+            "## E. Per-Scene Construction Specs",
+            "///SCENE: id=scene_01 | title=Alert | location=loc_command_center | cast=cast_zane | props=prop_morpher",
+            "**Beats",
+            "///FRAME: scene=scene_01 | local_frame=1 | camera=north | shot_type_tag=wide | location=loc_command_center | cast=cast_zane | props=prop_morpher | screen_position=cast_zane=frame_center | looking_at=cast_zane=scene | facing_towards=cast_zane=forward | eye_direction=cast_zane=forward | frame_role=cast_zane=subject | posture=cast_zane=standing | emotion=cast_zane=focused | emotion_intensity=cast_zane=0.8 | action=cast_zane=waits | movement=cast_zane=still | acting_cue=cast_zane=hold focus | voice_quality=cast_zane=silent | background_sound=alarms | background_action=console lights pulse | ambient_motion=light flicker | has_dialogue=false | dialogue=none | description=Zane waits.",
+        ]
+    )
+    (tmp_path / "creative_output" / "outline_skeleton.md").write_text(skeleton + "\n", encoding="utf-8")
+
+    issues = run_pipeline._phase_1_skeleton_issues(tmp_path)
+
+    assert any("has 1 ///FRAME tags; expected exactly 3" in issue for issue in issues)
+
+
+def test_phase1_scene_map_repair_allocates_exact_frame_budget(tmp_path):
+    (tmp_path / "source_files").mkdir()
+    (tmp_path / "creative_output").mkdir()
+    (tmp_path / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"frameBudget": 5}),
+        encoding="utf-8",
+    )
+    (tmp_path / "source_files" / "scene_map.json").write_text(
+        json.dumps(
+            {
+                "scenes": [
+                    {
+                        "scene_number": 1,
+                        "title": "Arrival",
+                        "location_hint": "Command Center",
+                        "cast_hint": ["Zane"],
+                        "summary": "Zane receives the alert.",
+                        "estimated_frames": 2,
+                    },
+                    {
+                        "scene_number": 2,
+                        "title": "Moon Ambush",
+                        "location_hint": "Moon Ruins",
+                        "cast_hint": ["Rita Repulsa"],
+                        "summary": "Rita springs the trap.",
+                        "estimated_frames": 3,
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    skeleton = "\n".join(
+        [
+            "## B. Character Roster",
+            "///CAST: id=cast_zane | name=Zane | role=lead | age=adult | build=athletic | hair=dark | eye=brown | clothing=ranger suit | description=red ranger",
+            "///CAST: id=cast_rita_repulsa | name=Rita Repulsa | role=antagonist | age=adult | build=imposing | hair=dark | eye=green | clothing=witch armor | description=cosmic villain",
+            "## C. Location Roster",
+            "///LOCATION: id=loc_command_center | name=Command Center | type=interior | description=control room",
+            "///LOCATION: id=loc_moon_ruins | name=Moon Ruins | type=exterior | description=lunar ruins",
+            "## D. Prop Roster",
+            "///PROP: id=prop_morpher | name=Morpher | appearance=metal device | operation=morph",
+            "## E. Per-Scene Construction Specs",
+            "**Scene 1: legacy prose with no parser frames",
+            "**Scene 2: legacy prose with no parser frames",
+        ]
+    )
+    (tmp_path / "creative_output" / "outline_skeleton.md").write_text(skeleton + "\n", encoding="utf-8")
+
+    result = run_pipeline._phase_1_repair_skeleton_from_scene_map(tmp_path)
+    normalize = run_pipeline._phase1_normalize_frame_blueprints(tmp_path)
+
+    text = (tmp_path / "creative_output" / "outline_skeleton.md").read_text(encoding="utf-8")
+    assert result["applied"] is True
+    assert result["frame_count"] == 5
+    assert normalize["frame_count"] == 5
+    assert text.count("///FRAME:") == 5
     assert run_pipeline._phase_1_skeleton_issues(tmp_path) == []
 
 

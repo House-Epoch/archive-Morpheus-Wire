@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-05T03:18:39.827112+00:00`
+- Generated at: `2026-05-05T03:36:45.627872+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `497`
 - Text files embedded: `461`
 - Binary files summarized: `36`
-- Total bytes scanned: `10640769`
+- Total bytes scanned: `10651168`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -125141,6 +125141,17 @@ def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
 
     text = skeleton_path.read_text(encoding="utf-8", errors="replace")
     issues: list[str] = []
+    total_frame_count = len(re.findall(r"^///FRAME:\s*", text, re.MULTILINE))
+    if total_frame_count == 0:
+        issues.append(
+            "outline_skeleton.md has 0 ///FRAME tags; Stage 1 must emit parser frame blueprints"
+        )
+    expected_frame_budget = _project_frame_budget(project_dir)
+    if expected_frame_budget is not None and total_frame_count != expected_frame_budget:
+        issues.append(
+            f"outline_skeleton.md has {total_frame_count} ///FRAME tags; expected exactly "
+            f"{expected_frame_budget} from frameBudget"
+        )
 
     scene_count = len(re.findall(r"^///SCENE:\s*", text, re.MULTILINE))
     min_scene_count = _phase_1_min_scene_count(project_dir)
@@ -125902,6 +125913,57 @@ def _phase1_frame_blueprint_issues(text: str) -> list[str]:
     return issues
 
 
+def _phase1_valid_scene_map_items(mapped_scenes: list[Any]) -> list[dict[str, Any]]:
+    valid_scenes: list[dict[str, Any]] = []
+    for raw_scene in mapped_scenes:
+        if not isinstance(raw_scene, dict):
+            continue
+        scene_number = _safe_int(raw_scene.get("scene_number"), 0)
+        if scene_number <= 0:
+            continue
+        valid_scenes.append(raw_scene)
+    return valid_scenes
+
+
+def _phase1_allocated_scene_frame_counts(
+    mapped_scenes: list[dict[str, Any]],
+    frame_budget: int | None,
+) -> list[int]:
+    estimates = [
+        max(1, _safe_int(raw_scene.get("estimated_frames"), 3) or 3)
+        for raw_scene in mapped_scenes
+    ]
+    if not estimates:
+        return []
+    if frame_budget is None:
+        return estimates
+
+    target = int(frame_budget)
+    if target < len(estimates):
+        # A single frame per mapped scene is the minimum structural shape.
+        # Let the quality gate surface the impossible budget mismatch.
+        return [1 for _ in estimates]
+
+    counts = [1 for _ in estimates]
+    remaining = target - len(estimates)
+    if remaining <= 0:
+        return counts
+
+    total_weight = sum(estimates) or len(estimates)
+    weighted: list[tuple[int, float]] = []
+    assigned = 0
+    for index, estimate in enumerate(estimates):
+        exact = remaining * (estimate / total_weight)
+        extra = int(exact)
+        counts[index] += extra
+        assigned += extra
+        weighted.append((index, exact - extra))
+
+    for index, _fraction in sorted(weighted, key=lambda item: item[1], reverse=True)[: remaining - assigned]:
+        counts[index] += 1
+    return counts
+
+
 def _slug_id(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "_", str(value or "").strip().lower()).strip("_")
     return slug or "unknown"
@@ -126149,15 +126211,20 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
     mapped_scenes = scene_map.get("scenes") if isinstance(scene_map, dict) else None
     if not isinstance(mapped_scenes, list) or not mapped_scenes:
         return {"applied": False, "reason": "empty_scene_map"}
+    valid_mapped_scenes = _phase1_valid_scene_map_items(mapped_scenes)
+    if not valid_mapped_scenes:
+        return {"applied": False, "reason": "empty_valid_scene_map"}
 
     scene_count = len(re.findall(r"^///SCENE:\s*", text, re.MULTILINE))
+    frame_count = len(re.findall(r"^///FRAME:\s*", text, re.MULTILINE))
+    frame_budget = _project_frame_budget(project_dir)
     scene_tags_for_repair = list(re.finditer(r"^///SCENE:\s*(.*)$", text, re.MULTILINE))
     scenes_missing_frames = 0
     for index, match in enumerate(scene_tags_for_repair):
         block_end = scene_tags_for_repair[index + 1].start() if index + 1 < len(scene_tags_for_repair) else len(text)
         if not re.search(r"^///FRAME:\s*", text[match.end():block_end], re.MULTILINE):
             scenes_missing_frames += 1
-    needs_repair = scene_count < len(mapped_scenes) or any(
+    needs_repair = scene_count < len(valid_mapped_scenes) or any(
         re.search(pattern, text, re.IGNORECASE)
         for pattern in (
             r"Repeat full block",
@@ -126165,7 +126232,9 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
             r"Additional .* follow",
             r"Continuing for all",
         )
-    ) or scenes_missing_frames > 0
+    ) or scenes_missing_frames > 0 or (
+        frame_budget is not None and frame_count != frame_budget
+    )
     if not needs_repair:
         return {"applied": False, "reason": "not_needed"}
 
@@ -126231,15 +126300,12 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
         return location_id
 
     scene_blocks: list[str] = ["## E. Per-Scene Construction Specs — ///SCENE, ///SCENE_STAGING, ///DLG Tags"]
-    for raw_scene in mapped_scenes:
-        if not isinstance(raw_scene, dict):
-            continue
-        try:
-            scene_number = int(raw_scene.get("scene_number") or 0)
-        except (TypeError, ValueError):
-            continue
-        if scene_number <= 0:
-            continue
+    allocated_frame_counts = _phase1_allocated_scene_frame_counts(
+        valid_mapped_scenes,
+        frame_budget,
+    )
+    for raw_scene, allocated_frame_count in zip(valid_mapped_scenes, allocated_frame_counts):
+        scene_number = _safe_int(raw_scene.get("scene_number"), 0)
         scene_id = f"scene_{scene_number:02d}"
         title = str(raw_scene.get("title") or f"Scene {scene_number}").strip()
         location_hint = str(raw_scene.get("location_hint") or "Source Setting").strip()
@@ -126259,7 +126325,7 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
         cast_states = ",".join(f"{cid}:base" for cid in cast_ids)
         cast_csv = ",".join(cast_ids)
         prop_csv = ",".join(props)
-        frame_count = max(1, _safe_int(raw_scene.get("estimated_frames"), 3) or 3)
+        frame_count = max(1, int(allocated_frame_count or 1))
         camera_cycle = ("north", "east", "south", "west", "above", "low")
         scene_blocks.append("")
         scene_blocks.append(
@@ -126401,7 +126467,8 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
     skeleton_path.write_text(repaired_text, encoding="utf-8")
     return {
         "applied": True,
-        "scene_count": len(mapped_scenes),
+        "scene_count": len(valid_mapped_scenes),
+        "frame_count": sum(allocated_frame_counts),
         "added_cast": len(extra_cast_tags),
         "added_locations": len(extra_location_tags),
     }
@@ -167654,7 +167721,7 @@ def test_phase1_frame_blueprint_normalization_drops_unknown_cast_map_keys(tmp_pa
     (tmp_path / "source_files").mkdir()
     (tmp_path / "creative_output").mkdir()
     (tmp_path / "source_files" / "onboarding_config.json").write_text(
-        json.dumps({"frameBudget": 10}),
+        json.dumps({"frameBudget": "auto"}),
         encoding="utf-8",
     )
     skeleton = "\n".join(
@@ -167682,6 +167749,94 @@ def test_phase1_frame_blueprint_normalization_drops_unknown_cast_map_keys(tmp_pa
     assert "cast_rita=" not in text
     assert "action=cast_gregory=returns coins,cast_rita_repulsa=reacts within the frame" in text
     assert "acting_cue=cast_gregory=redemption,cast_rita_repulsa=listen and react" in text
+    assert run_pipeline._phase_1_skeleton_issues(tmp_path) == []
+
+
+def test_phase1_skeleton_quality_requires_frame_budget_exact_count(tmp_path):
+    (tmp_path / "source_files").mkdir()
+    (tmp_path / "creative_output").mkdir()
+    (tmp_path / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"frameBudget": 3}),
+        encoding="utf-8",
+    )
+    skeleton = "\n".join(
+        [
+            "## B. Character Roster",
+            "///CAST: id=cast_zane | name=Zane | role=lead | age=adult | build=athletic | hair=dark | eye=brown | clothing=ranger suit | description=red ranger",
+            "## C. Location Roster",
+            "///LOCATION: id=loc_command_center | name=Command Center | type=interior | description=control room",
+            "## D. Prop Roster",
+            "///PROP: id=prop_morpher | name=Morpher | appearance=metal device | operation=morph",
+            "## E. Per-Scene Construction Specs",
+            "///SCENE: id=scene_01 | title=Alert | location=loc_command_center | cast=cast_zane | props=prop_morpher",
+            "**Beats",
+            "///FRAME: scene=scene_01 | local_frame=1 | camera=north | shot_type_tag=wide | location=loc_command_center | cast=cast_zane | props=prop_morpher | screen_position=cast_zane=frame_center | looking_at=cast_zane=scene | facing_towards=cast_zane=forward | eye_direction=cast_zane=forward | frame_role=cast_zane=subject | posture=cast_zane=standing | emotion=cast_zane=focused | emotion_intensity=cast_zane=0.8 | action=cast_zane=waits | movement=cast_zane=still | acting_cue=cast_zane=hold focus | voice_quality=cast_zane=silent | background_sound=alarms | background_action=console lights pulse | ambient_motion=light flicker | has_dialogue=false | dialogue=none | description=Zane waits.",
+        ]
+    )
+    (tmp_path / "creative_output" / "outline_skeleton.md").write_text(skeleton + "\n", encoding="utf-8")
+
+    issues = run_pipeline._phase_1_skeleton_issues(tmp_path)
+
+    assert any("has 1 ///FRAME tags; expected exactly 3" in issue for issue in issues)
+
+
+def test_phase1_scene_map_repair_allocates_exact_frame_budget(tmp_path):
+    (tmp_path / "source_files").mkdir()
+    (tmp_path / "creative_output").mkdir()
+    (tmp_path / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"frameBudget": 5}),
+        encoding="utf-8",
+    )
+    (tmp_path / "source_files" / "scene_map.json").write_text(
+        json.dumps(
+            {
+                "scenes": [
+                    {
+                        "scene_number": 1,
+                        "title": "Arrival",
+                        "location_hint": "Command Center",
+                        "cast_hint": ["Zane"],
+                        "summary": "Zane receives the alert.",
+                        "estimated_frames": 2,
+                    },
+                    {
+                        "scene_number": 2,
+                        "title": "Moon Ambush",
+                        "location_hint": "Moon Ruins",
+                        "cast_hint": ["Rita Repulsa"],
+                        "summary": "Rita springs the trap.",
+                        "estimated_frames": 3,
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    skeleton = "\n".join(
+        [
+            "## B. Character Roster",
+            "///CAST: id=cast_zane | name=Zane | role=lead | age=adult | build=athletic | hair=dark | eye=brown | clothing=ranger suit | description=red ranger",
+            "///CAST: id=cast_rita_repulsa | name=Rita Repulsa | role=antagonist | age=adult | build=imposing | hair=dark | eye=green | clothing=witch armor | description=cosmic villain",
+            "## C. Location Roster",
+            "///LOCATION: id=loc_command_center | name=Command Center | type=interior | description=control room",
+            "///LOCATION: id=loc_moon_ruins | name=Moon Ruins | type=exterior | description=lunar ruins",
+            "## D. Prop Roster",
+            "///PROP: id=prop_morpher | name=Morpher | appearance=metal device | operation=morph",
+            "## E. Per-Scene Construction Specs",
+            "**Scene 1: legacy prose with no parser frames",
+            "**Scene 2: legacy prose with no parser frames",
+        ]
+    )
+    (tmp_path / "creative_output" / "outline_skeleton.md").write_text(skeleton + "\n", encoding="utf-8")
+
+    result = run_pipeline._phase_1_repair_skeleton_from_scene_map(tmp_path)
+    normalize = run_pipeline._phase1_normalize_frame_blueprints(tmp_path)
+
+    text = (tmp_path / "creative_output" / "outline_skeleton.md").read_text(encoding="utf-8")
+    assert result["applied"] is True
+    assert result["frame_count"] == 5
+    assert normalize["frame_count"] == 5
+    assert text.count("///FRAME:") == 5
     assert run_pipeline._phase_1_skeleton_issues(tmp_path) == []
 
 
@@ -176804,6 +176959,7 @@ from rep_health_coordinator import (  # noqa: E402
     modulate_local_breaker,
     publish_health_signal,
 )
+from screenwire_contracts import normalize_frame_budget  # noqa: E402
 
 
 # Pillar 1.3 — Cross-service tracing. Wrap the imported log_event /
@@ -177196,6 +177352,60 @@ def _build_pipeline_command(project_id: str, target_phase: int, *, skeleton_only
         cmd.extend(["--resume", "--through-phase", str(target_phase)])
     cmd.append("--live")
     return cmd
+
+
+def _read_json_file(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _worker_project_frame_budget(project_dir: Path) -> int | None:
+    config = _read_json_file(project_dir / "source_files" / "onboarding_config.json")
+    manifest = _read_json_file(project_dir / "project_manifest.json")
+    raw = (
+        config.get("frameBudget")
+        or config.get("frame_budget")
+        or manifest.get("frameBudget")
+        or manifest.get("frame_budget")
+    )
+    if raw in (None, "", []):
+        return None
+    try:
+        return normalize_frame_budget(raw)
+    except ValueError:
+        return None
+
+
+def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
+    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
+    if not skeleton_path.exists() or skeleton_path.stat().st_size == 0:
+        return ["outline_skeleton.md missing after Stage 1 success"]
+
+    text = skeleton_path.read_text(encoding="utf-8", errors="replace")
+    issues: list[str] = []
+    frame_count = len(re.findall(r"^///FRAME:\s*", text, flags=re.MULTILINE))
+    if frame_count == 0:
+        issues.append("outline_skeleton.md has 0 ///FRAME tags")
+    frame_budget = _worker_project_frame_budget(project_dir)
+    if frame_budget is not None and frame_count != frame_budget:
+        issues.append(
+            f"outline_skeleton.md has {frame_count} ///FRAME tags; expected exactly {frame_budget}"
+        )
+
+    scene_count = len(re.findall(r"^///SCENE:\s*", text, flags=re.MULTILINE))
+    scene_map = _read_json_file(project_dir / "source_files" / "scene_map.json")
+    mapped_scenes = scene_map.get("scenes") if isinstance(scene_map, dict) else None
+    mapped_scene_count = len(mapped_scenes) if isinstance(mapped_scenes, list) else 0
+    if mapped_scene_count and scene_count < mapped_scene_count:
+        issues.append(
+            f"outline_skeleton.md has {scene_count} ///SCENE tags; expected {mapped_scene_count} from scene_map.json"
+        )
+    return issues
 
 
 async def _current_job_row(persistence, project_id: str, job_key: str) -> dict | None:
@@ -179052,6 +179262,24 @@ async def _run_claimed_job_body(
 
         await wait_task
         await asyncio.gather(stdout_task, stderr_task)
+
+        if proc.returncode == 0 and target_phase == 1:
+            contract_issues = _phase1_skeleton_success_contract_issues(project_dir)
+            if contract_issues:
+                proc.returncode = 1
+                contract_summary = (
+                    "FAIL: Phase 1 skeleton contract failed after subprocess success: "
+                    + "; ".join(contract_issues[:8])
+                )
+                stdout_tail.append(contract_summary)
+                log_event(
+                    LOGGER,
+                    logging.ERROR,
+                    "worker_phase1_skeleton_contract_failed",
+                    project_id=project_id,
+                    job_key=job_key,
+                    issues=contract_issues,
+                )
 
         if proc.returncode == 0:
             _clear_successful_job_invalidations(project_dir, target_phase, job_started_at)

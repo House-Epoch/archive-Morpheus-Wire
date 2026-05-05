@@ -47,6 +47,7 @@ from rep_health_coordinator import (  # noqa: E402
     modulate_local_breaker,
     publish_health_signal,
 )
+from screenwire_contracts import normalize_frame_budget  # noqa: E402
 
 
 # Pillar 1.3 — Cross-service tracing. Wrap the imported log_event /
@@ -439,6 +440,60 @@ def _build_pipeline_command(project_id: str, target_phase: int, *, skeleton_only
         cmd.extend(["--resume", "--through-phase", str(target_phase)])
     cmd.append("--live")
     return cmd
+
+
+def _read_json_file(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _worker_project_frame_budget(project_dir: Path) -> int | None:
+    config = _read_json_file(project_dir / "source_files" / "onboarding_config.json")
+    manifest = _read_json_file(project_dir / "project_manifest.json")
+    raw = (
+        config.get("frameBudget")
+        or config.get("frame_budget")
+        or manifest.get("frameBudget")
+        or manifest.get("frame_budget")
+    )
+    if raw in (None, "", []):
+        return None
+    try:
+        return normalize_frame_budget(raw)
+    except ValueError:
+        return None
+
+
+def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
+    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
+    if not skeleton_path.exists() or skeleton_path.stat().st_size == 0:
+        return ["outline_skeleton.md missing after Stage 1 success"]
+
+    text = skeleton_path.read_text(encoding="utf-8", errors="replace")
+    issues: list[str] = []
+    frame_count = len(re.findall(r"^///FRAME:\s*", text, flags=re.MULTILINE))
+    if frame_count == 0:
+        issues.append("outline_skeleton.md has 0 ///FRAME tags")
+    frame_budget = _worker_project_frame_budget(project_dir)
+    if frame_budget is not None and frame_count != frame_budget:
+        issues.append(
+            f"outline_skeleton.md has {frame_count} ///FRAME tags; expected exactly {frame_budget}"
+        )
+
+    scene_count = len(re.findall(r"^///SCENE:\s*", text, flags=re.MULTILINE))
+    scene_map = _read_json_file(project_dir / "source_files" / "scene_map.json")
+    mapped_scenes = scene_map.get("scenes") if isinstance(scene_map, dict) else None
+    mapped_scene_count = len(mapped_scenes) if isinstance(mapped_scenes, list) else 0
+    if mapped_scene_count and scene_count < mapped_scene_count:
+        issues.append(
+            f"outline_skeleton.md has {scene_count} ///SCENE tags; expected {mapped_scene_count} from scene_map.json"
+        )
+    return issues
 
 
 async def _current_job_row(persistence, project_id: str, job_key: str) -> dict | None:
@@ -2295,6 +2350,24 @@ async def _run_claimed_job_body(
 
         await wait_task
         await asyncio.gather(stdout_task, stderr_task)
+
+        if proc.returncode == 0 and target_phase == 1:
+            contract_issues = _phase1_skeleton_success_contract_issues(project_dir)
+            if contract_issues:
+                proc.returncode = 1
+                contract_summary = (
+                    "FAIL: Phase 1 skeleton contract failed after subprocess success: "
+                    + "; ".join(contract_issues[:8])
+                )
+                stdout_tail.append(contract_summary)
+                log_event(
+                    LOGGER,
+                    logging.ERROR,
+                    "worker_phase1_skeleton_contract_failed",
+                    project_id=project_id,
+                    job_key=job_key,
+                    issues=contract_issues,
+                )
 
         if proc.returncode == 0:
             _clear_successful_job_invalidations(project_dir, target_phase, job_started_at)
