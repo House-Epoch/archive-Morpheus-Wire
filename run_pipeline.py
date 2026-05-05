@@ -2888,6 +2888,16 @@ _AGGREGATE_CAST_TOKENS = {
 }
 
 _CAST_ID_META_TOKENS = {"cast_id", "cast_ids", "cast_states"}
+_PHASE1_STRUCTURED_CAST_REFERENCE_FIELDS = {
+    "cast",
+    "cast_ids",
+    "cast_states",
+    "primary_cast",
+    "primary_cast_id",
+    "primary_cast_ids",
+    "speaker",
+    "speaker_id",
+}
 _ORDINAL_CAST_ROLE_TOKENS = {
     "anchor",
     "announcer",
@@ -4113,19 +4123,16 @@ def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
         for cast_id in _phase1_ids_for_tag(text, "CAST")
         if cast_id not in _CAST_ID_META_TOKENS
     }
-    reference_scope_lines = []
+    reference_scope_fields: list[dict[str, str]] = []
     for line in text.splitlines():
         stripped = line.strip()
         if stripped.startswith("///SCENE:") or stripped.startswith("///SCENE_STAGING:") or stripped.startswith("///FRAME:"):
-            reference_scope_lines.append(stripped)
+            reference_scope_fields.append(_parse_pipe_tag_fields(stripped.split(":", 1)[1]))
         elif stripped.startswith("| start:") or stripped.startswith("| mid:") or stripped.startswith("| end:"):
-            reference_scope_lines.append(stripped)
-    referenced_cast_ids = {
-        match
-        for line in reference_scope_lines
-        for match in re.findall(r"\bcast_[A-Za-z0-9_]+\b", line)
-        if match not in _CAST_ID_META_TOKENS
-    }
+            reference_scope_fields.append(_parse_pipe_tag_fields(stripped))
+    referenced_cast_ids: set[str] = set()
+    for fields in reference_scope_fields:
+        referenced_cast_ids.update(_phase1_structured_cast_references_from_fields(fields))
     aggregate_cast_ids = sorted(
         cid for cid in declared_cast_ids.union(referenced_cast_ids)
         if _is_aggregate_cast_identifier(cid)
@@ -4265,6 +4272,39 @@ def _parse_phase1_assignment_map(raw: str) -> dict[str, str]:
         if key:
             values[key] = value
     return values
+
+
+def _phase1_cast_ids_from_csv(raw: str) -> set[str]:
+    ids: set[str] = set()
+    for segment in str(raw or "").split(","):
+        token = segment.strip()
+        if not token:
+            continue
+        token = token.split("=", 1)[0].strip()
+        token = token.split(":", 1)[0].strip()
+        if re.fullmatch(r"cast_[A-Za-z0-9_]+", token) and token not in _CAST_ID_META_TOKENS:
+            ids.add(token)
+    return ids
+
+
+def _phase1_structured_cast_references_from_fields(fields: dict[str, str]) -> set[str]:
+    ids: set[str] = set()
+    for field in _PHASE1_STRUCTURED_CAST_REFERENCE_FIELDS:
+        ids.update(_phase1_cast_ids_from_csv(fields.get(field, "")))
+
+    for field in _PHASE1_FRAME_REQUIRED_FIELDS:
+        assignments = _parse_phase1_assignment_map(fields.get(field, ""))
+        for cast_id, value in assignments.items():
+            if re.fullmatch(r"cast_[A-Za-z0-9_]+", cast_id) and cast_id not in _CAST_ID_META_TOKENS:
+                ids.add(cast_id)
+            # Free-text values in action/movement/acting notes may mention or
+            # truncate cast ids. Only target-bearing fields may introduce a
+            # referenced cast id from the value side.
+            if field == "looking_at":
+                target = value.strip().split(":", 1)[0].strip()
+                if re.fullmatch(r"cast_[A-Za-z0-9_]+", target) and target not in _CAST_ID_META_TOKENS:
+                    ids.add(target)
+    return ids
 
 
 def _phase1_assignment_string(values: dict[str, str], ordered_ids: list[str]) -> str:

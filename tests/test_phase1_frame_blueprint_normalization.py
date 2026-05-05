@@ -76,6 +76,61 @@ def test_phase1_frame_blueprint_normalization_drops_unknown_cast_map_keys(tmp_pa
     assert run_pipeline._phase_1_skeleton_issues(tmp_path) == []
 
 
+def test_phase1_skeleton_quality_ignores_free_text_cast_tokens(tmp_path):
+    (tmp_path / "source_files").mkdir()
+    (tmp_path / "creative_output").mkdir()
+    (tmp_path / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"frameBudget": "auto"}),
+        encoding="utf-8",
+    )
+    skeleton = "\n".join(
+        [
+            "## B. Character Roster",
+            "///CAST: id=cast_gregory | name=Gregory | role=lead | age=adult | build=athletic | hair=dark | eye=brown | clothing=red suit | description=red ranger",
+            "///CAST: id=cast_tommy_oliver | name=Tommy Oliver | role=mentor | age=adult | build=athletic | hair=dark | eye=brown | clothing=white suit | description=mentor ranger",
+            "## C. Location Roster",
+            "///LOCATION: id=loc_pyramid | name=Pyramid | type=exterior | description=cosmic pyramid",
+            "## D. Prop Roster",
+            "///PROP: id=prop_power_coins | name=Power Coins | appearance=glowing coins | operation=morph",
+            "## E. Per-Scene Construction Specs",
+            "///SCENE: id=scene_01 | title=Assault | location=loc_pyramid | cast=cast_gregory,cast_tommy_oliver | cast_states=cast_gregory:base,cast_tommy_oliver:base | props=prop_power_coins",
+            "**Beats",
+            "///FRAME: scene=scene_01 | local_frame=1 | camera=north | shot_type_tag=wide | location=loc_pyramid | cast=cast_gregory,cast_tommy_oliver | props=prop_power_coins | screen_position=cast_gregory=frame_center,cast_tommy_oliver=frame_right_third | looking_at=cast_gregory=cast_tommy_oliver,cast_tommy_oliver=cast_gregory | facing_towards=cast_gregory=forward,cast_tommy_oliver=three_quarter_left | eye_direction=cast_gregory=forward,cast_tommy_oliver=at_target | frame_role=cast_gregory=subject,cast_tommy_oliver=object | posture=cast_gregory=standing,cast_tommy_oliver=standing | emotion=cast_gregory=focused,cast_tommy_oliver=concerned | emotion_intensity=cast_gregory=0.6,cast_tommy_oliver=0.5 | action=cast_gregory=Establish positions of cast_gregory cast_to,cast_tommy_oliver=reacts within the frame | movement=cast_gregory=steps forward,cast_tommy_oliver=holds position | acting_cue=cast_gregory=lead clearly,cast_tommy_oliver=listen and react | voice_quality=cast_gregory=silent,cast_tommy_oliver=silent | background_sound=energy hum | background_action=coins glow | ambient_motion=light sweeps | has_dialogue=false | dialogue=none | description=Free text mentions cast_to after truncation, but it is not a structured cast reference.",
+        ]
+    )
+    (tmp_path / "creative_output" / "outline_skeleton.md").write_text(skeleton + "\n", encoding="utf-8")
+
+    assert run_pipeline._phase_1_skeleton_issues(tmp_path) == []
+
+
+def test_phase1_skeleton_quality_still_flags_missing_structured_cast(tmp_path):
+    (tmp_path / "source_files").mkdir()
+    (tmp_path / "creative_output").mkdir()
+    (tmp_path / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"frameBudget": "auto"}),
+        encoding="utf-8",
+    )
+    skeleton = "\n".join(
+        [
+            "## B. Character Roster",
+            "///CAST: id=cast_gregory | name=Gregory | role=lead | age=adult | build=athletic | hair=dark | eye=brown | clothing=red suit | description=red ranger",
+            "## C. Location Roster",
+            "///LOCATION: id=loc_pyramid | name=Pyramid | type=exterior | description=cosmic pyramid",
+            "## D. Prop Roster",
+            "///PROP: id=prop_power_coins | name=Power Coins | appearance=glowing coins | operation=morph",
+            "## E. Per-Scene Construction Specs",
+            "///SCENE: id=scene_01 | title=Assault | location=loc_pyramid | cast=cast_gregory,cast_missing | props=prop_power_coins",
+            "**Beats",
+            "///FRAME: scene=scene_01 | local_frame=1 | camera=north | shot_type_tag=wide | location=loc_pyramid | cast=cast_gregory | props=prop_power_coins | screen_position=cast_gregory=frame_center | looking_at=cast_gregory=scene | facing_towards=cast_gregory=forward | eye_direction=cast_gregory=forward | frame_role=cast_gregory=subject | posture=cast_gregory=standing | emotion=cast_gregory=focused | emotion_intensity=cast_gregory=0.6 | action=cast_gregory=steps forward | movement=cast_gregory=steps | acting_cue=cast_gregory=lead clearly | voice_quality=cast_gregory=silent | background_sound=energy hum | background_action=coins glow | ambient_motion=light sweeps | has_dialogue=false | dialogue=none | description=Valid frame.",
+        ]
+    )
+    (tmp_path / "creative_output" / "outline_skeleton.md").write_text(skeleton + "\n", encoding="utf-8")
+
+    issues = run_pipeline._phase_1_skeleton_issues(tmp_path)
+
+    assert any("cast_missing" in issue for issue in issues)
+
+
 def test_phase1_skeleton_quality_requires_frame_budget_exact_count(tmp_path):
     (tmp_path / "source_files").mkdir()
     (tmp_path / "creative_output").mkdir()

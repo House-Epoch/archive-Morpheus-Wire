@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-05T04:06:39.355358+00:00`
+- Generated at: `2026-05-05T04:21:41.357216+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `498`
 - Text files embedded: `462`
 - Binary files summarized: `36`
-- Total bytes scanned: `10652544`
+- Total bytes scanned: `10658991`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -124000,6 +124000,16 @@ _AGGREGATE_CAST_TOKENS = [REDACTED]
 }
 
 _CAST_ID_META_TOKENS = [REDACTED]
+_PHASE1_STRUCTURED_CAST_REFERENCE_FIELDS = {
+    "cast",
+    "cast_ids",
+    "cast_states",
+    "primary_cast",
+    "primary_cast_id",
+    "primary_cast_ids",
+    "speaker",
+    "speaker_id",
+}
 _ORDINAL_CAST_ROLE_TOKENS = [REDACTED]
     "anchor",
     "announcer",
@@ -125225,19 +125235,16 @@ def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
         for cast_id in _phase1_ids_for_tag(text, "CAST")
         if cast_id not in _CAST_ID_META_TOKENS
     }
-    reference_scope_lines = []
+    reference_scope_fields: list[dict[str, str]] = []
     for line in text.splitlines():
         stripped = line.strip()
         if stripped.startswith("///SCENE:") or stripped.startswith("///SCENE_STAGING:") or stripped.startswith("///FRAME:"):
-            reference_scope_lines.append(stripped)
+            reference_scope_fields.append(_parse_pipe_tag_fields(stripped.split(":", 1)[1]))
         elif stripped.startswith("| start:") or stripped.startswith("| mid:") or stripped.startswith("| end:"):
-            reference_scope_lines.append(stripped)
-    referenced_cast_ids = {
-        match
-        for line in reference_scope_lines
-        for match in re.findall(r"\bcast_[A-Za-z0-9_]+\b", line)
-        if match not in _CAST_ID_META_TOKENS
-    }
+            reference_scope_fields.append(_parse_pipe_tag_fields(stripped))
+    referenced_cast_ids: set[str] = set()
+    for fields in reference_scope_fields:
+        referenced_cast_ids.update(_phase1_structured_cast_references_from_fields(fields))
     aggregate_cast_ids = sorted(
         cid for cid in declared_cast_ids.union(referenced_cast_ids)
         if _is_aggregate_cast_identifier(cid)
@@ -125377,6 +125384,39 @@ def _parse_phase1_assignment_map(raw: str) -> dict[str, str]:
         if key:
             values[key] = value
     return values
+
+
+def _phase1_cast_ids_from_csv(raw: str) -> set[str]:
+    ids: set[str] = set()
+    for segment in str(raw or "").split(","):
+        token = segment.strip()
+        if not token:
+            continue
+        token = token.split("=", 1)[0].strip()
+        token = token.split(":", 1)[0].strip()
+        if re.fullmatch(r"cast_[A-Za-z0-9_]+", token) and token not in _CAST_ID_META_TOKENS:
+            ids.add(token)
+    return ids
+
+
+def _phase1_structured_cast_references_from_fields(fields: dict[str, str]) -> set[str]:
+    ids: set[str] = set()
+    for field in _PHASE1_STRUCTURED_CAST_REFERENCE_FIELDS:
+        ids.update(_phase1_cast_ids_from_csv(fields.get(field, "")))
+
+    for field in _PHASE1_FRAME_REQUIRED_FIELDS:
+        assignments = _parse_phase1_assignment_map(fields.get(field, ""))
+        for cast_id, value in assignments.items():
+            if re.fullmatch(r"cast_[A-Za-z0-9_]+", cast_id) and cast_id not in _CAST_ID_META_TOKENS:
+                ids.add(cast_id)
+            # Free-text values in action/movement/acting notes may mention or
+            # truncate cast ids. Only target-bearing fields may introduce a
+            # referenced cast id from the value side.
+            if field == "looking_at":
+                target = value.strip().split(":", 1)[0].strip()
+                if re.fullmatch(r"cast_[A-Za-z0-9_]+", target) and target not in _CAST_ID_META_TOKENS:
+                    ids.add(target)
+    return ids
 
 
 def _phase1_assignment_string(values: dict[str, str], ordered_ids: list[str]) -> str:
@@ -167772,6 +167812,61 @@ def test_phase1_frame_blueprint_normalization_drops_unknown_cast_map_keys(tmp_pa
     assert "action=cast_gregory=returns coins,cast_rita_repulsa=reacts within the frame" in text
     assert "acting_cue=cast_gregory=redemption,cast_rita_repulsa=listen and react" in text
     assert run_pipeline._phase_1_skeleton_issues(tmp_path) == []
+
+
+def test_phase1_skeleton_quality_ignores_free_text_cast_tokens(tmp_path):
+    (tmp_path / "source_files").mkdir()
+    (tmp_path / "creative_output").mkdir()
+    (tmp_path / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"frameBudget": "auto"}),
+        encoding="utf-8",
+    )
+    skeleton = "\n".join(
+        [
+            "## B. Character Roster",
+            "///CAST: id=cast_gregory | name=Gregory | role=lead | age=adult | build=athletic | hair=dark | eye=brown | clothing=red suit | description=red ranger",
+            "///CAST: id=cast_tommy_oliver | name=Tommy Oliver | role=mentor | age=adult | build=athletic | hair=dark | eye=brown | clothing=white suit | description=mentor ranger",
+            "## C. Location Roster",
+            "///LOCATION: id=loc_pyramid | name=Pyramid | type=exterior | description=cosmic pyramid",
+            "## D. Prop Roster",
+            "///PROP: id=prop_power_coins | name=Power Coins | appearance=glowing coins | operation=morph",
+            "## E. Per-Scene Construction Specs",
+            "///SCENE: id=scene_01 | title=Assault | location=loc_pyramid | cast=cast_gregory,cast_tommy_oliver | cast_states=cast_gregory:base,cast_tommy_oliver:base | props=prop_power_coins",
+            "**Beats",
+            "///FRAME: scene=scene_01 | local_frame=1 | camera=north | shot_type_tag=wide | location=loc_pyramid | cast=cast_gregory,cast_tommy_oliver | props=prop_power_coins | screen_position=cast_gregory=frame_center,cast_tommy_oliver=frame_right_third | looking_at=cast_gregory=cast_tommy_oliver,cast_tommy_oliver=cast_gregory | facing_towards=cast_gregory=forward,cast_tommy_oliver=three_quarter_left | eye_direction=cast_gregory=forward,cast_tommy_oliver=at_target | frame_role=cast_gregory=subject,cast_tommy_oliver=object | posture=cast_gregory=standing,cast_tommy_oliver=standing | emotion=cast_gregory=focused,cast_tommy_oliver=concerned | emotion_intensity=cast_gregory=0.6,cast_tommy_oliver=0.5 | action=cast_gregory=Establish positions of cast_gregory cast_to,cast_tommy_oliver=reacts within the frame | movement=cast_gregory=steps forward,cast_tommy_oliver=holds position | acting_cue=cast_gregory=lead clearly,cast_tommy_oliver=listen and react | voice_quality=cast_gregory=silent,cast_tommy_oliver=silent | background_sound=energy hum | background_action=coins glow | ambient_motion=light sweeps | has_dialogue=false | dialogue=none | description=Free text mentions cast_to after truncation, but it is not a structured cast reference.",
+        ]
+    )
+    (tmp_path / "creative_output" / "outline_skeleton.md").write_text(skeleton + "\n", encoding="utf-8")
+
+    assert run_pipeline._phase_1_skeleton_issues(tmp_path) == []
+
+
+def test_phase1_skeleton_quality_still_flags_missing_structured_cast(tmp_path):
+    (tmp_path / "source_files").mkdir()
+    (tmp_path / "creative_output").mkdir()
+    (tmp_path / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"frameBudget": "auto"}),
+        encoding="utf-8",
+    )
+    skeleton = "\n".join(
+        [
+            "## B. Character Roster",
+            "///CAST: id=cast_gregory | name=Gregory | role=lead | age=adult | build=athletic | hair=dark | eye=brown | clothing=red suit | description=red ranger",
+            "## C. Location Roster",
+            "///LOCATION: id=loc_pyramid | name=Pyramid | type=exterior | description=cosmic pyramid",
+            "## D. Prop Roster",
+            "///PROP: id=prop_power_coins | name=Power Coins | appearance=glowing coins | operation=morph",
+            "## E. Per-Scene Construction Specs",
+            "///SCENE: id=scene_01 | title=Assault | location=loc_pyramid | cast=cast_gregory,cast_missing | props=prop_power_coins",
+            "**Beats",
+            "///FRAME: scene=scene_01 | local_frame=1 | camera=north | shot_type_tag=wide | location=loc_pyramid | cast=cast_gregory | props=prop_power_coins | screen_position=cast_gregory=frame_center | looking_at=cast_gregory=scene | facing_towards=cast_gregory=forward | eye_direction=cast_gregory=forward | frame_role=cast_gregory=subject | posture=cast_gregory=standing | emotion=cast_gregory=focused | emotion_intensity=cast_gregory=0.6 | action=cast_gregory=steps forward | movement=cast_gregory=steps | acting_cue=cast_gregory=lead clearly | voice_quality=cast_gregory=silent | background_sound=energy hum | background_action=coins glow | ambient_motion=light sweeps | has_dialogue=false | dialogue=none | description=Valid frame.",
+        ]
+    )
+    (tmp_path / "creative_output" / "outline_skeleton.md").write_text(skeleton + "\n", encoding="utf-8")
+
+    issues = run_pipeline._phase_1_skeleton_issues(tmp_path)
+
+    assert any("cast_missing" in issue for issue in issues)
 
 
 def test_phase1_skeleton_quality_requires_frame_budget_exact_count(tmp_path):
