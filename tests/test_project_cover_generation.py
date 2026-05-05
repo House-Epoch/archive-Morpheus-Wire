@@ -7,6 +7,7 @@ from pathlib import Path
 from PIL import Image
 
 import run_pipeline
+import workspace_api
 
 
 def _cover_summary() -> dict:
@@ -65,3 +66,46 @@ def test_project_cover_timeout_writes_fallback_instead_of_bubbling(tmp_path: Pat
     assert (tmp_path / meta["imagePath"]).exists()
     assert meta["generationStatus"] == "fallback"
     assert "timed out" in meta["generationError"]
+
+
+def test_project_cover_meta_stamps_manifest_for_cloud_scaffold(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "project_manifest.json").write_text(json.dumps({"projectName": "Cloud Cover"}), encoding="utf-8")
+
+    def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        return subprocess.CompletedProcess(cmd, returncode=1, stdout="server unavailable", stderr="")
+
+    monkeypatch.setattr(run_pipeline, "_build_project_cover_summary", lambda project_dir: _cover_summary())
+    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fake_stream_subprocess)
+
+    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False)
+
+    manifest = json.loads((tmp_path / "project_manifest.json").read_text(encoding="utf-8"))
+    cover = manifest["project"]["cover"]
+    assert cover["imagePath"] == "reports/project_cover.png"
+    assert cover["summaryPath"] == "reports/project_cover_summary.md"
+    assert cover["metaPath"] == "reports/project_cover_meta.json"
+    assert manifest["project"]["coverImagePath"] == "reports/project_cover.png"
+
+
+def test_workspace_exposes_cloud_cover_url_after_reference_phase(tmp_path: Path) -> None:
+    project_dir = tmp_path / "cloud_cover_project"
+    project_dir.mkdir()
+    manifest = {
+        "projectName": "Cloud Cover Project",
+        "phases": {
+            "phase_0": {"completedAt": "2026-05-05T00:00:00+00:00"},
+            "phase_4": {"status": "complete"},
+        },
+    }
+
+    summary = workspace_api._build_project_summary(
+        project_dir.name,
+        project_dir,
+        manifest,
+        {},
+        completion_state={4: True},
+    )
+    stats = workspace_api._artifact_stats(project_dir, {}, manifest)
+
+    assert summary["coverImageUrl"] == f"/api/projects/{project_dir.name}/file/reports/project_cover.png"
+    assert stats["projectCoverPresent"] is True

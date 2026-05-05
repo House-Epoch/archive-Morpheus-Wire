@@ -95,6 +95,7 @@ graph TD
     tests_test_phase2_graph_healer["tests.test_phase2_graph_healer"]
     tests_test_phase2_node_rep["tests.test_phase2_node_rep"]
     tests_test_phase2_rep_round_budget["tests.test_phase2_rep_round_budget"]
+    tests_test_phase_resume_reuse["tests.test_phase_resume_reuse"]
     tests_test_pipeline_smoke_e2e["tests.test_pipeline_smoke_e2e"]
     tests_test_project_cover_generation["tests.test_project_cover_generation"]
     tests_test_server_phase_gate_routing["tests.test_server_phase_gate_routing"]
@@ -334,6 +335,7 @@ graph TD
     tests_test_phase2_node_rep --> graph_phase2_node_rep
     tests_test_phase2_node_rep --> graph_schema
     tests_test_phase2_rep_round_budget --> run_pipeline
+    tests_test_phase_resume_reuse --> run_pipeline
     tests_test_pipeline_smoke_e2e --> graph_api
     tests_test_pipeline_smoke_e2e --> graph_grid_generate
     tests_test_pipeline_smoke_e2e --> graph_materializer
@@ -342,6 +344,7 @@ graph TD
     tests_test_pipeline_smoke_e2e --> graph_store
     tests_test_pipeline_smoke_e2e --> handlers_storyboard
     tests_test_project_cover_generation --> run_pipeline
+    tests_test_project_cover_generation --> workspace_api
     tests_test_server_phase_gate_routing --> server
     tests_test_slash_outline_parser --> graph_cc_parser
     tests_test_slash_outline_parser --> graph_schema

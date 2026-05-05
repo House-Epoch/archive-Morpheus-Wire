@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-05T04:21:41.357216+00:00`
+- Generated at: `2026-05-05T05:00:04.742863+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `498`
-- Text files embedded: `462`
+- Included files: `499`
+- Text files embedded: `463`
 - Binary files summarized: `36`
-- Total bytes scanned: `10658991`
+- Total bytes scanned: `10670047`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -25935,8 +25935,11 @@ if __name__ == "__main__":
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-height: 0;
+  max-height: min(70vh, 430px);
   padding: 24px 26px;
   border-radius: 22px;
+  overflow: hidden;
 }
 .directory-feature-description .directory-feature-title {
   margin: 0;
@@ -25951,6 +25954,23 @@ if __name__ == "__main__":
   line-height: 1.6;
   color: var(--text-secondary);
   flex: 1 1 auto;
+  min-height: 0;
+  max-height: clamp(110px, 32vh, 240px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
+}
+.directory-feature-description .directory-feature-summary::-webkit-scrollbar {
+  width: 6px;
+}
+.directory-feature-description .directory-feature-summary::-webkit-scrollbar-track {
+  background: transparent;
+}
+.directory-feature-description .directory-feature-summary::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.24);
+  border-radius: 999px;
 }
 .directory-feature-description .directory-feature-meta {
   display: flex;
@@ -122555,6 +122575,35 @@ def _write_project_cover_meta(
         payload.pop("generationError", None)
     payload["generatedAt"] = datetime.now(timezone.utc).isoformat()
     meta_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    _record_project_cover_in_manifest(project_dir, payload)
+
+
+def _record_project_cover_in_manifest(project_dir: Path, payload: dict[str, Any]) -> None:
+    manifest_path = project_dir / "project_manifest.json"
+    manifest = _read_json_file(manifest_path, {})
+    if not isinstance(manifest, dict):
+        return
+    project = manifest.setdefault("project", {})
+    if not isinstance(project, dict):
+        project = {}
+        manifest["project"] = project
+    cover = {
+        "imagePath": "reports/project_cover.png",
+        "summaryPath": str(payload.get("summaryPath") or "reports/project_cover_summary.md"),
+        "metaPath": "reports/project_cover_meta.json",
+        "summary": str(payload.get("summary") or "").strip(),
+        "generationStatus": str(payload.get("generationStatus") or "").strip(),
+        "generatedAt": str(payload.get("generatedAt") or "").strip(),
+    }
+    project["cover"] = cover
+    project["coverImagePath"] = cover["imagePath"]
+    project["coverSummaryPath"] = cover["summaryPath"]
+    project["coverMetaPath"] = cover["metaPath"]
+    if cover["summary"]:
+        project["coverSummary"] = cover["summary"]
+    tmp_path = manifest_path.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp_path, manifest_path)
 
 
 def _sync_project_cover_outputs(project_dir: Path, *, status: str) -> None:
@@ -124847,7 +124896,7 @@ def _phase_2_reuse_issues(project_dir: Path) -> list[str]:
         )
     if not state["creative_output_exists"]:
         issues.append("creative_output.md missing")
-    if state["creative_output_stale"]:
+    if state["creative_output_stale"] and not _phase_3_outputs_cover_scene_drafts(project_dir, state):
         issues.append("creative_output.md is stale relative to scene drafts")
     issues.extend(quality_gate_phase_2(project_dir))
     try:
@@ -124857,6 +124906,40 @@ def _phase_2_reuse_issues(project_dir: Path) -> list[str]:
     except Exception as exc:
         issues.append(f"Phase 2 graph-rule counterwave scan failed: {type(exc).__name__}: {exc}")
     return _dedupe_issues(issues)
+
+
+def _phase_3_outputs_cover_scene_drafts(project_dir: Path, phase_1_state: dict | None = None) -> bool:
+    """Return true when downstream graph/prompt outputs already reflect scene drafts.
+
+    Phase 2 can intentionally rewrite a scene draft as part of its last
+    in-phase repair pass, then immediately build Phase 3 graph/prompt
+    artifacts from that repaired draft. In that healthy state,
+    creative_output.md may be older than the repaired draft even though
+    downstream outputs are current. A later Phase 4 resume should not
+    restart Phase 2 just because the concatenated prose file is older.
+    """
+    state = phase_1_state or _scan_phase_1_state(project_dir)
+    scene_paths = [
+        Path(path)
+        for path in (state.get("scene_draft_paths") or {}).values()
+        if path
+    ]
+    existing_scene_paths = [path for path in scene_paths if path.exists()]
+    if not existing_scene_paths:
+        return False
+
+    latest_scene_mtime = max(path.stat().st_mtime for path in existing_scene_paths)
+    required_outputs = [
+        project_dir / "graph" / "narrative_graph.json",
+        project_dir / "logs" / "pipeline" / "dialogue_confirmation_report.json",
+    ]
+    image_prompts = list((project_dir / "frames" / "prompts").glob("*_image.json"))
+    video_prompts = list((project_dir / "video" / "prompts").glob("*_video.json"))
+    if not image_prompts or not video_prompts:
+        return False
+
+    outputs = [*required_outputs, *image_prompts, *video_prompts]
+    return all(path.exists() and path.stat().st_mtime >= latest_scene_mtime for path in outputs)
 
 
 def _phase_3_reuse_issues(project_dir: Path) -> list[str]:
@@ -168873,6 +168956,73 @@ def test_phase2_schema_rep_unlimited_keeps_minimum_clean_waves():
     assert round_limit is None
 ```
 
+## `tests/test_phase_resume_reuse.py`
+
+```python
+import os
+import sys
+import types
+from pathlib import Path
+
+import run_pipeline
+
+
+def _write_resume_project(base: Path, *, downstream_current: bool) -> None:
+    creative = base / "creative_output"
+    scenes = creative / "scenes"
+    scenes.mkdir(parents=True)
+    (creative / "outline_skeleton.md").write_text(
+        "///SCENE: id=scene_01 | title=Test | location=loc_test | cast=cast_test\n",
+        encoding="utf-8",
+    )
+    scene_draft = scenes / "scene_01_draft.md"
+    scene_draft.write_text(("/// cast:cast_test | cam:medium\n" + "draft line\n" * 40), encoding="utf-8")
+    creative_output = creative / "creative_output.md"
+    creative_output.write_text("creative output\n" * 120, encoding="utf-8")
+
+    graph = base / "graph" / "narrative_graph.json"
+    image_prompt = base / "frames" / "prompts" / "f_001_image.json"
+    video_prompt = base / "video" / "prompts" / "f_001_video.json"
+    dialogue_report = base / "logs" / "pipeline" / "dialogue_confirmation_report.json"
+    for path in (graph, image_prompt, video_prompt, dialogue_report):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}", encoding="utf-8")
+
+    now = 1_700_000_000
+    os.utime(creative_output, (now, now))
+    os.utime(scene_draft, (now + 20, now + 20))
+    output_mtime = now + 40 if downstream_current else now + 10
+    for path in (graph, image_prompt, video_prompt, dialogue_report):
+        os.utime(path, (output_mtime, output_mtime))
+
+
+def _mute_phase2_gates(monkeypatch) -> None:
+    monkeypatch.setattr(run_pipeline, "quality_gate_phase_2", lambda _project_dir: [])
+    fake_counterwave = types.SimpleNamespace(
+        collect_phase2_schema_counter_signals=lambda _project_dir: [],
+        counter_signals_to_issues=lambda _signals: [],
+    )
+    monkeypatch.setitem(sys.modules, "graph.prose_schema_counterwave", fake_counterwave)
+
+
+def test_phase2_reuse_allows_stale_creative_output_when_phase3_outputs_are_current(tmp_path, monkeypatch):
+    _write_resume_project(tmp_path, downstream_current=True)
+    _mute_phase2_gates(monkeypatch)
+
+    issues = run_pipeline._phase_2_reuse_issues(tmp_path)
+
+    assert "creative_output.md is stale relative to scene drafts" not in issues
+
+
+def test_phase2_reuse_flags_stale_creative_output_when_downstream_outputs_are_old(tmp_path, monkeypatch):
+    _write_resume_project(tmp_path, downstream_current=False)
+    _mute_phase2_gates(monkeypatch)
+
+    issues = run_pipeline._phase_2_reuse_issues(tmp_path)
+
+    assert "creative_output.md is stale relative to scene drafts" in issues
+```
+
 ## `tests/test_pipeline_smoke_e2e.py`
 
 ```python
@@ -169601,6 +169751,7 @@ from pathlib import Path
 from PIL import Image
 
 import run_pipeline
+import workspace_api
 
 
 def _cover_summary() -> dict:
@@ -169659,6 +169810,49 @@ def test_project_cover_timeout_writes_fallback_instead_of_bubbling(tmp_path: Pat
     assert (tmp_path / meta["imagePath"]).exists()
     assert meta["generationStatus"] == "fallback"
     assert "timed out" in meta["generationError"]
+
+
+def test_project_cover_meta_stamps_manifest_for_cloud_scaffold(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "project_manifest.json").write_text(json.dumps({"projectName": "Cloud Cover"}), encoding="utf-8")
+
+    def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        return subprocess.CompletedProcess(cmd, returncode=1, stdout="server unavailable", stderr="")
+
+    monkeypatch.setattr(run_pipeline, "_build_project_cover_summary", lambda project_dir: _cover_summary())
+    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fake_stream_subprocess)
+
+    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False)
+
+    manifest = json.loads((tmp_path / "project_manifest.json").read_text(encoding="utf-8"))
+    cover = manifest["project"]["cover"]
+    assert cover["imagePath"] == "reports/project_cover.png"
+    assert cover["summaryPath"] == "reports/project_cover_summary.md"
+    assert cover["metaPath"] == "reports/project_cover_meta.json"
+    assert manifest["project"]["coverImagePath"] == "reports/project_cover.png"
+
+
+def test_workspace_exposes_cloud_cover_url_after_reference_phase(tmp_path: Path) -> None:
+    project_dir = tmp_path / "cloud_cover_project"
+    project_dir.mkdir()
+    manifest = {
+        "projectName": "Cloud Cover Project",
+        "phases": {
+            "phase_0": {"completedAt": "2026-05-05T00:00:00+00:00"},
+            "phase_4": {"status": "complete"},
+        },
+    }
+
+    summary = workspace_api._build_project_summary(
+        project_dir.name,
+        project_dir,
+        manifest,
+        {},
+        completion_state={4: True},
+    )
+    stats = workspace_api._artifact_stats(project_dir, {}, manifest)
+
+    assert summary["coverImageUrl"] == f"/api/projects/{project_dir.name}/file/reports/project_cover.png"
+    assert stats["projectCoverPresent"] is True
 ```
 
 ## `tests/test_server_phase_gate_routing.py`
@@ -180306,6 +180500,9 @@ _WORKSPACE_SNAPSHOT_KEY_FILES = [REDACTED]
     "reports/project_cover.png",
     "reports/project_cover_meta.json",
 )
+_PROJECT_COVER_IMAGE_REL = "reports/project_cover.png"
+_PROJECT_COVER_SUMMARY_REL = "reports/project_cover_summary.md"
+_PROJECT_COVER_META_REL = "reports/project_cover_meta.json"
 # Directory signatures are intentionally shallow. The authoritative source of
 # truth for remote worker writes is the refreshed scaffold/manifest, not a full
 # recursive walk over media-heavy folders on every workspace GET. Local UI-side
@@ -182645,6 +182842,10 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
         count((project_dir / "props" / "generated").glob("*.png")),
         _graph_storage_count("props"),
     )
+    project_cover_present = _project_cover_known(
+        project_dir,
+        manifest=manifest,
+    )
 
     return {
         "hasOnboardingConfig": (project_dir / "source_files" / "onboarding_config.json").exists(),
@@ -182660,7 +182861,7 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
         "videoPromptCount": count((project_dir / "video" / "prompts").glob("*_video.json")),
         "composedFrameCount": artifact_progress["composedFrameCount"],
         "clipCount": artifact_progress["clipCount"],
-        "projectCoverPresent": (project_dir / "reports" / "project_cover.png").exists(),
+        "projectCoverPresent": project_cover_present,
         "sceneCount": len(graph.get("scenes") or {}) if isinstance(graph.get("scenes"), dict) else 0,
         "frameCount": len(graph.get("frames") or {}) if isinstance(graph.get("frames"), dict) else len(manifest.get("frames") or []),
         "expectedFrameCount": artifact_progress["expectedFrameCount"],
@@ -182807,6 +183008,61 @@ def _load_project_cover_meta(project_dir: Path) -> dict[str, Any]:
     return meta if isinstance(meta, dict) else {}
 
 
+def _manifest_phase_complete(manifest: dict[str, Any], phase_number: int) -> bool:
+    phases = manifest.get("phases") if isinstance(manifest, dict) else {}
+    phase = (phases or {}).get(f"phase_{phase_number}") if isinstance(phases, dict) else None
+    return isinstance(phase, dict) and str(phase.get("status") or "").strip().lower() == "complete"
+
+
+def _manifest_project_cover(manifest: dict[str, Any]) -> dict[str, Any]:
+    project = manifest.get("project") if isinstance(manifest, dict) else {}
+    project = project if isinstance(project, dict) else {}
+    cover = project.get("cover")
+    cover = cover if isinstance(cover, dict) else {}
+    return {
+        "imagePath": cover.get("imagePath") or project.get("coverImagePath") or manifest.get("coverImagePath"),
+        "summaryPath": cover.get("summaryPath") or project.get("coverSummaryPath") or manifest.get("coverSummaryPath"),
+        "metaPath": cover.get("metaPath") or project.get("coverMetaPath") or manifest.get("coverMetaPath"),
+        "summary": cover.get("summary") or project.get("coverSummary") or manifest.get("coverSummary"),
+    }
+
+
+def _project_cover_known(
+    project_dir: Path,
+    *,
+    manifest: dict[str, Any],
+    completion_state: dict[int, bool] | None = None,
+) -> bool:
+    if (project_dir / _PROJECT_COVER_IMAGE_REL).exists():
+        return True
+    cover_meta = _load_project_cover_meta(project_dir)
+    if str(cover_meta.get("imagePath") or "").strip():
+        return True
+    if str(_manifest_project_cover(manifest).get("imagePath") or "").strip():
+        return True
+    if completion_state is not None:
+        return bool(completion_state.get(4))
+    return _manifest_phase_complete(manifest, 4)
+
+
+def _project_cover_rel(
+    project_dir: Path,
+    *,
+    manifest: dict[str, Any],
+    completion_state: dict[int, bool] | None = None,
+) -> str | None:
+    cover_meta = _load_project_cover_meta(project_dir)
+    manifest_cover = _manifest_project_cover(manifest)
+    image_rel = (
+        cover_meta.get("imagePath")
+        or manifest_cover.get("imagePath")
+        or _PROJECT_COVER_IMAGE_REL
+    )
+    if _project_cover_known(project_dir, manifest=manifest, completion_state=completion_state):
+        return Path(str(image_rel)).as_posix().lstrip("./")
+    return None
+
+
 def _build_project_summary(
     project_id: str,
     project_dir: Path,
@@ -182819,7 +183075,8 @@ def _build_project_summary(
     created_at = phase0.get("completedAt") or datetime.now(timezone.utc).isoformat()
     updated_at = manifest.get("updatedAt") or created_at
     cover_meta = _load_project_cover_meta(project_dir)
-    cover_rel = cover_meta.get("imagePath") or ("reports/project_cover.png" if (project_dir / "reports" / "project_cover.png").exists() else None)
+    manifest_cover = _manifest_project_cover(manifest)
+    cover_rel = _project_cover_rel(project_dir, manifest=manifest, completion_state=completion_state)
     return {
         "id": project_id,
         "name": manifest.get("projectName") or onboarding.get("projectName") or project_id,
@@ -182831,7 +183088,7 @@ def _build_project_summary(
         "generationMode": "assisted",
         "progress": progress,
         "coverImageUrl": _project_file_url(project_dir, cover_rel),
-        "coverSummary": cover_meta.get("summary"),
+        "coverSummary": cover_meta.get("summary") or manifest_cover.get("summary"),
     }
 
 
@@ -185292,8 +185549,12 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             (manifest.get("project") or {}).get("exportPath") or manifest.get("exportPath"),
         )
         cover_summary = project_dir / "reports" / "project_cover_summary.md"
-        cover_image = project_dir / "reports" / "project_cover.png"
         cover_meta = project_dir / "reports" / "project_cover_meta.json"
+        manifest_cover = _manifest_project_cover(manifest)
+        cover_known = _project_cover_known(project_dir, manifest=manifest, completion_state=completion_state)
+        cover_image_rel = _project_cover_rel(project_dir, manifest=manifest, completion_state=completion_state)
+        cover_summary_rel = Path(str(manifest_cover.get("summaryPath") or _PROJECT_COVER_SUMMARY_REL)).as_posix().lstrip("./")
+        cover_meta_rel = Path(str(manifest_cover.get("metaPath") or _PROJECT_COVER_META_REL)).as_posix().lstrip("./")
         ui_phase_report = ui_phase_report_path(project_dir)
         workspace_state = load_workspace_state(project_dir)
 
@@ -185325,9 +185586,9 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
                 "projectReport": _project_file_url(project_dir, report_path.relative_to(project_dir)) if report_path.exists() else None,
                 "videoPromptProjection": _project_file_url(project_dir, video_projection.relative_to(project_dir)) if video_projection.exists() else None,
                 "finalExport": _project_file_url(project_dir, final_export),
-                "projectCover": _project_file_url(project_dir, cover_image.relative_to(project_dir)) if cover_image.exists() else None,
-                "projectCoverSummary": _project_file_url(project_dir, cover_summary.relative_to(project_dir)) if cover_summary.exists() else None,
-                "projectCoverMeta": _project_file_url(project_dir, cover_meta.relative_to(project_dir)) if cover_meta.exists() else None,
+                "projectCover": _project_file_url(project_dir, cover_image_rel) if cover_known else None,
+                "projectCoverSummary": _project_file_url(project_dir, cover_summary_rel) if cover_known or cover_summary.exists() else None,
+                "projectCoverMeta": _project_file_url(project_dir, cover_meta_rel) if cover_known or cover_meta.exists() else None,
                 "greenlightReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
                 "uiPhaseReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
             },

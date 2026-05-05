@@ -67,6 +67,9 @@ _WORKSPACE_SNAPSHOT_KEY_FILES = (
     "reports/project_cover.png",
     "reports/project_cover_meta.json",
 )
+_PROJECT_COVER_IMAGE_REL = "reports/project_cover.png"
+_PROJECT_COVER_SUMMARY_REL = "reports/project_cover_summary.md"
+_PROJECT_COVER_META_REL = "reports/project_cover_meta.json"
 # Directory signatures are intentionally shallow. The authoritative source of
 # truth for remote worker writes is the refreshed scaffold/manifest, not a full
 # recursive walk over media-heavy folders on every workspace GET. Local UI-side
@@ -2406,6 +2409,10 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
         count((project_dir / "props" / "generated").glob("*.png")),
         _graph_storage_count("props"),
     )
+    project_cover_present = _project_cover_known(
+        project_dir,
+        manifest=manifest,
+    )
 
     return {
         "hasOnboardingConfig": (project_dir / "source_files" / "onboarding_config.json").exists(),
@@ -2421,7 +2428,7 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
         "videoPromptCount": count((project_dir / "video" / "prompts").glob("*_video.json")),
         "composedFrameCount": artifact_progress["composedFrameCount"],
         "clipCount": artifact_progress["clipCount"],
-        "projectCoverPresent": (project_dir / "reports" / "project_cover.png").exists(),
+        "projectCoverPresent": project_cover_present,
         "sceneCount": len(graph.get("scenes") or {}) if isinstance(graph.get("scenes"), dict) else 0,
         "frameCount": len(graph.get("frames") or {}) if isinstance(graph.get("frames"), dict) else len(manifest.get("frames") or []),
         "expectedFrameCount": artifact_progress["expectedFrameCount"],
@@ -2568,6 +2575,61 @@ def _load_project_cover_meta(project_dir: Path) -> dict[str, Any]:
     return meta if isinstance(meta, dict) else {}
 
 
+def _manifest_phase_complete(manifest: dict[str, Any], phase_number: int) -> bool:
+    phases = manifest.get("phases") if isinstance(manifest, dict) else {}
+    phase = (phases or {}).get(f"phase_{phase_number}") if isinstance(phases, dict) else None
+    return isinstance(phase, dict) and str(phase.get("status") or "").strip().lower() == "complete"
+
+
+def _manifest_project_cover(manifest: dict[str, Any]) -> dict[str, Any]:
+    project = manifest.get("project") if isinstance(manifest, dict) else {}
+    project = project if isinstance(project, dict) else {}
+    cover = project.get("cover")
+    cover = cover if isinstance(cover, dict) else {}
+    return {
+        "imagePath": cover.get("imagePath") or project.get("coverImagePath") or manifest.get("coverImagePath"),
+        "summaryPath": cover.get("summaryPath") or project.get("coverSummaryPath") or manifest.get("coverSummaryPath"),
+        "metaPath": cover.get("metaPath") or project.get("coverMetaPath") or manifest.get("coverMetaPath"),
+        "summary": cover.get("summary") or project.get("coverSummary") or manifest.get("coverSummary"),
+    }
+
+
+def _project_cover_known(
+    project_dir: Path,
+    *,
+    manifest: dict[str, Any],
+    completion_state: dict[int, bool] | None = None,
+) -> bool:
+    if (project_dir / _PROJECT_COVER_IMAGE_REL).exists():
+        return True
+    cover_meta = _load_project_cover_meta(project_dir)
+    if str(cover_meta.get("imagePath") or "").strip():
+        return True
+    if str(_manifest_project_cover(manifest).get("imagePath") or "").strip():
+        return True
+    if completion_state is not None:
+        return bool(completion_state.get(4))
+    return _manifest_phase_complete(manifest, 4)
+
+
+def _project_cover_rel(
+    project_dir: Path,
+    *,
+    manifest: dict[str, Any],
+    completion_state: dict[int, bool] | None = None,
+) -> str | None:
+    cover_meta = _load_project_cover_meta(project_dir)
+    manifest_cover = _manifest_project_cover(manifest)
+    image_rel = (
+        cover_meta.get("imagePath")
+        or manifest_cover.get("imagePath")
+        or _PROJECT_COVER_IMAGE_REL
+    )
+    if _project_cover_known(project_dir, manifest=manifest, completion_state=completion_state):
+        return Path(str(image_rel)).as_posix().lstrip("./")
+    return None
+
+
 def _build_project_summary(
     project_id: str,
     project_dir: Path,
@@ -2580,7 +2642,8 @@ def _build_project_summary(
     created_at = phase0.get("completedAt") or datetime.now(timezone.utc).isoformat()
     updated_at = manifest.get("updatedAt") or created_at
     cover_meta = _load_project_cover_meta(project_dir)
-    cover_rel = cover_meta.get("imagePath") or ("reports/project_cover.png" if (project_dir / "reports" / "project_cover.png").exists() else None)
+    manifest_cover = _manifest_project_cover(manifest)
+    cover_rel = _project_cover_rel(project_dir, manifest=manifest, completion_state=completion_state)
     return {
         "id": project_id,
         "name": manifest.get("projectName") or onboarding.get("projectName") or project_id,
@@ -2592,7 +2655,7 @@ def _build_project_summary(
         "generationMode": "assisted",
         "progress": progress,
         "coverImageUrl": _project_file_url(project_dir, cover_rel),
-        "coverSummary": cover_meta.get("summary"),
+        "coverSummary": cover_meta.get("summary") or manifest_cover.get("summary"),
     }
 
 
@@ -5053,8 +5116,12 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             (manifest.get("project") or {}).get("exportPath") or manifest.get("exportPath"),
         )
         cover_summary = project_dir / "reports" / "project_cover_summary.md"
-        cover_image = project_dir / "reports" / "project_cover.png"
         cover_meta = project_dir / "reports" / "project_cover_meta.json"
+        manifest_cover = _manifest_project_cover(manifest)
+        cover_known = _project_cover_known(project_dir, manifest=manifest, completion_state=completion_state)
+        cover_image_rel = _project_cover_rel(project_dir, manifest=manifest, completion_state=completion_state)
+        cover_summary_rel = Path(str(manifest_cover.get("summaryPath") or _PROJECT_COVER_SUMMARY_REL)).as_posix().lstrip("./")
+        cover_meta_rel = Path(str(manifest_cover.get("metaPath") or _PROJECT_COVER_META_REL)).as_posix().lstrip("./")
         ui_phase_report = ui_phase_report_path(project_dir)
         workspace_state = load_workspace_state(project_dir)
 
@@ -5086,9 +5153,9 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
                 "projectReport": _project_file_url(project_dir, report_path.relative_to(project_dir)) if report_path.exists() else None,
                 "videoPromptProjection": _project_file_url(project_dir, video_projection.relative_to(project_dir)) if video_projection.exists() else None,
                 "finalExport": _project_file_url(project_dir, final_export),
-                "projectCover": _project_file_url(project_dir, cover_image.relative_to(project_dir)) if cover_image.exists() else None,
-                "projectCoverSummary": _project_file_url(project_dir, cover_summary.relative_to(project_dir)) if cover_summary.exists() else None,
-                "projectCoverMeta": _project_file_url(project_dir, cover_meta.relative_to(project_dir)) if cover_meta.exists() else None,
+                "projectCover": _project_file_url(project_dir, cover_image_rel) if cover_known else None,
+                "projectCoverSummary": _project_file_url(project_dir, cover_summary_rel) if cover_known or cover_summary.exists() else None,
+                "projectCoverMeta": _project_file_url(project_dir, cover_meta_rel) if cover_known or cover_meta.exists() else None,
                 "greenlightReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
                 "uiPhaseReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
             },

@@ -1443,6 +1443,35 @@ def _write_project_cover_meta(
         payload.pop("generationError", None)
     payload["generatedAt"] = datetime.now(timezone.utc).isoformat()
     meta_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    _record_project_cover_in_manifest(project_dir, payload)
+
+
+def _record_project_cover_in_manifest(project_dir: Path, payload: dict[str, Any]) -> None:
+    manifest_path = project_dir / "project_manifest.json"
+    manifest = _read_json_file(manifest_path, {})
+    if not isinstance(manifest, dict):
+        return
+    project = manifest.setdefault("project", {})
+    if not isinstance(project, dict):
+        project = {}
+        manifest["project"] = project
+    cover = {
+        "imagePath": "reports/project_cover.png",
+        "summaryPath": str(payload.get("summaryPath") or "reports/project_cover_summary.md"),
+        "metaPath": "reports/project_cover_meta.json",
+        "summary": str(payload.get("summary") or "").strip(),
+        "generationStatus": str(payload.get("generationStatus") or "").strip(),
+        "generatedAt": str(payload.get("generatedAt") or "").strip(),
+    }
+    project["cover"] = cover
+    project["coverImagePath"] = cover["imagePath"]
+    project["coverSummaryPath"] = cover["summaryPath"]
+    project["coverMetaPath"] = cover["metaPath"]
+    if cover["summary"]:
+        project["coverSummary"] = cover["summary"]
+    tmp_path = manifest_path.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp_path, manifest_path)
 
 
 def _sync_project_cover_outputs(project_dir: Path, *, status: str) -> None:
@@ -3735,7 +3764,7 @@ def _phase_2_reuse_issues(project_dir: Path) -> list[str]:
         )
     if not state["creative_output_exists"]:
         issues.append("creative_output.md missing")
-    if state["creative_output_stale"]:
+    if state["creative_output_stale"] and not _phase_3_outputs_cover_scene_drafts(project_dir, state):
         issues.append("creative_output.md is stale relative to scene drafts")
     issues.extend(quality_gate_phase_2(project_dir))
     try:
@@ -3745,6 +3774,40 @@ def _phase_2_reuse_issues(project_dir: Path) -> list[str]:
     except Exception as exc:
         issues.append(f"Phase 2 graph-rule counterwave scan failed: {type(exc).__name__}: {exc}")
     return _dedupe_issues(issues)
+
+
+def _phase_3_outputs_cover_scene_drafts(project_dir: Path, phase_1_state: dict | None = None) -> bool:
+    """Return true when downstream graph/prompt outputs already reflect scene drafts.
+
+    Phase 2 can intentionally rewrite a scene draft as part of its last
+    in-phase repair pass, then immediately build Phase 3 graph/prompt
+    artifacts from that repaired draft. In that healthy state,
+    creative_output.md may be older than the repaired draft even though
+    downstream outputs are current. A later Phase 4 resume should not
+    restart Phase 2 just because the concatenated prose file is older.
+    """
+    state = phase_1_state or _scan_phase_1_state(project_dir)
+    scene_paths = [
+        Path(path)
+        for path in (state.get("scene_draft_paths") or {}).values()
+        if path
+    ]
+    existing_scene_paths = [path for path in scene_paths if path.exists()]
+    if not existing_scene_paths:
+        return False
+
+    latest_scene_mtime = max(path.stat().st_mtime for path in existing_scene_paths)
+    required_outputs = [
+        project_dir / "graph" / "narrative_graph.json",
+        project_dir / "logs" / "pipeline" / "dialogue_confirmation_report.json",
+    ]
+    image_prompts = list((project_dir / "frames" / "prompts").glob("*_image.json"))
+    video_prompts = list((project_dir / "video" / "prompts").glob("*_video.json"))
+    if not image_prompts or not video_prompts:
+        return False
+
+    outputs = [*required_outputs, *image_prompts, *video_prompts]
+    return all(path.exists() and path.stat().st_mtime >= latest_scene_mtime for path in outputs)
 
 
 def _phase_3_reuse_issues(project_dir: Path) -> list[str]:
