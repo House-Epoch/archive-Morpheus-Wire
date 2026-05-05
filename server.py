@@ -5225,7 +5225,7 @@ def _stage_context_summary() -> str:
     approvals = state.get("approvals") if isinstance(state.get("approvals"), dict) else {}
     approval_labels = {
         "skeletonApprovedAt": "Creative outline",
-        "preAssetsApprovedAt": "Story review",
+        "preAssetsApprovedAt": "Script review",
         "referencesApprovedAt": "Reference images",
         "timelineApprovedAt": "Frames",
         "videoApprovedAt": "Video",
@@ -6265,7 +6265,17 @@ async def set_project_concept(project_id: str, payload: dict[str, Any]):
         frame_count = payload.get("frameCount")
         onboarding["frameBudget"] = frame_count if frame_count not in ("", None) else onboarding.get("frameBudget", "auto")
     if payload.get("creativityLevel"):
-        onboarding["creativeFreedom"] = str(payload["creativityLevel"]).strip()
+        creativity = str(payload["creativityLevel"]).strip().lower()
+        if creativity not in {"strict", "balanced", "creative", "unbounded"}:
+            creativity = "balanced"
+        from screenwire_contracts import creative_freedom_contract, default_dialogue_workflow
+
+        freedom = creative_freedom_contract(creativity)
+        onboarding["creativeFreedom"] = creativity
+        onboarding["creativeFreedomPermission"] = freedom["permission"]
+        onboarding["creativeFreedomFailureModes"] = freedom["failure_modes"]
+        onboarding["dialoguePolicy"] = freedom["dialogue_policy"]
+        onboarding["dialogueWorkflow"] = default_dialogue_workflow()
     # Safety net: any concept submission without BOTH fields set is a
     # bug trap — the pipeline's ProjectNode requires media_style_prefix
     # to inject the style into every Replicate prompt, and downstream

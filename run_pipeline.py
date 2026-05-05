@@ -163,7 +163,9 @@ SERVER_POLL_INTERVAL = 1   # seconds between /health polls
 
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL
 PHASE_1_OUTLINE_MODEL = DEFAULT_STAGE1_REASONING_MODEL
+PHASE_1_HEALER_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-4.20-multi-agent-0309")
 PHASE_2_PROSE_MODEL = DEFAULT_REASONING_MODEL
+PHASE_2_HEALER_MODEL = os.getenv("MORPHEUSWIRE_PHASE2_HEALER_MODEL", "grok-4.20-multi-agent-0309")
 REBUILD_GRAPH = False  # Set to True via --rebuild-graph flag to force Phase 3a parser to overwrite an existing narrative_graph.json (ops escape hatch; see docs/inspections/graph_state_persistence_2026-04-23.md §Fix 2).
 
 # Exit code emitted when the Phase 3C circuit breaker fires a hard halt.
@@ -1031,6 +1033,7 @@ def _run_project_report(project_dir: Path) -> None:
     report_result = _stream_subprocess(
         [sys.executable, str(deployed_script), "--project-dir", str(project_dir)],
         cwd=project_dir,
+        env={**os.environ, "MORPHEUSWIRE_REPO_ROOT": str(APP_DIR)},
         label="project_report",
     )
     if report_result.returncode != 0:
@@ -4133,6 +4136,657 @@ def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
             + ("..." if len(missing_cast_ids) > 8 else "")
         )
 
+    issues.extend(_phase1_frame_blueprint_issues(text))
+
+    return issues
+
+
+_PHASE1_FRAME_REQUIRED_FIELDS = (
+    "screen_position",
+    "looking_at",
+    "facing_towards",
+    "eye_direction",
+    "frame_role",
+    "posture",
+    "emotion",
+    "emotion_intensity",
+    "action",
+    "movement",
+    "acting_cue",
+    "voice_quality",
+)
+_PHASE1_FRAME_LEVEL_REQUIRED_FIELDS = (
+    "background_sound",
+    "background_action",
+    "ambient_motion",
+)
+_PHASE1_FRAME_ROLE_VALUES = {"subject", "object", "background", "partial", "referenced"}
+_PHASE1_POSTURE_VALUES = {
+    "standing",
+    "sitting",
+    "crouching",
+    "kneeling",
+    "lying",
+    "walking",
+    "running",
+    "leaning",
+    "hunched",
+    "falling",
+    "striking",
+    "lunging",
+}
+_PHASE1_SCREEN_POSITION_VALUES = {
+    "frame_left_third",
+    "frame_left_quarter",
+    "frame_center",
+    "frame_right_quarter",
+    "frame_right_third",
+}
+_PHASE1_FACING_VALUES = {
+    "forward",
+    "backward",
+    "profile_left",
+    "profile_right",
+    "three_quarter_left",
+    "three_quarter_right",
+}
+_PHASE1_EYE_DIRECTION_VALUES = {
+    "forward",
+    "at_camera",
+    "closed",
+    "glancing_left",
+    "glancing_right",
+    "glancing_up",
+    "glancing_down",
+    "at_target",
+}
+_PHASE1_FRAME_ORDER = (
+    "scene",
+    "local_frame",
+    "camera",
+    "shot_type_tag",
+    "location",
+    "cast",
+    "props",
+    "screen_position",
+    "looking_at",
+    "facing_towards",
+    "eye_direction",
+    "frame_role",
+    "posture",
+    "emotion",
+    "emotion_intensity",
+    "action",
+    "movement",
+    "acting_cue",
+    "voice_quality",
+    "background_sound",
+    "background_action",
+    "ambient_motion",
+    "has_dialogue",
+    "dialogue",
+    "description",
+)
+_PHASE1_FRAME_LEVEL_DEFAULTS = {
+    "background_sound": "steady location room tone",
+    "background_action": "ambient continuity",
+    "ambient_motion": "subtle atmospheric movement",
+}
+
+
+def _phase1_frame_cast_ids(fields: dict[str, str]) -> list[str]:
+    cast_ids: list[str] = []
+    for raw_item in str(fields.get("cast") or "").split(","):
+        cast_id = raw_item.strip().split(":", 1)[0].strip()
+        if cast_id and cast_id.startswith("cast_") and cast_id not in cast_ids:
+            cast_ids.append(cast_id)
+    return cast_ids
+
+
+def _parse_phase1_assignment_map(raw: str) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for segment in str(raw or "").split(","):
+        if "=" not in segment:
+            continue
+        key, value = segment.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if key:
+            values[key] = value
+    return values
+
+
+def _phase1_assignment_string(values: dict[str, str], ordered_ids: list[str]) -> str:
+    ordered_keys = [key for key in ordered_ids if key in values]
+    ordered_keys.extend(key for key in values if key not in ordered_keys)
+    return ",".join(f"{key}={_phase1_tag_value(values[key])}" for key in ordered_keys)
+
+
+def _phase1_token(value: Any) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", str(value or "").strip().lower()).strip("_")
+
+
+def _phase1_normalize_screen_position(value: Any, fallback_index: int = 0) -> str:
+    raw = _phase1_token(value)
+    aliases = {
+        "frame_left": "frame_left_third",
+        "left": "frame_left_third",
+        "left_third": "frame_left_third",
+        "frame_right": "frame_right_third",
+        "right": "frame_right_third",
+        "right_third": "frame_right_third",
+        "center": "frame_center",
+        "centre": "frame_center",
+        "middle": "frame_center",
+    }
+    candidate = aliases.get(raw, raw)
+    if candidate in _PHASE1_SCREEN_POSITION_VALUES:
+        return candidate
+    return _PHASE1_SCREEN_POSITIONS[fallback_index % len(_PHASE1_SCREEN_POSITIONS)]
+
+
+def _phase1_normalize_facing(value: Any, fallback_index: int = 0) -> str:
+    raw = _phase1_token(value)
+    aliases = {
+        "toward_camera": "forward",
+        "towards_camera": "forward",
+        "to_camera": "forward",
+        "at_camera": "forward",
+        "camera": "forward",
+        "front": "forward",
+        "away": "backward",
+        "away_from_camera": "backward",
+        "back": "backward",
+        "left_profile": "profile_left",
+        "right_profile": "profile_right",
+        "three_quarter_left_profile": "three_quarter_left",
+        "three_quarter_right_profile": "three_quarter_right",
+    }
+    candidate = aliases.get(raw, raw)
+    if candidate in _PHASE1_FACING_VALUES:
+        return candidate
+    if "profile" in raw and "left" in raw:
+        return "profile_left"
+    if "profile" in raw and "right" in raw:
+        return "profile_right"
+    if "quarter" in raw and "left" in raw:
+        return "three_quarter_left"
+    if "quarter" in raw and "right" in raw:
+        return "three_quarter_right"
+    return _PHASE1_FACING_LADDER[fallback_index % len(_PHASE1_FACING_LADDER)]
+
+
+def _phase1_normalize_eye_direction(value: Any, fallback_index: int = 0) -> str:
+    raw = _phase1_token(value)
+    aliases = {
+        "up": "glancing_up",
+        "upward": "glancing_up",
+        "looking_up": "glancing_up",
+        "down": "glancing_down",
+        "downward": "glancing_down",
+        "looking_down": "glancing_down",
+        "left": "glancing_left",
+        "looking_left": "glancing_left",
+        "right": "glancing_right",
+        "looking_right": "glancing_right",
+        "camera": "at_camera",
+        "to_camera": "at_camera",
+        "target": "at_target",
+        "toward_target": "at_target",
+    }
+    candidate = aliases.get(raw, raw)
+    if candidate in _PHASE1_EYE_DIRECTION_VALUES:
+        return candidate
+    return "forward" if fallback_index % 2 == 0 else "at_target"
+
+
+def _phase1_normalize_frame_role(value: Any) -> str:
+    raw = _phase1_token(value)
+    aliases = {
+        "primary": "subject",
+        "main": "subject",
+        "lead": "subject",
+        "secondary": "object",
+        "listener": "object",
+        "bg": "background",
+        "ambient": "background",
+        "mentioned": "referenced",
+        "offscreen": "referenced",
+        "off_screen": "referenced",
+    }
+    candidate = aliases.get(raw, raw)
+    return candidate if candidate in _PHASE1_FRAME_ROLE_VALUES else "subject"
+
+
+def _phase1_normalize_posture(value: Any, fallback: str = "standing") -> str:
+    raw = _phase1_token(value)
+    aliases = {
+        "stand": "standing",
+        "stands": "standing",
+        "standing_still": "standing",
+        "standing_at_door": "standing",
+        "standing_barefoot": "standing",
+        "seated": "sitting",
+        "sit": "sitting",
+        "sits": "sitting",
+        "sitting_stunned": "sitting",
+        "bowed": "hunched",
+        "bowing": "hunched",
+        "bent": "hunched",
+        "standing_leaning": "leaning",
+        "leans": "leaning",
+        "lean": "leaning",
+    }
+    candidate = aliases.get(raw, raw)
+    if candidate in _PHASE1_POSTURE_VALUES:
+        return candidate
+    for token in (
+        "running",
+        "walking",
+        "kneeling",
+        "crouching",
+        "lying",
+        "falling",
+        "striking",
+        "lunging",
+        "sitting",
+        "leaning",
+        "hunched",
+        "standing",
+    ):
+        if token in raw:
+            return token
+    return fallback if fallback in _PHASE1_POSTURE_VALUES else "standing"
+
+
+def _phase1_normalize_frame_map(
+    field: str,
+    raw: str,
+    cast_ids: list[str],
+    defaults: dict[str, str],
+) -> str:
+    existing = _parse_phase1_assignment_map(raw)
+    default_values = _parse_phase1_assignment_map(defaults.get(field, ""))
+    normalized: dict[str, str] = {}
+    for index, cast_id in enumerate(cast_ids):
+        value = existing.get(cast_id) or default_values.get(cast_id) or ""
+        fallback = default_values.get(cast_id, "")
+        if field == "screen_position":
+            value = _phase1_normalize_screen_position(value, index)
+        elif field == "facing_towards":
+            value = _phase1_normalize_facing(value, index)
+        elif field == "eye_direction":
+            value = _phase1_normalize_eye_direction(value, index)
+        elif field == "frame_role":
+            value = _phase1_normalize_frame_role(value)
+        elif field == "posture":
+            value = _phase1_normalize_posture(value, fallback)
+        else:
+            value = _phase1_tag_value(value or fallback)
+        normalized[cast_id] = value
+    return _phase1_assignment_string(normalized, cast_ids)
+
+
+def _phase1_parse_frame_body(body: str) -> tuple[dict[str, str], list[str]]:
+    fields: dict[str, str] = {}
+    order: list[str] = []
+    for segment in (body.split(" | ") if " | " in body else body.split("|")):
+        segment = segment.strip()
+        match = re.match(r"([\w\-]+)\s*=\s*(.*)$", segment)
+        if not match:
+            continue
+        key = match.group(1).strip()
+        fields[key] = match.group(2).strip()
+        if key not in order:
+            order.append(key)
+    return fields, order
+
+
+def _phase1_normalize_frame_body(body: str, ordinal: int) -> tuple[str, bool]:
+    fields, order = _phase1_parse_frame_body(body)
+    cast_ids = _phase1_frame_cast_ids(fields)
+    local_frame = _safe_int(fields.get("local_frame"), ordinal) or ordinal
+    has_dialogue = str(fields.get("has_dialogue") or "").strip().lower() == "true"
+    description = fields.get("description") or fields.get("dialogue") or ""
+    screen_map, looking_map, facing_map, eye_map = _phase1_frame_cast_maps(
+        cast_ids,
+        local_frame,
+        has_dialogue=has_dialogue,
+    )
+    state_defaults = _phase1_frame_cast_state_maps(
+        cast_ids,
+        local_frame,
+        has_dialogue=has_dialogue,
+        description=description,
+    )
+    defaults = {
+        "screen_position": screen_map,
+        "looking_at": looking_map,
+        "facing_towards": facing_map,
+        "eye_direction": eye_map,
+        **state_defaults,
+    }
+
+    next_fields = dict(fields)
+    for field in _PHASE1_FRAME_REQUIRED_FIELDS:
+        next_fields[field] = _phase1_normalize_frame_map(
+            field,
+            next_fields.get(field, ""),
+            cast_ids,
+            defaults,
+        )
+    for field, fallback in _PHASE1_FRAME_LEVEL_DEFAULTS.items():
+        next_fields[field] = _phase1_tag_value(next_fields.get(field) or fallback)
+    if "has_dialogue" not in next_fields:
+        next_fields["has_dialogue"] = "false"
+    if "dialogue" not in next_fields:
+        next_fields["dialogue"] = "none"
+
+    key_order = [key for key in _PHASE1_FRAME_ORDER if key in next_fields]
+    key_order.extend(key for key in order if key not in key_order and key in next_fields)
+    key_order.extend(key for key in next_fields if key not in key_order)
+    normalized = " | ".join(f"{key}={next_fields[key]}" for key in key_order)
+    return normalized, normalized != body.strip()
+
+
+def _sync_phase1_frame_count_state(project_dir: Path, frame_count: int) -> None:
+    state_path = project_dir / "logs" / "creative_coordinator" / "state.json"
+    if not state_path.exists():
+        return
+    try:
+        data = json.loads(state_path.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    if not isinstance(data, dict):
+        return
+    if data.get("frameCountEstimate") == frame_count and data.get("actualFrameCount") == frame_count:
+        return
+    data["frameCountEstimate"] = frame_count
+    data["actualFrameCount"] = frame_count
+    data["frameCountSource"] = "outline_skeleton_frame_tags"
+    state_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def _phase1_normalize_frame_blueprints(project_dir: Path) -> dict[str, Any]:
+    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
+    if not skeleton_path.exists():
+        return {"applied": False, "reason": "missing_skeleton", "frame_count": 0}
+
+    text = skeleton_path.read_text(encoding="utf-8", errors="replace")
+    changed = 0
+    frame_count = 0
+    next_lines: list[str] = []
+    for line in text.splitlines():
+        match = re.match(r"^(///FRAME:\s*)(.*)$", line)
+        if not match:
+            next_lines.append(line)
+            continue
+        frame_count += 1
+        normalized_body, did_change = _phase1_normalize_frame_body(match.group(2), frame_count)
+        if did_change:
+            changed += 1
+        next_lines.append(f"{match.group(1)}{normalized_body}")
+
+    _sync_phase1_frame_count_state(project_dir, frame_count)
+    if not changed:
+        return {"applied": False, "reason": "not_needed", "frame_count": frame_count}
+
+    trailing_newline = "\n" if text.endswith("\n") else ""
+    skeleton_path.write_text("\n".join(next_lines) + trailing_newline, encoding="utf-8")
+    return {"applied": True, "changed_frames": changed, "frame_count": frame_count}
+
+
+def _phase1_frame_issue_targets(issues: list[str]) -> dict[tuple[str, int], set[str]]:
+    targets: dict[tuple[str, int], set[str]] = {}
+    for issue in issues:
+        match = re.match(
+            r"^(scene_[A-Za-z0-9_]+) frame (\d+) "
+            r"(?:(?:missing required ///FRAME field)|(?:field)|(?:invalid)) "
+            r"([A-Za-z0-9_]+)",
+            issue,
+        )
+        if not match:
+            continue
+        scene_id = match.group(1)
+        local_frame = _safe_int(match.group(2), 0)
+        field = match.group(3)
+        if not scene_id or local_frame <= 0:
+            continue
+        targets.setdefault((scene_id, local_frame), set()).add(field)
+    return targets
+
+
+def _phase1_frame_lines_for_targets(text: str, targets: dict[tuple[str, int], set[str]]) -> list[str]:
+    lines: list[str] = []
+    for line in text.splitlines():
+        if not line.startswith("///FRAME:"):
+            continue
+        fields = _parse_pipe_tag_fields(line.removeprefix("///FRAME:").strip())
+        scene_id = fields.get("scene") or ""
+        local_frame = _safe_int(fields.get("local_frame"), 0)
+        if (scene_id, local_frame) in targets:
+            lines.append(line)
+    return lines
+
+
+def _phase1_parse_healer_json(raw: str) -> dict[str, Any]:
+    text = (raw or "").strip()
+    fence_match = re.match(r"^\s*```(?:json|JSON)?\s*(.*?)\s*```\s*$", text, re.DOTALL)
+    if fence_match:
+        text = fence_match.group(1).strip()
+    try:
+        payload = json.loads(text)
+        return payload if isinstance(payload, dict) else {}
+    except json.JSONDecodeError:
+        decoder = json.JSONDecoder()
+        for index, char in enumerate(text):
+            if char != "{":
+                continue
+            try:
+                payload, _end = decoder.raw_decode(text, index)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(payload, dict):
+                return payload
+    return {}
+
+
+def _phase1_rebuild_frame_line(fields: dict[str, str], order: list[str]) -> str:
+    key_order = [key for key in _PHASE1_FRAME_ORDER if key in fields]
+    key_order.extend(key for key in order if key not in key_order and key in fields)
+    key_order.extend(key for key in fields if key not in key_order)
+    return "///FRAME: " + " | ".join(f"{key}={fields[key]}" for key in key_order)
+
+
+def _phase1_apply_healer_payload(
+    project_dir: Path,
+    payload: dict[str, Any],
+    issues: list[str],
+) -> dict[str, Any]:
+    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
+    if not skeleton_path.exists():
+        return {"applied": False, "reason": "missing_skeleton", "patches_applied": 0}
+
+    targets = _phase1_frame_issue_targets(issues)
+    if not targets:
+        return {"applied": False, "reason": "no_frame_field_targets", "patches_applied": 0}
+
+    raw_patches = payload.get("patches") if isinstance(payload, dict) else None
+    if not isinstance(raw_patches, list):
+        return {"applied": False, "reason": "missing_patches", "patches_applied": 0}
+
+    patch_fields_by_key: dict[tuple[str, int], dict[str, str]] = {}
+    for patch in raw_patches:
+        if not isinstance(patch, dict):
+            continue
+        scene_id = str(patch.get("scene") or patch.get("scene_id") or "").strip()
+        local_frame = _safe_int(patch.get("local_frame"), 0)
+        key = (scene_id, local_frame)
+        if key not in targets:
+            continue
+        fields = patch.get("fields") or {}
+        if not isinstance(fields, dict):
+            continue
+        allowed = targets[key]
+        for field, value in fields.items():
+            field_name = str(field or "").strip()
+            if field_name not in allowed:
+                continue
+            if (
+                field_name not in _PHASE1_FRAME_REQUIRED_FIELDS
+                and field_name not in _PHASE1_FRAME_LEVEL_REQUIRED_FIELDS
+            ):
+                continue
+            field_value = _phase1_tag_value(str(value or ""))
+            if not field_value:
+                continue
+            patch_fields_by_key.setdefault(key, {})[field_name] = field_value
+
+    if not patch_fields_by_key:
+        return {"applied": False, "reason": "no_allowed_patch_fields", "patches_applied": 0}
+
+    text = skeleton_path.read_text(encoding="utf-8", errors="replace")
+    changed = 0
+    next_lines: list[str] = []
+    for line in text.splitlines():
+        if not line.startswith("///FRAME:"):
+            next_lines.append(line)
+            continue
+        body = line.removeprefix("///FRAME:").strip()
+        fields, order = _phase1_parse_frame_body(body)
+        key = (fields.get("scene") or "", _safe_int(fields.get("local_frame"), 0))
+        patch_fields = patch_fields_by_key.get(key)
+        if not patch_fields:
+            next_lines.append(line)
+            continue
+        fields.update(patch_fields)
+        next_line = _phase1_rebuild_frame_line(fields, order)
+        next_lines.append(next_line)
+        if next_line != line:
+            changed += 1
+
+    if not changed:
+        return {"applied": False, "reason": "no_line_changes", "patches_applied": 0}
+
+    trailing_newline = "\n" if text.endswith("\n") else ""
+    skeleton_path.write_text("\n".join(next_lines) + trailing_newline, encoding="utf-8")
+    return {
+        "applied": True,
+        "patches_applied": changed,
+        "targeted_frames": len(patch_fields_by_key),
+    }
+
+
+def _phase1_run_frame_state_healer(project_dir: Path, issues: list[str]) -> dict[str, Any]:
+    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
+    if not skeleton_path.exists():
+        return {"applied": False, "reason": "missing_skeleton"}
+
+    targets = _phase1_frame_issue_targets(issues)
+    if not targets:
+        return {"applied": False, "reason": "no_frame_field_targets"}
+
+    text = skeleton_path.read_text(encoding="utf-8", errors="replace")
+    frame_lines = _phase1_frame_lines_for_targets(text, targets)
+    if not frame_lines:
+        return {"applied": False, "reason": "target_frame_lines_not_found"}
+
+    system_prompt = (
+        "You are the Stage 1 Graph Healer for MorpheusWire. "
+        "You only correct reported, flagged, null, or missing frame-state data. "
+        "Do not rewrite story content, add scenes, remove frames, change frame counts, "
+        "rename cast/location/prop ids, or alter dialogue/description unless explicitly flagged. "
+        "Return JSON only."
+    )
+    prompt = (
+        "Patch only the reported Stage 1 ///FRAME field failures below.\n\n"
+        "Allowed output schema:\n"
+        "{ \"patches\": [ { \"scene\": \"scene_01\", \"local_frame\": 1, "
+        "\"fields\": { \"screen_position\": \"cast_id=frame_center\" } } ], "
+        "\"notes\": [\"short optional note\"] }\n\n"
+        "General graph-healing method:\n"
+        "- Treat ///CAST, ///LOCATION, ///PROP, ///SCENE, and neighboring ///FRAME tags as the canonical graph shape.\n"
+        "- For missing/null/malformed fields, infer the smallest valid value from same-frame entity ids, "
+        "previous/next frame continuity, and the semantic meaning of the field.\n"
+        "- Preserve canonical ids exactly. Do not combine multiple personas into one entity.\n"
+        "- Preserve dialogue and description unless that exact field is named by the failure report.\n"
+        "- For per-cast map fields, every visible cast id in the frame must receive a cast_id=value assignment.\n"
+        "- Use controlled vocabularies for enum fields; use concise natural-language tags for freeform action, "
+        "movement, acting cue, voice, and background fields.\n\n"
+        "Only include fields named by the failure report for that exact scene/local_frame. "
+        "Use these controlled vocabularies:\n"
+        f"- screen_position: {', '.join(sorted(_PHASE1_SCREEN_POSITION_VALUES))}\n"
+        f"- facing_towards: {', '.join(sorted(_PHASE1_FACING_VALUES))}\n"
+        f"- eye_direction: {', '.join(sorted(_PHASE1_EYE_DIRECTION_VALUES))}\n"
+        f"- frame_role: {', '.join(sorted(_PHASE1_FRAME_ROLE_VALUES))}\n"
+        f"- posture: {', '.join(sorted(_PHASE1_POSTURE_VALUES))}\n"
+        "For per-cast map fields, preserve every visible cast id and return comma-separated cast_id=value assignments.\n\n"
+        "Failure report:\n"
+        + "\n".join(f"- {issue}" for issue in issues[:80])
+        + "\n\nTarget frame lines:\n"
+        + "\n".join(frame_lines[:80])
+    )
+    cache_key = build_prompt_cache_key(
+        "phase1-graph-healer",
+        project_dir.resolve().name,
+        PHASE_1_HEALER_MODEL,
+        hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+    )
+    try:
+        raw, _response_id = SyncXAIClient().generate_multi_agent(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            model=PHASE_1_HEALER_MODEL,
+            cache_key=cache_key,
+        )
+    except Exception as exc:
+        return {"applied": False, "reason": f"healer_call_failed:{type(exc).__name__}:{exc}"}
+
+    payload = _phase1_parse_healer_json(raw)
+    if not payload:
+        return {"applied": False, "reason": "healer_returned_non_json"}
+
+    result = _phase1_apply_healer_payload(project_dir, payload, issues)
+    result["model"] = PHASE_1_HEALER_MODEL
+    return result
+
+
+def _phase1_frame_blueprint_issues(text: str) -> list[str]:
+    issues: list[str] = []
+    for index, match in enumerate(re.finditer(r"^///FRAME:\s*(.*)$", text, re.MULTILINE), start=1):
+        fields = _parse_pipe_tag_fields(match.group(1))
+        cast_ids = _phase1_frame_cast_ids(fields)
+        scene = fields.get("scene") or "unknown_scene"
+        local_frame = fields.get("local_frame") or str(index)
+        label = f"{scene} frame {local_frame}"
+
+        for field in (*_PHASE1_FRAME_REQUIRED_FIELDS, *_PHASE1_FRAME_LEVEL_REQUIRED_FIELDS):
+            if not str(fields.get(field) or "").strip():
+                issues.append(f"{label} missing required ///FRAME field {field}")
+
+        for field in _PHASE1_FRAME_REQUIRED_FIELDS:
+            assignments = _parse_phase1_assignment_map(fields.get(field, ""))
+            missing = [cast_id for cast_id in cast_ids if cast_id not in assignments]
+            if missing:
+                issues.append(
+                    f"{label} field {field} missing cast assignment(s): "
+                    + ", ".join(missing[:6])
+                    + ("..." if len(missing) > 6 else "")
+                )
+                continue
+
+            for cast_id in cast_ids:
+                value = assignments.get(cast_id, "")
+                if field == "screen_position" and value not in _PHASE1_SCREEN_POSITION_VALUES:
+                    issues.append(f"{label} invalid screen_position for {cast_id}: {value!r}")
+                elif field == "facing_towards" and value not in _PHASE1_FACING_VALUES:
+                    issues.append(f"{label} invalid facing_towards for {cast_id}: {value!r}")
+                elif field == "eye_direction" and value not in _PHASE1_EYE_DIRECTION_VALUES:
+                    issues.append(f"{label} invalid eye_direction for {cast_id}: {value!r}")
+                elif field == "frame_role" and value not in _PHASE1_FRAME_ROLE_VALUES:
+                    issues.append(f"{label} invalid frame_role for {cast_id}: {value!r}")
+                elif field == "posture" and value not in _PHASE1_POSTURE_VALUES:
+                    issues.append(f"{label} invalid posture for {cast_id}: {value!r}")
     return issues
 
 
@@ -5344,8 +5998,10 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
         "- Parse grammar: /// is a main graph tag; //: is an embedded child record under the previous main tag; /: is a field. Use //:variants for cast/prop variants and //:sublocations for embedded location subareas, with bracketed /: fields.\n"
         "- If source_files/context_review.md exists, treat it as operator-provided Context_Review input from the Idea tab. Preserve its entity ids, names, /:description summaries, and image_path hints when they fit the source; reconcile contradictions with the uploaded story instead of dropping the operator hint silently.\n"
         "- Every ///CAST, ///LOCATION, ///PROP, and every embedded //:variants or //:sublocations record must include /:description as a brief natural-language summary of that entity or state in this story.\n"
+        "- Emit exactly one ///SETTING tag under **Setting. Use slash fields /:world_description, /:year, /:culture, /:technology_level, /:architecture_style, /:color_palette, and /:lighting_style. If the world has special rules, add bracketed [//:principles /:description=... /:visuals=... /:capabilities=...] records. If there are no supernatural/sci-fi rules, state the realistic-world principle explicitly.\n"
         "- Every scene section must include exact Stage 1 frame blueprints as ///FRAME tags. One ///FRAME tag equals one intended graph frame; Stage 2 may enrich it but must not invent the scene's frame count.\n"
         "- Stage 1 owns the baseline frame states. Every ///FRAME must include per-visible-cast maps for screen_position, looking_at, facing_towards, eye_direction, frame_role, posture, emotion, emotion_intensity, action, movement, acting_cue, and voice_quality, plus frame background_sound/background_action/ambient_motion when knowable. Stage 2 may enrich weak values, not create the first state from nothing.\n"
+        "- In every per-visible-cast map, the left-side keys must exactly match the individual cast ids listed in that same ///FRAME cast= field. Do not use aliases, shortened ids, or aggregate keys such as cast_rita, cast_others, cast_team, or cast_rangers; if background fighters or crowds matter, describe them in background_action instead.\n"
         "- Do not write legacy numbered [camera: ...] beat lines. Convert every camera beat into ///FRAME: scene=scene_XX | local_frame=N | camera=... | shot_type_tag=... | location=loc_... | cast=cast_id[:state_tag],... | props=prop_id,... | screen_position=cast_id=... | looking_at=cast_id=... | facing_towards=cast_id=... | eye_direction=cast_id=... | frame_role=cast_id=... | posture=cast_id=... | emotion=cast_id=... | emotion_intensity=cast_id=... | action=cast_id=... | movement=cast_id=... | acting_cue=cast_id=... | voice_quality=cast_id=... | background_sound=... | background_action=... | ambient_motion=... | has_dialogue=true|false | dialogue=... | description=...\n"
         "- One cast ID equals one persona/body/voice/continuity track. Split Reporter 1 and Reporter 2 into separate ///CAST tags; named individuals such as Zane must have their own ///CAST tag.\n"
         "- Never use aggregate cast IDs such as cast_reporters, cast_team, cast_all, cast_all_rangers, cast_crowd, cast_students, or cast_guards. True crowds are background action, not cast entities.\n"
@@ -5579,7 +6235,37 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
                 f"added_cast={repair_result.get('added_cast', 0)}, "
                 f"added_locations={repair_result.get('added_locations', 0)})"
             )
+        normalize_result = _phase1_normalize_frame_blueprints(base)
+        if normalize_result.get("applied"):
+            log_warn(
+                "Applied deterministic Stage 1 frame-state normalization "
+                f"({normalize_result.get('changed_frames', 0)} frame(s) changed, "
+                f"{normalize_result.get('frame_count', 0)} total)"
+            )
         final_skeleton_issues = _phase_1_skeleton_issues(base)
+        if final_skeleton_issues:
+            log_warn(
+                "Phase 1 skeleton still has frame-state issues after deterministic repair; "
+                f"running graph healer on {PHASE_1_HEALER_MODEL}"
+            )
+            healer_result = _phase1_run_frame_state_healer(base, final_skeleton_issues)
+            if healer_result.get("applied"):
+                log_warn(
+                    "Applied Stage 1 graph healer patch "
+                    f"({healer_result.get('patches_applied', 0)} frame(s) patched)"
+                )
+                normalize_after_healer = _phase1_normalize_frame_blueprints(base)
+                if normalize_after_healer.get("applied"):
+                    log_warn(
+                        "Re-normalized healer output "
+                        f"({normalize_after_healer.get('changed_frames', 0)} frame(s) changed)"
+                    )
+                final_skeleton_issues = _phase_1_skeleton_issues(base)
+            else:
+                log_warn(
+                    "Stage 1 graph healer did not apply a patch: "
+                    f"{healer_result.get('reason', 'unknown')}"
+                )
         if final_skeleton_issues:
             fail(
                 "Phase 1 skeleton quality failed after correction/repair:\n"
@@ -5944,6 +6630,682 @@ def _auto_coerce_phase_2_schema_misses(
     return notes
 
 
+_PHASE2_CONTRACT_CONTROLLED_VALUES = {
+    "emotional_arc": {"rising", "falling", "static", "peak", "release"},
+    "visual_flow_element": {"establishment", "motion", "dialogue", "reaction", "action", "weight"},
+    "composition.shot": {"wide", "medium", "medium_two_shot", "close_up"},
+    "composition.angle": {"eye_level", "high", "low", "dutch"},
+    "composition.movement": {"static", "slow_push", "tracking", "pan"},
+    "composition.focus": {"character", "environment", "prop", "relationship"},
+    "dialogue.coverage": {"none", "primary", "reaction", "listener", "under_dialogue"},
+}
+_PHASE2_SCREEN_POSITION_VALUES = {
+    "frame_left_third",
+    "frame_left_quarter",
+    "frame_center",
+    "frame_right_quarter",
+    "frame_right_third",
+    "background",
+    "midground",
+    "foreground",
+    "off_screen",
+}
+_PHASE2_FACING_VALUES = {
+    "forward",
+    "backward",
+    "profile_left",
+    "profile_right",
+    "three_quarter_left",
+    "three_quarter_right",
+    "down",
+    "up",
+}
+_PHASE2_EYE_DIRECTION_VALUES = {
+    "forward",
+    "at_camera",
+    "closed",
+    "glancing_left",
+    "glancing_right",
+    "glancing_up",
+    "glancing_down",
+    "at_target",
+}
+_PHASE2_POSTURE_VALUES = {
+    "standing",
+    "sitting",
+    "crouching",
+    "kneeling",
+    "lying",
+    "walking",
+    "running",
+    "leaning",
+    "hunched",
+    "falling",
+    "striking",
+    "lunging",
+}
+_PHASE2_CAST_FRAME_ROLE_VALUES = {"subject", "object", "background", "partial", "referenced"}
+_PHASE2_PROP_FRAME_ROLE_VALUES = {"active_held", "active_focal", "passive_present", "transferred", "introduced"}
+_PHASE2_CAST_FREEFORM_SUFFIXES = {
+    "looking_at",
+    "emotion",
+    "emotion_intensity",
+    "action",
+    "movement",
+    "acting_cue",
+    "voice_quality",
+    "active_state_tag",
+    "clothing_state",
+    "clothing_current",
+}
+_PHASE2_PROP_FREEFORM_SUFFIXES = {"condition", "holder_cast_id"}
+_PHASE2_FRAME_FREEFORM_FIELDS = {
+    "action_summary",
+    "video_optimized_prompt_block",
+    "suggested_duration",
+    "environment.atmosphere.ambient_motion",
+    "background.visible_description",
+    "background.background_action",
+    "background.background_sound",
+    "background.depth_layers",
+    "directing.dramatic_purpose",
+    "directing.beat_turn",
+    "directing.pov_owner",
+    "directing.viewer_knowledge_delta",
+    "directing.tension_source",
+    "directing.camera_motivation",
+    "directing.movement_motivation",
+    "directing.movement_path",
+    "directing.background_life",
+    "directing.power_dynamic",
+}
+_PHASE2_HEALER_BLOCKED_FIELDS = {
+    "description",
+    "dialogue",
+    "screenplay_dialogue",
+    "frame_text",
+    "scene_text",
+    "summary",
+}
+_PHASE2_NON_FRAME_TAG_RE = re.compile(
+    r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME_CONTRACT|"
+    r"CONTRACT|SENSITIVITY|ADDITION_JUSTIFICATION|DLG|DIALOGUE|DIALGOUE):"
+)
+
+
+def _phase2_normalize_scene_id(value: Any) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    match = re.search(r"scene_?0*(\d+)", text, flags=re.IGNORECASE)
+    if match:
+        return f"scene_{int(match.group(1)):02d}"
+    if text.isdigit():
+        return f"scene_{int(text):02d}"
+    return text.lower()
+
+
+def _phase2_issue_scene_ids(issues: list[str]) -> set[str]:
+    scenes: set[str] = set()
+    for issue in issues:
+        for match in re.finditer(r"\bscene_?0*(\d+)\b", str(issue), flags=re.IGNORECASE):
+            scenes.add(f"scene_{int(match.group(1)):02d}")
+    return scenes
+
+
+def _phase2_high_tension_issue_scene_ids(issues: list[str]) -> set[str]:
+    return {
+        scene_id
+        for scene_id in _phase2_issue_scene_ids(issues)
+        if any(scene_id in _phase2_normalize_issue_text(issue) and "high_tension_pose_repetition" in str(issue) for issue in issues)
+    }
+
+
+def _phase2_normalize_issue_text(issue: Any) -> str:
+    text = str(issue or "")
+    return re.sub(
+        r"scene_?0*(\d+)",
+        lambda match: f"scene_{int(match.group(1)):02d}",
+        text,
+        flags=re.IGNORECASE,
+    )
+
+
+def _phase2_is_parser_frame_marker(line: str) -> bool:
+    stripped = line.strip()
+    return stripped.startswith("///") and not _PHASE2_NON_FRAME_TAG_RE.match(stripped)
+
+
+def _phase2_contract_blocks_from_text(text: str) -> list[dict[str, Any]]:
+    lines = text.splitlines()
+    blocks: list[dict[str, Any]] = []
+    last_marker = ""
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        if _phase2_is_parser_frame_marker(line):
+            last_marker = line
+            index += 1
+            continue
+        if not line.startswith("///FRAME_CONTRACT:"):
+            index += 1
+            continue
+        scene_match = re.search(r"scene_id\s*=\s*([A-Za-z0-9_-]+)", line)
+        local_match = re.search(r"local_frame\s*=\s*(\d+)", line)
+        end = index + 1
+        while end < len(lines) and not lines[end].startswith("///"):
+            end += 1
+        values: dict[str, str] = {}
+        for payload_line in lines[index + 1:end]:
+            match = re.match(r"^\|\s*([^:]+):\s*(.*?)\s*$", payload_line)
+            if match:
+                values[match.group(1).strip()] = match.group(2).strip()
+        scene_id = _phase2_normalize_scene_id(scene_match.group(1) if scene_match else "")
+        blocks.append(
+            {
+                "scene_id": scene_id,
+                "local_frame": int(local_match.group(1)) if local_match else 0,
+                "start": index,
+                "end": end,
+                "header": line,
+                "marker": last_marker,
+                "text": "\n".join(lines[index:end]),
+                "values": values,
+            }
+        )
+        index = end
+    return blocks
+
+
+def _phase2_clean_contract_value(value: Any) -> str:
+    cleaned = re.sub(r"\s+", " ", str(value or "").replace("\n", " ").strip())
+    return cleaned[:600]
+
+
+def _phase2_allowed_healer_field(field: str, value: Any) -> str | None:
+    key = str(field or "").strip()
+    if not key or key in _PHASE2_HEALER_BLOCKED_FIELDS:
+        return None
+    value_text = _phase2_clean_contract_value(value)
+    if not value_text:
+        return None
+
+    allowed = _PHASE2_CONTRACT_CONTROLLED_VALUES.get(key)
+    if allowed is not None:
+        return value_text if value_text in allowed else None
+    if key in _PHASE2_FRAME_FREEFORM_FIELDS:
+        if key == "suggested_duration":
+            duration = _safe_int(value_text, 0)
+            return str(max(1, min(10, duration))) if duration else None
+        return value_text
+    if key.startswith("cast."):
+        parts = key.split(".")
+        if len(parts) < 3:
+            return None
+        suffix = parts[-1]
+        if suffix == "posture":
+            return value_text if value_text in _PHASE2_POSTURE_VALUES else None
+        if suffix == "facing_direction":
+            return value_text if value_text in _PHASE2_FACING_VALUES else None
+        if suffix == "eye_direction":
+            return value_text if value_text in _PHASE2_EYE_DIRECTION_VALUES else None
+        if suffix == "screen_position":
+            return value_text if value_text in _PHASE2_SCREEN_POSITION_VALUES else None
+        if suffix == "frame_role":
+            return value_text if value_text in _PHASE2_CAST_FRAME_ROLE_VALUES else None
+        if suffix in _PHASE2_CAST_FREEFORM_SUFFIXES:
+            return value_text
+        return None
+    if key.startswith("prop."):
+        parts = key.split(".")
+        if len(parts) < 3:
+            return None
+        suffix = parts[-1]
+        if suffix == "screen_position":
+            return value_text if value_text in _PHASE2_SCREEN_POSITION_VALUES else None
+        if suffix == "frame_role":
+            return value_text if value_text in _PHASE2_PROP_FRAME_ROLE_VALUES else None
+        if suffix in _PHASE2_PROP_FREEFORM_SUFFIXES:
+            return value_text
+    return None
+
+
+def _phase2_filter_healer_patches(
+    payload: dict[str, Any],
+    issues: list[str],
+) -> dict[tuple[str, int], dict[str, str]]:
+    issue_scenes = _phase2_issue_scene_ids(issues)
+    raw_patches = payload.get("patches") if isinstance(payload, dict) else None
+    if not isinstance(raw_patches, list):
+        raw_patches = payload.get("frames") if isinstance(payload, dict) else None
+    if not isinstance(raw_patches, list):
+        return {}
+
+    patch_fields: dict[tuple[str, int], dict[str, str]] = {}
+    for patch in raw_patches:
+        if not isinstance(patch, dict):
+            continue
+        scene_id = _phase2_normalize_scene_id(patch.get("scene") or patch.get("scene_id"))
+        local_frame = _safe_int(patch.get("local_frame") or patch.get("frame") or patch.get("frame_number"), 0)
+        if not scene_id or not local_frame:
+            continue
+        if issue_scenes and scene_id not in issue_scenes:
+            continue
+        fields = patch.get("fields") or patch.get("contract_fields") or {}
+        if not isinstance(fields, dict):
+            continue
+        for field, value in fields.items():
+            field_name = str(field or "").strip()
+            allowed_value = _phase2_allowed_healer_field(field_name, value)
+            if allowed_value is None:
+                continue
+            patch_fields.setdefault((scene_id, local_frame), {})[field_name] = allowed_value
+    return patch_fields
+
+
+def _phase2_apply_contract_patches_to_text(
+    text: str,
+    patch_fields: dict[tuple[str, int], dict[str, str]],
+) -> tuple[str, int]:
+    if not patch_fields or "///FRAME_CONTRACT:" not in text:
+        return text, 0
+
+    lines = text.splitlines()
+    changed = 0
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        if not line.startswith("///FRAME_CONTRACT:"):
+            index += 1
+            continue
+        scene_match = re.search(r"scene_id\s*=\s*([A-Za-z0-9_-]+)", line)
+        local_match = re.search(r"local_frame\s*=\s*(\d+)", line)
+        scene_id = _phase2_normalize_scene_id(scene_match.group(1) if scene_match else "")
+        local_frame = int(local_match.group(1)) if local_match else 0
+        end = index + 1
+        while end < len(lines) and not lines[end].startswith("///"):
+            end += 1
+        fields = patch_fields.get((scene_id, local_frame))
+        if not fields:
+            index = end
+            continue
+
+        block_lines = list(lines[index:end])
+        for field_name, field_value in fields.items():
+            field_re = re.compile(rf"^\s*\|\s*{re.escape(field_name)}\s*:")
+            replacement = f"| {field_name}: {field_value}"
+            replaced = False
+            for block_index in range(1, len(block_lines)):
+                if field_re.match(block_lines[block_index]):
+                    if block_lines[block_index] != replacement:
+                        block_lines[block_index] = replacement
+                        changed += 1
+                    replaced = True
+                    break
+            if not replaced:
+                block_lines.append(replacement)
+                changed += 1
+
+        lines[index:end] = block_lines
+        index += len(block_lines)
+
+    if not changed:
+        return text, 0
+    return "\n".join(lines) + ("\n" if text.endswith("\n") else ""), changed
+
+
+def _phase2_apply_contract_patches(
+    project_dir: Path,
+    patch_fields: dict[tuple[str, int], dict[str, str]],
+) -> dict[str, Any]:
+    if not patch_fields:
+        return {"applied": False, "reason": "no_allowed_patch_fields", "patches_applied": 0}
+
+    scenes_dir = project_dir / "creative_output" / "scenes"
+    creative_output_path = project_dir / "creative_output" / "creative_output.md"
+    scenes_with_patches = sorted({scene_id for scene_id, _frame in patch_fields})
+    changed_paths: list[str] = []
+    total_changes = 0
+
+    for scene_id in scenes_with_patches:
+        scene_num = _safe_int(scene_id.split("_")[-1], 0)
+        draft_path = scenes_dir / f"scene_{scene_num:02d}_draft.md"
+        if not draft_path.exists():
+            continue
+        original = draft_path.read_text(encoding="utf-8", errors="replace")
+        scene_patch_fields = {
+            key: fields
+            for key, fields in patch_fields.items()
+            if key[0] == scene_id
+        }
+        updated, changed = _phase2_apply_contract_patches_to_text(original, scene_patch_fields)
+        if changed:
+            draft_path.write_text(updated, encoding="utf-8")
+            changed_paths.append(str(draft_path.relative_to(project_dir)))
+            total_changes += changed
+
+    if changed_paths:
+        state = _scan_phase_1_state(project_dir)
+        scene_numbers = list(state.get("expected_scene_numbers") or [])
+        if scene_numbers and not state.get("missing_scene_numbers"):
+            output_path = _assemble_creative_output_from_drafts(project_dir, scene_numbers)
+            changed_paths.append(str(output_path.relative_to(project_dir)))
+        return {
+            "applied": True,
+            "patches_applied": total_changes,
+            "files_changed": changed_paths,
+        }
+
+    if creative_output_path.exists():
+        original = creative_output_path.read_text(encoding="utf-8", errors="replace")
+        updated, changed = _phase2_apply_contract_patches_to_text(original, patch_fields)
+        if changed:
+            creative_output_path.write_text(updated, encoding="utf-8")
+            return {
+                "applied": True,
+                "patches_applied": changed,
+                "files_changed": [str(creative_output_path.relative_to(project_dir))],
+            }
+
+    return {"applied": False, "reason": "target_contract_fields_not_found", "patches_applied": 0}
+
+
+def _phase2_apply_graph_healer_payload(
+    project_dir: Path,
+    payload: dict[str, Any],
+    issues: list[str],
+) -> dict[str, Any]:
+    patch_fields = _phase2_filter_healer_patches(payload, issues)
+    return _phase2_apply_contract_patches(project_dir, patch_fields)
+
+
+def _phase2_primary_contract_cast_id(values: dict[str, str]) -> str:
+    cast_ids: list[str] = []
+    for key in values:
+        if not key.startswith("cast."):
+            continue
+        parts = key.split(".")
+        if len(parts) >= 3 and parts[1] not in cast_ids:
+            cast_ids.append(parts[1])
+    subject_ids = [
+        cast_id
+        for cast_id in cast_ids
+        if (values.get(f"cast.{cast_id}.frame_role") or "subject").strip() == "subject"
+    ]
+    for cast_id in subject_ids or cast_ids:
+        role = (values.get(f"cast.{cast_id}.frame_role") or "subject").strip()
+        if role != "referenced":
+            return cast_id
+    return ""
+
+
+def _phase2_next_facing(value: str, seed: int = 0) -> str:
+    ladder = ["forward", "three_quarter_left", "profile_left", "three_quarter_right", "profile_right", "backward"]
+    raw = str(value or "").strip()
+    aliases = {
+        "toward_camera": "forward",
+        "towards_camera": "forward",
+        "at_camera": "forward",
+        "away": "backward",
+    }
+    normalized = aliases.get(raw, raw)
+    if normalized not in ladder:
+        return ladder[seed % len(ladder)]
+    return ladder[(ladder.index(normalized) + 1 + seed) % len(ladder)]
+
+
+def _phase2_next_angle(value: str, seed: int = 0) -> str:
+    ladder = ["eye_level", "low", "high", "dutch"]
+    raw = str(value or "").strip()
+    if raw not in ladder:
+        return ladder[seed % len(ladder)]
+    return ladder[(ladder.index(raw) + 1 + seed) % len(ladder)]
+
+
+def _phase2_deterministic_pose_healer(project_dir: Path, issues: list[str]) -> dict[str, Any]:
+    target_scenes = _phase2_high_tension_issue_scene_ids(issues)
+    if not target_scenes:
+        return {"applied": False, "reason": "no_high_tension_pose_issue", "patches_applied": 0}
+
+    creative_output_path = project_dir / "creative_output" / "creative_output.md"
+    if not creative_output_path.exists():
+        return {"applied": False, "reason": "creative_output_missing", "patches_applied": 0}
+
+    text = creative_output_path.read_text(encoding="utf-8", errors="replace")
+    blocks = _phase2_contract_blocks_from_text(text)
+    patch_payload: dict[str, Any] = {"patches": []}
+    for scene_id in sorted(target_scenes):
+        scene_blocks = [block for block in blocks if block["scene_id"] == scene_id]
+        if len(scene_blocks) < 2:
+            continue
+        signatures: dict[str, list[dict[str, Any]]] = {}
+        for block in scene_blocks:
+            values = block["values"]
+            primary = _phase2_primary_contract_cast_id(values)
+            if not primary:
+                continue
+            posture = values.get(f"cast.{primary}.posture") or "unset_posture"
+            facing = values.get(f"cast.{primary}.facing_direction") or "unset_facing"
+            signature = f"{posture}|{facing}"
+            signatures.setdefault(signature, []).append({**block, "primary_cast_id": primary})
+        if not signatures:
+            continue
+        dominant_signature, repeated_blocks = max(signatures.items(), key=lambda item: len(item[1]))
+        if len(repeated_blocks) <= 1:
+            continue
+        target = repeated_blocks[-1]
+        primary = target["primary_cast_id"]
+        values = target["values"]
+        old_facing = values.get(f"cast.{primary}.facing_direction") or ""
+        old_angle = values.get("composition.angle") or ""
+        fields = {
+            f"cast.{primary}.facing_direction": _phase2_next_facing(old_facing, seed=target["local_frame"]),
+            "composition.angle": _phase2_next_angle(old_angle, seed=target["local_frame"]),
+        }
+        patch_payload["patches"].append(
+            {
+                "scene": scene_id,
+                "local_frame": target["local_frame"],
+                "fields": fields,
+                "reason": f"break repeated primary pose signature {dominant_signature}",
+            }
+        )
+
+    if not patch_payload["patches"]:
+        return {"applied": False, "reason": "no_repeated_pose_patch_candidate", "patches_applied": 0}
+    result = _phase2_apply_graph_healer_payload(project_dir, patch_payload, issues)
+    result["kind"] = "deterministic_pose_healer"
+    return result
+
+
+def _phase2_healer_context(project_dir: Path, issues: list[str]) -> str:
+    creative_output_path = project_dir / "creative_output" / "creative_output.md"
+    if not creative_output_path.exists():
+        return ""
+    issue_scenes = _phase2_issue_scene_ids(issues)
+    text = creative_output_path.read_text(encoding="utf-8", errors="replace")
+    blocks = _phase2_contract_blocks_from_text(text)
+
+    skeleton_context: list[str] = []
+    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
+    if skeleton_path.exists():
+        skeleton_text = skeleton_path.read_text(encoding="utf-8", errors="replace")
+        for line in skeleton_text.splitlines():
+            if line.startswith(("///CAST:", "///LOCATION:", "///PROP:")):
+                skeleton_context.append(line)
+                continue
+            if line.startswith("///SCENE:"):
+                fields = _parse_pipe_tag_fields(line.removeprefix("///SCENE:").strip())
+                scene_id = _phase2_normalize_scene_id(fields.get("id"))
+                if not issue_scenes or scene_id in issue_scenes:
+                    skeleton_context.append(line)
+                continue
+            if line.startswith("///FRAME:"):
+                fields = _parse_pipe_tag_fields(line.removeprefix("///FRAME:").strip())
+                scene_id = _phase2_normalize_scene_id(fields.get("scene"))
+                if not issue_scenes or scene_id in issue_scenes:
+                    skeleton_context.append(line)
+
+    excerpts: list[str] = []
+    if skeleton_context:
+        excerpts.append("SKELETON / CANONICAL ENTITY CONTEXT:\n" + "\n".join(skeleton_context[:120]))
+    for block in blocks:
+        if issue_scenes and block["scene_id"] not in issue_scenes:
+            continue
+        marker = block.get("marker") or ""
+        if marker:
+            excerpts.append(marker)
+        excerpts.append(block["text"])
+    return "\n\n".join(excerpts[:80])
+
+
+def _phase2_run_graph_healer(project_dir: Path, issues: list[str]) -> dict[str, Any]:
+    context = _phase2_healer_context(project_dir, issues)
+    if not context:
+        return {"applied": False, "reason": "no_healer_context", "patches_applied": 0}
+
+    system_prompt = (
+        "You are the Stage 2 Graph Healer for MorpheusWire. "
+        "You only correct reported, flagged, null, or missing FRAME_CONTRACT data. "
+        "Do not rewrite story prose, dialogue, scene order, frame count, cast ids, prop ids, or location ids. "
+        "Return JSON only."
+    )
+    prompt = (
+        "Patch only the exact Phase 2 quality-gate failures below.\n\n"
+        "Allowed output schema:\n"
+        "{ \"patches\": [ { \"scene\": \"scene_02\", \"local_frame\": 3, "
+        "\"fields\": { \"cast.cast_mei.facing_direction\": \"profile_left\", "
+        "\"composition.angle\": \"low\" } } ], \"notes\": [\"short optional note\"] }\n\n"
+        "General graph-healing method:\n"
+        "- Treat the skeleton tags and neighboring FRAME_CONTRACT blocks as the canonical graph shape.\n"
+        "- For missing/null/malformed fields, infer the smallest valid value from sibling fields on the same node, "
+        "the previous/next frame in the same scene, and the semantic meaning of the field.\n"
+        "- Preserve continuity: character positions, gaze, posture, prop ownership, background sound, and movement "
+        "should match surrounding frames unless the reported issue requires a small variation.\n"
+        "- Keep canonical ids exactly as authored in ///CAST, ///LOCATION, and ///PROP tags.\n"
+        "- Use controlled vocabularies for enum fields; use short natural language for freeform direction fields.\n"
+        "- If a field is reported as repeated, vary only the least disruptive state field needed to satisfy the gate.\n"
+        "- If a field is reported as null/missing, populate it with patterned data that matches the same field on "
+        "nearby nodes, then specialize it to this frame's action and emotional beat.\n\n"
+        "Hard limits:\n"
+        "- Only include fields inside ///FRAME_CONTRACT blocks for scenes named by the failures.\n"
+        "- Never include description/dialogue/screenplay_dialogue/frame_text/summary fields.\n"
+        "- Prefer the smallest patch that satisfies the reported gate.\n\n"
+        "Controlled vocabularies:\n"
+        f"- cast.*.posture: {', '.join(sorted(_PHASE2_POSTURE_VALUES))}\n"
+        f"- cast.*.facing_direction: {', '.join(sorted(_PHASE2_FACING_VALUES))}\n"
+        f"- cast.*.eye_direction: {', '.join(sorted(_PHASE2_EYE_DIRECTION_VALUES))}\n"
+        f"- cast.*.screen_position: {', '.join(sorted(_PHASE2_SCREEN_POSITION_VALUES))}\n"
+        f"- cast.*.frame_role: {', '.join(sorted(_PHASE2_CAST_FRAME_ROLE_VALUES))}\n"
+        f"- composition.angle: {', '.join(sorted(_PHASE2_CONTRACT_CONTROLLED_VALUES['composition.angle']))}\n"
+        f"- composition.movement: {', '.join(sorted(_PHASE2_CONTRACT_CONTROLLED_VALUES['composition.movement']))}\n"
+        f"- prop.*.frame_role: {', '.join(sorted(_PHASE2_PROP_FRAME_ROLE_VALUES))}\n"
+        f"- prop.*.screen_position: {', '.join(sorted(_PHASE2_SCREEN_POSITION_VALUES))}\n\n"
+        "Failure report:\n"
+        + "\n".join(f"- {issue}" for issue in issues[:50])
+        + "\n\nTarget FRAME_CONTRACT context:\n"
+        + context
+    )
+    cache_key = build_prompt_cache_key(
+        "phase2-graph-healer",
+        project_dir.resolve().name,
+        PHASE_2_HEALER_MODEL,
+        hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+    )
+    try:
+        raw, _response_id = SyncXAIClient().generate_multi_agent(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            model=PHASE_2_HEALER_MODEL,
+            cache_key=cache_key,
+        )
+    except Exception as exc:
+        return {"applied": False, "reason": f"healer_call_failed:{type(exc).__name__}:{exc}"}
+
+    payload = _phase1_parse_healer_json(raw)
+    if not payload:
+        return {"applied": False, "reason": "healer_returned_non_json"}
+    result = _phase2_apply_graph_healer_payload(project_dir, payload, issues)
+    result["model"] = PHASE_2_HEALER_MODEL
+    return result
+
+
+def _stamp_phase2_auto_resolved(kind: str, issues: list[str], result: dict[str, Any]) -> None:
+    try:
+        manifest = read_manifest()
+        auto_log = manifest.setdefault("autoResolved", [])
+        auto_log.append({
+            "phase": 2,
+            "at": datetime.now(timezone.utc).isoformat(),
+            "kind": kind,
+            "issues": issues[:32],
+            "result": {
+                "patches_applied": result.get("patches_applied", 0),
+                "files_changed": result.get("files_changed", []),
+                "model": result.get("model"),
+            },
+        })
+        write_manifest(manifest)
+    except Exception:
+        pass
+
+
+def _phase2_heal_quality_issues(base: Path, issues: list[str], label: str) -> bool:
+    issues = _dedupe_issues(issues)
+    if not issues:
+        return True
+
+    log_warn(
+        f"Phase 2 {label}: running graph healer on {PHASE_2_HEALER_MODEL} "
+        f"for {len(issues)} quality issue(s)"
+    )
+    healer_result = _phase2_run_graph_healer(base, issues)
+    if not healer_result.get("applied"):
+        log_warn(
+            "Phase 2 graph healer did not apply a model patch: "
+            f"{healer_result.get('reason', 'unknown')}; trying deterministic fallback"
+        )
+        healer_result = _phase2_deterministic_pose_healer(base, issues)
+
+    if not healer_result.get("applied"):
+        log_warn(
+            "Phase 2 graph healer did not apply a fallback patch: "
+            f"{healer_result.get('reason', 'unknown')}"
+        )
+        return False
+
+    log_warn(
+        "Applied Phase 2 graph healer patch "
+        f"({healer_result.get('patches_applied', 0)} field(s) changed)"
+    )
+    _write_phase_checkpoint(
+        2,
+        {
+            "stage": f"{label}_graph_healer",
+            "issueCount": len(issues),
+            "patchesApplied": healer_result.get("patches_applied", 0),
+            "filesChanged": healer_result.get("files_changed", []),
+            "model": healer_result.get("model", PHASE_2_HEALER_MODEL),
+        },
+    )
+    if run_quality_gate(2, base):
+        _stamp_phase2_auto_resolved("graph_healer", issues, healer_result)
+        return True
+
+    remaining = quality_gate_phase_2(base)
+    if any("high_tension_pose_repetition" in issue for issue in remaining):
+        fallback_result = _phase2_deterministic_pose_healer(base, remaining)
+        if fallback_result.get("applied"):
+            log_warn(
+                "Applied Phase 2 deterministic pose fallback "
+                f"({fallback_result.get('patches_applied', 0)} field(s) changed)"
+            )
+            if run_quality_gate(2, base):
+                _stamp_phase2_auto_resolved("graph_healer_deterministic_pose", remaining, fallback_result)
+                return True
+    return False
+
+
 def _flip_dialogue_coverage_for_frame(
     text: str,
     frame_number: str,
@@ -6097,6 +7459,13 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
             if run_quality_gate(2, base):
                 advance_phase(2, 3, dry_run)
                 log_ok(f"Phase 2 Creative Writer node-REP complete in {timer.elapsed_str()}")
+                return
+            node_rep_issues = quality_gate_phase_2(base)
+            if _phase2_heal_quality_issues(base, node_rep_issues, "node_rep"):
+                advance_phase(2, 3, dry_run)
+                log_ok(
+                    f"Phase 2 Creative Writer node-REP complete after graph healing in {timer.elapsed_str()}"
+                )
                 return
             log_warn("Phase 2 node-REP output failed quality gate; falling through to legacy REP for diagnostics")
         except Exception as _node_rep_exc:
@@ -6524,6 +7893,8 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
                 # Skip the "REP did not converge" fail — we're aligned
                 # with schema now.
                 final_issues = []
+        if final_issues and _phase2_heal_quality_issues(base, final_issues, "integrated_rep_stall"):
+            final_issues = []
         if final_issues:
             run_quality_gate(2, base)
             # Mark Phase 2 blocked on the MANIFEST before exiting so the
@@ -6555,16 +7926,20 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
             fail("Phase 2 integrated creative/schema REP did not converge; refusing to advance parse-invalid creative output")
 
     if not run_quality_gate(2, base):
-        # Same manifest-block pattern for the gate-failure variant — the
-        # worker exited with status=error but the manifest must also
-        # reflect blocked so derive_pipeline_blocked surfaces the banner.
-        block_phase(
-            2,
-            "phase_2_quality_gate_failed",
-            None,
-            dry_run=False,
-        )
-        fail("Phase 2 quality gate failed after integrated creative/schema REP convergence")
+        gate_issues = quality_gate_phase_2(base)
+        healed_final_gate = bool(gate_issues and _phase2_heal_quality_issues(base, gate_issues, "final_gate"))
+        if not healed_final_gate:
+            # Same manifest-block pattern for the gate-failure variant — the
+            # worker exited with status=error but the manifest must also
+            # reflect blocked so derive_pipeline_blocked surfaces the banner.
+            block_phase(
+                2,
+                "phase_2_quality_gate_failed",
+                None,
+                dry_run=False,
+            )
+            fail("Phase 2 quality gate failed after integrated creative/schema REP convergence")
+        log_ok(f"Phase 2 final quality gate recovered by graph healer in {timer.elapsed_str()}")
 
     verify_files("2", [creative_output_path])
 

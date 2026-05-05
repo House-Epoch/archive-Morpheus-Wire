@@ -319,6 +319,40 @@ def _resolve_style_prefix(graph: NarrativeGraph) -> str:
     return MEDIA_STYLE_PREFIX.get(media_style, MEDIA_STYLE_PREFIX["live_clear"])
 
 
+def _world_grounding_prompt(graph: NarrativeGraph) -> str:
+    """Compact world context for reference prompts.
+
+    Phase 4 prompts consume this when Stage 1 emits ///SETTING. Keep it
+    short enough that it anchors period/culture without crowding out the
+    entity's own visual description.
+    """
+    world = getattr(graph, "world", None)
+    if world is None:
+        return ""
+    parts: list[str] = []
+    for field in (
+        "world_description",
+        "era",
+        "current_period",
+        "culture",
+        "technology_level",
+        "architecture_style",
+        "color_palette",
+        "lighting_style",
+        "principles",
+    ):
+        value = str(getattr(world, field, "") or "").strip()
+        if value:
+            label = field.replace("_", " ")
+            parts.append(f"{label}: {value}")
+    if not parts:
+        return ""
+    text = "; ".join(parts)
+    if len(text) > 420:
+        text = text[:420].rsplit(" ", 1)[0] + "..."
+    return f"World grounding: {text}."
+
+
 def _resolve_world_position(camera_facing: str, screen_position: str) -> Optional[str]:
     """Derive world-space cardinal direction from camera facing + screen position.
 
@@ -2481,6 +2515,9 @@ def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
 
     identity = cast.identity
     parts = [style_prefix + "Full body character portrait, head to toe visible."]
+    world_grounding = _world_grounding_prompt(graph)
+    if world_grounding:
+        parts.append(world_grounding)
 
     # Age, ethnicity, gender, build
     demo = []
@@ -2595,6 +2632,7 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
         raise KeyError(f"Location {location_id} not found")
 
     style_prefix = _resolve_style_prefix(graph)
+    world_grounding = _world_grounding_prompt(graph)
 
     # Find first scene that uses this location for mood
     mood = ""
@@ -2607,6 +2645,8 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
         style_prefix + "Cinematic wide establishing shot.",
         f"{loc.name}: {loc.description}." if loc.description else f"{loc.name}.",
     ]
+    if world_grounding:
+        parts.append(world_grounding)
     if loc.atmosphere:
         parts.append(loc.atmosphere + ".")
     if mood:
@@ -2652,11 +2692,19 @@ def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str) -> dict:
         raise KeyError(f"Prop {prop_id} not found")
 
     style_prefix = _resolve_style_prefix(graph)
+    world_grounding = _world_grounding_prompt(graph)
 
     parts = [
         style_prefix + f"Detailed product-shot style image of {prop.name}.",
         prop.description + "." if prop.description else "",
+        world_grounding,
         "Centered composition, clean presentation, slight dramatic lighting.",
+        (
+            "Object-only reference on a neutral surface: no people, no hands, "
+            "no faces, no readable text, no pseudo-writing, no labels, no logos, "
+            "no watermarks. If the prop is a note or document, render only blank "
+            "paper texture or abstract illegible ink marks."
+        ),
     ]
 
     ar = graph.project.aspect_ratio

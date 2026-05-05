@@ -272,6 +272,24 @@ The parser treats the `//:` block as embedded data for the preceding `///CAST`. 
 
 Every main entity tag and embedded child record must include `/:description`. Keep it brief, natural-language, and story-facing: who/what this is in the project and why it matters visually or narratively. Do not use `/:description` for long lore dumps.
 
+Emit exactly one `///SETTING` tag under `**Setting`. This is the world lock that Phase 4 uses to prevent modern-default locations, costumes, props, signage, and technology. Use slash fields with snake_case keys:
+
+```text
+///SETTING:
+/:world_description=brief description of the story world and social reality
+/:year=period, era, or approximate year
+/:culture=dominant cultural frame that affects dress, architecture, etiquette, and props
+/:technology_level=what technology exists and what must not appear
+/:architecture_style=renderable building/interior style
+/:color_palette=dominant world colors
+/:lighting_style=dominant lighting logic
+[//:principles
+/:description=what exists here that is different, or "realistic human world with no supernatural powers"
+/:visuals=what that principle looks like when visible
+/:capabilities=what it can and cannot do
+]
+```
+
 #### Field-Identification Protocol — read this BEFORE you draft any tags
 
 The single most common Phase 1 failure mode is **under-identification**: the skeleton lists 1–2 cast members when the source has 5; lists 1 location when the source has 4; declares zero `state_tags` and zero sub-area variants on every entity. Every missed entity becomes a Phase 3 graph fault and a Phase 4 missing reference image. The schema already supports the full taxonomy; your job is to fill it.

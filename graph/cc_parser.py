@@ -36,6 +36,7 @@ from .schema import (
     NarrativeGraph,
     ProjectNode,
     Provenance,
+    WorldContext,
     CastNode,
     CastIdentity,
     CastStateVariant,
@@ -77,12 +78,13 @@ RE_CAST_TAG      = re.compile(r'^///CAST:\s*(.*)$', re.MULTILINE)
 RE_LOCATION_TAG  = re.compile(r'^///LOCATION:\s*(.*)$', re.MULTILINE)
 RE_LOCATION_DIR  = re.compile(r'^///LOCATION_DIR:\s*(.*)$', re.MULTILINE)
 RE_PROP_TAG      = re.compile(r'^///PROP:\s*(.*)$', re.MULTILINE)
+RE_SETTING_TAG   = re.compile(r'^///SETTING:\s*(.*)$', re.MULTILINE)
 RE_SCENE_TAG     = re.compile(r'^///SCENE:\s*(.*)$', re.MULTILINE)
 RE_DIALOGUE_TAG  = re.compile(r'^///DLG:\s*(.*)$', re.MULTILINE)
 
 # Frame marker — lines starting with /// but NOT entity/meta tag keywords
 RE_FRAME_MARKER  = re.compile(
-    r'^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|SCENE:|SCENE_STAGING:|DIALOGUE:|DIALGOUE:|DLG:|ADDITION_JUSTIFICATION:)(.+)$',
+    r'^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|SETTING:|SCENE:|SCENE_STAGING:|DIALOGUE:|DIALGOUE:|DLG:|ADDITION_JUSTIFICATION:)(.+)$',
     re.MULTILINE,
 )
 
@@ -366,7 +368,7 @@ def _block_after_tag(source_text: str, start_index: int) -> str:
     until the next parser tag.
     """
     next_tag = re.search(
-        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DIALOGUE|DIALGOUE|DLG|ADDITION_JUSTIFICATION):",
+        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SETTING|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DIALOGUE|DIALGOUE|DLG|ADDITION_JUSTIFICATION):",
         source_text[start_index:],
         re.MULTILINE | re.IGNORECASE,
     )
@@ -412,6 +414,27 @@ def _parse_slash_field_pairs(text: str) -> dict[str, str]:
         if key and value:
             fields[key] = value
     return fields
+
+
+def _parse_directional_views(value: str) -> LocationDirections:
+    """Parse slash-outline `/:directional_views` into LocationDirections.
+
+    Accepted compact form:
+      north: display wall; south: main floor; east: racks; west: stairs
+    """
+    directions = LocationDirections()
+    if not value:
+        return directions
+    valid_directions = {"north", "south", "east", "west", "exterior"}
+    for segment in re.split(r"\s*;\s*", value):
+        if not segment.strip() or ":" not in segment:
+            continue
+        direction, _, description = segment.partition(":")
+        direction = direction.strip().lower()
+        description = re.sub(r"\s+", " ", description).strip()
+        if direction in valid_directions and description:
+            setattr(directions, direction, LocationDirectionView(description=description))
+    return directions
 
 
 def _merge_main_slash_fields(fields: dict[str, str], raw_tag: str, owned_block: str) -> dict[str, str]:
@@ -828,6 +851,7 @@ def extract_location_tags(skeleton_text: str, warnings: list[str]) -> list[Locat
             era=fields.get('era', '').strip(),
             cultural_grounding=fields.get('cultural_grounding', '').strip(),
             parent_location_id=parent_raw,
+            directions=_parse_directional_views(fields.get("directional_views", "")),
             provenance=_make_provenance(raw),
         )
         _stamp_initial_fields(node, raw, fields)
@@ -857,6 +881,7 @@ def extract_location_tags(skeleton_text: str, warnings: list[str]) -> list[Locat
                 era=sub_fields.get("era", fields.get("era", "")).strip(),
                 cultural_grounding=sub_fields.get("cultural_grounding", fields.get("cultural_grounding", "")).strip(),
                 parent_location_id=loc_id,
+                directions=_parse_directional_views(sub_fields.get("directional_views", "")),
                 provenance=_make_provenance(str(sub_fields)),
             )
             _stamp_initial_fields(sub_node, str(sub_fields), sub_fields)
@@ -973,6 +998,67 @@ def extract_prop_tags(skeleton_text: str, warnings: list[str]) -> list[PropNode]
     return nodes
 
 
+def _first_setting_field(fields: dict[str, str], *names: str) -> str:
+    for name in names:
+        value = str(fields.get(name) or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def extract_setting_tag(skeleton_text: str, warnings: list[str]) -> WorldContext:
+    """Extract project-level world context from a slash-outline ///SETTING tag."""
+    match = next(RE_SETTING_TAG.finditer(skeleton_text), None)
+    if match is None:
+        return WorldContext()
+
+    raw = match.group(1)
+    embedded_block = _block_after_tag(skeleton_text, match.end())
+    fields = _merge_main_slash_fields(_parse_tag_fields(raw), raw, embedded_block)
+
+    principles: list[str] = []
+    for item in _parse_embedded_slash_fields(embedded_block, ("principles", "principle")):
+        label = item.get("name") or item.get("description") or item.get("visuals") or "principle"
+        parts = [
+            item.get("description") or "",
+            f"visuals: {item.get('visuals')}" if item.get("visuals") else "",
+            f"capabilities: {item.get('capabilities') or item.get('capabilites')}"
+            if (item.get("capabilities") or item.get("capabilites")) else "",
+        ]
+        summary = "; ".join(part for part in (p.strip() for p in parts) if part)
+        principles.append(f"{label}: {summary}" if summary and label != summary else summary or label)
+
+    world_description = _first_setting_field(
+        fields,
+        "world_description",
+        "world_descriptions",
+        "description",
+        "world",
+    )
+    year_or_period = _first_setting_field(fields, "year", "current_period", "period", "era")
+    world = WorldContext(
+        world_description=world_description or None,
+        era=_first_setting_field(fields, "era", "year", "period") or None,
+        current_period=year_or_period or None,
+        culture=_first_setting_field(fields, "culture", "cultural_grounding") or None,
+        technology_level=_first_setting_field(fields, "technology_level", "tech_level") or None,
+        technology_items=_first_setting_field(fields, "technology_items", "technology") or None,
+        social_norms=_first_setting_field(fields, "social_norms", "society") or None,
+        social_structure=_first_setting_field(fields, "social_structure", "class_structure") or None,
+        genre=_first_setting_field(fields, "genre") or None,
+        mood=_first_setting_field(fields, "mood", "tone") or None,
+        themes=_first_setting_field(fields, "themes") or None,
+        architecture_style=_first_setting_field(fields, "architecture_style", "architecture") or None,
+        color_palette=_first_setting_field(fields, "color_palette", "palette") or None,
+        lighting_style=_first_setting_field(fields, "lighting_style", "lighting") or None,
+        flora_desc=_first_setting_field(fields, "flora", "flora_desc") or None,
+        principles=" | ".join(principles) or _first_setting_field(fields, "principles") or None,
+        provenance=_make_provenance((raw + "\n" + embedded_block).strip()),
+    )
+    _stamp_initial_fields(world, raw, fields)
+    return world
+
+
 def build_name_to_id_map(
     cast_nodes: list[CastNode],
     location_nodes: list[LocationNode],
@@ -1003,12 +1089,14 @@ def parse_skeleton(skeleton_text: str, warnings: list[str]) -> dict:
     cast_nodes     = extract_cast_tags(skeleton_text, warnings)
     location_nodes = extract_location_tags(skeleton_text, warnings)
     prop_nodes     = extract_prop_tags(skeleton_text, warnings)
+    world          = extract_setting_tag(skeleton_text, warnings)
     name_map       = build_name_to_id_map(cast_nodes, location_nodes, prop_nodes)
 
     return {
         'cast':      cast_nodes,
         'locations': location_nodes,
         'props':     prop_nodes,
+        'world':     world,
         'name_map':  name_map,
     }
 
@@ -3298,6 +3386,7 @@ def parse_cc_output(
     cast_nodes:     list[CastNode]     = skel_data['cast']
     location_nodes: list[LocationNode] = skel_data['locations']
     prop_nodes:     list[PropNode]     = skel_data['props']
+    world:          WorldContext       = skel_data.get('world') or WorldContext()
     name_map:       dict[str, str]     = skel_data['name_map']
 
     # ── Step 2: Parse creative output ────────────────────────────────────────
@@ -3401,6 +3490,7 @@ def parse_cc_output(
         cast_frame_states=cast_frame_states_dict,
         prop_frame_states=prop_frame_states_dict,
         location_frame_states=location_frame_states_dict,
+        world=world,
         frame_order=frame_order,
         scene_order=scene_order,
         dialogue_order=dialogue_order,
@@ -3412,6 +3502,18 @@ def parse_cc_output(
         'cast_identity':    bool(cast_nodes),
         'locations':        bool(location_nodes),
         'props':            bool(prop_nodes),
+        'world_context':    any(
+            bool(getattr(world, field, None))
+            for field in (
+                "world_description",
+                "era",
+                "current_period",
+                "culture",
+                "technology_level",
+                "architecture_style",
+                "principles",
+            )
+        ),
         'scenes':           bool(scenes),
         'frames':           bool(frames),
         'dialogue':         bool(dialogue_nodes),

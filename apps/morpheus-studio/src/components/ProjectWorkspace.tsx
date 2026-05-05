@@ -164,7 +164,7 @@ export function ProjectWorkspace() {
       },
       entity_review: {
         gate: 'entity_review',
-        content: 'Story Review is ready. Review cast, location, prop, and frame structure, upload references if needed, or accept to populate reference images.',
+        content: 'Script Review is ready. Review the generated script, graph structure, cast, locations, props, and frame plan, then accept to generate reference assets.',
         actions: ['edit', 'accept'],
       },
       timeline_review: {

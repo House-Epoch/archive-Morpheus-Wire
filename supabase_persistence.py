@@ -3011,6 +3011,22 @@ def schedule_manifest_sync(
                 },
             )
 
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        try:
+            asyncio.run(_runner())
+        except Exception:
+            logging.getLogger("SupabasePersistence").exception(
+                "manifest_sync_failed",
+                extra={
+                    "event": "manifest_sync_failed",
+                    "project_id": project_dir.name,
+                    "fields": {"reason": reason, "mode": "blocking_sync"},
+                },
+            )
+        return
+
     _fire_and_forget(_runner)
 
 

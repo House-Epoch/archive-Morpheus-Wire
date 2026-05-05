@@ -466,6 +466,7 @@ class WorldContext(BaseModel):
     conflict_stakes: Optional[str] = None
 
     # Tone
+    world_description: Optional[str] = None
     genre: Optional[str] = None
     mood: Optional[str] = None
     themes: Optional[str] = None

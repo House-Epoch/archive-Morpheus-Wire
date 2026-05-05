@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import sys
+import os
 from pathlib import Path
 
 
@@ -14,6 +15,11 @@ from pathlib import Path
 # Rather than hardcoding a parent index that breaks when the layout
 # shifts, walk the parent chain until the marker module is found.
 def _find_repo_root(start: Path) -> Path:
+    env_root = os.getenv("MORPHEUSWIRE_REPO_ROOT", "").strip()
+    if env_root:
+        candidate = Path(env_root)
+        if (candidate / "project_report.py").is_file():
+            return candidate
     for parent in start.resolve().parents:
         if (parent / "project_report.py").is_file():
             return parent

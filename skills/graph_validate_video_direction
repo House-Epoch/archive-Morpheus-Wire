@@ -320,6 +320,8 @@ def _auto_diversify_high_tension_scene(graph, scene_id: str, frames: list) -> in
     total_frames = len(frames)
     if total_frames <= 0:
         return 0
+    if dominant_pose_count <= 1:
+        return 0
     if dominant_pose_count / total_frames <= HIGH_TENSION_MAX_POSE_RATIO:
         return 0
 
@@ -782,7 +784,7 @@ def main():
 
             if high_tension and dominant_pose not in {"no_subject", "unset_posture|unset_facing"}:
                 pose_ratio = dominant_pose_count / total_frames
-                if pose_ratio > HIGH_TENSION_MAX_POSE_RATIO:
+                if dominant_pose_count > 1 and pose_ratio > HIGH_TENSION_MAX_POSE_RATIO:
                     errors.append(
                         f"{scene_id}: primary pose signature '{dominant_pose}' reused in "
                         f"{dominant_pose_count}/{total_frames} frames ({pose_ratio:.0%})"

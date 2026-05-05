@@ -1124,7 +1124,7 @@ def collect_phase2_schema_counter_signals(project_dir: str | Path) -> list[Graph
             continue
         dominant_pose, dominant_count = max(pose_counts.items(), key=lambda item: item[1])
         pose_ratio = dominant_count / len(scene_scene_blocks)
-        if pose_ratio > HIGH_TENSION_MAX_POSE_RATIO:
+        if dominant_count > 1 and pose_ratio > HIGH_TENSION_MAX_POSE_RATIO:
             signals.append(
                 GraphCounterSignal(
                     scene_number=scene_number,

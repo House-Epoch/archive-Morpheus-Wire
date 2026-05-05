@@ -3987,8 +3987,10 @@ async def run_phase2_node_rep(
             backup.write_text(co_path.read_text(encoding="utf-8"))
         except Exception:
             pass
-    co_path.write_text(assembled, encoding="utf-8")
     scene_drafts_written = _write_scene_drafts(project_dir, assembled)
+    tmp_co_path = co_path.with_suffix(".md.tmp")
+    tmp_co_path.write_text(assembled, encoding="utf-8")
+    tmp_co_path.replace(co_path)
 
     summary.update({
         "completed_at": datetime.now(timezone.utc).isoformat(),

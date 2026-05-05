@@ -1,0 +1,93 @@
+from pathlib import Path
+
+import run_pipeline
+from graph.prose_schema_counterwave import collect_phase2_schema_counter_signals
+
+
+def _write_phase2_project(tmp_path: Path, scene_text: str) -> None:
+    (tmp_path / "creative_output" / "scenes").mkdir(parents=True)
+    skeleton = "\n".join(
+        [
+            "///CAST: id=cast_mei | name=Mei | role=lead | age=adult | description=courtesan",
+            "///CAST: id=cast_lin | name=Lin | role=lead | age=adult | description=florist",
+            "///LOCATION: id=loc_shop | name=Flower Shop | description=lantern-lit shop",
+            "///SCENE: id=scene_01 | title=Doorway Reveal | location=loc_shop | cast=cast_mei,cast_lin | mood=tense,revealing | pacing=slow",
+        ]
+    )
+    (tmp_path / "creative_output" / "outline_skeleton.md").write_text(skeleton + "\n", encoding="utf-8")
+    (tmp_path / "creative_output" / "scenes" / "scene_01_draft.md").write_text(scene_text, encoding="utf-8")
+    (tmp_path / "creative_output" / "creative_output.md").write_text(scene_text, encoding="utf-8")
+
+
+def test_phase2_pose_repetition_requires_actual_repeated_signature(tmp_path):
+    scene_text = "\n".join(
+        [
+            "///SCENE: id=scene_01 | title=Doorway Reveal | mood=tense,revealing | pacing=slow",
+            "/// cast:Mei | cam:medium",
+            "Mei waits at the doorway.",
+            "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1",
+            "| cast.cast_mei.frame_role: subject",
+            "| cast.cast_mei.posture: standing",
+            "| cast.cast_mei.facing_direction: forward",
+            "/// cast:Lin | cam:medium",
+            "Lin sees her.",
+            "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=2",
+            "| cast.cast_lin.frame_role: subject",
+            "| cast.cast_lin.posture: sitting",
+            "| cast.cast_lin.facing_direction: profile_left",
+        ]
+    )
+    _write_phase2_project(tmp_path, scene_text + "\n")
+
+    issues = [
+        signal.issue_type
+        for signal in collect_phase2_schema_counter_signals(tmp_path)
+    ]
+
+    assert "high_tension_pose_repetition" not in issues
+
+
+def test_phase2_graph_healer_payload_patches_only_allowed_contract_fields(tmp_path):
+    scene_text = "\n".join(
+        [
+            "///SCENE: id=scene_01 | title=Doorway Reveal | mood=tense,revealing | pacing=slow",
+            "/// cast:Mei | cam:medium",
+            "Mei waits at the doorway.",
+            "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1",
+            "| composition.angle: eye_level",
+            "| cast.cast_mei.frame_role: subject",
+            "| cast.cast_mei.posture: standing",
+            "| cast.cast_mei.facing_direction: forward",
+        ]
+    )
+    _write_phase2_project(tmp_path, scene_text + "\n")
+
+    result = run_pipeline._phase2_apply_graph_healer_payload(
+        tmp_path,
+        {
+            "patches": [
+                {
+                    "scene": "scene_01",
+                    "local_frame": 1,
+                    "fields": {
+                        "cast.cast_mei.facing_direction": "profile_left",
+                        "composition.angle": "low",
+                        "description": "do not rewrite prose",
+                    },
+                },
+                {
+                    "scene": "scene_02",
+                    "local_frame": 1,
+                    "fields": {"composition.angle": "dutch"},
+                },
+            ]
+        },
+        ["HARD scene_01 high_tension_pose_repetition at cast.*.posture/cast.*.facing_direction"],
+    )
+
+    assert result["applied"] is True
+    text = (tmp_path / "creative_output" / "scenes" / "scene_01_draft.md").read_text(encoding="utf-8")
+    assert "| cast.cast_mei.facing_direction: profile_left" in text
+    assert "| composition.angle: low" in text
+    assert "do not rewrite prose" not in text
+    assert "dutch" not in text
