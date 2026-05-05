@@ -21,7 +21,8 @@ node, each with exactly ONE narrow job:
     PerCastBundleWriter × N_cast_in_frame_pairs (~50 × 4 ≈ 200)
        — cast.<cast_id>.{screen_position, facing_direction, eye_direction,
                           looking_at, posture, frame_role, emotion,
-                          emotion_intensity, action} for one (cast, frame)
+                          emotion_intensity, action, movement,
+                          acting_cue, voice_quality} for one (cast, frame)
     PerPropBundleWriter × N_prop_in_frame_pairs (~50 × 1 ≈ 50)
        — prop.<prop_id>.{frame_role, screen_position, holder_cast_id,
                           condition, interacting_cast}
@@ -167,6 +168,35 @@ DIALOGUE_COVERAGE_VOCAB = ["none", "primary", "reaction", "listener", "under_dia
 VISUAL_FLOW_VOCAB = ["establishment", "motion", "dialogue", "reaction", "action", "weight"]
 CAM_DIRECTION_VOCAB = ["north", "south", "east", "west", "above", "low"]
 
+CAST_FRAME_STATE_MAP_FIELDS = (
+    "frame_role",
+    "posture",
+    "emotion",
+    "emotion_intensity",
+    "action",
+    "movement",
+    "acting_cue",
+    "voice_quality",
+)
+
+PROP_FRAME_STATE_MAP_FIELDS = (
+    "prop_frame_role",
+    "prop_screen_position",
+    "prop_holder_cast_id",
+    "prop_condition",
+)
+
+GENERIC_CAST_FRAME_STATE_VALUES = {
+    "neutral",
+    "0.5",
+    "standing",
+    "holds position in the frame",
+    "holds continuity position",
+    "play the beat clearly",
+    "silent",
+    "present in frame",
+}
+
 
 def _normalize_stage1_screen_position(value: Any, fallback_index: int = 0) -> str:
     raw = str(value or "").strip()
@@ -254,6 +284,46 @@ def _fill_stage1_frame_maps(
     }
 
 
+def _fill_stage1_cast_frame_state_maps(
+    cast_ids: list[str],
+    *,
+    has_dialogue: bool,
+    description: str = "",
+    maps: dict[str, dict[str, str]] | None = None,
+) -> dict[str, dict[str, str]]:
+    filled = {
+        key: dict((maps or {}).get(key) or {})
+        for key in CAST_FRAME_STATE_MAP_FIELDS
+    }
+    for index, cast_id in enumerate(cast_ids):
+        is_primary = index == 0
+        filled["frame_role"].setdefault(
+            cast_id,
+            "subject" if is_primary else ("object" if has_dialogue else "background"),
+        )
+        filled["posture"].setdefault(cast_id, "standing")
+        filled["emotion"].setdefault(cast_id, "focused" if is_primary else "attentive")
+        filled["emotion_intensity"].setdefault(cast_id, "0.6" if is_primary else "0.45")
+        action_seed = description.strip() or "holds position in the frame"
+        filled["action"].setdefault(
+            cast_id,
+            action_seed[:180] if is_primary else "reacts within the frame",
+        )
+        filled["movement"].setdefault(
+            cast_id,
+            "motivated action beat" if is_primary and action_seed else "holds continuity position",
+        )
+        filled["acting_cue"].setdefault(
+            cast_id,
+            "play the beat cleanly without breaking continuity" if is_primary else "listen and react to the primary beat",
+        )
+        filled["voice_quality"].setdefault(
+            cast_id,
+            "clear and grounded" if has_dialogue and is_primary else "silent",
+        )
+    return filled
+
+
 # ─── Option-1 deterministic stubs ──────────────────────────────────────────
 # Parity is structurally guaranteed: every parsed marker gets a
 # FRAME_CONTRACT. If the Tier-2 LLM call fails (network, schema,
@@ -300,7 +370,17 @@ def _stub_frame_contract(
     pov_owner = cast_in_frame[0] if cast_in_frame else "observer"
     visual_flow = "dialogue" if has_dlg else ("establishment" if lf == 1 else "motion")
     focus = "character" if cast_in_frame else "environment"
-    background_sound = _default_background_sound(scene, marker, {})
+    background_sound = str(marker.get("background_sound") or "").strip() or _default_background_sound(scene, marker, {})
+    background_action = str(marker.get("background_action") or "").strip() or "ambient"
+    ambient_motion = str(marker.get("ambient_motion") or "").strip() or _default_ambient_motion(
+        scene,
+        marker,
+        {"background": {"background_sound": background_sound}},
+    )
+    try:
+        suggested_duration = int(str(marker.get("suggested_duration") or "").strip() or "4")
+    except ValueError:
+        suggested_duration = 4
 
     return {
         "frame_id": frame_id,
@@ -312,7 +392,7 @@ def _stub_frame_contract(
             f"in {scene.get('location') or 'location'}; "
             f"camera-direction {cam}; mood {mood_csv or 'neutral'}"
         ),
-        "suggested_duration": 4,
+        "suggested_duration": suggested_duration,
         "visual_flow_element": visual_flow,
         "emotional_arc": "static",
         "composition": {
@@ -334,11 +414,7 @@ def _stub_frame_contract(
             },
             "atmosphere": {
                 "weather": scene.get("time_of_day") or "indoor",
-                "ambient_motion": _default_ambient_motion(
-                    scene,
-                    marker,
-                    {"background": {"background_sound": background_sound}},
-                ),
+                "ambient_motion": ambient_motion,
             },
             "materials_present": ["scene environment"],
             "foreground_objects": "subject in foreground",
@@ -347,7 +423,7 @@ def _stub_frame_contract(
         },
         "background": {
             "visible_description": scene.get("location") or "scene location",
-            "background_action": "ambient",
+            "background_action": background_action,
             "background_sound": background_sound,
             "background_music": "diegetic",
             "depth_layers": "near, mid, far",
@@ -384,6 +460,7 @@ def _stub_cast_bundle(
     looking_at = (marker.get("looking_at_map") or {}).get(cast_id, "scene")
     facing = (marker.get("facing_towards_map") or {}).get(cast_id, "forward")
     eye = (marker.get("eye_direction_map") or {}).get(cast_id, "forward")
+    stage1_maps = marker.get("cast_frame_state_maps") if isinstance(marker.get("cast_frame_state_maps"), dict) else {}
 
     screen_position = screen_position if screen_position in SCREEN_POS_VOCAB else ""
     facing = facing if facing in FACING_VOCAB else "forward"
@@ -398,6 +475,16 @@ def _stub_cast_bundle(
     else:
         frame_role = "subject" if is_first else "background"
 
+    def _hint(field: str, default: str) -> str:
+        values = stage1_maps.get(field) if isinstance(stage1_maps.get(field), dict) else {}
+        value = str((values or {}).get(cast_id) or "").strip()
+        return value or default
+
+    try:
+        emotion_intensity = float(_hint("emotion_intensity", "0.5") or 0.5)
+    except ValueError:
+        emotion_intensity = 0.5
+
     return {
         "cast_id": cast_id,
         "frame_id": frame_id,
@@ -406,11 +493,14 @@ def _stub_cast_bundle(
             "facing_direction": facing,
             "eye_direction": eye,
             "looking_at": looking_at[:80] if looking_at else "scene",
-            "posture": "standing",
-            "frame_role": frame_role,
-            "emotion": "neutral",
-            "emotion_intensity": 0.5,
-            "action": f"present in frame ({cast_states.get(cast_id, 'base')} state)",
+            "posture": _hint("posture", "standing"),
+            "frame_role": _hint("frame_role", frame_role),
+            "emotion": _hint("emotion", "neutral"),
+            "emotion_intensity": emotion_intensity,
+            "action": _hint("action", f"present in frame ({cast_states.get(cast_id, 'base')} state)")[:200],
+            "movement": _hint("movement", "holds continuity position")[:160],
+            "acting_cue": _hint("acting_cue", "play the beat clearly")[:200],
+            "voice_quality": _hint("voice_quality", "silent")[:120],
         },
         "_stub": True,
     }
@@ -453,6 +543,11 @@ def _stub_stager(scene: dict[str, Any]) -> dict[str, Any]:
             "looking_at_map": {primary_cast: "scene"} if cast_in_scene else {},
             "facing_towards_map": {primary_cast: face_for_primary} if cast_in_scene else {},
             "eye_direction_map": {primary_cast: eye_for_primary} if cast_in_scene else {},
+            "cast_frame_state_maps": _fill_stage1_cast_frame_state_maps(
+                cast_in_scene if cast_in_scene else [primary_cast],
+                has_dialogue=(i == frame_count // 2),
+                description="fallback scene staging",
+            ),
             "has_dialogue": (i == frame_count // 2),
         })
     return {"scene_id": sid, "markers": markers, "_stub": True}
@@ -484,14 +579,21 @@ def _stub_prop_bundle(
     marker: dict[str, Any],
 ) -> dict[str, Any]:
     """Deterministic per-prop bundle."""
+    stage1_maps = marker.get("prop_frame_state_maps") if isinstance(marker.get("prop_frame_state_maps"), dict) else {}
+
+    def _hint(field: str, default: str) -> str:
+        values = stage1_maps.get(field) if isinstance(stage1_maps.get(field), dict) else {}
+        value = str((values or {}).get(prop_id) or "").strip()
+        return value or default
+
     return {
         "prop_id": prop_id,
         "frame_id": frame_id,
         "fields": {
-            "frame_role": "passive_present",
-            "screen_position": "midground",
-            "holder_cast_id": "",
-            "condition": "intact",
+            "frame_role": _hint("prop_frame_role", "passive_present"),
+            "screen_position": _hint("prop_screen_position", "midground"),
+            "holder_cast_id": _hint("prop_holder_cast_id", ""),
+            "condition": _hint("prop_condition", "intact"),
             "interacting_cast": [],
         },
         "_stub": True,
@@ -1298,6 +1400,14 @@ def _frame_blueprint_from_fields(
         facing_towards_map=_parse_assignment_map(fields.get("facing_towards") or fields.get("facing") or ""),
         eye_direction_map=_parse_assignment_map(fields.get("eye_direction") or fields.get("eyes") or ""),
     )
+    cast_frame_state_maps = {
+        key: _parse_assignment_map(fields.get(key) or "")
+        for key in CAST_FRAME_STATE_MAP_FIELDS
+    }
+    prop_frame_state_maps = {
+        key: _parse_assignment_map(fields.get(key) or "")
+        for key in PROP_FRAME_STATE_MAP_FIELDS
+    }
 
     return {
         "scene_id": fields.get("scene") or fields.get("scene_id") or scene_id,
@@ -1316,6 +1426,12 @@ def _frame_blueprint_from_fields(
         "looking_at_map": frame_maps["looking_at_map"],
         "facing_towards_map": frame_maps["facing_towards_map"],
         "eye_direction_map": frame_maps["eye_direction_map"],
+        "cast_frame_state_maps": cast_frame_state_maps,
+        "prop_frame_state_maps": prop_frame_state_maps,
+        "background_sound": str(fields.get("background_sound") or fields.get("sfx") or "").strip(),
+        "background_action": str(fields.get("background_action") or "").strip(),
+        "ambient_motion": str(fields.get("ambient_motion") or "").strip(),
+        "suggested_duration": str(fields.get("suggested_duration") or fields.get("duration") or "").strip(),
         "has_dialogue": has_dialogue,
         "dialogue": dialogue_hint,
         "dialogue_lines": dialogue_records,
@@ -1429,6 +1545,12 @@ def _markers_from_stage1_frame_blueprints(scene: dict[str, Any]) -> list[dict[st
             facing_towards_map=blueprint.get("facing_towards_map") if isinstance(blueprint.get("facing_towards_map"), dict) else ({primary: "forward"} if primary else {}),
             eye_direction_map=blueprint.get("eye_direction_map") if isinstance(blueprint.get("eye_direction_map"), dict) else ({primary: "forward"} if primary else {}),
         )
+        cast_frame_state_maps = _fill_stage1_cast_frame_state_maps(
+            cast_ids,
+            has_dialogue=bool(blueprint.get("has_dialogue")),
+            description=str(blueprint.get("description") or "").strip(),
+            maps=blueprint.get("cast_frame_state_maps") if isinstance(blueprint.get("cast_frame_state_maps"), dict) else {},
+        )
         markers.append({
             "local_frame": local_frame,
             "cast_in_frame": cast_ids,
@@ -1438,11 +1560,17 @@ def _markers_from_stage1_frame_blueprints(scene: dict[str, Any]) -> list[dict[st
             "looking_at_map": frame_maps["looking_at_map"],
             "facing_towards_map": frame_maps["facing_towards_map"],
             "eye_direction_map": frame_maps["eye_direction_map"],
+            "cast_frame_state_maps": cast_frame_state_maps,
+            "prop_frame_state_maps": blueprint.get("prop_frame_state_maps") if isinstance(blueprint.get("prop_frame_state_maps"), dict) else {},
             "cast_states_map": blueprint.get("cast_states_map") if isinstance(blueprint.get("cast_states_map"), dict) else {},
             "has_dialogue": bool(blueprint.get("has_dialogue")),
             "description": str(blueprint.get("description") or "").strip(),
             "shot_type_tag": str(blueprint.get("shot_type_tag") or "").strip(),
             "location": str(blueprint.get("location") or "").strip(),
+            "background_sound": str(blueprint.get("background_sound") or "").strip(),
+            "background_action": str(blueprint.get("background_action") or "").strip(),
+            "ambient_motion": str(blueprint.get("ambient_motion") or "").strip(),
+            "suggested_duration": str(blueprint.get("suggested_duration") or "").strip(),
             "dialogue": str(blueprint.get("dialogue") or "").strip(),
             "dialogue_lines": blueprint.get("dialogue_lines") if isinstance(blueprint.get("dialogue_lines"), list) else [],
             "blocking": str(blueprint.get("blocking") or "").strip(),
@@ -1902,6 +2030,11 @@ async def _run_frame_contract_writer(
         f"stage1_location_override: {marker.get('location','')}\n"
         f"stage1_blocking: {marker.get('blocking','')}\n"
         f"stage1_dialogue_hint: {marker.get('dialogue','')}\n"
+        f"stage1_background_sound: {marker.get('background_sound','')}\n"
+        f"stage1_background_action: {marker.get('background_action','')}\n"
+        f"stage1_ambient_motion: {marker.get('ambient_motion','')}\n"
+        f"stage1_suggested_duration: {marker.get('suggested_duration','')}\n"
+        f"stage1_cast_frame_state_maps: {_json_excerpt(marker.get('cast_frame_state_maps'), 1200)}\n"
         f"\n## Prose context (atmosphere only — do not narrate)\n"
         f"{prose_excerpt}\n"
         f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:900]}\n"
@@ -1933,7 +2066,8 @@ def _per_cast_bundle_schema(cast_id: str) -> dict[str, Any]:
                 "additionalProperties": False,
                 "required": ["screen_position", "facing_direction", "eye_direction",
                              "looking_at", "posture", "frame_role",
-                             "emotion", "emotion_intensity", "action"],
+                             "emotion", "emotion_intensity", "action",
+                             "movement", "acting_cue", "voice_quality"],
                 "properties": {
                     "screen_position": {"type": "string", "enum": SCREEN_POS_VOCAB},
                     "facing_direction": {"type": "string", "enum": FACING_VOCAB},
@@ -1944,6 +2078,9 @@ def _per_cast_bundle_schema(cast_id: str) -> dict[str, Any]:
                     "emotion": {"type": "string", "minLength": 1, "maxLength": 40},
                     "emotion_intensity": {"type": "number", "minimum": 0.0, "maximum": 1.0},
                     "action": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "movement": {"type": "string", "minLength": 1, "maxLength": 160},
+                    "acting_cue": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "voice_quality": {"type": "string", "minLength": 1, "maxLength": 120},
                 },
             },
         },
@@ -1969,6 +2106,11 @@ async def _run_per_cast_bundle(
     looking_at_hint = (marker.get("looking_at_map") or {}).get(cast_id, "")
     facing_hint = (marker.get("facing_towards_map") or {}).get(cast_id, "")
     eye_hint = (marker.get("eye_direction_map") or {}).get(cast_id, "")
+    stage1_cast_state_hints = {
+        field: ((marker.get("cast_frame_state_maps") or {}).get(field) or {}).get(cast_id, "")
+        for field in CAST_FRAME_STATE_MAP_FIELDS
+        if isinstance((marker.get("cast_frame_state_maps") or {}).get(field), dict)
+    }
     prev_block = ""
     if previous_bundle:
         prev_block = "\n## Previous frame's same-cast bundle\n" + json.dumps(previous_bundle.get("fields", {}), indent=2)[:600]
@@ -1996,6 +2138,8 @@ async def _run_per_cast_bundle(
         f"looking_at: {looking_at_hint}\n"
         f"facing: {facing_hint}\n"
         f"eye_direction: {eye_hint}\n"
+        f"cast_frame_state_hints: {json.dumps(stage1_cast_state_hints, ensure_ascii=False)}\n"
+        f"Use Stage 1 cast_frame_state_hints as the baseline. Preserve them unless the local frame context requires a clearer, non-contradictory enrichment.\n"
         + prev_block
     )
     async with sem:
@@ -2048,6 +2192,11 @@ async def _run_per_prop_bundle(
     system_prompt: str,
 ) -> dict[str, Any]:
     schema = _per_prop_bundle_schema(prop_id)
+    stage1_prop_state_hints = {
+        source_field: ((marker.get("prop_frame_state_maps") or {}).get(source_field) or {}).get(prop_id, "")
+        for source_field in PROP_FRAME_STATE_MAP_FIELDS
+        if isinstance((marker.get("prop_frame_state_maps") or {}).get(source_field), dict)
+    }
     prev_block = ""
     if previous_bundle:
         prev_block = "\n## Previous frame's same-prop bundle\n" + json.dumps(previous_bundle.get("fields", {}), indent=2)[:400]
@@ -2059,6 +2208,8 @@ async def _run_per_prop_bundle(
         f"\n## Frame context\n"
         f"cast_in_frame: {marker.get('cast_in_frame', [])}\n"
         f"stage1_frame_description: {marker.get('description','')}\n"
+        f"prop_frame_state_hints: {json.dumps(stage1_prop_state_hints, ensure_ascii=False)}\n"
+        f"Use Stage 1 prop_frame_state_hints as the baseline. Preserve them unless a clearer, non-contradictory enrichment is needed.\n"
         f"directing.beat_turn: {(contract_shell.get('directing') or {}).get('beat_turn','')}\n"
         + prev_block
     )
@@ -2577,6 +2728,9 @@ def _ensure_bundle_completeness(
         "emotion": "neutral",
         "emotion_intensity": 0.5,
         "action": "holds position in the frame",
+        "movement": "holds continuity position",
+        "acting_cue": "play the beat clearly",
+        "voice_quality": "silent",
     }
     cast_vocab = {
         "screen_position": SCREEN_POS_VOCAB,
@@ -2684,6 +2838,64 @@ def _ensure_bundle_completeness(
             )
 
 
+def _apply_stage1_frame_state_hints(
+    marker_by_frame: dict[str, dict[str, Any]],
+    cast_by_pair: dict[tuple[str, str], dict[str, Any]],
+    prop_by_frame: dict[str, dict[str, dict[str, Any]]],
+    sensitivities: list[dict[str, Any]],
+) -> None:
+    """Use Stage 1 outline fields as baseline frame states."""
+    def _should_apply_stage1_hint(current: Any) -> bool:
+        if _is_blank_value(current):
+            return True
+        normalized = str(current).strip().lower()
+        return normalized in GENERIC_CAST_FRAME_STATE_VALUES or normalized.startswith("present in frame")
+
+    for frame_id, marker in marker_by_frame.items():
+        cast_maps = marker.get("cast_frame_state_maps") if isinstance(marker.get("cast_frame_state_maps"), dict) else {}
+        for cast_id in marker.get("cast_in_frame") or []:
+            cast_id = str(cast_id)
+            bundle = cast_by_pair.get((frame_id, cast_id))
+            if not bundle:
+                continue
+            fields = _bundle_fields(bundle)
+            for field in CAST_FRAME_STATE_MAP_FIELDS:
+                field_map = cast_maps.get(field) if isinstance(cast_maps.get(field), dict) else {}
+                value = str((field_map or {}).get(cast_id) or "").strip()
+                if value and _should_apply_stage1_hint(fields.get(field)):
+                    _apply_bundle_value(
+                        bundle, field, value, sensitivities,
+                        agent_id="stage1_frame_state_seed",
+                        kind="stage1_preservation",
+                        severity="medium",
+                        reason="Stage 1 outline authored this cast frame-state field; preserving it before Stage 2 completeness repair.",
+                    )
+
+        prop_maps = marker.get("prop_frame_state_maps") if isinstance(marker.get("prop_frame_state_maps"), dict) else {}
+        for prop_id in marker.get("prop_in_frame") or []:
+            prop_id = str(prop_id)
+            bundle = (prop_by_frame.get(frame_id) or {}).get(prop_id)
+            if not bundle:
+                continue
+            fields = _bundle_fields(bundle)
+            for source_field, target_field in (
+                ("prop_frame_role", "frame_role"),
+                ("prop_screen_position", "screen_position"),
+                ("prop_holder_cast_id", "holder_cast_id"),
+                ("prop_condition", "condition"),
+            ):
+                field_map = prop_maps.get(source_field) if isinstance(prop_maps.get(source_field), dict) else {}
+                value = str((field_map or {}).get(prop_id) or "").strip()
+                if value and _is_blank_value(fields.get(target_field)):
+                    _apply_bundle_value(
+                        bundle, target_field, value, sensitivities,
+                        agent_id="stage1_frame_state_seed",
+                        kind="stage1_preservation",
+                        severity="medium",
+                        reason="Stage 1 outline authored this prop frame-state field; preserving it before Stage 2 completeness repair.",
+                    )
+
+
 def _marker_dialogue_required_duration(marker: dict[str, Any]) -> int:
     duration = _coerce_duration_seconds(marker.get("_dialogue_required_duration"))
     if duration is not None:
@@ -2779,6 +2991,7 @@ def _run_rep_coordination_wave(
         if marker.get("has_dialogue")
     }
 
+    _apply_stage1_frame_state_hints(marker_by_frame, cast_by_pair, prop_by_frame, sensitivities)
     _ensure_bundle_completeness(cast_bundles, prop_bundles, frame_cast, sensitivities)
 
     for frame_id, contract in contract_by_frame.items():
@@ -3165,6 +3378,9 @@ def _run_rep_coordination_wave(
             "looking_at": _bundle_fields(bundle).get("looking_at"),
             "frame_role": _bundle_fields(bundle).get("frame_role"),
             "emotion": _bundle_fields(bundle).get("emotion"),
+            "movement": _bundle_fields(bundle).get("movement"),
+            "acting_cue": _bundle_fields(bundle).get("acting_cue"),
+            "voice_quality": _bundle_fields(bundle).get("voice_quality"),
         }
         for bundle in cast_bundles if isinstance(bundle, dict)
     ]
@@ -3293,6 +3509,15 @@ def _scene_tag_line(scene: dict[str, Any]) -> str:
     return f"///SCENE: {' | '.join(pieces)}\n"
 
 
+def _marker_assignment_csv(mapping: dict[str, Any]) -> str:
+    parts: list[str] = []
+    for key, value in mapping.items():
+        clean_value = re.sub(r"[\n\r|,]+", " ", str(value or "")).strip()
+        if key and clean_value:
+            parts.append(f"{key}={clean_value}")
+    return ",".join(parts)
+
+
 def _render_marker_line(sid: str, marker: dict[str, Any]) -> str:
     cast_csv = ",".join(marker.get("cast_in_frame") or [])
     cam = marker.get("cam_direction", "")
@@ -3310,12 +3535,32 @@ def _render_marker_line(sid: str, marker: dict[str, Any]) -> str:
     loc = str(marker.get("location") or "").strip()
     loc_part = f" | loc:{loc}" if loc else ""
     states_part = f" | cast_states:{states_csv}" if states_csv else ""
+    cast_state_parts: list[str] = []
+    cast_frame_state_maps = marker.get("cast_frame_state_maps") if isinstance(marker.get("cast_frame_state_maps"), dict) else {}
+    for field in CAST_FRAME_STATE_MAP_FIELDS:
+        csv = _marker_assignment_csv(cast_frame_state_maps.get(field) or {})
+        if csv:
+            cast_state_parts.append(f" | {field}:{csv}")
+    prop_state_parts: list[str] = []
+    prop_frame_state_maps = marker.get("prop_frame_state_maps") if isinstance(marker.get("prop_frame_state_maps"), dict) else {}
+    for field in PROP_FRAME_STATE_MAP_FIELDS:
+        csv = _marker_assignment_csv(prop_frame_state_maps.get(field) or {})
+        if csv:
+            prop_state_parts.append(f" | {field}:{csv}")
+    frame_state_parts: list[str] = []
+    for field in ("background_sound", "background_action", "ambient_motion", "suggested_duration"):
+        value = str(marker.get(field) or "").strip()
+        if value:
+            clean_value = re.sub(r"[\n\r|]+", " ", value).strip()
+            frame_state_parts.append(f" | {field}:{clean_value}")
     return (
         f"/// cast:{cast_csv} | cam:{cam} | "
         f"screen_position:{screen_csv} | "
         f"looking_at:{look_csv} | "
         f"facing_towards:{face_csv} | "
-        f"eye_direction:{eye_csv}{states_part}{loc_part}{dlg}\n"
+        f"eye_direction:{eye_csv}"
+        f"{''.join(cast_state_parts)}{''.join(prop_state_parts)}"
+        f"{''.join(frame_state_parts)}{states_part}{loc_part}{dlg}\n"
     )
 
 
@@ -3387,7 +3632,8 @@ def _render_frame_contract(
         f = bundle.get("fields") or {}
         for fk in ("screen_position", "facing_direction", "eye_direction",
                    "looking_at", "posture", "frame_role", "emotion",
-                   "emotion_intensity", "action"):
+                   "emotion_intensity", "action", "movement",
+                   "acting_cue", "voice_quality"):
             if fk in f:
                 lines.append(f"| cast.{cid}.{fk}: {f[fk]}")
 

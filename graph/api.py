@@ -1181,6 +1181,9 @@ def _build_continuity_deltas(
             "action",
             "posture",
             "emotion",
+            "movement",
+            "acting_cue",
+            "voice_quality",
             "screen_position",
             "facing_direction",
             "looking_at",
@@ -1415,6 +1418,12 @@ def _build_blocking_lines(
         elif state.posture:
             posture = getattr(state.posture, "value", state.posture)
             bits.append(str(posture))
+        if state.movement:
+            bits.append(f"movement {state.movement}")
+        if state.acting_cue:
+            bits.append(f"acting {state.acting_cue}")
+        if state.voice_quality and state.voice_quality != "silent":
+            bits.append(f"voice {state.voice_quality}")
         if state.looking_at:
             # Resolve prop_id or cast_id references so the prompt reads
             # "looking at Kael" / "looking at needle" rather than the

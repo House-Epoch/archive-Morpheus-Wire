@@ -131,6 +131,11 @@ enforces controlled-vocab enums.
   power resonance. It may repeat across neighboring frames when the
   location is stable, but tune it to the frame's action and keep it
   compatible with `environment.atmosphere.ambient_motion`.
+- If Stage 1 provides `stage1_background_sound`,
+  `stage1_background_action`, `stage1_ambient_motion`, or
+  `stage1_suggested_duration`, treat those as baseline frame-state
+  seeds. Preserve them unless a more precise non-contradictory
+  enrichment is needed.
 - Dialogue frames still need `background.background_sound`, but the
   sound should sit under dialogue and never replace or obscure the
   spoken turn.

@@ -45,8 +45,14 @@ REQUIRED_CAST_CONTRACT_KEYS = {
     "looking_at",
     "facing_direction",
     "eye_direction",
+    "frame_role",
     "emotion",
+    "emotion_intensity",
     "posture",
+    "action",
+    "movement",
+    "acting_cue",
+    "voice_quality",
 }
 
 REQUIRED_PROP_CONTRACT_KEYS = {"condition", "screen_position", "frame_role"}

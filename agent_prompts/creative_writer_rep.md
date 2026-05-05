@@ -115,8 +115,14 @@ SPEAKER NAME
 | cast.cast_id.looking_at: cast_id|prop_id|camera|distance
 | cast.cast_id.facing_direction: toward_camera|away|profile_left|profile_right|three_quarter_left|three_quarter_right
 | cast.cast_id.eye_direction: forward|downward|upward|glancing_left|glancing_right|closed
+| cast.cast_id.frame_role: subject|object|background|partial|referenced
 | cast.cast_id.emotion: concise emotion state
+| cast.cast_id.emotion_intensity: number 0.0-1.0
 | cast.cast_id.posture: standing|sitting|crouching|kneeling|lying|walking|running|leaning|hunched
+| cast.cast_id.action: present-tense physical action
+| cast.cast_id.movement: subject/body movement or held-still continuity
+| cast.cast_id.acting_cue: playable performance cue for this frame
+| cast.cast_id.voice_quality: silent or concrete vocal texture
 | prop.prop_id.condition: intact|selected|damaged|open
 | prop.prop_id.screen_position: frame_left|frame_center|frame_right|foreground|background
 | prop.prop_id.holder_cast_id: cast_id
@@ -125,7 +131,7 @@ SPEAKER NAME
 | location.location_id.lighting_override: current frame lighting condition
 ```
 
-- Include one `cast.cast_id.*` group for every visible cast member in the frame.
+- Include one complete `cast.cast_id.*` group for every visible cast member in the frame.
 - Each `cast.cast_id.*` group must describe exactly one individual cast member.
   Never use one cast field group to stand in for multiple personas.
 - Include prop/location lines whenever a prop is visible or the location state

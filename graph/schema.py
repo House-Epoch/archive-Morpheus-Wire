@@ -681,6 +681,9 @@ class CastFrameState(BaseModel):
 
     # Physical state at this moment
     action: Optional[str] = None            # "crosses_to_window", "grips_door_frame"
+    movement: Optional[str] = None          # "steps closer", "holds still", "turns toward window"
+    acting_cue: Optional[str] = None        # "hide the fear until the last beat"
+    voice_quality: Optional[str] = None     # "silent", "low and controlled", "breathless"
     posture: Optional[Posture] = None
     facing_direction: Optional[str] = None  # "toward_camera", "away", "profile_left"
     spatial_position: Optional[str] = None  # "center_frame", "foreground_left", "background"

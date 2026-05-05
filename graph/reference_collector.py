@@ -148,6 +148,9 @@ def pose_state_from_cast_state(
         ("eye_direction", cast_state.eye_direction),
         ("looking_at", cast_state.looking_at),
         ("emotion", cast_state.emotion),
+        ("movement", getattr(cast_state, "movement", None)),
+        ("acting_cue", getattr(cast_state, "acting_cue", None)),
+        ("voice_quality", getattr(cast_state, "voice_quality", None)),
         ("state_tag", cast_state.active_state_tag if cast_state.active_state_tag != "base" else ""),
         ("clothing_state", cast_state.clothing_state if cast_state.clothing_state != "base" else ""),
     ):

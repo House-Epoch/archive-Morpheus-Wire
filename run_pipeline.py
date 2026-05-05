@@ -2554,6 +2554,12 @@ def _rehydrate_phase_3_from_manifest(project_dir: Path, graph) -> int:
                     continue
                 if key == "action":
                     state.action = value
+                elif key == "movement":
+                    state.movement = value
+                elif key == "acting_cue":
+                    state.acting_cue = value
+                elif key == "voice_quality":
+                    state.voice_quality = value
                 elif key == "screen_position":
                     state.screen_position = value
                 elif key == "facing_direction":
@@ -4328,6 +4334,40 @@ def _phase1_frame_cast_maps(
     )
 
 
+def _phase1_frame_cast_state_maps(
+    cast_ids: list[str],
+    frame_index: int,
+    *,
+    has_dialogue: bool = False,
+    description: str = "",
+) -> dict[str, str]:
+    field_parts: dict[str, list[str]] = {
+        "frame_role": [],
+        "posture": [],
+        "emotion": [],
+        "emotion_intensity": [],
+        "action": [],
+        "movement": [],
+        "acting_cue": [],
+        "voice_quality": [],
+    }
+    action_seed = re.sub(r"[\n\r|,]+", " ", description or "holds continuity position").strip()
+    for index, cast_id in enumerate(cast_ids):
+        is_primary = index == 0
+        role = "subject" if is_primary else ("object" if has_dialogue else "background")
+        field_parts["frame_role"].append(f"{cast_id}={role}")
+        field_parts["posture"].append(f"{cast_id}=standing")
+        field_parts["emotion"].append(f"{cast_id}={'focused' if is_primary else 'attentive'}")
+        field_parts["emotion_intensity"].append(f"{cast_id}={'0.6' if is_primary else '0.45'}")
+        field_parts["action"].append(f"{cast_id}={(action_seed if is_primary else 'reacts within the frame')[:180]}")
+        field_parts["movement"].append(f"{cast_id}={'motivated action beat' if is_primary else 'holds continuity position'}")
+        field_parts["acting_cue"].append(
+            f"{cast_id}={'play the beat cleanly' if is_primary else 'listen and react'}"
+        )
+        field_parts["voice_quality"].append(f"{cast_id}={'clear and grounded' if has_dialogue and is_primary else 'silent'}")
+    return {key: ",".join(parts) for key, parts in field_parts.items()}
+
+
 def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]:
     """Use scene_map.json as a structural backstop for truncated Stage 1 output."""
     skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
@@ -4518,6 +4558,12 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
             else:
                 description = "Advance the source-mapped action while preserving separate cast positions and continuity"
                 shot = "medium_two_shot" if len(cast_ids) >= 2 else "medium"
+            cast_state_maps = _phase1_frame_cast_state_maps(
+                cast_ids,
+                frame_index,
+                has_dialogue=has_dialogue,
+                description=description,
+            )
             scene_blocks.append(
                 f"///FRAME: scene={scene_id} | local_frame={frame_index} | "
                 f"camera={camera_cycle[(frame_index - 1) % len(camera_cycle)]} | "
@@ -4525,6 +4571,17 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
                 f"cast={cast_csv} | props={prop_csv} | "
                 f"screen_position={screen_map} | looking_at={looking_map} | "
                 f"facing_towards={facing_map} | eye_direction={eye_map} | "
+                f"frame_role={cast_state_maps['frame_role']} | "
+                f"posture={cast_state_maps['posture']} | "
+                f"emotion={cast_state_maps['emotion']} | "
+                f"emotion_intensity={cast_state_maps['emotion_intensity']} | "
+                f"action={cast_state_maps['action']} | "
+                f"movement={cast_state_maps['movement']} | "
+                f"acting_cue={cast_state_maps['acting_cue']} | "
+                f"voice_quality={cast_state_maps['voice_quality']} | "
+                f"background_sound=steady location room tone | "
+                f"background_action=ambient continuity | "
+                f"ambient_motion=subtle atmospheric movement | "
                 f"has_dialogue={'true' if has_dialogue else 'false'} | "
                 f"dialogue={_phase1_tag_value(dialogue_hint) if dialogue_hint else 'none'} | "
                 f"description={_phase1_tag_value(description)}"
@@ -4699,6 +4756,22 @@ def _parse_scene_tag_fields(scene_body: str) -> dict[str, str]:
     return fields
 
 
+def _parse_marker_assignment_for_cast(raw: str, cast_id: str) -> str:
+    for item in (raw or "").split(","):
+        item = item.strip()
+        if not item:
+            continue
+        if "=" in item:
+            key, _, value = item.partition("=")
+        elif ":" in item:
+            key, _, value = item.partition(":")
+        else:
+            continue
+        if key.strip() == cast_id:
+            return value.strip()
+    return ""
+
+
 def _stub_frame_contract_for_legacy(
     scene_id: str,
     scene_fields: dict[str, str],
@@ -4781,6 +4854,25 @@ def _stub_frame_contract_for_legacy(
         f"| dialogue.coverage_anchor: {coverage_anchor}",
         "| _stub: true",
     ]
+    for cast_id in cast_list:
+        defaults = {
+            "screen_position": "frame_center",
+            "facing_direction": "forward",
+            "eye_direction": "forward",
+            "looking_at": "scene",
+            "posture": "standing",
+            "frame_role": "subject" if cast_id == pov_owner else "background",
+            "emotion": "neutral",
+            "emotion_intensity": "0.5",
+            "action": f"present in frame {local_frame}",
+            "movement": "holds continuity position",
+            "acting_cue": "play the beat clearly",
+            "voice_quality": "silent",
+        }
+        for field, default in defaults.items():
+            source_key = "facing_towards" if field == "facing_direction" else field
+            value = _parse_marker_assignment_for_cast(marker_fields.get(source_key, ""), cast_id) or default
+            lines.append(f"| cast.{cast_id}.{field}: {value}")
     return "\n".join(lines) + "\n"
 
 
@@ -5253,7 +5345,8 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
         "- If source_files/context_review.md exists, treat it as operator-provided Context_Review input from the Idea tab. Preserve its entity ids, names, /:description summaries, and image_path hints when they fit the source; reconcile contradictions with the uploaded story instead of dropping the operator hint silently.\n"
         "- Every ///CAST, ///LOCATION, ///PROP, and every embedded //:variants or //:sublocations record must include /:description as a brief natural-language summary of that entity or state in this story.\n"
         "- Every scene section must include exact Stage 1 frame blueprints as ///FRAME tags. One ///FRAME tag equals one intended graph frame; Stage 2 may enrich it but must not invent the scene's frame count.\n"
-        "- Do not write legacy numbered [camera: ...] beat lines. Convert every camera beat into ///FRAME: scene=scene_XX | local_frame=N | camera=... | shot_type_tag=... | location=loc_... | cast=cast_id[:state_tag],... | props=prop_id,... | has_dialogue=true|false | dialogue=... | description=...\n"
+        "- Stage 1 owns the baseline frame states. Every ///FRAME must include per-visible-cast maps for screen_position, looking_at, facing_towards, eye_direction, frame_role, posture, emotion, emotion_intensity, action, movement, acting_cue, and voice_quality, plus frame background_sound/background_action/ambient_motion when knowable. Stage 2 may enrich weak values, not create the first state from nothing.\n"
+        "- Do not write legacy numbered [camera: ...] beat lines. Convert every camera beat into ///FRAME: scene=scene_XX | local_frame=N | camera=... | shot_type_tag=... | location=loc_... | cast=cast_id[:state_tag],... | props=prop_id,... | screen_position=cast_id=... | looking_at=cast_id=... | facing_towards=cast_id=... | eye_direction=cast_id=... | frame_role=cast_id=... | posture=cast_id=... | emotion=cast_id=... | emotion_intensity=cast_id=... | action=cast_id=... | movement=cast_id=... | acting_cue=cast_id=... | voice_quality=cast_id=... | background_sound=... | background_action=... | ambient_motion=... | has_dialogue=true|false | dialogue=... | description=...\n"
         "- One cast ID equals one persona/body/voice/continuity track. Split Reporter 1 and Reporter 2 into separate ///CAST tags; named individuals such as Zane must have their own ///CAST tag.\n"
         "- Never use aggregate cast IDs such as cast_reporters, cast_team, cast_all, cast_all_rangers, cast_crowd, cast_students, or cast_guards. True crowds are background action, not cast entities.\n"
         "- If you claim N scenes, you must emit N distinct explicit ///SCENE blocks and N distinct scene sections.\n"
@@ -5673,7 +5766,8 @@ def _spawn_prose_worker(scene_num: int, *, prompt_file: str, dry_run: bool, coor
         "environment.atmosphere.ambient_motion, background.visible_description/background_action/background_sound/depth_layers, "
         "suggested_duration, directing.dramatic_purpose/beat_turn/pov_owner/viewer_knowledge_delta/"
         "tension_source/camera_motivation/movement_motivation, dialogue.coverage, and cast.cast_id "
-        "screen_position/looking_at/facing_direction/eye_direction/emotion/posture for every visible cast member. "
+        "screen_position/looking_at/facing_direction/eye_direction/frame_role/emotion/emotion_intensity/"
+        "posture/action/movement/acting_cue/voice_quality for every visible cast member. "
         "Multi-character frames must include directing.power_dynamic. Non-static movement must include "
         "directing.movement_path. Reaction frames must include directing.reaction_target. "
         "Every frame must define background action/background life and background.background_sound; Phase 3 will not infer it.\n"

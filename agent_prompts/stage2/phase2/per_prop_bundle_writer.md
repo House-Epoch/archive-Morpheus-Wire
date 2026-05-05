@@ -15,6 +15,7 @@ You receive:
 - `prop_id`, `frame_id` — the exact pair you own
 - the prop's `description` + `narrative_significance` from graph
 - this frame's `frame_contract_shell` + `cast_in_frame`
+- Stage 1 `prop_frame_state_hints` when the outline authored them
 - previous frame's same-prop bundle when it exists
 - the prop's `associated_cast` list (resolves to canonical cast ids)
 
@@ -53,6 +54,9 @@ You receive:
 - **`interacting_cast`** — list of cast_ids touching/using the
   prop without holding it. Empty list is valid (presence-only
   field).
+- Stage 1 owns the first prop frame-state seed. Preserve
+  `prop_frame_state_hints` when coherent; only tighten vague values
+  or repair contradictions against `cast_in_frame`.
 
 ## Continuity rules
 

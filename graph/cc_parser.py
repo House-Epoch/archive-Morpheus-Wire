@@ -1202,7 +1202,8 @@ def _parse_marker_fields(marker_content: str) -> dict[str, str]:
 
     Handles: cast:{names} | cam:{dir} | dlg | cast_states:{...} |
     screen_position:{...} | looking_at:{...} | facing_towards:{...} |
-    eye_direction:{...}
+    eye_direction:{...} plus Stage 1 cast frame-state maps such as
+    posture:{cast_id=standing} and voice_quality:{cast_id=silent}
     """
     fields: dict[str, str] = {}
     segments = [s.strip() for s in marker_content.split('|')]
@@ -1327,6 +1328,7 @@ def extract_frame_markers(
 
             cam         = marker_fields.get('cam', '').strip() or None
             is_dialogue = 'dlg' in marker_fields
+            suggested_duration_marker = marker_fields.get('suggested_duration', '').strip()
 
             # Optional per-frame location override. Scenes default to a single
             # `location=` in their header, but individual frames inside the
@@ -1390,6 +1392,14 @@ def extract_frame_markers(
                 name_map,
                 warnings,
             )
+            frame_roles = _parse_named_assignments(marker_fields.get('frame_role', ''), name_map, warnings)
+            frame_postures = _parse_named_assignments(marker_fields.get('posture', ''), name_map, warnings)
+            frame_emotions = _parse_named_assignments(marker_fields.get('emotion', ''), name_map, warnings)
+            frame_emotion_intensity = _parse_named_assignments(marker_fields.get('emotion_intensity', ''), name_map, warnings)
+            frame_actions = _parse_named_assignments(marker_fields.get('action', ''), name_map, warnings)
+            frame_movements = _parse_named_assignments(marker_fields.get('movement', ''), name_map, warnings)
+            frame_acting_cues = _parse_named_assignments(marker_fields.get('acting_cue', ''), name_map, warnings)
+            frame_voice_quality = _parse_named_assignments(marker_fields.get('voice_quality', ''), name_map, warnings)
 
             referenced_cast_ids = _infer_referenced_cast_ids(source_text, cast_name_pairs)
             visible_cast_ids = [cast_id for cast_id in cast_ids if cast_id not in referenced_cast_ids]
@@ -1428,15 +1438,43 @@ def extract_frame_markers(
                     frame_role = CastFrameRole.SUBJECT
                 else:
                     frame_role = CastFrameRole.BACKGROUND
+                authored_role = frame_roles.get(c_id)
+                if authored_role:
+                    try:
+                        frame_role = CastFrameRole(authored_role)
+                    except ValueError:
+                        warnings.append(f"WARN: frame {frame_id}: invalid frame_role '{authored_role}' for {c_id}")
+                authored_posture = frame_postures.get(c_id)
+                posture_value = None
+                if authored_posture:
+                    try:
+                        posture_value = Posture(authored_posture)
+                    except ValueError:
+                        warnings.append(f"WARN: frame {frame_id}: invalid posture '{authored_posture}' for {c_id}")
+                intensity_value = None
+                if frame_emotion_intensity.get(c_id):
+                    try:
+                        intensity_value = float(frame_emotion_intensity[c_id])
+                    except ValueError:
+                        warnings.append(
+                            f"WARN: frame {frame_id}: invalid emotion_intensity '{frame_emotion_intensity[c_id]}' for {c_id}"
+                        )
                 cs = CastFrameState(
                     cast_id=c_id,
                     frame_id=frame_id,
                     frame_role=frame_role,
                     active_state_tag=active_tag,
+                    action=frame_actions.get(c_id),
+                    movement=frame_movements.get(c_id),
+                    acting_cue=frame_acting_cues.get(c_id),
+                    voice_quality=frame_voice_quality.get(c_id),
+                    posture=posture_value,
                     screen_position=frame_screen_position.get(c_id),
                     looking_at=frame_looking_at.get(c_id),
                     facing_direction=frame_facing.get(c_id),
                     eye_direction=frame_eye_direction.get(c_id),
+                    emotion=frame_emotions.get(c_id),
+                    emotion_intensity=intensity_value,
                     provenance=_make_provenance(prov_text),
                 )
                 frame_cast_states.append(cs)
@@ -1453,11 +1491,23 @@ def extract_frame_markers(
                 location_id=frame_location_id or None,
                 time_of_day=current_time_of_day,
                 cast_states=frame_cast_states,
-                background=FrameBackground(camera_facing=cam),
+                background=FrameBackground(
+                    camera_facing=cam,
+                    background_sound=marker_fields.get('background_sound', '').strip() or None,
+                    background_action=marker_fields.get('background_action', '').strip() or None,
+                ),
                 provenance=_make_provenance(
                     source_text[:200] if source_text else marker_content or "(cc_parser)"
                 ),
             )
+            if suggested_duration_marker:
+                try:
+                    frame_node.suggested_duration = int(float(suggested_duration_marker))
+                except ValueError:
+                    warnings.append(f"WARN: frame {frame_id}: invalid suggested_duration '{suggested_duration_marker}'")
+            ambient_motion = marker_fields.get('ambient_motion', '').strip()
+            if ambient_motion:
+                frame_node.environment.atmosphere.ambient_motion = ambient_motion
             frames.append(frame_node)
 
             # Register frame with its scene

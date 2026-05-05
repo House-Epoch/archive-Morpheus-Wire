@@ -48,12 +48,15 @@ enums will reject invalid values.
     "frame_role":       "subject|object|background|partial|referenced",
     "emotion":          "<single word; controlled by minimal vocab>",
     "emotion_intensity": <number 0.0-1.0>,
-    "action":           "<single verb-phrase, present-tense, ≤200 chars>"
+    "action":           "<single verb-phrase, present-tense, ≤200 chars>",
+    "movement":         "<subject/body movement for this frame, or held-still continuity>",
+    "acting_cue":       "<playable performance note for this exact frame>",
+    "voice_quality":    "<silent|low and controlled|breathless|strained|etc.>"
   }
 }
 ```
 
-## The seven sequential decisions
+## The eight sequential decisions
 
 Walk these in order:
 
@@ -90,6 +93,14 @@ Walk these in order:
    one word. intensity is 0.0–1.0; vary across the scene's beat
    arc. action is present-tense verb phrase ("observing the
    horizon", "drawing the dagger").
+
+8. **`movement` + `acting_cue` + `voice_quality`** — Stage 1
+   should already provide these as frame-state seeds. Preserve the
+   seed when it is coherent. Tighten it only when it is vague,
+   contradictory, or too generic for image/video generation. Use
+   `voice_quality: silent` for visible non-speaking cast; use a
+   concrete vocal texture only for the speaking/listening beat that
+   needs it.
 
 ## Eye-line geometry rule (mandatory)
 

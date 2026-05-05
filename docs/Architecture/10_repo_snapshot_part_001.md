@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-05T00:32:20.309914+00:00`
+- Generated at: `2026-05-05T01:06:32.556408+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `494`
 - Text files embedded: `458`
 - Binary files summarized: `36`
-- Total bytes scanned: `10529357`
+- Total bytes scanned: `10557148`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -7713,19 +7713,19 @@ Exit: ...
 Every beat is now a parser-ready frame blueprint. Do **not** write legacy numbered `[camera: ...]` beat lines. Instead, emit one `///FRAME` tag per intended graph frame:
 
 ```text
-///FRAME: scene=scene_01 | local_frame=1 | camera=south | shot_type_tag=wide | location=loc_tea_house | cast=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board | screen_position=cast_mei_lin=frame_right_third,cast_min_zhu=frame_left_third | looking_at=cast_mei_lin=cast_min_zhu,cast_min_zhu=prop_go_board | facing_towards=cast_mei_lin=profile_left,cast_min_zhu=three_quarter_right | eye_direction=cast_mei_lin=forward,cast_min_zhu=glancing_down | has_dialogue=false | dialogue=none | description=Mei approaches Min Zhu at the stone table and places the coin pouch
-///FRAME: scene=scene_01 | local_frame=2 | camera=north | shot_type_tag=medium_two_shot | location=loc_tea_house | cast=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board | screen_position=cast_mei_lin=frame_center,cast_min_zhu=frame_left_third | looking_at=cast_mei_lin=cast_min_zhu,cast_min_zhu=cast_mei_lin | facing_towards=cast_mei_lin=three_quarter_left,cast_min_zhu=profile_right | eye_direction=cast_mei_lin=at_target,cast_min_zhu=at_target | has_dialogue=true | dialogue=Mei proposes a Go wager, her freedom against his money | description=The wager lands as both characters hold their positions across the board
+///FRAME: scene=scene_01 | local_frame=1 | camera=south | shot_type_tag=wide | location=loc_tea_house | cast=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board | screen_position=cast_mei_lin=frame_right_third,cast_min_zhu=frame_left_third | looking_at=cast_mei_lin=cast_min_zhu,cast_min_zhu=prop_go_board | facing_towards=cast_mei_lin=profile_left,cast_min_zhu=three_quarter_right | eye_direction=cast_mei_lin=forward,cast_min_zhu=glancing_down | frame_role=cast_mei_lin=subject,cast_min_zhu=object | posture=cast_mei_lin=standing,cast_min_zhu=sitting | emotion=cast_mei_lin=controlled,cast_min_zhu=calculating | emotion_intensity=cast_mei_lin=0.55,cast_min_zhu=0.45 | action=cast_mei_lin=places the coin pouch,cast_min_zhu=studies the Go board | movement=cast_mei_lin=steps to the stone table,cast_min_zhu=holds still | acting_cue=cast_mei_lin=hide nerves under poise,cast_min_zhu=measure her without blinking | voice_quality=cast_mei_lin=silent,cast_min_zhu=silent | background_sound=tea house room tone and distant street | background_action=servants pass in soft focus | ambient_motion=lanterns flicker | has_dialogue=false | dialogue=none | description=Mei approaches Min Zhu at the stone table and places the coin pouch
+///FRAME: scene=scene_01 | local_frame=2 | camera=north | shot_type_tag=medium_two_shot | location=loc_tea_house | cast=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board | screen_position=cast_mei_lin=frame_center,cast_min_zhu=frame_left_third | looking_at=cast_mei_lin=cast_min_zhu,cast_min_zhu=cast_mei_lin | facing_towards=cast_mei_lin=three_quarter_left,cast_min_zhu=profile_right | eye_direction=cast_mei_lin=at_target,cast_min_zhu=at_target | frame_role=cast_mei_lin=subject,cast_min_zhu=object | posture=cast_mei_lin=standing,cast_min_zhu=sitting | emotion=cast_mei_lin=defiant,cast_min_zhu=amused | emotion_intensity=cast_mei_lin=0.72,cast_min_zhu=0.5 | action=cast_mei_lin=makes the wager,cast_min_zhu=listens across the board | movement=cast_mei_lin=leans into the offer,cast_min_zhu=keeps hands still | acting_cue=cast_mei_lin=let the risk show only in the eyes,cast_min_zhu=receive it as entertainment | voice_quality=cast_mei_lin=low and defiant,cast_min_zhu=silent | background_sound=tea house room tone and distant street | background_action=background patrons quiet slightly | ambient_motion=incense drifts | has_dialogue=true | dialogue=Mei proposes a Go wager, her freedom against his money | description=The wager lands as both characters hold their positions across the board
 ///DIALOGUE: speaker=Mei Lin | cast_id=cast_mei_lin | line=I'll wager everything I have against your money. | performance_note=defiant, rising
-///FRAME: scene=scene_01 | local_frame=3 | camera=south | shot_type_tag=close_up | location=loc_tea_house | cast=cast_min_zhu:base,cast_mei_lin:base | props=prop_go_board | screen_position=cast_min_zhu=frame_center,cast_mei_lin=frame_right_third | looking_at=cast_min_zhu=cast_mei_lin,cast_mei_lin=prop_coin_pouch | facing_towards=cast_min_zhu=three_quarter_right,cast_mei_lin=profile_left | eye_direction=cast_min_zhu=forward,cast_mei_lin=glancing_down | has_dialogue=false | dialogue=none | description=Min Zhu probes for a bluff and finds nothing
+///FRAME: scene=scene_01 | local_frame=3 | camera=south | shot_type_tag=close_up | location=loc_tea_house | cast=cast_min_zhu:base,cast_mei_lin:base | props=prop_go_board | screen_position=cast_min_zhu=frame_center,cast_mei_lin=frame_right_third | looking_at=cast_min_zhu=cast_mei_lin,cast_mei_lin=prop_coin_pouch | facing_towards=cast_min_zhu=three_quarter_right,cast_mei_lin=profile_left | eye_direction=cast_min_zhu=forward,cast_mei_lin=glancing_down | frame_role=cast_min_zhu=subject,cast_mei_lin=object | posture=cast_min_zhu=sitting,cast_mei_lin=standing | emotion=cast_min_zhu=probing,cast_mei_lin=guarded | emotion_intensity=cast_min_zhu=0.58,cast_mei_lin=0.62 | action=cast_min_zhu=searches for a bluff,cast_mei_lin=keeps the pouch in reach | movement=cast_min_zhu=tilts forward slightly,cast_mei_lin=holds position | acting_cue=cast_min_zhu=let curiosity sharpen into pressure,cast_mei_lin=do not yield | voice_quality=cast_min_zhu=silent,cast_mei_lin=silent | background_sound=tea house room tone and distant street | background_action=the room holds its breath | ambient_motion=steam curls | has_dialogue=false | dialogue=none | description=Min Zhu probes for a bluff and finds nothing
 ```
 
-`camera` uses the location's cardinal views (`north`, `south`, `east`, `west`, `above`, `low`). `shot_type_tag` uses `wide`, `medium`, `medium_two_shot`, or `close_up`. `cast=` must list individual canonical cast IDs only; append `:state_tag` when a visual variant is active. Every visible cast id in `cast=` must also have per-frame `screen_position=`, `looking_at=`, `facing_towards=`, and `eye_direction=` assignments so Stage 2 receives concrete blocking before it enriches posture, emotion, action, duration, background, and sound. Use `screen_position` values from `frame_left_third`, `frame_left_quarter`, `frame_center`, `frame_right_quarter`, `frame_right_third`; `facing_towards` values from `forward`, `backward`, `profile_left`, `profile_right`, `three_quarter_left`, `three_quarter_right`; and `eye_direction` values from `forward`, `at_camera`, `closed`, `glancing_left`, `glancing_right`, `glancing_up`, `glancing_down`, `at_target`. `description=` is the physical action/blocking seed Stage 2 will enrich, not rewrite.
+`camera` uses the location's cardinal views (`north`, `south`, `east`, `west`, `above`, `low`). `shot_type_tag` uses `wide`, `medium`, `medium_two_shot`, or `close_up`. `cast=` must list individual canonical cast IDs only; append `:state_tag` when a visual variant is active. Stage 1 owns the first complete frame state: every visible cast id in `cast=` must also have per-frame `screen_position=`, `looking_at=`, `facing_towards=`, `eye_direction=`, `frame_role=`, `posture=`, `emotion=`, `emotion_intensity=`, `action=`, `movement=`, `acting_cue=`, and `voice_quality=` assignments. Use `screen_position` values from `frame_left_third`, `frame_left_quarter`, `frame_center`, `frame_right_quarter`, `frame_right_third`; `facing_towards` values from `forward`, `backward`, `profile_left`, `profile_right`, `three_quarter_left`, `three_quarter_right`; `eye_direction` values from `forward`, `at_camera`, `closed`, `glancing_left`, `glancing_right`, `glancing_up`, `glancing_down`, `at_target`; `frame_role` values from `subject`, `object`, `background`, `partial`, `referenced`; and `posture` values from `standing`, `sitting`, `crouching`, `kneeling`, `lying`, `walking`, `running`, `leaning`, `hunched`, `falling`, `striking`, `lunging`. Add `background_sound=`, `background_action=`, and `ambient_motion=` as frame-level state seeds when knowable. Avoid commas inside assignment values. `description=` is the physical action/blocking seed Stage 2 will enrich, not rewrite.
 
 **Frame dialogue parse contract.** `dialogue=` on `///FRAME` is a short intent/gist for humans and prompt economy. When a frame has spoken dialogue and the full line is already known, write one `///DIALOGUE:` child tag immediately after that `///FRAME` with `speaker`, `cast_id`, `line`, and optional `performance_note`. The `line` value is the full spoken turn that should land on that frame. One frame may have at most one primary speaker turn; if two people speak, split them into adjacent `///FRAME` records with their own `///DIALOGUE:` tags. `///DIALOGUE:` is accepted as the canonical spelling; tolerate no plural/group speakers.
 
 **Creative freedom for frame dialogue.** At `strict` and `balanced`, only emit `///DIALOGUE:` when the line is exact supplied/source dialogue. Do not turn a gist into invented speech. At `creative` and `unbounded`, you may create dialogue, but every created spoken turn must still be written in full in a frame-level `///DIALOGUE:` tag so Stage 2 can bind it directly to graph frame dialogue.
 
-**`///FRAME` count = frame estimate and Stage 2 frame topology.** Stage 2 uses these tags as the exact frame list for the scene, then enriches background, movement, acting cues, emotion, voice quality, duration, and continuity. Distribute the available frame budget across the whole story, not just the opening scenes. If `frameBudget` is numeric, reduce frame density proportionally across all acts so the ending still lands on-screen. Over-specifying frames produces an over-long project.
+**`///FRAME` count = frame estimate and Stage 2 frame topology.** Stage 2 uses these tags as the exact frame list for the scene, then preserves and enriches the Stage 1 frame-state seeds for background, movement, acting cues, emotion, voice quality, duration, and continuity. Distribute the available frame budget across the whole story, not just the opening scenes. If `frameBudget` is numeric, reduce frame density proportionally across all acts so the ending still lands on-screen. Over-specifying frames produces an over-long project.
 
 ##### Frame Dialogue and `///DLG` Excerpt Pointers
 
@@ -8361,8 +8361,14 @@ SPEAKER NAME
 | cast.cast_id.looking_at: cast_id|prop_id|camera|distance
 | cast.cast_id.facing_direction: toward_camera|away|profile_left|profile_right|three_quarter_left|three_quarter_right
 | cast.cast_id.eye_direction: forward|downward|upward|glancing_left|glancing_right|closed
+| cast.cast_id.frame_role: subject|object|background|partial|referenced
 | cast.cast_id.emotion: concise emotion state
+| cast.cast_id.emotion_intensity: number 0.0-1.0
 | cast.cast_id.posture: standing|sitting|crouching|kneeling|lying|walking|running|leaning|hunched
+| cast.cast_id.action: present-tense physical action
+| cast.cast_id.movement: subject/body movement or held-still continuity
+| cast.cast_id.acting_cue: playable performance cue for this frame
+| cast.cast_id.voice_quality: silent or concrete vocal texture
 | prop.prop_id.condition: intact|selected|damaged|open
 | prop.prop_id.screen_position: frame_left|frame_center|frame_right|foreground|background
 | prop.prop_id.holder_cast_id: cast_id
@@ -8371,7 +8377,7 @@ SPEAKER NAME
 | location.location_id.lighting_override: current frame lighting condition
 ```
 
-- Include one `cast.cast_id.*` group for every visible cast member in the frame.
+- Include one complete `cast.cast_id.*` group for every visible cast member in the frame.
 - Each `cast.cast_id.*` group must describe exactly one individual cast member.
   Never use one cast field group to stand in for multiple personas.
 - Include prop/location lines whenever a prop is visible or the location state
@@ -10473,6 +10479,11 @@ enforces controlled-vocab enums.
   power resonance. It may repeat across neighboring frames when the
   location is stable, but tune it to the frame's action and keep it
   compatible with `environment.atmosphere.ambient_motion`.
+- If Stage 1 provides `stage1_background_sound`,
+  `stage1_background_action`, `stage1_ambient_motion`, or
+  `stage1_suggested_duration`, treat those as baseline frame-state
+  seeds. Preserve them unless a more precise non-contradictory
+  enrichment is needed.
 - Dialogue frames still need `background.background_sound`, but the
   sound should sit under dialogue and never replace or obscure the
   spoken turn.
@@ -10627,12 +10638,15 @@ enums will reject invalid values.
     "frame_role":       "subject|object|background|partial|referenced",
     "emotion":          "<single word; controlled by minimal vocab>",
     "emotion_intensity": <number 0.0-1.0>,
-    "action":           "<single verb-phrase, present-tense, ≤200 chars>"
+    "action":           "<single verb-phrase, present-tense, ≤200 chars>",
+    "movement":         "<subject/body movement for this frame, or held-still continuity>",
+    "acting_cue":       "<playable performance note for this exact frame>",
+    "voice_quality":    "<silent|low and controlled|breathless|strained|etc.>"
   }
 }
 ```
 
-## The seven sequential decisions
+## The eight sequential decisions
 
 Walk these in order:
 
@@ -10669,6 +10683,14 @@ Walk these in order:
    one word. intensity is 0.0–1.0; vary across the scene's beat
    arc. action is present-tense verb phrase ("observing the
    horizon", "drawing the dagger").
+
+8. **`movement` + `acting_cue` + `voice_quality`** — Stage 1
+   should already provide these as frame-state seeds. Preserve the
+   seed when it is coherent. Tighten it only when it is vague,
+   contradictory, or too generic for image/video generation. Use
+   `voice_quality: silent` for visible non-speaking cast; use a
+   concrete vocal texture only for the speaking/listening beat that
+   needs it.
 
 ## Eye-line geometry rule (mandatory)
 
@@ -10733,6 +10755,7 @@ You receive:
 - `prop_id`, `frame_id` — the exact pair you own
 - the prop's `description` + `narrative_significance` from graph
 - this frame's `frame_contract_shell` + `cast_in_frame`
+- Stage 1 `prop_frame_state_hints` when the outline authored them
 - previous frame's same-prop bundle when it exists
 - the prop's `associated_cast` list (resolves to canonical cast ids)
 
@@ -10771,6 +10794,9 @@ You receive:
 - **`interacting_cast`** — list of cast_ids touching/using the
   prop without holding it. Empty list is valid (presence-only
   field).
+- Stage 1 owns the first prop frame-state seed. Preserve
+  `prop_frame_state_hints` when coherent; only tighten vague values
+  or repair contradictions against `cast_in_frame`.
 
 ## Continuity rules
 
@@ -78312,6 +78338,9 @@ def _build_continuity_deltas(
             "action",
             "posture",
             "emotion",
+            "movement",
+            "acting_cue",
+            "voice_quality",
             "screen_position",
             "facing_direction",
             "looking_at",
@@ -78546,6 +78575,12 @@ def _build_blocking_lines(
         elif state.posture:
             posture = getattr(state.posture, "value", state.posture)
             bits.append(str(posture))
+        if state.movement:
+            bits.append(f"movement {state.movement}")
+        if state.acting_cue:
+            bits.append(f"acting {state.acting_cue}")
+        if state.voice_quality and state.voice_quality != "silent":
+            bits.append(f"voice {state.voice_quality}")
         if state.looking_at:
             # Resolve prop_id or cast_id references so the prompt reads
             # "looking at Kael" / "looking at needle" rather than the
@@ -81530,7 +81565,8 @@ def _parse_marker_fields(marker_content: str) -> dict[str, str]:
 
     Handles: cast:{names} | cam:{dir} | dlg | cast_states:{...} |
     screen_position:{...} | looking_at:{...} | facing_towards:{...} |
-    eye_direction:{...}
+    eye_direction:{...} plus Stage 1 cast frame-state maps such as
+    posture:{cast_id=standing} and voice_quality:{cast_id=silent}
     """
     fields: dict[str, str] = {}
     segments = [s.strip() for s in marker_content.split('|')]
@@ -81655,6 +81691,7 @@ def extract_frame_markers(
 
             cam         = marker_fields.get('cam', '').strip() or None
             is_dialogue = 'dlg' in marker_fields
+            suggested_duration_marker = marker_fields.get('suggested_duration', '').strip()
 
             # Optional per-frame location override. Scenes default to a single
             # `location=` in their header, but individual frames inside the
@@ -81718,6 +81755,14 @@ def extract_frame_markers(
                 name_map,
                 warnings,
             )
+            frame_roles = _parse_named_assignments(marker_fields.get('frame_role', ''), name_map, warnings)
+            frame_postures = _parse_named_assignments(marker_fields.get('posture', ''), name_map, warnings)
+            frame_emotions = _parse_named_assignments(marker_fields.get('emotion', ''), name_map, warnings)
+            frame_emotion_intensity = _parse_named_assignments(marker_fields.get('emotion_intensity', ''), name_map, warnings)
+            frame_actions = _parse_named_assignments(marker_fields.get('action', ''), name_map, warnings)
+            frame_movements = _parse_named_assignments(marker_fields.get('movement', ''), name_map, warnings)
+            frame_acting_cues = _parse_named_assignments(marker_fields.get('acting_cue', ''), name_map, warnings)
+            frame_voice_quality = _parse_named_assignments(marker_fields.get('voice_quality', ''), name_map, warnings)
 
             referenced_cast_ids = _infer_referenced_cast_ids(source_text, cast_name_pairs)
             visible_cast_ids = [cast_id for cast_id in cast_ids if cast_id not in referenced_cast_ids]
@@ -81756,15 +81801,43 @@ def extract_frame_markers(
                     frame_role = CastFrameRole.SUBJECT
                 else:
                     frame_role = CastFrameRole.BACKGROUND
+                authored_role = frame_roles.get(c_id)
+                if authored_role:
+                    try:
+                        frame_role = CastFrameRole(authored_role)
+                    except ValueError:
+                        warnings.append(f"WARN: frame {frame_id}: invalid frame_role '{authored_role}' for {c_id}")
+                authored_posture = frame_postures.get(c_id)
+                posture_value = None
+                if authored_posture:
+                    try:
+                        posture_value = Posture(authored_posture)
+                    except ValueError:
+                        warnings.append(f"WARN: frame {frame_id}: invalid posture '{authored_posture}' for {c_id}")
+                intensity_value = None
+                if frame_emotion_intensity.get(c_id):
+                    try:
+                        intensity_value = float(frame_emotion_intensity[c_id])
+                    except ValueError:
+                        warnings.append(
+                            f"WARN: frame {frame_id}: invalid emotion_intensity '{frame_emotion_intensity[c_id]}' for {c_id}"
+                        )
                 cs = CastFrameState(
                     cast_id=c_id,
                     frame_id=frame_id,
                     frame_role=frame_role,
                     active_state_tag=active_tag,
+                    action=frame_actions.get(c_id),
+                    movement=frame_movements.get(c_id),
+                    acting_cue=frame_acting_cues.get(c_id),
+                    voice_quality=frame_voice_quality.get(c_id),
+                    posture=posture_value,
                     screen_position=frame_screen_position.get(c_id),
                     looking_at=frame_looking_at.get(c_id),
                     facing_direction=frame_facing.get(c_id),
                     eye_direction=frame_eye_direction.get(c_id),
+                    emotion=frame_emotions.get(c_id),
+                    emotion_intensity=intensity_value,
                     provenance=_make_provenance(prov_text),
                 )
                 frame_cast_states.append(cs)
@@ -81781,11 +81854,23 @@ def extract_frame_markers(
                 location_id=frame_location_id or None,
                 time_of_day=current_time_of_day,
                 cast_states=frame_cast_states,
-                background=FrameBackground(camera_facing=cam),
+                background=FrameBackground(
+                    camera_facing=cam,
+                    background_sound=marker_fields.get('background_sound', '').strip() or None,
+                    background_action=marker_fields.get('background_action', '').strip() or None,
+                ),
                 provenance=_make_provenance(
                     source_text[:200] if source_text else marker_content or "(cc_parser)"
                 ),
             )
+            if suggested_duration_marker:
+                try:
+                    frame_node.suggested_duration = int(float(suggested_duration_marker))
+                except ValueError:
+                    warnings.append(f"WARN: frame {frame_id}: invalid suggested_duration '{suggested_duration_marker}'")
+            ambient_motion = marker_fields.get('ambient_motion', '').strip()
+            if ambient_motion:
+                frame_node.environment.atmosphere.ambient_motion = ambient_motion
             frames.append(frame_node)
 
             # Register frame with its scene
@@ -91062,7 +91147,8 @@ node, each with exactly ONE narrow job:
     PerCastBundleWriter × N_cast_in_frame_pairs (~50 × 4 ≈ 200)
        — cast.<cast_id>.{screen_position, facing_direction, eye_direction,
                           looking_at, posture, frame_role, emotion,
-                          emotion_intensity, action} for one (cast, frame)
+                          emotion_intensity, action, movement,
+                          acting_cue, voice_quality} for one (cast, frame)
     PerPropBundleWriter × N_prop_in_frame_pairs (~50 × 1 ≈ 50)
        — prop.<prop_id>.{frame_role, screen_position, holder_cast_id,
                           condition, interacting_cast}
@@ -91208,6 +91294,35 @@ DIALOGUE_COVERAGE_VOCAB = ["none", "primary", "reaction", "listener", "under_dia
 VISUAL_FLOW_VOCAB = ["establishment", "motion", "dialogue", "reaction", "action", "weight"]
 CAM_DIRECTION_VOCAB = ["north", "south", "east", "west", "above", "low"]
 
+CAST_FRAME_STATE_MAP_FIELDS = (
+    "frame_role",
+    "posture",
+    "emotion",
+    "emotion_intensity",
+    "action",
+    "movement",
+    "acting_cue",
+    "voice_quality",
+)
+
+PROP_FRAME_STATE_MAP_FIELDS = (
+    "prop_frame_role",
+    "prop_screen_position",
+    "prop_holder_cast_id",
+    "prop_condition",
+)
+
+GENERIC_CAST_FRAME_STATE_VALUES = {
+    "neutral",
+    "0.5",
+    "standing",
+    "holds position in the frame",
+    "holds continuity position",
+    "play the beat clearly",
+    "silent",
+    "present in frame",
+}
+
 
 def _normalize_stage1_screen_position(value: Any, fallback_index: int = 0) -> str:
     raw = str(value or "").strip()
@@ -91295,6 +91410,46 @@ def _fill_stage1_frame_maps(
     }
 
 
+def _fill_stage1_cast_frame_state_maps(
+    cast_ids: list[str],
+    *,
+    has_dialogue: bool,
+    description: str = "",
+    maps: dict[str, dict[str, str]] | None = None,
+) -> dict[str, dict[str, str]]:
+    filled = {
+        key: dict((maps or {}).get(key) or {})
+        for key in CAST_FRAME_STATE_MAP_FIELDS
+    }
+    for index, cast_id in enumerate(cast_ids):
+        is_primary = index == 0
+        filled["frame_role"].setdefault(
+            cast_id,
+            "subject" if is_primary else ("object" if has_dialogue else "background"),
+        )
+        filled["posture"].setdefault(cast_id, "standing")
+        filled["emotion"].setdefault(cast_id, "focused" if is_primary else "attentive")
+        filled["emotion_intensity"].setdefault(cast_id, "0.6" if is_primary else "0.45")
+        action_seed = description.strip() or "holds position in the frame"
+        filled["action"].setdefault(
+            cast_id,
+            action_seed[:180] if is_primary else "reacts within the frame",
+        )
+        filled["movement"].setdefault(
+            cast_id,
+            "motivated action beat" if is_primary and action_seed else "holds continuity position",
+        )
+        filled["acting_cue"].setdefault(
+            cast_id,
+            "play the beat cleanly without breaking continuity" if is_primary else "listen and react to the primary beat",
+        )
+        filled["voice_quality"].setdefault(
+            cast_id,
+            "clear and grounded" if has_dialogue and is_primary else "silent",
+        )
+    return filled
+
+
 # ─── Option-1 deterministic stubs ──────────────────────────────────────────
 # Parity is structurally guaranteed: every parsed marker gets a
 # FRAME_CONTRACT. If the Tier-2 LLM call fails (network, schema,
@@ -91341,7 +91496,17 @@ def _stub_frame_contract(
     pov_owner = cast_in_frame[0] if cast_in_frame else "observer"
     visual_flow = "dialogue" if has_dlg else ("establishment" if lf == 1 else "motion")
     focus = "character" if cast_in_frame else "environment"
-    background_sound = _default_background_sound(scene, marker, {})
+    background_sound = str(marker.get("background_sound") or "").strip() or _default_background_sound(scene, marker, {})
+    background_action = str(marker.get("background_action") or "").strip() or "ambient"
+    ambient_motion = str(marker.get("ambient_motion") or "").strip() or _default_ambient_motion(
+        scene,
+        marker,
+        {"background": {"background_sound": background_sound}},
+    )
+    try:
+        suggested_duration = int(str(marker.get("suggested_duration") or "").strip() or "4")
+    except ValueError:
+        suggested_duration = 4
 
     return {
         "frame_id": frame_id,
@@ -91353,7 +91518,7 @@ def _stub_frame_contract(
             f"in {scene.get('location') or 'location'}; "
             f"camera-direction {cam}; mood {mood_csv or 'neutral'}"
         ),
-        "suggested_duration": 4,
+        "suggested_duration": suggested_duration,
         "visual_flow_element": visual_flow,
         "emotional_arc": "static",
         "composition": {
@@ -91375,11 +91540,7 @@ def _stub_frame_contract(
             },
             "atmosphere": {
                 "weather": scene.get("time_of_day") or "indoor",
-                "ambient_motion": _default_ambient_motion(
-                    scene,
-                    marker,
-                    {"background": {"background_sound": background_sound}},
-                ),
+                "ambient_motion": ambient_motion,
             },
             "materials_present": ["scene environment"],
             "foreground_objects": "subject in foreground",
@@ -91388,7 +91549,7 @@ def _stub_frame_contract(
         },
         "background": {
             "visible_description": scene.get("location") or "scene location",
-            "background_action": "ambient",
+            "background_action": background_action,
             "background_sound": background_sound,
             "background_music": "diegetic",
             "depth_layers": "near, mid, far",
@@ -91425,6 +91586,7 @@ def _stub_cast_bundle(
     looking_at = (marker.get("looking_at_map") or {}).get(cast_id, "scene")
     facing = (marker.get("facing_towards_map") or {}).get(cast_id, "forward")
     eye = (marker.get("eye_direction_map") or {}).get(cast_id, "forward")
+    stage1_maps = marker.get("cast_frame_state_maps") if isinstance(marker.get("cast_frame_state_maps"), dict) else {}
 
     screen_position = screen_position if screen_position in SCREEN_POS_VOCAB else ""
     facing = facing if facing in FACING_VOCAB else "forward"
@@ -91439,6 +91601,16 @@ def _stub_cast_bundle(
     else:
         frame_role = "subject" if is_first else "background"
 
+    def _hint(field: str, default: str) -> str:
+        values = stage1_maps.get(field) if isinstance(stage1_maps.get(field), dict) else {}
+        value = str((values or {}).get(cast_id) or "").strip()
+        return value or default
+
+    try:
+        emotion_intensity = float(_hint("emotion_intensity", "0.5") or 0.5)
+    except ValueError:
+        emotion_intensity = 0.5
+
     return {
         "cast_id": cast_id,
         "frame_id": frame_id,
@@ -91447,11 +91619,14 @@ def _stub_cast_bundle(
             "facing_direction": facing,
             "eye_direction": eye,
             "looking_at": looking_at[:80] if looking_at else "scene",
-            "posture": "standing",
-            "frame_role": frame_role,
-            "emotion": "neutral",
-            "emotion_intensity": 0.5,
-            "action": f"present in frame ({cast_states.get(cast_id, 'base')} state)",
+            "posture": _hint("posture", "standing"),
+            "frame_role": _hint("frame_role", frame_role),
+            "emotion": _hint("emotion", "neutral"),
+            "emotion_intensity": emotion_intensity,
+            "action": _hint("action", f"present in frame ({cast_states.get(cast_id, 'base')} state)")[:200],
+            "movement": _hint("movement", "holds continuity position")[:160],
+            "acting_cue": _hint("acting_cue", "play the beat clearly")[:200],
+            "voice_quality": _hint("voice_quality", "silent")[:120],
         },
         "_stub": True,
     }
@@ -91494,6 +91669,11 @@ def _stub_stager(scene: dict[str, Any]) -> dict[str, Any]:
             "looking_at_map": {primary_cast: "scene"} if cast_in_scene else {},
             "facing_towards_map": {primary_cast: face_for_primary} if cast_in_scene else {},
             "eye_direction_map": {primary_cast: eye_for_primary} if cast_in_scene else {},
+            "cast_frame_state_maps": _fill_stage1_cast_frame_state_maps(
+                cast_in_scene if cast_in_scene else [primary_cast],
+                has_dialogue=(i == frame_count // 2),
+                description="fallback scene staging",
+            ),
             "has_dialogue": (i == frame_count // 2),
         })
     return {"scene_id": sid, "markers": markers, "_stub": True}
@@ -91525,14 +91705,21 @@ def _stub_prop_bundle(
     marker: dict[str, Any],
 ) -> dict[str, Any]:
     """Deterministic per-prop bundle."""
+    stage1_maps = marker.get("prop_frame_state_maps") if isinstance(marker.get("prop_frame_state_maps"), dict) else {}
+
+    def _hint(field: str, default: str) -> str:
+        values = stage1_maps.get(field) if isinstance(stage1_maps.get(field), dict) else {}
+        value = str((values or {}).get(prop_id) or "").strip()
+        return value or default
+
     return {
         "prop_id": prop_id,
         "frame_id": frame_id,
         "fields": {
-            "frame_role": "passive_present",
-            "screen_position": "midground",
-            "holder_cast_id": "",
-            "condition": "intact",
+            "frame_role": _hint("prop_frame_role", "passive_present"),
+            "screen_position": _hint("prop_screen_position", "midground"),
+            "holder_cast_id": _hint("prop_holder_cast_id", ""),
+            "condition": _hint("prop_condition", "intact"),
             "interacting_cast": [],
         },
         "_stub": True,
@@ -92339,6 +92526,14 @@ def _frame_blueprint_from_fields(
         facing_towards_map=_parse_assignment_map(fields.get("facing_towards") or fields.get("facing") or ""),
         eye_direction_map=_parse_assignment_map(fields.get("eye_direction") or fields.get("eyes") or ""),
     )
+    cast_frame_state_maps = {
+        key: _parse_assignment_map(fields.get(key) or "")
+        for key in CAST_FRAME_STATE_MAP_FIELDS
+    }
+    prop_frame_state_maps = {
+        key: _parse_assignment_map(fields.get(key) or "")
+        for key in PROP_FRAME_STATE_MAP_FIELDS
+    }
 
     return {
         "scene_id": fields.get("scene") or fields.get("scene_id") or scene_id,
@@ -92357,6 +92552,12 @@ def _frame_blueprint_from_fields(
         "looking_at_map": frame_maps["looking_at_map"],
         "facing_towards_map": frame_maps["facing_towards_map"],
         "eye_direction_map": frame_maps["eye_direction_map"],
+        "cast_frame_state_maps": cast_frame_state_maps,
+        "prop_frame_state_maps": prop_frame_state_maps,
+        "background_sound": str(fields.get("background_sound") or fields.get("sfx") or "").strip(),
+        "background_action": str(fields.get("background_action") or "").strip(),
+        "ambient_motion": str(fields.get("ambient_motion") or "").strip(),
+        "suggested_duration": str(fields.get("suggested_duration") or fields.get("duration") or "").strip(),
         "has_dialogue": has_dialogue,
         "dialogue": dialogue_hint,
         "dialogue_lines": dialogue_records,
@@ -92470,6 +92671,12 @@ def _markers_from_stage1_frame_blueprints(scene: dict[str, Any]) -> list[dict[st
             facing_towards_map=blueprint.get("facing_towards_map") if isinstance(blueprint.get("facing_towards_map"), dict) else ({primary: "forward"} if primary else {}),
             eye_direction_map=blueprint.get("eye_direction_map") if isinstance(blueprint.get("eye_direction_map"), dict) else ({primary: "forward"} if primary else {}),
         )
+        cast_frame_state_maps = _fill_stage1_cast_frame_state_maps(
+            cast_ids,
+            has_dialogue=bool(blueprint.get("has_dialogue")),
+            description=str(blueprint.get("description") or "").strip(),
+            maps=blueprint.get("cast_frame_state_maps") if isinstance(blueprint.get("cast_frame_state_maps"), dict) else {},
+        )
         markers.append({
             "local_frame": local_frame,
             "cast_in_frame": cast_ids,
@@ -92479,11 +92686,17 @@ def _markers_from_stage1_frame_blueprints(scene: dict[str, Any]) -> list[dict[st
             "looking_at_map": frame_maps["looking_at_map"],
             "facing_towards_map": frame_maps["facing_towards_map"],
             "eye_direction_map": frame_maps["eye_direction_map"],
+            "cast_frame_state_maps": cast_frame_state_maps,
+            "prop_frame_state_maps": blueprint.get("prop_frame_state_maps") if isinstance(blueprint.get("prop_frame_state_maps"), dict) else {},
             "cast_states_map": blueprint.get("cast_states_map") if isinstance(blueprint.get("cast_states_map"), dict) else {},
             "has_dialogue": bool(blueprint.get("has_dialogue")),
             "description": str(blueprint.get("description") or "").strip(),
             "shot_type_tag": str(blueprint.get("shot_type_tag") or "").strip(),
             "location": str(blueprint.get("location") or "").strip(),
+            "background_sound": str(blueprint.get("background_sound") or "").strip(),
+            "background_action": str(blueprint.get("background_action") or "").strip(),
+            "ambient_motion": str(blueprint.get("ambient_motion") or "").strip(),
+            "suggested_duration": str(blueprint.get("suggested_duration") or "").strip(),
             "dialogue": str(blueprint.get("dialogue") or "").strip(),
             "dialogue_lines": blueprint.get("dialogue_lines") if isinstance(blueprint.get("dialogue_lines"), list) else [],
             "blocking": str(blueprint.get("blocking") or "").strip(),
@@ -92943,6 +93156,11 @@ async def _run_frame_contract_writer(
         f"stage1_location_override: {marker.get('location','')}\n"
         f"stage1_blocking: {marker.get('blocking','')}\n"
         f"stage1_dialogue_hint: {marker.get('dialogue','')}\n"
+        f"stage1_background_sound: {marker.get('background_sound','')}\n"
+        f"stage1_background_action: {marker.get('background_action','')}\n"
+        f"stage1_ambient_motion: {marker.get('ambient_motion','')}\n"
+        f"stage1_suggested_duration: {marker.get('suggested_duration','')}\n"
+        f"stage1_cast_frame_state_maps: {_json_excerpt(marker.get('cast_frame_state_maps'), 1200)}\n"
         f"\n## Prose context (atmosphere only — do not narrate)\n"
         f"{prose_excerpt}\n"
         f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:900]}\n"
@@ -92974,7 +93192,8 @@ def _per_cast_bundle_schema(cast_id: str) -> dict[str, Any]:
                 "additionalProperties": False,
                 "required": ["screen_position", "facing_direction", "eye_direction",
                              "looking_at", "posture", "frame_role",
-                             "emotion", "emotion_intensity", "action"],
+                             "emotion", "emotion_intensity", "action",
+                             "movement", "acting_cue", "voice_quality"],
                 "properties": {
                     "screen_position": {"type": "string", "enum": SCREEN_POS_VOCAB},
                     "facing_direction": {"type": "string", "enum": FACING_VOCAB},
@@ -92985,6 +93204,9 @@ def _per_cast_bundle_schema(cast_id: str) -> dict[str, Any]:
                     "emotion": {"type": "string", "minLength": 1, "maxLength": 40},
                     "emotion_intensity": {"type": "number", "minimum": 0.0, "maximum": 1.0},
                     "action": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "movement": {"type": "string", "minLength": 1, "maxLength": 160},
+                    "acting_cue": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "voice_quality": {"type": "string", "minLength": 1, "maxLength": 120},
                 },
             },
         },
@@ -93010,6 +93232,11 @@ async def _run_per_cast_bundle(
     looking_at_hint = (marker.get("looking_at_map") or {}).get(cast_id, "")
     facing_hint = (marker.get("facing_towards_map") or {}).get(cast_id, "")
     eye_hint = (marker.get("eye_direction_map") or {}).get(cast_id, "")
+    stage1_cast_state_hints = {
+        field: ((marker.get("cast_frame_state_maps") or {}).get(field) or {}).get(cast_id, "")
+        for field in CAST_FRAME_STATE_MAP_FIELDS
+        if isinstance((marker.get("cast_frame_state_maps") or {}).get(field), dict)
+    }
     prev_block = ""
     if previous_bundle:
         prev_block = "\n## Previous frame's same-cast bundle\n" + json.dumps(previous_bundle.get("fields", {}), indent=2)[:600]
@@ -93037,6 +93264,8 @@ async def _run_per_cast_bundle(
         f"looking_at: {looking_at_hint}\n"
         f"facing: {facing_hint}\n"
         f"eye_direction: {eye_hint}\n"
+        f"cast_frame_state_hints: {json.dumps(stage1_cast_state_hints, ensure_ascii=False)}\n"
+        f"Use Stage 1 cast_frame_state_hints as the baseline. Preserve them unless the local frame context requires a clearer, non-contradictory enrichment.\n"
         + prev_block
     )
     async with sem:
@@ -93089,6 +93318,11 @@ async def _run_per_prop_bundle(
     system_prompt: str,
 ) -> dict[str, Any]:
     schema = _per_prop_bundle_schema(prop_id)
+    stage1_prop_state_hints = {
+        source_field: ((marker.get("prop_frame_state_maps") or {}).get(source_field) or {}).get(prop_id, "")
+        for source_field in PROP_FRAME_STATE_MAP_FIELDS
+        if isinstance((marker.get("prop_frame_state_maps") or {}).get(source_field), dict)
+    }
     prev_block = ""
     if previous_bundle:
         prev_block = "\n## Previous frame's same-prop bundle\n" + json.dumps(previous_bundle.get("fields", {}), indent=2)[:400]
@@ -93100,6 +93334,8 @@ async def _run_per_prop_bundle(
         f"\n## Frame context\n"
         f"cast_in_frame: {marker.get('cast_in_frame', [])}\n"
         f"stage1_frame_description: {marker.get('description','')}\n"
+        f"prop_frame_state_hints: {json.dumps(stage1_prop_state_hints, ensure_ascii=False)}\n"
+        f"Use Stage 1 prop_frame_state_hints as the baseline. Preserve them unless a clearer, non-contradictory enrichment is needed.\n"
         f"directing.beat_turn: {(contract_shell.get('directing') or {}).get('beat_turn','')}\n"
         + prev_block
     )
@@ -93618,6 +93854,9 @@ def _ensure_bundle_completeness(
         "emotion": "neutral",
         "emotion_intensity": 0.5,
         "action": "holds position in the frame",
+        "movement": "holds continuity position",
+        "acting_cue": "play the beat clearly",
+        "voice_quality": "silent",
     }
     cast_vocab = {
         "screen_position": SCREEN_POS_VOCAB,
@@ -93725,6 +93964,64 @@ def _ensure_bundle_completeness(
             )
 
 
+def _apply_stage1_frame_state_hints(
+    marker_by_frame: dict[str, dict[str, Any]],
+    cast_by_pair: dict[tuple[str, str], dict[str, Any]],
+    prop_by_frame: dict[str, dict[str, dict[str, Any]]],
+    sensitivities: list[dict[str, Any]],
+) -> None:
+    """Use Stage 1 outline fields as baseline frame states."""
+    def _should_apply_stage1_hint(current: Any) -> bool:
+        if _is_blank_value(current):
+            return True
+        normalized = str(current).strip().lower()
+        return normalized in GENERIC_CAST_FRAME_STATE_VALUES or normalized.startswith("present in frame")
+
+    for frame_id, marker in marker_by_frame.items():
+        cast_maps = marker.get("cast_frame_state_maps") if isinstance(marker.get("cast_frame_state_maps"), dict) else {}
+        for cast_id in marker.get("cast_in_frame") or []:
+            cast_id = str(cast_id)
+            bundle = cast_by_pair.get((frame_id, cast_id))
+            if not bundle:
+                continue
+            fields = _bundle_fields(bundle)
+            for field in CAST_FRAME_STATE_MAP_FIELDS:
+                field_map = cast_maps.get(field) if isinstance(cast_maps.get(field), dict) else {}
+                value = str((field_map or {}).get(cast_id) or "").strip()
+                if value and _should_apply_stage1_hint(fields.get(field)):
+                    _apply_bundle_value(
+                        bundle, field, value, sensitivities,
+                        agent_id="stage1_frame_state_seed",
+                        kind="stage1_preservation",
+                        severity="medium",
+                        reason="Stage 1 outline authored this cast frame-state field; preserving it before Stage 2 completeness repair.",
+                    )
+
+        prop_maps = marker.get("prop_frame_state_maps") if isinstance(marker.get("prop_frame_state_maps"), dict) else {}
+        for prop_id in marker.get("prop_in_frame") or []:
+            prop_id = str(prop_id)
+            bundle = (prop_by_frame.get(frame_id) or {}).get(prop_id)
+            if not bundle:
+                continue
+            fields = _bundle_fields(bundle)
+            for source_field, target_field in (
+                ("prop_frame_role", "frame_role"),
+                ("prop_screen_position", "screen_position"),
+                ("prop_holder_cast_id", "holder_cast_id"),
+                ("prop_condition", "condition"),
+            ):
+                field_map = prop_maps.get(source_field) if isinstance(prop_maps.get(source_field), dict) else {}
+                value = str((field_map or {}).get(prop_id) or "").strip()
+                if value and _is_blank_value(fields.get(target_field)):
+                    _apply_bundle_value(
+                        bundle, target_field, value, sensitivities,
+                        agent_id="stage1_frame_state_seed",
+                        kind="stage1_preservation",
+                        severity="medium",
+                        reason="Stage 1 outline authored this prop frame-state field; preserving it before Stage 2 completeness repair.",
+                    )
+
+
 def _marker_dialogue_required_duration(marker: dict[str, Any]) -> int:
     duration = _coerce_duration_seconds(marker.get("_dialogue_required_duration"))
     if duration is not None:
@@ -93820,6 +94117,7 @@ def _run_rep_coordination_wave(
         if marker.get("has_dialogue")
     }
 
+    _apply_stage1_frame_state_hints(marker_by_frame, cast_by_pair, prop_by_frame, sensitivities)
     _ensure_bundle_completeness(cast_bundles, prop_bundles, frame_cast, sensitivities)
 
     for frame_id, contract in contract_by_frame.items():
@@ -94206,6 +94504,9 @@ def _run_rep_coordination_wave(
             "looking_at": _bundle_fields(bundle).get("looking_at"),
             "frame_role": _bundle_fields(bundle).get("frame_role"),
             "emotion": _bundle_fields(bundle).get("emotion"),
+            "movement": _bundle_fields(bundle).get("movement"),
+            "acting_cue": _bundle_fields(bundle).get("acting_cue"),
+            "voice_quality": _bundle_fields(bundle).get("voice_quality"),
         }
         for bundle in cast_bundles if isinstance(bundle, dict)
     ]
@@ -94334,6 +94635,15 @@ def _scene_tag_line(scene: dict[str, Any]) -> str:
     return f"///SCENE: {' | '.join(pieces)}\n"
 
 
+def _marker_assignment_csv(mapping: dict[str, Any]) -> str:
+    parts: list[str] = []
+    for key, value in mapping.items():
+        clean_value = re.sub(r"[\n\r|,]+", " ", str(value or "")).strip()
+        if key and clean_value:
+            parts.append(f"{key}={clean_value}")
+    return ",".join(parts)
+
+
 def _render_marker_line(sid: str, marker: dict[str, Any]) -> str:
     cast_csv = ",".join(marker.get("cast_in_frame") or [])
     cam = marker.get("cam_direction", "")
@@ -94351,12 +94661,32 @@ def _render_marker_line(sid: str, marker: dict[str, Any]) -> str:
     loc = str(marker.get("location") or "").strip()
     loc_part = f" | loc:{loc}" if loc else ""
     states_part = f" | cast_states:{states_csv}" if states_csv else ""
+    cast_state_parts: list[str] = []
+    cast_frame_state_maps = marker.get("cast_frame_state_maps") if isinstance(marker.get("cast_frame_state_maps"), dict) else {}
+    for field in CAST_FRAME_STATE_MAP_FIELDS:
+        csv = _marker_assignment_csv(cast_frame_state_maps.get(field) or {})
+        if csv:
+            cast_state_parts.append(f" | {field}:{csv}")
+    prop_state_parts: list[str] = []
+    prop_frame_state_maps = marker.get("prop_frame_state_maps") if isinstance(marker.get("prop_frame_state_maps"), dict) else {}
+    for field in PROP_FRAME_STATE_MAP_FIELDS:
+        csv = _marker_assignment_csv(prop_frame_state_maps.get(field) or {})
+        if csv:
+            prop_state_parts.append(f" | {field}:{csv}")
+    frame_state_parts: list[str] = []
+    for field in ("background_sound", "background_action", "ambient_motion", "suggested_duration"):
+        value = str(marker.get(field) or "").strip()
+        if value:
+            clean_value = re.sub(r"[\n\r|]+", " ", value).strip()
+            frame_state_parts.append(f" | {field}:{clean_value}")
     return (
         f"/// cast:{cast_csv} | cam:{cam} | "
         f"screen_position:{screen_csv} | "
         f"looking_at:{look_csv} | "
         f"facing_towards:{face_csv} | "
-        f"eye_direction:{eye_csv}{states_part}{loc_part}{dlg}\n"
+        f"eye_direction:{eye_csv}"
+        f"{''.join(cast_state_parts)}{''.join(prop_state_parts)}"
+        f"{''.join(frame_state_parts)}{states_part}{loc_part}{dlg}\n"
     )
 
 
@@ -94428,7 +94758,8 @@ def _render_frame_contract(
         f = bundle.get("fields") or {}
         for fk in ("screen_position", "facing_direction", "eye_direction",
                    "looking_at", "posture", "frame_role", "emotion",
-                   "emotion_intensity", "action"):
+                   "emotion_intensity", "action", "movement",
+                   "acting_cue", "voice_quality"):
             if fk in f:
                 lines.append(f"| cast.{cid}.{fk}: {f[fk]}")
 
@@ -99978,8 +100309,14 @@ REQUIRED_CAST_CONTRACT_KEYS = [REDACTED]
     "looking_at",
     "facing_direction",
     "eye_direction",
+    "frame_role",
     "emotion",
+    "emotion_intensity",
     "posture",
+    "action",
+    "movement",
+    "acting_cue",
+    "voice_quality",
 }
 
 REQUIRED_PROP_CONTRACT_KEYS = [REDACTED]
@@ -102505,6 +102842,9 @@ def pose_state_from_cast_state(
         ("eye_direction", cast_state.eye_direction),
         ("looking_at", cast_state.looking_at),
         ("emotion", cast_state.emotion),
+        ("movement", getattr(cast_state, "movement", None)),
+        ("acting_cue", getattr(cast_state, "acting_cue", None)),
+        ("voice_quality", getattr(cast_state, "voice_quality", None)),
         ("state_tag", cast_state.active_state_tag if cast_state.active_state_tag != "base" else ""),
         ("clothing_state", cast_state.clothing_state if cast_state.clothing_state != "base" else ""),
     ):
@@ -105441,6 +105781,9 @@ class CastFrameState(BaseModel):
 
     # Physical state at this moment
     action: Optional[str] = None            # "crosses_to_window", "grips_door_frame"
+    movement: Optional[str] = None          # "steps closer", "holds still", "turns toward window"
+    acting_cue: Optional[str] = None        # "hide the fear until the last beat"
+    voice_quality: Optional[str] = None     # "silent", "low and controlled", "breathless"
     posture: Optional[Posture] = None
     facing_direction: Optional[str] = None  # "toward_camera", "away", "profile_left"
     spatial_position: Optional[str] = None  # "center_frame", "foreground_left", "background"
@@ -123091,6 +123434,12 @@ def _rehydrate_phase_3_from_manifest(project_dir: Path, graph) -> int:
                     continue
                 if key == "action":
                     state.action = value
+                elif key == "movement":
+                    state.movement = value
+                elif key == "acting_cue":
+                    state.acting_cue = value
+                elif key == "voice_quality":
+                    state.voice_quality = value
                 elif key == "screen_position":
                     state.screen_position = value
                 elif key == "facing_direction":
@@ -124865,6 +125214,40 @@ def _phase1_frame_cast_maps(
     )
 
 
+def _phase1_frame_cast_state_maps(
+    cast_ids: list[str],
+    frame_index: int,
+    *,
+    has_dialogue: bool = False,
+    description: str = "",
+) -> dict[str, str]:
+    field_parts: dict[str, list[str]] = {
+        "frame_role": [],
+        "posture": [],
+        "emotion": [],
+        "emotion_intensity": [],
+        "action": [],
+        "movement": [],
+        "acting_cue": [],
+        "voice_quality": [],
+    }
+    action_seed = re.sub(r"[\n\r|,]+", " ", description or "holds continuity position").strip()
+    for index, cast_id in enumerate(cast_ids):
+        is_primary = index == 0
+        role = "subject" if is_primary else ("object" if has_dialogue else "background")
+        field_parts["frame_role"].append(f"{cast_id}={role}")
+        field_parts["posture"].append(f"{cast_id}=standing")
+        field_parts["emotion"].append(f"{cast_id}={'focused' if is_primary else 'attentive'}")
+        field_parts["emotion_intensity"].append(f"{cast_id}={'0.6' if is_primary else '0.45'}")
+        field_parts["action"].append(f"{cast_id}={(action_seed if is_primary else 'reacts within the frame')[:180]}")
+        field_parts["movement"].append(f"{cast_id}={'motivated action beat' if is_primary else 'holds continuity position'}")
+        field_parts["acting_cue"].append(
+            f"{cast_id}={'play the beat cleanly' if is_primary else 'listen and react'}"
+        )
+        field_parts["voice_quality"].append(f"{cast_id}={'clear and grounded' if has_dialogue and is_primary else 'silent'}")
+    return {key: ",".join(parts) for key, parts in field_parts.items()}
+
+
 def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]:
     """Use scene_map.json as a structural backstop for truncated Stage 1 output."""
     skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
@@ -125055,6 +125438,12 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
             else:
                 description = "Advance the source-mapped action while preserving separate cast positions and continuity"
                 shot = "medium_two_shot" if len(cast_ids) >= 2 else "medium"
+            cast_state_maps = _phase1_frame_cast_state_maps(
+                cast_ids,
+                frame_index,
+                has_dialogue=has_dialogue,
+                description=description,
+            )
             scene_blocks.append(
                 f"///FRAME: scene={scene_id} | local_frame={frame_index} | "
                 f"camera={camera_cycle[(frame_index - 1) % len(camera_cycle)]} | "
@@ -125062,6 +125451,17 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
                 f"cast={cast_csv} | props={prop_csv} | "
                 f"screen_position={screen_map} | looking_at={looking_map} | "
                 f"facing_towards={facing_map} | eye_direction={eye_map} | "
+                f"frame_role={cast_state_maps['frame_role']} | "
+                f"posture={cast_state_maps['posture']} | "
+                f"emotion={cast_state_maps['emotion']} | "
+                f"emotion_intensity={cast_state_maps['emotion_intensity']} | "
+                f"action={cast_state_maps['action']} | "
+                f"movement={cast_state_maps['movement']} | "
+                f"acting_cue={cast_state_maps['acting_cue']} | "
+                f"voice_quality={cast_state_maps['voice_quality']} | "
+                f"background_sound=steady location room tone | "
+                f"background_action=ambient continuity | "
+                f"ambient_motion=subtle atmospheric movement | "
                 f"has_dialogue={'true' if has_dialogue else 'false'} | "
                 f"dialogue={_phase1_tag_value(dialogue_hint) if dialogue_hint else 'none'} | "
                 f"description={_phase1_tag_value(description)}"
@@ -125236,6 +125636,22 @@ def _parse_scene_tag_fields(scene_body: str) -> dict[str, str]:
     return fields
 
 
+def _parse_marker_assignment_for_cast(raw: str, cast_id: str) -> str:
+    for item in (raw or "").split(","):
+        item = item.strip()
+        if not item:
+            continue
+        if "=" in item:
+            key, _, value = item.partition("=")
+        elif ":" in item:
+            key, _, value = item.partition(":")
+        else:
+            continue
+        if key.strip() == cast_id:
+            return value.strip()
+    return ""
+
+
 def _stub_frame_contract_for_legacy(
     scene_id: str,
     scene_fields: dict[str, str],
@@ -125318,6 +125734,25 @@ def _stub_frame_contract_for_legacy(
         f"| dialogue.coverage_anchor: {coverage_anchor}",
         "| _stub: true",
     ]
+    for cast_id in cast_list:
+        defaults = {
+            "screen_position": "frame_center",
+            "facing_direction": "forward",
+            "eye_direction": "forward",
+            "looking_at": "scene",
+            "posture": "standing",
+            "frame_role": "subject" if cast_id == pov_owner else "background",
+            "emotion": "neutral",
+            "emotion_intensity": "0.5",
+            "action": f"present in frame {local_frame}",
+            "movement": "holds continuity position",
+            "acting_cue": "play the beat clearly",
+            "voice_quality": "silent",
+        }
+        for field, default in defaults.items():
+            source_key = "facing_towards" if field == "facing_direction" else field
+            value = _parse_marker_assignment_for_cast(marker_fields.get(source_key, ""), cast_id) or default
+            lines.append(f"| cast.{cast_id}.{field}: {value}")
     return "\n".join(lines) + "\n"
 
 
@@ -125790,7 +126225,8 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
         "- If source_files/context_review.md exists, treat it as operator-provided Context_Review input from the Idea tab. Preserve its entity ids, names, /:description summaries, and image_path hints when they fit the source; reconcile contradictions with the uploaded story instead of dropping the operator hint silently.\n"
         "- Every ///CAST, ///LOCATION, ///PROP, and every embedded //:variants or //:sublocations record must include /:description as a brief natural-language summary of that entity or state in this story.\n"
         "- Every scene section must include exact Stage 1 frame blueprints as ///FRAME tags. One ///FRAME tag equals one intended graph frame; Stage 2 may enrich it but must not invent the scene's frame count.\n"
-        "- Do not write legacy numbered [camera: ...] beat lines. Convert every camera beat into ///FRAME: scene=scene_XX | local_frame=N | camera=... | shot_type_tag=... | location=loc_... | cast=cast_id[:state_tag],... | props=prop_id,... | has_dialogue=true|false | dialogue=... | description=...\n"
+        "- Stage 1 owns the baseline frame states. Every ///FRAME must include per-visible-cast maps for screen_position, looking_at, facing_towards, eye_direction, frame_role, posture, emotion, emotion_intensity, action, movement, acting_cue, and voice_quality, plus frame background_sound/background_action/ambient_motion when knowable. Stage 2 may enrich weak values, not create the first state from nothing.\n"
+        "- Do not write legacy numbered [camera: ...] beat lines. Convert every camera beat into ///FRAME: scene=scene_XX | local_frame=N | camera=... | shot_type_tag=... | location=loc_... | cast=cast_id[:state_tag],... | props=prop_id,... | screen_position=cast_id=... | looking_at=cast_id=... | facing_towards=cast_id=... | eye_direction=cast_id=... | frame_role=cast_id=... | posture=cast_id=... | emotion=cast_id=... | emotion_intensity=cast_id=... | action=cast_id=... | movement=cast_id=... | acting_cue=cast_id=... | voice_quality=cast_id=... | background_sound=... | background_action=... | ambient_motion=... | has_dialogue=true|false | dialogue=... | description=...\n"
         "- One cast ID equals one persona/body/voice/continuity track. Split Reporter 1 and Reporter 2 into separate ///CAST tags; named individuals such as Zane must have their own ///CAST tag.\n"
         "- Never use aggregate cast IDs such as cast_reporters, cast_team, cast_all, cast_all_rangers, cast_crowd, cast_students, or cast_guards. True crowds are background action, not cast entities.\n"
         "- If you claim N scenes, you must emit N distinct explicit ///SCENE blocks and N distinct scene sections.\n"
@@ -126210,7 +126646,8 @@ def _spawn_prose_worker(scene_num: int, *, prompt_file: str, dry_run: bool, coor
         "environment.atmosphere.ambient_motion, background.visible_description/background_action/background_sound/depth_layers, "
         "suggested_duration, directing.dramatic_purpose/beat_turn/pov_owner/viewer_knowledge_delta/"
         "tension_source/camera_motivation/movement_motivation, dialogue.coverage, and cast.cast_id "
-        "screen_position/looking_at/facing_direction/eye_direction/emotion/posture for every visible cast member. "
+        "screen_position/looking_at/facing_direction/eye_direction/frame_role/emotion/emotion_intensity/"
+        "posture/action/movement/acting_cue/voice_quality for every visible cast member. "
         "Multi-character frames must include directing.power_dynamic. Non-static movement must include "
         "directing.movement_path. Reaction frames must include directing.reaction_target. "
         "Every frame must define background action/background life and background.background_sound; Phase 3 will not infer it.\n"
@@ -165757,6 +166194,9 @@ def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path:
                     "emotion": "focused",
                     "emotion_intensity": 0.7,
                     "action": "holds the wire",
+                    "movement": "keeps the wire steady",
+                    "acting_cue": "hold fear under control",
+                    "voice_quality": "low and certain",
                 },
             }
         ],
@@ -165804,6 +166244,9 @@ def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path:
     assert graph.dialogue["dlg_001"].raw_line == "Hold the wire."
     assert graph.dialogue["dlg_001"].primary_visual_frame == "f_002"
     assert graph.cast_frame_states["cast_lyra@f_002"].frame_role == CastFrameRole.SUBJECT
+    assert graph.cast_frame_states["cast_lyra@f_002"].movement == "keeps the wire steady"
+    assert graph.cast_frame_states["cast_lyra@f_002"].acting_cue == "hold fear under control"
+    assert graph.cast_frame_states["cast_lyra@f_002"].voice_quality == "low and certain"
     assert graph.prop_frame_states["prop_coin@f_001"].frame_role == PropFrameRole.PASSIVE_PRESENT
     assert _write_scene_drafts(tmp_path, text) == 1
     assert (tmp_path / "creative_output" / "scenes" / "scene_01_draft.md").exists()
@@ -166010,8 +166453,8 @@ def test_parse_scene_blocks_uses_stage1_frame_blueprints_as_exact_budget() -> No
             "///PROP: id=prop_morpher | name=Morpher",
             "///SCENE: id=scene_01 | title=Signal | location=loc_command | cast=cast_ava | props=prop_morpher",
             "**Beats",
-            "///FRAME: scene=scene_01 | local_frame=1 | camera=south | shot_type_tag=wide | location=loc_command | cast=cast_ava:base | props=prop_morpher | screen_position=cast_ava=frame_center | looking_at=cast_ava=prop_morpher | facing_towards=cast_ava=forward | eye_direction=cast_ava=glancing_down | has_dialogue=false | dialogue=none | description=Ava finds the morpher",
-            "///FRAME: scene=scene_01 | local_frame=2 | camera=north | shot_type_tag=medium_two_shot | location=loc_command | cast=cast_ava:base,cast_zane:base | props=prop_morpher | screen_position=cast_ava=frame_left_third,cast_zane=frame_right_third | looking_at=cast_ava=cast_zane,cast_zane=cast_ava | facing_towards=cast_ava=profile_right,cast_zane=profile_left | eye_direction=cast_ava=at_target,cast_zane=at_target | has_dialogue=true | dialogue=Zane tells Ava the signal is live | description=Zane steps into the frame beside Ava",
+            "///FRAME: scene=scene_01 | local_frame=1 | camera=south | shot_type_tag=wide | location=loc_command | cast=cast_ava:base | props=prop_morpher | screen_position=cast_ava=frame_center | looking_at=cast_ava=prop_morpher | facing_towards=cast_ava=forward | eye_direction=cast_ava=glancing_down | frame_role=cast_ava=subject | posture=cast_ava=standing | emotion=cast_ava=curious | emotion_intensity=cast_ava=0.52 | action=cast_ava=finds the morpher | movement=cast_ava=reaches toward the console | acting_cue=cast_ava=let recognition build | voice_quality=cast_ava=silent | background_sound=low command room hum | background_action=consoles blink | ambient_motion=console light flicker | has_dialogue=false | dialogue=none | description=Ava finds the morpher",
+            "///FRAME: scene=scene_01 | local_frame=2 | camera=north | shot_type_tag=medium_two_shot | location=loc_command | cast=cast_ava:base,cast_zane:base | props=prop_morpher | screen_position=cast_ava=frame_left_third,cast_zane=frame_right_third | looking_at=cast_ava=cast_zane,cast_zane=cast_ava | facing_towards=cast_ava=profile_right,cast_zane=profile_left | eye_direction=cast_ava=at_target,cast_zane=at_target | frame_role=cast_ava=object,cast_zane=subject | posture=cast_ava=standing,cast_zane=standing | emotion=cast_ava=alert,cast_zane=urgent | emotion_intensity=cast_ava=0.61,cast_zane=0.78 | action=cast_ava=listens to Zane,cast_zane=steps beside Ava | movement=cast_ava=holds position,cast_zane=enters frame right | acting_cue=cast_ava=absorb the warning,cast_zane=deliver it quickly | voice_quality=cast_ava=silent,cast_zane=urgent and clear | background_sound=low command room hum | background_action=warning lights pulse | ambient_motion=red alert light sweep | has_dialogue=true | dialogue=Zane tells Ava the signal is live | description=Zane steps into the frame beside Ava",
             "///DIALOGUE: speaker=Zane | cast_id=cast_zane | line=The signal is live. | performance_note=urgent",
         ]
     )
@@ -166041,6 +166484,13 @@ def test_parse_scene_blocks_uses_stage1_frame_blueprints_as_exact_budget() -> No
         "cast_ava": "at_target",
         "cast_zane": "at_target",
     }
+    assert scenes[0]["frame_blueprints"][1]["cast_frame_state_maps"]["movement"] == {
+        "cast_ava": "holds position",
+        "cast_zane": "enters frame right",
+    }
+    assert scenes[0]["frame_blueprints"][1]["cast_frame_state_maps"]["acting_cue"]["cast_zane"] == "deliver it quickly"
+    assert scenes[0]["frame_blueprints"][1]["cast_frame_state_maps"]["voice_quality"]["cast_zane"] == "urgent and clear"
+    assert scenes[0]["frame_blueprints"][1]["background_sound"] == "low command room hum"
 
 
 def test_dialogue_policy_prevents_strict_gist_synthesis_but_accepts_frame_lines() -> None:

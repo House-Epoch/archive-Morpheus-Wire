@@ -227,6 +227,9 @@ def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path:
                     "emotion": "focused",
                     "emotion_intensity": 0.7,
                     "action": "holds the wire",
+                    "movement": "keeps the wire steady",
+                    "acting_cue": "hold fear under control",
+                    "voice_quality": "low and certain",
                 },
             }
         ],
@@ -274,6 +277,9 @@ def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path:
     assert graph.dialogue["dlg_001"].raw_line == "Hold the wire."
     assert graph.dialogue["dlg_001"].primary_visual_frame == "f_002"
     assert graph.cast_frame_states["cast_lyra@f_002"].frame_role == CastFrameRole.SUBJECT
+    assert graph.cast_frame_states["cast_lyra@f_002"].movement == "keeps the wire steady"
+    assert graph.cast_frame_states["cast_lyra@f_002"].acting_cue == "hold fear under control"
+    assert graph.cast_frame_states["cast_lyra@f_002"].voice_quality == "low and certain"
     assert graph.prop_frame_states["prop_coin@f_001"].frame_role == PropFrameRole.PASSIVE_PRESENT
     assert _write_scene_drafts(tmp_path, text) == 1
     assert (tmp_path / "creative_output" / "scenes" / "scene_01_draft.md").exists()
@@ -480,8 +486,8 @@ def test_parse_scene_blocks_uses_stage1_frame_blueprints_as_exact_budget() -> No
             "///PROP: id=prop_morpher | name=Morpher",
             "///SCENE: id=scene_01 | title=Signal | location=loc_command | cast=cast_ava | props=prop_morpher",
             "**Beats",
-            "///FRAME: scene=scene_01 | local_frame=1 | camera=south | shot_type_tag=wide | location=loc_command | cast=cast_ava:base | props=prop_morpher | screen_position=cast_ava=frame_center | looking_at=cast_ava=prop_morpher | facing_towards=cast_ava=forward | eye_direction=cast_ava=glancing_down | has_dialogue=false | dialogue=none | description=Ava finds the morpher",
-            "///FRAME: scene=scene_01 | local_frame=2 | camera=north | shot_type_tag=medium_two_shot | location=loc_command | cast=cast_ava:base,cast_zane:base | props=prop_morpher | screen_position=cast_ava=frame_left_third,cast_zane=frame_right_third | looking_at=cast_ava=cast_zane,cast_zane=cast_ava | facing_towards=cast_ava=profile_right,cast_zane=profile_left | eye_direction=cast_ava=at_target,cast_zane=at_target | has_dialogue=true | dialogue=Zane tells Ava the signal is live | description=Zane steps into the frame beside Ava",
+            "///FRAME: scene=scene_01 | local_frame=1 | camera=south | shot_type_tag=wide | location=loc_command | cast=cast_ava:base | props=prop_morpher | screen_position=cast_ava=frame_center | looking_at=cast_ava=prop_morpher | facing_towards=cast_ava=forward | eye_direction=cast_ava=glancing_down | frame_role=cast_ava=subject | posture=cast_ava=standing | emotion=cast_ava=curious | emotion_intensity=cast_ava=0.52 | action=cast_ava=finds the morpher | movement=cast_ava=reaches toward the console | acting_cue=cast_ava=let recognition build | voice_quality=cast_ava=silent | background_sound=low command room hum | background_action=consoles blink | ambient_motion=console light flicker | has_dialogue=false | dialogue=none | description=Ava finds the morpher",
+            "///FRAME: scene=scene_01 | local_frame=2 | camera=north | shot_type_tag=medium_two_shot | location=loc_command | cast=cast_ava:base,cast_zane:base | props=prop_morpher | screen_position=cast_ava=frame_left_third,cast_zane=frame_right_third | looking_at=cast_ava=cast_zane,cast_zane=cast_ava | facing_towards=cast_ava=profile_right,cast_zane=profile_left | eye_direction=cast_ava=at_target,cast_zane=at_target | frame_role=cast_ava=object,cast_zane=subject | posture=cast_ava=standing,cast_zane=standing | emotion=cast_ava=alert,cast_zane=urgent | emotion_intensity=cast_ava=0.61,cast_zane=0.78 | action=cast_ava=listens to Zane,cast_zane=steps beside Ava | movement=cast_ava=holds position,cast_zane=enters frame right | acting_cue=cast_ava=absorb the warning,cast_zane=deliver it quickly | voice_quality=cast_ava=silent,cast_zane=urgent and clear | background_sound=low command room hum | background_action=warning lights pulse | ambient_motion=red alert light sweep | has_dialogue=true | dialogue=Zane tells Ava the signal is live | description=Zane steps into the frame beside Ava",
             "///DIALOGUE: speaker=Zane | cast_id=cast_zane | line=The signal is live. | performance_note=urgent",
         ]
     )
@@ -511,6 +517,13 @@ def test_parse_scene_blocks_uses_stage1_frame_blueprints_as_exact_budget() -> No
         "cast_ava": "at_target",
         "cast_zane": "at_target",
     }
+    assert scenes[0]["frame_blueprints"][1]["cast_frame_state_maps"]["movement"] == {
+        "cast_ava": "holds position",
+        "cast_zane": "enters frame right",
+    }
+    assert scenes[0]["frame_blueprints"][1]["cast_frame_state_maps"]["acting_cue"]["cast_zane"] == "deliver it quickly"
+    assert scenes[0]["frame_blueprints"][1]["cast_frame_state_maps"]["voice_quality"]["cast_zane"] == "urgent and clear"
+    assert scenes[0]["frame_blueprints"][1]["background_sound"] == "low command room hum"
 
 
 def test_dialogue_policy_prevents_strict_gist_synthesis_but_accepts_frame_lines() -> None:
