@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-05T02:55:58.874848+00:00`
+- Generated at: `2026-05-05T03:18:39.827112+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `497`
 - Text files embedded: `461`
 - Binary files summarized: `36`
-- Total bytes scanned: `10640304`
+- Total bytes scanned: `10640769`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -100851,7 +100851,9 @@ def _primary_pose_signature_for_block(block: _FrameContractBlock, aliases: dict[
         return "no_subject"
     posture = (block.key_values.get(f"cast.{primary}.posture") or "unset_posture").strip()
     facing = (block.key_values.get(f"cast.{primary}.facing_direction") or "unset_facing").strip()
-    return f"{posture}|{facing}"
+    if posture == "unset_posture" and facing == "unset_facing":
+        return "unset_posture|unset_facing"
+    return f"{primary}|{posture}|{facing}"
 
 
 def _resolve_dialogue_anchor_index(
@@ -128196,7 +128198,11 @@ def _phase2_deterministic_pose_healer(project_dir: Path, issues: list[str]) -> d
                 continue
             posture = values.get(f"cast.{primary}.posture") or "unset_posture"
             facing = values.get(f"cast.{primary}.facing_direction") or "unset_facing"
-            signature = f"{posture}|{facing}"
+            signature = (
+                "unset_posture|unset_facing"
+                if posture == "unset_posture" and facing == "unset_facing"
+                else f"{primary}|{posture}|{facing}"
+            )
             signatures.setdefault(signature, []).append({**block, "primary_cast_id": primary})
         if not signatures:
             continue
@@ -149194,7 +149200,10 @@ def _primary_pose_signature(graph, frame) -> str:
         return "no_subject"
     posture = getattr(getattr(primary, "posture", None), "value", getattr(primary, "posture", None)) or "unset_posture"
     facing = getattr(primary, "facing_direction", None) or "unset_facing"
-    return f"{posture}|{facing}"
+    cast_id = getattr(primary, "cast_id", None) or "unknown_cast"
+    if posture == "unset_posture" and facing == "unset_facing":
+        return "unset_posture|unset_facing"
+    return f"{cast_id}|{posture}|{facing}"
 
 
 def _display_cast_name(graph, cast_id: str) -> str:
@@ -167760,8 +167769,8 @@ def test_phase2_pose_repetition_requires_actual_repeated_signature(tmp_path):
             "Lin sees her.",
             "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=2",
             "| cast.cast_lin.frame_role: subject",
-            "| cast.cast_lin.posture: sitting",
-            "| cast.cast_lin.facing_direction: profile_left",
+            "| cast.cast_lin.posture: standing",
+            "| cast.cast_lin.facing_direction: forward",
         ]
     )
     _write_phase2_project(tmp_path, scene_text + "\n")

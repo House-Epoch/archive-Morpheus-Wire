@@ -7086,7 +7086,11 @@ def _phase2_deterministic_pose_healer(project_dir: Path, issues: list[str]) -> d
                 continue
             posture = values.get(f"cast.{primary}.posture") or "unset_posture"
             facing = values.get(f"cast.{primary}.facing_direction") or "unset_facing"
-            signature = f"{posture}|{facing}"
+            signature = (
+                "unset_posture|unset_facing"
+                if posture == "unset_posture" and facing == "unset_facing"
+                else f"{primary}|{posture}|{facing}"
+            )
             signatures.setdefault(signature, []).append({**block, "primary_cast_id": primary})
         if not signatures:
             continue

@@ -105,7 +105,10 @@ def _primary_pose_signature(graph, frame) -> str:
         return "no_subject"
     posture = getattr(getattr(primary, "posture", None), "value", getattr(primary, "posture", None)) or "unset_posture"
     facing = getattr(primary, "facing_direction", None) or "unset_facing"
-    return f"{posture}|{facing}"
+    cast_id = getattr(primary, "cast_id", None) or "unknown_cast"
+    if posture == "unset_posture" and facing == "unset_facing":
+        return "unset_posture|unset_facing"
+    return f"{cast_id}|{posture}|{facing}"
 
 
 def _display_cast_name(graph, cast_id: str) -> str:

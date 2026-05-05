@@ -33,8 +33,8 @@ def test_phase2_pose_repetition_requires_actual_repeated_signature(tmp_path):
             "Lin sees her.",
             "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=2",
             "| cast.cast_lin.frame_role: subject",
-            "| cast.cast_lin.posture: sitting",
-            "| cast.cast_lin.facing_direction: profile_left",
+            "| cast.cast_lin.posture: standing",
+            "| cast.cast_lin.facing_direction: forward",
         ]
     )
     _write_phase2_project(tmp_path, scene_text + "\n")

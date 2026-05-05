@@ -360,7 +360,9 @@ def _primary_pose_signature_for_block(block: _FrameContractBlock, aliases: dict[
         return "no_subject"
     posture = (block.key_values.get(f"cast.{primary}.posture") or "unset_posture").strip()
     facing = (block.key_values.get(f"cast.{primary}.facing_direction") or "unset_facing").strip()
-    return f"{posture}|{facing}"
+    if posture == "unset_posture" and facing == "unset_facing":
+        return "unset_posture|unset_facing"
+    return f"{primary}|{posture}|{facing}"
 
 
 def _resolve_dialogue_anchor_index(
