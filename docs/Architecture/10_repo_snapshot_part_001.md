@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-05T03:36:45.627872+00:00`
+- Generated at: `2026-05-05T04:06:39.355358+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `497`
-- Text files embedded: `461`
+- Included files: `498`
+- Text files embedded: `462`
 - Binary files summarized: `36`
-- Total bytes scanned: `10651168`
+- Total bytes scanned: `10652544`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -127014,6 +127014,30 @@ def _parse_schema_rep_round_limit(raw_value: str | None) -> int | None:
         return 7
 
 
+def _parse_schema_rep_min_rounds(raw_value: str | None) -> int:
+    value = (raw_value or "1").strip()
+    try:
+        return max(1, int(value))
+    except ValueError:
+        log_warn(
+            "Invalid MORPHEUSWIRE_PROSE_SCHEMA_REP_MIN_ROUNDS="
+            f"{raw_value!r}; using default 1"
+        )
+        return 1
+
+
+def _schema_rep_round_budget(
+    max_rounds_raw: str | None,
+    min_rounds_raw: str | None,
+) -> tuple[int, int | None]:
+    min_integrated_rounds = _parse_schema_rep_min_rounds(min_rounds_raw)
+    schema_round_limit = _parse_schema_rep_round_limit(max_rounds_raw)
+    integrated_round_limit = (
+        None if schema_round_limit is None else max(int(schema_round_limit), min_integrated_rounds)
+    )
+    return min_integrated_rounds, integrated_round_limit
+
+
 def _schema_rep_round_label(round_number: int, round_limit: int | None) -> str:
     if round_limit is None:
         return f"{round_number}/unlimited"
@@ -128664,13 +128688,11 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
     scenes_dir.mkdir(parents=True, exist_ok=True)
 
     rep_enabled = os.getenv("MORPHEUSWIRE_PROSE_REP_ENABLE", "1").strip().lower() not in {"0", "false", "no", "off"}
-    max_rounds = int(os.getenv("MORPHEUSWIRE_PROSE_REP_MAX_ROUNDS", "22"))
     if not rep_enabled:
         log_warn(
             "MORPHEUSWIRE_PROSE_REP_ENABLE disabled; Phase 2 will still run one schema-templated "
             "scene-chunk pass so Phase 3 remains mechanical"
         )
-        max_rounds = 1
 
     from graph.prose_rep_coordinator import (
         build_story_coordination_state,
@@ -128695,17 +128717,17 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
         select_agents,
     )
 
-    # Round budget. Default raised to 22; the stalled-set early-exit
-    # (MORPHEUSWIRE_PROSE_SCHEMA_REP_NO_PROGRESS_LIMIT, default 2) cuts
-    # the loop off when the same issues recur, so the ceiling only
-    # matters for projects where the LLM is still actively repairing
-    # each round. 12 still left some otherwise-healthy projects short
-    # on budget/dialogue convergence; 22 gives full headroom while the
-    # no-progress detector handles plateaus.
-    schema_round_limit = _parse_schema_rep_round_limit(os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS", "22"))
-    min_integrated_rounds = max(1, max_rounds)
-    integrated_round_limit = (
-        None if schema_round_limit is None else max(int(schema_round_limit), min_integrated_rounds)
+    # Round budget. The max is repair headroom; the min is the number
+    # of clean neighbor-aware waves to run before advancing. Keep them
+    # separate so a graph-ready checkpoint does not burn the full cap.
+    schema_max_rounds_raw = os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS", "7")
+    schema_min_rounds_raw = os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_MIN_ROUNDS", "1")
+    if not rep_enabled:
+        schema_max_rounds_raw = "1"
+        schema_min_rounds_raw = "1"
+    min_integrated_rounds, integrated_round_limit = _schema_rep_round_budget(
+        schema_max_rounds_raw,
+        schema_min_rounds_raw,
     )
     # Stalled-set early-exit budget. Default 2: if the same set of issues
     # comes back twice in a row the LLM has plateaued and another round
@@ -168720,6 +168742,40 @@ def test_derive_spawn_manifest_repairs_missing_individual_cast_and_drops_aggrega
     assert spawn["cast_roster_repairs"]["added_missing_individuals"] == ["cast_zane"]
     assert {"cast_all", "cast_reporters"} <= set(spawn["cast_roster_repairs"]["ignored_aggregates"])
     assert "///CAST: id=cast_zane" in (creative_dir / "outline_skeleton.md").read_text(encoding="utf-8")
+```
+
+## `tests/test_phase2_rep_round_budget.py`
+
+```python
+import run_pipeline
+
+
+def test_phase2_schema_rep_defaults_to_one_clean_wave():
+    min_rounds, round_limit = run_pipeline._schema_rep_round_budget(None, None)
+
+    assert min_rounds == 1
+    assert round_limit == 7
+
+
+def test_phase2_schema_rep_min_rounds_are_separate_from_cap():
+    min_rounds, round_limit = run_pipeline._schema_rep_round_budget("7", "2")
+
+    assert min_rounds == 2
+    assert round_limit == 7
+
+
+def test_phase2_schema_rep_min_rounds_raise_lower_cap():
+    min_rounds, round_limit = run_pipeline._schema_rep_round_budget("1", "3")
+
+    assert min_rounds == 3
+    assert round_limit == 3
+
+
+def test_phase2_schema_rep_unlimited_keeps_minimum_clean_waves():
+    min_rounds, round_limit = run_pipeline._schema_rep_round_budget("unlimited", "2")
+
+    assert min_rounds == 2
+    assert round_limit is None
 ```
 
 ## `tests/test_pipeline_smoke_e2e.py`
