@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-05T05:38:33.927951+00:00`
+- Generated at: `2026-05-05T06:06:36.049009+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `499`
 - Text files embedded: `465`
 - Binary files summarized: `34`
-- Total bytes scanned: `10676250`
+- Total bytes scanned: `10679067`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -101750,6 +101750,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -102076,6 +102077,12 @@ def _is_high_tension_scene(fields: dict[str, str]) -> bool:
         token in combined
         for token in ("climax", "reveal", "ritual", "panic", "fight", "confront", "upgrade", "tense")
     )
+
+
+def _enforce_high_tension_pose_variation() -> bool:
+    return os.getenv(
+        "MORPHEUSWIRE_PHASE2_ENFORCE_POSE_VARIATION", "0"
+    ).strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _primary_pose_signature_for_block(block: _FrameContractBlock, aliases: dict[str, str]) -> str:
@@ -102850,46 +102857,47 @@ def collect_phase2_schema_counter_signals(project_dir: str | Path) -> list[Graph
     scene_frame_blocks: dict[int, list[_FrameContractBlock]] = {}
     for block in blocks:
         scene_frame_blocks.setdefault(block.scene_number, []).append(block)
-    for scene_number, scene_scene_blocks in sorted(scene_frame_blocks.items()):
-        if not scene_number or len(scene_scene_blocks) < 2:
-            continue
-        scene_id = f"scene_{scene_number:02d}"
-        if not _is_high_tension_scene(scene_metadata.get(scene_id, {})):
-            continue
-        pose_counts: dict[str, int] = {}
-        pose_frames: dict[str, list[int]] = {}
-        for block in scene_scene_blocks:
-            signature = _primary_pose_signature_for_block(block, cast_aliases)
-            if signature in {"no_subject", "unset_posture|unset_facing"}:
+    if _enforce_high_tension_pose_variation():
+        for scene_number, scene_scene_blocks in sorted(scene_frame_blocks.items()):
+            if not scene_number or len(scene_scene_blocks) < 2:
                 continue
-            pose_counts[signature] = pose_counts.get(signature, 0) + 1
-            pose_frames.setdefault(signature, []).append(block.local_frame or 0)
-        if not pose_counts:
-            continue
-        dominant_pose, dominant_count = max(pose_counts.items(), key=lambda item: item[1])
-        pose_ratio = dominant_count / len(scene_scene_blocks)
-        if dominant_count > 1 and pose_ratio > HIGH_TENSION_MAX_POSE_RATIO:
-            signals.append(
-                GraphCounterSignal(
-                    scene_number=scene_number,
-                    scene_id=scene_id,
-                    local_frame=None,
-                    severity="hard",
-                    issue_type="high_tension_pose_repetition",
-                    schema_path="cast.*.posture/cast.*.facing_direction",
-                    current_value=(
-                        f"{dominant_pose} reused in {dominant_count}/{len(scene_scene_blocks)} "
-                        f"frames ({pose_ratio:.0%}); local_frames={pose_frames.get(dominant_pose, [])}"
-                    ),
-                    required_value_hint=f"dominant primary pose ratio <= {HIGH_TENSION_MAX_POSE_RATIO:.0%}",
-                    repair_instruction=(
-                        "For this high-tension scene, vary the primary visible cast posture/facing signature "
-                        "across at least one repeated frame before Phase 3. Change the authored frame marker "
-                        "and matching cast.*.posture or cast.*.facing_direction contract field; if the pose "
-                        "must stay physically similar, vary composition.angle or composition.movement too."
-                    ),
+            scene_id = f"scene_{scene_number:02d}"
+            if not _is_high_tension_scene(scene_metadata.get(scene_id, {})):
+                continue
+            pose_counts: dict[str, int] = {}
+            pose_frames: dict[str, list[int]] = {}
+            for block in scene_scene_blocks:
+                signature = _primary_pose_signature_for_block(block, cast_aliases)
+                if signature in {"no_subject", "unset_posture|unset_facing"}:
+                    continue
+                pose_counts[signature] = pose_counts.get(signature, 0) + 1
+                pose_frames.setdefault(signature, []).append(block.local_frame or 0)
+            if not pose_counts:
+                continue
+            dominant_pose, dominant_count = max(pose_counts.items(), key=lambda item: item[1])
+            pose_ratio = dominant_count / len(scene_scene_blocks)
+            if dominant_count > 1 and pose_ratio > HIGH_TENSION_MAX_POSE_RATIO:
+                signals.append(
+                    GraphCounterSignal(
+                        scene_number=scene_number,
+                        scene_id=scene_id,
+                        local_frame=None,
+                        severity="hard",
+                        issue_type="high_tension_pose_repetition",
+                        schema_path="cast.*.posture/cast.*.facing_direction",
+                        current_value=(
+                            f"{dominant_pose} reused in {dominant_count}/{len(scene_scene_blocks)} "
+                            f"frames ({pose_ratio:.0%}); local_frames={pose_frames.get(dominant_pose, [])}"
+                        ),
+                        required_value_hint=f"dominant primary pose ratio <= {HIGH_TENSION_MAX_POSE_RATIO:.0%}",
+                        repair_instruction=(
+                            "For this high-tension scene, vary the primary visible cast posture/facing signature "
+                            "across at least one repeated frame before Phase 3. Change the authored frame marker "
+                            "and matching cast.*.posture or cast.*.facing_direction contract field; if the pose "
+                            "must stay physically similar, vary composition.angle or composition.movement too."
+                        ),
+                    )
                 )
-            )
 
     scene_contract_blocks = _parse_scene_contract_blocks(creative_text)
     story_has_dialogue = (
@@ -103239,7 +103247,11 @@ def build_schema_template_context_by_scene(
             "- Each | dlg parser frame may contain only one primary screenplay speaker turn. If two speakers talk, split them into adjacent | dlg frames, one ///FRAME_CONTRACT per turn.",
             "- reaction/listener/under_dialogue coverage inherits the anchored dialogue node; either set suggested_duration long enough for that dialogue or set coverage=none.",
             "- If a single spoken line estimates above 10s, split it into shorter dialogue turns before graphing.",
-            f"- In high-tension scenes, keep dominant primary pose signatures at or below {HIGH_TENSION_MAX_POSE_RATIO:.0%}; vary posture/facing plus angle/movement where needed.",
+            *(
+                [f"- In high-tension scenes, keep dominant primary pose signatures at or below {HIGH_TENSION_MAX_POSE_RATIO:.0%}; vary posture/facing plus angle/movement where needed."]
+                if _enforce_high_tension_pose_variation()
+                else []
+            ),
             "- If scene entry_state differs from previous scene exit_state for shared cast, add continuity_bridge_from_previous to ///CONTRACT.",
         ]
         contexts[int(scene_number)] = "\n".join(lines)
@@ -169376,6 +169388,64 @@ def test_phase2_pose_repetition_requires_actual_repeated_signature(tmp_path):
     ]
 
     assert "high_tension_pose_repetition" not in issues
+
+
+def test_phase2_pose_repetition_gate_disabled_by_default(tmp_path, monkeypatch):
+    monkeypatch.delenv("MORPHEUSWIRE_PHASE2_ENFORCE_POSE_VARIATION", raising=False)
+    scene_text = "\n".join(
+        [
+            "///SCENE: id=scene_01 | title=Doorway Reveal | mood=tense,revealing | pacing=slow",
+            "/// cast:Mei | cam:medium",
+            "Mei waits at the doorway.",
+            "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1",
+            "| cast.cast_mei.frame_role: subject",
+            "| cast.cast_mei.posture: standing",
+            "| cast.cast_mei.facing_direction: forward",
+            "/// cast:Mei | cam:medium",
+            "Mei holds her ground.",
+            "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=2",
+            "| cast.cast_mei.frame_role: subject",
+            "| cast.cast_mei.posture: standing",
+            "| cast.cast_mei.facing_direction: forward",
+        ]
+    )
+    _write_phase2_project(tmp_path, scene_text + "\n")
+
+    issues = [
+        signal.issue_type
+        for signal in collect_phase2_schema_counter_signals(tmp_path)
+    ]
+
+    assert "high_tension_pose_repetition" not in issues
+
+
+def test_phase2_pose_repetition_gate_can_be_enabled(tmp_path, monkeypatch):
+    monkeypatch.setenv("MORPHEUSWIRE_PHASE2_ENFORCE_POSE_VARIATION", "1")
+    scene_text = "\n".join(
+        [
+            "///SCENE: id=scene_01 | title=Doorway Reveal | mood=tense,revealing | pacing=slow",
+            "/// cast:Mei | cam:medium",
+            "Mei waits at the doorway.",
+            "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1",
+            "| cast.cast_mei.frame_role: subject",
+            "| cast.cast_mei.posture: standing",
+            "| cast.cast_mei.facing_direction: forward",
+            "/// cast:Mei | cam:medium",
+            "Mei holds her ground.",
+            "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=2",
+            "| cast.cast_mei.frame_role: subject",
+            "| cast.cast_mei.posture: standing",
+            "| cast.cast_mei.facing_direction: forward",
+        ]
+    )
+    _write_phase2_project(tmp_path, scene_text + "\n")
+
+    issues = [
+        signal.issue_type
+        for signal in collect_phase2_schema_counter_signals(tmp_path)
+    ]
+
+    assert "high_tension_pose_repetition" in issues
 
 
 def test_phase2_graph_healer_payload_patches_only_allowed_contract_fields(tmp_path):

@@ -47,6 +47,64 @@ def test_phase2_pose_repetition_requires_actual_repeated_signature(tmp_path):
     assert "high_tension_pose_repetition" not in issues
 
 
+def test_phase2_pose_repetition_gate_disabled_by_default(tmp_path, monkeypatch):
+    monkeypatch.delenv("MORPHEUSWIRE_PHASE2_ENFORCE_POSE_VARIATION", raising=False)
+    scene_text = "\n".join(
+        [
+            "///SCENE: id=scene_01 | title=Doorway Reveal | mood=tense,revealing | pacing=slow",
+            "/// cast:Mei | cam:medium",
+            "Mei waits at the doorway.",
+            "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1",
+            "| cast.cast_mei.frame_role: subject",
+            "| cast.cast_mei.posture: standing",
+            "| cast.cast_mei.facing_direction: forward",
+            "/// cast:Mei | cam:medium",
+            "Mei holds her ground.",
+            "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=2",
+            "| cast.cast_mei.frame_role: subject",
+            "| cast.cast_mei.posture: standing",
+            "| cast.cast_mei.facing_direction: forward",
+        ]
+    )
+    _write_phase2_project(tmp_path, scene_text + "\n")
+
+    issues = [
+        signal.issue_type
+        for signal in collect_phase2_schema_counter_signals(tmp_path)
+    ]
+
+    assert "high_tension_pose_repetition" not in issues
+
+
+def test_phase2_pose_repetition_gate_can_be_enabled(tmp_path, monkeypatch):
+    monkeypatch.setenv("MORPHEUSWIRE_PHASE2_ENFORCE_POSE_VARIATION", "1")
+    scene_text = "\n".join(
+        [
+            "///SCENE: id=scene_01 | title=Doorway Reveal | mood=tense,revealing | pacing=slow",
+            "/// cast:Mei | cam:medium",
+            "Mei waits at the doorway.",
+            "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1",
+            "| cast.cast_mei.frame_role: subject",
+            "| cast.cast_mei.posture: standing",
+            "| cast.cast_mei.facing_direction: forward",
+            "/// cast:Mei | cam:medium",
+            "Mei holds her ground.",
+            "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=2",
+            "| cast.cast_mei.frame_role: subject",
+            "| cast.cast_mei.posture: standing",
+            "| cast.cast_mei.facing_direction: forward",
+        ]
+    )
+    _write_phase2_project(tmp_path, scene_text + "\n")
+
+    issues = [
+        signal.issue_type
+        for signal in collect_phase2_schema_counter_signals(tmp_path)
+    ]
+
+    assert "high_tension_pose_repetition" in issues
+
+
 def test_phase2_graph_healer_payload_patches_only_allowed_contract_fields(tmp_path):
     scene_text = "\n".join(
         [
