@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-05T05:18:35.518936+00:00`
+- Generated at: `2026-05-05T05:38:33.927951+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `500`
-- Text files embedded: `463`
-- Binary files summarized: `37`
-- Total bytes scanned: `11690659`
+- Included files: `499`
+- Text files embedded: `465`
+- Binary files summarized: `34`
+- Total bytes scanned: `10676250`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -73570,6 +73570,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import codecs
 import hashlib
 import os
 import re
@@ -73609,6 +73610,7 @@ PRESERVED_ARCHITECTURE_FILES = {
 }
 EXCLUDED_TOP_LEVEL_DIR_NAMES = {
     "docs",
+    "output",
 }
 EXCLUDED_DIR_NAMES = {
     ".codex-runtime",
@@ -73777,7 +73779,7 @@ def looks_binary(path: Path) -> bool:
     if b"\x00" in chunk:
         return True
     try:
-        chunk.decode("utf-8")
+        codecs.getincrementaldecoder("utf-8")().decode(chunk, final=False)
     except UnicodeDecodeError:
         return True
     return False
@@ -84049,9 +84051,1227 @@ def parse_cc_output(
 
 ## `graph/continuity_validator.py`
 
-- Type: binary
-- Size: `51397` bytes
-- SHA256: `c62bfa6ddd6874431990f3a5ba0ed4e8b76aa721b74af50c050bc3f407973d30`
+```python
+"""
+ScreenWire — Continuity Validator
+===================================
+
+Deterministic graph integrity checks. No LLM calls.
+Runs after Haiku enrichment to audit the complete NarrativeGraph.
+
+Returns a list of issue dicts:
+    {severity, frame_id, check_name, message}
+
+Severity:
+    ERROR — blocks pipeline
+    WARN  — logged, pipeline continues
+
+Checks:
+    a. Spatial consistency across cuts (SPATIAL_JUMP)
+    b. Cast state delta continuity (CLOTHING_STATE_JUMP, INJURY_UNEXPLAINED,
+       PROP_PICKUP_MISSING, STATE_TAG_UNMOTIVATED)
+    c. Dialogue coverage (DIALOGUE_FRAME_UNCOVERED, DIALOGUE_ORPHAN_VISUAL_FRAME,
+       MISSING_SPOKEN_BY_EDGE, MISSING_DIALOGUE_SPANS_EDGE)
+    d. Edge completeness (MISSING_BELONGS_TO_SCENE, MISSING_FOLLOWS_EDGE,
+       MISSING_AT_LOCATION, MISSING_APPEARS_IN)
+    e. Graph data completeness (INCOMPLETE_FRAME_DATA, INCOMPLETE_CAST_STATE)
+    f. Staging plan compliance (STAGING_VIOLATION)
+
+CLI:
+    python3 graph/continuity_validator.py --project-dir ./projects/test [--strict] [--json]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Optional
+
+# ─── Import resolution (package vs. direct execution) ─────────────────────────
+
+if __package__:
+    from .api import get_frame_cast_state_models
+    from .reference_collector import pose_state_from_cast_state
+    from .schema import (
+        CastBible,
+        NarrativeGraph,
+        CastFrameState,
+        CastFrameRole,
+        EdgeType,
+        FrameNode,
+        GraphEdge,
+        SceneNode,
+        StagingBeat,
+        canonical_edge_id,
+        Provenance,
+    )
+else:
+    # Direct CLI execution: add repo root to path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from graph.api import get_frame_cast_state_models
+    from graph.reference_collector import pose_state_from_cast_state
+    from graph.schema import (
+        CastBible,
+        NarrativeGraph,
+        CastFrameState,
+        CastFrameRole,
+        EdgeType,
+        FrameNode,
+        GraphEdge,
+        SceneNode,
+        StagingBeat,
+        canonical_edge_id,
+        Provenance,
+    )
+
+
+# ─── Issue builder ─────────────────────────────────────────────────────────────
+
+def _issue(severity: str, frame_id: str, check_name: str, message: str) -> dict:
+    return {
+        "severity": severity,
+        "frame_id": frame_id,
+        "check_name": check_name,
+        "message": message,
+    }
+
+
+# ─── Edge index ────────────────────────────────────────────────────────────────
+
+def _build_edge_index(graph: NarrativeGraph) -> dict[str, set[str]]:
+    """Build bidirectional edge index for O(1) lookups.
+
+    Forward key:  "{source_id}::{edge_type}" → set[target_id]
+    Reverse key:  "{edge_type}::{target_id}" → set[source_id]
+    """
+    idx: dict[str, set[str]] = {}
+    for edge in graph.edges:
+        et = edge.edge_type.value if hasattr(edge.edge_type, "value") else str(edge.edge_type)
+        fwd = f"{edge.source_id}::{et}"
+        rev = f"{et}::{edge.target_id}"
+        idx.setdefault(fwd, set()).add(edge.target_id)
+        idx.setdefault(rev, set()).add(edge.source_id)
+    return idx
+
+
+def _fwd(idx: dict, source_id: str, edge_type: EdgeType) -> set[str]:
+    """Forward lookup: which targets does source_id point to via edge_type?"""
+    return idx.get(f"{source_id}::{edge_type.value}", set())
+
+
+def _rev(idx: dict, edge_type: EdgeType, target_id: str) -> set[str]:
+    """Reverse lookup: which sources point to target_id via edge_type?"""
+    return idx.get(f"{edge_type.value}::{target_id}", set())
+
+
+# ─── Graph traversal helpers ──────────────────────────────────────────────────
+
+def _ordered_frames(graph: NarrativeGraph) -> list[FrameNode]:
+    """Return FrameNodes in global sequence order."""
+    if graph.frame_order:
+        return [graph.frames[fid] for fid in graph.frame_order if fid in graph.frames]
+    return sorted(graph.frames.values(), key=lambda f: f.sequence_index)
+
+
+def _scene_frames_ordered(graph: NarrativeGraph, scene_id: str) -> list[FrameNode]:
+    """Return FrameNodes for a scene in sequence order."""
+    scene = graph.scenes.get(scene_id)
+    if not scene:
+        return []
+    if graph.frame_order:
+        scene_set = set(scene.frame_ids)
+        return [graph.frames[fid] for fid in graph.frame_order
+                if fid in scene_set and fid in graph.frames]
+    return [graph.frames[fid] for fid in scene.frame_ids if fid in graph.frames]
+
+
+def _get_cast_state(
+    graph: NarrativeGraph, cast_id: str, frame_id: str
+) -> Optional[CastFrameState]:
+    """Retrieve CastFrameState for cast_id at frame_id from the canonical registry."""
+    return graph.cast_frame_states.get(f"{cast_id}@{frame_id}")
+
+
+def _cast_label(graph: NarrativeGraph, cast_id: str) -> str:
+    node = graph.cast.get(cast_id)
+    return node.name if node else cast_id
+
+
+def _resolve_staging_beat(
+    scene: SceneNode, frame_position_ratio: float
+) -> Optional[StagingBeat]:
+    """Return the StagingBeat (start/mid/end) for the given frame position.
+
+    ratio 0.0–0.33 → start, 0.34–0.66 → mid, 0.67–1.0 → end.
+    """
+    if not scene.staging_plan:
+        return None
+    if frame_position_ratio < 0.34:
+        return scene.staging_plan.get("start")
+    elif frame_position_ratio < 0.67:
+        return scene.staging_plan.get("mid")
+    else:
+        return scene.staging_plan.get("end")
+
+
+# ─── Check a: Spatial consistency ─────────────────────────────────────────────
+
+_MOVEMENT_POSTURES = {"walking", "running"}
+_MOTION_DELTA_FIELDS = {"action", "spatial_position", "screen_position", "posture", "facing_direction"}
+_MOTION_ACTION_WORDS = {"cross", "walk", "run", "move", "approach", "retreat", "step",
+                        "lunge", "sprint", "stride", "dart", "rush"}
+
+
+def _is_motivated_move(cs: CastFrameState) -> bool:
+    """Return True if the cast state's action or posture implies purposeful movement."""
+    if cs.posture and cs.posture.value in _MOVEMENT_POSTURES:
+        return True
+    action = (cs.action or "").lower()
+    if any(word in action for word in _MOTION_ACTION_WORDS):
+        return True
+    if _MOTION_DELTA_FIELDS & set(cs.delta_fields):
+        return True
+    return False
+
+
+def _check_spatial_consistency(graph: NarrativeGraph) -> list[dict]:
+    """a. Flag SPATIAL_JUMP when screen_position changes without motivated action."""
+    issues = []
+    ordered = _ordered_frames(graph)
+
+    for i in range(len(ordered) - 1):
+        fn = ordered[i]
+        fn1 = ordered[i + 1]
+
+        if fn.scene_id != fn1.scene_id:
+            continue  # scene cuts are exempt
+
+        for cs_n in get_frame_cast_state_models(graph, fn.frame_id):
+            if cs_n.frame_role == CastFrameRole.REFERENCED:
+                continue
+            cast_id = cs_n.cast_id
+            cs_n1 = _get_cast_state(graph, cast_id, fn1.frame_id)
+            if cs_n1 is None or cs_n1.frame_role == CastFrameRole.REFERENCED:
+                continue
+
+            pos_n = cs_n.screen_position
+            pos_n1 = cs_n1.screen_position
+            if not pos_n or not pos_n1 or pos_n == pos_n1:
+                continue
+
+            if not _is_motivated_move(cs_n1) and not _is_motivated_move(cs_n):
+                issues.append(_issue(
+                    "WARN",
+                    fn1.frame_id,
+                    "SPATIAL_JUMP",
+                    f"{_cast_label(graph, cast_id)} jumps {pos_n} → {pos_n1} "
+                    f"between {fn.frame_id} → {fn1.frame_id} without intervening action",
+                ))
+
+    return issues
+
+
+# ─── Check b: Cast state delta continuity ─────────────────────────────────────
+
+_DAMAGE_STATES = {"damaged", "torn_clothing", "bloodied", "wet"}
+_DAMAGE_CAUSE_WORDS = {
+    "hit", "stab", "wound", "bleed", "rain", "water", "tear", "rip",
+    "splash", "soak", "burn", "attack", "fall", "crash", "fight", "strike",
+    "shoot", "cut", "drench", "flood", "spill",
+}
+_INJURY_CAUSE_WORDS = {
+    "hit", "stab", "wound", "bleed", "attack", "strike",
+    "fall", "crash", "fight", "shoot", "cut", "burn", "slam", "throw",
+}
+_STATE_TAG_TRIGGERS: dict[str, set[str]] = {
+    "wet": {"rain", "water", "soak", "splash", "swim", "river", "flood", "drench", "spill"},
+    "sweating": {"sweat", "exert", "run", "fight", "heat", "struggle"},
+    "wounded": {"wound", "bleed", "stab", "hit", "attack", "cut", "shot", "strike"},
+    "bloodied": {"blood", "wound", "bleed", "stab", "cut", "kill"},
+    "dirty": {"dirt", "mud", "crawl", "fall", "ground", "grapple", "roll"},
+    "torn_clothing": {"tear", "rip", "fight", "fall", "grab", "struggle"},
+    "exhausted": {"exhaust", "collapse", "struggle", "tire", "drag", "barely"},
+    "disguised": {"disguise", "costume", "change", "wear", "put on", "dress"},
+    "formal": {"formal", "dress", "suit", "ceremony", "gala"},
+    "casual": {"casual", "change", "relax", "comfortable"},
+}
+
+
+def _action_text(cs: CastFrameState, frame: Optional[FrameNode] = None) -> str:
+    parts = [cs.action or ""]
+    if frame:
+        parts.append(frame.narrative_beat or "")
+        parts.append(frame.source_text or "")
+    return " ".join(parts).lower()
+
+
+def _check_cast_state_delta(graph: NarrativeGraph) -> list[dict]:
+    """b. Clothing state, injury, prop pickup, and active_state_tag continuity."""
+    issues = []
+    ordered = _ordered_frames(graph)
+
+    for i in range(len(ordered) - 1):
+        fn = ordered[i]
+        fn1 = ordered[i + 1]
+
+        for cs_n1 in get_frame_cast_state_models(graph, fn1.frame_id):
+            if cs_n1.frame_role == CastFrameRole.REFERENCED:
+                continue
+            cast_id = cs_n1.cast_id
+            cs_n = _get_cast_state(graph, cast_id, fn.frame_id)
+            label = _cast_label(graph, cast_id)
+
+            if cs_n is None:
+                continue  # first appearance — no prior state to compare
+
+            # b1. clothing_state: base → damaged without cause
+            prev_cloth = cs_n.clothing_state
+            curr_cloth = cs_n1.clothing_state
+            if prev_cloth == "base" and curr_cloth in _DAMAGE_STATES:
+                combined = _action_text(cs_n, fn) + " " + _action_text(cs_n1, fn1)
+                if not any(w in combined for w in _DAMAGE_CAUSE_WORDS):
+                    issues.append(_issue(
+                        "WARN",
+                        fn1.frame_id,
+                        "CLOTHING_STATE_JUMP",
+                        f"{label} clothing state {prev_cloth} → {curr_cloth} "
+                        f"({fn.frame_id} → {fn1.frame_id}) without apparent cause",
+                    ))
+
+            # b2. injury: appears without preceding action
+            prev_injury = cs_n.injury
+            curr_injury = cs_n1.injury
+            if curr_injury and not prev_injury:
+                combined = _action_text(cs_n, fn) + " " + _action_text(cs_n1, fn1)
+                if not any(w in combined for w in _INJURY_CAUSE_WORDS):
+                    issues.append(_issue(
+                        "WARN",
+                        fn1.frame_id,
+                        "INJURY_UNEXPLAINED",
+                        f"{label} has new injury '{curr_injury}' in {fn1.frame_id} "
+                        f"without preceding action (from {fn.frame_id})",
+                    ))
+
+            # b3. props_held: new props must have been interacted with
+            prev_held = set(cs_n.props_held)
+            curr_held = set(cs_n1.props_held)
+            new_props = curr_held - prev_held
+            prior_interactions = set(cs_n.props_interacted) | set(cs_n1.props_interacted)
+            for prop_id in new_props:
+                if prop_id not in prior_interactions:
+                    prop_node = graph.props.get(prop_id)
+                    prop_label = prop_node.name if prop_node else prop_id
+                    issues.append(_issue(
+                        "WARN",
+                        fn1.frame_id,
+                        "PROP_PICKUP_MISSING",
+                        f"{label} holds '{prop_label}' in {fn1.frame_id} "
+                        f"with no prior pickup/interaction (from {fn.frame_id})",
+                    ))
+
+            # b4. active_state_tag: change must align with narrative beat
+            prev_tag = cs_n.active_state_tag
+            curr_tag = cs_n1.active_state_tag
+            if prev_tag != curr_tag:
+                triggers = _STATE_TAG_TRIGGERS.get(curr_tag, set())
+                if triggers:
+                    combined = _action_text(cs_n, fn) + " " + _action_text(cs_n1, fn1)
+                    if not any(w in combined for w in triggers):
+                        issues.append(_issue(
+                            "WARN",
+                            fn1.frame_id,
+                            "STATE_TAG_UNMOTIVATED",
+                            f"{label} active_state_tag {prev_tag} → {curr_tag} "
+                            f"in {fn1.frame_id} without matching narrative beat",
+                        ))
+
+    return issues
+
+
+# ─── Check c: Dialogue coverage ───────────────────────────────────────────────
+
+def _check_dialogue_coverage(graph: NarrativeGraph, idx: dict) -> list[dict]:
+    """c. Every dialogue frame has a DialogueNode; every DialogueNode has edges."""
+    issues = []
+
+    # c1. is_dialogue=True frames must have at least one DialogueNode referencing them
+    for frame_id, frame in graph.frames.items():
+        if not frame.is_dialogue:
+            continue
+        spans_sources = _rev(idx, EdgeType.DIALOGUE_SPANS, frame_id)
+        if not spans_sources and not frame.dialogue_ids:
+            issues.append(_issue(
+                "ERROR",
+                frame_id,
+                "DIALOGUE_FRAME_UNCOVERED",
+                f"Frame {frame_id} is_dialogue=True but no DialogueNode references it",
+            ))
+
+    # c2–c4. Per-DialogueNode checks
+    for dlg_id, dlg in graph.dialogue.items():
+        anchor = dlg.primary_visual_frame or dlg_id
+
+        # c2. primary_visual_frame must exist
+        if dlg.primary_visual_frame not in graph.frames:
+            issues.append(_issue(
+                "ERROR",
+                dlg.primary_visual_frame or dlg_id,
+                "DIALOGUE_ORPHAN_VISUAL_FRAME",
+                f"DialogueNode {dlg_id} primary_visual_frame '{dlg.primary_visual_frame}' "
+                f"not in graph.frames",
+            ))
+
+        # c3. SPOKEN_BY edge must exist
+        spoken_targets = _fwd(idx, dlg_id, EdgeType.SPOKEN_BY)
+        if not spoken_targets:
+            issues.append(_issue(
+                "ERROR",
+                anchor,
+                "MISSING_SPOKEN_BY_EDGE",
+                f"DialogueNode {dlg_id} has no SPOKEN_BY edge (cast_id={dlg.cast_id})",
+            ))
+
+        # c4. DIALOGUE_SPANS edges must cover start_frame..end_frame range
+        spans_targets = _fwd(idx, dlg_id, EdgeType.DIALOGUE_SPANS)
+        start, end = dlg.start_frame, dlg.end_frame
+        if graph.frame_order and start in graph.frame_order and end in graph.frame_order:
+            s = graph.frame_order.index(start)
+            e = graph.frame_order.index(end)
+            expected = set(graph.frame_order[s : e + 1])
+        else:
+            expected = {start, end}
+        missing_spans = expected - spans_targets
+        if missing_spans:
+            issues.append(_issue(
+                "ERROR",
+                start,
+                "MISSING_DIALOGUE_SPANS_EDGE",
+                f"DialogueNode {dlg_id} missing DIALOGUE_SPANS for: {sorted(missing_spans)}",
+            ))
+
+    return issues
+
+
+# ─── Check d: Edge completeness ───────────────────────────────────────────────
+
+def _check_edge_completeness(graph: NarrativeGraph, idx: dict) -> list[dict]:
+    """d. Verify structural edges exist for every frame and visible cast."""
+    issues = []
+
+    first_frame = graph.frame_order[0] if graph.frame_order else None
+
+    # Build set of frames that are FOLLOWS targets (have an incoming FOLLOWS)
+    follows_targets: set[str] = set()
+    for edge in graph.edges:
+        if edge.edge_type == EdgeType.FOLLOWS:
+            follows_targets.add(edge.target_id)
+
+    for frame_id, frame in graph.frames.items():
+        # BELONGS_TO_SCENE
+        if not _fwd(idx, frame_id, EdgeType.BELONGS_TO_SCENE):
+            issues.append(_issue(
+                "ERROR",
+                frame_id,
+                "MISSING_BELONGS_TO_SCENE",
+                f"Frame {frame_id} has no BELONGS_TO_SCENE edge",
+            ))
+
+        # FOLLOWS — every frame except the first must have an incoming FOLLOWS
+        if frame_id != first_frame and frame_id not in follows_targets:
+            issues.append(_issue(
+                "ERROR",
+                frame_id,
+                "MISSING_FOLLOWS_EDGE",
+                f"Frame {frame_id} has no incoming FOLLOWS edge",
+            ))
+
+        # AT_LOCATION
+        if not _fwd(idx, frame_id, EdgeType.AT_LOCATION):
+            issues.append(_issue(
+                "ERROR",
+                frame_id,
+                "MISSING_AT_LOCATION",
+                f"Frame {frame_id} has no AT_LOCATION edge",
+            ))
+
+        # APPEARS_IN for each physically-present cast member
+        for cs in get_frame_cast_state_models(graph, frame_id):
+            if cs.frame_role == CastFrameRole.REFERENCED:
+                continue
+            appears_in_frames = _fwd(idx, cs.cast_id, EdgeType.APPEARS_IN)
+            if frame_id not in appears_in_frames:
+                label = _cast_label(graph, cs.cast_id)
+                issues.append(_issue(
+                    "ERROR",
+                    frame_id,
+                    "MISSING_APPEARS_IN",
+                    f"{label} ({cs.cast_id}) visible in {frame_id} "
+                    f"but has no APPEARS_IN edge to this frame",
+                ))
+
+    return issues
+
+
+# ─── Check e: Data completeness ──────────────────────────────────────────────
+
+_REQUIRED_FRAME_FIELDS = [
+    ("composition.shot",        lambda f: f.composition.shot),
+    ("composition.angle",       lambda f: f.composition.angle),
+    ("composition.movement",    lambda f: f.composition.movement),
+    ("action_summary",          lambda f: f.action_summary),
+    ("background.camera_facing", lambda f: f.background.camera_facing),
+]
+
+# Full enrichment required for cast members the camera is grammatically
+# focused on (SUBJECT) or that the action is directed at (OBJECT). The
+# downstream prompt assembler reads every one of these to compose the
+# image; missing values produce hallucinated or contradictory frames.
+_REQUIRED_CAST_STATE_FIELDS_FOCAL = [
+    ("screen_position",  lambda cs: cs.screen_position),
+    ("looking_at",       lambda cs: cs.looking_at),
+    ("emotion",          lambda cs: cs.emotion),
+    ("posture",          lambda cs: cs.posture),
+    ("facing_direction", lambda cs: cs.facing_direction),
+    ("eye_direction",    lambda cs: cs.eye_direction),
+]
+
+# Minimum viable fields for cast members who are visible but not focal —
+# BACKGROUND (ambient presence) and PARTIAL (over-the-shoulder, hand only,
+# off-screen-but-implied). Demanding the full focal set on these caused
+# false-positive Phase-2C hard halts on legitimate skeletons:
+#   - Swarm / abstract entities (e.g. cast_fireflies in the 2026-04-27
+#     firefly skeleton: gender=neutral, age=timeless, skin=n/a) where
+#     posture / facing_direction / eye_direction don't have meaningful
+#     values, and Haiku enrichment correctly returns nothing.
+#   - Crowd / extras whose detailed staging is intentionally left to the
+#     image model rather than authored beat-by-beat.
+# screen_position is still required because the prompt assembler needs at
+# least a position hint to place them in the frame.
+_REQUIRED_CAST_STATE_FIELDS_AMBIENT = [
+    ("screen_position",  lambda cs: cs.screen_position),
+]
+
+
+def _required_cast_state_fields(frame_role: CastFrameRole) -> list:
+    """Pick the field bundle for a cast member's frame role.
+
+    REFERENCED is filtered out by the caller (the cast isn't physically
+    present, so no staging applies). The split between focal and ambient
+    matches the prompt assembler's ladder: focal cast carry the full
+    composition; ambient cast just need a position so they don't fall out
+    of frame.
+    """
+    if frame_role in (CastFrameRole.BACKGROUND, CastFrameRole.PARTIAL):
+        return _REQUIRED_CAST_STATE_FIELDS_AMBIENT
+    return _REQUIRED_CAST_STATE_FIELDS_FOCAL
+
+
+def _check_data_completeness(graph: NarrativeGraph) -> list[dict]:
+    """e. Verify all required fields are populated after Haiku enrichment."""
+    issues = []
+
+    for frame_id, frame in graph.frames.items():
+        for field_name, getter in _REQUIRED_FRAME_FIELDS:
+            if not getter(frame):
+                issues.append(_issue(
+                    "ERROR",
+                    frame_id,
+                    "INCOMPLETE_FRAME_DATA",
+                    f"Frame {frame_id} missing required field: {field_name}",
+                ))
+
+        for cs in get_frame_cast_state_models(graph, frame_id):
+            if cs.frame_role == CastFrameRole.REFERENCED:
+                continue
+            label = _cast_label(graph, cs.cast_id)
+            for field_name, getter in _required_cast_state_fields(cs.frame_role):
+                if not getter(cs):
+                    issues.append(_issue(
+                        "ERROR",
+                        frame_id,
+                        "INCOMPLETE_CAST_STATE",
+                        f"CastFrameState for {label} in {frame_id} "
+                        f"missing required field: {field_name}",
+                    ))
+
+    return issues
+
+
+# ─── Check f: Staging plan compliance ────────────────────────────────────────
+
+# Canonical ladder used to measure "one step" of lateral drift — same
+# order as the outliner's screen_position vocabulary. Two positions that
+# aren't on this ladder (or a cone of {now, heading_to}) fall back to
+# strict equality.
+_SCREEN_POSITION_LADDER: tuple[str, ...] = (
+    "frame_left",
+    "frame_left_third",
+    "frame_center",
+    "frame_right_third",
+    "frame_right",
+)
+
+_FACING_DIRECTION_LADDER: tuple[str, ...] = (
+    "away",
+    "profile_left",
+    "three_quarter_left",
+    "toward_camera",
+    "three_quarter_right",
+    "profile_right",
+)
+
+
+def _position_ladder_distance(a: str, b: str) -> Optional[int]:
+    """Return |rank(a) - rank(b)| on the screen_position ladder, or None if
+    either value isn't on the ladder (custom values, etc. — strict equality
+    check will handle those).
+    """
+    try:
+        ai = _SCREEN_POSITION_LADDER.index(a)
+        bi = _SCREEN_POSITION_LADDER.index(b)
+    except ValueError:
+        return None
+    return abs(ai - bi)
+
+
+def _facing_within_cone(
+    face_now: Optional[str],
+    face_next: Optional[str],
+    actual: Optional[str],
+) -> bool:
+    """Return True when actual sits on the shorter circular arc between endpoints."""
+    if not actual or not face_now or not face_next:
+        return False
+    try:
+        start = _FACING_DIRECTION_LADDER.index(face_now)
+        end = _FACING_DIRECTION_LADDER.index(face_next)
+        actual_idx = _FACING_DIRECTION_LADDER.index(actual)
+    except ValueError:
+        return False
+
+    size = len(_FACING_DIRECTION_LADDER)
+    clockwise = (end - start) % size
+    counter_clockwise = (start - end) % size
+    if clockwise <= counter_clockwise:
+        return any((start + step) % size == actual_idx for step in range(clockwise + 1))
+    return any((start - step) % size == actual_idx for step in range(counter_clockwise + 1))
+
+
+def _staging_cone_for_frame(
+    scene: SceneNode,
+    frame_position_ratio: float,
+) -> tuple[Optional["StagingBeat"], Optional["StagingBeat"], str, str]:
+    """Return (now_beat, next_beat, now_key, next_key) for a frame.
+
+    Mirrors frame_enricher._staging_progress_and_beats but operates on the
+    already-loaded SceneNode so the validator doesn't need to reach into
+    frame_enricher. Any beats absent from the authored plan fall through to
+    whichever is present.
+    """
+    staging_plan = scene.staging_plan or {}
+    present = [b for b in ("start", "mid", "end") if b in staging_plan]
+    if not present:
+        return None, None, "start", "start"
+    if len(present) == 1:
+        only = staging_plan.get(present[0])
+        return only, only, present[0], present[0]
+    segment = frame_position_ratio * (len(present) - 1)
+    now_idx = int(segment)
+    next_idx = min(now_idx + 1, len(present) - 1)
+    if segment >= len(present) - 1 - 0.01:
+        now_idx = next_idx = len(present) - 1
+    return (
+        staging_plan.get(present[now_idx]),
+        staging_plan.get(present[next_idx]),
+        present[now_idx],
+        present[next_idx],
+    )
+
+
+def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
+    """f. Flag STAGING_VIOLATION when a CastFrameState drifts outside the
+    cone between the frame's current beat and its destination beat without
+    a motivated-move exemption.
+
+    Prior behaviour: snapped the frame to one of three beats (start/mid/end)
+    via a ratio cutoff and demanded EXACT equality between cs.screen_position
+    and beat.cast_positions[cast_id]. That fought with the B-author design
+    where beats are guardrails and the LLM is expected to author fluid
+    motion between them. A character drifting from frame_left at "start"
+    toward frame_center at "mid" would WARN on every intermediate frame
+    even when the motion was intended.
+
+    New behaviour: for each frame we pull BOTH the current beat's position
+    and the next beat's position for the cast. A screen_position that
+    matches EITHER is trivially fine. A position strictly between the two
+    on _SCREEN_POSITION_LADDER (e.g. frame_left_third when now=frame_left
+    and heading_to=frame_center) is also fine — that's the authored
+    interpolation we wanted. Anything outside that range without a
+    motivated move fires STAGING_VIOLATION.
+    """
+    issues = []
+
+    for scene_id, scene in graph.scenes.items():
+        if not scene.staging_plan:
+            continue
+
+        scene_frames = _scene_frames_ordered(graph, scene_id)
+        total = len(scene_frames)
+        if total == 0:
+            continue
+
+        for pos_idx, frame in enumerate(scene_frames):
+            ratio = pos_idx / max(total - 1, 1) if total > 1 else 0.0
+            now_beat, next_beat, now_key, next_key = _staging_cone_for_frame(scene, ratio)
+            if now_beat is None:
+                continue
+
+            for cs in get_frame_cast_state_models(graph, frame.frame_id):
+                if cs.frame_role == CastFrameRole.REFERENCED:
+                    continue
+                if _is_motivated_move(cs):
+                    continue
+
+                cast_id = cs.cast_id
+                label = _cast_label(graph, cast_id)
+
+                # screen_position: accept anywhere in the cone between
+                # now_beat and next_beat. Strict equality where either
+                # endpoint isn't on the ladder.
+                anchor_now = now_beat.cast_positions.get(cast_id)
+                anchor_next = next_beat.cast_positions.get(cast_id) if next_beat else anchor_now
+                if cs.screen_position and (anchor_now or anchor_next):
+                    candidates = {p for p in (anchor_now, anchor_next) if p}
+                    if cs.screen_position not in candidates:
+                        # Within-cone check via ladder rank
+                        within_cone = False
+                        if anchor_now and anchor_next and anchor_now != anchor_next:
+                            try:
+                                lo = _SCREEN_POSITION_LADDER.index(
+                                    min(anchor_now, anchor_next, key=_SCREEN_POSITION_LADDER.index)
+                                )
+                                hi = _SCREEN_POSITION_LADDER.index(
+                                    max(anchor_now, anchor_next, key=_SCREEN_POSITION_LADDER.index)
+                                )
+                                actual = _SCREEN_POSITION_LADDER.index(cs.screen_position)
+                                within_cone = lo <= actual <= hi
+                            except ValueError:
+                                within_cone = False
+                        if not within_cone:
+                            beat_label = (
+                                now_key if now_key == next_key else f"{now_key}→{next_key}"
+                            )
+                            expected = (
+                                f"between '{anchor_now}' and '{anchor_next}'"
+                                if anchor_now and anchor_next and anchor_now != anchor_next
+                                else f"'{anchor_now or anchor_next}'"
+                            )
+                            issues.append(_issue(
+                                "WARN",
+                                frame.frame_id,
+                                "STAGING_VIOLATION",
+                                f"{label} at '{cs.screen_position}' but staging "
+                                f"{beat_label} cone expects {expected} in {frame.frame_id}",
+                            ))
+
+                # looking_at: accept either endpoint.
+                look_now = now_beat.cast_looking_at.get(cast_id)
+                look_next = next_beat.cast_looking_at.get(cast_id) if next_beat else look_now
+                if cs.looking_at and (look_now or look_next):
+                    candidates = {v for v in (look_now, look_next) if v}
+                    if cs.looking_at not in candidates:
+                        beat_label = (
+                            now_key if now_key == next_key else f"{now_key}→{next_key}"
+                        )
+                        issues.append(_issue(
+                            "WARN",
+                            frame.frame_id,
+                            "STAGING_VIOLATION",
+                            f"{label} looking_at '{cs.looking_at}' but staging "
+                            f"{beat_label} cone expects one of "
+                            f"{sorted(candidates)} in {frame.frame_id}",
+                        ))
+
+                # facing_direction: accept either endpoint, or a value
+                # between them on the circular facing ladder.
+                face_now = now_beat.cast_facing.get(cast_id)
+                face_next = next_beat.cast_facing.get(cast_id) if next_beat else face_now
+                if cs.facing_direction and (face_now or face_next):
+                    candidates = {v for v in (face_now, face_next) if v}
+                    if cs.facing_direction not in candidates:
+                        within_cone = _facing_within_cone(
+                            face_now,
+                            face_next,
+                            cs.facing_direction,
+                        )
+                        if not within_cone:
+                            beat_label = (
+                                now_key if now_key == next_key else f"{now_key}→{next_key}"
+                            )
+                            issues.append(_issue(
+                                "WARN",
+                                frame.frame_id,
+                                "STAGING_VIOLATION",
+                                f"{label} facing_direction '{cs.facing_direction}' but staging "
+                                f"{beat_label} cone expects one of "
+                                f"{sorted(candidates)} in {frame.frame_id}",
+                            ))
+
+                # eye_direction is a loose guardrail: eyes can move faster
+                # than body blocking, so drift is WARN-only.
+                eye_now = now_beat.cast_eye_direction.get(cast_id)
+                eye_next = next_beat.cast_eye_direction.get(cast_id) if next_beat else eye_now
+                if cs.eye_direction and (eye_now or eye_next):
+                    candidates = {v for v in (eye_now, eye_next) if v}
+                    if cs.eye_direction not in candidates:
+                        beat_label = (
+                            now_key if now_key == next_key else f"{now_key}→{next_key}"
+                        )
+                        issues.append(_issue(
+                            "WARN",
+                            frame.frame_id,
+                            "STAGING_VIOLATION",
+                            f"{label} eye_direction '{cs.eye_direction}' but staging "
+                            f"{beat_label} cone expects one of "
+                            f"{sorted(candidates)} in {frame.frame_id}",
+                        ))
+
+    return issues
+
+
+def _check_cast_bible_alignment(
+    graph: NarrativeGraph,
+    cast_bible: Optional[CastBible],
+) -> list[dict]:
+    """g. Ensure the persisted cast bible matches the canonical graph states."""
+    ordered = _ordered_frames(graph)
+    if not ordered:
+        return []
+
+    if cast_bible is None:
+        return [
+            _issue(
+                "WARN",
+                ordered[0].frame_id,
+                "CAST_BIBLE_MISSING",
+                "No cast bible snapshot exists for the current graph state.",
+            )
+        ]
+
+    issues: list[dict] = []
+    for frame in ordered:
+        for cast_state in get_frame_cast_state_models(graph, frame.frame_id):
+            if cast_state.frame_role == CastFrameRole.REFERENCED:
+                continue
+
+            sheet = cast_bible.characters.get(cast_state.cast_id)
+            label = _cast_label(graph, cast_state.cast_id)
+            if sheet is None:
+                issues.append(
+                    _issue(
+                        "WARN",
+                        frame.frame_id,
+                        "CAST_BIBLE_MISSING_CHARACTER",
+                        f"{label} has no cast bible sheet for {frame.frame_id}.",
+                    )
+                )
+                continue
+
+            locked_pose = sheet.pose_for_frame(frame.frame_id)
+            if locked_pose is None:
+                issues.append(
+                    _issue(
+                        "WARN",
+                        frame.frame_id,
+                        "CAST_BIBLE_MISSING_POSE",
+                        f"{label} has no pose snapshot for {frame.frame_id}.",
+                    )
+                )
+                continue
+
+            expected_pose = pose_state_from_cast_state(
+                cast_state,
+                frame_id=frame.frame_id,
+                sequence_index=frame.sequence_index,
+                frame_text=" ".join(
+                    part
+                    for part in (frame.narrative_beat, frame.source_text)
+                    if part
+                ),
+            )
+            if (
+                locked_pose.pose != expected_pose.pose
+                or locked_pose.modifiers != expected_pose.modifiers
+            ):
+                issues.append(
+                    _issue(
+                        "WARN",
+                        frame.frame_id,
+                        "CAST_BIBLE_POSE_MISMATCH",
+                        f"{label} pose lock drifted: cast bible has "
+                        f"'{locked_pose.pose}' but graph state resolves to "
+                        f"'{expected_pose.pose}'.",
+                    )
+                )
+
+    return issues
+
+
+# ─── Auto-fix helpers ─────────────────────────────────────────────────────────
+
+def _make_edge(source_id: str, edge_type: EdgeType, target_id: str) -> GraphEdge:
+    """Create a minimal auto-generated GraphEdge.
+
+    edge_id is required downstream by NarrativeGraph's contract validator
+    (schema.py), which rejects edges with a missing or mismatched id. The
+    sister factory in cc_parser.py sets it via canonical_edge_id; this one
+    used to forget, which meant every auto-fixed APPEARS_IN / AT_LOCATION
+    / etc. edge blew up Phase 2 with
+    `Graph contract validation failed: edge missing edge_id: ...`.
+    """
+    return GraphEdge(
+        edge_id=canonical_edge_id(source_id, edge_type, target_id),
+        source_id=source_id,
+        target_id=target_id,
+        edge_type=edge_type,
+        evidence=["auto_fixed_by_validator"],
+        provenance=Provenance(
+            source_prose_chunk=f"(continuity_validator auto_fix {source_id} -> {target_id})",
+            generated_by="continuity_validator",
+        ),
+    )
+
+
+def _existing_edge(graph: NarrativeGraph, source_id: str, edge_type: EdgeType, target_id: str) -> bool:
+    """Return True if this exact edge already exists on the graph."""
+    for e in graph.edges:
+        if e.source_id == source_id and e.edge_type == edge_type and e.target_id == target_id:
+            return True
+    return False
+
+
+def _infer_scene_for_orphan(graph: NarrativeGraph, frame_id: str) -> Optional[str]:
+    """Try to infer a scene_id for an orphan frame from adjacent frames in frame_order."""
+    if not graph.frame_order or frame_id not in graph.frame_order:
+        # Fall back: look for any scene that lists this frame
+        for scene_id, scene in graph.scenes.items():
+            if frame_id in scene.frame_ids:
+                return scene_id
+        return None
+
+    idx = graph.frame_order.index(frame_id)
+    # Check neighbours (prev, then next)
+    for neighbour_idx in (idx - 1, idx + 1):
+        if 0 <= neighbour_idx < len(graph.frame_order):
+            neighbour_id = graph.frame_order[neighbour_idx]
+            neighbour = graph.frames.get(neighbour_id)
+            if neighbour and neighbour.scene_id:
+                return neighbour.scene_id
+    return None
+
+
+def _apply_fixes(graph: NarrativeGraph, issues: list[dict]) -> None:
+    """Mutate graph in-place to fix deterministic issues. Annotates each issue dict."""
+    ordered = _ordered_frames(graph)
+    frame_pos: dict[str, int] = {f.frame_id: i for i, f in enumerate(ordered)}
+    first_frame_id = graph.frame_order[0] if graph.frame_order else None
+
+    for issue in issues:
+        check = issue["check_name"]
+        frame_id = issue["frame_id"]
+
+        # ── Deterministic edge fixes ───────────────────────────────────────
+
+        if check == "MISSING_FOLLOWS_EDGE":
+            if frame_id == first_frame_id:
+                issue["auto_fixed"] = True  # first frame never needs FOLLOWS
+                continue
+            pos = frame_pos.get(frame_id)
+            if pos is not None and pos > 0:
+                prev_id = ordered[pos - 1].frame_id
+                if not _existing_edge(graph, prev_id, EdgeType.FOLLOWS, frame_id):
+                    graph.edges.append(_make_edge(prev_id, EdgeType.FOLLOWS, frame_id))
+                issue["auto_fixed"] = True
+            else:
+                issue["needs_re_enrichment"] = True
+
+        elif check == "MISSING_BELONGS_TO_SCENE":
+            frame = graph.frames.get(frame_id)
+            scene_id = (frame.scene_id if frame else None) or _infer_scene_for_orphan(graph, frame_id)
+            if scene_id and scene_id in graph.scenes:
+                if not _existing_edge(graph, frame_id, EdgeType.BELONGS_TO_SCENE, scene_id):
+                    graph.edges.append(_make_edge(frame_id, EdgeType.BELONGS_TO_SCENE, scene_id))
+                if frame and not frame.scene_id:
+                    frame.scene_id = scene_id
+                scene = graph.scenes[scene_id]
+                if frame_id not in scene.frame_ids:
+                    scene.frame_ids.append(frame_id)
+                issue["auto_fixed"] = True
+            else:
+                issue["needs_re_enrichment"] = True
+
+        elif check == "MISSING_AT_LOCATION":
+            frame = graph.frames.get(frame_id)
+            scene_id = frame.scene_id if frame else None
+            location_id = None
+            if scene_id and scene_id in graph.scenes:
+                location_id = graph.scenes[scene_id].location_id
+            if location_id and location_id in graph.locations:
+                if not _existing_edge(graph, frame_id, EdgeType.AT_LOCATION, location_id):
+                    graph.edges.append(_make_edge(frame_id, EdgeType.AT_LOCATION, location_id))
+                issue["auto_fixed"] = True
+            else:
+                issue["needs_re_enrichment"] = True
+
+        elif check == "MISSING_APPEARS_IN":
+            # Extract cast_id from message: "{label} ({cast_id}) visible in ..."
+            cast_id = None
+            msg = issue.get("message", "")
+            import re as _re
+            m = _re.search(r"\((\S+)\) visible in", msg)
+            if m:
+                cast_id = m.group(1)
+            if cast_id:
+                if not _existing_edge(graph, cast_id, EdgeType.APPEARS_IN, frame_id):
+                    graph.edges.append(_make_edge(cast_id, EdgeType.APPEARS_IN, frame_id))
+                issue["auto_fixed"] = True
+            else:
+                issue["needs_re_enrichment"] = True
+
+        elif check == "MISSING_SPOKEN_BY_EDGE":
+            # Extract dialogue_id from message: "DialogueNode {dlg_id} has no SPOKEN_BY"
+            msg = issue.get("message", "")
+            import re as _re
+            m = _re.search(r"DialogueNode (\S+) has no SPOKEN_BY.*cast_id=(\S+)\)", msg)
+            if m:
+                dlg_id, cast_id = m.group(1), m.group(2)
+                dlg = graph.dialogue.get(dlg_id)
+                if dlg and cast_id:
+                    if not _existing_edge(graph, dlg_id, EdgeType.SPOKEN_BY, cast_id):
+                        graph.edges.append(_make_edge(dlg_id, EdgeType.SPOKEN_BY, cast_id))
+                    issue["auto_fixed"] = True
+                    continue
+            issue["needs_re_enrichment"] = True
+
+        elif check == "MISSING_DIALOGUE_SPANS_EDGE":
+            # Extract dlg_id and missing frame list from message
+            msg = issue.get("message", "")
+            import re as _re
+            m_dlg = _re.search(r"DialogueNode (\S+) missing", msg)
+            m_frames = _re.search(r"missing DIALOGUE_SPANS for: \[(.+)\]", msg)
+            if m_dlg and m_frames:
+                dlg_id = m_dlg.group(1)
+                raw_ids = m_frames.group(1).replace("'", "").replace('"', "")
+                missing_fids = [fid.strip() for fid in raw_ids.split(",")]
+                for fid in missing_fids:
+                    if fid and not _existing_edge(graph, dlg_id, EdgeType.DIALOGUE_SPANS, fid):
+                        graph.edges.append(_make_edge(dlg_id, EdgeType.DIALOGUE_SPANS, fid))
+                issue["auto_fixed"] = True
+            else:
+                issue["needs_re_enrichment"] = True
+
+        # ── Haiku re-enrichment required ──────────────────────────────────
+
+        elif check in ("INCOMPLETE_FRAME_DATA", "INCOMPLETE_CAST_STATE"):
+            msg = issue.get("message", "")
+            issue["needs_re_enrichment"] = True
+            # Extract what's missing for correction context
+            import re as _re
+            m = _re.search(r"missing required field: (.+)$", msg)
+            if m:
+                issue["what"] = f"missing required field: {m.group(1)}"
+            else:
+                issue["what"] = msg
+
+        elif check in ("SPATIAL_JUMP", "STAGING_VIOLATION"):
+            issue["needs_re_enrichment"] = True
+            issue["what"] = issue.get("message", check)
+
+
+# ─── Public API ───────────────────────────────────────────────────────────────
+
+def validate_continuity(
+    graph: NarrativeGraph,
+    fix: bool = False,
+    project_dir: Optional[Path] = None,
+    strict_mode: bool = False,
+) -> list[dict]:
+    """Run all continuity checks on a fully-enriched NarrativeGraph.
+
+    Args:
+        graph:       Complete NarrativeGraph after Haiku enrichment.
+        fix:         When True, attempt deterministic auto-fixes for missing
+                     edges and orphan frames directly on the graph. Issues that
+                     cannot be fixed deterministically are flagged with
+                     needs_re_enrichment=True. The graph is saved after fixes.
+        project_dir: Required when fix=True — path to the project directory
+                     so the fixed graph can be persisted.
+        strict_mode: When True, raise GraphValidationError if any ERROR or
+                     WARN issues remain after fixes (or when fix=False if any
+                     exist at all). Prevents corrupted graphs from reaching
+                     expensive downstream stages.
+
+    Returns:
+        List of issue dicts: {severity, frame_id, check_name, message}
+        Auto-fixed issues also carry:  auto_fixed=True
+        Un-fixable issues also carry:  needs_re_enrichment=True, what=<description>
+        Ordered by check category, then frame sequence order.
+    """
+    idx = _build_edge_index(graph)
+    issues: list[dict] = []
+    cast_bible = None
+
+    # Progress markers so the UI shows "Validating spatial continuity" /
+    # "Validating cast state delta" / ... instead of a static "Building the
+    # narrative graph" heading during the validator sweep. Kept local so a
+    # brand-new deploy missing graph.progress_markers still runs.
+    try:
+        from graph.progress_markers import emit_activity, emit_substage  # type: ignore
+
+        emit_substage(phase=2, stage="2c", label="Validating continuity")
+        _emit_activity = emit_activity
+    except Exception:  # noqa: BLE001
+        def _emit_activity(**_: object) -> None:  # type: ignore[misc]
+            pass
+
+    if project_dir is not None:
+        if __package__:
+            from .store import GraphStore
+        else:
+            from graph.store import GraphStore
+        cast_bible = GraphStore(project_dir).load_latest_cast_bible(
+            sequence_id=getattr(graph.project, "project_id", "") or "",
+        )
+
+    checks: list[tuple[str, object]] = [
+        ("spatial_consistency", lambda: _check_spatial_consistency(graph)),
+        ("cast_state_delta", lambda: _check_cast_state_delta(graph)),
+        ("dialogue_coverage", lambda: _check_dialogue_coverage(graph, idx)),
+        ("edge_completeness", lambda: _check_edge_completeness(graph, idx)),
+        ("data_completeness", lambda: _check_data_completeness(graph)),
+        ("staging_compliance", lambda: _check_staging_compliance(graph)),
+    ]
+    if project_dir is not None:
+        checks.append(
+            ("cast_bible_alignment", lambda: _check_cast_bible_alignment(graph, cast_bible))
+        )
+    for check_name, runner in checks:
+        _emit_activity(kind="check", id=check_name, action="validate")
+        issues.extend(runner())  # type: ignore[misc]
+
+    if fix:
+        if issues:
+            _apply_fixes(graph, issues)
+        if project_dir is not None:
+            if __package__:
+                from .store import GraphStore
+                from .reference_collector import ReferenceImageCollector
+            else:
+                from graph.store import GraphStore
+                from graph.reference_collector import ReferenceImageCollector
+            store = GraphStore(project_dir)
+            store.save(graph)
+            ReferenceImageCollector(graph, Path(project_dir)).sync_cast_bible(
+                store=store,
+                sequence_id=getattr(graph.project, "project_id", "") or "",
+            )
+
+    if strict_mode:
+        if __package__:
+            from .errors import GraphValidationError
+        else:
+            from graph.errors import GraphValidationError
+        unfixable = [i for i in issues if i.get("severity") in ("ERROR", "WARN")]
+        if unfixable:
+            raise GraphValidationError(
+                f"Graph validation failed with {len(unfixable)} unfixable issue(s)",
+                issues=unfixable,
+            )
+
+    return issues
+
+
+# ─── CLI ──────────────────────────────────────────────────────────────────────
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Validate narrative graph continuity and data integrity.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=__doc__,
+    )
+    parser.add_argument(
+        "--project-dir",
+        required=True,
+        metavar="DIR",
+        help="Project directory containing graph/narrative_graph.json",
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Exit non-zero if any WARN issues exist (default: only ERRORs cause non-zero exit)",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="json_output",
+        help="Output issues as a JSON array",
+    )
+    args = parser.parse_args()
+
+    # Load graph
+    if __package__:
+        from .store import GraphStore
+    else:
+        from graph.store import GraphStore
+
+    project_dir = Path(args.project_dir)
+    store = GraphStore(project_dir)
+    try:
+        graph = store.load()
+    except FileNotFoundError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(2)
+
+    try:
+        from .errors import GraphValidationError
+    except ImportError:
+        from graph.errors import GraphValidationError
+    try:
+        issues = validate_continuity(graph, strict_mode=args.strict)
+    except GraphValidationError as exc:
+        issues = exc.issues
+    errors = [i for i in issues if i["severity"] == "ERROR"]
+    warns  = [i for i in issues if i["severity"] == "WARN"]
+
+    if args.json_output:
+        print(json.dumps(issues, indent=2))
+    else:
+        if not issues:
+            print("[OK] No continuity issues found.")
+        else:
+            col_w = 36
+            for issue in issues:
+                sev   = issue["severity"]
+                fid   = issue["frame_id"]
+                check = issue["check_name"]
+                msg   = issue["message"]
+                tag   = "ERROR" if sev == "ERROR" else " WARN"
+                print(f"[{tag}] {fid:>8} | {check:<{col_w}} | {msg}")
+
+        print(f"\nSummary: {len(errors)} error(s), {len(warns)} warning(s) -- {len(issues)} total")
+
+    if errors:
+        sys.exit(1)
+    if args.strict and warns:
+        sys.exit(1)
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()
+```
 
 ## `graph/dialogue_validator.py`
 
@@ -84336,7 +85556,7 @@ Failures here log_warn and never block Phase 2 — this is enhancement,
 not gating. A manifest.autoResolved entry is appended on success so the
 Studio surfaces an "auto-resolved by pipeline" badge for transparency.
 
-Toggle: MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE (default "1" = on).
+Toggle: MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE (default "0" = off).
 """
 
 from __future__ import annotations
@@ -85132,10 +86352,9 @@ Phase C (deferred):
   - First-class cohort enrichment for background-cast.
   - Arc-state inference at Phase 1.5 feeding state-variant fill.
 
-Always on — part of the canonical Phase 2 contract. Skips
-silently only when no XAI key is configured (no operator toggle;
-the studio UI exposes no surface to flip a flag, so a hidden
-env-flag gate is unreachable in the user path).
+Opt-in legacy tail layer. `run_pipeline.py` only invokes this module when
+MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE=1 so Stage 1 occupied entity fields
+remain untouched by default.
 
 Provenance: every field this module writes into the outline +
 graph is stamped via `graph.field_provenance.record_field_write`
@@ -89119,9 +90338,9 @@ Phase C (deferred):
   - Retire `FrameNode.position_block_token` (zombie schema field per
     Pipeline_Quality_Finding L3) — composed deterministically here.
 
-Always on — part of the canonical Phase 2 contract. Skips
-silently only when no XAI key is configured (no operator toggle;
-the studio UI exposes no surface to flip a flag).
+Opt-in legacy tail layer. `run_pipeline.py` only invokes this module when
+MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE=1 so occupied Stage 1 frame-state
+fields remain untouched by default.
 """
 
 from __future__ import annotations
@@ -91351,12 +92570,11 @@ node, each with exactly ONE narrow job:
                           condition, interacting_cast}
 
   REP WAVE (deterministic, post T3)  ← reads all local T2/T3 outputs
-    FrameContractCoordinator       — dialogue coverage, directing fields,
-                                      canonical shot/movement/focus values
-    EyelineCoordinator             — facing/screen_position adjustments
-    PaceShaper                     — shot variation adjustments
-    PropContinuityCoordinator      — holder visibility and transfer repairs
-    CastStateCoordinator           — required cast bundle field repairs
+    By default this wave restores occupied Stage 1 frame-state hints,
+    then only fills blank/null fields so Stage 1 frame declarations
+    remain the source of truth for occupied fields.
+    MORPHEUSWIRE_PHASE2_REP_OVERWRITE_OCCUPIED_FIELDS=1 restores the
+    older repair behavior that can rewrite occupied values.
 
 Total agents per project: ~330 (vs 8 today).
 Convergence: deterministic per-tier (no rounds within a tier);
@@ -93358,6 +94576,7 @@ async def _run_frame_contract_writer(
         f"stage1_ambient_motion: {marker.get('ambient_motion','')}\n"
         f"stage1_suggested_duration: {marker.get('suggested_duration','')}\n"
         f"stage1_cast_frame_state_maps: {_json_excerpt(marker.get('cast_frame_state_maps'), 1200)}\n"
+        f"Treat non-empty Stage 1 marker fields as locked source data. Copy or reflect them exactly where the schema has the matching field; only synthesize details for fields Stage 1 left blank.\n"
         f"\n## Prose context (atmosphere only — do not narrate)\n"
         f"{prose_excerpt}\n"
         f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:900]}\n"
@@ -93462,7 +94681,7 @@ async def _run_per_cast_bundle(
         f"facing: {facing_hint}\n"
         f"eye_direction: {eye_hint}\n"
         f"cast_frame_state_hints: {json.dumps(stage1_cast_state_hints, ensure_ascii=False)}\n"
-        f"Use Stage 1 cast_frame_state_hints as the baseline. Preserve them unless the local frame context requires a clearer, non-contradictory enrichment.\n"
+        f"Use Stage 1 cast_frame_state_hints as locked baseline values. Copy every non-empty hint into the matching field exactly; only synthesize blank or generic fields.\n"
         + prev_block
     )
     async with sem:
@@ -93532,7 +94751,7 @@ async def _run_per_prop_bundle(
         f"cast_in_frame: {marker.get('cast_in_frame', [])}\n"
         f"stage1_frame_description: {marker.get('description','')}\n"
         f"prop_frame_state_hints: {json.dumps(stage1_prop_state_hints, ensure_ascii=False)}\n"
-        f"Use Stage 1 prop_frame_state_hints as the baseline. Preserve them unless a clearer, non-contradictory enrichment is needed.\n"
+        f"Use Stage 1 prop_frame_state_hints as locked baseline values. Copy every non-empty hint into the matching field exactly; only synthesize blank or generic fields.\n"
         f"directing.beat_turn: {(contract_shell.get('directing') or {}).get('beat_turn','')}\n"
         + prev_block
     )
@@ -93808,6 +95027,12 @@ def _is_blank_value(value: Any) -> bool:
     return value is None or value == "" or value == [] or value == {}
 
 
+def _rep_overwrites_occupied_fields() -> bool:
+    return os.getenv(
+        "MORPHEUSWIRE_PHASE2_REP_OVERWRITE_OCCUPIED_FIELDS", "0"
+    ).strip().lower() in {"1", "true", "yes", "on"}
+
+
 def _record_sensitivity(
     sensitivities: list[dict[str, Any]],
     *,
@@ -93843,10 +95068,17 @@ def _apply_bundle_value(
     kind: str,
     severity: str,
     reason: str,
+    overwrite_occupied: bool = False,
 ) -> bool:
     fields = _bundle_fields(bundle)
     current = fields.get(key)
     if current == proposed:
+        return False
+    if (
+        not overwrite_occupied
+        and not _is_blank_value(current)
+        and not _rep_overwrites_occupied_fields()
+    ):
         return False
     fields[key] = proposed
     entity_id = bundle.get("cast_id") or bundle.get("prop_id") or "node"
@@ -93893,6 +95125,8 @@ def _apply_contract_value(
     field = ".".join(path)
     current = cursor.get(path[-1])
     if current == proposed:
+        return False
+    if not _is_blank_value(current) and not _rep_overwrites_occupied_fields():
         return False
     cursor[path[-1]] = proposed
     _record_sensitivity(
@@ -94167,12 +95401,7 @@ def _apply_stage1_frame_state_hints(
     prop_by_frame: dict[str, dict[str, dict[str, Any]]],
     sensitivities: list[dict[str, Any]],
 ) -> None:
-    """Use Stage 1 outline fields as baseline frame states."""
-    def _should_apply_stage1_hint(current: Any) -> bool:
-        if _is_blank_value(current):
-            return True
-        normalized = str(current).strip().lower()
-        return normalized in GENERIC_CAST_FRAME_STATE_VALUES or normalized.startswith("present in frame")
+    """Use Stage 1 outline fields as locked frame states."""
 
     for frame_id, marker in marker_by_frame.items():
         cast_maps = marker.get("cast_frame_state_maps") if isinstance(marker.get("cast_frame_state_maps"), dict) else {}
@@ -94185,13 +95414,14 @@ def _apply_stage1_frame_state_hints(
             for field in CAST_FRAME_STATE_MAP_FIELDS:
                 field_map = cast_maps.get(field) if isinstance(cast_maps.get(field), dict) else {}
                 value = str((field_map or {}).get(cast_id) or "").strip()
-                if value and _should_apply_stage1_hint(fields.get(field)):
+                if value and fields.get(field) != value:
                     _apply_bundle_value(
                         bundle, field, value, sensitivities,
                         agent_id="stage1_frame_state_seed",
                         kind="stage1_preservation",
                         severity="medium",
-                        reason="Stage 1 outline authored this cast frame-state field; preserving it before Stage 2 completeness repair.",
+                        reason="Stage 1 outline authored this cast frame-state field; restoring it before Stage 2 completeness repair.",
+                        overwrite_occupied=True,
                     )
 
         prop_maps = marker.get("prop_frame_state_maps") if isinstance(marker.get("prop_frame_state_maps"), dict) else {}
@@ -94209,13 +95439,14 @@ def _apply_stage1_frame_state_hints(
             ):
                 field_map = prop_maps.get(source_field) if isinstance(prop_maps.get(source_field), dict) else {}
                 value = str((field_map or {}).get(prop_id) or "").strip()
-                if value and _is_blank_value(fields.get(target_field)):
+                if value and fields.get(target_field) != value:
                     _apply_bundle_value(
                         bundle, target_field, value, sensitivities,
                         agent_id="stage1_frame_state_seed",
                         kind="stage1_preservation",
                         severity="medium",
-                        reason="Stage 1 outline authored this prop frame-state field; preserving it before Stage 2 completeness repair.",
+                        reason="Stage 1 outline authored this prop frame-state field; restoring it before Stage 2 completeness repair.",
+                        overwrite_occupied=True,
                     )
 
 
@@ -107438,8 +108669,9 @@ reference rendering and Phase 5 frame composition have a concrete
 "what does the variant look / mean" anchor instead of an empty
 state_tag string.
 
-Always on — part of the canonical Phase 2 contract. Skips silently
-only when no XAI key is configured.
+Opt-in legacy tail layer. `run_pipeline.py` only invokes this module when
+MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE=1 so occupied Stage 1 state variants
+remain untouched by default.
 """
 
 from __future__ import annotations
@@ -118468,12 +119700,6 @@ def canonical_relative_media_path(kind: str, filename: str) -> str | None:
     return candidates[0] if candidates else None
 ```
 
-## `output/playwright/c3-storyboard-grid.png`
-
-- Type: binary
-- Size: `1019467` bytes
-- SHA256: `7237c0403d25422b6bfeb4905d1e4f667250ea81de87a414f3a1b9300cfa32e2`
-
 ## `package-lock.json`
 
 ```json
@@ -129278,15 +130504,10 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
     verify_files("2", [creative_output_path])
 
     # Phase 2 tail — period / cultural / world grounding for cast, locations,
-    # props. Phase 1's outline emits visually thin entity tags (age, build,
-    # hair, clothing keywords) and Phase 4's reference build pipes those
-    # straight into nano-banana. The model has no era signal so it defaults
-    # toward generic Hollywood faces / generic Western interiors. Adding the
-    # grounding here at the end of Phase 2 — once we have both the outline
-    # AND prose drafts to infer setting from — fixes "the cast doesn't
-    # resemble the story" without disturbing any other phase.
+    # props. This is now opt-in because Stage 1 is expected to own occupied
+    # entity fields and late enrichment has caused cast / location drift.
     enrich_enabled = os.getenv(
-        "MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE", "1"
+        "MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE", "0"
     ).strip().lower() not in {"0", "false", "no", "off"}
     enrich_key = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
     if enrich_enabled and enrich_key:
@@ -129385,18 +130606,19 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
         log_warn(
             "Phase 2 entity enrichment skipped — XAI_API_KEY/GROK_API_KEY not set"
         )
+    else:
+        log_ok(
+            "Phase 2 entity enrichment disabled; preserving Stage 1 entity fields"
+        )
 
     # ── Phase 2 tail: Entity-REP + Frame-Position-REP (parallel) ──────────
-    # Two independent fulfillment passes that close the audit gaps named
-    # in docs/Pipeline_Quality_Finding.md. Both run concurrently via
-    # asyncio.gather since they touch disjoint surfaces (Entity-REP
-    # writes into outline_skeleton.md fields; Frame-Position-REP writes
-    # into the per-frame state collections). Always on — these layers
-    # are part of the canonical Phase 2 contract, not an optional
-    # add-on. The studio UI exposes no operator toggle, so a hidden
-    # env-flag gate is unreachable in the user path. Failures are
-    # non-blocking (logged, pipeline continues).
-    if enrich_key:
+    # Opt-in only. Stage 1 + node-REP now produce the graph skeleton and
+    # occupied frame/entity values; this late REP layer may only be enabled
+    # deliberately for targeted legacy recovery.
+    rep_layer_enabled = os.getenv(
+        "MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE", "0"
+    ).strip().lower() in {"1", "true", "yes", "on"}
+    if rep_layer_enabled and enrich_key:
         try:
             asyncio.run(_run_phase_2_rep_layer(
                 base,
@@ -129408,9 +130630,13 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
                 f"Phase 2 REP layer skipped due to error: "
                 f"{type(_rep_exc).__name__}: {_rep_exc}"
             )
-    else:
+    elif rep_layer_enabled:
         log_warn(
             "Phase 2 REP layer skipped — XAI_API_KEY/GROK_API_KEY not set"
+        )
+    else:
+        log_ok(
+            "Phase 2 tail REP layer disabled; preserving occupied graph fields"
         )
 
     advance_phase(2, 3, dry_run)
@@ -129431,8 +130657,7 @@ async def _run_phase_2_rep_layer(
     retry stack the rest of Phase 2 already trusts. Smoke tests
     inject a fake client implementing the same protocol.
 
-    Both layers are part of the canonical Phase 2 contract and
-    always run when an API key is available. There is no toggle.
+    This legacy tail layer is opt-in via MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE.
     """
     from llm.xai_client import XAIClient
     from graph.entity_rep import (
@@ -131789,19 +133014,28 @@ def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
         world_grounding = manifest.get("worldGrounding") or {}
         world_era = (world_grounding.get("era") or "").strip()
         force_skip = os.getenv("MORPHEUSWIRE_PHASE5_SKIP_WORLD_LOCK_CHECK", "0").strip().lower() in {"1", "true", "yes"}
+        entity_enrich_enabled = os.getenv(
+            "MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE", "0"
+        ).strip().lower() in {"1", "true", "yes", "on"}
         if not world_era and not force_skip:
-            log_err(
-                "Phase 5 hard-gate: manifest.worldGrounding is missing or empty. "
-                "Phase 2 entity_enrichment did not establish a world lock — frames "
-                "would render in a generic envelope. Re-run Phase 2 with the "
-                "entity enricher enabled (MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE=1 "
-                "and XAI_API_KEY set) to populate worldGrounding before Phase 5."
-            )
-            fail(
-                "Phase 5 blocked by missing world lock — Phase 2 entity_enrichment "
-                "must populate manifest.worldGrounding.era. Set "
-                "MORPHEUSWIRE_PHASE5_SKIP_WORLD_LOCK_CHECK=1 to bypass for debugging."
-            )
+            if not entity_enrich_enabled:
+                log_warn(
+                    "Phase 5 world-lock check soft-skipped because Phase 2 entity "
+                    "enrichment is disabled; proceeding with Stage 1 entity fields."
+                )
+            else:
+                log_err(
+                    "Phase 5 hard-gate: manifest.worldGrounding is missing or empty. "
+                    "Phase 2 entity_enrichment did not establish a world lock — frames "
+                    "would render in a generic envelope. Re-run Phase 2 with the "
+                    "entity enricher enabled (MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE=1 "
+                    "and XAI_API_KEY set) to populate worldGrounding before Phase 5."
+                )
+                fail(
+                    "Phase 5 blocked by missing world lock — Phase 2 entity_enrichment "
+                    "must populate manifest.worldGrounding.era. Set "
+                    "MORPHEUSWIRE_PHASE5_SKIP_WORLD_LOCK_CHECK=1 to bypass for debugging."
+                )
         if world_era:
             log_ok(f"Phase 5 world-lock check passed — era: {world_era}")
 
@@ -168480,7 +169714,8 @@ def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path:
     assert (tmp_path / "creative_output" / "scenes" / "scene_01_draft.md").exists()
 
 
-def test_rep_coordination_wave_repairs_neighbor_sensitivities() -> None:
+def test_rep_coordination_wave_repairs_neighbor_sensitivities(monkeypatch) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_PHASE2_REP_OVERWRITE_OCCUPIED_FIELDS", "1")
     scene = {
         "scene_id": "scene_01",
         "title": "Signal",
@@ -168591,7 +169826,132 @@ def test_rep_coordination_wave_repairs_neighbor_sensitivities() -> None:
     }
 
 
-def test_rep_coordination_wave_uses_dialogue_text_for_duration() -> None:
+def test_rep_coordination_wave_preserves_occupied_fields_by_default(monkeypatch) -> None:
+    monkeypatch.delenv("MORPHEUSWIRE_PHASE2_REP_OVERWRITE_OCCUPIED_FIELDS", raising=False)
+    scene = {
+        "scene_id": "scene_01",
+        "title": "Signal",
+        "cast_in_scene": ["cast_lyra"],
+        "prop_in_scene": [],
+        "mood": ["calm"],
+    }
+    frame_id = _frame_id_for("scene_01", 1)
+    frame_spawn = [
+        (
+            scene,
+            {"local_frame": 1, "cast_in_frame": ["cast_lyra"], "prop_in_frame": [], "has_dialogue": True},
+            frame_id,
+        )
+    ]
+    contracts = [_contract("scene_01", 1, has_dialogue=True)]
+    contracts[0]["dialogue"]["coverage"] = "none"
+    contracts[0]["dialogue"]["coverage_anchor"] = "action_only"
+    contracts[0]["visual_flow_element"] = "motion"
+    contracts[0]["composition"]["focus"] = "prop"
+    contracts[0]["suggested_duration"] = 4
+    cast_bundles = [
+        {
+            "frame_id": frame_id,
+            "cast_id": "cast_lyra",
+            "fields": {
+                "screen_position": "frame_left_third",
+                "facing_direction": "forward",
+                "eye_direction": "forward",
+                "looking_at": "camera",
+                "posture": "standing",
+                "frame_role": "background",
+                "emotion": "focused",
+                "emotion_intensity": 0.6,
+                "action": "watches the signal",
+                "movement": "holds position",
+                "acting_cue": "stay guarded",
+                "voice_quality": "silent",
+            },
+        }
+    ]
+
+    wave = _run_rep_coordination_wave(
+        {"scenes": [scene]},
+        frame_spawn,
+        contracts,
+        cast_bundles,
+        [],
+    )
+
+    assert wave["adjustments_applied"] == 0
+    assert contracts[0]["dialogue"]["coverage"] == "none"
+    assert contracts[0]["dialogue"]["coverage_anchor"] == "action_only"
+    assert contracts[0]["visual_flow_element"] == "motion"
+    assert contracts[0]["composition"]["focus"] == "prop"
+    assert contracts[0]["suggested_duration"] == 4
+    assert cast_bundles[0]["fields"]["frame_role"] == "background"
+
+
+def test_rep_coordination_wave_restores_stage1_cast_hints_by_default(monkeypatch) -> None:
+    monkeypatch.delenv("MORPHEUSWIRE_PHASE2_REP_OVERWRITE_OCCUPIED_FIELDS", raising=False)
+    scene = {
+        "scene_id": "scene_01",
+        "title": "Signal",
+        "cast_in_scene": ["cast_lyra"],
+        "prop_in_scene": [],
+        "mood": ["calm"],
+    }
+    frame_id = _frame_id_for("scene_01", 1)
+    frame_spawn = [
+        (
+            scene,
+            {
+                "local_frame": 1,
+                "cast_in_frame": ["cast_lyra"],
+                "prop_in_frame": [],
+                "has_dialogue": False,
+                "cast_frame_state_maps": {
+                    "movement": {"cast_lyra": "keeps the wire steady"},
+                    "acting_cue": {"cast_lyra": "hold fear under control"},
+                    "voice_quality": {"cast_lyra": "low and certain"},
+                },
+            },
+            frame_id,
+        )
+    ]
+    cast_bundles = [
+        {
+            "frame_id": frame_id,
+            "cast_id": "cast_lyra",
+            "fields": {
+                "screen_position": "frame_center",
+                "facing_direction": "forward",
+                "eye_direction": "forward",
+                "looking_at": "camera",
+                "posture": "standing",
+                "frame_role": "subject",
+                "emotion": "focused",
+                "emotion_intensity": 0.6,
+                "action": "watches the signal",
+                "movement": "Stage 2 changed this",
+                "acting_cue": "Stage 2 changed this too",
+                "voice_quality": "silent",
+            },
+        }
+    ]
+
+    wave = _run_rep_coordination_wave(
+        {"scenes": [scene]},
+        frame_spawn,
+        [_contract("scene_01", 1)],
+        cast_bundles,
+        [],
+    )
+
+    fields = cast_bundles[0]["fields"]
+    assert fields["movement"] == "keeps the wire steady"
+    assert fields["acting_cue"] == "hold fear under control"
+    assert fields["voice_quality"] == "low and certain"
+    assert "stage1_preservation" in {sensitivity["kind"] for sensitivity in wave["sensitivities"]}
+
+
+def test_rep_coordination_wave_uses_dialogue_text_for_duration(monkeypatch) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_PHASE2_REP_OVERWRITE_OCCUPIED_FIELDS", "1")
     line = "We were Power Rangers, and some responsibilities run in families when the world needs us again."
     required_duration = _estimate_dialogue_required_duration([line])
     scene = {
@@ -170924,9 +172284,552 @@ if __name__ == "__main__":
 
 ## `tools/audit_media.py`
 
-- Type: binary
-- Size: `23923` bytes
-- SHA256: `aac8c7c1abd46fe886a31fd7ebb04aa396cc180119d23c6c410eefb1b95cb877`
+```python
+#!/usr/bin/env python3
+"""
+audit_media.py — quality / continuity audit for pipeline media output.
+
+Walks a project's render artifacts (Phase 4 cast composites, location
+primaries, prop renders; Phase 5 frame composites) and runs per-
+artifact + cross-artifact predicates against the project's locked
+world. Flags anomalies for investigate-fix-retest.
+
+Designed to be run at any phase boundary (after Phase 4 finishes,
+after Phase 5 finishes, or post-completion as a final sweep). Pure
+read-only against the project tree + manifest; emits a JSON report
+the operator (or an upstream scheduler) can consume.
+
+Predicate layers:
+
+  PER-ARTIFACT
+    - era-token presence — manifest.worldGrounding.consistency_directive
+      lists forbidden + required tokens; check the prompt that
+      produced the artifact for forbidden tokens (textual gate first;
+      vision-model gate optional).
+    - palette discipline — artifact filename + sidecar prompt vs the
+      world's color anchor (basic: file metadata + prompt-text scan).
+    - render success — file size > N bytes, file exists, dimensions
+      sane.
+    - schema-attachment — entity has a `storage_object_path` /
+      `image_status="generated"` pair on the graph node.
+
+  CROSS-ARTIFACT (continuity)
+    - same cast across composite + state variants — variant deltas
+      reference base tokens; no fresh-character framing.
+    - same cast across frames — cast_frame_state.clothing_current
+      lists ⊆ cast_node.identity.clothing ∪ state_variant items.
+    - prop continuity — props_held listings reference real prop_ids.
+    - eye-line continuity (frame N vs frame N-1) — looking_at
+      targets match facing_direction half of the frame.
+
+  TAG-DISTRIBUTION
+    - cinematic-tag distribution per scene matches scene mood/pacing
+      (e.g. an "action" scene should have ≥30% A* tags).
+    - dialogue-density distribution per scene matches source line
+      count (avoid silent-collapse failures).
+
+Usage:
+  python3 tools/audit_media.py --project <project_id> [--phase 4|5|all]
+                               [--report /tmp/audit.json]
+                               [--strict]    # fail (exit 2) on any flag
+
+Output:
+  human-readable summary on stdout; structured JSON report at
+  --report path. Each finding has:
+    {kind, severity, artifact, predicate, observed, expected,
+     suggested_action, project_path}
+
+The `suggested_action` field is the investigate-fix-retest hint:
+"re-render with these tokens added", "re-prompt with this constraint",
+"wait for downstream phase to attach", etc.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import re
+import sys
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Optional
+
+
+logger = logging.getLogger("audit_media")
+
+
+# ─── Finding shape ──────────────────────────────────────────────────────────
+
+
+@dataclass
+class Finding:
+    kind: str            # palette / era / continuity / coverage / referential / tag_distribution / render
+    severity: str        # info / warn / fail
+    artifact: str        # path or id of the artifact
+    predicate: str       # which check fired
+    observed: str
+    expected: str
+    suggested_action: str
+    project_path: str = ""
+
+
+@dataclass
+class AuditReport:
+    project_id: str
+    project_dir: str
+    phases_audited: list[str]
+    findings: list[Finding] = field(default_factory=list)
+    summary: dict[str, int] = field(default_factory=dict)
+
+    def add(self, f: Finding) -> None:
+        self.findings.append(f)
+        self.summary[f.severity] = self.summary.get(f.severity, 0) + 1
+
+    def fail_count(self) -> int:
+        return self.summary.get("fail", 0)
+
+    def warn_count(self) -> int:
+        return self.summary.get("warn", 0)
+
+
+# ─── Helpers ────────────────────────────────────────────────────────────────
+
+
+def _load_json(path: Path, default: Any) -> Any:
+    if not path.exists():
+        return default
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def _world_lock(manifest: dict) -> dict:
+    wg = manifest.get("worldGrounding") or {}
+    return {
+        "era": str(wg.get("era") or ""),
+        "cultural_envelope": str(wg.get("cultural_envelope") or ""),
+        "consistency_directive": str(wg.get("consistency_directive") or ""),
+    }
+
+
+_FORBIDDEN_PATTERNS = [
+    # Common consistency_directive negative phrases — extract the
+    # "no X" / "forbid X" / "do not include X" patterns and pull out
+    # the noun. Cheap, deterministic; expensive vision-model scoring
+    # is optional.
+    re.compile(r"no\s+([A-Za-z\- ]{3,40}?)(?:[,;.]|$)", re.IGNORECASE),
+    re.compile(r"forbid(?:den)?\s+([A-Za-z\- ]{3,40}?)(?:[,;.]|$)", re.IGNORECASE),
+    re.compile(r"do not\s+include\s+([A-Za-z\- ]{3,40}?)(?:[,;.]|$)", re.IGNORECASE),
+    re.compile(r"never\s+([A-Za-z\- ]{3,40}?)(?:[,;.]|$)", re.IGNORECASE),
+]
+
+
+def _extract_forbidden_tokens(directive: str) -> list[str]:
+    tokens: list[str] = []
+    for pat in _FORBIDDEN_PATTERNS:
+        for m in pat.finditer(directive):
+            t = m.group(1).strip().lower()
+            if t and len(t) >= 3:
+                tokens.append(t)
+    # Dedupe but preserve order
+    seen: set[str] = set()
+    out: list[str] = []
+    for t in tokens:
+        if t not in seen:
+            seen.add(t)
+            out.append(t)
+    return out
+
+
+# ─── Per-artifact audits ────────────────────────────────────────────────────
+
+
+def audit_phase_4_references(project_dir: Path, manifest: dict, graph: dict, report: AuditReport) -> None:
+    """Cast composites + location primaries + prop renders."""
+    world = _world_lock(manifest)
+    forbidden = _extract_forbidden_tokens(world["consistency_directive"])
+
+    # Cast composites
+    composites_dir = project_dir / "cast" / "composites"
+    cast_nodes = graph.get("cast") or {}
+    for cid, cnode in cast_nodes.items():
+        if not isinstance(cnode, dict) or cid == "cast_team":
+            continue
+        composite_path = cnode.get("composite_path") or ""
+        composite_status = cnode.get("composite_status") or ""
+        storage_path = cnode.get("storage_object_path") or ""
+
+        # File-on-disk check (relative to project_dir)
+        on_disk = None
+        if composite_path:
+            cand = (project_dir / composite_path).resolve()
+            if cand.exists():
+                on_disk = cand
+        if on_disk is None:
+            # Fall back: scan cast/composites/ for any file whose stem matches cid
+            if composites_dir.exists():
+                for f in composites_dir.iterdir():
+                    if f.is_file() and cid in f.stem:
+                        on_disk = f
+                        break
+
+        # Render presence
+        if composite_status != "generated" or not (on_disk or storage_path):
+            report.add(Finding(
+                kind="render", severity="warn",
+                artifact=f"cast/{cid}",
+                predicate="composite_status_or_path_missing",
+                observed=f"composite_status={composite_status!r}, on_disk={bool(on_disk)}, storage={bool(storage_path)}",
+                expected="composite_status='generated' AND on_disk OR storage_object_path",
+                suggested_action="re-run Phase 4 reference build for this cast member",
+            ))
+            continue
+
+        # File size sanity
+        if on_disk:
+            size = on_disk.stat().st_size
+            if size < 5000:
+                report.add(Finding(
+                    kind="render", severity="warn",
+                    artifact=str(on_disk.relative_to(project_dir)),
+                    predicate="file_too_small",
+                    observed=f"{size} bytes",
+                    expected=">= 5KB (PNG/JPEG)",
+                    suggested_action="re-render — likely truncated or error placeholder",
+                ))
+
+        # Era token: identity.era should be non-empty
+        identity = cnode.get("identity") or {}
+        era = (identity.get("era") or "").strip()
+        if not era:
+            report.add(Finding(
+                kind="era", severity="fail",
+                artifact=f"cast/{cid}",
+                predicate="identity_era_empty",
+                observed="''",
+                expected=f"era set to match world lock ({world['era'][:60] or 'unset'})",
+                suggested_action="run Stage-2 entity_rep to fill identity.era",
+            ))
+
+        # Forbidden-token check on wardrobe + physical descriptions
+        wardrobe = (identity.get("wardrobe_description") or "").lower()
+        physical = (identity.get("physical_description") or "").lower()
+        for token in forbidden:
+            if token in wardrobe or token in physical:
+                report.add(Finding(
+                    kind="palette", severity="fail",
+                    artifact=f"cast/{cid}",
+                    predicate="forbidden_token_in_description",
+                    observed=f"token {token!r} present",
+                    expected=f"token absent (consistency_directive forbids it)",
+                    suggested_action=f"re-run Stage-2 entity_rep for {cid} with forbidden token reminder",
+                ))
+
+    # Locations + props (lighter checks)
+    for kind, key in (("location", "locations"), ("prop", "props")):
+        for eid, node in (graph.get(key) or {}).items():
+            if not isinstance(node, dict):
+                continue
+            era = (node.get("era") or "").strip()
+            if not era:
+                report.add(Finding(
+                    kind="era", severity="warn",
+                    artifact=f"{kind}/{eid}",
+                    predicate="era_empty",
+                    observed="''",
+                    expected="era set",
+                    suggested_action=f"run Stage-2 entity_rep to fill {kind}.{eid}.era",
+                ))
+
+
+def audit_phase_5_frames(project_dir: Path, manifest: dict, graph: dict, report: AuditReport) -> None:
+    """Frame composites + per-frame state coverage + cross-frame continuity."""
+    frames_dir = project_dir / "frames" / "composed"
+    frames = graph.get("frames") or {}
+    cast_frame_states = graph.get("cast_frame_states") or {}
+    prop_frame_states = graph.get("prop_frame_states") or {}
+    cast_nodes = graph.get("cast") or {}
+    prop_nodes = graph.get("props") or {}
+
+    frame_order = graph.get("frame_order") or sorted(frames.keys())
+
+    # Per-frame: composed file + position completeness
+    prev_frame_id: Optional[str] = None
+    for fid in frame_order:
+        frame = frames.get(fid) or {}
+        composed_path = frame.get("composed_image_path") or ""
+        on_disk = None
+        if composed_path:
+            cand = (project_dir / composed_path).resolve()
+            if cand.exists():
+                on_disk = cand
+        if on_disk is None and frames_dir.exists():
+            for f in frames_dir.iterdir():
+                if f.is_file() and fid in f.stem:
+                    on_disk = f
+                    break
+
+        if on_disk is None and frame.get("status") not in {"pending", "generating"}:
+            report.add(Finding(
+                kind="render", severity="warn",
+                artifact=f"frame/{fid}",
+                predicate="composed_image_missing",
+                observed=f"composed_path={composed_path!r}, on_disk=None",
+                expected="composed image at frames/composed/<fid>.<ext>",
+                suggested_action="re-run Phase 5 frame composition for this frame",
+            ))
+
+        # Position coverage — every cast in cast_frame_states for this
+        # frame must have screen_position + facing_direction +
+        # eye_direction + posture filled
+        cast_in_frame = [
+            (key, st) for key, st in cast_frame_states.items()
+            if isinstance(st, dict) and st.get("frame_id") == fid
+        ]
+        for key, st in cast_in_frame:
+            for slot in ("screen_position", "facing_direction", "eye_direction", "posture"):
+                if not (st.get(slot) or "").strip():
+                    report.add(Finding(
+                        kind="coverage", severity="warn",
+                        artifact=f"cast_frame_state/{key}",
+                        predicate=f"{slot}_empty",
+                        observed="''",
+                        expected="non-empty controlled-vocab token",
+                        suggested_action=f"run Stage-2 frame_position_rep for {fid}",
+                    ))
+
+        # Eye-line continuity vs previous frame
+        if prev_frame_id:
+            for key, st in cast_in_frame:
+                cid = st.get("cast_id")
+                target = (st.get("looking_at") or "").strip()
+                facing = (st.get("facing_direction") or "").lower()
+                screen = (st.get("screen_position") or "").lower()
+                if not target or not target.startswith("cast_"):
+                    continue
+                target_st = cast_frame_states.get(f"{target}@{fid}") or {}
+                target_screen = (target_st.get("screen_position") or "").lower()
+                if not target_screen:
+                    continue
+                # Basic eye-line geometry: looker on left-third + facing
+                # right should look at target on right-third (and vice versa).
+                # Detect obvious break: looker and target on the SAME third,
+                # or facing AWAY from the target's side.
+                looker_left = "left" in screen
+                looker_right = "right" in screen
+                target_left = "left" in target_screen
+                target_right = "right" in target_screen
+                if looker_left and target_left:
+                    report.add(Finding(
+                        kind="continuity", severity="info",
+                        artifact=f"cast_frame_state/{key}",
+                        predicate="eye_line_same_side",
+                        observed=f"looker={screen}, target={target_screen}, facing={facing}",
+                        expected="looker and target on opposite halves of frame",
+                        suggested_action="adjust screen_position or facing_direction to satisfy 180° rule",
+                    ))
+                if looker_right and target_right:
+                    report.add(Finding(
+                        kind="continuity", severity="info",
+                        artifact=f"cast_frame_state/{key}",
+                        predicate="eye_line_same_side",
+                        observed=f"looker={screen}, target={target_screen}, facing={facing}",
+                        expected="looker and target on opposite halves of frame",
+                        suggested_action="adjust screen_position or facing_direction to satisfy 180° rule",
+                    ))
+
+        # Prop referential integrity
+        for key, st in cast_in_frame:
+            for prop_id in (st.get("props_held") or []):
+                if prop_id not in prop_nodes:
+                    report.add(Finding(
+                        kind="referential", severity="fail",
+                        artifact=f"cast_frame_state/{key}",
+                        predicate="props_held_unknown_id",
+                        observed=f"prop_id={prop_id!r}",
+                        expected=f"member of {sorted(prop_nodes.keys())}",
+                        suggested_action="strip unknown prop_id (referential integrity sweep) or add canonical PROP",
+                    ))
+
+        prev_frame_id = fid
+
+
+def audit_continuity(project_dir: Path, manifest: dict, graph: dict, report: AuditReport) -> None:
+    """Cross-artifact continuity: same cast across all frames carries
+    consistent identity; state variants reference base tokens; cinematic
+    tag distribution matches scene mood."""
+    cast_nodes = graph.get("cast") or {}
+
+    # cast_team (parser fabrication) detection
+    if "cast_team" in cast_nodes:
+        team = cast_nodes["cast_team"]
+        if isinstance(team, dict) and "Auto-created" in str((team.get("provenance") or {}).get("source_prose_chunk") or ""):
+            report.add(Finding(
+                kind="referential", severity="warn",
+                artifact="cast/cast_team",
+                predicate="parser_fabricated_group_node",
+                observed="cast_team node auto-created from chorus dialogue",
+                expected="explicit ///CAST declaration OR group-resolved chorus line",
+                suggested_action="re-attribute chorus lines to declared cast members or add a ///CAST id=cast_<group> | group=true declaration",
+            ))
+
+    # State variant: description must exist for every non-base variant
+    for cid, cnode in cast_nodes.items():
+        if not isinstance(cnode, dict):
+            continue
+        for tag, variant in (cnode.get("state_variants") or {}).items():
+            if tag == "base" or not isinstance(variant, dict):
+                continue
+            desc = (variant.get("description") or "").strip()
+            phase = (variant.get("state_phase") or "").strip()
+            if not desc:
+                report.add(Finding(
+                    kind="coverage", severity="warn",
+                    artifact=f"cast/{cid}/state_variants/{tag}",
+                    predicate="state_variant_description_empty",
+                    observed="''",
+                    expected="visible-delta paragraph (≤3 sentences)",
+                    suggested_action=f"run Stage-2 state_variant_rep for {cid}:{tag}",
+                ))
+            if phase not in {"pre", "during", "post"}:
+                report.add(Finding(
+                    kind="coverage", severity="warn",
+                    artifact=f"cast/{cid}/state_variants/{tag}",
+                    predicate="state_phase_invalid",
+                    observed=f"state_phase={phase!r}",
+                    expected="one of {pre, during, post}",
+                    suggested_action=f"run Stage-2 state_variant_rep for {cid}:{tag}",
+                ))
+
+    # Tag distribution per scene (heuristic — fires when an "action"-
+    # mood scene is dominated by drama-tag frames).
+    scenes = graph.get("scenes") or {}
+    frames = graph.get("frames") or {}
+    scene_tag_counts: dict[str, dict[str, int]] = {}
+    for fid, fn in frames.items():
+        sid = fn.get("scene_id") or ""
+        if not sid:
+            continue
+        tag_obj = fn.get("cinematic_tag") or {}
+        family = tag_obj.get("family") or (tag_obj.get("tag") or "")[:1]
+        if family:
+            scene_tag_counts.setdefault(sid, {})[family] = scene_tag_counts.setdefault(sid, {}).get(family, 0) + 1
+
+    for sid, counts in scene_tag_counts.items():
+        scene = scenes.get(sid) or {}
+        mood = scene.get("mood") or []
+        mood_text = " ".join(mood) if isinstance(mood, list) else str(mood)
+        mood_lower = mood_text.lower()
+        total = sum(counts.values())
+        if total == 0:
+            continue
+        action_pct = (counts.get("A", 0) + counts.get("a", 0)) / total
+        drama_pct = (counts.get("D", 0) + counts.get("d", 0)) / total
+        # If scene mood signals action / kinetic / explosive but action
+        # tags are <30% of frames, flag.
+        if any(k in mood_lower for k in ("action", "kinetic", "explosive", "epic", "climactic", "battle", "fight")):
+            if action_pct < 0.30:
+                report.add(Finding(
+                    kind="tag_distribution", severity="info",
+                    artifact=f"scene/{sid}",
+                    predicate="action_mood_low_action_tags",
+                    observed=f"action_tags={action_pct:.0%}, drama_tags={drama_pct:.0%}, mood={mood_text}",
+                    expected="≥30% A* tags for action-coded scene",
+                    suggested_action=f"re-run Stage-2 frame_position_rep for {sid} with action-shot bias hint",
+                ))
+
+
+# ─── Main entry ─────────────────────────────────────────────────────────────
+
+
+def run_audit(project_dir: Path, phases: list[str]) -> AuditReport:
+    project_id = project_dir.name
+    manifest = _load_json(project_dir / "project_manifest.json", {})
+    graph = _load_json(project_dir / "graph" / "narrative_graph.json", {})
+
+    report = AuditReport(
+        project_id=project_id,
+        project_dir=str(project_dir),
+        phases_audited=phases,
+    )
+
+    if "all" in phases or "4" in phases:
+        audit_phase_4_references(project_dir, manifest, graph, report)
+    if "all" in phases or "5" in phases:
+        audit_phase_5_frames(project_dir, manifest, graph, report)
+    if "all" in phases or "continuity" in phases:
+        audit_continuity(project_dir, manifest, graph, report)
+
+    return report
+
+
+def render_summary(report: AuditReport) -> str:
+    lines: list[str] = []
+    lines.append(f"=== media audit: {report.project_id} ===")
+    lines.append(f"phases: {', '.join(report.phases_audited)}")
+    lines.append(f"findings: fail={report.fail_count()}  warn={report.warn_count()}  info={report.summary.get('info', 0)}")
+    if not report.findings:
+        lines.append("  (no findings)")
+        return "\n".join(lines)
+    by_kind: dict[str, int] = {}
+    for f in report.findings:
+        by_kind[f.kind] = by_kind.get(f.kind, 0) + 1
+    lines.append("by kind:")
+    for k, n in sorted(by_kind.items(), key=lambda kv: -kv[1]):
+        lines.append(f"  {k:20s}: {n}")
+    lines.append("")
+    # Top 12 most-severe findings
+    severity_order = {"fail": 0, "warn": 1, "info": 2}
+    top = sorted(report.findings, key=lambda f: severity_order.get(f.severity, 9))[:12]
+    lines.append("top findings (most severe first):")
+    for f in top:
+        lines.append(f"  [{f.severity.upper():4s}] {f.kind}  {f.artifact}  {f.predicate}")
+        lines.append(f"           observed: {f.observed[:140]}")
+        lines.append(f"           action:   {f.suggested_action[:140]}")
+    return "\n".join(lines)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    parser.add_argument("--project", required=True, help="Project id (directory name under SCREENWIRE_PROJECTS_ROOT)")
+    parser.add_argument("--phase", action="append", default=None, help="Phase(s) to audit: 4, 5, continuity, all (repeatable, default=all)")
+    parser.add_argument("--report", default=None, help="Write structured JSON report here")
+    parser.add_argument("--strict", action="store_true", help="Exit 2 if any fail-severity findings")
+    args = parser.parse_args()
+
+    projects_root = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT") or Path.cwd() / "projects").resolve()
+    project_dir = projects_root / args.project
+    if not project_dir.exists():
+        print(f"ERROR: project not found: {project_dir}", file=sys.stderr)
+        return 1
+
+    phases = args.phase or ["all"]
+    report = run_audit(project_dir, phases)
+    print(render_summary(report))
+
+    if args.report:
+        out = Path(args.report)
+        payload = {
+            "project_id": report.project_id,
+            "project_dir": report.project_dir,
+            "phases_audited": report.phases_audited,
+            "summary": report.summary,
+            "findings": [asdict(f) for f in report.findings],
+        }
+        out.write_text(json.dumps(payload, indent=2))
+        print(f"\nreport written: {out}")
+
+    if args.strict and report.fail_count() > 0:
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+```
 
 ## `tools/morpheus_lint.py`
 

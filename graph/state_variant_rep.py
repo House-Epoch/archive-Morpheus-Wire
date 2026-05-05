@@ -21,8 +21,9 @@ reference rendering and Phase 5 frame composition have a concrete
 "what does the variant look / mean" anchor instead of an empty
 state_tag string.
 
-Always on — part of the canonical Phase 2 contract. Skips silently
-only when no XAI key is configured.
+Opt-in legacy tail layer. `run_pipeline.py` only invokes this module when
+MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE=1 so occupied Stage 1 state variants
+remain untouched by default.
 """
 
 from __future__ import annotations

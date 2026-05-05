@@ -26,10 +26,9 @@ Phase C (deferred):
   - First-class cohort enrichment for background-cast.
   - Arc-state inference at Phase 1.5 feeding state-variant fill.
 
-Always on — part of the canonical Phase 2 contract. Skips
-silently only when no XAI key is configured (no operator toggle;
-the studio UI exposes no surface to flip a flag, so a hidden
-env-flag gate is unreachable in the user path).
+Opt-in legacy tail layer. `run_pipeline.py` only invokes this module when
+MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE=1 so Stage 1 occupied entity fields
+remain untouched by default.
 
 Provenance: every field this module writes into the outline +
 graph is stamped via `graph.field_provenance.record_field_write`

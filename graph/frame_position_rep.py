@@ -32,9 +32,9 @@ Phase C (deferred):
   - Retire `FrameNode.position_block_token` (zombie schema field per
     Pipeline_Quality_Finding L3) — composed deterministically here.
 
-Always on — part of the canonical Phase 2 contract. Skips
-silently only when no XAI key is configured (no operator toggle;
-the studio UI exposes no surface to flip a flag).
+Opt-in legacy tail layer. `run_pipeline.py` only invokes this module when
+MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE=1 so occupied Stage 1 frame-state
+fields remain untouched by default.
 """
 
 from __future__ import annotations

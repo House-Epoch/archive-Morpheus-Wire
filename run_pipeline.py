@@ -8140,15 +8140,10 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
     verify_files("2", [creative_output_path])
 
     # Phase 2 tail — period / cultural / world grounding for cast, locations,
-    # props. Phase 1's outline emits visually thin entity tags (age, build,
-    # hair, clothing keywords) and Phase 4's reference build pipes those
-    # straight into nano-banana. The model has no era signal so it defaults
-    # toward generic Hollywood faces / generic Western interiors. Adding the
-    # grounding here at the end of Phase 2 — once we have both the outline
-    # AND prose drafts to infer setting from — fixes "the cast doesn't
-    # resemble the story" without disturbing any other phase.
+    # props. This is now opt-in because Stage 1 is expected to own occupied
+    # entity fields and late enrichment has caused cast / location drift.
     enrich_enabled = os.getenv(
-        "MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE", "1"
+        "MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE", "0"
     ).strip().lower() not in {"0", "false", "no", "off"}
     enrich_key = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
     if enrich_enabled and enrich_key:
@@ -8247,18 +8242,19 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
         log_warn(
             "Phase 2 entity enrichment skipped — XAI_API_KEY/GROK_API_KEY not set"
         )
+    else:
+        log_ok(
+            "Phase 2 entity enrichment disabled; preserving Stage 1 entity fields"
+        )
 
     # ── Phase 2 tail: Entity-REP + Frame-Position-REP (parallel) ──────────
-    # Two independent fulfillment passes that close the audit gaps named
-    # in docs/Pipeline_Quality_Finding.md. Both run concurrently via
-    # asyncio.gather since they touch disjoint surfaces (Entity-REP
-    # writes into outline_skeleton.md fields; Frame-Position-REP writes
-    # into the per-frame state collections). Always on — these layers
-    # are part of the canonical Phase 2 contract, not an optional
-    # add-on. The studio UI exposes no operator toggle, so a hidden
-    # env-flag gate is unreachable in the user path. Failures are
-    # non-blocking (logged, pipeline continues).
-    if enrich_key:
+    # Opt-in only. Stage 1 + node-REP now produce the graph skeleton and
+    # occupied frame/entity values; this late REP layer may only be enabled
+    # deliberately for targeted legacy recovery.
+    rep_layer_enabled = os.getenv(
+        "MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE", "0"
+    ).strip().lower() in {"1", "true", "yes", "on"}
+    if rep_layer_enabled and enrich_key:
         try:
             asyncio.run(_run_phase_2_rep_layer(
                 base,
@@ -8270,9 +8266,13 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
                 f"Phase 2 REP layer skipped due to error: "
                 f"{type(_rep_exc).__name__}: {_rep_exc}"
             )
-    else:
+    elif rep_layer_enabled:
         log_warn(
             "Phase 2 REP layer skipped — XAI_API_KEY/GROK_API_KEY not set"
+        )
+    else:
+        log_ok(
+            "Phase 2 tail REP layer disabled; preserving occupied graph fields"
         )
 
     advance_phase(2, 3, dry_run)
@@ -8293,8 +8293,7 @@ async def _run_phase_2_rep_layer(
     retry stack the rest of Phase 2 already trusts. Smoke tests
     inject a fake client implementing the same protocol.
 
-    Both layers are part of the canonical Phase 2 contract and
-    always run when an API key is available. There is no toggle.
+    This legacy tail layer is opt-in via MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE.
     """
     from llm.xai_client import XAIClient
     from graph.entity_rep import (
@@ -10651,19 +10650,28 @@ def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
         world_grounding = manifest.get("worldGrounding") or {}
         world_era = (world_grounding.get("era") or "").strip()
         force_skip = os.getenv("MORPHEUSWIRE_PHASE5_SKIP_WORLD_LOCK_CHECK", "0").strip().lower() in {"1", "true", "yes"}
+        entity_enrich_enabled = os.getenv(
+            "MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE", "0"
+        ).strip().lower() in {"1", "true", "yes", "on"}
         if not world_era and not force_skip:
-            log_err(
-                "Phase 5 hard-gate: manifest.worldGrounding is missing or empty. "
-                "Phase 2 entity_enrichment did not establish a world lock — frames "
-                "would render in a generic envelope. Re-run Phase 2 with the "
-                "entity enricher enabled (MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE=1 "
-                "and XAI_API_KEY set) to populate worldGrounding before Phase 5."
-            )
-            fail(
-                "Phase 5 blocked by missing world lock — Phase 2 entity_enrichment "
-                "must populate manifest.worldGrounding.era. Set "
-                "MORPHEUSWIRE_PHASE5_SKIP_WORLD_LOCK_CHECK=1 to bypass for debugging."
-            )
+            if not entity_enrich_enabled:
+                log_warn(
+                    "Phase 5 world-lock check soft-skipped because Phase 2 entity "
+                    "enrichment is disabled; proceeding with Stage 1 entity fields."
+                )
+            else:
+                log_err(
+                    "Phase 5 hard-gate: manifest.worldGrounding is missing or empty. "
+                    "Phase 2 entity_enrichment did not establish a world lock — frames "
+                    "would render in a generic envelope. Re-run Phase 2 with the "
+                    "entity enricher enabled (MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE=1 "
+                    "and XAI_API_KEY set) to populate worldGrounding before Phase 5."
+                )
+                fail(
+                    "Phase 5 blocked by missing world lock — Phase 2 entity_enrichment "
+                    "must populate manifest.worldGrounding.era. Set "
+                    "MORPHEUSWIRE_PHASE5_SKIP_WORLD_LOCK_CHECK=1 to bypass for debugging."
+                )
         if world_era:
             log_ok(f"Phase 5 world-lock check passed — era: {world_era}")
 

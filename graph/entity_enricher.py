@@ -24,7 +24,7 @@ Failures here log_warn and never block Phase 2 — this is enhancement,
 not gating. A manifest.autoResolved entry is appended on success so the
 Studio surfaces an "auto-resolved by pipeline" badge for transparency.
 
-Toggle: MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE (default "1" = on).
+Toggle: MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE (default "0" = off).
 """
 
 from __future__ import annotations

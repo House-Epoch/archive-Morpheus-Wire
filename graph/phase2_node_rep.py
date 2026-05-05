@@ -28,12 +28,11 @@ node, each with exactly ONE narrow job:
                           condition, interacting_cast}
 
   REP WAVE (deterministic, post T3)  ← reads all local T2/T3 outputs
-    FrameContractCoordinator       — dialogue coverage, directing fields,
-                                      canonical shot/movement/focus values
-    EyelineCoordinator             — facing/screen_position adjustments
-    PaceShaper                     — shot variation adjustments
-    PropContinuityCoordinator      — holder visibility and transfer repairs
-    CastStateCoordinator           — required cast bundle field repairs
+    By default this wave restores occupied Stage 1 frame-state hints,
+    then only fills blank/null fields so Stage 1 frame declarations
+    remain the source of truth for occupied fields.
+    MORPHEUSWIRE_PHASE2_REP_OVERWRITE_OCCUPIED_FIELDS=1 restores the
+    older repair behavior that can rewrite occupied values.
 
 Total agents per project: ~330 (vs 8 today).
 Convergence: deterministic per-tier (no rounds within a tier);
@@ -2035,6 +2034,7 @@ async def _run_frame_contract_writer(
         f"stage1_ambient_motion: {marker.get('ambient_motion','')}\n"
         f"stage1_suggested_duration: {marker.get('suggested_duration','')}\n"
         f"stage1_cast_frame_state_maps: {_json_excerpt(marker.get('cast_frame_state_maps'), 1200)}\n"
+        f"Treat non-empty Stage 1 marker fields as locked source data. Copy or reflect them exactly where the schema has the matching field; only synthesize details for fields Stage 1 left blank.\n"
         f"\n## Prose context (atmosphere only — do not narrate)\n"
         f"{prose_excerpt}\n"
         f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:900]}\n"
@@ -2139,7 +2139,7 @@ async def _run_per_cast_bundle(
         f"facing: {facing_hint}\n"
         f"eye_direction: {eye_hint}\n"
         f"cast_frame_state_hints: {json.dumps(stage1_cast_state_hints, ensure_ascii=False)}\n"
-        f"Use Stage 1 cast_frame_state_hints as the baseline. Preserve them unless the local frame context requires a clearer, non-contradictory enrichment.\n"
+        f"Use Stage 1 cast_frame_state_hints as locked baseline values. Copy every non-empty hint into the matching field exactly; only synthesize blank or generic fields.\n"
         + prev_block
     )
     async with sem:
@@ -2209,7 +2209,7 @@ async def _run_per_prop_bundle(
         f"cast_in_frame: {marker.get('cast_in_frame', [])}\n"
         f"stage1_frame_description: {marker.get('description','')}\n"
         f"prop_frame_state_hints: {json.dumps(stage1_prop_state_hints, ensure_ascii=False)}\n"
-        f"Use Stage 1 prop_frame_state_hints as the baseline. Preserve them unless a clearer, non-contradictory enrichment is needed.\n"
+        f"Use Stage 1 prop_frame_state_hints as locked baseline values. Copy every non-empty hint into the matching field exactly; only synthesize blank or generic fields.\n"
         f"directing.beat_turn: {(contract_shell.get('directing') or {}).get('beat_turn','')}\n"
         + prev_block
     )
@@ -2485,6 +2485,12 @@ def _is_blank_value(value: Any) -> bool:
     return value is None or value == "" or value == [] or value == {}
 
 
+def _rep_overwrites_occupied_fields() -> bool:
+    return os.getenv(
+        "MORPHEUSWIRE_PHASE2_REP_OVERWRITE_OCCUPIED_FIELDS", "0"
+    ).strip().lower() in {"1", "true", "yes", "on"}
+
+
 def _record_sensitivity(
     sensitivities: list[dict[str, Any]],
     *,
@@ -2520,10 +2526,17 @@ def _apply_bundle_value(
     kind: str,
     severity: str,
     reason: str,
+    overwrite_occupied: bool = False,
 ) -> bool:
     fields = _bundle_fields(bundle)
     current = fields.get(key)
     if current == proposed:
+        return False
+    if (
+        not overwrite_occupied
+        and not _is_blank_value(current)
+        and not _rep_overwrites_occupied_fields()
+    ):
         return False
     fields[key] = proposed
     entity_id = bundle.get("cast_id") or bundle.get("prop_id") or "node"
@@ -2570,6 +2583,8 @@ def _apply_contract_value(
     field = ".".join(path)
     current = cursor.get(path[-1])
     if current == proposed:
+        return False
+    if not _is_blank_value(current) and not _rep_overwrites_occupied_fields():
         return False
     cursor[path[-1]] = proposed
     _record_sensitivity(
@@ -2844,12 +2859,7 @@ def _apply_stage1_frame_state_hints(
     prop_by_frame: dict[str, dict[str, dict[str, Any]]],
     sensitivities: list[dict[str, Any]],
 ) -> None:
-    """Use Stage 1 outline fields as baseline frame states."""
-    def _should_apply_stage1_hint(current: Any) -> bool:
-        if _is_blank_value(current):
-            return True
-        normalized = str(current).strip().lower()
-        return normalized in GENERIC_CAST_FRAME_STATE_VALUES or normalized.startswith("present in frame")
+    """Use Stage 1 outline fields as locked frame states."""
 
     for frame_id, marker in marker_by_frame.items():
         cast_maps = marker.get("cast_frame_state_maps") if isinstance(marker.get("cast_frame_state_maps"), dict) else {}
@@ -2862,13 +2872,14 @@ def _apply_stage1_frame_state_hints(
             for field in CAST_FRAME_STATE_MAP_FIELDS:
                 field_map = cast_maps.get(field) if isinstance(cast_maps.get(field), dict) else {}
                 value = str((field_map or {}).get(cast_id) or "").strip()
-                if value and _should_apply_stage1_hint(fields.get(field)):
+                if value and fields.get(field) != value:
                     _apply_bundle_value(
                         bundle, field, value, sensitivities,
                         agent_id="stage1_frame_state_seed",
                         kind="stage1_preservation",
                         severity="medium",
-                        reason="Stage 1 outline authored this cast frame-state field; preserving it before Stage 2 completeness repair.",
+                        reason="Stage 1 outline authored this cast frame-state field; restoring it before Stage 2 completeness repair.",
+                        overwrite_occupied=True,
                     )
 
         prop_maps = marker.get("prop_frame_state_maps") if isinstance(marker.get("prop_frame_state_maps"), dict) else {}
@@ -2886,13 +2897,14 @@ def _apply_stage1_frame_state_hints(
             ):
                 field_map = prop_maps.get(source_field) if isinstance(prop_maps.get(source_field), dict) else {}
                 value = str((field_map or {}).get(prop_id) or "").strip()
-                if value and _is_blank_value(fields.get(target_field)):
+                if value and fields.get(target_field) != value:
                     _apply_bundle_value(
                         bundle, target_field, value, sensitivities,
                         agent_id="stage1_frame_state_seed",
                         kind="stage1_preservation",
                         severity="medium",
-                        reason="Stage 1 outline authored this prop frame-state field; preserving it before Stage 2 completeness repair.",
+                        reason="Stage 1 outline authored this prop frame-state field; restoring it before Stage 2 completeness repair.",
+                        overwrite_occupied=True,
                     )
 
 

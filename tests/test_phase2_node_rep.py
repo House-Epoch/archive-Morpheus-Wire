@@ -285,7 +285,8 @@ def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path:
     assert (tmp_path / "creative_output" / "scenes" / "scene_01_draft.md").exists()
 
 
-def test_rep_coordination_wave_repairs_neighbor_sensitivities() -> None:
+def test_rep_coordination_wave_repairs_neighbor_sensitivities(monkeypatch) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_PHASE2_REP_OVERWRITE_OCCUPIED_FIELDS", "1")
     scene = {
         "scene_id": "scene_01",
         "title": "Signal",
@@ -396,7 +397,132 @@ def test_rep_coordination_wave_repairs_neighbor_sensitivities() -> None:
     }
 
 
-def test_rep_coordination_wave_uses_dialogue_text_for_duration() -> None:
+def test_rep_coordination_wave_preserves_occupied_fields_by_default(monkeypatch) -> None:
+    monkeypatch.delenv("MORPHEUSWIRE_PHASE2_REP_OVERWRITE_OCCUPIED_FIELDS", raising=False)
+    scene = {
+        "scene_id": "scene_01",
+        "title": "Signal",
+        "cast_in_scene": ["cast_lyra"],
+        "prop_in_scene": [],
+        "mood": ["calm"],
+    }
+    frame_id = _frame_id_for("scene_01", 1)
+    frame_spawn = [
+        (
+            scene,
+            {"local_frame": 1, "cast_in_frame": ["cast_lyra"], "prop_in_frame": [], "has_dialogue": True},
+            frame_id,
+        )
+    ]
+    contracts = [_contract("scene_01", 1, has_dialogue=True)]
+    contracts[0]["dialogue"]["coverage"] = "none"
+    contracts[0]["dialogue"]["coverage_anchor"] = "action_only"
+    contracts[0]["visual_flow_element"] = "motion"
+    contracts[0]["composition"]["focus"] = "prop"
+    contracts[0]["suggested_duration"] = 4
+    cast_bundles = [
+        {
+            "frame_id": frame_id,
+            "cast_id": "cast_lyra",
+            "fields": {
+                "screen_position": "frame_left_third",
+                "facing_direction": "forward",
+                "eye_direction": "forward",
+                "looking_at": "camera",
+                "posture": "standing",
+                "frame_role": "background",
+                "emotion": "focused",
+                "emotion_intensity": 0.6,
+                "action": "watches the signal",
+                "movement": "holds position",
+                "acting_cue": "stay guarded",
+                "voice_quality": "silent",
+            },
+        }
+    ]
+
+    wave = _run_rep_coordination_wave(
+        {"scenes": [scene]},
+        frame_spawn,
+        contracts,
+        cast_bundles,
+        [],
+    )
+
+    assert wave["adjustments_applied"] == 0
+    assert contracts[0]["dialogue"]["coverage"] == "none"
+    assert contracts[0]["dialogue"]["coverage_anchor"] == "action_only"
+    assert contracts[0]["visual_flow_element"] == "motion"
+    assert contracts[0]["composition"]["focus"] == "prop"
+    assert contracts[0]["suggested_duration"] == 4
+    assert cast_bundles[0]["fields"]["frame_role"] == "background"
+
+
+def test_rep_coordination_wave_restores_stage1_cast_hints_by_default(monkeypatch) -> None:
+    monkeypatch.delenv("MORPHEUSWIRE_PHASE2_REP_OVERWRITE_OCCUPIED_FIELDS", raising=False)
+    scene = {
+        "scene_id": "scene_01",
+        "title": "Signal",
+        "cast_in_scene": ["cast_lyra"],
+        "prop_in_scene": [],
+        "mood": ["calm"],
+    }
+    frame_id = _frame_id_for("scene_01", 1)
+    frame_spawn = [
+        (
+            scene,
+            {
+                "local_frame": 1,
+                "cast_in_frame": ["cast_lyra"],
+                "prop_in_frame": [],
+                "has_dialogue": False,
+                "cast_frame_state_maps": {
+                    "movement": {"cast_lyra": "keeps the wire steady"},
+                    "acting_cue": {"cast_lyra": "hold fear under control"},
+                    "voice_quality": {"cast_lyra": "low and certain"},
+                },
+            },
+            frame_id,
+        )
+    ]
+    cast_bundles = [
+        {
+            "frame_id": frame_id,
+            "cast_id": "cast_lyra",
+            "fields": {
+                "screen_position": "frame_center",
+                "facing_direction": "forward",
+                "eye_direction": "forward",
+                "looking_at": "camera",
+                "posture": "standing",
+                "frame_role": "subject",
+                "emotion": "focused",
+                "emotion_intensity": 0.6,
+                "action": "watches the signal",
+                "movement": "Stage 2 changed this",
+                "acting_cue": "Stage 2 changed this too",
+                "voice_quality": "silent",
+            },
+        }
+    ]
+
+    wave = _run_rep_coordination_wave(
+        {"scenes": [scene]},
+        frame_spawn,
+        [_contract("scene_01", 1)],
+        cast_bundles,
+        [],
+    )
+
+    fields = cast_bundles[0]["fields"]
+    assert fields["movement"] == "keeps the wire steady"
+    assert fields["acting_cue"] == "hold fear under control"
+    assert fields["voice_quality"] == "low and certain"
+    assert "stage1_preservation" in {sensitivity["kind"] for sensitivity in wave["sensitivities"]}
+
+
+def test_rep_coordination_wave_uses_dialogue_text_for_duration(monkeypatch) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_PHASE2_REP_OVERWRITE_OCCUPIED_FIELDS", "1")
     line = "We were Power Rangers, and some responsibilities run in families when the world needs us again."
     required_duration = _estimate_dialogue_required_duration([line])
     scene = {
