@@ -3989,8 +3989,11 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-height: 0;
+  max-height: min(70vh, 430px);
   padding: 24px 26px;
   border-radius: 22px;
+  overflow: hidden;
 }
 .directory-feature-description .directory-feature-title {
   margin: 0;
@@ -4005,6 +4008,23 @@
   line-height: 1.6;
   color: var(--text-secondary);
   flex: 1 1 auto;
+  min-height: 0;
+  max-height: clamp(110px, 32vh, 240px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
+}
+.directory-feature-description .directory-feature-summary::-webkit-scrollbar {
+  width: 6px;
+}
+.directory-feature-description .directory-feature-summary::-webkit-scrollbar-track {
+  background: transparent;
+}
+.directory-feature-description .directory-feature-summary::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.24);
+  border-radius: 999px;
 }
 .directory-feature-description .directory-feature-meta {
   display: flex;
