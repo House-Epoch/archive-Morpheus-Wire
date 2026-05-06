@@ -77,6 +77,16 @@ def test_reference_build_command_runs_phase_4_directly(monkeypatch) -> None:
     assert "--resume" not in command
 
 
+def test_preproduction_build_command_runs_phase_3_directly(monkeypatch) -> None:
+    monkeypatch.setattr(server, "_current_project_id", lambda: "project-test")
+
+    command = server._build_pipeline_job_command(3)
+
+    assert "--phase" in command
+    assert command[command.index("--phase") + 1] == "3"
+    assert "--resume" not in command
+
+
 def test_phase_4_artifact_heal_promotes_stale_manifest(tmp_path, monkeypatch) -> None:
     manifest = _manifest("ready") | {"version": 12}
     (tmp_path / "project_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")

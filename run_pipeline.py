@@ -3935,7 +3935,7 @@ def verify_prerequisites(target_phase: int) -> None:
                     "deferring to phase artifact gates."
                 )
                 continue
-            if target_phase == 4:
+            if target_phase in {3, 4}:
                 reusable, issues = _phase_reuse_status(i, PROJECT_DIR)
                 downstream_reusable_phase: int | None = None
                 if not reusable:

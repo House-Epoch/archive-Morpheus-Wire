@@ -114,3 +114,34 @@ def test_phase_4_prerequisites_heal_ready_status_from_graph_artifacts(
     healed = json.loads(manifest_path.read_text(encoding="utf-8"))
     for phase in range(4):
         assert healed["phases"][f"phase_{phase}"]["status"] == "complete"
+
+
+def test_phase_3_prerequisites_heal_manifest_checkpoint_status(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    manifest_path = tmp_path / "project_manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "ready"},
+                    "phase_2": {"status": "ready"},
+                    "phase_3": {"status": "pending"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(run_pipeline, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(run_pipeline, "MANIFEST_PATH", manifest_path)
+    monkeypatch.setattr(run_pipeline, "_phase_reuse_status", lambda phase, project_dir: (True, []))
+
+    run_pipeline.verify_prerequisites(3)
+
+    healed = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for phase in range(3):
+        assert healed["phases"][f"phase_{phase}"]["status"] == "complete"

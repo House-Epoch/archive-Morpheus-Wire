@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T12:50:21.624140+00:00`
+- Generated at: `2026-05-06T13:10:38.036025+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `507`
 - Text files embedded: `473`
 - Binary files summarized: `34`
-- Total bytes scanned: `11043843`
+- Total bytes scanned: `11045279`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -130053,7 +130053,7 @@ def verify_prerequisites(target_phase: int) -> None:
                     "deferring to phase artifact gates."
                 )
                 continue
-            if target_phase == 4:
+            if target_phase in {3, 4}:
                 reusable, issues = _phase_reuse_status(i, PROJECT_DIR)
                 downstream_reusable_phase: int | None = None
                 if not reusable:
@@ -147926,6 +147926,8 @@ def _build_pipeline_job_command(target_phase: int, *, skeleton_only: bool = Fals
         # --through-phase 7 instead.
         cmd = cmd[:-2]  # drop --phase 6
         cmd.extend(["--resume", "--through-phase", "7"])
+    elif target_phase == 3:
+        cmd.extend(["--phase", "3"])
     elif target_phase == 4:
         cmd.extend(["--phase", "4"])
     elif target_phase >= 5:
@@ -179290,6 +179292,37 @@ def test_phase_4_prerequisites_heal_ready_status_from_graph_artifacts(
     healed = json.loads(manifest_path.read_text(encoding="utf-8"))
     for phase in range(4):
         assert healed["phases"][f"phase_{phase}"]["status"] == "complete"
+
+
+def test_phase_3_prerequisites_heal_manifest_checkpoint_status(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    manifest_path = tmp_path / "project_manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "ready"},
+                    "phase_2": {"status": "ready"},
+                    "phase_3": {"status": "pending"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(run_pipeline, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(run_pipeline, "MANIFEST_PATH", manifest_path)
+    monkeypatch.setattr(run_pipeline, "_phase_reuse_status", lambda phase, project_dir: (True, []))
+
+    run_pipeline.verify_prerequisites(3)
+
+    healed = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for phase in range(3):
+        assert healed["phases"][f"phase_{phase}"]["status"] == "complete"
 ```
 
 ## `tests/test_server_phase_gate_routing.py`
@@ -179371,6 +179404,16 @@ def test_reference_build_command_runs_phase_4_directly(monkeypatch) -> None:
 
     assert "--phase" in command
     assert command[command.index("--phase") + 1] == "4"
+    assert "--resume" not in command
+
+
+def test_preproduction_build_command_runs_phase_3_directly(monkeypatch) -> None:
+    monkeypatch.setattr(server, "_current_project_id", lambda: "project-test")
+
+    command = server._build_pipeline_job_command(3)
+
+    assert "--phase" in command
+    assert command[command.index("--phase") + 1] == "3"
     assert "--resume" not in command
 
 
