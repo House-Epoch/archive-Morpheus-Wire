@@ -210,9 +210,62 @@ def test_skeleton_plan_uses_simplified_graph_when_manifest_has_no_legacy_outline
     cast = next(section for section in plan["outlineSections"] if section["kind"] == "cast")
 
     assert plan["scenes"][0]["id"] == "scene_01"
-    assert beats["items"][0]["description"] == "Crowds move around the fountain."
+    assert beats["items"][0]["description"] == "wide tracking shot through the mall"
+    assert beats["items"][0]["beatTimeOfDay"] == "evening"
+    assert beats["items"][0]["beatPrimaryLocation"] == "Mall"
     assert beats["items"][0]["dialogue"] == "Sarah: I just got off work."
     assert beats["items"][0]["cast"] == ["cast_sarah"]
     assert beats["items"][0]["props"] == ["prop_phone"]
     assert cast["items"][0]["eyes"] == "brown eyes"
     assert cast["items"][0]["variants"][0]["top"] == "red polo"
+
+
+def test_skeleton_plan_reads_string_dialogue_from_graph_frame(tmp_path: Path) -> None:
+    graph_dir = tmp_path / "graph"
+    graph_dir.mkdir(parents=True)
+    (graph_dir / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "beats": {
+                    "beat_01": {
+                        "beat_id": "beat_01",
+                        "time_of_day": "dawn",
+                        "cast_present": ["cast_mei"],
+                        "primary_location": "loc_courtyard",
+                        "props_present": [],
+                        "frame_ids": ["frame_001"],
+                    }
+                },
+                "beat_order": ["beat_01"],
+                "locations": {
+                    "loc_courtyard": {
+                        "location_id": "loc_courtyard",
+                        "name": "Courtyard",
+                    }
+                },
+                "frames": {
+                    "frame_001": {
+                        "frame_id": "frame_001",
+                        "scene_id": "beat_01",
+                        "parent_beat_id": "beat_01",
+                        "sequence_index": 0,
+                        "location_id": "loc_courtyard",
+                        "speaker_tag": "Mei",
+                        "tone_delivery": "quiet resolve",
+                        "dialogue": "I will not run from this house.",
+                        "shot_description": "close profile of Mei at the courtyard threshold",
+                    }
+                },
+                "frame_order": ["frame_001"],
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    plan = _build_skeleton_plan(tmp_path)
+    beats = next(section for section in plan["outlineSections"] if section["kind"] == "beats")
+
+    assert beats["items"][0]["description"] == "close profile of Mei at the courtyard threshold"
+    assert beats["items"][0]["dialogue"] == "Mei: I will not run from this house."
+    assert beats["items"][0]["dialogueLines"][0]["performanceNote"] == "quiet resolve"

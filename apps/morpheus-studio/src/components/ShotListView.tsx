@@ -33,7 +33,10 @@ function sceneKey(item: Record<string, unknown>): string {
 
 function sceneLabel(item: Record<string, unknown>): string {
   const number = textValue(item.sceneNumber);
-  return number ? `Beat ${number}` : textValue(item.sceneId) || 'Beat';
+  const base = number ? `Beat ${number}` : textValue(item.sceneId) || 'Beat';
+  const timeOfDay = textValue(item.beatTimeOfDay);
+  const location = textValue(item.beatPrimaryLocation) || textValue(item.locationId);
+  return [base, timeOfDay, location].filter(Boolean).join(' · ');
 }
 
 export function ShotListView({
@@ -110,7 +113,11 @@ export function ShotListView({
           <div className="shot-list-cards">
             {group.items.map((item, index) => {
               const localFrame = textValue(item.localFrame) || String(index + 1);
-              const shot = textValue(item.shotDescription) || textValue(item.shotTypeTag) || textValue(item.camera);
+              const shotDescription = textValue(item.shotDescription);
+              const shotTypeTag = textValue(item.shotTypeTag);
+              const shot = shotTypeTag && shotTypeTag !== shotDescription
+                ? shotTypeTag
+                : textValue(item.camera);
               const location = textValue(item.locationId);
               const cast = listValue(item.cast);
               const props = listValue(item.props);
@@ -119,9 +126,8 @@ export function ShotListView({
                 textValue(item.dialogue);
               const blocking = textValue(item.blocking);
               const description =
+                shotDescription ||
                 textValue(item.description) ||
-                textValue(item.backgroundVisualDescription) ||
-                textValue(item.shotDescription) ||
                 textValue(item.camera) ||
                 'Frame direction pending.';
               return (

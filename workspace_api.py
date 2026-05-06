@@ -3305,19 +3305,52 @@ def _parse_outline_frames(markdown: str) -> dict[str, list[dict[str, Any]]]:
 
 
 def _frame_dialogue_records_from_graph(frame: dict[str, Any], graph: dict[str, Any]) -> list[dict[str, str]]:
-    records: list[dict[str, str]] = []
-    for turn in frame.get("dialogue") or []:
+    def _record_from_turn(turn: Any) -> dict[str, str] | None:
+        if isinstance(turn, str):
+            line = turn.strip()
+            if not line or line.lower() in {"none", "false", "0", "no", "silent"}:
+                return None
+            return {
+                "speaker": str(frame.get("speaker_tag") or "").strip(),
+                "castId": "",
+                "line": line,
+                "performanceNote": str(frame.get("tone_delivery") or "").strip(),
+            }
         if not isinstance(turn, dict):
-            continue
-        line = str(turn.get("text") or "").strip()
-        if not line:
-            continue
-        records.append({
-            "speaker": str(turn.get("speaker_tag") or "").strip(),
+            return None
+        line = str(
+            turn.get("text")
+            or turn.get("line")
+            or turn.get("dialogue")
+            or turn.get("raw_line")
+            or ""
+        ).strip()
+        if not line or line.lower() in {"none", "false", "0", "no", "silent"}:
+            return None
+        return {
+            "speaker": str(turn.get("speaker_tag") or turn.get("speaker") or frame.get("speaker_tag") or "").strip(),
             "castId": str(turn.get("cast_id") or "").strip(),
             "line": line,
-            "performanceNote": str(turn.get("tone_delivery") or "").strip(),
-        })
+            "performanceNote": str(
+                turn.get("tone_delivery")
+                or turn.get("performance_note")
+                or turn.get("performanceDirection")
+                or frame.get("tone_delivery")
+                or ""
+            ).strip(),
+        }
+
+    records: list[dict[str, str]] = []
+    frame_dialogue = frame.get("dialogue")
+    if isinstance(frame_dialogue, list):
+        for turn in frame_dialogue:
+            record = _record_from_turn(turn)
+            if record:
+                records.append(record)
+    else:
+        record = _record_from_turn(frame_dialogue)
+        if record:
+            records.append(record)
     if records:
         return records
 
@@ -3376,7 +3409,7 @@ def _graph_outline_frames_by_beat(graph: dict[str, Any]) -> dict[str, list[dict[
         out.setdefault(beat_id, []).append({
             "localFrame": local_frame,
             "frameId": str(frame.get("frame_id") or frame_id),
-            "description": background_visual or action_summary or narrative_beat or shot_description,
+            "description": shot_description or action_summary or narrative_beat or background_visual,
             "camera": str((frame.get("background") or {}).get("camera_facing") or "").strip() if isinstance(frame.get("background"), dict) else "",
             "shotTypeTag": shot_description or str((frame.get("composition") or {}).get("shot") or "").strip() if isinstance(frame.get("composition"), dict) else shot_description,
             "shotDescription": shot_description,
@@ -3690,6 +3723,11 @@ def _build_outline_sections(
                 "id": frame_id,
                 "sceneId": scene_id,
                 "sceneNumber": scene_number,
+                "beatId": scene_id,
+                "beatTimeOfDay": scene.get("timeOfDay") or "",
+                "beatPrimaryLocation": scene.get("location") or scene.get("locationId") or "",
+                "beatCastPresent": scene.get("characters") if isinstance(scene.get("characters"), list) else [],
+                "beatPropsPresent": scene.get("propsPresent") if isinstance(scene.get("propsPresent"), list) else [],
                 "name": f"Beat {scene_number} · Frame {local_frame}",
                 "localFrame": local_frame,
                 "description": frame.get("description") or "",

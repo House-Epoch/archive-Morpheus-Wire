@@ -124,15 +124,18 @@ function renderItem(
   const summaryExit = textValue(item.exit);
   const beatFrame = textValue(item.localFrame) || String(index + 1);
   const beatScene = textValue(item.sceneNumber);
+  const beatShotDescription = textValue(item.shotDescription);
   const beatDescription =
+    beatShotDescription ||
     textValue(item.description) ||
-    textValue(item.backgroundVisualDescription) ||
-    textValue(item.shotDescription) ||
     textValue(item.camera);
   const beatDialogue =
     fullDialogueForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames) ||
     textValue(item.dialogue);
-  const beatShot = textValue(item.shotDescription) || textValue(item.shotTypeTag);
+  const beatShotTypeTag = textValue(item.shotTypeTag);
+  const beatShot = beatShotTypeTag && beatShotTypeTag !== beatShotDescription
+    ? beatShotTypeTag
+    : textValue(item.camera);
   const beatLocation = textValue(item.locationId);
   const beatCast = textValue(item.cast);
   const beatBlocking = textValue(item.blocking);
