@@ -7,6 +7,7 @@ import {
   ImagePlus,
   Link as LinkIcon,
   Loader2,
+  Newspaper,
   Pencil,
   Plus,
   Trash2,
@@ -93,7 +94,11 @@ function projectPhaseStage(status: string): number {
   }
 }
 
-export function HomeScreen() {
+interface HomeScreenProps {
+  onOpenNewsMore?(): void;
+}
+
+export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
   const { projects, selectProject, setCurrentView, currentProject } = useMorpheusStore();
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
@@ -725,6 +730,16 @@ export function HomeScreen() {
                   </>
                 )}
               </button>
+              {onOpenNewsMore ? (
+                <button
+                  type="button"
+                  className="directory-feature-news-cta"
+                  onClick={onOpenNewsMore}
+                >
+                  <Newspaper size={14} />
+                  News &amp; More
+                </button>
+              ) : null}
             </div>
 
             {/* RIGHT: quick recent-project list. */}
@@ -766,6 +781,12 @@ export function HomeScreen() {
                 <Plus size={15} />
                 Start the first film build
               </button>
+              {onOpenNewsMore ? (
+                <button type="button" className="btn-secondary" onClick={onOpenNewsMore}>
+                  <Newspaper size={15} />
+                  News &amp; More
+                </button>
+              ) : null}
             </div>
           </div>
         )}

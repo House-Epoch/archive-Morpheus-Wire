@@ -11,6 +11,7 @@ import {
   LockKeyhole,
   LogOut,
   Megaphone,
+  Newspaper,
   Search,
   ShieldCheck,
   SlidersHorizontal,
@@ -25,6 +26,7 @@ import { ProjectsHub } from './team-console/ProjectsHub';
 import { RequestsHub } from './team-console/RequestsHub';
 import { TrialsHub } from './team-console/TrialsHub';
 import { SystemHealthHub } from './team-console/SystemHealthHub';
+import { NewsMoreHub } from './team-console/NewsMoreHub';
 
 type ConsoleCapability =
   | 'canManageMembers'
@@ -40,6 +42,7 @@ type TeamConsoleTabId =
   | 'health'
   | 'members'
   | 'projects'
+  | 'news_more'
   | 'requests'
   | 'trials'
   | 'permissions'
@@ -105,6 +108,13 @@ const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
     description: 'Every project on the platform — directory curation, publishing controls, and metadata.',
     capability: 'canManageProjects',
     icon: BriefcaseBusiness,
+  },
+  {
+    id: 'news_more',
+    label: 'News & More',
+    description: 'Publish release notes, rich graphics, and live HTML/CSS update blocks.',
+    capability: 'canManageProjects',
+    icon: Newspaper,
   },
   {
     id: 'requests',
@@ -309,6 +319,10 @@ export function TeamConsoleWorkspace({
 
           {activeTab === 'projects' ? (
             <ProjectsHub accessToken={accessToken} isSuperAdmin={viewer.isSuperAdmin} />
+          ) : null}
+
+          {activeTab === 'news_more' ? (
+            <NewsMoreHub accessToken={accessToken} />
           ) : null}
 
           {activeTab === 'requests' ? (

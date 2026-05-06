@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T18:11:13.296254+00:00`
+- Generated at: `2026-05-06T19:32:18.895510+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `510`
-- Text files embedded: `476`
+- Included files: `515`
+- Text files embedded: `481`
 - Binary files summarized: `34`
-- Total bytes scanned: `11065627`
+- Total bytes scanned: `11122772`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -33884,6 +33884,461 @@ button.outline-section-item {
   color: var(--text-secondary);
 }
 
+.directory-feature-news-cta {
+  min-height: 42px;
+  margin-top: 10px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.directory-feature-news-cta:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* News & More */
+.news-more-shell {
+  min-height: 100vh;
+  background:
+    linear-gradient(180deg, rgba(8, 12, 20, 0.4), #080c14 44%),
+    #080c14;
+  color: var(--text-primary);
+}
+
+.news-more-hero {
+  position: relative;
+  min-height: min(760px, 88vh);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.news-more-hero > img,
+.news-more-hero-shade {
+  position: absolute;
+  inset: 0;
+}
+
+.news-more-hero > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+}
+
+.news-more-hero-shade {
+  z-index: -1;
+  background:
+    linear-gradient(90deg, rgba(4, 9, 18, 0.92), rgba(4, 9, 18, 0.58), rgba(4, 9, 18, 0.2)),
+    linear-gradient(180deg, rgba(4, 9, 18, 0.16), #080c14);
+}
+
+.news-more-nav {
+  position: absolute;
+  top: 24px;
+  left: 24px;
+  right: 24px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  z-index: 2;
+}
+
+.news-more-nav-btn,
+.news-more-support,
+.news-more-role {
+  min-height: 40px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(8, 12, 20, 0.58);
+  color: #f9fbff;
+  font-size: 13px;
+  font-weight: 750;
+  text-decoration: none;
+  backdrop-filter: blur(14px);
+}
+
+.news-more-nav-btn {
+  cursor: pointer;
+}
+
+.news-more-hero-copy {
+  width: min(920px, calc(100vw - 40px));
+  padding: 0 0 84px 88px;
+}
+
+.news-more-kicker {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  margin-bottom: 12px;
+  color: #9de7ff;
+  font-size: 11px;
+  font-weight: 850;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.news-more-hero-copy h1 {
+  max-width: 12ch;
+  margin: 0;
+  font-size: 88px;
+  line-height: 0.94;
+}
+
+.news-more-hero-copy p {
+  max-width: 680px;
+  margin: 22px 0 0;
+  color: rgba(247, 250, 255, 0.78);
+  font-size: 20px;
+  line-height: 1.55;
+}
+
+.news-more-hero-actions {
+  margin-top: 26px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.news-more-content {
+  width: min(1180px, calc(100vw - 40px));
+  margin: -36px auto 0;
+  padding: 0 0 80px;
+  position: relative;
+  z-index: 2;
+}
+
+.news-more-featured,
+.news-more-post-card {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 22px;
+  background: rgba(12, 18, 30, 0.78);
+  box-shadow: 0 22px 70px rgba(0, 0, 0, 0.34);
+  backdrop-filter: blur(18px);
+}
+
+.news-more-featured {
+  padding: 36px;
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(280px, 1.1fr);
+  gap: 28px;
+}
+
+.news-more-featured h2,
+.news-more-post-card h3 {
+  margin: 0;
+  line-height: 1.05;
+}
+
+.news-more-featured h2 {
+  font-size: 44px;
+}
+
+.news-more-featured p,
+.news-more-post-card p,
+.news-more-loading {
+  color: rgba(236, 242, 255, 0.74);
+  line-height: 1.6;
+}
+
+.news-more-date {
+  display: inline-flex;
+  margin-top: 14px;
+  color: rgba(236, 242, 255, 0.52);
+  font-size: 12px;
+}
+
+.news-more-grid {
+  margin-top: 22px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.news-more-post-card {
+  padding: 22px;
+  min-height: 260px;
+}
+
+.news-more-post-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  color: #9de7ff;
+  font-size: 11px;
+  font-weight: 850;
+  text-transform: uppercase;
+}
+
+.news-more-post-card-head em {
+  color: rgba(236, 242, 255, 0.45);
+  font-style: normal;
+  white-space: nowrap;
+}
+
+.news-more-post-html,
+.news-more-post-code-live {
+  max-width: 100%;
+  margin-top: 16px;
+  overflow: auto;
+}
+
+.news-more-post-code {
+  max-width: 100%;
+  margin: 16px 0 0;
+  padding: 14px;
+  overflow: auto;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.28);
+  color: #e8f3ff;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.news-mini-orbit {
+  min-height: 180px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 18px;
+  background:
+    linear-gradient(135deg, rgba(157, 231, 255, 0.16), rgba(255, 211, 112, 0.08)),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.04) 0 1px, transparent 1px 18px),
+    rgba(255, 255, 255, 0.05);
+}
+
+.news-mini-orbit span {
+  position: absolute;
+  width: 120px;
+  height: 120px;
+  border: 1px solid rgba(157, 231, 255, 0.34);
+  border-radius: 999px;
+  animation: newsMiniOrbit 8s linear infinite;
+}
+
+.news-mini-orbit span:nth-child(2) {
+  width: 170px;
+  height: 170px;
+  border-color: rgba(255, 211, 112, 0.3);
+  animation-duration: 12s;
+  animation-direction: reverse;
+}
+
+.news-mini-orbit span:nth-child(3) {
+  width: 220px;
+  height: 220px;
+  border-color: rgba(155, 130, 255, 0.26);
+  animation-duration: 16s;
+}
+
+.news-mini-orbit strong {
+  max-width: 250px;
+  padding: 16px;
+  text-align: center;
+  line-height: 1.35;
+}
+
+@keyframes newsMiniOrbit {
+  from { transform: rotate(0deg) translateX(8px) rotate(0deg); }
+  to { transform: rotate(360deg) translateX(8px) rotate(-360deg); }
+}
+
+.team-console-news-composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 0.75fr);
+  gap: 22px;
+}
+
+.team-console-news-composer > .team-console-section-heading {
+  grid-column: 1 / -1;
+}
+
+.team-console-news-form,
+.team-console-news-preview-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.team-console-news-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.team-console-news-form input,
+.team-console-news-form select,
+.team-console-news-form textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.82);
+  color: #0f172a;
+  font: inherit;
+}
+
+.team-console-news-form textarea {
+  resize: vertical;
+  min-height: 90px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.team-console-news-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.team-console-news-checkbox {
+  min-height: 42px;
+  flex-direction: row !important;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: 20px;
+}
+
+.team-console-news-checkbox input {
+  width: 16px;
+  height: 16px;
+}
+
+.team-console-news-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.team-console-news-preview-wrap {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 16px;
+  background: rgba(248, 250, 252, 0.72);
+}
+
+.team-console-news-preview-summary,
+.team-console-news-preview-empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.team-console-news-preview,
+.team-console-news-preview-html,
+.team-console-news-preview-code-live {
+  max-width: 100%;
+  overflow: auto;
+}
+
+.team-console-news-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.team-console-news-preview-code {
+  max-width: 100%;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  border-radius: 12px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.team-console-usage-empty.is-success {
+  justify-content: flex-start;
+  border-color: rgba(34, 197, 94, 0.18);
+  background: rgba(34, 197, 94, 0.1);
+  color: #166534;
+}
+
+@media (max-width: 980px) {
+  .news-more-hero-copy {
+    padding-left: 36px;
+  }
+
+  .news-more-hero-copy h1 {
+    font-size: 64px;
+  }
+
+  .news-more-featured,
+  .team-console-news-composer {
+    grid-template-columns: 1fr;
+  }
+
+  .news-more-grid,
+  .team-console-news-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 680px) {
+  .news-more-nav {
+    top: 14px;
+    left: 12px;
+    right: 12px;
+  }
+
+  .news-more-nav-btn {
+    padding: 0 11px;
+    font-size: 12px;
+  }
+
+  .news-more-hero-copy {
+    width: calc(100vw - 24px);
+    padding: 0 12px 56px;
+  }
+
+  .news-more-hero-copy h1 {
+    max-width: 10ch;
+    font-size: 44px;
+  }
+
+  .news-more-hero-copy p {
+    font-size: 16px;
+  }
+
+  .news-more-featured {
+    padding: 22px;
+  }
+
+  .news-more-featured h2 {
+    font-size: 30px;
+  }
+
+  .news-more-content {
+    width: calc(100vw - 24px);
+  }
+}
+
 /* Responsive */
 @media (max-width: 1200px) {
   .workspace-main {
@@ -34634,6 +35089,7 @@ import { AuthActionPage } from './components/AuthActionPage';
 import { InvitationPage } from './components/InvitationPage';
 import { LoadingScreen } from './components/LoadingScreen';
 import { TutorialOverlay } from './components/TutorialOverlay';
+import { NewsMorePage } from './components/NewsMorePage';
 
 // Surfaces a typical authed home view doesn't need at first paint
 // are split into async chunks so the home cold-start ships ~200-300 KB
@@ -34680,7 +35136,7 @@ import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthView
 import './App.css';
 
 type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password' | 'invite';
-type AppSurface = 'studio' | 'team_console' | 'landing';
+type AppSurface = 'studio' | 'team_console' | 'landing' | 'news_more';
 
 function formatAuthRedirectError() {
   const location = readAuthLocationState();
@@ -34777,6 +35233,9 @@ function readSurfaceFromLocation(): AppSurface {
   if (surface === 'landing') {
     return 'landing';
   }
+  if (surface === 'news-more') {
+    return 'news_more';
+  }
   return 'studio';
 }
 
@@ -34789,6 +35248,8 @@ function writeSurfaceToLocation(surface: AppSurface, replace = false) {
     url.searchParams.set('surface', 'team-console');
   } else if (surface === 'landing') {
     url.searchParams.set('surface', 'landing');
+  } else if (surface === 'news_more') {
+    url.searchParams.set('surface', 'news-more');
   } else {
     url.searchParams.delete('surface');
   }
@@ -34812,11 +35273,13 @@ function StudioRuntime({
   viewer,
   onOpenTeamConsole,
   onOpenLanding,
+  onOpenNewsMore,
   onSignOut,
 }: {
   viewer: AuthViewerState;
   onOpenTeamConsole(): void;
   onOpenLanding(): void;
+  onOpenNewsMore(): void;
   onSignOut(): void;
 }) {
   const {
@@ -34991,6 +35454,7 @@ function StudioRuntime({
           viewer={viewer}
           onOpenTeamConsole={onOpenTeamConsole}
           onOpenLanding={onOpenLanding}
+          onOpenNewsMore={onOpenNewsMore}
           onStartTour={handleStartTour}
           onSignOut={onSignOut}
         />
@@ -35002,7 +35466,7 @@ function StudioRuntime({
       />
 
       <main className={`main-content ${showNavigation ? '' : 'without-navigation'}`.trim()}>
-        {currentView === 'home' && <HomeScreen />}
+        {currentView === 'home' && <HomeScreen onOpenNewsMore={onOpenNewsMore} />}
         {currentView === 'onboarding' && <OnboardingWizard />}
         {currentView === 'project' && (
           <Suspense fallback={<LoadingScreen message="Loading workspace…" />}>
@@ -35332,7 +35796,7 @@ function App() {
   const moveToSurface = (nextSurface: AppSurface, replace = false) => {
     setSurface(nextSurface);
     writeSurfaceToLocation(nextSurface, replace);
-    if (nextSurface === 'landing' && typeof window !== 'undefined') {
+    if ((nextSurface === 'landing' || nextSurface === 'news_more') && typeof window !== 'undefined') {
       window.requestAnimationFrame(() => {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
@@ -35722,6 +36186,17 @@ function App() {
       );
     }
 
+    if (surface === 'news_more') {
+      return (
+        <NewsMorePage
+          viewer={bootstrap.viewer}
+          supportEmail={supportEmail}
+          onBack={() => moveToSurface('studio')}
+          onOpenLanding={() => moveToSurface('landing')}
+        />
+      );
+    }
+
     if (surface === 'team_console' && bootstrap.viewer.canSeeAdminPanel) {
       return (
         <Suspense fallback={<LoadingScreen message="Loading Team Console…" />}>
@@ -35744,6 +36219,7 @@ function App() {
         viewer={bootstrap.viewer}
         onOpenTeamConsole={() => moveToSurface('team_console')}
         onOpenLanding={() => moveToSurface('landing')}
+        onOpenNewsMore={() => moveToSurface('news_more')}
         onSignOut={() => {
           void resetAccessFlow();
         }}
@@ -39392,6 +39868,7 @@ import {
   ImagePlus,
   Link as LinkIcon,
   Loader2,
+  Newspaper,
   Pencil,
   Plus,
   Trash2,
@@ -39478,7 +39955,11 @@ function projectPhaseStage(status: string): number {
   }
 }
 
-export function HomeScreen() {
+interface HomeScreenProps {
+  onOpenNewsMore?(): void;
+}
+
+export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
   const { projects, selectProject, setCurrentView, currentProject } = useMorpheusStore();
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
@@ -40110,6 +40591,16 @@ export function HomeScreen() {
                   </>
                 )}
               </button>
+              {onOpenNewsMore ? (
+                <button
+                  type="button"
+                  className="directory-feature-news-cta"
+                  onClick={onOpenNewsMore}
+                >
+                  <Newspaper size={14} />
+                  News &amp; More
+                </button>
+              ) : null}
             </div>
 
             {/* RIGHT: quick recent-project list. */}
@@ -40151,6 +40642,12 @@ export function HomeScreen() {
                 <Plus size={15} />
                 Start the first film build
               </button>
+              {onOpenNewsMore ? (
+                <button type="button" className="btn-secondary" onClick={onOpenNewsMore}>
+                  <Newspaper size={15} />
+                  News &amp; More
+                </button>
+              ) : null}
             </div>
           </div>
         )}
@@ -44953,6 +45450,7 @@ import {
   HelpCircle,
   Loader2,
   LogOut,
+  Newspaper,
   Plus,
   Settings,
   Shield,
@@ -44991,6 +45489,7 @@ interface NavigationProps {
   viewer?: AuthViewerState | null;
   onOpenTeamConsole?(): void;
   onOpenLanding?(): void;
+  onOpenNewsMore?(): void;
   /** Boots the studio onboarding tour overlay (TutorialOverlay in App). */
   onStartTour?(): void;
   /** Sign out + return to landing. Wired to App.resetAccessFlow which
@@ -45025,7 +45524,7 @@ function formatBlockedReason(reason: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onStartTour, onSignOut }: NavigationProps) {
+export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNewsMore, onStartTour, onSignOut }: NavigationProps) {
   const {
     currentView,
     setCurrentView,
@@ -45263,6 +45762,20 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onStartTo
                     <Settings size={14} />
                     <span>Account Settings</span>
                   </button>
+                  {onOpenNewsMore && currentView === 'home' ? (
+                    <button
+                      type="button"
+                      className="nav-profile-row"
+                      role="menuitem"
+                      onClick={() => {
+                        setProfileOpen(false);
+                        onOpenNewsMore();
+                      }}
+                    >
+                      <Newspaper size={14} />
+                      <span>News &amp; More</span>
+                    </button>
+                  ) : null}
                   {viewer?.canSeeAdminPanel && onOpenTeamConsole && currentView === 'home' ? (
                     <button
                       type="button"
@@ -45416,6 +45929,191 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onStartTo
         ) : null}
       </div>
     </nav>
+  );
+}
+```
+
+## `apps/morpheus-studio/src/components/NewsMorePage.tsx`
+
+```tsx
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, ExternalLink, Mail, Sparkles } from 'lucide-react';
+import {
+  fetchPublishedNewsMorePosts,
+  formatNewsPostDate,
+  sanitizeEmbeddedHtml,
+  type NewsMorePost,
+} from '../lib/newsMore';
+import { formatRoleLabel } from '../lib/permissions';
+import type { AuthViewerState } from '../types/auth';
+
+interface NewsMorePageProps {
+  viewer: AuthViewerState;
+  supportEmail: string;
+  onBack(): void;
+  onOpenLanding(): void;
+}
+
+const FALLBACK_POSTS: NewsMorePost[] = [
+  {
+    id: 'pipeline-notes',
+    title: 'Pipeline notes are moving into cleaner manifest checkpoints.',
+    eyebrow: 'Pipeline',
+    summary:
+      'Recent work centers on parser-tolerant graph creation, smoother recovery, and fewer interrupted gates between script and media.',
+    body_html:
+      '<div class="news-mini-orbit"><span></span><span></span><span></span><strong>Graph checks stay visible while output keeps moving.</strong></div>',
+    code_block: '',
+    code_language: 'html',
+    status: 'published',
+    featured: true,
+    sort_order: 10,
+    published_at: null,
+    created_at: null,
+    updated_at: null,
+  },
+  {
+    id: 'reference-images',
+    title: 'Reference image handling is being tightened across cast, locations, and props.',
+    eyebrow: 'Creative tools',
+    summary:
+      'Uploaded references, generated references, covers, and frame outputs are being tuned to stay easier to audit.',
+    body_html: '',
+    code_block: '',
+    code_language: 'html',
+    status: 'published',
+    featured: false,
+    sort_order: 20,
+    published_at: null,
+    created_at: null,
+    updated_at: null,
+  },
+];
+
+function EmbeddedPostBlock({ post }: { post: NewsMorePost }) {
+  const safeBody = sanitizeEmbeddedHtml(post.body_html);
+  const safeCode = sanitizeEmbeddedHtml(post.code_block);
+  const isLiveCode = ['html', 'svg'].includes((post.code_language || '').toLowerCase());
+
+  return (
+    <>
+      {safeBody ? (
+        <div
+          className="news-more-post-html"
+          dangerouslySetInnerHTML={{ __html: safeBody }}
+        />
+      ) : null}
+      {post.code_block ? (
+        isLiveCode ? (
+          <div
+            className="news-more-post-code-live"
+            dangerouslySetInnerHTML={{ __html: safeCode }}
+          />
+        ) : (
+          <pre className="news-more-post-code">
+            <code>{post.code_block}</code>
+          </pre>
+        )
+      ) : null}
+    </>
+  );
+}
+
+export function NewsMorePage({ viewer, supportEmail, onBack, onOpenLanding }: NewsMorePageProps) {
+  const [posts, setPosts] = useState<NewsMorePost[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    setLoading(true);
+    fetchPublishedNewsMorePosts(controller.signal)
+      .then((nextPosts) => {
+        if (active) setPosts(nextPosts);
+      })
+      .catch(() => {
+        if (active) setPosts([]);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, []);
+
+  const renderedPosts = useMemo(
+    () => (posts.length > 0 ? posts : FALLBACK_POSTS),
+    [posts],
+  );
+  const featured = renderedPosts.find((post) => post.featured) ?? renderedPosts[0] ?? null;
+
+  return (
+    <main className="news-more-shell">
+      <section className="news-more-hero">
+        <img src="/timeline-02.jpg" alt="" aria-hidden="true" />
+        <div className="news-more-hero-shade" />
+        <nav className="news-more-nav" aria-label="News and More navigation">
+          <button type="button" className="news-more-nav-btn" onClick={onBack}>
+            <ArrowLeft size={16} />
+            Project selection
+          </button>
+          <button type="button" className="news-more-nav-btn" onClick={onOpenLanding}>
+            <ExternalLink size={16} />
+            Landing
+          </button>
+        </nav>
+        <div className="news-more-hero-copy">
+          <span className="news-more-kicker">News & More</span>
+          <h1>Release notes, access updates, and practical studio guidance.</h1>
+          <p>
+            Follow what changed, what is being tuned next, and where to get help before a build
+            blocks your production flow.
+          </p>
+          <div className="news-more-hero-actions">
+            <span className="news-more-role">
+              <Sparkles size={14} />
+              {formatRoleLabel(viewer.role)}
+            </span>
+            <a className="news-more-support" href={`mailto:${supportEmail}`}>
+              <Mail size={14} />
+              Contact support
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <section className="news-more-content">
+        {featured ? (
+          <article className="news-more-featured">
+            <div>
+              <span className="news-more-kicker">{featured.eyebrow}</span>
+              <h2>{featured.title}</h2>
+              <p>{featured.summary}</p>
+              <span className="news-more-date">{formatNewsPostDate(featured)}</span>
+            </div>
+            <EmbeddedPostBlock post={featured} />
+          </article>
+        ) : null}
+
+        <div className="news-more-grid">
+          {renderedPosts.map((post) => (
+            <article className="news-more-post-card" key={post.id}>
+              <div className="news-more-post-card-head">
+                <span>{post.eyebrow}</span>
+                <em>{formatNewsPostDate(post)}</em>
+              </div>
+              <h3>{post.title}</h3>
+              <p>{post.summary}</p>
+              <EmbeddedPostBlock post={post} />
+            </article>
+          ))}
+        </div>
+
+        {loading ? <p className="news-more-loading">Loading latest posts…</p> : null}
+      </section>
+    </main>
   );
 }
 ```
@@ -48122,6 +48820,7 @@ import {
   LockKeyhole,
   LogOut,
   Megaphone,
+  Newspaper,
   Search,
   ShieldCheck,
   SlidersHorizontal,
@@ -48136,6 +48835,7 @@ import { ProjectsHub } from './team-console/ProjectsHub';
 import { RequestsHub } from './team-console/RequestsHub';
 import { TrialsHub } from './team-console/TrialsHub';
 import { SystemHealthHub } from './team-console/SystemHealthHub';
+import { NewsMoreHub } from './team-console/NewsMoreHub';
 
 type ConsoleCapability =
   | 'canManageMembers'
@@ -48151,6 +48851,7 @@ type TeamConsoleTabId =
   | 'health'
   | 'members'
   | 'projects'
+  | 'news_more'
   | 'requests'
   | 'trials'
   | 'permissions'
@@ -48216,6 +48917,13 @@ const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
     description: 'Every project on the platform — directory curation, publishing controls, and metadata.',
     capability: 'canManageProjects',
     icon: BriefcaseBusiness,
+  },
+  {
+    id: 'news_more',
+    label: 'News & More',
+    description: 'Publish release notes, rich graphics, and live HTML/CSS update blocks.',
+    capability: 'canManageProjects',
+    icon: Newspaper,
   },
   {
     id: 'requests',
@@ -48420,6 +49128,10 @@ export function TeamConsoleWorkspace({
 
           {activeTab === 'projects' ? (
             <ProjectsHub accessToken={accessToken} isSuperAdmin={viewer.isSuperAdmin} />
+          ) : null}
+
+          {activeTab === 'news_more' ? (
+            <NewsMoreHub accessToken={accessToken} />
           ) : null}
 
           {activeTab === 'requests' ? (
@@ -52525,6 +53237,336 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
           </div>
         </section>
       )}
+    </div>
+  );
+}
+```
+
+## `apps/morpheus-studio/src/components/team-console/NewsMoreHub.tsx`
+
+```tsx
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { AlertTriangle, Eye, Loader2, Newspaper, RefreshCw, Send, X } from 'lucide-react';
+import {
+  createNewsMorePost,
+  fetchNewsMorePosts,
+  listTeams,
+} from '../../lib/teamConsoleApi';
+import {
+  formatNewsPostDate,
+  sanitizeEmbeddedHtml,
+  type NewsMorePost,
+  type NewsMorePostDraft,
+} from '../../lib/newsMore';
+
+interface NewsMoreHubProps {
+  accessToken: string | null;
+}
+
+const emptyDraft: NewsMorePostDraft = {
+  title: '',
+  eyebrow: 'Update',
+  summary: '',
+  body_html: '',
+  code_block: '',
+  code_language: 'html',
+  status: 'published',
+  featured: false,
+  sort_order: 100,
+};
+
+function EmbeddedPreview({ draft }: { draft: Pick<NewsMorePostDraft, 'body_html' | 'code_block' | 'code_language'> }) {
+  const safeBody = sanitizeEmbeddedHtml(draft.body_html);
+  const safeCode = sanitizeEmbeddedHtml(draft.code_block);
+  const liveCode = ['html', 'svg'].includes(draft.code_language.toLowerCase());
+
+  return (
+    <div className="team-console-news-preview">
+      {safeBody ? (
+        <div
+          className="team-console-news-preview-html"
+          dangerouslySetInnerHTML={{ __html: safeBody }}
+        />
+      ) : (
+        <p className="team-console-news-preview-empty">Body HTML preview appears here.</p>
+      )}
+      {draft.code_block ? (
+        liveCode ? (
+          <div
+            className="team-console-news-preview-code-live"
+            dangerouslySetInnerHTML={{ __html: safeCode }}
+          />
+        ) : (
+          <pre className="team-console-news-preview-code">
+            <code>{draft.code_block}</code>
+          </pre>
+        )
+      ) : null}
+    </div>
+  );
+}
+
+export function NewsMoreHub({ accessToken }: NewsMoreHubProps) {
+  const [teamId, setTeamId] = useState<string | null>(null);
+  const [posts, setPosts] = useState<NewsMorePost[]>([]);
+  const [draft, setDraft] = useState<NewsMorePostDraft>(emptyDraft);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!accessToken) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const list = await listTeams({ accessToken });
+        if (!cancelled && list.length > 0) setTeamId(list[0].id);
+      } catch (err) {
+        if (!cancelled) setError((err as Error).message);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken]);
+
+  const loadPosts = useCallback(async () => {
+    if (!accessToken || !teamId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await fetchNewsMorePosts(teamId, { accessToken, includeDrafts: true, limit: 80 });
+      setPosts(result.posts);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [accessToken, teamId]);
+
+  useEffect(() => {
+    if (teamId) void loadPosts();
+  }, [teamId, loadPosts]);
+
+  const publishedCount = useMemo(
+    () => posts.filter((post) => post.status === 'published').length,
+    [posts],
+  );
+
+  const updateDraft = <K extends keyof NewsMorePostDraft>(field: K, value: NewsMorePostDraft[K]) => {
+    setDraft((current) => ({ ...current, [field]: value }));
+  };
+
+  const submitPost = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!accessToken || !teamId || saving) return;
+    setSaving(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await createNewsMorePost(teamId, draft, { accessToken });
+      setDraft(emptyDraft);
+      setMessage(draft.status === 'published' ? 'News & More post published.' : 'Draft saved.');
+      await loadPosts();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!accessToken) {
+    return (
+      <div className="team-console-usage-empty">
+        <Newspaper size={20} />
+        <p>Sign in to publish News & More posts.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="team-console-usage-hub">
+      <div className="team-console-usage-header">
+        <div>
+          <p className="team-console-eyebrow">News & More</p>
+          <h3>Publish update posts</h3>
+          <p>Posts appear on the News & More page from project selection. HTML and CSS animation blocks render live.</p>
+        </div>
+        <div className="team-console-usage-header-controls">
+          <button className="team-console-usage-refresh" type="button" onClick={loadPosts} disabled={loading}>
+            <RefreshCw size={14} className={loading ? 'is-spinning' : ''} />
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      {error ? (
+        <div className="team-console-usage-error">
+          <AlertTriangle size={16} />
+          <span>{error}</span>
+          <button type="button" onClick={() => setError(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
+            <X size={14} />
+          </button>
+        </div>
+      ) : null}
+      {message ? <div className="team-console-usage-empty is-success">{message}</div> : null}
+
+      <section className="team-console-card team-console-news-composer">
+        <div className="team-console-section-heading">
+          <div>
+            <p className="team-console-eyebrow">Composer</p>
+            <h3>Post body, graphics, and live blocks</h3>
+          </div>
+          <span className="team-console-badge is-enabled">{publishedCount} published</span>
+        </div>
+
+        <form className="team-console-news-form" onSubmit={submitPost}>
+          <div className="team-console-news-form-grid">
+            <label>
+              <span>Eyebrow</span>
+              <input
+                value={draft.eyebrow}
+                onChange={(event) => updateDraft('eyebrow', event.target.value)}
+                placeholder="Release notes"
+              />
+            </label>
+            <label>
+              <span>Status</span>
+              <select
+                value={draft.status}
+                onChange={(event) => updateDraft('status', event.target.value as NewsMorePostDraft['status'])}
+              >
+                <option value="published">Published</option>
+                <option value="draft">Draft</option>
+              </select>
+            </label>
+            <label>
+              <span>Sort order</span>
+              <input
+                type="number"
+                value={draft.sort_order}
+                onChange={(event) => updateDraft('sort_order', Number(event.target.value) || 100)}
+              />
+            </label>
+          </div>
+
+          <label>
+            <span>Title</span>
+            <input
+              value={draft.title}
+              onChange={(event) => updateDraft('title', event.target.value)}
+              placeholder="Short update headline"
+              required
+            />
+          </label>
+
+          <label>
+            <span>Summary</span>
+            <textarea
+              value={draft.summary}
+              onChange={(event) => updateDraft('summary', event.target.value)}
+              placeholder="One compact paragraph for the card."
+              rows={3}
+            />
+          </label>
+
+          <label>
+            <span>Body HTML</span>
+            <textarea
+              value={draft.body_html}
+              onChange={(event) => updateDraft('body_html', event.target.value)}
+              placeholder="<div class='release-strip'>...</div><style>...</style>"
+              rows={7}
+            />
+          </label>
+
+          <div className="team-console-news-form-grid">
+            <label>
+              <span>Code language</span>
+              <select
+                value={draft.code_language}
+                onChange={(event) => updateDraft('code_language', event.target.value)}
+              >
+                <option value="html">HTML live block</option>
+                <option value="svg">SVG live block</option>
+                <option value="css">CSS/code sample</option>
+                <option value="json">JSON/code sample</option>
+                <option value="text">Text/code sample</option>
+              </select>
+            </label>
+            <label className="team-console-news-checkbox">
+              <input
+                type="checkbox"
+                checked={draft.featured}
+                onChange={(event) => updateDraft('featured', event.target.checked)}
+              />
+              <span>Feature this post</span>
+            </label>
+          </div>
+
+          <label>
+            <span>Embedded code block</span>
+            <textarea
+              value={draft.code_block}
+              onChange={(event) => updateDraft('code_block', event.target.value)}
+              placeholder="<div class='animated-meter'>...</div>"
+              rows={7}
+            />
+          </label>
+
+          <div className="team-console-news-actions">
+            <button className="team-console-usage-refresh" type="submit" disabled={saving || !draft.title.trim()}>
+              {saving ? <Loader2 size={14} className="is-spinning" /> : <Send size={14} />}
+              {saving ? 'Publishing…' : draft.status === 'published' ? 'Publish post' : 'Save draft'}
+            </button>
+          </div>
+        </form>
+
+        <div className="team-console-news-preview-wrap">
+          <div className="team-console-section-heading">
+            <div>
+              <p className="team-console-eyebrow">Preview</p>
+              <h3>{draft.title || 'Untitled post'}</h3>
+            </div>
+            <Eye size={16} />
+          </div>
+          <p className="team-console-news-preview-summary">{draft.summary || 'Summary preview appears here.'}</p>
+          <EmbeddedPreview draft={draft} />
+        </div>
+      </section>
+
+      <section className="team-console-card">
+        <div className="team-console-section-heading">
+          <div>
+            <p className="team-console-eyebrow">Published history</p>
+            <h3>{posts.length} post{posts.length === 1 ? '' : 's'}</h3>
+          </div>
+        </div>
+        {posts.length === 0 && !loading ? (
+          <div className="team-console-usage-empty">
+            <Newspaper size={20} />
+            <p>No News & More posts yet.</p>
+          </div>
+        ) : (
+          <div className="team-console-permission-table">
+            {posts.map((post) => (
+              <div className="team-console-permission-row" key={post.id}>
+                <div>
+                  <strong>{post.title}</strong>
+                  <span>
+                    {post.eyebrow} · {post.status || 'draft'} · {formatNewsPostDate(post)}
+                    {post.created_by_email ? ` · ${post.created_by_email}` : ''}
+                  </span>
+                </div>
+                <div className={`team-console-badge ${post.status === 'published' ? 'is-enabled' : 'is-disabled'}`.trim()}>
+                  {post.featured ? 'featured' : post.status || 'draft'}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }
@@ -66004,6 +67046,88 @@ export async function loadImageBlobUrl(url: string): Promise<string | null> {
 }
 ```
 
+## `apps/morpheus-studio/src/lib/newsMore.ts`
+
+```typescript
+export interface NewsMorePost {
+  id: string;
+  title: string;
+  eyebrow: string;
+  summary: string;
+  body_html: string;
+  code_block: string;
+  code_language: string;
+  status?: 'draft' | 'published' | string;
+  featured: boolean;
+  sort_order: number;
+  published_at: string | null;
+  created_by_email?: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface NewsMorePostDraft {
+  title: string;
+  eyebrow: string;
+  summary: string;
+  body_html: string;
+  code_block: string;
+  code_language: string;
+  status: 'draft' | 'published';
+  featured: boolean;
+  sort_order: number;
+}
+
+export async function fetchPublishedNewsMorePosts(signal?: AbortSignal): Promise<NewsMorePost[]> {
+  const response = await fetch('/api/news-more/posts?limit=40', { signal });
+  if (!response.ok) {
+    throw new Error(`News & More API ${response.status}`);
+  }
+  const payload = (await response.json()) as { posts?: NewsMorePost[] };
+  return Array.isArray(payload.posts) ? payload.posts : [];
+}
+
+export function sanitizeEmbeddedHtml(html: string): string {
+  const source = String(html || '');
+  if (!source.trim()) return '';
+
+  if (typeof window === 'undefined' || typeof DOMParser === 'undefined') {
+    return source
+      .replace(/<\s*script\b[^>]*>.*?<\s*\/\s*script\s*>/gis, '')
+      .replace(/<\s*iframe\b[^>]*>.*?<\s*\/\s*iframe\s*>/gis, '')
+      .replace(/\s+on[a-z]+\s*=\s*(['"]).*?\1/gis, '')
+      .replace(/\s+on[a-z]+\s*=\s*[^\s>]+/gis, '')
+      .replace(/javascript\s*:/gi, '');
+  }
+
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(`<div>${source}</div>`, 'text/html');
+  doc.querySelectorAll('script, iframe').forEach((node) => node.remove());
+  doc.querySelectorAll('*').forEach((node) => {
+    [...node.attributes].forEach((attribute) => {
+      const name = attribute.name.toLowerCase();
+      const value = attribute.value.toLowerCase();
+      if (name.startsWith('on') || value.includes('javascript:')) {
+        node.removeAttribute(attribute.name);
+      }
+    });
+  });
+  return doc.body.firstElementChild?.innerHTML ?? '';
+}
+
+export function formatNewsPostDate(post: NewsMorePost): string {
+  const raw = post.published_at || post.created_at;
+  if (!raw) return 'Draft';
+  const date = new Date(raw);
+  if (!Number.isFinite(date.getTime())) return 'Draft';
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(date);
+}
+```
+
 ## `apps/morpheus-studio/src/lib/permissions.ts`
 
 ```typescript
@@ -66532,6 +67656,8 @@ export function getTabId(): string {
 // Team Console API client. One wrapper per endpoint in team_console_api.py.
 // Every call threads the Supabase bearer token so PostgREST RLS can scope
 // the response to the viewer's team membership.
+
+import type { NewsMorePost, NewsMorePostDraft } from './newsMore';
 
 export interface TeamSummary {
   id: string;
@@ -67107,6 +68233,33 @@ export async function updateAdminProject(
 ): Promise<{ project: AdminProject }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/admin/projects/${encodeURIComponent(projectId)}`, opts, {
     method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// News & More Publishing
+// ---------------------------------------------------------------------------
+
+export async function fetchNewsMorePosts(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { includeDrafts?: boolean; limit?: number; offset?: number },
+): Promise<{ posts: NewsMorePost[]; limit: number; offset: number }> {
+  const params = new URLSearchParams();
+  if (opts.includeDrafts != null) params.set('include_drafts', opts.includeDrafts ? 'true' : 'false');
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/news-more-posts${query}`, opts);
+}
+
+export async function createNewsMorePost(
+  teamId: string,
+  payload: NewsMorePostDraft,
+  opts: TeamConsoleApiOptions,
+): Promise<{ post: NewsMorePost }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/news-more-posts`, opts, {
+    method: 'POST',
     body: JSON.stringify(payload),
   });
 }
@@ -85304,6 +86457,34 @@ def _world_inherited_fields(world: WorldContext | None) -> dict[str, str]:
     }
 
 
+def _prompt_style_fields(graph: "NarrativeGraph") -> dict[str, str]:
+    project = getattr(graph, "project", None)
+    visual = getattr(graph, "visual", None)
+    return {
+        "media_style": _scalar_text(
+            getattr(project, "media_style", "") or getattr(visual, "media_style", "")
+        ),
+        "style_prefix": _scalar_text(
+            getattr(project, "media_style_prefix", "") or getattr(visual, "style_prefix", "")
+        ),
+    }
+
+
+def _prompt_node_fields(
+    graph: "NarrativeGraph",
+    world_fields: dict[str, str],
+    *,
+    world_keys: tuple[str, ...],
+) -> dict[str, str]:
+    fields = {key: _scalar_text(world_fields.get(key, "")) for key in world_keys}
+    fields.update(_prompt_style_fields(graph))
+    return fields
+
+
+def _prompt_node_world_prompt(fields: dict[str, str], *, world_keys: tuple[str, ...]) -> str:
+    return _join_prompt_parts(*(fields.get(key, "") for key in world_keys))
+
+
 def _apply_world_inheritance(target: Any, world_fields: dict[str, str]) -> None:
     for field, value in world_fields.items():
         if hasattr(target, field) and value and not _scalar_text(getattr(target, field, "")):
@@ -85623,13 +86804,30 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
                     break
 
     graph.cast_prompt_nodes = {}
-    world_prompt = _join_prompt_parts(
-        getattr(graph.world, "era", ""),
-        getattr(graph.world, "culture", ""),
-        getattr(graph.world, "technology_level", ""),
-        getattr(graph.world, "world_description", ""),
-        getattr(graph.world, "architecture_style", ""),
-        getattr(graph.world, "principles", ""),
+    cast_world_fields = _prompt_node_fields(graph, world_fields, world_keys=("era",))
+    cast_world_prompt = _prompt_node_world_prompt(cast_world_fields, world_keys=("era",))
+    location_world_fields = _prompt_node_fields(
+        graph,
+        world_fields,
+        world_keys=("era", "technology_level", "architecture_style"),
+    )
+    location_world_prompt = _prompt_node_world_prompt(
+        location_world_fields,
+        world_keys=("era", "technology_level", "architecture_style"),
+    )
+    prop_world_fields = _prompt_node_fields(
+        graph,
+        world_fields,
+        world_keys=("era", "technology_level"),
+    )
+    prop_world_prompt = _prompt_node_world_prompt(
+        prop_world_fields,
+        world_keys=("era", "technology_level"),
+    )
+    frame_world_fields = _prompt_node_fields(graph, world_fields, world_keys=_WORLD_INHERITED_FIELD_NAMES)
+    frame_world_prompt = _prompt_node_world_prompt(
+        frame_world_fields,
+        world_keys=_WORLD_INHERITED_FIELD_NAMES,
     )
     for cast_id, cast_node in (graph.cast or {}).items():
         identity = cast_node.identity
@@ -85663,8 +86861,8 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
         }
         graph.cast_prompt_nodes[cast_id] = CastPromptNode(
             cast_id=cast_id,
-            world_prompt=world_prompt,
-            world_fields=world_fields,
+            world_prompt=cast_world_prompt,
+            world_fields=cast_world_fields,
             identity_prompt=identity_prompt,
             base_state_prompt=state_prompts.get("base", ""),
             prompt_text=identity_prompt,
@@ -85698,8 +86896,8 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
                 sub_media[sub_id] = media
         graph.location_prompt_nodes[loc_id] = LocationPromptNode(
             location_id=loc_id,
-            world_prompt=world_prompt,
-            world_fields=world_fields,
+            world_prompt=location_world_prompt,
+            world_fields=location_world_fields,
             prompt_text=_join_prompt_parts(
                 location.name,
                 location.description,
@@ -85721,8 +86919,8 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
     for prop_id, prop_node in (graph.props or {}).items():
         graph.prop_prompt_nodes[prop_id] = PropPromptNode(
             prop_id=prop_id,
-            world_prompt=world_prompt,
-            world_fields=world_fields,
+            world_prompt=prop_world_prompt,
+            world_fields=prop_world_fields,
             prompt_text=_join_prompt_parts(prop_node.name, prop_node.description, prop_node.appearance, prop_node.use),
             media_paths=[path for path in [_prop_media_path(prop_node)] if path],
             state_prompts={
@@ -85745,8 +86943,8 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
         graph.frame_prompt_nodes[frame_id] = FramePromptNode(
             frame_id=frame.frame_id,
             parent_beat_id=frame.parent_beat_id,
-            world_prompt=world_prompt,
-            world_fields=world_fields,
+            world_prompt=frame_world_prompt,
+            world_fields=frame_world_fields,
             prompt_text=_join_prompt_parts(
                 frame.shot_description,
                 frame.background_visual_description,
@@ -85799,8 +86997,8 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             continue
         graph.beat_prompt_nodes[beat_id] = BeatPromptNode(
             beat_id=beat.beat_id,
-            world_prompt=world_prompt,
-            world_fields=world_fields,
+            world_prompt=frame_world_prompt,
+            world_fields=frame_world_fields,
             prompt_text=_join_prompt_parts(
                 beat.time_of_day,
                 beat.primary_location,
@@ -100735,6 +101933,62 @@ def _world_grounding_prompt(graph: NarrativeGraph) -> str:
     return f"World grounding: {text}."
 
 
+_REFERENCE_WORLD_KEYS: dict[str, tuple[str, ...]] = {
+    "cast": ("era",),
+    "location": ("era", "technology_level", "architecture_style"),
+    "prop": ("era", "technology_level"),
+}
+
+
+def _reference_world_fields(
+    graph: NarrativeGraph,
+    category: str,
+    prompt_node: object | None = None,
+) -> dict[str, str]:
+    """Category-specific prompt context for reference assets.
+
+    Cast references get only the era from WorldContext. Location
+    references may use era, technology level, and architecture style.
+    Prop references may use era and technology level. Media style and
+    the resolved style prefix travel with all PromptNodes, but they are
+    not treated as visible world props.
+    """
+
+    keys = _REFERENCE_WORLD_KEYS.get(category, ())
+    node_fields = getattr(prompt_node, "world_fields", {}) if prompt_node is not None else {}
+    if not isinstance(node_fields, dict):
+        node_fields = {}
+    world = getattr(graph, "world", None)
+    fields: dict[str, str] = {}
+    for key in keys:
+        value = str(node_fields.get(key) or getattr(world, key, "") or "").strip()
+        if value:
+            fields[key] = value
+
+    media_style = str(getattr(graph.project, "media_style", "") or getattr(graph.visual, "media_style", "") or "").strip()
+    style_prefix = _resolve_style_prefix(graph).strip()
+    if media_style:
+        fields["media_style"] = media_style
+    if style_prefix:
+        fields["style_prefix"] = style_prefix
+    return fields
+
+
+def _reference_world_prompt(
+    graph: NarrativeGraph,
+    category: str,
+    prompt_node: object | None = None,
+) -> str:
+    fields = _reference_world_fields(graph, category, prompt_node)
+    world_keys = _REFERENCE_WORLD_KEYS.get(category, ())
+    parts = []
+    for key in world_keys:
+        value = fields.get(key, "")
+        if value:
+            parts.append(f"{key.replace('_', ' ')}: {value}")
+    return "; ".join(parts)
+
+
 def _infer_location_template_type(prompt_text: str) -> str:
     lowered = (prompt_text or "").lower()
     interior_tokens = (
@@ -102923,22 +104177,6 @@ def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
             return ", ".join(str(item).strip() for item in value if str(item).strip())
         return str(value).strip()
 
-    def _world_prompt() -> str:
-        if prompt_node is not None and _clean(getattr(prompt_node, "world_prompt", "")):
-            return _clean(getattr(prompt_node, "world_prompt", ""))
-        world = getattr(graph, "world", None)
-        if world is None:
-            return ""
-        values = [
-            getattr(world, "era", ""),
-            getattr(world, "culture", ""),
-            getattr(world, "technology_level", ""),
-            getattr(world, "world_description", ""),
-            getattr(world, "architecture_style", ""),
-            getattr(world, "principles", ""),
-        ]
-        return "; ".join(_clean(value) for value in values if _clean(value))
-
     canonical_parts: list[str] = []
     if prompt_node is not None and _clean(getattr(prompt_node, "identity_prompt", "")):
         canonical_parts.append(_clean(getattr(prompt_node, "identity_prompt", "")))
@@ -102992,12 +104230,12 @@ def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
     if canonical_parts:
         parts.append("Character details: " + " ".join(canonical_parts))
 
-    world_context = _world_prompt()
+    world_context = _reference_world_prompt(graph, "cast", prompt_node)
     if world_context:
         parts.append(
             "World and period lock: "
             + world_context
-            + ". Apply this era, culture, technology level, textile logic, hair styling, uniform logic, and social role to the cast appearance. Do not modernize clothing, tailoring, military dress, shoes, cosmetics, props, or hair."
+            + ". Apply this era as a period constraint for grooming, textile logic, hair styling, uniform logic, and social role. Do not modernize clothing, tailoring, military dress, shoes, cosmetics, or hair. Do not depict shared-world props, technology, vehicles, signage, architecture, headphones, electronics, weapons, documents, or background locations unless they are explicitly listed in this cast state's clothing, headwear, footwear, or accessory fields."
         )
 
     parts.append("Neutral background, soft key light, natural standing pose, professional full-body portrait framing.")
@@ -103082,16 +104320,14 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
             ]
             if _clean(part)
         )
-    world_grounding = _clean(getattr(prompt_node, "world_prompt", "")) if prompt_node is not None else ""
-    if not world_grounding:
-        world_grounding = _world_grounding_prompt(graph)
+    world_grounding = _reference_world_prompt(graph, "location", prompt_node)
 
     parts = [
         style_prefix + "Cinematic wide establishing shot.",
         f"{loc.name}: {canonical_prompt}." if canonical_prompt else f"{loc.name}.",
     ]
     if world_grounding:
-        parts.append("World and period lock: " + world_grounding + ".")
+        parts.append("World and period lock: " + world_grounding + ". Use only these world fields as environmental production-design constraints.")
     parts.append(
         "Single coherent reference image only. No split panels, no labels, no collage, "
         "no character presence. Environmental focus with production-design clarity."
@@ -103145,14 +104381,12 @@ def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str) -> dict:
         canonical_prompt = " ".join(
             part for part in [prop.name, prop.description, prop.appearance, prop.use] if _clean(part)
         )
-    world_grounding = _clean(getattr(prompt_node, "world_prompt", "")) if prompt_node is not None else ""
-    if not world_grounding:
-        world_grounding = _world_grounding_prompt(graph)
+    world_grounding = _reference_world_prompt(graph, "prop", prompt_node)
 
     parts = [
         style_prefix + f"Detailed product-shot style image of {prop.name}.",
         "Prop details: " + canonical_prompt + "." if canonical_prompt else "",
-        "World and period lock: " + world_grounding + "." if world_grounding else "",
+        "World and period lock: " + world_grounding + ". Use only these world fields as object material and manufacturing constraints." if world_grounding else "",
         "Centered composition, clean presentation, slight dramatic lighting.",
         (
             "Object-only reference on a neutral surface: no people, no hands, "
@@ -155912,19 +157146,7 @@ def _world_prompt_for_cast_reference(graph) -> str:
     world = getattr(graph, "world", None)
     if world is None:
         return ""
-    parts: list[str] = []
-    for field in (
-        "era",
-        "culture",
-        "technology_level",
-        "world_description",
-        "architecture_style",
-        "principles",
-    ):
-        value = str(getattr(world, field, "") or "").strip()
-        if value:
-            parts.append(value)
-    return "; ".join(parts)
+    return str(getattr(world, "era", "") or "").strip()
 
 
 def _variant_edit_prompt(cast, variant: CastStateVariant, *, world_prompt: str = "") -> str:
@@ -155938,7 +157160,7 @@ def _variant_edit_prompt(cast, variant: CastStateVariant, *, world_prompt: str =
     world_line = (
         "World and period lock: "
         + world_prompt
-        + ". Apply this era, culture, technology level, textile logic, hair styling, uniform logic, and social role. Do not modernize clothing, tailoring, military dress, shoes, cosmetics, props, or hair.\n"
+        + ". Apply this era as a period constraint for grooming, textile logic, hair styling, uniform logic, and social role. Do not modernize clothing, tailoring, military dress, shoes, cosmetics, or hair. Do not add shared-world props, technology, vehicles, signage, architecture, headphones, electronics, weapons, documents, or background locations unless explicitly required by this state variant.\n"
         if world_prompt
         else ""
     )
@@ -160053,15 +161275,15 @@ import { LoginScreen } from './components/LoginScreen';
 import { LockedScreen } from './components/LockedScreen';
 import { ProjectDirectory } from './components/ProjectDirectory';
 import { AdminConsole } from './components/AdminConsole';
-import { BetaNewsPanel } from './components/BetaNewsPanel';
 import { FeaturesGuide } from './components/FeaturesGuide';
 import { TrialProjectLaunchCard } from './components/TrialProjectLaunchCard';
 import { LandingSplash } from './components/LandingSplash';
+import { NewsMorePage } from './components/NewsMorePage';
 
 const lastProjectStorageKey = 'morpheuse-wire:last-project-id';
 const landingSplashDurationMs = 3500;
 
-type MainTab = 'directory' | 'beta' | 'admin';
+type MainTab = 'directory' | 'news' | 'admin';
 
 const lockedViewerFallback: BootstrapPayload['viewer'] = {
   email: '',
@@ -160128,12 +161350,12 @@ function buildGuideSteps(viewer: BootstrapPayload['viewer']) {
     },
   ];
 
-  if (viewer.canAccessBetaNews) {
+  if (viewer.canAccessDirectory || viewer.canAccessBetaNews) {
     steps.push({
-      id: 'beta',
-      target: 'main-tab-beta',
-      title: 'Beta access and news',
-      description: 'This tab explains your current usage policy, beta tier, and where to enroll for future allowance changes.',
+      id: 'news',
+      target: 'main-tab-news',
+      title: 'News and more',
+      description: 'This page collects release notes, access updates, and practical project help.',
     });
   }
 
@@ -160331,7 +161553,9 @@ export default function App() {
     if (!bootstrap) return [];
     const tabs: Array<{ id: MainTab; label: string }> = [];
     if (bootstrap.viewer.canAccessDirectory) tabs.push({ id: 'directory', label: 'Directory' });
-    if (bootstrap.viewer.canAccessBetaNews) tabs.push({ id: 'beta', label: 'BETA & News' });
+    if (bootstrap.viewer.canAccessDirectory || bootstrap.viewer.canAccessBetaNews) {
+      tabs.push({ id: 'news', label: 'News & More' });
+    }
     return tabs;
   }, [bootstrap]);
 
@@ -160471,7 +161695,7 @@ export default function App() {
       });
       setBetaStatusMessage('You are now on the beta list. Refreshing your beta_user tier...');
       await Promise.all([refreshBootstrap(), refreshAdminSnapshot()]);
-      setActiveTab('beta');
+      setActiveTab('news');
     } catch (error) {
       setBetaStatusMessage(error instanceof Error ? error.message : 'Unable to join the beta list.');
     } finally {
@@ -160673,15 +161897,15 @@ export default function App() {
   const shellTitle =
     activeTab === 'admin'
       ? 'Internal team console'
-      : activeTab === 'beta'
-        ? 'Beta access and news'
+      : activeTab === 'news'
+        ? 'News and more'
         : 'Private project directory';
 
   const shellSubtitle =
     activeTab === 'admin'
       ? 'Granted controls for members, projects, requests, and queue operations.'
-      : activeTab === 'beta'
-        ? 'Access policy updates, feedback intake, and the beta enrollment feed.'
+      : activeTab === 'news'
+        ? 'Release notes, access updates, and project help.'
         : 'Featured projects, recent work, and the private selection surface.';
 
   return (
@@ -160714,8 +161938,8 @@ export default function App() {
               data-guide-id={
                 tab.id === 'directory'
                   ? 'main-tab-directory'
-                  : tab.id === 'beta'
-                    ? 'main-tab-beta'
+                  : tab.id === 'news'
+                    ? 'main-tab-news'
                     : 'main-tab-admin'
               }
               type="button"
@@ -160750,6 +161974,7 @@ export default function App() {
               supportEmail={bootstrap.app.supportEmail}
               viewer={bootstrap.viewer}
               onOpenAdminConsole={() => setActiveTab('admin')}
+              onOpenNewsMore={() => setActiveTab('news')}
               onSelectProject={(projectId) => {
                 setSelectedProjectId(projectId);
                 window.localStorage.setItem(lastProjectStorageKey, projectId);
@@ -160758,11 +161983,12 @@ export default function App() {
           </>
         ) : null}
 
-        {activeTab === 'beta' && bootstrap.viewer.canAccessBetaNews ? (
-          <BetaNewsPanel
+        {activeTab === 'news' ? (
+          <NewsMorePage
             busy={busyAction === 'beta'}
             state={betaState}
             statusMessage={betaStatusMessage}
+            supportEmail={bootstrap.app.supportEmail}
             viewer={bootstrap.viewer}
             onChange={(field, value) => setBetaState((current) => ({ ...current, [field]: value }))}
             onSubmit={handleBetaSignupSubmit}
@@ -161604,11 +162830,15 @@ export function FeaturesGuide({ open, steps, onComplete, onSkip }: FeaturesGuide
 ## `src/components/LandingSplash.tsx`
 
 ```tsx
+import { formatRoleLabel } from '../permissions';
+import type { ViewerState } from '../types';
+
 interface LandingSplashProps {
   projectCount: number;
+  viewer: ViewerState;
 }
 
-export function LandingSplash({ projectCount }: LandingSplashProps) {
+export function LandingSplash({ projectCount, viewer }: LandingSplashProps) {
   return (
     <section className="home-splash">
       <div className="home-splash-background">
@@ -161622,6 +162852,7 @@ export function LandingSplash({ projectCount }: LandingSplashProps) {
           Loading your project directory, recent work, and granted internal controls for {projectCount}{' '}
           published project{projectCount === 1 ? '' : 's'}.
         </p>
+        <span className="role-pill landing-splash-role">{formatRoleLabel(viewer.role)}</span>
         <div className="home-splash-progress" aria-hidden="true">
           <span className="home-splash-progress-bar" />
         </div>
@@ -161954,6 +163185,184 @@ export function LoginScreen({
 }
 ```
 
+## `src/components/NewsMorePage.tsx`
+
+```tsx
+import { formatRoleLabel } from '../permissions';
+import type { ViewerState } from '../types';
+
+interface NewsMorePageProps {
+  viewer: ViewerState;
+  supportEmail: string;
+  state: {
+    name: string;
+    email: string;
+    company: string;
+    interest: string;
+  };
+  busy: boolean;
+  statusMessage: string | null;
+  onChange(field: 'name' | 'email' | 'company' | 'interest', value: string): void;
+  onSubmit(event: React.FormEvent<HTMLFormElement>): void;
+}
+
+const newsItems = [
+  {
+    label: 'Pipeline notes',
+    title: 'Hermetic manifest work is becoming the default graph path.',
+    body: 'Recent work is focused on cleaner parser language, stronger graph closure, and fewer failed gates between script approval and media generation.',
+  },
+  {
+    label: 'Creative tools',
+    title: 'Reference image handling is being tightened across cast, locations, and props.',
+    body: 'The project image ladder is being tuned so uploaded references, generated references, covers, and frame outputs stay easier to audit.',
+  },
+  {
+    label: 'Access',
+    title: 'Beta access remains tiered while the production queue stabilizes.',
+    body: 'Usage policy, project slots, and available controls will expand as the worker pipeline becomes more predictable under long jobs.',
+  },
+];
+
+const moreItems = [
+  {
+    title: 'Getting started',
+    body: 'Start with one clean source file, add only the references you want the system to obey, then approve each stage after the graph reads correctly.',
+  },
+  {
+    title: 'Reference uploads',
+    body: 'Cast, location, and prop images work best when the subject is clear, uncluttered, and named exactly as it appears in the story materials.',
+  },
+  {
+    title: 'Support',
+    body: 'Project issues, account access, and pipeline questions can go directly to House Epoch support.',
+  },
+];
+
+export function NewsMorePage({
+  viewer,
+  supportEmail,
+  state,
+  busy,
+  statusMessage,
+  onChange,
+  onSubmit,
+}: NewsMorePageProps) {
+  return (
+    <section className="news-more-page" data-guide-id="news-more-page">
+      <section className="news-landing-surface">
+        <img src="/timeline-02.jpg" alt="Morpheuse Wire news" />
+        <div className="news-landing-shade" />
+        <div className="news-landing-copy">
+          <span className="section-kicker">News &amp; More</span>
+          <h2>Updates, release notes, and practical ways to keep projects moving.</h2>
+          <p>
+            Follow what changed, what is being tuned next, and where to get help before a build
+            blocks your production flow.
+          </p>
+          <div className="news-landing-actions">
+            <span className="role-pill">{formatRoleLabel(viewer.role)}</span>
+            <a className="secondary-button news-support-link" href={`mailto:${supportEmail}`}>
+              Contact support
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <section className="news-more-grid">
+        <div className="news-list-panel glass-card">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">Latest</p>
+              <h3>Product notes</h3>
+            </div>
+            <span className="role-pill muted">
+              {viewer.usagePolicy === 'unrestricted'
+                ? 'Unlimited usage'
+                : viewer.usagePolicy === 'heavy_rate_limited'
+                  ? 'Beta queue'
+                  : viewer.usagePolicy === 'trial'
+                    ? 'Trial usage'
+                    : 'Standard'}
+            </span>
+          </div>
+          <div className="news-item-list">
+            {newsItems.map((item) => (
+              <article className="news-item" key={item.title}>
+                <span>{item.label}</span>
+                <h4>{item.title}</h4>
+                <p>{item.body}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+
+        <div className="news-more-side">
+          <div className="news-list-panel glass-card">
+            <p className="eyebrow">More</p>
+            <div className="news-item-list compact">
+              {moreItems.map((item) => (
+                <article className="news-item" key={item.title}>
+                  <h4>{item.title}</h4>
+                  <p>{item.body}</p>
+                </article>
+              ))}
+            </div>
+          </div>
+
+          <div className="news-list-panel glass-card">
+            <p className="eyebrow">Beta list</p>
+            <h3>Get future access notes</h3>
+            <form className="stack-form" onSubmit={onSubmit}>
+              <div className="field-grid">
+                <label className="field">
+                  <span>Name</span>
+                  <input
+                    placeholder="Your name"
+                    value={state.name}
+                    onChange={(event) => onChange('name', event.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  <span>Email</span>
+                  <input
+                    placeholder="you@company.com"
+                    type="email"
+                    value={state.email}
+                    onChange={(event) => onChange('email', event.target.value)}
+                  />
+                </label>
+              </div>
+              <label className="field">
+                <span>Company</span>
+                <input
+                  placeholder="Optional"
+                  value={state.company}
+                  onChange={(event) => onChange('company', event.target.value)}
+                />
+              </label>
+              <label className="field">
+                <span>What should the team know?</span>
+                <textarea
+                  placeholder="Tell the team what you want access to next."
+                  rows={4}
+                  value={state.interest}
+                  onChange={(event) => onChange('interest', event.target.value)}
+                />
+              </label>
+              <button className="primary-button" disabled={busy} type="submit">
+                {busy ? 'Submitting...' : 'Join the update list'}
+              </button>
+              {statusMessage ? <p className="inline-message">{statusMessage}</p> : null}
+            </form>
+          </div>
+        </div>
+      </section>
+    </section>
+  );
+}
+```
+
 ## `src/components/ProjectDirectory.tsx`
 
 ```tsx
@@ -161967,6 +163376,7 @@ interface ProjectDirectoryProps {
   supportEmail: string;
   selectedProjectId: string | null;
   onSelectProject(projectId: string): void;
+  onOpenNewsMore(): void;
   onOpenAdminConsole?(): void;
 }
 
@@ -161999,6 +163409,7 @@ export function ProjectDirectory({
   supportEmail,
   selectedProjectId,
   onSelectProject,
+  onOpenNewsMore,
   onOpenAdminConsole,
 }: ProjectDirectoryProps) {
   const [showAll, setShowAll] = useState(false);
@@ -162034,6 +163445,14 @@ export function ProjectDirectory({
           </p>
         </div>
         <div className="project-directory-actions">
+          <button
+            className="secondary-button project-directory-action"
+            data-guide-id="directory-news-more"
+            type="button"
+            onClick={onOpenNewsMore}
+          >
+            News &amp; More
+          </button>
           {viewer.canSeeAdminPanel && onOpenAdminConsole ? (
             <button
               className="secondary-button project-directory-action"
@@ -162112,6 +163531,10 @@ export function ProjectDirectory({
               Support channel:
               <a href={`mailto:${supportEmail}`}>{supportEmail}</a>
             </div>
+            <button className="directory-news-link" type="button" onClick={onOpenNewsMore}>
+              <span>News &amp; More</span>
+              <strong>Release notes, access updates, and project help</strong>
+            </button>
           </aside>
         </div>
       ) : (
@@ -163292,6 +164715,38 @@ a {
   color: var(--accent-strong);
 }
 
+.directory-news-link {
+  width: 100%;
+  padding: 16px;
+  border: 1px solid rgba(121, 208, 255, 0.18);
+  border-radius: 18px;
+  background: rgba(121, 208, 255, 0.08);
+  color: white;
+  text-align: left;
+  cursor: pointer;
+  display: grid;
+  gap: 6px;
+  transition: transform 160ms ease, border-color 160ms ease, background 160ms ease;
+}
+
+.directory-news-link:hover {
+  transform: translateY(-1px);
+  border-color: rgba(121, 208, 255, 0.38);
+  background: rgba(121, 208, 255, 0.12);
+}
+
+.directory-news-link span {
+  color: var(--accent-strong);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.directory-news-link strong {
+  font-size: 0.98rem;
+  line-height: 1.3;
+}
+
 .directory-section-title {
   margin: 0;
   font-family: "Iowan Old Style", "Palatino Linotype", serif;
@@ -163378,6 +164833,148 @@ a {
   margin-top: 18px;
 }
 
+.landing-splash-role {
+  width: fit-content;
+}
+
+.news-more-page {
+  display: grid;
+  gap: 22px;
+}
+
+.news-landing-surface {
+  position: relative;
+  min-height: clamp(420px, 58vh, 620px);
+  overflow: hidden;
+  border-radius: 30px;
+  border: 1px solid rgba(190, 223, 245, 0.16);
+  background: #050910;
+  box-shadow: var(--shadow);
+}
+
+.news-landing-surface img,
+.news-landing-shade {
+  position: absolute;
+  inset: 0;
+}
+
+.news-landing-surface img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.news-landing-shade {
+  background:
+    linear-gradient(90deg, rgba(5, 9, 15, 0.92) 0%, rgba(5, 9, 15, 0.68) 54%, rgba(5, 9, 15, 0.28) 100%),
+    linear-gradient(180deg, rgba(5, 9, 15, 0.2), rgba(5, 9, 15, 0.86));
+}
+
+.news-landing-copy {
+  position: relative;
+  z-index: 1;
+  width: min(700px, 100%);
+  min-height: inherit;
+  padding: clamp(28px, 6vw, 54px);
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  gap: 18px;
+}
+
+.news-landing-copy h2 {
+  max-width: 12ch;
+  margin: 0;
+  font-family: "Iowan Old Style", "Palatino Linotype", serif;
+  font-size: clamp(44px, 7vw, 76px);
+  line-height: 0.94;
+  letter-spacing: -0.06em;
+}
+
+.news-landing-copy p {
+  max-width: 52ch;
+  margin: 0;
+  color: rgba(239, 246, 255, 0.8);
+  font-size: clamp(15px, 1.8vw, 18px);
+}
+
+.news-landing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.news-support-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.news-more-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(320px, 0.92fr);
+  gap: 18px;
+}
+
+.news-more-side {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+}
+
+.news-list-panel {
+  padding: 24px;
+  border-radius: 24px;
+}
+
+.news-list-panel h3 {
+  margin: 0;
+  font-family: "Iowan Old Style", "Palatino Linotype", serif;
+  font-size: clamp(24px, 3vw, 34px);
+  line-height: 1.05;
+}
+
+.news-item-list {
+  display: grid;
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.news-item-list.compact {
+  gap: 12px;
+}
+
+.news-item {
+  padding: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.news-item span {
+  color: var(--accent-strong);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.news-item h4,
+.news-item p {
+  margin: 0;
+}
+
+.news-item h4 {
+  margin-top: 6px;
+  font-size: 1.05rem;
+}
+
+.news-item p {
+  margin-top: 8px;
+  color: var(--muted);
+}
+
 @keyframes landingSplashFade {
   0% {
     opacity: 0;
@@ -163407,6 +165004,10 @@ a {
   }
 
   .project-directory-top {
+    grid-template-columns: 1fr;
+  }
+
+  .news-more-grid {
     grid-template-columns: 1fr;
   }
 
@@ -163466,6 +165067,20 @@ a {
   .directory-stats-grid,
   .directory-project-grid {
     grid-template-columns: 1fr;
+  }
+
+  .news-landing-surface {
+    min-height: 560px;
+    border-radius: 24px;
+  }
+
+  .news-landing-copy h2 {
+    max-width: none;
+  }
+
+  .news-landing-actions {
+    align-items: stretch;
+    flex-direction: column;
   }
 }
 ```
@@ -163820,7 +165435,7 @@ export interface AdminSnapshot {
 ## `supabase/.temp/cli-latest`
 
 ```
-v2.98.1
+v2.98.2
 ```
 
 ## `supabase/.temp/gotrue-version`
@@ -168525,7 +170140,9 @@ create table if not exists public.screenwire_expense_reports (
     -- (always the 1st of the next month at 00:00 UTC).
     period_start        timestamptz not null,
     period_end          timestamptz not null,
-    period_label        text generated always as (to_char(period_start, 'YYYY-MM')) stored,
+    -- Derived by trg_expense_reports_touch in UTC. A generated column cannot
+    -- use to_char(timestamptz, text) because Postgres marks it stable, not immutable.
+    period_label        text not null,
     -- Roll-up totals (USD).
     total_usd           numeric(12,4) not null default 0,
     ai_cost_usd         numeric(12,4) not null default 0,
@@ -168556,6 +170173,7 @@ create index if not exists ix_expense_reports_period_label
 create or replace function public.touch_expense_report_updated_at()
 returns trigger language plpgsql as $$
 begin
+    new.period_label := to_char(new.period_start at time zone 'UTC', 'YYYY-MM');
     new.updated_at := timezone('utc', now());
     return new;
 end;
@@ -168563,7 +170181,7 @@ $$;
 
 drop trigger if exists trg_expense_reports_touch on public.screenwire_expense_reports;
 create trigger trg_expense_reports_touch
-    before update on public.screenwire_expense_reports
+    before insert or update on public.screenwire_expense_reports
     for each row execute function public.touch_expense_report_updated_at();
 
 -- RLS — operators only. Service-role bypasses all policies. The Studio
@@ -168614,6 +170232,84 @@ create policy expense_reports_storage_read
               and ag.revoked_at is null
         )
     );
+```
+
+## `supabase/migrations/20260506090000_news_more_posts.sql`
+
+```
+-- News & More publishing surface.
+--
+-- Team Console operators can publish rich update posts with embedded
+-- HTML/CSS blocks. Public/studio readers only see published posts.
+
+create table if not exists public.news_more_posts (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  eyebrow text not null default 'Update',
+  summary text not null default '',
+  body_html text not null default '',
+  code_block text not null default '',
+  code_language text not null default 'html',
+  status text not null default 'published'
+    check (status in ('draft', 'published')),
+  featured boolean not null default false,
+  sort_order integer not null default 100,
+  published_at timestamptz,
+  created_by_user_id uuid,
+  created_by_email citext,
+  created_at timestamptz not null default timezone('utc', now()),
+  updated_at timestamptz not null default timezone('utc', now())
+);
+
+create index if not exists news_more_posts_status_sort_idx
+  on public.news_more_posts (status, featured desc, sort_order asc, published_at desc, created_at desc);
+
+drop trigger if exists news_more_posts_touch_updated_at on public.news_more_posts;
+create trigger news_more_posts_touch_updated_at
+before update on public.news_more_posts
+for each row execute procedure public.touch_updated_at();
+
+alter table public.news_more_posts enable row level security;
+
+drop policy if exists "approved users can read published news more posts" on public.news_more_posts;
+create policy "approved users can read published news more posts"
+on public.news_more_posts
+for select
+to authenticated
+using (
+  status = 'published'
+  and public.current_app_role() in ('super_admin', 'admin', 'promoter', 'premium', 'basic', 'member', 'beta_user', 'trial')
+);
+
+drop policy if exists "admins can read all news more posts" on public.news_more_posts;
+create policy "admins can read all news more posts"
+on public.news_more_posts
+for select
+to authenticated
+using (public.current_app_role() in ('super_admin', 'admin'));
+
+drop policy if exists "admins can insert news more posts" on public.news_more_posts;
+create policy "admins can insert news more posts"
+on public.news_more_posts
+for insert
+to authenticated
+with check (public.current_app_role() in ('super_admin', 'admin'));
+
+drop policy if exists "admins can update news more posts" on public.news_more_posts;
+create policy "admins can update news more posts"
+on public.news_more_posts
+for update
+to authenticated
+using (public.current_app_role() in ('super_admin', 'admin'))
+with check (public.current_app_role() in ('super_admin', 'admin'));
+
+drop policy if exists "service role manages news more posts" on public.news_more_posts;
+create policy "service role manages news more posts"
+on public.news_more_posts
+for all
+to service_role
+using (true)
+with check (true);
 ```
 
 ## `supabase/schema.sql`
@@ -172831,6 +174527,89 @@ async def _pgrest_get(
     return response.text
 
 
+def _sanitize_embedded_html(value: Any, *, max_length: int = 20000) -> str:
+    """Allow authored HTML/CSS while blocking executable script entrypoints.
+
+    Team Console posts are staff-authored, but the News & More page renders
+    these blocks into the DOM. We keep CSS animations and inline SVG usable
+    while stripping script tags, inline event handlers, and javascript: URLs.
+    """
+    text = str(value or "")[:max_length]
+    text = _re_module.sub(r"(?is)<\s*script\b[^>]*>.*?<\s*/\s*script\s*>", "", text)
+    text = _re_module.sub(r"(?is)<\s*iframe\b[^>]*>.*?<\s*/\s*iframe\s*>", "", text)
+    text = _re_module.sub(r"(?i)\s+on[a-z]+\s*=\s*(['\"]).*?\1", "", text)
+    text = _re_module.sub(r"(?i)\s+on[a-z]+\s*=\s*[^\s>]+", "", text)
+    text = _re_module.sub(r"(?i)javascript\s*:", "", text)
+    return text.strip()
+
+
+def _plain_text(value: Any, *, max_length: int = 4000) -> str:
+    return str(value or "").strip()[:max_length]
+
+
+def _serialize_news_more_post(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": row.get("id"),
+        "title": row.get("title") or "",
+        "eyebrow": row.get("eyebrow") or "Update",
+        "summary": row.get("summary") or "",
+        "body_html": row.get("body_html") or "",
+        "code_block": row.get("code_block") or "",
+        "code_language": row.get("code_language") or "html",
+        "status": row.get("status") or "draft",
+        "featured": bool(row.get("featured")),
+        "sort_order": int(row.get("sort_order") or 100),
+        "published_at": row.get("published_at"),
+        "created_by_email": row.get("created_by_email"),
+        "created_at": row.get("created_at"),
+        "updated_at": row.get("updated_at"),
+    }
+
+
+def _news_more_payload_from_body(body: dict[str, Any], viewer: dict[str, Any]) -> dict[str, Any]:
+    title = _plain_text(body.get("title"), max_length=180)
+    if not title:
+        raise HTTPException(status_code=400, detail="title_required")
+
+    status = _plain_text(body.get("status") or "published", max_length=20).lower()
+    if status not in {"draft", "published"}:
+        raise HTTPException(status_code=400, detail="invalid_status")
+
+    raw_sort_order = body.get("sort_order", body.get("sortOrder", 100))
+    try:
+        sort_order = int(raw_sort_order)
+    except (TypeError, ValueError):
+        sort_order = 100
+
+    code_language = _plain_text(
+        body.get("code_language") or body.get("codeLanguage") or "html",
+        max_length=40,
+    ).lower() or "html"
+    body_html = _sanitize_embedded_html(body.get("body_html") or body.get("bodyHtml"))
+    raw_code_block = body.get("code_block") if "code_block" in body else body.get("codeBlock")
+    code_block = (
+        _sanitize_embedded_html(raw_code_block, max_length=24000)
+        if code_language in {"html", "svg"}
+        else _plain_text(raw_code_block, max_length=24000)
+    )
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    return {
+        "title": title,
+        "eyebrow": _plain_text(body.get("eyebrow") or "Update", max_length=80) or "Update",
+        "summary": _plain_text(body.get("summary"), max_length=800),
+        "body_html": body_html,
+        "code_block": code_block,
+        "code_language": code_language,
+        "status": status,
+        "featured": bool(body.get("featured")),
+        "sort_order": sort_order,
+        "published_at": now_iso if status == "published" else None,
+        "created_by_user_id": viewer.get("user_id") or None,
+        "created_by_email": viewer.get("email") or None,
+    }
+
+
 async def _pgrest_rpc(
     function_name: str,
     *,
@@ -173913,6 +175692,65 @@ async def update_admin_project(
         raise HTTPException(status_code=404, detail="project_not_found")
     result = rows[0] if isinstance(rows, list) else rows
     return JSONResponse({"project": result})
+
+
+# ---------------------------------------------------------------------------
+# News & More Publishing
+# ---------------------------------------------------------------------------
+
+@router.get("/{team_id}/news-more-posts")
+async def list_news_more_posts(
+    team_id: str,
+    request: Request,
+    include_drafts: bool = Query(True),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """List News & More posts for the Team Console composer."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    params: dict[str, Any] = {
+        "select": (
+            "id,title,eyebrow,summary,body_html,code_block,code_language,status,"
+            "featured,sort_order,published_at,created_by_email,created_at,updated_at"
+        ),
+        "order": "featured.desc,sort_order.asc,published_at.desc,created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if not include_drafts:
+        params["status"] = "eq.published"
+
+    rows = await _pgrest_service_get("news_more_posts", params=params)
+    posts = [_serialize_news_more_post(row) for row in (rows if isinstance(rows, list) else [])]
+    return JSONResponse({"posts": posts, "limit": limit, "offset": offset})
+
+
+@router.post("/{team_id}/news-more-posts")
+async def create_news_more_post(team_id: str, request: Request) -> JSONResponse:
+    """Publish a News & More post with optional rich embedded HTML/CSS."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="body_must_be_object")
+
+    payload = _news_more_payload_from_body(body, viewer)
+    rows = await _pgrest_write(
+        "POST",
+        "news_more_posts",
+        body=payload,
+        prefer="return=representation",
+    )
+    if not rows:
+        raise HTTPException(status_code=500, detail="news_post_create_returned_no_rows")
+    result = rows[0] if isinstance(rows, list) else rows
+    return JSONResponse({"post": _serialize_news_more_post(result)}, status_code=201)
 
 
 # ---------------------------------------------------------------------------
@@ -176564,8 +178402,21 @@ def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path):
     assert graph.locations["loc_flower_house"].world_description == "period courtesan drama inside a lantern-lit flower house"
     assert graph.props["prop_white_flower"].era == "Tang Dynasty China"
     assert graph.props["prop_white_flower"].architecture_style == "carved timber screens and silk drapery"
-    assert graph.location_prompt_nodes["loc_flower_house"].world_fields["culture"] == "classical Chinese courtly etiquette"
-    assert graph.prop_prompt_nodes["prop_white_flower"].world_fields["principles"] == ""
+    cast_world_fields = graph.cast_prompt_nodes["cast_mei"].world_fields
+    location_world_fields = graph.location_prompt_nodes["loc_flower_house"].world_fields
+    prop_world_fields = graph.prop_prompt_nodes["prop_white_flower"].world_fields
+    assert set(cast_world_fields) == {"era", "media_style", "style_prefix"}
+    assert cast_world_fields["era"] == "Tang Dynasty China"
+    assert set(location_world_fields) == {
+        "era",
+        "technology_level",
+        "architecture_style",
+        "media_style",
+        "style_prefix",
+    }
+    assert location_world_fields["technology_level"] == "preindustrial handcraft"
+    assert set(prop_world_fields) == {"era", "technology_level", "media_style", "style_prefix"}
+    assert "architecture_style" not in prop_world_fields
 
     materialize_location_profiles(graph, tmp_path)
     materialize_prop_profiles(graph, tmp_path)
@@ -176594,6 +178445,19 @@ def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path):
     cast_prompt = assemble_composite_prompt(graph, "cast_mei")["prompt"]
     location_prompt = assemble_location_prompt(graph, "loc_flower_house")["prompt"]
     prop_prompt = assemble_prop_prompt(graph, "prop_white_flower")["prompt"]
+
+    cast_prompt_lower = cast_prompt.lower()
+    location_prompt_lower = location_prompt.lower()
+    prop_prompt_lower = prop_prompt.lower()
+    assert "tang dynasty china" in cast_prompt_lower
+    assert "preindustrial handcraft" not in cast_prompt_lower
+    assert "carved timber screens" not in cast_prompt_lower
+    assert "period courtesan drama" not in cast_prompt_lower
+    assert "classical chinese courtly etiquette" not in cast_prompt_lower
+    assert "preindustrial handcraft" in location_prompt_lower
+    assert "silk drapery" in location_prompt_lower
+    assert "preindustrial handcraft" in prop_prompt_lower
+    assert "silk drapery" not in prop_prompt_lower
 
     combined = "\n".join([cast_prompt, location_prompt, prop_prompt]).lower()
     assert "tang dynasty china" in combined
@@ -186301,6 +188165,54 @@ async def auth_config() -> dict[str, Any]:
         "supabaseAnonKey": SUPABASE_ANON_KEY,
         "supportEmail": SUPPORT_EMAIL,
     }
+
+
+def _serialize_public_news_more_post(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": row.get("id"),
+        "title": row.get("title") or "",
+        "eyebrow": row.get("eyebrow") or "Update",
+        "summary": row.get("summary") or "",
+        "body_html": row.get("body_html") or "",
+        "code_block": row.get("code_block") or "",
+        "code_language": row.get("code_language") or "html",
+        "featured": bool(row.get("featured")),
+        "sort_order": int(row.get("sort_order") or 100),
+        "published_at": row.get("published_at"),
+        "created_at": row.get("created_at"),
+        "updated_at": row.get("updated_at"),
+    }
+
+
+@app.get("/api/news-more/posts")
+async def public_news_more_posts(limit: int = 20) -> dict[str, Any]:
+    """Published News & More posts for the studio-facing page.
+
+    If the migration has not reached an environment yet, the page falls back
+    to its built-in starter posts instead of failing the whole app shell.
+    """
+    try:
+        rows = await supabase_rest_select(
+            "news_more_posts",
+            {
+                "select": (
+                    "id,title,eyebrow,summary,body_html,code_block,code_language,"
+                    "featured,sort_order,published_at,created_at,updated_at"
+                ),
+                "status": "eq.published",
+                "order": "featured.desc,sort_order.asc,published_at.desc,created_at.desc",
+                "limit": str(max(1, min(int(limit or 20), 100))),
+            },
+        )
+    except HTTPException as exc:
+        gateway_log(
+            logging.WARNING,
+            "news_more_posts_unavailable",
+            status_code=exc.status_code,
+            detail=str(exc.detail)[:200],
+        )
+        return {"posts": []}
+    return {"posts": [_serialize_public_news_more_post(row) for row in rows]}
 
 
 # CONCURRENCY_ROADMAP E3 — /version endpoint. Railway sets

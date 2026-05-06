@@ -2824,6 +2824,54 @@ async def auth_config() -> dict[str, Any]:
     }
 
 
+def _serialize_public_news_more_post(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": row.get("id"),
+        "title": row.get("title") or "",
+        "eyebrow": row.get("eyebrow") or "Update",
+        "summary": row.get("summary") or "",
+        "body_html": row.get("body_html") or "",
+        "code_block": row.get("code_block") or "",
+        "code_language": row.get("code_language") or "html",
+        "featured": bool(row.get("featured")),
+        "sort_order": int(row.get("sort_order") or 100),
+        "published_at": row.get("published_at"),
+        "created_at": row.get("created_at"),
+        "updated_at": row.get("updated_at"),
+    }
+
+
+@app.get("/api/news-more/posts")
+async def public_news_more_posts(limit: int = 20) -> dict[str, Any]:
+    """Published News & More posts for the studio-facing page.
+
+    If the migration has not reached an environment yet, the page falls back
+    to its built-in starter posts instead of failing the whole app shell.
+    """
+    try:
+        rows = await supabase_rest_select(
+            "news_more_posts",
+            {
+                "select": (
+                    "id,title,eyebrow,summary,body_html,code_block,code_language,"
+                    "featured,sort_order,published_at,created_at,updated_at"
+                ),
+                "status": "eq.published",
+                "order": "featured.desc,sort_order.asc,published_at.desc,created_at.desc",
+                "limit": str(max(1, min(int(limit or 20), 100))),
+            },
+        )
+    except HTTPException as exc:
+        gateway_log(
+            logging.WARNING,
+            "news_more_posts_unavailable",
+            status_code=exc.status_code,
+            detail=str(exc.detail)[:200],
+        )
+        return {"posts": []}
+    return {"posts": [_serialize_public_news_more_post(row) for row in rows]}
+
+
 # CONCURRENCY_ROADMAP E3 — /version endpoint. Railway sets
 # RAILWAY_GIT_COMMIT_SHA on every build; we surface it (truncated) so
 # the frontend footer + ops queries can answer "which build is live?"

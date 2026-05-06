@@ -350,6 +350,62 @@ def _world_grounding_prompt(graph: NarrativeGraph) -> str:
     return f"World grounding: {text}."
 
 
+_REFERENCE_WORLD_KEYS: dict[str, tuple[str, ...]] = {
+    "cast": ("era",),
+    "location": ("era", "technology_level", "architecture_style"),
+    "prop": ("era", "technology_level"),
+}
+
+
+def _reference_world_fields(
+    graph: NarrativeGraph,
+    category: str,
+    prompt_node: object | None = None,
+) -> dict[str, str]:
+    """Category-specific prompt context for reference assets.
+
+    Cast references get only the era from WorldContext. Location
+    references may use era, technology level, and architecture style.
+    Prop references may use era and technology level. Media style and
+    the resolved style prefix travel with all PromptNodes, but they are
+    not treated as visible world props.
+    """
+
+    keys = _REFERENCE_WORLD_KEYS.get(category, ())
+    node_fields = getattr(prompt_node, "world_fields", {}) if prompt_node is not None else {}
+    if not isinstance(node_fields, dict):
+        node_fields = {}
+    world = getattr(graph, "world", None)
+    fields: dict[str, str] = {}
+    for key in keys:
+        value = str(node_fields.get(key) or getattr(world, key, "") or "").strip()
+        if value:
+            fields[key] = value
+
+    media_style = str(getattr(graph.project, "media_style", "") or getattr(graph.visual, "media_style", "") or "").strip()
+    style_prefix = _resolve_style_prefix(graph).strip()
+    if media_style:
+        fields["media_style"] = media_style
+    if style_prefix:
+        fields["style_prefix"] = style_prefix
+    return fields
+
+
+def _reference_world_prompt(
+    graph: NarrativeGraph,
+    category: str,
+    prompt_node: object | None = None,
+) -> str:
+    fields = _reference_world_fields(graph, category, prompt_node)
+    world_keys = _REFERENCE_WORLD_KEYS.get(category, ())
+    parts = []
+    for key in world_keys:
+        value = fields.get(key, "")
+        if value:
+            parts.append(f"{key.replace('_', ' ')}: {value}")
+    return "; ".join(parts)
+
+
 def _infer_location_template_type(prompt_text: str) -> str:
     lowered = (prompt_text or "").lower()
     interior_tokens = (
@@ -2538,22 +2594,6 @@ def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
             return ", ".join(str(item).strip() for item in value if str(item).strip())
         return str(value).strip()
 
-    def _world_prompt() -> str:
-        if prompt_node is not None and _clean(getattr(prompt_node, "world_prompt", "")):
-            return _clean(getattr(prompt_node, "world_prompt", ""))
-        world = getattr(graph, "world", None)
-        if world is None:
-            return ""
-        values = [
-            getattr(world, "era", ""),
-            getattr(world, "culture", ""),
-            getattr(world, "technology_level", ""),
-            getattr(world, "world_description", ""),
-            getattr(world, "architecture_style", ""),
-            getattr(world, "principles", ""),
-        ]
-        return "; ".join(_clean(value) for value in values if _clean(value))
-
     canonical_parts: list[str] = []
     if prompt_node is not None and _clean(getattr(prompt_node, "identity_prompt", "")):
         canonical_parts.append(_clean(getattr(prompt_node, "identity_prompt", "")))
@@ -2607,12 +2647,12 @@ def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
     if canonical_parts:
         parts.append("Character details: " + " ".join(canonical_parts))
 
-    world_context = _world_prompt()
+    world_context = _reference_world_prompt(graph, "cast", prompt_node)
     if world_context:
         parts.append(
             "World and period lock: "
             + world_context
-            + ". Apply this era, culture, technology level, textile logic, hair styling, uniform logic, and social role to the cast appearance. Do not modernize clothing, tailoring, military dress, shoes, cosmetics, props, or hair."
+            + ". Apply this era as a period constraint for grooming, textile logic, hair styling, uniform logic, and social role. Do not modernize clothing, tailoring, military dress, shoes, cosmetics, or hair. Do not depict shared-world props, technology, vehicles, signage, architecture, headphones, electronics, weapons, documents, or background locations unless they are explicitly listed in this cast state's clothing, headwear, footwear, or accessory fields."
         )
 
     parts.append("Neutral background, soft key light, natural standing pose, professional full-body portrait framing.")
@@ -2697,16 +2737,14 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
             ]
             if _clean(part)
         )
-    world_grounding = _clean(getattr(prompt_node, "world_prompt", "")) if prompt_node is not None else ""
-    if not world_grounding:
-        world_grounding = _world_grounding_prompt(graph)
+    world_grounding = _reference_world_prompt(graph, "location", prompt_node)
 
     parts = [
         style_prefix + "Cinematic wide establishing shot.",
         f"{loc.name}: {canonical_prompt}." if canonical_prompt else f"{loc.name}.",
     ]
     if world_grounding:
-        parts.append("World and period lock: " + world_grounding + ".")
+        parts.append("World and period lock: " + world_grounding + ". Use only these world fields as environmental production-design constraints.")
     parts.append(
         "Single coherent reference image only. No split panels, no labels, no collage, "
         "no character presence. Environmental focus with production-design clarity."
@@ -2760,14 +2798,12 @@ def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str) -> dict:
         canonical_prompt = " ".join(
             part for part in [prop.name, prop.description, prop.appearance, prop.use] if _clean(part)
         )
-    world_grounding = _clean(getattr(prompt_node, "world_prompt", "")) if prompt_node is not None else ""
-    if not world_grounding:
-        world_grounding = _world_grounding_prompt(graph)
+    world_grounding = _reference_world_prompt(graph, "prop", prompt_node)
 
     parts = [
         style_prefix + f"Detailed product-shot style image of {prop.name}.",
         "Prop details: " + canonical_prompt + "." if canonical_prompt else "",
-        "World and period lock: " + world_grounding + "." if world_grounding else "",
+        "World and period lock: " + world_grounding + ". Use only these world fields as object material and manufacturing constraints." if world_grounding else "",
         "Centered composition, clean presentation, slight dramatic lighting.",
         (
             "Object-only reference on a neutral surface: no people, no hands, "

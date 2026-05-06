@@ -869,8 +869,21 @@ def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path):
     assert graph.locations["loc_flower_house"].world_description == "period courtesan drama inside a lantern-lit flower house"
     assert graph.props["prop_white_flower"].era == "Tang Dynasty China"
     assert graph.props["prop_white_flower"].architecture_style == "carved timber screens and silk drapery"
-    assert graph.location_prompt_nodes["loc_flower_house"].world_fields["culture"] == "classical Chinese courtly etiquette"
-    assert graph.prop_prompt_nodes["prop_white_flower"].world_fields["principles"] == ""
+    cast_world_fields = graph.cast_prompt_nodes["cast_mei"].world_fields
+    location_world_fields = graph.location_prompt_nodes["loc_flower_house"].world_fields
+    prop_world_fields = graph.prop_prompt_nodes["prop_white_flower"].world_fields
+    assert set(cast_world_fields) == {"era", "media_style", "style_prefix"}
+    assert cast_world_fields["era"] == "Tang Dynasty China"
+    assert set(location_world_fields) == {
+        "era",
+        "technology_level",
+        "architecture_style",
+        "media_style",
+        "style_prefix",
+    }
+    assert location_world_fields["technology_level"] == "preindustrial handcraft"
+    assert set(prop_world_fields) == {"era", "technology_level", "media_style", "style_prefix"}
+    assert "architecture_style" not in prop_world_fields
 
     materialize_location_profiles(graph, tmp_path)
     materialize_prop_profiles(graph, tmp_path)
@@ -899,6 +912,19 @@ def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path):
     cast_prompt = assemble_composite_prompt(graph, "cast_mei")["prompt"]
     location_prompt = assemble_location_prompt(graph, "loc_flower_house")["prompt"]
     prop_prompt = assemble_prop_prompt(graph, "prop_white_flower")["prompt"]
+
+    cast_prompt_lower = cast_prompt.lower()
+    location_prompt_lower = location_prompt.lower()
+    prop_prompt_lower = prop_prompt.lower()
+    assert "tang dynasty china" in cast_prompt_lower
+    assert "preindustrial handcraft" not in cast_prompt_lower
+    assert "carved timber screens" not in cast_prompt_lower
+    assert "period courtesan drama" not in cast_prompt_lower
+    assert "classical chinese courtly etiquette" not in cast_prompt_lower
+    assert "preindustrial handcraft" in location_prompt_lower
+    assert "silk drapery" in location_prompt_lower
+    assert "preindustrial handcraft" in prop_prompt_lower
+    assert "silk drapery" not in prop_prompt_lower
 
     combined = "\n".join([cast_prompt, location_prompt, prop_prompt]).lower()
     assert "tang dynasty china" in combined

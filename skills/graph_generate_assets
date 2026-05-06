@@ -560,19 +560,7 @@ def _world_prompt_for_cast_reference(graph) -> str:
     world = getattr(graph, "world", None)
     if world is None:
         return ""
-    parts: list[str] = []
-    for field in (
-        "era",
-        "culture",
-        "technology_level",
-        "world_description",
-        "architecture_style",
-        "principles",
-    ):
-        value = str(getattr(world, field, "") or "").strip()
-        if value:
-            parts.append(value)
-    return "; ".join(parts)
+    return str(getattr(world, "era", "") or "").strip()
 
 
 def _variant_edit_prompt(cast, variant: CastStateVariant, *, world_prompt: str = "") -> str:
@@ -586,7 +574,7 @@ def _variant_edit_prompt(cast, variant: CastStateVariant, *, world_prompt: str =
     world_line = (
         "World and period lock: "
         + world_prompt
-        + ". Apply this era, culture, technology level, textile logic, hair styling, uniform logic, and social role. Do not modernize clothing, tailoring, military dress, shoes, cosmetics, props, or hair.\n"
+        + ". Apply this era as a period constraint for grooming, textile logic, hair styling, uniform logic, and social role. Do not modernize clothing, tailoring, military dress, shoes, cosmetics, or hair. Do not add shared-world props, technology, vehicles, signage, architecture, headphones, electronics, weapons, documents, or background locations unless explicitly required by this state variant.\n"
         if world_prompt
         else ""
     )
