@@ -9273,9 +9273,8 @@ def _flip_dialogue_coverage_for_frame(
 
 
 def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 2 -- REP-coordinated parallel prose writing."""
-    log_header("PHASE 2 -- Creative Writer Parallel (REP)")
-    emit_substage(phase=2, stage="2", label="Writing scenes with REP coordination")
+    """Phase 2 -- manifest compatibility checkpoint."""
+    log_header("PHASE 2 -- Manifest Compatibility Checkpoint")
     timer = Timer()
     phase_timers["phase_2"] = timer
 
@@ -9287,6 +9286,7 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
     prompt_file = str(PROMPTS_DIR / "creative_writer_rep.md")
 
     if _single_manifest_mode_enabled():
+        emit_substage(phase=2, stage="2", label="Validating manifest checkpoint")
         manifest_path = _manifest_doc_path(base)
         if dry_run:
             log("[DRY-RUN] Would validate manifest and advance Phase 2 without enrichment", YELLOW)
@@ -9313,6 +9313,7 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
         log_ok(f"Phase 2 manifest checkpoint complete in {timer.elapsed_str()}")
         return
 
+    emit_substage(phase=2, stage="2", label="Writing scenes with REP coordination")
     if dry_run:
         log("[DRY-RUN] Would run REP-coordinated prose workers and assemble creative_output.md", YELLOW)
         advance_phase(2, 3, dry_run)

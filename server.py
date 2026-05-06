@@ -2936,7 +2936,7 @@ def _default_job_running_message(job_name: str, target_phase: int, active_phase:
         if active_phase == 1:
             return "Building creative outline..."
         if active_phase == 2:
-            return "Writing scenes with REP coordination..."
+            return "Validating manifest checkpoint..."
         return "Preparing writer-authored frame contracts..."
     if job_name == "reference_build" or target_phase == 4:
         return "Populating reference images..."

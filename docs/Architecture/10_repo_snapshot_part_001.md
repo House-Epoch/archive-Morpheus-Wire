@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T07:54:12.069305+00:00`
+- Generated at: `2026-05-06T08:15:07.495519+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `503`
 - Text files embedded: `469`
 - Binary files summarized: `34`
-- Total bytes scanned: `11008831`
+- Total bytes scanned: `11009745`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -135391,9 +135391,8 @@ def _flip_dialogue_coverage_for_frame(
 
 
 def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 2 -- REP-coordinated parallel prose writing."""
-    log_header("PHASE 2 -- Creative Writer Parallel (REP)")
-    emit_substage(phase=2, stage="2", label="Writing scenes with REP coordination")
+    """Phase 2 -- manifest compatibility checkpoint."""
+    log_header("PHASE 2 -- Manifest Compatibility Checkpoint")
     timer = Timer()
     phase_timers["phase_2"] = timer
 
@@ -135405,6 +135404,7 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
     prompt_file = str(PROMPTS_DIR / "creative_writer_rep.md")
 
     if _single_manifest_mode_enabled():
+        emit_substage(phase=2, stage="2", label="Validating manifest checkpoint")
         manifest_path = _manifest_doc_path(base)
         if dry_run:
             log("[DRY-RUN] Would validate manifest and advance Phase 2 without enrichment", YELLOW)
@@ -135431,6 +135431,7 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
         log_ok(f"Phase 2 manifest checkpoint complete in {timer.elapsed_str()}")
         return
 
+    emit_substage(phase=2, stage="2", label="Writing scenes with REP coordination")
     if dry_run:
         log("[DRY-RUN] Would run REP-coordinated prose workers and assemble creative_output.md", YELLOW)
         advance_phase(2, 3, dry_run)
@@ -147336,7 +147337,7 @@ def _default_job_running_message(job_name: str, target_phase: int, active_phase:
         if active_phase == 1:
             return "Building creative outline..."
         if active_phase == 2:
-            return "Writing scenes with REP coordination..."
+            return "Validating manifest checkpoint..."
         return "Preparing writer-authored frame contracts..."
     if job_name == "reference_build" or target_phase == 4:
         return "Populating reference images..."
@@ -175746,6 +175747,23 @@ def test_manifest_contract_gate_allows_declared_location_chain_to_sublocation():
     )
 
     assert run_pipeline._manifest_contract_issues(text) == []
+
+
+def test_manifest_phase_two_progress_uses_manifest_checkpoint(tmp_path):
+    creative_dir = tmp_path / "creative_output"
+    creative_dir.mkdir(parents=True)
+    (creative_dir / "manifest.md").write_text("///Project\n/:title=Manifest Progress Test\n", encoding="utf-8")
+
+    progress = workspace_api.pipeline_runtime_progress(
+        tmp_path,
+        {"phases": {}},
+        3,
+        completion_state={0: True, 1: True, 2: False, 3: False},
+    )
+
+    assert progress["activePhase"] == 2
+    assert progress["message"] == "Validating manifest checkpoint..."
+    assert progress["subProgress"] is None
 ```
 
 ## `tests/test_outline_sections.py`
@@ -191724,6 +191742,9 @@ def _compute_active_phase_detail(
     if active_phase == 2:
         checkpoint = load_phase_checkpoint(project_dir, 2) or load_phase_checkpoint(project_dir, 1)
         stage = str(checkpoint.get("stage") or "").strip().lower()
+        manifest_doc = project_dir / "creative_output" / "manifest.md"
+        if manifest_doc.exists() and manifest_doc.stat().st_size > 0:
+            return _phase_progress_value(2, 0.9), "Validating manifest checkpoint...", None
         expected_scene_count, completed_scene_count, skeleton_exists, creative_output_exists = _phase_1_scene_state(
             project_dir,
             checkpoint,

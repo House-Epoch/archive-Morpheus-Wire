@@ -1085,3 +1085,20 @@ def test_manifest_contract_gate_allows_declared_location_chain_to_sublocation():
     )
 
     assert run_pipeline._manifest_contract_issues(text) == []
+
+
+def test_manifest_phase_two_progress_uses_manifest_checkpoint(tmp_path):
+    creative_dir = tmp_path / "creative_output"
+    creative_dir.mkdir(parents=True)
+    (creative_dir / "manifest.md").write_text("///Project\n/:title=Manifest Progress Test\n", encoding="utf-8")
+
+    progress = workspace_api.pipeline_runtime_progress(
+        tmp_path,
+        {"phases": {}},
+        3,
+        completion_state={0: True, 1: True, 2: False, 3: False},
+    )
+
+    assert progress["activePhase"] == 2
+    assert progress["message"] == "Validating manifest checkpoint..."
+    assert progress["subProgress"] is None
