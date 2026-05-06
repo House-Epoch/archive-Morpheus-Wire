@@ -1,6 +1,6 @@
 # Architecture Summary
 
-- Generated at: `2026-05-06T19:43:53.606510+00:00`
+- Generated at: `2026-05-06T19:51:43.837930+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
@@ -12,7 +12,7 @@
 
 ## Top-Level Directory Coverage
 
-- `apps`: `202` files, `5112767` bytes
+- `apps`: `202` files, `5116828` bytes
 - `supabase`: `57` files, `220050` bytes
 - `.`: `47` files, `2074429` bytes
 - `graph`: `34` files, `1469126` bytes
@@ -44,7 +44,7 @@
 - `apps/morpheus-studio/package-lock.json`: `334080` bytes
 - `apps/morpheus-studio/public/media-styles/live_retro_grain.jpg`: `272179` bytes
 - `graph/cc_parser.py`: `249733` bytes
-- `apps/morpheus-studio/src/App.css`: `248080` bytes
+- `apps/morpheus-studio/src/App.css`: `249182` bytes
 - `workspace_api.py`: `234066` bytes
 - `apps/morpheus-studio/public/media-styles/live_soft_light.jpg`: `228708` bytes
 - `apps/morpheus-studio/public/media-styles/chiaroscuro_3d.jpg`: `214135` bytes
@@ -62,11 +62,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260506T194352Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260506T194352Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260506T194352Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260506T194352Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260506T194352Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260506T195143Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260506T195143Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260506T195143Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260506T195143Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260506T195143Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 

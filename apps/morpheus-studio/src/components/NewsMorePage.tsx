@@ -52,14 +52,84 @@ const FALLBACK_POSTS: NewsMorePost[] = [
   },
 ];
 
-function EmbeddedPostBlock({ post }: { post: NewsMorePost }) {
+interface DigestItem {
+  label: string;
+  text: string;
+}
+
+function plainTextFromHtml(html: string): string {
+  const source = String(html || '');
+  if (!source.trim()) return '';
+  if (typeof DOMParser !== 'undefined') {
+    const doc = new DOMParser().parseFromString(source, 'text/html');
+    return (doc.body.textContent || '').replace(/\s+/g, ' ').trim();
+  }
+  return source.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function classifyDigestItem(text: string): string {
+  const lower = text.toLowerCase();
+  if (lower.includes('news') || lower.includes('page') || lower.includes('surface')) return 'Surface';
+  if (lower.includes('setup') || lower.includes('review') || lower.includes('screen') || lower.includes('ui')) return 'Interface';
+  if (lower.includes('script') || lower.includes('dialogue') || lower.includes('shot')) return 'Script';
+  if (lower.includes('pipeline') || lower.includes('stage') || lower.includes('parser') || lower.includes('graph')) return 'Pipeline';
+  if (lower.includes('prompt') || lower.includes('cast') || lower.includes('reference')) return 'References';
+  if (lower.includes('cover') || lower.includes('media') || lower.includes('image')) return 'Media';
+  if (lower.includes('console') || lower.includes('report') || lower.includes('migration')) return 'Team console';
+  return 'Update';
+}
+
+function compactDigestText(text: string): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean.length <= 168) return clean;
+  return `${clean.slice(0, 165).trim()}...`;
+}
+
+function extractDigestItems(html: string): DigestItem[] {
+  const source = String(html || '').trim();
+  if (!source) return [];
+
+  const items: string[] = [];
+  if (typeof DOMParser !== 'undefined') {
+    const doc = new DOMParser().parseFromString(source, 'text/html');
+    doc.querySelectorAll('li').forEach((node) => {
+      const text = (node.textContent || '').replace(/\s+/g, ' ').trim();
+      if (text) items.push(text);
+    });
+  } else {
+    const matches = source.matchAll(/<li[^>]*>(.*?)<\/li>/gis);
+    for (const match of matches) {
+      const text = plainTextFromHtml(match[1]);
+      if (text) items.push(text);
+    }
+  }
+
+  return items.slice(0, 8).map((text) => ({
+    label: classifyDigestItem(text),
+    text: compactDigestText(text),
+  }));
+}
+
+function EmbeddedPostBlock({ post, featured = false }: { post: NewsMorePost; featured?: boolean }) {
   const safeBody = sanitizeEmbeddedHtml(post.body_html);
   const safeCode = sanitizeEmbeddedHtml(post.code_block);
   const isLiveCode = ['html', 'svg'].includes((post.code_language || '').toLowerCase());
+  const digestItems = extractDigestItems(safeBody);
+  const showBodyArtifact = safeBody && digestItems.length === 0;
 
   return (
     <>
-      {safeBody ? (
+      {digestItems.length > 0 ? (
+        <div className={`news-more-change-list ${featured ? 'is-featured' : ''}`}>
+          {digestItems.map((item, index) => (
+            <div className="news-more-change-item" key={`${item.label}-${index}`}>
+              <span>{item.label}</span>
+              <p>{item.text}</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {showBodyArtifact ? (
         <div
           className="news-more-post-html"
           dangerouslySetInnerHTML={{ __html: safeBody }}
@@ -72,9 +142,12 @@ function EmbeddedPostBlock({ post }: { post: NewsMorePost }) {
             dangerouslySetInnerHTML={{ __html: safeCode }}
           />
         ) : (
-          <pre className="news-more-post-code">
-            <code>{post.code_block}</code>
-          </pre>
+          <details className="news-more-tech-note">
+            <summary>Technical note</summary>
+            <pre className="news-more-post-code">
+              <code>{post.code_block}</code>
+            </pre>
+          </details>
         )
       ) : null}
     </>
@@ -128,10 +201,10 @@ export function NewsMorePage({ viewer, supportEmail, onBack, onOpenLanding }: Ne
         </nav>
         <div className="news-more-hero-copy">
           <span className="news-more-kicker">News & More</span>
-          <h1>Release notes, access updates, and practical studio guidance.</h1>
+          <h1>What changed, what to look for.</h1>
           <p>
-            Follow what changed, what is being tuned next, and where to get help before a build
-            blocks your production flow.
+            Short release notes for features touched, behavior changes, and practical updates
+            that affect your next project pass.
           </p>
           <div className="news-more-hero-actions">
             <span className="news-more-role">
@@ -155,7 +228,7 @@ export function NewsMorePage({ viewer, supportEmail, onBack, onOpenLanding }: Ne
               <p>{featured.summary}</p>
               <span className="news-more-date">{formatNewsPostDate(featured)}</span>
             </div>
-            <EmbeddedPostBlock post={featured} />
+            <EmbeddedPostBlock post={featured} featured />
           </article>
         ) : null}
 

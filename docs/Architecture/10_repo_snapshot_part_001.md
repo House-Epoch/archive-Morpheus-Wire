@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T19:43:53.572513+00:00`
+- Generated at: `2026-05-06T19:51:43.803439+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `515`
 - Text files embedded: `481`
 - Binary files summarized: `34`
-- Total bytes scanned: `11125027`
+- Total bytes scanned: `11129088`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -33966,7 +33966,7 @@ button.outline-section-item {
 
 .news-more-hero {
   position: relative;
-  min-height: min(760px, 88vh);
+  min-height: min(540px, 76vh);
   display: flex;
   align-items: flex-end;
   overflow: hidden;
@@ -34028,8 +34028,8 @@ button.outline-section-item {
 }
 
 .news-more-hero-copy {
-  width: min(920px, calc(100vw - 40px));
-  padding: 0 0 84px 88px;
+  width: min(820px, calc(100vw - 40px));
+  padding: 0 0 72px 88px;
 }
 
 .news-more-kicker {
@@ -34045,18 +34045,18 @@ button.outline-section-item {
 }
 
 .news-more-hero-copy h1 {
-  max-width: 12ch;
+  max-width: 13ch;
   margin: 0;
-  font-size: 88px;
-  line-height: 0.94;
+  font-size: 64px;
+  line-height: 0.98;
 }
 
 .news-more-hero-copy p {
-  max-width: 680px;
-  margin: 22px 0 0;
+  max-width: 620px;
+  margin: 18px 0 0;
   color: rgba(247, 250, 255, 0.78);
-  font-size: 20px;
-  line-height: 1.55;
+  font-size: 17px;
+  line-height: 1.48;
 }
 
 .news-more-hero-actions {
@@ -34068,7 +34068,7 @@ button.outline-section-item {
 
 .news-more-content {
   width: min(1180px, calc(100vw - 40px));
-  margin: -36px auto 0;
+  margin: -54px auto 0;
   padding: 0 0 80px;
   position: relative;
   z-index: 2;
@@ -34084,10 +34084,10 @@ button.outline-section-item {
 }
 
 .news-more-featured {
-  padding: 36px;
+  padding: 26px;
   display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(280px, 1.1fr);
-  gap: 28px;
+  grid-template-columns: minmax(260px, 0.72fr) minmax(0, 1.28fr);
+  gap: 20px;
 }
 
 .news-more-featured h2,
@@ -34097,14 +34097,14 @@ button.outline-section-item {
 }
 
 .news-more-featured h2 {
-  font-size: 44px;
+  font-size: 34px;
 }
 
 .news-more-featured p,
 .news-more-post-card p,
 .news-more-loading {
   color: rgba(236, 242, 255, 0.74);
-  line-height: 1.6;
+  line-height: 1.48;
 }
 
 .news-more-date {
@@ -34117,13 +34117,16 @@ button.outline-section-item {
 .news-more-grid {
   margin-top: 22px;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
 }
 
 .news-more-post-card {
-  padding: 22px;
-  min-height: 260px;
+  min-height: 0;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .news-more-post-card-head {
@@ -34144,16 +34147,67 @@ button.outline-section-item {
   white-space: nowrap;
 }
 
+.news-more-change-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.news-more-change-list.is-featured {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.news-more-change-item {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.news-more-change-item span {
+  display: inline-flex;
+  margin-bottom: 8px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(157, 231, 255, 0.12);
+  color: #9de7ff;
+  font-size: 9px;
+  font-weight: 850;
+  text-transform: uppercase;
+}
+
+.news-more-change-item p {
+  margin: 0;
+  color: rgba(247, 250, 255, 0.82);
+  font-size: 13px;
+  line-height: 1.42;
+}
+
 .news-more-post-html,
 .news-more-post-code-live {
   max-width: 100%;
   margin-top: 16px;
+  max-height: 260px;
   overflow: auto;
+  border-radius: 16px;
+}
+
+.news-more-tech-note {
+  margin-top: 10px;
+}
+
+.news-more-tech-note summary {
+  width: fit-content;
+  cursor: pointer;
+  color: rgba(236, 242, 255, 0.62);
+  font-size: 12px;
+  font-weight: 750;
 }
 
 .news-more-post-code {
   max-width: 100%;
-  margin: 16px 0 0;
+  margin: 10px 0 0;
   padding: 14px;
   overflow: auto;
   border-radius: 14px;
@@ -34378,6 +34432,10 @@ button.outline-section-item {
 
   .news-more-featured {
     padding: 22px;
+  }
+
+  .news-more-change-list.is-featured {
+    grid-template-columns: 1fr;
   }
 
   .news-more-featured h2 {
@@ -46073,14 +46131,84 @@ const FALLBACK_POSTS: NewsMorePost[] = [
   },
 ];
 
-function EmbeddedPostBlock({ post }: { post: NewsMorePost }) {
+interface DigestItem {
+  label: string;
+  text: string;
+}
+
+function plainTextFromHtml(html: string): string {
+  const source = String(html || '');
+  if (!source.trim()) return '';
+  if (typeof DOMParser !== 'undefined') {
+    const doc = new DOMParser().parseFromString(source, 'text/html');
+    return (doc.body.textContent || '').replace(/\s+/g, ' ').trim();
+  }
+  return source.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function classifyDigestItem(text: string): string {
+  const lower = text.toLowerCase();
+  if (lower.includes('news') || lower.includes('page') || lower.includes('surface')) return 'Surface';
+  if (lower.includes('setup') || lower.includes('review') || lower.includes('screen') || lower.includes('ui')) return 'Interface';
+  if (lower.includes('script') || lower.includes('dialogue') || lower.includes('shot')) return 'Script';
+  if (lower.includes('pipeline') || lower.includes('stage') || lower.includes('parser') || lower.includes('graph')) return 'Pipeline';
+  if (lower.includes('prompt') || lower.includes('cast') || lower.includes('reference')) return 'References';
+  if (lower.includes('cover') || lower.includes('media') || lower.includes('image')) return 'Media';
+  if (lower.includes('console') || lower.includes('report') || lower.includes('migration')) return 'Team console';
+  return 'Update';
+}
+
+function compactDigestText(text: string): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean.length <= 168) return clean;
+  return `${clean.slice(0, 165).trim()}...`;
+}
+
+function extractDigestItems(html: string): DigestItem[] {
+  const source = String(html || '').trim();
+  if (!source) return [];
+
+  const items: string[] = [];
+  if (typeof DOMParser !== 'undefined') {
+    const doc = new DOMParser().parseFromString(source, 'text/html');
+    doc.querySelectorAll('li').forEach((node) => {
+      const text = (node.textContent || '').replace(/\s+/g, ' ').trim();
+      if (text) items.push(text);
+    });
+  } else {
+    const matches = source.matchAll(/<li[^>]*>(.*?)<\/li>/gis);
+    for (const match of matches) {
+      const text = plainTextFromHtml(match[1]);
+      if (text) items.push(text);
+    }
+  }
+
+  return items.slice(0, 8).map((text) => ({
+    label: classifyDigestItem(text),
+    text: compactDigestText(text),
+  }));
+}
+
+function EmbeddedPostBlock({ post, featured = false }: { post: NewsMorePost; featured?: boolean }) {
   const safeBody = sanitizeEmbeddedHtml(post.body_html);
   const safeCode = sanitizeEmbeddedHtml(post.code_block);
   const isLiveCode = ['html', 'svg'].includes((post.code_language || '').toLowerCase());
+  const digestItems = extractDigestItems(safeBody);
+  const showBodyArtifact = safeBody && digestItems.length === 0;
 
   return (
     <>
-      {safeBody ? (
+      {digestItems.length > 0 ? (
+        <div className={`news-more-change-list ${featured ? 'is-featured' : ''}`}>
+          {digestItems.map((item, index) => (
+            <div className="news-more-change-item" key={`${item.label}-${index}`}>
+              <span>{item.label}</span>
+              <p>{item.text}</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {showBodyArtifact ? (
         <div
           className="news-more-post-html"
           dangerouslySetInnerHTML={{ __html: safeBody }}
@@ -46093,9 +46221,12 @@ function EmbeddedPostBlock({ post }: { post: NewsMorePost }) {
             dangerouslySetInnerHTML={{ __html: safeCode }}
           />
         ) : (
-          <pre className="news-more-post-code">
-            <code>{post.code_block}</code>
-          </pre>
+          <details className="news-more-tech-note">
+            <summary>Technical note</summary>
+            <pre className="news-more-post-code">
+              <code>{post.code_block}</code>
+            </pre>
+          </details>
         )
       ) : null}
     </>
@@ -46149,10 +46280,10 @@ export function NewsMorePage({ viewer, supportEmail, onBack, onOpenLanding }: Ne
         </nav>
         <div className="news-more-hero-copy">
           <span className="news-more-kicker">News & More</span>
-          <h1>Release notes, access updates, and practical studio guidance.</h1>
+          <h1>What changed, what to look for.</h1>
           <p>
-            Follow what changed, what is being tuned next, and where to get help before a build
-            blocks your production flow.
+            Short release notes for features touched, behavior changes, and practical updates
+            that affect your next project pass.
           </p>
           <div className="news-more-hero-actions">
             <span className="news-more-role">
@@ -46176,7 +46307,7 @@ export function NewsMorePage({ viewer, supportEmail, onBack, onOpenLanding }: Ne
               <p>{featured.summary}</p>
               <span className="news-more-date">{formatNewsPostDate(featured)}</span>
             </div>
-            <EmbeddedPostBlock post={featured} />
+            <EmbeddedPostBlock post={featured} featured />
           </article>
         ) : null}
 
