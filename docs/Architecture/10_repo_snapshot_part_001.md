@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T08:49:53.298214+00:00`
+- Generated at: `2026-05-06T09:22:20.085190+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `504`
 - Text files embedded: `470`
 - Binary files summarized: `34`
-- Total bytes scanned: `11012517`
+- Total bytes scanned: `11017550`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -127636,6 +127636,29 @@ def _write_project_cover_meta(
     _record_project_cover_in_manifest(project_dir, payload)
 
 
+def _project_cover_generation_status(project_dir: Path) -> str:
+    meta = _read_json_file(project_dir / "reports" / "project_cover_meta.json", {})
+    if isinstance(meta, dict):
+        status = str(meta.get("generationStatus") or "").strip().lower()
+        model = str(meta.get("model") or "").strip().lower()
+        if status:
+            return status
+        if model == "user-upload":
+            return "uploaded"
+    manifest = _read_json_file(project_dir / "project_manifest.json", {})
+    if isinstance(manifest, dict):
+        cover = ((manifest.get("project") or {}).get("cover") or {})
+        if isinstance(cover, dict):
+            status = str(cover.get("generationStatus") or "").strip().lower()
+            if status:
+                return status
+    return ""
+
+
+def _project_cover_is_user_uploaded(project_dir: Path) -> bool:
+    return _project_cover_generation_status(project_dir) in {"uploaded", "user_uploaded", "user-upload"}
+
+
 def _record_project_cover_in_manifest(project_dir: Path, payload: dict[str, Any]) -> None:
     manifest_path = project_dir / "project_manifest.json"
     manifest = _read_json_file(manifest_path, {})
@@ -127692,16 +127715,26 @@ def _sync_project_cover_outputs(project_dir: Path, *, status: str) -> None:
         log_warn(f"Project cover Supabase sync skipped: {exc}")
 
 
-def _generate_project_cover_art(project_dir: Path, *, dry_run: bool) -> None:
+def _generate_project_cover_art(
+    project_dir: Path,
+    *,
+    dry_run: bool,
+    force_reference_refresh: bool = False,
+) -> None:
     if dry_run:
         log("[DRY-RUN] Would generate project cover artwork poster", YELLOW)
+        return
+
+    cover_path = project_dir / "reports" / "project_cover.png"
+    if _project_cover_is_user_uploaded(project_dir) and cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE:
+        log_ok("User-uploaded project cover already present; skipping generated cover")
         return
 
     payload = _build_project_cover_summary(project_dir)
     summary_path = _write_project_cover_summary(project_dir, payload)
     reports_dir = project_dir / "reports"
     cover_path = reports_dir / "project_cover.png"
-    if cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE:
+    if cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE and not force_reference_refresh:
         _write_project_cover_meta(
             project_dir,
             payload,
@@ -127717,6 +127750,12 @@ def _generate_project_cover_art(project_dir: Path, *, dry_run: bool) -> None:
     top_entities = payload.get("topEntities") or []
     ref_images = [str(project_dir / item["imagePath"]) for item in top_entities if item.get("imagePath")]
     ref_images = ref_images[:5]
+    payload["referenceImagePaths"] = [
+        str(Path(path).relative_to(project_dir).as_posix())
+        if Path(path).is_absolute() and Path(path).is_relative_to(project_dir)
+        else str(path)
+        for path in ref_images
+    ]
 
     focus_names = ", ".join(item["name"] for item in top_entities[:3]) or "the core cast and world"
     summary = payload.get("summary", "").strip()
@@ -127747,6 +127786,12 @@ def _generate_project_cover_art(project_dir: Path, *, dry_run: bool) -> None:
         f"Story summary: {summary}" if summary else "",
         f'Tagline / poster feeling: "{tagline}".' if tagline else "",
         f"Featured cast / locations / props from the story (use as reference cues, not literal cast list): {focus_names}.",
+        (
+            "Use the provided reference images as the visual source of truth for character identity, wardrobe, "
+            "locations, props, era, and palette. Build the poster from those references instead of inventing a new look."
+            if ref_images
+            else ""
+        ),
         f"DIRECTORIAL INSTRUCTIONS (apply silently — do not render as text): {hidden_instructions}",
         "Emotionally charged cinematic key art, polished poster finish, dramatic lighting.",
         "Avoid garbled, unreadable, or misspelled text on garments, signage, or props. The ONLY text in the image should be the title — no credits, no logos, no watermarks, no studio block, no split panels, no collage grid.",
@@ -127856,13 +127901,12 @@ def _project_cover_is_valid(project_dir: Path) -> bool:
 
 
 def _ensure_project_cover_art(project_dir: Path, *, dry_run: bool, reason: str) -> None:
-    """Create the project cover once the script graph is mature enough.
+    """Create the project cover when a post-reference phase finds it missing.
 
     The home/project selection UI reads `reports/project_cover.png`, but
-    cover generation historically lived in Phase 4. Projects that stopped at
-    script approval or blocked before references therefore looked complete
-    enough to select while still missing a cover. This guard is intentionally
-    idempotent: user uploads and prior generated covers stay untouched.
+    generated covers must be based on Phase 4 reference images. This guard is
+    intentionally idempotent: user uploads and prior generated covers stay
+    untouched unless the caller explicitly regenerates after references.
     """
     if _project_cover_is_valid(project_dir):
         log_ok("Project cover artwork already present; skipping cover heal")
@@ -137320,9 +137364,6 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
     if _phase2_watchdog is not None:
         _phase2_watchdog.stop(final_flush=True)
 
-    if not dry_run:
-        _ensure_project_cover_art(PROJECT_DIR, dry_run=dry_run, reason="Phase 3 completion")
-
     advance_phase(3, 4, dry_run)
     log_ok(f"Phase 3 complete in {timer.elapsed_str()}")
 
@@ -137943,7 +137984,7 @@ def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
     log("--- Phase 4g: Project cover artwork poster ---")
     emit_substage(phase=4, stage="4g", label="Generating project cover poster")
     if not dry_run:
-        _generate_project_cover_art(PROJECT_DIR, dry_run=dry_run)
+        _generate_project_cover_art(PROJECT_DIR, dry_run=dry_run, force_reference_refresh=True)
         _run_project_report(PROJECT_DIR)
 
     created_files = []
@@ -178368,7 +178409,86 @@ def test_phase_three_cover_heal_skips_existing_cover(tmp_path: Path, monkeypatch
     assert cover_path.read_bytes() == b"x" * (run_pipeline.MIN_VALID_SIZE + 1)
 
 
-def test_bridge_cover_heal_writes_valid_cover_for_phase_three_project(tmp_path: Path, monkeypatch) -> None:
+def test_phase_four_cover_generation_refreshes_existing_generated_cover_with_references(tmp_path: Path, monkeypatch) -> None:
+    cover_path = tmp_path / "reports" / "project_cover.png"
+    cover_path.parent.mkdir(parents=True)
+    cover_path.write_bytes(b"x" * (run_pipeline.MIN_VALID_SIZE + 1))
+    (tmp_path / "reports" / "project_cover_meta.json").write_text(
+        json.dumps({"generationStatus": "fallback", "model": "local/fallback-poster"}),
+        encoding="utf-8",
+    )
+    ref_path = tmp_path / "cast" / "composites" / "cast_mei_composite.png"
+    ref_path.parent.mkdir(parents=True)
+    ref_path.write_bytes(b"reference image")
+
+    def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        assert "--ref-images" in cmd
+        ref_arg = cmd[cmd.index("--ref-images") + 1]
+        assert str(ref_path) in ref_arg
+        out_path = Path(cmd[cmd.index("--out") + 1])
+        Image.new("RGB", (1536, 2048), (20, 30, 40)).save(out_path, format="PNG")
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout="ok", stderr="")
+
+    payload = _cover_summary()
+    payload["topEntities"][0]["imagePath"] = "cast/composites/cast_mei_composite.png"
+    monkeypatch.setattr(run_pipeline, "_build_project_cover_summary", lambda project_dir: payload)
+    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fake_stream_subprocess)
+
+    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False, force_reference_refresh=True)
+
+    meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    assert meta["generationStatus"] == "generated"
+    assert meta["referenceImagePaths"] == ["cast/composites/cast_mei_composite.png"]
+    assert cover_path.stat().st_size >= run_pipeline.MIN_VALID_SIZE
+
+
+def test_project_cover_generation_preserves_user_uploaded_cover(tmp_path: Path, monkeypatch) -> None:
+    cover_path = tmp_path / "reports" / "project_cover.png"
+    cover_path.parent.mkdir(parents=True)
+    original = b"u" * (run_pipeline.MIN_VALID_SIZE + 1)
+    cover_path.write_bytes(original)
+    (tmp_path / "reports" / "project_cover_meta.json").write_text(
+        json.dumps({"generationStatus": "uploaded", "model": "user-upload"}),
+        encoding="utf-8",
+    )
+
+    def fail_generate(*args, **kwargs):
+        raise AssertionError("uploaded cover should not be regenerated")
+
+    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fail_generate)
+
+    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False, force_reference_refresh=True)
+
+    assert cover_path.read_bytes() == original
+
+
+def test_bridge_cover_heal_waits_for_reference_phase(tmp_path: Path, monkeypatch) -> None:
+    project_dir = tmp_path / "owner" / "cover_heal_project"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps({"projectName": "Cover Heal", "phases": {"phase_3": {"status": "complete"}}}),
+        encoding="utf-8",
+    )
+
+    async def noop_touch(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(web_gateway, "get_supabase_persistence", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(web_gateway, "touch_user_project_row", noop_touch)
+
+    healed = asyncio.run(
+        web_gateway._ensure_bridge_project_cover(
+            "cover_heal_project",
+            "owner",
+            project_dir,
+        )
+    )
+
+    assert healed is False
+    assert not (project_dir / "reports" / "project_cover.png").exists()
+
+
+def test_bridge_cover_heal_writes_valid_cover_after_reference_phase(tmp_path: Path, monkeypatch) -> None:
     project_dir = tmp_path / "owner" / "cover_heal_project"
     project_dir.mkdir(parents=True)
     (project_dir / "creative_output").mkdir()
@@ -178377,7 +178497,7 @@ def test_bridge_cover_heal_writes_valid_cover_for_phase_three_project(tmp_path: 
         encoding="utf-8",
     )
     (project_dir / "project_manifest.json").write_text(
-        json.dumps({"projectName": "Cover Heal", "phases": {"phase_3": {"status": "complete"}}}),
+        json.dumps({"projectName": "Cover Heal", "phases": {"phase_4": {"status": "complete"}}}),
         encoding="utf-8",
     )
     (project_dir / "graph").mkdir()
@@ -186260,23 +186380,15 @@ def _bridge_cover_heal_allowed(project_dir: Path) -> bool:
     manifest = read_json_if_exists(project_dir / "project_manifest.json", {})
     if not isinstance(manifest, dict):
         manifest = {}
+    phase4 = (manifest.get("phases") or {}).get("phase_4") or {}
+    if isinstance(phase4, dict) and str(phase4.get("status") or "").strip().lower() == "complete":
+        return True
     try:
         completion = phase_completion_state(project_dir, manifest)
-        if completion.get(2) or completion.get(3) or completion.get(4):
+        if completion.get(4):
             return True
     except Exception:
         pass
-    for rel in (
-        "graph/narrative_graph.json",
-        "creative_output/creative_output.md",
-        "creative_output/outline_skeleton.md",
-    ):
-        path = project_dir / rel
-        try:
-            if path.exists() and path.stat().st_size > 1000:
-                return True
-        except OSError:
-            continue
     return False
 
 

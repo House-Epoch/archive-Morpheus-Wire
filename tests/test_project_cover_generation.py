@@ -105,7 +105,86 @@ def test_phase_three_cover_heal_skips_existing_cover(tmp_path: Path, monkeypatch
     assert cover_path.read_bytes() == b"x" * (run_pipeline.MIN_VALID_SIZE + 1)
 
 
-def test_bridge_cover_heal_writes_valid_cover_for_phase_three_project(tmp_path: Path, monkeypatch) -> None:
+def test_phase_four_cover_generation_refreshes_existing_generated_cover_with_references(tmp_path: Path, monkeypatch) -> None:
+    cover_path = tmp_path / "reports" / "project_cover.png"
+    cover_path.parent.mkdir(parents=True)
+    cover_path.write_bytes(b"x" * (run_pipeline.MIN_VALID_SIZE + 1))
+    (tmp_path / "reports" / "project_cover_meta.json").write_text(
+        json.dumps({"generationStatus": "fallback", "model": "local/fallback-poster"}),
+        encoding="utf-8",
+    )
+    ref_path = tmp_path / "cast" / "composites" / "cast_mei_composite.png"
+    ref_path.parent.mkdir(parents=True)
+    ref_path.write_bytes(b"reference image")
+
+    def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        assert "--ref-images" in cmd
+        ref_arg = cmd[cmd.index("--ref-images") + 1]
+        assert str(ref_path) in ref_arg
+        out_path = Path(cmd[cmd.index("--out") + 1])
+        Image.new("RGB", (1536, 2048), (20, 30, 40)).save(out_path, format="PNG")
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout="ok", stderr="")
+
+    payload = _cover_summary()
+    payload["topEntities"][0]["imagePath"] = "cast/composites/cast_mei_composite.png"
+    monkeypatch.setattr(run_pipeline, "_build_project_cover_summary", lambda project_dir: payload)
+    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fake_stream_subprocess)
+
+    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False, force_reference_refresh=True)
+
+    meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    assert meta["generationStatus"] == "generated"
+    assert meta["referenceImagePaths"] == ["cast/composites/cast_mei_composite.png"]
+    assert cover_path.stat().st_size >= run_pipeline.MIN_VALID_SIZE
+
+
+def test_project_cover_generation_preserves_user_uploaded_cover(tmp_path: Path, monkeypatch) -> None:
+    cover_path = tmp_path / "reports" / "project_cover.png"
+    cover_path.parent.mkdir(parents=True)
+    original = b"u" * (run_pipeline.MIN_VALID_SIZE + 1)
+    cover_path.write_bytes(original)
+    (tmp_path / "reports" / "project_cover_meta.json").write_text(
+        json.dumps({"generationStatus": "uploaded", "model": "user-upload"}),
+        encoding="utf-8",
+    )
+
+    def fail_generate(*args, **kwargs):
+        raise AssertionError("uploaded cover should not be regenerated")
+
+    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fail_generate)
+
+    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False, force_reference_refresh=True)
+
+    assert cover_path.read_bytes() == original
+
+
+def test_bridge_cover_heal_waits_for_reference_phase(tmp_path: Path, monkeypatch) -> None:
+    project_dir = tmp_path / "owner" / "cover_heal_project"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps({"projectName": "Cover Heal", "phases": {"phase_3": {"status": "complete"}}}),
+        encoding="utf-8",
+    )
+
+    async def noop_touch(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(web_gateway, "get_supabase_persistence", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(web_gateway, "touch_user_project_row", noop_touch)
+
+    healed = asyncio.run(
+        web_gateway._ensure_bridge_project_cover(
+            "cover_heal_project",
+            "owner",
+            project_dir,
+        )
+    )
+
+    assert healed is False
+    assert not (project_dir / "reports" / "project_cover.png").exists()
+
+
+def test_bridge_cover_heal_writes_valid_cover_after_reference_phase(tmp_path: Path, monkeypatch) -> None:
     project_dir = tmp_path / "owner" / "cover_heal_project"
     project_dir.mkdir(parents=True)
     (project_dir / "creative_output").mkdir()
@@ -114,7 +193,7 @@ def test_bridge_cover_heal_writes_valid_cover_for_phase_three_project(tmp_path: 
         encoding="utf-8",
     )
     (project_dir / "project_manifest.json").write_text(
-        json.dumps({"projectName": "Cover Heal", "phases": {"phase_3": {"status": "complete"}}}),
+        json.dumps({"projectName": "Cover Heal", "phases": {"phase_4": {"status": "complete"}}}),
         encoding="utf-8",
     )
     (project_dir / "graph").mkdir()

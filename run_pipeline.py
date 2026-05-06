@@ -1518,6 +1518,29 @@ def _write_project_cover_meta(
     _record_project_cover_in_manifest(project_dir, payload)
 
 
+def _project_cover_generation_status(project_dir: Path) -> str:
+    meta = _read_json_file(project_dir / "reports" / "project_cover_meta.json", {})
+    if isinstance(meta, dict):
+        status = str(meta.get("generationStatus") or "").strip().lower()
+        model = str(meta.get("model") or "").strip().lower()
+        if status:
+            return status
+        if model == "user-upload":
+            return "uploaded"
+    manifest = _read_json_file(project_dir / "project_manifest.json", {})
+    if isinstance(manifest, dict):
+        cover = ((manifest.get("project") or {}).get("cover") or {})
+        if isinstance(cover, dict):
+            status = str(cover.get("generationStatus") or "").strip().lower()
+            if status:
+                return status
+    return ""
+
+
+def _project_cover_is_user_uploaded(project_dir: Path) -> bool:
+    return _project_cover_generation_status(project_dir) in {"uploaded", "user_uploaded", "user-upload"}
+
+
 def _record_project_cover_in_manifest(project_dir: Path, payload: dict[str, Any]) -> None:
     manifest_path = project_dir / "project_manifest.json"
     manifest = _read_json_file(manifest_path, {})
@@ -1574,16 +1597,26 @@ def _sync_project_cover_outputs(project_dir: Path, *, status: str) -> None:
         log_warn(f"Project cover Supabase sync skipped: {exc}")
 
 
-def _generate_project_cover_art(project_dir: Path, *, dry_run: bool) -> None:
+def _generate_project_cover_art(
+    project_dir: Path,
+    *,
+    dry_run: bool,
+    force_reference_refresh: bool = False,
+) -> None:
     if dry_run:
         log("[DRY-RUN] Would generate project cover artwork poster", YELLOW)
+        return
+
+    cover_path = project_dir / "reports" / "project_cover.png"
+    if _project_cover_is_user_uploaded(project_dir) and cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE:
+        log_ok("User-uploaded project cover already present; skipping generated cover")
         return
 
     payload = _build_project_cover_summary(project_dir)
     summary_path = _write_project_cover_summary(project_dir, payload)
     reports_dir = project_dir / "reports"
     cover_path = reports_dir / "project_cover.png"
-    if cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE:
+    if cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE and not force_reference_refresh:
         _write_project_cover_meta(
             project_dir,
             payload,
@@ -1599,6 +1632,12 @@ def _generate_project_cover_art(project_dir: Path, *, dry_run: bool) -> None:
     top_entities = payload.get("topEntities") or []
     ref_images = [str(project_dir / item["imagePath"]) for item in top_entities if item.get("imagePath")]
     ref_images = ref_images[:5]
+    payload["referenceImagePaths"] = [
+        str(Path(path).relative_to(project_dir).as_posix())
+        if Path(path).is_absolute() and Path(path).is_relative_to(project_dir)
+        else str(path)
+        for path in ref_images
+    ]
 
     focus_names = ", ".join(item["name"] for item in top_entities[:3]) or "the core cast and world"
     summary = payload.get("summary", "").strip()
@@ -1629,6 +1668,12 @@ def _generate_project_cover_art(project_dir: Path, *, dry_run: bool) -> None:
         f"Story summary: {summary}" if summary else "",
         f'Tagline / poster feeling: "{tagline}".' if tagline else "",
         f"Featured cast / locations / props from the story (use as reference cues, not literal cast list): {focus_names}.",
+        (
+            "Use the provided reference images as the visual source of truth for character identity, wardrobe, "
+            "locations, props, era, and palette. Build the poster from those references instead of inventing a new look."
+            if ref_images
+            else ""
+        ),
         f"DIRECTORIAL INSTRUCTIONS (apply silently — do not render as text): {hidden_instructions}",
         "Emotionally charged cinematic key art, polished poster finish, dramatic lighting.",
         "Avoid garbled, unreadable, or misspelled text on garments, signage, or props. The ONLY text in the image should be the title — no credits, no logos, no watermarks, no studio block, no split panels, no collage grid.",
@@ -1738,13 +1783,12 @@ def _project_cover_is_valid(project_dir: Path) -> bool:
 
 
 def _ensure_project_cover_art(project_dir: Path, *, dry_run: bool, reason: str) -> None:
-    """Create the project cover once the script graph is mature enough.
+    """Create the project cover when a post-reference phase finds it missing.
 
     The home/project selection UI reads `reports/project_cover.png`, but
-    cover generation historically lived in Phase 4. Projects that stopped at
-    script approval or blocked before references therefore looked complete
-    enough to select while still missing a cover. This guard is intentionally
-    idempotent: user uploads and prior generated covers stay untouched.
+    generated covers must be based on Phase 4 reference images. This guard is
+    intentionally idempotent: user uploads and prior generated covers stay
+    untouched unless the caller explicitly regenerates after references.
     """
     if _project_cover_is_valid(project_dir):
         log_ok("Project cover artwork already present; skipping cover heal")
@@ -11202,9 +11246,6 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
     if _phase2_watchdog is not None:
         _phase2_watchdog.stop(final_flush=True)
 
-    if not dry_run:
-        _ensure_project_cover_art(PROJECT_DIR, dry_run=dry_run, reason="Phase 3 completion")
-
     advance_phase(3, 4, dry_run)
     log_ok(f"Phase 3 complete in {timer.elapsed_str()}")
 
@@ -11825,7 +11866,7 @@ def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
     log("--- Phase 4g: Project cover artwork poster ---")
     emit_substage(phase=4, stage="4g", label="Generating project cover poster")
     if not dry_run:
-        _generate_project_cover_art(PROJECT_DIR, dry_run=dry_run)
+        _generate_project_cover_art(PROJECT_DIR, dry_run=dry_run, force_reference_refresh=True)
         _run_project_report(PROJECT_DIR)
 
     created_files = []

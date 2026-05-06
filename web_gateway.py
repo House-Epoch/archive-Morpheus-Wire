@@ -4349,23 +4349,15 @@ def _bridge_cover_heal_allowed(project_dir: Path) -> bool:
     manifest = read_json_if_exists(project_dir / "project_manifest.json", {})
     if not isinstance(manifest, dict):
         manifest = {}
+    phase4 = (manifest.get("phases") or {}).get("phase_4") or {}
+    if isinstance(phase4, dict) and str(phase4.get("status") or "").strip().lower() == "complete":
+        return True
     try:
         completion = phase_completion_state(project_dir, manifest)
-        if completion.get(2) or completion.get(3) or completion.get(4):
+        if completion.get(4):
             return True
     except Exception:
         pass
-    for rel in (
-        "graph/narrative_graph.json",
-        "creative_output/creative_output.md",
-        "creative_output/outline_skeleton.md",
-    ):
-        path = project_dir / rel
-        try:
-            if path.exists() and path.stat().st_size > 1000:
-                return True
-        except OSError:
-            continue
     return False
 
 
