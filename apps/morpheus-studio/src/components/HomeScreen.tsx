@@ -518,7 +518,6 @@ export function HomeScreen() {
               src={coverForProject(project, index)}
               alt={project.name}
               className="directory-project-card-image"
-              useBlobCache
             />
             {isOpening ? (
               <div className="directory-project-card-loading" aria-hidden>
@@ -683,7 +682,6 @@ export function HomeScreen() {
                 alt={featuredProject.name}
                 className="directory-feature-portrait-image"
                 eager
-                useBlobCache
               />
               <div className="directory-feature-portrait-overlay">
                 <h3 className="directory-feature-portrait-title">{featuredProject.name}</h3>
