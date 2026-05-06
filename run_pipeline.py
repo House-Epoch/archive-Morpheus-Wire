@@ -176,6 +176,19 @@ PHASE_1_MANIFEST_FRAME_WORKERS = max(
     1, int(os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_WORKERS", "6"))
 )
 PHASE_1_HEALER_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-4.20-multi-agent-0309")
+PHASE_1_MANIFEST_CLEANUP_ENABLED = str(
+    os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_ENABLED") or "1"
+).strip().lower() not in {"0", "false", "no", "off"}
+PHASE_1_MANIFEST_CLEANUP_MODEL = os.getenv(
+    "MORPHEUSWIRE_MANIFEST_CLEANUP_MODEL",
+    PHASE_1_HEALER_MODEL,
+)
+PHASE_1_MANIFEST_CLEANUP_WORKERS = max(
+    1, int(os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_WORKERS", "6"))
+)
+PHASE_1_MANIFEST_CLEANUP_MAX_OUTPUT_TOKENS = int(
+    os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_MAX_OUTPUT_TOKENS", "6000")
+)
 PHASE_2_PROSE_MODEL = DEFAULT_REASONING_MODEL
 PHASE_2_HEALER_MODEL = os.getenv("MORPHEUSWIRE_PHASE2_HEALER_MODEL", "grok-4.20-multi-agent-0309")
 REBUILD_GRAPH = False  # Set to True via --rebuild-graph flag to force Phase 3a parser to overwrite an existing narrative_graph.json (ops escape hatch; see docs/inspections/graph_state_persistence_2026-04-23.md §Fix 2).
@@ -211,6 +224,38 @@ def _manifest_agent_generate(
             temperature=PHASE_1_MANIFEST_TEMPERATURE,
         ),
         None,
+    )
+
+
+def _xai_generate_with_model(
+    *,
+    model: str,
+    prompt: str,
+    system_prompt: str,
+    cache_key: str,
+    max_output_tokens: int,
+    temperature: float,
+) -> str:
+    """Call a specific xAI model without letting task-hint aliasing change it."""
+    client = SyncXAIClient()
+    if is_multi_agent_model(model):
+        text, _response_id = client.generate_multi_agent(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            model=model,
+            cache_key=cache_key,
+            max_output_tokens=max_output_tokens,
+            temperature=temperature,
+        )
+        return text
+
+    return client.generate_text(
+        prompt=prompt,
+        system_prompt=system_prompt,
+        model=model,
+        cache_key=cache_key,
+        max_tokens=max_output_tokens,
+        temperature=temperature,
     )
 
 # Exit code emitted when the Phase 3C circuit breaker fires a hard halt.
@@ -6481,8 +6526,26 @@ _MANIFEST_CANONICAL_FIELDS = {
     "capabilities": "capabilities",
     "capabilites": "capabilities",
     "head": "head",
+    "eyes": "eyes",
+    "hair": "hair",
+    "face": "face",
+    "skin": "skin",
     "build": "build",
+    "stature": "stature",
+    "upperbody": "upperbody",
+    "upper_body": "upperbody",
+    "lowerbody": "lowerbody",
+    "lower_body": "lowerbody",
     "clothing": "clothing",
+    "top": "top",
+    "bottom": "bottom",
+    "headwear": "headwear",
+    "head_ware": "headwear",
+    "footwear": "footwear",
+    "foot_ware": "footwear",
+    "accessory": "accessory",
+    "accessories": "accessory",
+    "condition": "condition",
     "size": "size",
     "structures": "structures",
     "structure": "structure",
@@ -6932,6 +6995,276 @@ def _manifest_document_issues(project_dir: Path) -> list[str]:
         )
     issues.extend(_manifest_contract_issues(_canonicalize_manifest_language(text)))
     return _dedupe_issues(issues)
+
+
+def _manifest_issue_line_number(issue: str) -> int | None:
+    match = re.match(r"line\s+(\d+)\s*:", str(issue or "").strip(), flags=re.IGNORECASE)
+    if not match:
+        return None
+    try:
+        return int(match.group(1))
+    except ValueError:
+        return None
+
+
+def _manifest_block_spans(text: str) -> list[dict[str, Any]]:
+    """Return independently cleanable manifest blocks with 1-based line spans."""
+    lines = (text or "").splitlines()
+    if not lines:
+        return []
+
+    starts = [
+        index
+        for index, raw_line in enumerate(lines)
+        if raw_line.strip().startswith("///")
+    ]
+    if not starts:
+        return [{"index": 0, "start": 1, "end": len(lines), "text": "\n".join(lines)}]
+
+    blocks: list[dict[str, Any]] = []
+    if starts[0] > 0:
+        blocks.append(
+            {
+                "index": len(blocks),
+                "start": 1,
+                "end": starts[0],
+                "text": "\n".join(lines[: starts[0]]),
+            }
+        )
+
+    for offset, start in enumerate(starts):
+        end = starts[offset + 1] if offset + 1 < len(starts) else len(lines)
+        blocks.append(
+            {
+                "index": len(blocks),
+                "start": start + 1,
+                "end": end,
+                "text": "\n".join(lines[start:end]),
+            }
+        )
+
+    return blocks
+
+
+def _manifest_cleanup_ledger_text(text: str) -> str:
+    declared_cast, cast_states = _manifest_cast_state_index(text)
+    declared_locations: set[str] = set()
+    declared_props: set[str] = set()
+    current_main = ""
+    current_child = ""
+
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("///"):
+            body = line[3:].strip().split("/:", 1)[0].strip()
+            kind = _manifest_gate_norm_key(body.split()[0] if body else "")
+            if kind.startswith("location"):
+                current_main = "location"
+            elif kind.startswith("prop"):
+                current_main = "prop"
+            elif kind.startswith("cast"):
+                current_main = "cast"
+            else:
+                current_main = kind
+            current_child = ""
+            continue
+        if line.startswith("//:"):
+            current_child = _manifest_gate_norm_key(line[3:].strip().split("=", 1)[0])
+            continue
+        if not line.startswith("/:"):
+            continue
+        key, _tags, value = _manifest_gate_field(line)
+        if key != "id" or not value:
+            continue
+        if current_main == "location":
+            declared_locations.add(_manifest_gate_entity_id(value, "loc"))
+        elif current_main == "prop":
+            declared_props.add(_manifest_gate_entity_id(value, "prop"))
+        elif current_main == "cast" and current_child == "state":
+            # Cast states are already captured by _manifest_cast_state_index.
+            continue
+
+    lines = ["Canonical ids already declared in the document:"]
+    if declared_cast:
+        lines.append("- Cast: " + ", ".join(sorted(declared_cast)))
+    if cast_states:
+        state_bits = [
+            f"{cast_id} states={','.join(sorted(states))}"
+            for cast_id, states in sorted(cast_states.items())
+        ]
+        lines.append("- Cast states: " + "; ".join(state_bits))
+    if declared_locations:
+        lines.append("- Locations: " + ", ".join(sorted(declared_locations)))
+    if declared_props:
+        lines.append("- Props: " + ", ".join(sorted(declared_props)))
+    if len(lines) == 1:
+        lines.append("- No ids could be read yet; preserve authored ids and canonicalize prefixes only.")
+    return "\n".join(lines)
+
+
+def _manifest_cleanup_agent_generate(
+    *,
+    block_text: str,
+    issues: list[str],
+    ledger_text: str,
+    attempt: str,
+    block_index: int,
+    system_prompt: str,
+) -> str:
+    prompt = (
+        "Repair only the manifest-language syntax and canonical casing in this block.\n"
+        "Do not add story content. Do not change the frame count.\n\n"
+        + ledger_text
+        + "\n\nISSUES REPORTED BY THE DETERMINISTIC GATE:\n"
+        + "\n".join(f"- {issue}" for issue in issues[:30])
+        + "\n\n---BEGIN MANIFEST BLOCK---\n"
+        + block_text.strip()
+        + "\n---END MANIFEST BLOCK---\n"
+        + "\nReturn only the corrected manifest block."
+    )
+    return _xai_generate_with_model(
+        model=PHASE_1_MANIFEST_CLEANUP_MODEL,
+        prompt=prompt,
+        system_prompt=system_prompt,
+        cache_key=build_prompt_cache_key(
+            "manifest-canonical-cleanup",
+            PROJECT_DIR.name if PROJECT_DIR else "project",
+            attempt,
+            str(block_index),
+            PHASE_1_MANIFEST_CLEANUP_MODEL,
+            hashlib.sha256(system_prompt.encode("utf-8")).hexdigest(),
+            hashlib.sha256(block_text.encode("utf-8")).hexdigest(),
+            hashlib.sha256("\n".join(issues).encode("utf-8")).hexdigest(),
+        ),
+        max_output_tokens=PHASE_1_MANIFEST_CLEANUP_MAX_OUTPUT_TOKENS,
+        temperature=0.1,
+    )
+
+
+def _manifest_validate_cleanup_block(original: str, cleaned: str) -> tuple[bool, str]:
+    normalized = _canonicalize_manifest_language(_strip_manifest_response_fences(cleaned)).strip()
+    if not normalized:
+        return False, "empty_cleanup_output"
+    if original.strip().startswith("///") and not normalized.startswith("///"):
+        return False, "missing_main_node_header"
+    original_frames = _manifest_frame_block_count(original)
+    cleaned_frames = _manifest_frame_block_count(normalized)
+    if cleaned_frames != original_frames:
+        return False, f"frame_count_changed:{original_frames}->{cleaned_frames}"
+    return True, normalized + "\n"
+
+
+def _manifest_run_canonical_cleanup_wave(
+    project_dir: Path,
+    text: str,
+    issues: list[str],
+    *,
+    attempt: str,
+) -> tuple[str, dict[str, Any]]:
+    """Run issue-scoped cleanup agents over malformed manifest blocks.
+
+    This is not enrichment. The wave only rewrites blocks that the deterministic
+    syntax gate already flagged, and each cleaned block must preserve its local
+    frame count before being accepted.
+    """
+    if not PHASE_1_MANIFEST_CLEANUP_ENABLED or not issues:
+        return text, {"changed": 0, "rejected": 0, "targeted": 0}
+
+    prompt_path = PROMPTS_DIR / "manifest_canonical_cleanup.md"
+    if not prompt_path.exists():
+        log_warn(f"Canonical cleanup prompt missing at {prompt_path}; skipping cleanup wave")
+        return text, {"changed": 0, "rejected": 0, "targeted": 0}
+
+    line_issues: dict[int, list[str]] = {}
+    for issue in issues:
+        line_no = _manifest_issue_line_number(issue)
+        if line_no is not None:
+            line_issues.setdefault(line_no, []).append(issue)
+    if not line_issues:
+        return text, {"changed": 0, "rejected": 0, "targeted": 0}
+
+    blocks = _manifest_block_spans(text)
+    if not blocks:
+        return text, {"changed": 0, "rejected": 0, "targeted": 0}
+
+    dirty: list[dict[str, Any]] = []
+    for block in blocks:
+        block_issues: list[str] = []
+        for line_no, issue_list in line_issues.items():
+            if int(block["start"]) <= line_no <= int(block["end"]):
+                block_issues.extend(issue_list)
+        if block_issues:
+            block = dict(block)
+            block["issues"] = _dedupe_issues(block_issues)
+            dirty.append(block)
+
+    if not dirty:
+        return text, {"changed": 0, "rejected": 0, "targeted": 0}
+
+    system_prompt = _expand_includes(
+        prompt_path.read_text(encoding="utf-8"),
+        prompt_path.parent,
+    )
+    ledger_text = _manifest_cleanup_ledger_text(text)
+    cleaned_blocks: dict[int, str] = {}
+    rejections: list[str] = []
+
+    log(
+        "Running canonical cleanup wave on "
+        f"{len(dirty)} manifest block(s) with {PHASE_1_MANIFEST_CLEANUP_MODEL}"
+    )
+    with ThreadPoolExecutor(max_workers=min(PHASE_1_MANIFEST_CLEANUP_WORKERS, len(dirty))) as executor:
+        futures = {
+            executor.submit(
+                _manifest_cleanup_agent_generate,
+                block_text=str(block["text"]),
+                issues=list(block["issues"]),
+                ledger_text=ledger_text,
+                attempt=attempt,
+                block_index=int(block["index"]),
+                system_prompt=system_prompt,
+            ): block
+            for block in dirty
+        }
+        for future in as_completed(futures):
+            block = futures[future]
+            try:
+                raw_cleaned = future.result()
+            except Exception as exc:
+                rejections.append(
+                    f"block {block['index']}: cleanup agent failed ({type(exc).__name__}: {exc})"
+                )
+                continue
+            ok, cleaned_or_reason = _manifest_validate_cleanup_block(
+                str(block["text"]),
+                raw_cleaned,
+            )
+            if not ok:
+                rejections.append(f"block {block['index']}: {cleaned_or_reason}")
+                continue
+            if cleaned_or_reason.strip() != str(block["text"]).strip():
+                cleaned_blocks[int(block["index"])] = cleaned_or_reason.rstrip()
+
+    if not cleaned_blocks:
+        return text, {
+            "changed": 0,
+            "rejected": len(rejections),
+            "targeted": len(dirty),
+            "rejections": rejections,
+        }
+
+    output_blocks: list[str] = []
+    for block in blocks:
+        output_blocks.append(cleaned_blocks.get(int(block["index"]), str(block["text"]).rstrip()))
+    cleaned_text = _canonicalize_manifest_language("\n".join(output_blocks).strip() + "\n")
+    return cleaned_text, {
+        "changed": len(cleaned_blocks),
+        "rejected": len(rejections),
+        "targeted": len(dirty),
+        "rejections": rejections,
+    }
 
 
 def _manifest_repair_display_name(entity_id: str, prefix: str) -> str:
@@ -7921,6 +8254,23 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
 
         issues = _manifest_document_issues(base)
         if issues:
+            cleaned_text, cleanup_stats = _manifest_run_canonical_cleanup_wave(
+                base,
+                manifest_text,
+                issues,
+                attempt=f"{attempt}-pre-gate",
+            )
+            if cleanup_stats.get("changed"):
+                manifest_text = cleaned_text
+                manifest_path.write_text(manifest_text, encoding="utf-8")
+                log_warn(
+                    "Canonical cleanup wave repaired "
+                    f"{cleanup_stats['changed']}/{cleanup_stats['targeted']} manifest block(s)"
+                )
+                issues = _manifest_document_issues(base)
+            for rejection in cleanup_stats.get("rejections") or []:
+                log_warn(f"Canonical cleanup rejected: {rejection}")
+        if issues:
             repair_counts = _manifest_repair_closure(base, issues)
             if any(repair_counts.values()):
                 log_warn(
@@ -7930,6 +8280,23 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
                 )
                 manifest_text = manifest_path.read_text(encoding="utf-8", errors="replace")
                 issues = _manifest_document_issues(base)
+        if issues:
+            cleaned_text, cleanup_stats = _manifest_run_canonical_cleanup_wave(
+                base,
+                manifest_text,
+                issues,
+                attempt=f"{attempt}-post-closure",
+            )
+            if cleanup_stats.get("changed"):
+                manifest_text = cleaned_text
+                manifest_path.write_text(manifest_text, encoding="utf-8")
+                log_warn(
+                    "Canonical post-closure cleanup repaired "
+                    f"{cleanup_stats['changed']}/{cleanup_stats['targeted']} manifest block(s)"
+                )
+                issues = _manifest_document_issues(base)
+            for rejection in cleanup_stats.get("rejections") or []:
+                log_warn(f"Canonical post-closure cleanup rejected: {rejection}")
         if not issues:
             break
         for issue in issues:

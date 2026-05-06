@@ -657,6 +657,88 @@ def test_manifest_language_canonicalizes_case_without_breaking_aliases():
     assert "/:shot_description=medium shot" in canonical
 
 
+def test_manifest_cleanup_wave_targets_only_flagged_blocks(monkeypatch, tmp_path):
+    manifest = "\n".join(
+        [
+            "///World",
+            "/:era=present",
+            "/:description=test",
+            "",
+            "///Cast",
+            "/:id=cast_mei",
+            "/:name=Mei",
+            "//:State",
+            "/:id=base",
+            "",
+            "///Locations",
+            "/:id=loc_flower_house",
+            "/:name=Flower House",
+            "",
+            "///Beats",
+            "/:id=beat_001",
+            "/:cast_present::cast_mei",
+            "/:primary_location::loc_flower_house",
+            "",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:cast_visible::Mei::left_frame::foreground::toward_camera::toward_table::base=Mei lowers the letter.",
+            "/:location::loc_flower_house",
+            "/:shot_description=medium shot",
+        ]
+    ) + "\n"
+    issues = ["line 22: /:cast_visible must use canonical cast id, got 'Mei'"]
+    calls = []
+
+    def fake_cleanup_generate(**kwargs):
+        calls.append(kwargs)
+        return kwargs["block_text"].replace("::Mei::", "::cast_mei::")
+
+    monkeypatch.setattr(run_pipeline, "_manifest_cleanup_agent_generate", fake_cleanup_generate)
+
+    cleaned, stats = run_pipeline._manifest_run_canonical_cleanup_wave(
+        tmp_path,
+        manifest,
+        issues,
+        attempt="unit",
+    )
+
+    assert stats["changed"] == 1
+    assert stats["targeted"] == 1
+    assert len(calls) == 1
+    assert "/:cast_visible::cast_mei::left_frame" in cleaned
+    assert cleaned.count("//:Frames") == 1
+
+
+def test_manifest_cleanup_wave_rejects_frame_count_changes(monkeypatch, tmp_path):
+    manifest = "\n".join(
+        [
+            "///Beats",
+            "/:id=beat_001",
+            "",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:shot_description=medium shot",
+        ]
+    ) + "\n"
+    issues = ["line 6: non-manifest prose is not allowed; write a complete //:Frames block instead"]
+
+    def fake_cleanup_generate(**_kwargs):
+        return manifest + "\n//:Frames\n/:id=frame_002\n/:shot_description=extra frame\n"
+
+    monkeypatch.setattr(run_pipeline, "_manifest_cleanup_agent_generate", fake_cleanup_generate)
+
+    cleaned, stats = run_pipeline._manifest_run_canonical_cleanup_wave(
+        tmp_path,
+        manifest,
+        issues,
+        attempt="unit",
+    )
+
+    assert stats["changed"] == 0
+    assert stats["rejected"] == 1
+    assert cleaned == manifest
+
+
 def test_cast_name_gate_allows_numbered_individual_personas():
     assert run_pipeline._suspicious_cast_name_reasons("Reporter 1") == []
     assert run_pipeline._suspicious_cast_name_reasons("Reporter 2") == []

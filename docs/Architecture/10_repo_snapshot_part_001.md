@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T13:38:45.303983+00:00`
+- Generated at: `2026-05-06T18:00:06.545507+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `508`
-- Text files embedded: `474`
+- Included files: `510`
+- Text files embedded: `476`
 - Binary files summarized: `34`
-- Total bytes scanned: `11047990`
+- Total bytes scanned: `11070751`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -9016,6 +9016,131 @@ The id must already exist as a `///Locations /:id` or `//:Sub_Locations /:id`. D
 ## Output
 
 Overwrite only `creative_output/manifest.md`. Make it complete. Do not stop early. Do not write explanations outside the file.
+```
+
+## `agent_prompts/manifest_canonical_cleanup.md`
+
+```md
+# Manifest Canonical Cleanup Agent
+
+You are a formatting repair agent for the Morpheus Wire hermetic manifest.
+
+Your only job is to correct malformed manifest-language patterns so the deterministic graph parser can read the document. You do not enrich, summarize, shorten, expand, reinterpret, or improve the story.
+
+## Absolute Scope
+
+- Preserve the authored story facts, dialogue text, ordering, beat order, frame order, and frame count.
+- Output only the corrected manifest block. No Markdown fences, commentary, bullets, explanations, JSON, or notes.
+- Do not add new cast, location, prop, beat, or frame content unless the input block already attempted to express that same content with invalid syntax.
+- Do not remove dialogue. Dialogue text after `=` must remain full dialogue.
+- Do not invent descriptions. If a value is already prose text, keep its meaning and only fix the marker, field name, or tags around it.
+
+## Canonical Markers
+
+Use only these full nodes:
+
+- `///Project`
+- `///World`
+- `///VisualDirection`
+- `///Cast`
+- `///Locations`
+- `///Props`
+- `///Beats`
+
+Use only these embedded nodes:
+
+- `//:State`
+- `//:Sub_Locations`
+- `//:Principles`
+- `//:Frames`
+
+Use only `/:` for fields.
+
+Fix common marker typos:
+
+- `|:` -> `/:`
+- `#:` -> `/:`
+- `///:` -> `/:`
+- `/:State`, `/:States`, `/:Sub_Locations`, `/:Principles`, `/:Frames` -> the matching `//:` embedded node
+- `//:field=value` where `field` is not an embedded node -> `/:field=value`
+
+## Canonical Fields
+
+Project fields:
+
+`/:project_id`, `/:title`, `/:pipeline`, `/:creative_freedom`, `/:dialogue_policy`, `/:frame_budget`, `/:output_size`, `/:media_style`, `/:aspect_ratio`
+
+World fields:
+
+`/:era`, `/:culture`, `/:technology_level`, `/:description`, `/:architecture_style`
+
+Visual fields:
+
+`/:media_style`, `/:style_prefix`
+
+Cast fields:
+
+`/:id`, `/:name`, `/:display_name`, `/:age`, `/:gender`, `/:ethnicity`, `/:description`, `/:role`, `/:personality`, `/:arc_summary`, `/:story_summary`, `/:relationships`, `/:head`, `/:eyes`, `/:hair`, `/:face`, `/:skin`, `/:build`, `/:stature`, `/:upperbody`, `/:lowerbody`
+
+Cast state fields:
+
+`/:id`, `/:description`, `/:clothing`, `/:top`, `/:bottom`, `/:headwear`, `/:footwear`, `/:accessory`, `/:condition`
+
+Location fields:
+
+`/:id`, `/:name`, `/:description`, `/:size`, `/:structures`, `/:appearance`, `/:views`
+
+Prop fields:
+
+`/:id`, `/:name`, `/:description`, `/:appearance`, `/:use`
+
+Beat fields:
+
+`/:id`, `/:time_of_day`, `/:cast_present`, `/:primary_location`, `/:props_present`
+
+Frame fields:
+
+`/:id`, `/:cast_visible`, `/:location`, `/:props`, `/:dialogue`, `/:background_visual_description`, `/:sfx_description`, `/:atmospheric_sound_description`, `/:shot_description`, `/:lighting`, `/:emotion`
+
+## Tag Formatting
+
+Descriptor tags use `::` after the field name. Values use `=`.
+
+Beat cast and props:
+
+`/:cast_present::cast_mei::cast_lian`
+
+`/:props_present::prop_letter::prop_lantern`
+
+Beat and frame locations:
+
+`/:primary_location::loc_flower_house`
+
+`/:location::loc_flower_house`
+
+Visible cast must be one line per cast:
+
+`/:cast_visible::cast_mei::left_frame::foreground::toward_camera::toward_partner::base=Mei lowers the letter and steadies her breath.`
+
+The six required `cast_visible` tags are:
+
+`cast_id`, `screen_position`, `depth`, `head_facing`, `body_facing`, `state_tag`
+
+Dialogue:
+
+`/:dialogue::cast_mei::low_resolved="I will choose the name I carry."`
+
+Props in frames:
+
+`/:props::prop_letter::held_by_cast_mei=The folded letter trembles in Mei's hand.`
+
+## Removed Fields
+
+Remove these fields if they appear as standalone fields:
+
+`/:entry`, `/:exit`, `/:cultural_grounding`, `/:material_palette`, `/:architecture_keywords`, `/:flora`, `/:time_of_day_variants`, `/:scene_staging`, `/:emotional_arc`, `/:tension_delta`, `/:prompt_metadata`, `/:storage_metadata`, `/:image_path`, `/:reference_image_path`, `/:media_path`, `/:status`
+
+Do not create scene nodes. The manifest uses beats and frames, not scenes.
 ```
 
 ## `agent_prompts/manifest_hermetic_frame.md`
@@ -107737,6 +107862,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import math
+import os
 from dataclasses import dataclass, field
 from itertools import chain
 from pathlib import Path
@@ -108551,7 +108677,16 @@ class ReferenceImageCollector:
             y = gap + row * (cell_h + gap) + max((cell_h - tile.height) // 2, 0)
             canvas.alpha_composite(tile, (x, y))
 
-        canvas.save(out_path)
+        tmp_path = out_path.with_name(f".{out_path.name}.{os.getpid()}.tmp")
+        try:
+            canvas.save(tmp_path, "PNG")
+            os.replace(tmp_path, out_path)
+        finally:
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
         return out_path
 
     def _resolve_location(self, frame_id: str) -> Optional[Path]:
@@ -117648,11 +117783,24 @@ TAGGED_DIRS = {
 # Directories that must NEVER be tagged (scene frames, storyboards, etc.)
 NEVER_TAG_DIRS = {
     frame_composed_dir(),
+    f"{cast_composites_dir()}/group_refs",
     "frames/storyboards",
     "frames/prompts",
     "video/prompts",
     "video/rendered",
 }
+
+
+def _is_never_tag_path(project_dir: Path, image_path: Path) -> bool:
+    try:
+        rel = image_path.relative_to(project_dir).as_posix()
+    except ValueError:
+        return False
+    for blocked in NEVER_TAG_DIRS:
+        blocked_norm = str(blocked).strip("/")
+        if rel == blocked_norm or rel.startswith(f"{blocked_norm}/"):
+            return True
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -117929,12 +118077,8 @@ def tag_all_project_images(project_dir: Path) -> tuple[int, set[str]]:
             continue
         for img_path in sorted(dir_path.glob("*.png")) + sorted(dir_path.glob("*.jpg")):
             # Safety: verify path is not in a forbidden directory
-            try:
-                rel = img_path.relative_to(project_dir)
-                if any(str(rel).startswith(blocked) for blocked in NEVER_TAG_DIRS):
-                    continue
-            except ValueError:
-                pass
+            if _is_never_tag_path(project_dir, img_path):
+                continue
             label = resolve_label(img_path, entity_type, project_dir)
             if tag_image(img_path, label, project_dir=project_dir):
                 tagged_paths.add(str(img_path))
@@ -118027,10 +118171,8 @@ def start_tag_watcher(project_dir: Path) -> "Observer | None":
             if path.suffix.lower() not in (".png", ".jpg", ".jpeg"):
                 return False
             try:
-                rel = path.relative_to(self.proj_dir)
-                for blocked in NEVER_TAG_DIRS:
-                    if str(rel).startswith(blocked):
-                        return False
+                if _is_never_tag_path(self.proj_dir, path):
+                    return False
             except ValueError:
                 pass
             return True
@@ -126294,6 +126436,19 @@ PHASE_1_MANIFEST_FRAME_WORKERS = max(
     1, int(os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_WORKERS", "6"))
 )
 PHASE_1_HEALER_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-4.20-multi-agent-0309")
+PHASE_1_MANIFEST_CLEANUP_ENABLED = str(
+    os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_ENABLED") or "1"
+).strip().lower() not in {"0", "false", "no", "off"}
+PHASE_1_MANIFEST_CLEANUP_MODEL = os.getenv(
+    "MORPHEUSWIRE_MANIFEST_CLEANUP_MODEL",
+    PHASE_1_HEALER_MODEL,
+)
+PHASE_1_MANIFEST_CLEANUP_WORKERS = max(
+    1, int(os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_WORKERS", "6"))
+)
+PHASE_1_MANIFEST_CLEANUP_MAX_OUTPUT_TOKENS = [REDACTED]
+    os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_MAX_OUTPUT_TOKENS", "6000")
+)
 PHASE_2_PROSE_MODEL = DEFAULT_REASONING_MODEL
 PHASE_2_HEALER_MODEL = os.getenv("MORPHEUSWIRE_PHASE2_HEALER_MODEL", "grok-4.20-multi-agent-0309")
 REBUILD_GRAPH = False  # Set to True via --rebuild-graph flag to force Phase 3a parser to overwrite an existing narrative_graph.json (ops escape hatch; see docs/inspections/graph_state_persistence_2026-04-23.md §Fix 2).
@@ -126329,6 +126484,38 @@ def _manifest_agent_generate(
             temperature=PHASE_1_MANIFEST_TEMPERATURE,
         ),
         None,
+    )
+
+
+def _xai_generate_with_model(
+    *,
+    model: str,
+    prompt: str,
+    system_prompt: str,
+    cache_key: str,
+    max_output_tokens: int,
+    temperature: float,
+) -> str:
+    """Call a specific xAI model without letting task-hint aliasing change it."""
+    client = SyncXAIClient()
+    if is_multi_agent_model(model):
+        text, _response_id = client.generate_multi_agent(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            model=model,
+            cache_key=cache_key,
+            max_output_tokens=max_output_tokens,
+            temperature=temperature,
+        )
+        return text
+
+    return client.generate_text(
+        prompt=prompt,
+        system_prompt=system_prompt,
+        model=model,
+        cache_key=cache_key,
+        max_tokens=max_output_tokens,
+        temperature=temperature,
     )
 
 # Exit code emitted when the Phase 3C circuit breaker fires a hard halt.
@@ -132599,8 +132786,26 @@ _MANIFEST_CANONICAL_FIELDS = {
     "capabilities": "capabilities",
     "capabilites": "capabilities",
     "head": "head",
+    "eyes": "eyes",
+    "hair": "hair",
+    "face": "face",
+    "skin": "skin",
     "build": "build",
+    "stature": "stature",
+    "upperbody": "upperbody",
+    "upper_body": "upperbody",
+    "lowerbody": "lowerbody",
+    "lower_body": "lowerbody",
     "clothing": "clothing",
+    "top": "top",
+    "bottom": "bottom",
+    "headwear": "headwear",
+    "head_ware": "headwear",
+    "footwear": "footwear",
+    "foot_ware": "footwear",
+    "accessory": "accessory",
+    "accessories": "accessory",
+    "condition": "condition",
     "size": "size",
     "structures": "structures",
     "structure": "structure",
@@ -133050,6 +133255,276 @@ def _manifest_document_issues(project_dir: Path) -> list[str]:
         )
     issues.extend(_manifest_contract_issues(_canonicalize_manifest_language(text)))
     return _dedupe_issues(issues)
+
+
+def _manifest_issue_line_number(issue: str) -> int | None:
+    match = re.match(r"line\s+(\d+)\s*:", str(issue or "").strip(), flags=re.IGNORECASE)
+    if not match:
+        return None
+    try:
+        return int(match.group(1))
+    except ValueError:
+        return None
+
+
+def _manifest_block_spans(text: str) -> list[dict[str, Any]]:
+    """Return independently cleanable manifest blocks with 1-based line spans."""
+    lines = (text or "").splitlines()
+    if not lines:
+        return []
+
+    starts = [
+        index
+        for index, raw_line in enumerate(lines)
+        if raw_line.strip().startswith("///")
+    ]
+    if not starts:
+        return [{"index": 0, "start": 1, "end": len(lines), "text": "\n".join(lines)}]
+
+    blocks: list[dict[str, Any]] = []
+    if starts[0] > 0:
+        blocks.append(
+            {
+                "index": len(blocks),
+                "start": 1,
+                "end": starts[0],
+                "text": "\n".join(lines[: starts[0]]),
+            }
+        )
+
+    for offset, start in enumerate(starts):
+        end = starts[offset + 1] if offset + 1 < len(starts) else len(lines)
+        blocks.append(
+            {
+                "index": len(blocks),
+                "start": start + 1,
+                "end": end,
+                "text": "\n".join(lines[start:end]),
+            }
+        )
+
+    return blocks
+
+
+def _manifest_cleanup_ledger_text(text: str) -> str:
+    declared_cast, cast_states = _manifest_cast_state_index(text)
+    declared_locations: set[str] = set()
+    declared_props: set[str] = set()
+    current_main = ""
+    current_child = ""
+
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("///"):
+            body = line[3:].strip().split("/:", 1)[0].strip()
+            kind = _manifest_gate_norm_key(body.split()[0] if body else "")
+            if kind.startswith("location"):
+                current_main = "location"
+            elif kind.startswith("prop"):
+                current_main = "prop"
+            elif kind.startswith("cast"):
+                current_main = "cast"
+            else:
+                current_main = kind
+            current_child = ""
+            continue
+        if line.startswith("//:"):
+            current_child = _manifest_gate_norm_key(line[3:].strip().split("=", 1)[0])
+            continue
+        if not line.startswith("/:"):
+            continue
+        key, _tags, value = _manifest_gate_field(line)
+        if key != "id" or not value:
+            continue
+        if current_main == "location":
+            declared_locations.add(_manifest_gate_entity_id(value, "loc"))
+        elif current_main == "prop":
+            declared_props.add(_manifest_gate_entity_id(value, "prop"))
+        elif current_main == "cast" and current_child == "state":
+            # Cast states are already captured by _manifest_cast_state_index.
+            continue
+
+    lines = ["Canonical ids already declared in the document:"]
+    if declared_cast:
+        lines.append("- Cast: " + ", ".join(sorted(declared_cast)))
+    if cast_states:
+        state_bits = [
+            f"{cast_id} states={','.join(sorted(states))}"
+            for cast_id, states in sorted(cast_states.items())
+        ]
+        lines.append("- Cast states: " + "; ".join(state_bits))
+    if declared_locations:
+        lines.append("- Locations: " + ", ".join(sorted(declared_locations)))
+    if declared_props:
+        lines.append("- Props: " + ", ".join(sorted(declared_props)))
+    if len(lines) == 1:
+        lines.append("- No ids could be read yet; preserve authored ids and canonicalize prefixes only.")
+    return "\n".join(lines)
+
+
+def _manifest_cleanup_agent_generate(
+    *,
+    block_text: str,
+    issues: list[str],
+    ledger_text: str,
+    attempt: str,
+    block_index: int,
+    system_prompt: str,
+) -> str:
+    prompt = (
+        "Repair only the manifest-language syntax and canonical casing in this block.\n"
+        "Do not add story content. Do not change the frame count.\n\n"
+        + ledger_text
+        + "\n\nISSUES REPORTED BY THE DETERMINISTIC GATE:\n"
+        + "\n".join(f"- {issue}" for issue in issues[:30])
+        + "\n\n---BEGIN MANIFEST BLOCK---\n"
+        + block_text.strip()
+        + "\n---END MANIFEST BLOCK---\n"
+        + "\nReturn only the corrected manifest block."
+    )
+    return _xai_generate_with_model(
+        model=PHASE_1_MANIFEST_CLEANUP_MODEL,
+        prompt=prompt,
+        system_prompt=system_prompt,
+        cache_key=build_prompt_cache_key(
+            "manifest-canonical-cleanup",
+            PROJECT_DIR.name if PROJECT_DIR else "project",
+            attempt,
+            str(block_index),
+            PHASE_1_MANIFEST_CLEANUP_MODEL,
+            hashlib.sha256(system_prompt.encode("utf-8")).hexdigest(),
+            hashlib.sha256(block_text.encode("utf-8")).hexdigest(),
+            hashlib.sha256("\n".join(issues).encode("utf-8")).hexdigest(),
+        ),
+        max_output_tokens=PHASE_1_MANIFEST_CLEANUP_MAX_OUTPUT_TOKENS,
+        temperature=0.1,
+    )
+
+
+def _manifest_validate_cleanup_block(original: str, cleaned: str) -> tuple[bool, str]:
+    normalized = _canonicalize_manifest_language(_strip_manifest_response_fences(cleaned)).strip()
+    if not normalized:
+        return False, "empty_cleanup_output"
+    if original.strip().startswith("///") and not normalized.startswith("///"):
+        return False, "missing_main_node_header"
+    original_frames = _manifest_frame_block_count(original)
+    cleaned_frames = _manifest_frame_block_count(normalized)
+    if cleaned_frames != original_frames:
+        return False, f"frame_count_changed:{original_frames}->{cleaned_frames}"
+    return True, normalized + "\n"
+
+
+def _manifest_run_canonical_cleanup_wave(
+    project_dir: Path,
+    text: str,
+    issues: list[str],
+    *,
+    attempt: str,
+) -> tuple[str, dict[str, Any]]:
+    """Run issue-scoped cleanup agents over malformed manifest blocks.
+
+    This is not enrichment. The wave only rewrites blocks that the deterministic
+    syntax gate already flagged, and each cleaned block must preserve its local
+    frame count before being accepted.
+    """
+    if not PHASE_1_MANIFEST_CLEANUP_ENABLED or not issues:
+        return text, {"changed": 0, "rejected": 0, "targeted": 0}
+
+    prompt_path = PROMPTS_DIR / "manifest_canonical_cleanup.md"
+    if not prompt_path.exists():
+        log_warn(f"Canonical cleanup prompt missing at {prompt_path}; skipping cleanup wave")
+        return text, {"changed": 0, "rejected": 0, "targeted": 0}
+
+    line_issues: dict[int, list[str]] = {}
+    for issue in issues:
+        line_no = _manifest_issue_line_number(issue)
+        if line_no is not None:
+            line_issues.setdefault(line_no, []).append(issue)
+    if not line_issues:
+        return text, {"changed": 0, "rejected": 0, "targeted": 0}
+
+    blocks = _manifest_block_spans(text)
+    if not blocks:
+        return text, {"changed": 0, "rejected": 0, "targeted": 0}
+
+    dirty: list[dict[str, Any]] = []
+    for block in blocks:
+        block_issues: list[str] = []
+        for line_no, issue_list in line_issues.items():
+            if int(block["start"]) <= line_no <= int(block["end"]):
+                block_issues.extend(issue_list)
+        if block_issues:
+            block = dict(block)
+            block["issues"] = _dedupe_issues(block_issues)
+            dirty.append(block)
+
+    if not dirty:
+        return text, {"changed": 0, "rejected": 0, "targeted": 0}
+
+    system_prompt = _expand_includes(
+        prompt_path.read_text(encoding="utf-8"),
+        prompt_path.parent,
+    )
+    ledger_text = _manifest_cleanup_ledger_text(text)
+    cleaned_blocks: dict[int, str] = {}
+    rejections: list[str] = []
+
+    log(
+        "Running canonical cleanup wave on "
+        f"{len(dirty)} manifest block(s) with {PHASE_1_MANIFEST_CLEANUP_MODEL}"
+    )
+    with ThreadPoolExecutor(max_workers=min(PHASE_1_MANIFEST_CLEANUP_WORKERS, len(dirty))) as executor:
+        futures = {
+            executor.submit(
+                _manifest_cleanup_agent_generate,
+                block_text=str(block["text"]),
+                issues=list(block["issues"]),
+                ledger_text=ledger_text,
+                attempt=attempt,
+                block_index=int(block["index"]),
+                system_prompt=system_prompt,
+            ): block
+            for block in dirty
+        }
+        for future in as_completed(futures):
+            block = futures[future]
+            try:
+                raw_cleaned = future.result()
+            except Exception as exc:
+                rejections.append(
+                    f"block {block['index']}: cleanup agent failed ({type(exc).__name__}: {exc})"
+                )
+                continue
+            ok, cleaned_or_reason = _manifest_validate_cleanup_block(
+                str(block["text"]),
+                raw_cleaned,
+            )
+            if not ok:
+                rejections.append(f"block {block['index']}: {cleaned_or_reason}")
+                continue
+            if cleaned_or_reason.strip() != str(block["text"]).strip():
+                cleaned_blocks[int(block["index"])] = cleaned_or_reason.rstrip()
+
+    if not cleaned_blocks:
+        return text, {
+            "changed": 0,
+            "rejected": len(rejections),
+            "targeted": len(dirty),
+            "rejections": rejections,
+        }
+
+    output_blocks: list[str] = []
+    for block in blocks:
+        output_blocks.append(cleaned_blocks.get(int(block["index"]), str(block["text"]).rstrip()))
+    cleaned_text = _canonicalize_manifest_language("\n".join(output_blocks).strip() + "\n")
+    return cleaned_text, {
+        "changed": len(cleaned_blocks),
+        "rejected": len(rejections),
+        "targeted": len(dirty),
+        "rejections": rejections,
+    }
 
 
 def _manifest_repair_display_name(entity_id: str, prefix: str) -> str:
@@ -134039,6 +134514,23 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
 
         issues = _manifest_document_issues(base)
         if issues:
+            cleaned_text, cleanup_stats = _manifest_run_canonical_cleanup_wave(
+                base,
+                manifest_text,
+                issues,
+                attempt=f"{attempt}-pre-gate",
+            )
+            if cleanup_stats.get("changed"):
+                manifest_text = cleaned_text
+                manifest_path.write_text(manifest_text, encoding="utf-8")
+                log_warn(
+                    "Canonical cleanup wave repaired "
+                    f"{cleanup_stats['changed']}/{cleanup_stats['targeted']} manifest block(s)"
+                )
+                issues = _manifest_document_issues(base)
+            for rejection in cleanup_stats.get("rejections") or []:
+                log_warn(f"Canonical cleanup rejected: {rejection}")
+        if issues:
             repair_counts = _manifest_repair_closure(base, issues)
             if any(repair_counts.values()):
                 log_warn(
@@ -134048,6 +134540,23 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
                 )
                 manifest_text = manifest_path.read_text(encoding="utf-8", errors="replace")
                 issues = _manifest_document_issues(base)
+        if issues:
+            cleaned_text, cleanup_stats = _manifest_run_canonical_cleanup_wave(
+                base,
+                manifest_text,
+                issues,
+                attempt=f"{attempt}-post-closure",
+            )
+            if cleanup_stats.get("changed"):
+                manifest_text = cleaned_text
+                manifest_path.write_text(manifest_text, encoding="utf-8")
+                log_warn(
+                    "Canonical post-closure cleanup repaired "
+                    f"{cleanup_stats['changed']}/{cleanup_stats['targeted']} manifest block(s)"
+                )
+                issues = _manifest_document_issues(base)
+            for rejection in cleanup_stats.get("rejections") or []:
+                log_warn(f"Canonical post-closure cleanup rejected: {rejection}")
         if not issues:
             break
         for issue in issues:
@@ -175161,6 +175670,26 @@ def test_high_tension_pose_repetition_flags_real_reuse() -> None:
     )
 ```
 
+## `tests/test_image_tagger_paths.py`
+
+```python
+from pathlib import Path
+
+from image_tagger import _is_never_tag_path
+
+
+def test_group_reference_sheets_are_not_tagged(tmp_path: Path) -> None:
+    group_ref = tmp_path / "cast" / "composites" / "group_refs" / "f_001_group_abc.png"
+
+    assert _is_never_tag_path(tmp_path, group_ref)
+
+
+def test_cast_composites_remain_taggable(tmp_path: Path) -> None:
+    cast_ref = tmp_path / "cast" / "composites" / "cast_mei_ref.png"
+
+    assert not _is_never_tag_path(tmp_path, cast_ref)
+```
+
 ## `tests/test_manifest_language_parser.py`
 
 ```python
@@ -175821,6 +176350,88 @@ def test_manifest_language_canonicalizes_case_without_breaking_aliases():
     assert "/:cast_visible::cast_sarah" in canonical
     assert "/:background_visual_description=The mall hums." in canonical
     assert "/:shot_description=medium shot" in canonical
+
+
+def test_manifest_cleanup_wave_targets_only_flagged_blocks(monkeypatch, tmp_path):
+    manifest = "\n".join(
+        [
+            "///World",
+            "/:era=present",
+            "/:description=test",
+            "",
+            "///Cast",
+            "/:id=cast_mei",
+            "/:name=Mei",
+            "//:State",
+            "/:id=base",
+            "",
+            "///Locations",
+            "/:id=loc_flower_house",
+            "/:name=Flower House",
+            "",
+            "///Beats",
+            "/:id=beat_001",
+            "/:cast_present::cast_mei",
+            "/:primary_location::loc_flower_house",
+            "",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:cast_visible::Mei::left_frame::foreground::toward_camera::toward_table::base=Mei lowers the letter.",
+            "/:location::loc_flower_house",
+            "/:shot_description=medium shot",
+        ]
+    ) + "\n"
+    issues = ["line 22: /:cast_visible must use canonical cast id, got 'Mei'"]
+    calls = []
+
+    def fake_cleanup_generate(**kwargs):
+        calls.append(kwargs)
+        return kwargs["block_text"].replace("::Mei::", "::cast_mei::")
+
+    monkeypatch.setattr(run_pipeline, "_manifest_cleanup_agent_generate", fake_cleanup_generate)
+
+    cleaned, stats = run_pipeline._manifest_run_canonical_cleanup_wave(
+        tmp_path,
+        manifest,
+        issues,
+        attempt="unit",
+    )
+
+    assert stats["changed"] == 1
+    assert stats["targeted"] == 1
+    assert len(calls) == 1
+    assert "/:cast_visible::cast_mei::left_frame" in cleaned
+    assert cleaned.count("//:Frames") == 1
+
+
+def test_manifest_cleanup_wave_rejects_frame_count_changes(monkeypatch, tmp_path):
+    manifest = "\n".join(
+        [
+            "///Beats",
+            "/:id=beat_001",
+            "",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:shot_description=medium shot",
+        ]
+    ) + "\n"
+    issues = ["line 6: non-manifest prose is not allowed; write a complete //:Frames block instead"]
+
+    def fake_cleanup_generate(**_kwargs):
+        return manifest + "\n//:Frames\n/:id=frame_002\n/:shot_description=extra frame\n"
+
+    monkeypatch.setattr(run_pipeline, "_manifest_cleanup_agent_generate", fake_cleanup_generate)
+
+    cleaned, stats = run_pipeline._manifest_run_canonical_cleanup_wave(
+        tmp_path,
+        manifest,
+        issues,
+        attempt="unit",
+    )
+
+    assert stats["changed"] == 0
+    assert stats["rejected"] == 1
+    assert cleaned == manifest
 
 
 def test_cast_name_gate_allows_numbered_individual_personas():
@@ -179720,6 +180331,23 @@ def test_worker_reference_command_runs_phase_4_directly() -> None:
     assert "--phase" in command
     assert command[command.index("--phase") + 1] == "4"
     assert "--resume" not in command
+
+
+def test_worker_frame_checkpoint_marks_progress_and_requests_sync() -> None:
+    state = worker.JobProgressState(target_phase=5)
+    state.last_progress_monotonic = 0
+
+    state.apply_checkpoint(
+        {
+            "kind": "frame",
+            "id": "f_001",
+            "status": "succeeded",
+            "path": "frames/composed/f_001.png",
+        }
+    )
+
+    assert state.last_progress_monotonic > 0
+    assert state.sync_requested is True
 ```
 
 ## `tests/test_xai_client_json_parse.py`
@@ -187967,15 +188595,20 @@ MID_PHASE_SYNC_INTERVAL_SECONDS = float(
 # Cap the size of completedItems we keep in payload so the JSONB row stays
 # under Supabase's 1 MiB row limit on long projects (hundreds of frames).
 MAX_COMPLETED_ITEMS = int(os.getenv("SCREENWIRE_WORKER_CHECKPOINT_HISTORY") or "200")
-# OBJ-021: hard ceiling on how long a single pipeline subprocess can run
-# before the worker kills it and marks the job errored. A wedged handler
-# (xAI connection hang, Replicate prediction stuck in queue, PIL decode
-# pathological input) previously pinned the worker forever; 30 minutes
-# is comfortably longer than any healthy end-to-end run we've observed
-# (~8-15 min full pipeline) and short enough that the user notices
-# before the day is out.
-JOB_TIMEOUT_SECONDS = float(
-    os.getenv("SCREENWIRE_WORKER_JOB_TIMEOUT_SECONDS") or str(30 * 60)
+# OBJ-021: progress-aware checkpoint ceiling. Long auto frame counts can run
+# past 30 minutes while still making healthy CHECKPOINT progress, so this is
+# intentionally an idle/stall budget rather than a wall-clock budget. When it
+# expires, the worker syncs partial output and requeues the job to continue
+# from the saved checkpoint instead of surfacing a false timeout failure.
+JOB_STALL_SECONDS = float(
+    os.getenv("SCREENWIRE_WORKER_JOB_STALL_SECONDS")
+    or os.getenv("SCREENWIRE_WORKER_JOB_TIMEOUT_SECONDS")
+    or str(30 * 60)
+)
+# Optional hard wall-clock cap for operators who need one. Disabled by
+# default because auto frame generation is expected to run in long waves.
+JOB_MAX_RUNTIME_SECONDS = float(
+    os.getenv("SCREENWIRE_WORKER_JOB_MAX_RUNTIME_SECONDS") or "0"
 )
 # In-process job concurrency. The claim RPC uses FOR UPDATE SKIP LOCKED so
 # multiple concurrent claims can't double-claim the same row, which means
@@ -188454,6 +189087,7 @@ class JobProgressState:
         self.failed_items: list[dict[str, Any]] = []
         self.completed_keys: set[str] = set()
         self.started_at = _utc_iso()
+        self.last_progress_monotonic = time.monotonic()
         self.sync_requested = False
         self.dirty = True
 
@@ -188461,6 +189095,7 @@ class JobProgressState:
         return f"{fields.get('kind','')}::{fields.get('id','')}"
 
     def apply_substage(self, fields: dict[str, str]) -> None:
+        self.last_progress_monotonic = time.monotonic()
         self.sub_stage = {
             "phase": fields.get("phase", str(self.target_phase)),
             "stage": fields.get("stage", ""),
@@ -188474,6 +189109,7 @@ class JobProgressState:
         self.dirty = True
 
     def apply_activity(self, fields: dict[str, str]) -> None:
+        self.last_progress_monotonic = time.monotonic()
         self.current_activity = {
             "kind": fields.get("kind", ""),
             "id": fields.get("id", ""),
@@ -188485,6 +189121,7 @@ class JobProgressState:
         self.dirty = True
 
     def apply_checkpoint(self, fields: dict[str, str]) -> None:
+        self.last_progress_monotonic = time.monotonic()
         status = (fields.get("status") or "succeeded").lower()
         entry = {
             "kind": fields.get("kind", ""),
@@ -190037,12 +190674,15 @@ async def _run_claimed_job_body(
     try:
         while not wait_task.done():
             elapsed = time.monotonic() - job_start_monotonic
-            # OBJ-021: per-job wall-clock deadline. If the subprocess has
-            # run longer than JOB_TIMEOUT_SECONDS the pipeline is almost
-            # certainly wedged — treat it like a user-initiated cancel
-            # (terminate, partial sync, mark error) so the worker frees
-            # up to claim the next job instead of spinning on a dead one.
-            if elapsed > JOB_TIMEOUT_SECONDS:
+            idle_seconds = time.monotonic() - progress_state.last_progress_monotonic
+            hard_runtime_expired = bool(JOB_MAX_RUNTIME_SECONDS > 0 and elapsed > JOB_MAX_RUNTIME_SECONDS)
+            stalled = bool(idle_seconds > JOB_STALL_SECONDS)
+            # OBJ-021: checkpoint on lack of progress, not on long healthy
+            # runtime. Auto frame sweeps can exceed 30 minutes while steadily
+            # emitting frame CHECKPOINT markers; only interrupt when no marker
+            # has arrived for the stall window or an explicit operator hard
+            # cap is configured.
+            if stalled or hard_runtime_expired:
                 proc.terminate()
                 try:
                     await asyncio.wait_for(proc.wait(), timeout=5)
@@ -190054,49 +190694,62 @@ async def _run_claimed_job_body(
                 except Exception as sync_exc:
                     log_exception(
                         LOGGER,
-                        "worker_timeout_sync_failed",
+                        "worker_checkpoint_sync_failed",
                         sync_exc,
                         project_id=project_id,
                         job_key=job_key,
-                        phase="timeout",
+                        phase="checkpoint_requeue",
                     )
-                timeout_payload = progress_state.snapshot_payload(
-                    target_phase=target_phase, cancel_requested=True
-                )
+                active_phase, progress, _message = _project_manifest_progress(project_dir, target_phase)
+                checkpoint_reason = "worker_stall" if stalled else "worker_max_runtime"
+                checkpoint_payload = progress_state.snapshot_payload(target_phase=target_phase)
+                checkpoint_payload["checkpoint"] = {
+                    "reason": checkpoint_reason,
+                    "elapsedSeconds": int(elapsed),
+                    "idleSeconds": int(idle_seconds),
+                    "stallLimitSeconds": int(JOB_STALL_SECONDS),
+                    "maxRuntimeSeconds": int(JOB_MAX_RUNTIME_SECONDS),
+                    "checkpointedAt": _utc_iso(),
+                }
                 await persistence.update_pipeline_job(
                     project_id=project_id,
                     job_key=job_key,
-                    status="error",
-                    progress=100,
+                    status="queued",
+                    progress=progress,
                     message=(
-                        f"Job timed out after {int(JOB_TIMEOUT_SECONDS / 60)} min"
+                        f"Checkpoint saved after {int(idle_seconds / 60)} min without progress; "
+                        "requeued to continue."
                     ),
-                    active_phase=target_phase,
+                    active_phase=active_phase,
                     target_phase=target_phase,
-                    cancel_requested=True,
-                    payload=timeout_payload,
-                    worker_name=WORKER_NAME,
+                    cancel_requested=False,
+                    payload=checkpoint_payload,
+                    worker_name="",
                 )
                 if usage_handle is not None and tracker is not None:
                     try:
                         await tracker.complete_job(
                             usage_handle,
-                            status="canceled",
+                            status="interrupted",
                             metadata={
-                                "reason": "worker_timeout",
+                                "reason": checkpoint_reason,
                                 "elapsed_seconds": int(elapsed),
+                                "idle_seconds": int(idle_seconds),
                             },
                         )
                     except Exception as _exc:
-                        LOGGER.debug("Usage tracker complete_job (timeout) failed: %s", _exc, exc_info=True)
+                        LOGGER.debug("Usage tracker complete_job (checkpoint requeue) failed: %s", _exc, exc_info=True)
                 log_event(
                     LOGGER,
                     logging.WARNING,
-                    "worker_job_timeout",
+                    "worker_job_checkpoint_requeued",
                     project_id=project_id,
                     job_key=job_key,
+                    reason=checkpoint_reason,
                     elapsed_seconds=int(elapsed),
-                    limit_seconds=int(JOB_TIMEOUT_SECONDS),
+                    idle_seconds=int(idle_seconds),
+                    stall_limit_seconds=int(JOB_STALL_SECONDS),
+                    max_runtime_seconds=int(JOB_MAX_RUNTIME_SECONDS),
                 )
                 return
 

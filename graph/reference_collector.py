@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import math
+import os
 from dataclasses import dataclass, field
 from itertools import chain
 from pathlib import Path
@@ -834,7 +835,16 @@ class ReferenceImageCollector:
             y = gap + row * (cell_h + gap) + max((cell_h - tile.height) // 2, 0)
             canvas.alpha_composite(tile, (x, y))
 
-        canvas.save(out_path)
+        tmp_path = out_path.with_name(f".{out_path.name}.{os.getpid()}.tmp")
+        try:
+            canvas.save(tmp_path, "PNG")
+            os.replace(tmp_path, out_path)
+        finally:
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
         return out_path
 
     def _resolve_location(self, frame_id: str) -> Optional[Path]:
