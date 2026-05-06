@@ -1151,6 +1151,56 @@ def build_project_summary_scoped(
     return _build_project_summary_from_dir(project_id, project_dir, user_project_row=user_project_row)
 
 
+def _sentence_limited_summary(*parts: Any) -> str:
+    fragments: list[str] = []
+    for part in parts:
+        text = str(part or "").strip()
+        if text:
+            fragments.append(text)
+    if not fragments:
+        return ""
+    summary = " ".join(fragments)
+    sentences = [item.strip() for item in re.split(r"(?<=[.!?])\s+", summary) if item.strip()]
+    if not sentences:
+        sentences = [summary]
+    return " ".join(sentences[:2]).strip()
+
+
+def _project_selection_description_from_dir(
+    project_dir: Path,
+    *,
+    onboarding: dict[str, Any],
+    cover_meta: dict[str, Any],
+    graph: dict[str, Any],
+) -> str:
+    world = graph.get("world") if isinstance(graph, dict) else {}
+    if isinstance(world, dict):
+        world_description = _sentence_limited_summary(
+            world.get("world_description"),
+            world.get("culture"),
+            world.get("era"),
+        )
+        if world_description:
+            return world_description
+
+    bible_summary = read_json_if_exists(project_dir / "bible" / "bible_summary.json", {})
+    if isinstance(bible_summary, dict):
+        bible_description = _sentence_limited_summary(
+            bible_summary.get("story_premise"),
+            bible_summary.get("foundation_excerpt"),
+        )
+        if bible_description:
+            return bible_description
+
+    cover_description = _sentence_limited_summary(cover_meta.get("summary"))
+    if cover_description:
+        return cover_description
+
+    # Fallback only. Built projects should show their generated world
+    # description instead of the uploaded source text.
+    return _sentence_limited_summary(onboarding.get("initialDescription") or onboarding.get("extraDetails"))
+
+
 def _build_project_summary_from_dir(
     project_id: str,
     project_dir: Path,
@@ -1180,13 +1230,11 @@ def _build_project_summary_from_dir(
         or created_at
     )
     cover_path = project_dir / "reports" / "project_cover.png"
-    # Use whichever description field exists. extraDetails wins when the user
-    # has been through the wizard; otherwise initialDescription carries the
-    # text the user typed in the create-modal so the wizard can pre-fill.
-    description = (
-        onboarding.get("extraDetails")
-        or onboarding.get("initialDescription")
-        or ""
+    description = _project_selection_description_from_dir(
+        project_dir,
+        onboarding=onboarding,
+        cover_meta=cover_meta,
+        graph=graph,
     )
     return {
         "id": project_id,
@@ -1447,6 +1495,7 @@ async def touch_user_project_row(
     owner_user_id: str,
     project_id: str,
     *,
+    description: str | None = None,
     status: str | None = None,
     progress: int | None = None,
     cover_image_url: str | None = None,
@@ -1455,6 +1504,8 @@ async def touch_user_project_row(
     mark_opened: bool = False,
 ) -> None:
     patch: dict[str, Any] = {}
+    if description is not None:
+        patch["description"] = description
     if status is not None:
         patch["status"] = status
     if progress is not None:
@@ -3021,9 +3072,15 @@ async def bridge_list_projects(
                 await touch_user_project_row(
                     owner_user_id,
                     project_id,
+                    description=str(summary.get("description") or ""),
                     status=str(summary.get("status") or "onboarding"),
                     progress=int(summary.get("progress") or 0),
                     current_gate=summary.get("currentGate"),
+                    manifest_summary={
+                        **((row.get("manifest_summary") or {}) if isinstance(row.get("manifest_summary"), dict) else {}),
+                        "description": str(summary.get("description") or ""),
+                        "coverSummary": summary.get("coverSummary"),
+                    },
                 )
             except Exception as exc:
                 gateway_log(
@@ -3060,10 +3117,16 @@ def _summary_from_row(row: dict[str, Any]) -> dict[str, Any]:
     cover_image_url = row.get("cover_image_url")
     if not cover_image_url and project_id:
         cover_image_url = f"/bridge/projects/{project_id}/cover?v=remote"
+    manifest_summary = summary if isinstance(summary, dict) else {}
     return {
         "id": project_id or row.get("id"),
         "name": row.get("name") or row.get("id"),
-        "description": row.get("description") or "",
+        "description": (
+            manifest_summary.get("description")
+            or manifest_summary.get("worldDescription")
+            or row.get("description")
+            or ""
+        ),
         "status": row.get("status") or "onboarding",
         "createdAt": row.get("created_at"),
         "updatedAt": row.get("updated_at"),
@@ -3072,7 +3135,7 @@ def _summary_from_row(row: dict[str, Any]) -> dict[str, Any]:
         "progress": int(row.get("progress") or 0),
         "currentGate": row.get("current_gate") or current_gate_for_status(str(row.get("status") or "")),
         "coverImageUrl": cover_image_url,
-        "coverSummary": (summary or {}).get("coverSummary"),
+        "coverSummary": manifest_summary.get("coverSummary"),
     }
 
 

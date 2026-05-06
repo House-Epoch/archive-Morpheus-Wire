@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T04:32:58.513856+00:00`
+- Generated at: `2026-05-06T04:43:50.557521+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `501`
 - Text files embedded: `467`
 - Binary files summarized: `34`
-- Total bytes scanned: `10914259`
+- Total bytes scanned: `10918310`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -176247,6 +176247,53 @@ def test_workspace_exposes_cloud_cover_url_after_reference_phase(tmp_path: Path)
     assert stats["projectCoverPresent"] is True
 
 
+def test_bridge_project_summary_prefers_world_description(tmp_path: Path) -> None:
+    project_dir = tmp_path / "bridge_world_summary"
+    (project_dir / "source_files").mkdir(parents=True)
+    (project_dir / "reports").mkdir()
+    (project_dir / "graph").mkdir()
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Bridge World Summary",
+                "phases": {"phase_0": {"completedAt": "2026-05-05T00:00:00+00:00"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (project_dir / "source_files" / "onboarding_config.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Bridge World Summary",
+                "extraDetails": "Uploaded source text should not fill the project selection summary.",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (project_dir / "reports" / "project_cover_meta.json").write_text(
+        json.dumps({"summary": "Cover summary should be a fallback only."}),
+        encoding="utf-8",
+    )
+    (project_dir / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "world": {
+                    "world_description": "A lantern city drama about freedom earned through wit and patience.",
+                    "culture": "Courtesan houses, formal Go wagers, and flower tending shape the story.",
+                    "era": "ancient china",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    summary = web_gateway._build_project_summary_from_dir(project_dir.name, project_dir)
+
+    assert summary["description"].startswith("A lantern city drama")
+    assert "Uploaded source text" not in summary["description"]
+    assert "Cover summary" not in summary["description"]
+
+
 def test_workspace_counts_cloud_prompt_artifacts_after_phase_three(tmp_path: Path) -> None:
     project_dir = tmp_path / "cloud_prompt_project"
     project_dir.mkdir()
@@ -180737,6 +180784,56 @@ def build_project_summary_scoped(
     return _build_project_summary_from_dir(project_id, project_dir, user_project_row=user_project_row)
 
 
+def _sentence_limited_summary(*parts: Any) -> str:
+    fragments: list[str] = []
+    for part in parts:
+        text = str(part or "").strip()
+        if text:
+            fragments.append(text)
+    if not fragments:
+        return ""
+    summary = " ".join(fragments)
+    sentences = [item.strip() for item in re.split(r"(?<=[.!?])\s+", summary) if item.strip()]
+    if not sentences:
+        sentences = [summary]
+    return " ".join(sentences[:2]).strip()
+
+
+def _project_selection_description_from_dir(
+    project_dir: Path,
+    *,
+    onboarding: dict[str, Any],
+    cover_meta: dict[str, Any],
+    graph: dict[str, Any],
+) -> str:
+    world = graph.get("world") if isinstance(graph, dict) else {}
+    if isinstance(world, dict):
+        world_description = _sentence_limited_summary(
+            world.get("world_description"),
+            world.get("culture"),
+            world.get("era"),
+        )
+        if world_description:
+            return world_description
+
+    bible_summary = read_json_if_exists(project_dir / "bible" / "bible_summary.json", {})
+    if isinstance(bible_summary, dict):
+        bible_description = _sentence_limited_summary(
+            bible_summary.get("story_premise"),
+            bible_summary.get("foundation_excerpt"),
+        )
+        if bible_description:
+            return bible_description
+
+    cover_description = _sentence_limited_summary(cover_meta.get("summary"))
+    if cover_description:
+        return cover_description
+
+    # Fallback only. Built projects should show their generated world
+    # description instead of the uploaded source text.
+    return _sentence_limited_summary(onboarding.get("initialDescription") or onboarding.get("extraDetails"))
+
+
 def _build_project_summary_from_dir(
     project_id: str,
     project_dir: Path,
@@ -180766,13 +180863,11 @@ def _build_project_summary_from_dir(
         or created_at
     )
     cover_path = project_dir / "reports" / "project_cover.png"
-    # Use whichever description field exists. extraDetails wins when the user
-    # has been through the wizard; otherwise initialDescription carries the
-    # text the user typed in the create-modal so the wizard can pre-fill.
-    description = (
-        onboarding.get("extraDetails")
-        or onboarding.get("initialDescription")
-        or ""
+    description = _project_selection_description_from_dir(
+        project_dir,
+        onboarding=onboarding,
+        cover_meta=cover_meta,
+        graph=graph,
     )
     return {
         "id": project_id,
@@ -181033,6 +181128,7 @@ async def touch_user_project_row(
     owner_user_id: str,
     project_id: str,
     *,
+    description: str | None = None,
     status: str | None = None,
     progress: int | None = None,
     cover_image_url: str | None = None,
@@ -181041,6 +181137,8 @@ async def touch_user_project_row(
     mark_opened: bool = False,
 ) -> None:
     patch: dict[str, Any] = {}
+    if description is not None:
+        patch["description"] = description
     if status is not None:
         patch["status"] = status
     if progress is not None:
@@ -182607,9 +182705,15 @@ async def bridge_list_projects(
                 await touch_user_project_row(
                     owner_user_id,
                     project_id,
+                    description=str(summary.get("description") or ""),
                     status=str(summary.get("status") or "onboarding"),
                     progress=int(summary.get("progress") or 0),
                     current_gate=summary.get("currentGate"),
+                    manifest_summary={
+                        **((row.get("manifest_summary") or {}) if isinstance(row.get("manifest_summary"), dict) else {}),
+                        "description": str(summary.get("description") or ""),
+                        "coverSummary": summary.get("coverSummary"),
+                    },
                 )
             except Exception as exc:
                 gateway_log(
@@ -182646,10 +182750,16 @@ def _summary_from_row(row: dict[str, Any]) -> dict[str, Any]:
     cover_image_url = row.get("cover_image_url")
     if not cover_image_url and project_id:
         cover_image_url = f"/bridge/projects/{project_id}/cover?v=remote"
+    manifest_summary = summary if isinstance(summary, dict) else {}
     return {
         "id": project_id or row.get("id"),
         "name": row.get("name") or row.get("id"),
-        "description": row.get("description") or "",
+        "description": (
+            manifest_summary.get("description")
+            or manifest_summary.get("worldDescription")
+            or row.get("description")
+            or ""
+        ),
         "status": row.get("status") or "onboarding",
         "createdAt": row.get("created_at"),
         "updatedAt": row.get("updated_at"),
@@ -182658,7 +182768,7 @@ def _summary_from_row(row: dict[str, Any]) -> dict[str, Any]:
         "progress": int(row.get("progress") or 0),
         "currentGate": row.get("current_gate") or current_gate_for_status(str(row.get("status") or "")),
         "coverImageUrl": cover_image_url,
-        "coverSummary": (summary or {}).get("coverSummary"),
+        "coverSummary": manifest_summary.get("coverSummary"),
     }
 
 

@@ -191,6 +191,53 @@ def test_workspace_exposes_cloud_cover_url_after_reference_phase(tmp_path: Path)
     assert stats["projectCoverPresent"] is True
 
 
+def test_bridge_project_summary_prefers_world_description(tmp_path: Path) -> None:
+    project_dir = tmp_path / "bridge_world_summary"
+    (project_dir / "source_files").mkdir(parents=True)
+    (project_dir / "reports").mkdir()
+    (project_dir / "graph").mkdir()
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Bridge World Summary",
+                "phases": {"phase_0": {"completedAt": "2026-05-05T00:00:00+00:00"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (project_dir / "source_files" / "onboarding_config.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Bridge World Summary",
+                "extraDetails": "Uploaded source text should not fill the project selection summary.",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (project_dir / "reports" / "project_cover_meta.json").write_text(
+        json.dumps({"summary": "Cover summary should be a fallback only."}),
+        encoding="utf-8",
+    )
+    (project_dir / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "world": {
+                    "world_description": "A lantern city drama about freedom earned through wit and patience.",
+                    "culture": "Courtesan houses, formal Go wagers, and flower tending shape the story.",
+                    "era": "ancient china",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    summary = web_gateway._build_project_summary_from_dir(project_dir.name, project_dir)
+
+    assert summary["description"].startswith("A lantern city drama")
+    assert "Uploaded source text" not in summary["description"]
+    assert "Cover summary" not in summary["description"]
+
+
 def test_workspace_counts_cloud_prompt_artifacts_after_phase_three(tmp_path: Path) -> None:
     project_dir = tmp_path / "cloud_prompt_project"
     project_dir.mkdir()
