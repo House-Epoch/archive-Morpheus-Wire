@@ -3904,12 +3904,38 @@ def verify_prerequisites(target_phase: int) -> None:
 
     manifest = read_manifest()
     phases = manifest.get("phases", {})
+    healed_phases: list[int] = []
 
     for i in range(target_phase):
         phase_key = f"phase_{i}"
         phase_data = phases.get(phase_key, {})
         status = phase_data.get("status", "not_found")
         if status != "complete":
+            # Phase 5+ can be launched from a fresh worker process after
+            # Phase 4 artifacts were durably produced but the cloud manifest
+            # snapshot regressed to "ready"/"pending". Heal from artifacts
+            # instead of bouncing the user back to earlier phases.
+            if target_phase >= 5:
+                reusable, issues = _phase_reuse_status(i, PROJECT_DIR)
+                if reusable:
+                    phase_data["status"] = "complete"
+                    phase_data.setdefault("completedAt", datetime.now(timezone.utc).isoformat())
+                    for stale_key in (
+                        "invalidatedAt",
+                        "invalidationReason",
+                        "invalidationSource",
+                        "blockedReason",
+                        "blockedAt",
+                        "blockedDetails",
+                    ):
+                        phase_data.pop(stale_key, None)
+                    phases[phase_key] = phase_data
+                    healed_phases.append(i)
+                    log_warn(
+                        f"Prerequisite phase_{i} manifest status was '{status}', "
+                        "but artifacts are reusable; healing status to complete."
+                    )
+                    continue
             fail(f"Prerequisite not met: phase_{i} status is '{status}' "
                  f"(expected 'complete'). Run earlier phases first or use "
                  f"full pipeline mode.")
@@ -3922,6 +3948,24 @@ def verify_prerequisites(target_phase: int) -> None:
                 + "; ".join(issues[:5])
                 + ". Rerun that phase or use --resume."
             )
+
+    if healed_phases:
+        manifest["phases"] = phases
+        manifest["version"] = manifest.get("version", 1) + 1
+        manifest["updatedAt"] = datetime.now(timezone.utc).isoformat()
+        write_manifest(manifest)
+        try:
+            from supabase_persistence import schedule_manifest_sync
+            schedule_manifest_sync(
+                PROJECT_DIR,
+                reason=f"phase_{target_phase}_prerequisite_heal",
+            )
+        except Exception as _exc:
+            _PIPELINE_LOGGER.debug("Manifest sync on prerequisite heal failed: %s", _exc, exc_info=True)
+        log_ok(
+            "Healed prerequisite manifest status from artifacts for "
+            + ", ".join(f"phase_{i}" for i in healed_phases)
+        )
 
     log_ok(f"All prerequisites for phase {target_phase} verified (phases 0-{target_phase - 1} complete)")
 

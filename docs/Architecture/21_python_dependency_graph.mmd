@@ -101,6 +101,7 @@ graph TD
     tests_test_phase_resume_reuse["tests.test_phase_resume_reuse"]
     tests_test_pipeline_smoke_e2e["tests.test_pipeline_smoke_e2e"]
     tests_test_project_cover_generation["tests.test_project_cover_generation"]
+    tests_test_run_pipeline_prerequisites["tests.test_run_pipeline_prerequisites"]
     tests_test_server_phase_gate_routing["tests.test_server_phase_gate_routing"]
     tests_test_slash_outline_parser["tests.test_slash_outline_parser"]
     tests_test_supabase_pipeline_jobs["tests.test_supabase_pipeline_jobs"]
@@ -361,6 +362,7 @@ graph TD
     tests_test_project_cover_generation --> server
     tests_test_project_cover_generation --> web_gateway
     tests_test_project_cover_generation --> workspace_api
+    tests_test_run_pipeline_prerequisites --> run_pipeline
     tests_test_server_phase_gate_routing --> server
     tests_test_server_phase_gate_routing --> supabase_persistence
     tests_test_slash_outline_parser --> graph_cc_parser

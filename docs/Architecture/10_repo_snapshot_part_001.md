@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T11:20:59.006332+00:00`
+- Generated at: `2026-05-06T11:48:31.334178+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `506`
-- Text files embedded: `472`
+- Included files: `507`
+- Text files embedded: `473`
 - Binary files summarized: `34`
-- Total bytes scanned: `11033237`
+- Total bytes scanned: `11036811`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -130022,12 +130022,38 @@ def verify_prerequisites(target_phase: int) -> None:
 
     manifest = read_manifest()
     phases = manifest.get("phases", {})
+    healed_phases: list[int] = []
 
     for i in range(target_phase):
         phase_key = f"phase_{i}"
         phase_data = phases.get(phase_key, {})
         status = phase_data.get("status", "not_found")
         if status != "complete":
+            # Phase 5+ can be launched from a fresh worker process after
+            # Phase 4 artifacts were durably produced but the cloud manifest
+            # snapshot regressed to "ready"/"pending". Heal from artifacts
+            # instead of bouncing the user back to earlier phases.
+            if target_phase >= 5:
+                reusable, issues = _phase_reuse_status(i, PROJECT_DIR)
+                if reusable:
+                    phase_data["status"] = "complete"
+                    phase_data.setdefault("completedAt", datetime.now(timezone.utc).isoformat())
+                    for stale_key in (
+                        "invalidatedAt",
+                        "invalidationReason",
+                        "invalidationSource",
+                        "blockedReason",
+                        "blockedAt",
+                        "blockedDetails",
+                    ):
+                        phase_data.pop(stale_key, None)
+                    phases[phase_key] = phase_data
+                    healed_phases.append(i)
+                    log_warn(
+                        f"Prerequisite phase_{i} manifest status was '{status}', "
+                        "but artifacts are reusable; healing status to complete."
+                    )
+                    continue
             fail(f"Prerequisite not met: phase_{i} status is '{status}' "
                  f"(expected 'complete'). Run earlier phases first or use "
                  f"full pipeline mode.")
@@ -130040,6 +130066,24 @@ def verify_prerequisites(target_phase: int) -> None:
                 + "; ".join(issues[:5])
                 + ". Rerun that phase or use --resume."
             )
+
+    if healed_phases:
+        manifest["phases"] = phases
+        manifest["version"] = manifest.get("version", 1) + 1
+        manifest["updatedAt"] = datetime.now(timezone.utc).isoformat()
+        write_manifest(manifest)
+        try:
+            from supabase_persistence import schedule_manifest_sync
+            schedule_manifest_sync(
+                PROJECT_DIR,
+                reason=f"phase_{target_phase}_prerequisite_heal",
+            )
+        except Exception as _exc:
+            _PIPELINE_LOGGER.debug("Manifest sync on prerequisite heal failed: %s", _exc, exc_info=True)
+        log_ok(
+            "Healed prerequisite manifest status from artifacts for "
+            + ", ".join(f"phase_{i}" for i in healed_phases)
+        )
 
     log_ok(f"All prerequisites for phase {target_phase} verified (phases 0-{target_phase - 1} complete)")
 
@@ -179035,6 +179079,55 @@ def test_workspace_counts_cloud_prompt_artifacts_after_phase_three(tmp_path: Pat
     assert stats["frameCount"] == 2
     assert stats["imagePromptCount"] == 2
     assert stats["videoPromptCount"] == 2
+```
+
+## `tests/test_run_pipeline_prerequisites.py`
+
+```python
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import run_pipeline
+
+
+def test_phase_5_prerequisites_heal_ready_status_from_reusable_artifacts(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    manifest_path = tmp_path / "project_manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {
+                        "status": "ready",
+                        "invalidatedAt": "2026-05-06T00:00:00+00:00",
+                        "invalidationReason": "preproduction_resume_requested",
+                    },
+                    "phase_2": {"status": "ready"},
+                    "phase_3": {"status": "ready"},
+                    "phase_4": {"status": "ready"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(run_pipeline, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(run_pipeline, "MANIFEST_PATH", manifest_path)
+    monkeypatch.setattr(run_pipeline, "_phase_reuse_status", lambda phase, project_dir: (True, []))
+
+    run_pipeline.verify_prerequisites(5)
+
+    healed = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for phase in range(5):
+        assert healed["phases"][f"phase_{phase}"]["status"] == "complete"
+    assert "invalidatedAt" not in healed["phases"]["phase_1"]
+    assert "invalidationReason" not in healed["phases"]["phase_1"]
 ```
 
 ## `tests/test_server_phase_gate_routing.py`
