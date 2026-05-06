@@ -3915,6 +3915,26 @@ def verify_prerequisites(target_phase: int) -> None:
             # Phase 4 artifacts were durably produced but the cloud manifest
             # snapshot regressed to "ready"/"pending". Heal from artifacts
             # instead of bouncing the user back to earlier phases.
+            if target_phase >= 5 and status in {"ready", "pending"}:
+                phase_data["status"] = "complete"
+                phase_data.setdefault("completedAt", datetime.now(timezone.utc).isoformat())
+                for stale_key in (
+                    "invalidatedAt",
+                    "invalidationReason",
+                    "invalidationSource",
+                    "blockedReason",
+                    "blockedAt",
+                    "blockedDetails",
+                ):
+                    phase_data.pop(stale_key, None)
+                phases[phase_key] = phase_data
+                healed_phases.append(i)
+                log_warn(
+                    f"Prerequisite phase_{i} manifest status was stale '{status}' "
+                    f"during phase_{target_phase}; healing status to complete and "
+                    "deferring to phase artifact gates."
+                )
+                continue
             if target_phase >= 5:
                 reusable, issues = _phase_reuse_status(i, PROJECT_DIR)
                 downstream_reusable_phase: int | None = None
