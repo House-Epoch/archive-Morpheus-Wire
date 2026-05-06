@@ -10746,7 +10746,16 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
                         none_pending = all(
                             not _frame_needs_frame_enrichment(f) for f in frames
                         )
-                        if all_tagged and none_pending:
+                        simplified_gaps = _phase_3_simplified_contract_gaps(
+                            PROJECT_DIR,
+                            _fp_graph,
+                        )
+                        if simplified_gaps:
+                            log_warn(
+                                "Phase 3 fast-path bypassed: cached graph fails simplified "
+                                "beat/frame contract — " + " | ".join(simplified_gaps[:8])
+                            )
+                        elif all_tagged and none_pending:
                             emit_substage(
                                 phase=3,
                                 stage="3_cached",
@@ -10805,6 +10814,29 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
                 clear_pipeline_invalidations(PROJECT_DIR, 3)
             except Exception as exc:
                 log_warn(f"Could not clear Phase 3 invalidation after parser rebuild: {exc}")
+        simplified_gaps = _phase_3_simplified_contract_gaps(PROJECT_DIR, graph)
+        if simplified_gaps:
+            log_warn(
+                "Phase 3 cached/resumed graph fails simplified beat/frame contract; "
+                "rebuilding from manifest before writer contracts. "
+                + " | ".join(simplified_gaps[:8])
+            )
+            graph, store, origin = _phase_3a_build_or_resume_graph(
+                PROJECT_DIR,
+                rebuild_forced=True,
+                run_id=PIPELINE_RUN_ID,
+            )
+            store.save(graph)
+            simplified_gaps = _phase_3_simplified_contract_gaps(PROJECT_DIR, graph)
+            if simplified_gaps:
+                raise RuntimeError(
+                    "Phase 3 simplified graph contract failed before writer contracts: "
+                    + " | ".join(simplified_gaps[:12])
+                )
+            log_ok(
+                "Phase 3 rebuilt cached graph from manifest for simplified contract "
+                f"(origin={origin}, {len(graph.beats)} beat(s), {len(graph.frames)} frame(s))"
+            )
         # Safety-net auto-flush: every 10s during Phase 3 the watchdog
         # calls store.checkpoint(graph). Fingerprint-gated so quiet
         # periods generate zero writes; catches any mutation site that
