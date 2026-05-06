@@ -12,6 +12,7 @@ from PIL import Image
 import server
 import workspace_api
 from graph.prompt_assembler import assemble_composite_prompt
+from graph.runtime_state import mark_cast_variant_asset
 from graph.schema import CastStateVariant
 from graph.store import GraphStore
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
@@ -161,6 +162,21 @@ def test_cast_variant_generation_serializes_prompts_per_cast(tmp_path: Path, mon
     assert len(results) == 3
     assert max_active["cast_a"] == 1
     assert calls.index("cast_a:wet") < calls.index("cast_a:dirty")
+
+
+def test_cast_variant_asset_marks_media_path(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+
+    assert mark_cast_variant_asset(
+        graph,
+        "cast_nova",
+        "rain_drenched",
+        "cast/variants/cast_nova_rain_drenched.png",
+    )
+
+    variant = graph.cast["cast_nova"].state_variants["rain_drenched"]
+    assert variant.media_path == "cast/variants/cast_nova_rain_drenched.png"
+    assert variant.image_path == "cast/variants/cast_nova_rain_drenched.png"
 
 
 def test_cast_reference_prompts_forbid_labels_and_extra_people(tmp_path: Path) -> None:

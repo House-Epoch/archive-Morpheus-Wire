@@ -759,8 +759,11 @@ class ReferenceImageCollector:
             # State variant image (e.g. wet, wounded, formal)
             if cs.active_state_tag and cs.active_state_tag != "base":
                 variant = cast.state_variants.get(cs.active_state_tag)
-                if variant and variant.image_path:
-                    entries.append((cs, self._to_absolute(variant.image_path)))
+                variant_media_path = ""
+                if variant:
+                    variant_media_path = variant.media_path or variant.image_path or ""
+                if variant_media_path:
+                    entries.append((cs, self._to_absolute(variant_media_path)))
                     continue
 
             # Base composite from graph

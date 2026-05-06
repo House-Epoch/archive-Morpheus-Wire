@@ -4305,7 +4305,7 @@ def _build_cast_variant_entities(
         or ""
     )
     # Same trust-the-graph rationale as _build_cast_state_variants —
-    # variant rows only carry image_path after a successful upload.
+    # variant rows carry media_path after a successful upload.
     base_available = bool((base_composite_path or "").strip())
     rows: list[dict[str, Any]] = []
     for tag, raw in sorted(state_variants.items()):
@@ -4314,7 +4314,7 @@ def _build_cast_variant_entities(
             continue
         if not isinstance(raw, dict):
             continue
-        variant_image_path = (raw.get("image_path") or "").strip() or None
+        variant_image_path = (raw.get("media_path") or raw.get("image_path") or "").strip() or None
         if variant_image_path:
             status = "ready"
         elif not base_available:
@@ -4352,12 +4352,13 @@ def _build_cast_variant_entities(
                     "parent_name": base_name,
                     "state_tag": tag_clean,
                     "derived_from": raw.get("derived_from") or "base",
+                    "media_path": variant_image_path,
                     "image_path": variant_image_path,
                     # `storage_object_path` removed — when the
                     # trust-graph readiness fix dropped variant_storage
                     # local lookup, this metadata key was left dangling
                     # at NameError. Variants no longer carry a separate
-                    # storage path; image_path IS the canonical
+                    # storage path; media_path IS the canonical
                     # reference (graph-resolved). Surface raw value if
                     # the row has one, fall back to None.
                     "storage_object_path": raw.get("storage_object_path"),
@@ -4402,7 +4403,7 @@ def _build_cast_state_variants(
         or ""
     )
     # Trust graph paths as authoritative. The cast variant generator only
-    # writes `image_path` (and the base `composite_path`) AFTER a
+    # writes `media_path` (and the base `composite_path`) AFTER a
     # successful Replicate response + Supabase Storage upload — see
     # `mark_cast_variant_asset` in graph/runtime_state.py and the post-
     # generation `mark_cast_variant_asset` calls in skills/graph_generate_assets.
@@ -4421,7 +4422,7 @@ def _build_cast_state_variants(
             continue
         if not isinstance(raw, dict):
             continue
-        variant_image_path = (raw.get("image_path") or "").strip() or None
+        variant_image_path = (raw.get("media_path") or raw.get("image_path") or "").strip() or None
         if variant_image_path:
             status = "ready"
         elif not base_available:
@@ -4436,6 +4437,7 @@ def _build_cast_state_variants(
                 "tag": tag_clean,
                 "description": (str(raw.get("description") or "").strip() or None),
                 "imageUrl": _project_file_url(project_dir, variant_image_path) if variant_image_path else None,
+                "mediaPath": variant_image_path,
                 "status": status,
                 "triggerFrame": raw.get("trigger_frame") or None,
             }

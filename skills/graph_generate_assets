@@ -695,7 +695,8 @@ def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: b
             out_rel = cast_variant_path(cast_id, tag)
             out_abs = project_dir / out_rel
 
-            existing_path = project_dir / variant.image_path if variant.image_path else out_abs
+            existing_media_path = (variant.media_path or variant.image_path or "").strip()
+            existing_path = project_dir / existing_media_path if existing_media_path else out_abs
             if skip_existing and _is_valid_asset(existing_path):
                 projected_results.append(
                     {

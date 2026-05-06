@@ -141,7 +141,9 @@ def mark_cast_variant_asset(
         cast.state_variants[tag] = variant
     variant.state_tag = tag
     variant.derived_from = variant.derived_from or "base"
-    variant.image_path = validate_graph_media_path("cast_variant", cast_id, path_value, state_tag=tag)
+    media_path = validate_graph_media_path("cast_variant", cast_id, path_value, state_tag=tag)
+    variant.media_path = media_path
+    variant.image_path = media_path
     touch_provenance(cast.provenance, run_id=run_id, actor=actor, phase=phase)
     return True
 
