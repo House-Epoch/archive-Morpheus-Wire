@@ -39,6 +39,7 @@ from .schema import (
     ProjectNode,
     Provenance,
     WorldContext,
+    VisualDirection,
     CastNode,
     CastIdentity,
     CastStateVariant,
@@ -588,7 +589,7 @@ def _manifest_entries(container: dict[str, Any], *keys: str) -> list[dict[str, A
 def _manifest_header_kind(raw_header: str) -> tuple[str, str]:
     header = _manifest_collapse(raw_header)
     lowered = header.lower()
-    for kind in ("cast", "locations", "location", "props", "prop", "world", "beats", "beat"):
+    for kind in ("cast", "locations", "location", "props", "prop", "world", "project", "visualdirection", "visual_direction", "visual", "beats", "beat"):
         if lowered == kind:
             return kind, ""
         if lowered.startswith(kind + "_"):
@@ -596,6 +597,76 @@ def _manifest_header_kind(raw_header: str) -> tuple[str, str]:
         if lowered.startswith(kind + " "):
             return kind, header[len(kind) :].strip()
     return _manifest_norm_key(header), ""
+
+
+_MANIFEST_EMBED_KINDS = {"state", "states", "sub_locations", "sub_location", "sublocations", "frames", "frame", "principles", "principle"}
+
+
+def _manifest_tolerant_marker_line(stripped: str) -> str:
+    if stripped.startswith("|:") or stripped.startswith("#:"):
+        return "/:" + stripped[2:]
+    if stripped.startswith("//:") and "=" in stripped:
+        head = stripped[3 : stripped.index("=")].split("::", 1)[0].strip()
+        if head and head[0].islower() and _manifest_norm_key(head) not in _MANIFEST_EMBED_KINDS:
+            return "/:" + stripped[3:]
+    return stripped
+
+
+def _manifest_expand_mode_b_sections(text: str) -> str:
+    out: list[str] = []
+    section_kind: str | None = None
+    in_child = False
+    child_name = ""
+    prefix_by_kind = {"cast": "cast_", "locations": "loc_", "props": "prop_"}
+    header_by_kind = {"cast": "///Cast", "locations": "///Locations", "props": "///Props"}
+
+    for raw_line in (text or "").splitlines():
+        line = _manifest_tolerant_marker_line(raw_line.strip())
+        if line.startswith("///"):
+            body = line[3:].strip().split("/:", 1)[0].strip()
+            kind, _name_hint = _manifest_header_kind(body)
+            if kind.startswith("cast"):
+                section_kind = "cast"
+            elif kind.startswith("location"):
+                section_kind = "locations"
+            elif kind.startswith("prop"):
+                section_kind = "props"
+            else:
+                section_kind = None
+            in_child = False
+            child_name = ""
+            out.append(line)
+            continue
+
+        if line.startswith("//:"):
+            body = line[3:].strip().split("=", 1)[0].split("::", 1)[0].strip()
+            child_name = _manifest_norm_key(body)
+            in_child = True
+            out.append(line)
+            continue
+
+        if section_kind and line.startswith("/:"):
+            field = _parse_manifest_field(line)
+            if field.get("key_norm") == "id":
+                value = _manifest_norm_key(str(field.get("value") or ""))
+                prefix = prefix_by_kind.get(section_kind, "")
+                looks_like_new_entity = not in_child or (
+                    child_name == "state" and prefix and value.startswith(prefix)
+                )
+                if looks_like_new_entity:
+                    previous = ""
+                    for candidate in reversed(out):
+                        if candidate.strip():
+                            previous = candidate.strip()
+                            break
+                    header = header_by_kind[section_kind]
+                    if previous != header:
+                        out.append(header)
+                    in_child = False
+                    child_name = ""
+        out.append(line)
+
+    return "\n".join(out)
 
 
 def _manifest_parse_beat_header(line: str, index: int) -> dict[str, Any]:
@@ -650,6 +721,7 @@ def _manifest_parse_frame_header(line: str, index: int) -> dict[str, Any]:
 
 
 def _parse_manifest_document(text: str) -> dict[str, Any]:
+    text = _manifest_expand_mode_b_sections(text)
     nodes: list[dict[str, Any]] = []
     beats: list[dict[str, Any]] = []
     current_node: dict[str, Any] | None = None
@@ -661,7 +733,7 @@ def _parse_manifest_document(text: str) -> dict[str, Any]:
         return current_frame or current_child or current_beat or current_node
 
     for raw_line in text.splitlines():
-        line = raw_line.strip()
+        line = _manifest_tolerant_marker_line(raw_line.strip())
         if not line:
             continue
 
@@ -1173,6 +1245,72 @@ def _manifest_contract_duration(dialogue_lines: list[str]) -> int:
     return max(2, min(10, int(math.ceil(speech_seconds + sentence_breaks * 0.55 + clause_breaks * 0.2 + 0.9))))
 
 
+def _manifest_doc_nodes(text: str) -> list[dict[str, Any]]:
+    try:
+        return list((_parse_manifest_document(text).get("nodes") or []))
+    except Exception:
+        return []
+
+
+def _manifest_find_node(nodes: list[dict[str, Any]], *kinds: str) -> dict[str, Any] | None:
+    wanted = {_manifest_norm_key(kind) for kind in kinds}
+    for node in nodes:
+        kind = _manifest_norm_key(str(node.get("kind") or ""))
+        if kind in wanted:
+            return node
+    return None
+
+
+def _manifest_apply_project_fields(project_node: ProjectNode, manifest_text: str) -> ProjectNode:
+    nodes = _manifest_doc_nodes(manifest_text)
+    project = _manifest_find_node(nodes, "project")
+    if project is None:
+        return project_node
+
+    updated = project_node.model_copy(deep=True)
+
+    def _set_text(field: str, *keys: str) -> None:
+        value = _manifest_first(project, *keys)
+        current = getattr(updated, field, "")
+        if value and current in (None, "", [], {}):
+            setattr(updated, field, value)
+
+    _set_text("project_id", "id", "project_id")
+    _set_text("title", "title", "name")
+    _set_text("pipeline", "pipeline")
+    _set_text("creative_freedom", "creative_freedom")
+    _set_text("creative_freedom_permission", "creative_freedom_permission")
+    _set_text("creative_freedom_failure_modes", "creative_freedom_failure_modes")
+    _set_text("dialogue_policy", "dialogue_policy")
+    _set_text("output_size", "output_size")
+    _set_text("media_style", "media_style")
+    _set_text("media_style_prefix", "media_style_prefix", "style_prefix")
+    _set_text("aspect_ratio", "aspect_ratio")
+
+    if updated.frame_budget is None:
+        raw_budget = _manifest_first(project, "frame_budget")
+        match = re.search(r"\d+", raw_budget or "")
+        if match:
+            updated.frame_budget = int(match.group(0))
+
+    source_files = _manifest_first(project, "source_files")
+    if source_files and not updated.source_files:
+        updated.source_files = [part.strip() for part in re.split(r"[,;]", source_files) if part.strip()]
+
+    return updated
+
+
+def _manifest_visual_direction_from_document(text: str, project_node: ProjectNode) -> VisualDirection:
+    nodes = _manifest_doc_nodes(text)
+    visual = _manifest_find_node(nodes, "visualdirection", "visual_direction", "visual")
+    media_style = project_node.media_style or "live_clear"
+    style_prefix = project_node.media_style_prefix or ""
+    if visual is not None:
+        media_style = _manifest_first(visual, "media_style", "style") or media_style
+        style_prefix = _manifest_first(visual, "style_prefix", "prompt_prefix") or style_prefix
+    return VisualDirection(media_style=media_style, style_prefix=style_prefix)
+
+
 def _manifest_legacy_from_document(text: str, warnings: list[str]) -> tuple[str, str]:
     """Translate Manifest_Agent_Prompt language into legacy parser text in memory."""
     doc = _parse_manifest_document(text)
@@ -1297,6 +1435,7 @@ def _manifest_legacy_from_document(text: str, warnings: list[str]) -> tuple[str,
         )
         age = _manifest_useful_value(_manifest_first(node, "Age", "age"), "role-consistent age")
         gender = _manifest_useful_value(_manifest_first(node, "Gender", "gender"), "role-consistent presentation")
+        ethnicity = _manifest_useful_value(_manifest_first(node, "ethnicity"), "")
         description = _manifest_useful_value(
             _manifest_first(node, "Description", "summary"),
             f"{meta['name']} is a distinct cast entity whose look and behavior follow the referenced frame context.",
@@ -1317,6 +1456,7 @@ def _manifest_legacy_from_document(text: str, warnings: list[str]) -> tuple[str,
                     f"name={meta['name']}",
                     f"age={age}",
                     f"gender={gender}",
+                    f"ethnicity={ethnicity}" if ethnicity else "",
                     f"head={head_summary}",
                     f"eyes={eyes}",
                     f"face={face}",
@@ -1722,12 +1862,23 @@ def _manifest_legacy_from_document(text: str, warnings: list[str]) -> tuple[str,
             background_entry = (_manifest_entries(frame, "Background_Visual_Description", "Background") or [{}])[0]
             background_tags = [str(tag).strip() for tag in background_entry.get("tags") or []]
             background_visual = str(background_entry.get("value") or "").strip()
-            background_sound = _manifest_humanize_text(background_tags[0]) if background_tags else "natural room tone"
-            atmosphere_sound = _manifest_humanize_text(background_tags[1]) if len(background_tags) > 1 else background_sound
+            sfx_text = _manifest_first(frame, "sfx_description", "sfx")
+            atmosphere_text = _manifest_first(frame, "atmospheric_sound_description", "atmosphere")
+            background_sound = (
+                sfx_text
+                or (_manifest_humanize_text(background_tags[0]) if background_tags else "")
+                or "natural room tone"
+            )
+            atmosphere_sound = (
+                atmosphere_text
+                or (_manifest_humanize_text(background_tags[1]) if len(background_tags) > 1 else "")
+                or background_sound
+            )
             shot_description = _manifest_first(frame, "Shot_Description", "Shot") or "; ".join(action_phrases)
             lighting_entry = (_manifest_entries(frame, "Lighting") or [{}])[0]
             lighting_tags = [str(tag).strip() for tag in lighting_entry.get("tags") or []]
             lighting_text = str(lighting_entry.get("value") or "").strip()
+            frame_emotion = _manifest_first(frame, "emotion")
             lighting_emotion = _manifest_emotion_tag(lighting_tags)
             if lighting_emotion:
                 for cast_id in frame_cast_ids:
@@ -1812,6 +1963,7 @@ def _manifest_legacy_from_document(text: str, warnings: list[str]) -> tuple[str,
                 "video_optimized_prompt_block": " ".join(part for part in [shot_description, background_visual, lighting_text] if part),
                 "suggested_duration": str(duration),
                 "visual_flow_element": visual_flow,
+                "emotion": frame_emotion or lighting_emotion,
                 "composition.shot": shot_description or "medium shot",
                 "composition.angle": composition_contract["angle"],
                 "composition.movement": composition_contract["movement"],
@@ -2153,6 +2305,7 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
         identity = CastIdentity(
             age_descriptor=age or None,
             gender=gender or None,
+            ethnicity=fields.get("ethnicity") or None,
             head=_field_alias(fields, "head"),
             eyes=_field_alias(fields, "eyes", "eye"),
             hair=hair_color or hair_style or hair_length or _field_alias(fields, "hair_text"),
@@ -3865,7 +4018,7 @@ def _apply_frame_contracts(
             if not key:
                 continue
 
-            if key in {"action_summary", "video_optimized_prompt_block", "visual_flow_element"}:
+            if key in {"action_summary", "video_optimized_prompt_block", "visual_flow_element", "emotion"}:
                 _set_frame_text(key, value)
                 continue
             if key == "suggested_duration":
@@ -5275,10 +5428,16 @@ def parse_cc_output(
 
     global _CURRENT_CC_SOURCE_PATH
     previous_source_path = _CURRENT_CC_SOURCE_PATH
+    visual_direction = VisualDirection(
+        media_style=project_node.media_style,
+        style_prefix=project_node.media_style_prefix,
+    )
     try:
         if manifest_path.exists():
             _CURRENT_CC_SOURCE_PATH = "creative_output/manifest.md"
             manifest_text = manifest_path.read_text(encoding='utf-8')
+            project_node = _manifest_apply_project_fields(project_node, manifest_text)
+            visual_direction = _manifest_visual_direction_from_document(manifest_text, project_node)
             skeleton_text, creative_text = _manifest_legacy_from_document(manifest_text, warnings)
         else:
             _CURRENT_CC_SOURCE_PATH = "creative_output/outline_skeleton.md"
@@ -5402,6 +5561,7 @@ def parse_cc_output(
         prop_frame_states=prop_frame_states_dict,
         location_frame_states=location_frame_states_dict,
         world=world,
+        visual=visual_direction,
         frame_order=frame_order,
         scene_order=scene_order,
         dialogue_order=dialogue_order,
@@ -5425,6 +5585,7 @@ def parse_cc_output(
                 "principles",
             )
         ),
+        'visual_direction': bool(visual_direction.media_style or visual_direction.style_prefix),
         'scenes':           bool(scenes),
         'frames':           bool(frames),
         'dialogue':         bool(dialogue_nodes),

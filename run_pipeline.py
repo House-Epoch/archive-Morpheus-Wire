@@ -164,6 +164,9 @@ SERVER_POLL_INTERVAL = 1   # seconds between /health polls
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL
 PHASE_1_OUTLINE_MODEL = DEFAULT_STAGE1_REASONING_MODEL
 PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4.20-multi-agent-0309")
+PHASE_1_MANIFEST_FRAME_WORKERS = max(
+    1, int(os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_WORKERS", "6"))
+)
 PHASE_1_HEALER_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-4.20-multi-agent-0309")
 PHASE_2_PROSE_MODEL = DEFAULT_REASONING_MODEL
 PHASE_2_HEALER_MODEL = os.getenv("MORPHEUSWIRE_PHASE2_HEALER_MODEL", "grok-4.20-multi-agent-0309")
@@ -222,7 +225,7 @@ def _with_repo_pythonpath(env: dict[str, str]) -> dict[str, str]:
 # Phase names for reporting
 PHASE_NAMES = {
     0: "Onboard",
-    1: "Manifest Agent",
+    1: "Hermetic Manifest",
     2: "Manifest Compatibility Checkpoint",
     3: "Graphing",
     4: "Reference Image Populate",
@@ -6214,12 +6217,10 @@ def _restore_phase_1_from_matching_project(project_dir: Path) -> Path | None:
 
 
 def _single_manifest_mode_enabled() -> bool:
-    return os.getenv("MORPHEUSWIRE_SINGLE_STAGE_MANIFEST", "1").strip().lower() not in {
-        "0",
-        "false",
-        "no",
-        "off",
-    }
+    # The legacy outline/prose Stage 1 path has been retired. Stage 1 now
+    # always writes the single stitched manifest through the hermetic
+    # skeleton -> frame-wave pipeline.
+    return True
 
 
 def _manifest_doc_path(project_dir: Path) -> Path:
@@ -6227,7 +6228,11 @@ def _manifest_doc_path(project_dir: Path) -> Path:
 
 
 _MANIFEST_CANONICAL_MAIN_NODES = {
+    "project": "Project",
     "world": "World",
+    "visual": "VisualDirection",
+    "visualdirection": "VisualDirection",
+    "visual_direction": "VisualDirection",
     "cast": "Cast",
     "locations": "Locations",
     "location": "Locations",
@@ -6254,6 +6259,7 @@ _MANIFEST_CANONICAL_CHILD_NODES = {
 
 _MANIFEST_CANONICAL_FIELDS = {
     "id": "id",
+    "project_id": "project_id",
     "name": "name",
     "title": "title",
     "age": "age",
@@ -6290,9 +6296,24 @@ _MANIFEST_CANONICAL_FIELDS = {
     "background": "background_visual_description",
     "background_visual": "background_visual_description",
     "background_visual_description": "background_visual_description",
+    "sfx": "sfx_description",
+    "sfx_description": "sfx_description",
+    "atmosphere": "atmospheric_sound_description",
+    "atmospheric_sound": "atmospheric_sound_description",
+    "atmospheric_sound_description": "atmospheric_sound_description",
     "shot": "shot_description",
     "shot_description": "shot_description",
     "lighting": "lighting",
+    "emotion": "emotion",
+    "ethnicity": "ethnicity",
+    "frame_budget": "frame_budget",
+    "output_size": "output_size",
+    "media_style": "media_style",
+    "style_prefix": "style_prefix",
+    "aspect_ratio": "aspect_ratio",
+    "dialogue_policy": "dialogue_policy",
+    "creative_freedom": "creative_freedom",
+    "source_anchor": "source_anchor",
     "era": "era",
 }
 
@@ -6306,6 +6327,16 @@ def _manifest_canonical_key(value: str, mapping: dict[str, str]) -> str:
     return mapping.get(normalized, normalized)
 
 
+def _manifest_tolerant_marker_line(stripped: str) -> str:
+    if stripped.startswith("|:") or stripped.startswith("#:"):
+        return "/:" + stripped[2:]
+    if stripped.startswith("//:") and "=" in stripped:
+        head = stripped[3 : stripped.index("=")].split("::", 1)[0].strip()
+        if head and head[0].islower() and _manifest_gate_norm_key(head) not in _MANIFEST_CANONICAL_CHILD_NODES:
+            return "/:" + stripped[3:]
+    return stripped
+
+
 def _canonicalize_manifest_language(text: str) -> str:
     """Normalize manifest-language spelling before syntax gates parse it.
 
@@ -6317,6 +6348,7 @@ def _canonicalize_manifest_language(text: str) -> str:
     for raw_line in (text or "").splitlines():
         stripped = raw_line.lstrip()
         indent = raw_line[: len(raw_line) - len(stripped)]
+        stripped = _manifest_tolerant_marker_line(stripped)
 
         if stripped.startswith("///"):
             body = stripped[3:].strip()
@@ -6352,7 +6384,7 @@ def _canonicalize_manifest_language(text: str) -> str:
 
         lines.append(raw_line.rstrip())
 
-    output = "\n".join(lines).strip()
+    output = _manifest_expand_mode_b_sections("\n".join(lines)).strip()
     return output + ("\n" if output else "")
 
 
@@ -6370,6 +6402,69 @@ def _manifest_gate_field(line: str) -> tuple[str, list[str], str]:
     key = _manifest_gate_norm_key(parts[0] if parts else "")
     tags = parts[1:]
     return key, tags, value.strip() if sep else ""
+
+
+def _manifest_expand_mode_b_sections(text: str) -> str:
+    """Expand one-header multi-entity Cast/Locations/Props emissions.
+
+    The hermetic prompt requires Mode-A (`///Cast` before every entity), but
+    Grok sometimes emits Mode-B: one section header followed by multiple
+    entity `/:id=` blocks. The research prototype tolerates that shape, so the
+    runtime normalizer expands it before gates and parser passes inspect ids.
+    """
+    out: list[str] = []
+    section_kind: str | None = None
+    in_child = False
+    child_name = ""
+    canonical_header_by_kind = {"cast": "Cast", "locations": "Locations", "props": "Props"}
+    prefix_by_kind = {"cast": "cast_", "locations": "loc_", "props": "prop_"}
+
+    for raw_line in (text or "").splitlines():
+        stripped = raw_line.strip()
+        if stripped.startswith("///"):
+            body = stripped[3:].strip().split("/:", 1)[0].strip()
+            node_name = body.split()[0] if body else ""
+            canonical = _MANIFEST_CANONICAL_MAIN_NODES.get(_manifest_gate_norm_key(node_name))
+            section_kind = None
+            if canonical == "Cast":
+                section_kind = "cast"
+            elif canonical == "Locations":
+                section_kind = "locations"
+            elif canonical == "Props":
+                section_kind = "props"
+            in_child = False
+            child_name = ""
+            out.append(raw_line.rstrip())
+            continue
+
+        if stripped.startswith("//:"):
+            body = stripped[3:].strip().split("=", 1)[0].split("::", 1)[0].strip()
+            child_name = _manifest_gate_norm_key(body)
+            in_child = True
+            out.append(raw_line.rstrip())
+            continue
+
+        if section_kind and stripped.startswith("/:"):
+            key, _tags, value = _manifest_gate_field(stripped)
+            if key == "id" and value:
+                prefix = prefix_by_kind.get(section_kind, "")
+                looks_like_new_entity = not in_child or (
+                    child_name == "state" and prefix and _manifest_gate_norm_key(value).startswith(prefix)
+                )
+                if looks_like_new_entity:
+                    previous = ""
+                    for candidate in reversed(out):
+                        if candidate.strip():
+                            previous = candidate.strip()
+                            break
+                    expected_header = "///" + canonical_header_by_kind[section_kind]
+                    if previous != expected_header:
+                        out.append(expected_header)
+                    in_child = False
+                    child_name = ""
+        out.append(raw_line.rstrip())
+
+    return "\n".join(out)
 
 
 def _manifest_contract_issues(text: str) -> list[str]:
@@ -6779,12 +6874,282 @@ def _strip_manifest_response_fences(raw: str) -> str:
         text = "\n".join(lines).strip()
     first_indices = [
         idx
-        for token in ("///World", "///SETTING:", "///Cast", "///CAST:", "///Beats", "--Beat")
+        for token in ("///Project", "///World", "///SETTING:", "///Cast", "///CAST:", "///Beats", "//:Frames", "--Beat")
         if (idx := text.find(token)) >= 0
     ]
     if first_indices:
         text = text[min(first_indices):].strip()
     return text + ("\n" if text and not text.endswith("\n") else "")
+
+
+def _manifest_strip_source_anchor_lines(text: str) -> str:
+    lines: list[str] = []
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if line.startswith("/:"):
+            key, _tags, _value = _manifest_gate_field(line)
+            if key == "source_anchor":
+                continue
+        lines.append(raw_line.rstrip())
+    output = "\n".join(lines).strip()
+    return output + ("\n" if output else "")
+
+
+def _manifest_remove_frame_blocks(text: str) -> str:
+    """Drop accidental frame blocks from the skeleton layer before stitching."""
+    lines: list[str] = []
+    skipping = False
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if re.match(r"^//:\s*Frames?\b", line, flags=re.IGNORECASE):
+            skipping = True
+            continue
+        if skipping and line.startswith("///"):
+            skipping = False
+        elif skipping:
+            continue
+        lines.append(raw_line.rstrip())
+    output = "\n".join(lines).strip()
+    return output + ("\n" if output else "")
+
+
+def _manifest_extract_beat_blocks(skeleton_text: str) -> list[dict[str, Any]]:
+    """Extract hermetic skeleton beat spans for source slicing and stitching."""
+    lines = (skeleton_text or "").splitlines()
+    starts = [
+        index
+        for index, line in enumerate(lines)
+        if re.match(r"^///\s*Beats?\b", line.strip(), flags=re.IGNORECASE)
+    ]
+    beats: list[dict[str, Any]] = []
+    for order, start in enumerate(starts, start=1):
+        end = len(lines)
+        for candidate in starts:
+            if candidate > start:
+                end = candidate
+                break
+        block_lines = lines[start:end]
+        beat_id = ""
+        anchor = ""
+        for raw_line in block_lines:
+            line = raw_line.strip()
+            if not line.startswith("/:"):
+                continue
+            key, _tags, value = _manifest_gate_field(line)
+            if key == "id" and value and not beat_id:
+                beat_id = _manifest_gate_norm_key(value)
+            elif key == "source_anchor" and value and not anchor:
+                anchor = value.strip()
+        if not beat_id:
+            beat_id = f"scene_{order:02d}"
+        beats.append(
+            {
+                "id": beat_id,
+                "source_anchor": anchor,
+                "start": start,
+                "end": end,
+                "header_text": "\n".join(block_lines).strip(),
+            }
+        )
+    return beats
+
+
+def _manifest_find_anchor_position(source: str, anchor: str) -> int:
+    anchor = (anchor or "").strip()
+    if not source or not anchor:
+        return -1
+    exact = source.find(anchor)
+    if exact >= 0:
+        return exact
+    tokens = [re.escape(token) for token in anchor.split() if token.strip()]
+    if not tokens:
+        return -1
+    try:
+        match = re.search(r"\s+".join(tokens), source, flags=re.IGNORECASE)
+    except re.error:
+        return -1
+    return match.start() if match else -1
+
+
+def _manifest_source_slices_for_beats(
+    source_inputs: str,
+    beats: list[dict[str, Any]],
+    *,
+    pad: int = 1200,
+) -> dict[str, str]:
+    if not beats:
+        return {}
+    source = source_inputs or ""
+    fallback_span = max(1, len(source) // max(1, len(beats)))
+    starts: list[int] = []
+    for index, beat in enumerate(beats):
+        pos = _manifest_find_anchor_position(source, str(beat.get("source_anchor") or ""))
+        if pos < 0:
+            pos = min(len(source), index * fallback_span)
+        starts.append(pos)
+
+    slices: dict[str, str] = {}
+    for index, beat in enumerate(beats):
+        start = max(0, starts[index] - pad)
+        next_start = starts[index + 1] if index + 1 < len(starts) else len(source)
+        if next_start <= starts[index]:
+            next_start = min(len(source), starts[index] + fallback_span)
+        end = min(len(source), next_start + pad)
+        slices[str(beat["id"])] = source[start:end].strip()
+    return slices
+
+
+def _manifest_allocate_frame_targets(
+    beats: list[dict[str, Any]],
+    slices: dict[str, str],
+    frame_budget: int | None,
+) -> dict[str, int]:
+    if not beats:
+        return {}
+    if frame_budget is None:
+        targets: dict[str, int] = {}
+        for beat in beats:
+            length = len((slices.get(str(beat["id"])) or "").strip())
+            if length >= 7000:
+                target = 6
+            elif length >= 3500:
+                target = 5
+            elif length >= 1500:
+                target = 4
+            else:
+                target = 3
+            targets[str(beat["id"])] = target
+        return targets
+
+    total = max(0, int(frame_budget))
+    n = len(beats)
+    if total == 0:
+        return {str(beat["id"]): 0 for beat in beats}
+    if total < n:
+        selected: set[int] = set()
+        if total == 1:
+            selected.add(0)
+        else:
+            for k in range(total):
+                selected.add(round(k * (n - 1) / max(1, total - 1)))
+        targets = {str(beat["id"]): (1 if index in selected else 0) for index, beat in enumerate(beats)}
+        while sum(targets.values()) < total:
+            for beat in beats:
+                beat_id = str(beat["id"])
+                if targets[beat_id] == 0:
+                    targets[beat_id] = 1
+                    break
+        return targets
+
+    targets = {str(beat["id"]): 1 for beat in beats}
+    remaining = total - n
+    if remaining <= 0:
+        return targets
+
+    weights = [max(1, len((slices.get(str(beat["id"])) or "").strip())) for beat in beats]
+    weight_total = sum(weights) or len(weights)
+    raw_alloc = [(remaining * weight / weight_total) for weight in weights]
+    floors = [int(math.floor(value)) for value in raw_alloc]
+    for beat, add_count in zip(beats, floors):
+        targets[str(beat["id"])] += add_count
+    leftover = remaining - sum(floors)
+    remainders = sorted(
+        enumerate(raw_alloc),
+        key=lambda item: (item[1] - math.floor(item[1]), weights[item[0]]),
+        reverse=True,
+    )
+    for index, _value in remainders[:leftover]:
+        targets[str(beats[index]["id"])] += 1
+    return targets
+
+
+def _manifest_sanitize_frame_output(raw: str) -> str:
+    text = _canonicalize_manifest_language(_strip_manifest_response_fences(raw))
+    lines: list[str] = []
+    in_frame = False
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if re.match(r"^//:\s*Frames?\b", line, flags=re.IGNORECASE):
+            lines.append("//:Frames")
+            in_frame = True
+            continue
+        if line.startswith("///"):
+            continue
+        if line.startswith("/:") and in_frame:
+            key, _tags, _value = _manifest_gate_field(line)
+            if key == "source_anchor":
+                continue
+            lines.append(line)
+    output = "\n".join(lines).strip()
+    return output + ("\n" if output else "")
+
+
+def _manifest_frame_block_count(text: str) -> int:
+    return len(re.findall(r"^//:\s*Frames?\b", text or "", flags=re.MULTILINE | re.IGNORECASE))
+
+
+def _manifest_stitch_frame_outputs(
+    skeleton_text: str,
+    beats: list[dict[str, Any]],
+    frame_outputs: dict[str, str],
+) -> str:
+    lines = (skeleton_text or "").splitlines()
+    frames_by_end: dict[int, list[str]] = {}
+    for beat in beats:
+        frame_text = _manifest_sanitize_frame_output(frame_outputs.get(str(beat["id"]), ""))
+        if frame_text.strip():
+            frames_by_end.setdefault(int(beat["end"]) - 1, []).append(frame_text.strip())
+
+    stitched: list[str] = []
+    for index, raw_line in enumerate(lines):
+        line = raw_line.strip()
+        if line.startswith("/:"):
+            key, _tags, _value = _manifest_gate_field(line)
+            if key == "source_anchor":
+                if index in frames_by_end:
+                    stitched.extend(frames_by_end[index])
+                continue
+        stitched.append(raw_line.rstrip())
+        if index in frames_by_end:
+            stitched.extend(frames_by_end[index])
+
+    output = "\n".join(stitched).strip()
+    return _canonicalize_manifest_language(output + ("\n" if output else ""))
+
+
+def _manifest_renumber_frames(text: str) -> str:
+    lines = (text or "").splitlines()
+    out: list[str] = []
+    frame_index = 0
+    awaiting_id = False
+
+    def _insert_frame_id() -> None:
+        nonlocal awaiting_id
+        if awaiting_id:
+            out.append(f"/:id=frame_{frame_index:03d}")
+            awaiting_id = False
+
+    for raw_line in lines:
+        line = raw_line.strip()
+        if re.match(r"^//:\s*Frames?\b", line, flags=re.IGNORECASE):
+            _insert_frame_id()
+            frame_index += 1
+            awaiting_id = True
+            out.append("//:Frames")
+            continue
+        if awaiting_id and line.startswith("/:"):
+            key, _tags, _value = _manifest_gate_field(line)
+            if key == "id":
+                out.append(f"/:id=frame_{frame_index:03d}")
+                awaiting_id = False
+                continue
+            _insert_frame_id()
+        out.append(raw_line.rstrip())
+    _insert_frame_id()
+    output = "\n".join(out).strip()
+    return _canonicalize_manifest_language(output + ("\n" if output else ""))
 
 
 def _read_manifest_agent_source_inputs(project_dir: Path) -> str:
@@ -6855,8 +7220,8 @@ def _read_manifest_agent_source_inputs(project_dir: Path) -> str:
 
 
 def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 1 -- single Manifest Agent authoring pass."""
-    log_header("PHASE 1 -- Manifest Agent")
+    """Phase 1 -- hermetic skeleton + per-beat frame waves -> manifest.md."""
+    log_header("PHASE 1 -- Hermetic Manifest")
     emit_substage(phase=1, stage="1", label="Writing the manifest")
     timer = Timer()
     phase_timers["phase_1"] = timer
@@ -6864,104 +7229,260 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
     base = PROJECT_DIR
     creative_dir = base / "creative_output"
     manifest_path = _manifest_doc_path(base)
-    prompt_path = PROMPTS_DIR / "manifest_agent_prompt.md"
+    skeleton_prompt_path = PROMPTS_DIR / "manifest_hermetic_skeleton.md"
+    frame_prompt_path = PROMPTS_DIR / "manifest_hermetic_frame.md"
 
     if dry_run:
-        log(f"[DRY-RUN] Would run Manifest Agent on {PHASE_1_MANIFEST_MODEL}", YELLOW)
+        log(f"[DRY-RUN] Would run Hermetic Manifest pipeline on {PHASE_1_MANIFEST_MODEL}", YELLOW)
         log(f"[DRY-RUN] Would write only {manifest_path.relative_to(base)}", YELLOW)
         advance_phase(1, 2, dry_run)
         return
 
     if _manifest_doc_ready(base):
         log_ok(
-            f"Skipping Manifest Agent -- existing manifest detected at {manifest_path} "
+            f"Skipping Hermetic Manifest -- existing manifest detected at {manifest_path} "
             f"({manifest_path.stat().st_size:,} bytes)"
         )
         created_files = [manifest_path]
-        save_phase_report(1, timer, "manifest_agent", None, created_files)
+        save_phase_report(1, timer, "manifest_hermetic", None, created_files)
         advance_phase(1, 2, dry_run)
-        log_ok(f"Phase 1 Manifest Agent complete in {timer.elapsed_str()}")
+        log_ok(f"Phase 1 Hermetic Manifest complete in {timer.elapsed_str()}")
         return
 
-    if not prompt_path.exists():
-        fail(f"Manifest Agent prompt missing: {prompt_path}")
+    missing_prompts = [path for path in (skeleton_prompt_path, frame_prompt_path) if not path.exists()]
+    if missing_prompts:
+        fail("Hermetic Manifest prompt missing: " + ", ".join(str(path) for path in missing_prompts))
 
     creative_dir.mkdir(parents=True, exist_ok=True)
-    system_prompt = _expand_includes(prompt_path.read_text(encoding="utf-8"), prompt_path.parent)
+    skeleton_system_prompt = _expand_includes(
+        skeleton_prompt_path.read_text(encoding="utf-8"),
+        skeleton_prompt_path.parent,
+    )
+    frame_system_prompt = _expand_includes(
+        frame_prompt_path.read_text(encoding="utf-8"),
+        frame_prompt_path.parent,
+    )
     source_inputs = _read_manifest_agent_source_inputs(base)
     if not source_inputs:
-        fail("Manifest Agent has no readable source inputs in source_files/")
+        fail("Hermetic Manifest has no readable source inputs in source_files/")
 
-    user_prompt = (
-        "Write the complete canonical manifest document now. "
-        "Return only the content that must be saved to creative_output/manifest.md.\n\n"
-        "PROJECT INPUTS:\n\n"
-        f"{source_inputs}"
-    )
+    onboarding = _read_onboarding_config(base)
+    frame_budget = _project_frame_budget(base)
+    frame_budget_label = str(onboarding.get("frameBudget") or onboarding.get("frame_budget") or "auto")
+    dialogue_policy = str(onboarding.get("dialoguePolicy") or "").strip() or "unspecified"
+    creative_freedom = str(onboarding.get("creativeFreedom") or "").strip() or "balanced"
 
-    def _request_manifest(prompt: str, *, attempt: str) -> str:
+    def _request_skeleton(*, attempt: str, prior_issues: list[str]) -> str:
         log(
-            f"Running Manifest Agent on {PHASE_1_MANIFEST_MODEL} "
-            f"(single authored output, {attempt})"
+            f"Running hermetic skeleton layer on {PHASE_1_MANIFEST_MODEL} "
+            f"({attempt})"
+        )
+        correction = ""
+        if prior_issues:
+            correction = (
+                "\n\nCORRECTION REQUIREMENTS FROM PREVIOUS ATTEMPT:\n"
+                + "\n".join(f"- {issue}" for issue in prior_issues[:40])
+                + "\nRewrite the skeleton completely. Do not emit frames.\n"
+            )
+        prompt = (
+            "SOURCE DOCUMENT -- emit only the Manifest skeleton. Do not emit //:Frames.\n"
+            f"GLOBAL FRAME BUDGET: {frame_budget_label}\n"
+            f"CREATIVE FREEDOM: {creative_freedom}\n"
+            f"DIALOGUE POLICY: {dialogue_policy}\n"
+            "Each ///Beats block must include one /:source_anchor copied verbatim from the source.\n"
+            + correction
+            + "\n---BEGIN PROJECT INPUTS---\n"
+            + source_inputs
+            + "\n---END PROJECT INPUTS---\n"
         )
         raw, _response_id = SyncXAIClient().generate_multi_agent(
             prompt=prompt,
-            system_prompt=system_prompt,
+            system_prompt=skeleton_system_prompt,
             model=PHASE_1_MANIFEST_MODEL,
             cache_key=build_prompt_cache_key(
-                "manifest-agent",
+                "manifest-hermetic-skeleton",
                 base.name,
                 attempt,
                 PHASE_1_MANIFEST_MODEL,
-                system_prompt,
+                skeleton_system_prompt,
                 source_inputs,
-                prompt[-4000:],
+                hashlib.sha256("\n".join(prior_issues).encode("utf-8")).hexdigest(),
             ),
         )
         return _canonicalize_manifest_language(_strip_manifest_response_fences(raw))
 
-    manifest_text = _request_manifest(user_prompt, attempt="initial")
-    if len(manifest_text.strip()) < 1000:
-        fail(
-            "Manifest Agent returned an incomplete document "
-            f"({len(manifest_text.strip())} chars)"
-        )
-    manifest_path.write_text(manifest_text, encoding="utf-8")
-    log_ok(f"Manifest written: {manifest_path.relative_to(base)} ({manifest_path.stat().st_size:,} bytes)")
-
-    issues = _manifest_document_issues(base)
-    if issues:
-        for issue in issues:
-            log_warn(issue)
-        correction_prompt = (
-            user_prompt
-            + "\n\nCORRECTION PASS:\n"
-            + "The previous manifest failed the syntax gate. Rewrite the complete manifest from scratch; "
-            + "do not patch only the bad lines.\n"
-            + "Hard requirements for this correction:\n"
-            + "- If frameBudget is numeric, write exactly that many full //:Frames blocks. Never summarize missing frames.\n"
-            + "- Every used cast, location, and prop id must be declared before the first ///Beats section.\n"
-            + "- Do not use a prop state id as a root prop id. Use /:props::root_prop_id::holder::state_or_action.\n"
-            + "- Do not write any prose, parenthetical notes, headings, or continuation promises outside manifest lines.\n"
-            + "- Preserve canonical lower_snake_case /:field names.\n\n"
-            + "- Every frame field must carry concrete production meaning: visible cast action, camera-readable facing, "
-            + "background sound and atmosphere tags, camera shot/movement language, and motivated lighting source/mood. "
-            + "Do not use placeholders such as not_specified, story_context, ambient, present, standing, or attentive "
-            + "when neighboring story context supports a stronger field value.\n\n"
-            + "Failures to correct:\n"
-            + "\n".join(f"- {issue}" for issue in issues)
-        )
-        manifest_text = _request_manifest(correction_prompt, attempt="correction")
-        if len(manifest_text.strip()) < 1000:
-            fail(
-                "Manifest Agent correction returned an incomplete document "
-                f"({len(manifest_text.strip())} chars)"
+    def _request_frames_for_beat(
+        beat: dict[str, Any],
+        *,
+        skeleton_text: str,
+        source_slice: str,
+        target_count: int,
+        attempt: str,
+        previous_output: str = "",
+    ) -> str:
+        beat_id = str(beat["id"])
+        log(f"Dispatching frame layer for {beat_id} (target={target_count}, {attempt})")
+        if target_count <= 0:
+            return ""
+        correction = ""
+        if previous_output:
+            previous_count = _manifest_frame_block_count(previous_output)
+            correction = (
+                "\n\nCORRECTION: Your previous output for this beat contained "
+                f"{previous_count} frame block(s), but the required count is {target_count}. "
+                "Rewrite only this beat's //:Frames blocks with the exact target count.\n"
             )
-        manifest_path.write_text(manifest_text, encoding="utf-8")
-        log_ok(
-            f"Manifest correction written: {manifest_path.relative_to(base)} "
-            f"({manifest_path.stat().st_size:,} bytes)"
+        prompt = (
+            "MANIFEST SKELETON (fixed entity ledger -- use these ids exactly):\n"
+            "---BEGIN SKELETON---\n"
+            + skeleton_text
+            + "\n---END SKELETON---\n\n"
+            f"TARGET BEAT ID: {beat_id}\n"
+            f"TARGET FRAME COUNT FOR THIS BEAT: {target_count}\n"
+            f"CREATIVE FREEDOM: {creative_freedom}\n"
+            f"DIALOGUE POLICY: {dialogue_policy}\n"
+            "TARGET BEAT HEADER CONTEXT (do not re-emit):\n"
+            "---BEGIN BEAT HEADER---\n"
+            + str(beat.get("header_text") or "")
+            + "\n---END BEAT HEADER---\n\n"
+            "SOURCE SLICE FOR THIS BEAT:\n"
+            "---BEGIN SOURCE SLICE---\n"
+            + source_slice
+            + "\n---END SOURCE SLICE---\n"
+            + correction
+            + "\nOutput only the //:Frames blocks for this target beat."
         )
+        raw, _response_id = SyncXAIClient().generate_multi_agent(
+            prompt=prompt,
+            system_prompt=frame_system_prompt,
+            model=PHASE_1_MANIFEST_MODEL,
+            cache_key=build_prompt_cache_key(
+                "manifest-hermetic-frame",
+                base.name,
+                beat_id,
+                attempt,
+                str(target_count),
+                PHASE_1_MANIFEST_MODEL,
+                frame_system_prompt,
+                hashlib.sha256(skeleton_text.encode("utf-8")).hexdigest(),
+                hashlib.sha256(source_slice.encode("utf-8")).hexdigest(),
+                hashlib.sha256(previous_output.encode("utf-8")).hexdigest(),
+            ),
+        )
+        return _manifest_sanitize_frame_output(raw)
+
+    def _build_manifest_from_skeleton(skeleton_text: str, *, attempt: str) -> tuple[str, list[str]]:
+        skeleton_text = _canonicalize_manifest_language(_strip_manifest_response_fences(skeleton_text))
+        skeleton_text = _manifest_remove_frame_blocks(skeleton_text)
+        beats = _manifest_extract_beat_blocks(skeleton_text)
+        if not beats:
+            return "", ["Hermetic skeleton produced no ///Beats blocks"]
+
+        slices = _manifest_source_slices_for_beats(source_inputs, beats)
+        targets = _manifest_allocate_frame_targets(beats, slices, frame_budget)
+        target_total = sum(targets.values())
+        log(
+            "Hermetic manifest plan: "
+            f"{len(beats)} beat(s), {target_total} target frame(s), "
+            f"{PHASE_1_MANIFEST_FRAME_WORKERS} frame worker(s)"
+        )
+
+        frame_outputs: dict[str, str] = {}
+        failures: list[str] = []
+        positive_beats = [beat for beat in beats if targets.get(str(beat["id"]), 0) > 0]
+        with ThreadPoolExecutor(max_workers=min(PHASE_1_MANIFEST_FRAME_WORKERS, max(1, len(positive_beats)))) as executor:
+            futures = {
+                executor.submit(
+                    _request_frames_for_beat,
+                    beat,
+                    skeleton_text=skeleton_text,
+                    source_slice=slices.get(str(beat["id"]), ""),
+                    target_count=targets.get(str(beat["id"]), 0),
+                    attempt=attempt,
+                ): beat
+                for beat in positive_beats
+            }
+            for future in as_completed(futures):
+                beat = futures[future]
+                beat_id = str(beat["id"])
+                try:
+                    frame_outputs[beat_id] = future.result()
+                except Exception as exc:
+                    failures.append(f"{beat_id}: frame worker failed ({type(exc).__name__}: {exc})")
+                    continue
+                count = _manifest_frame_block_count(frame_outputs[beat_id])
+                log(f"Frame layer complete for {beat_id}: {count}/{targets.get(beat_id, 0)} frame(s)")
+
+        for beat in beats:
+            beat_id = str(beat["id"])
+            frame_outputs.setdefault(beat_id, "")
+        if failures:
+            return "", failures
+
+        mismatches = [
+            beat
+            for beat in beats
+            if _manifest_frame_block_count(frame_outputs.get(str(beat["id"]), "")) != targets.get(str(beat["id"]), 0)
+        ]
+        if mismatches:
+            log_warn(
+                "Frame target mismatch after initial wave; retrying "
+                + ", ".join(str(beat["id"]) for beat in mismatches[:8])
+            )
+            with ThreadPoolExecutor(max_workers=min(PHASE_1_MANIFEST_FRAME_WORKERS, max(1, len(mismatches)))) as executor:
+                futures = {
+                    executor.submit(
+                        _request_frames_for_beat,
+                        beat,
+                        skeleton_text=skeleton_text,
+                        source_slice=slices.get(str(beat["id"]), ""),
+                        target_count=targets.get(str(beat["id"]), 0),
+                        attempt=f"{attempt}-repair",
+                        previous_output=frame_outputs.get(str(beat["id"]), ""),
+                    ): beat
+                    for beat in mismatches
+                    if targets.get(str(beat["id"]), 0) > 0
+                }
+                for future in as_completed(futures):
+                    beat = futures[future]
+                    beat_id = str(beat["id"])
+                    try:
+                        frame_outputs[beat_id] = future.result()
+                    except Exception as exc:
+                        failures.append(f"{beat_id}: frame repair failed ({type(exc).__name__}: {exc})")
+                        continue
+                    count = _manifest_frame_block_count(frame_outputs[beat_id])
+                    log(f"Frame repair complete for {beat_id}: {count}/{targets.get(beat_id, 0)} frame(s)")
+        if failures:
+            return "", failures
+
+        manifest_text = _manifest_stitch_frame_outputs(skeleton_text, beats, frame_outputs)
+        manifest_text = _manifest_renumber_frames(manifest_text)
+        manifest_text = _manifest_strip_source_anchor_lines(manifest_text)
+        return manifest_text, []
+
+    manifest_text = ""
+    issues: list[str] = []
+    build_failures: list[str] = []
+    for attempt in ("initial", "correction"):
+        skeleton_text = _request_skeleton(attempt=attempt, prior_issues=issues + build_failures)
+        if len(skeleton_text.strip()) < 500:
+            build_failures = [f"Hermetic skeleton returned incomplete output ({len(skeleton_text.strip())} chars)"]
+            issues = []
+            continue
+        manifest_text, build_failures = _build_manifest_from_skeleton(skeleton_text, attempt=attempt)
+        if build_failures:
+            issues = []
+            for issue in build_failures:
+                log_warn(issue)
+            continue
+        if len(manifest_text.strip()) < 1000:
+            build_failures = [f"Hermetic manifest stitched incomplete output ({len(manifest_text.strip())} chars)"]
+            issues = []
+            continue
+        manifest_path.write_text(manifest_text, encoding="utf-8")
+        log_ok(f"Manifest written: {manifest_path.relative_to(base)} ({manifest_path.stat().st_size:,} bytes)")
+
         issues = _manifest_document_issues(base)
         if issues:
             repair_counts = _manifest_repair_closure(base, issues)
@@ -6971,22 +7492,28 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
                     f"(cast={repair_counts['cast']}, "
                     f"locations={repair_counts['locations']}, props={repair_counts['props']})"
                 )
+                manifest_text = manifest_path.read_text(encoding="utf-8", errors="replace")
                 issues = _manifest_document_issues(base)
-        if issues:
-            for issue in issues:
-                log_warn(issue)
-            fail("Manifest Agent output failed the manifest syntax gate after correction")
+        if not issues:
+            break
+        for issue in issues:
+            log_warn(issue)
+
+    if issues or build_failures:
+        for issue in issues + build_failures:
+            log_warn(issue)
+        fail("Hermetic Manifest output failed the manifest syntax gate")
 
     created_files = [manifest_path]
     save_phase_report(
         1,
         timer,
-        "manifest_agent",
-        subprocess.CompletedProcess(["manifest_agent"], 0, stdout=manifest_text[:4000], stderr=""),
+        "manifest_hermetic",
+        subprocess.CompletedProcess(["manifest_hermetic"], 0, stdout=manifest_text[:4000], stderr=""),
         created_files,
     )
     advance_phase(1, 2, dry_run)
-    log_ok(f"Phase 1 Manifest Agent complete in {timer.elapsed_str()}")
+    log_ok(f"Phase 1 Hermetic Manifest complete in {timer.elapsed_str()}")
 
 
 # ---------------------------------------------------------------------------
@@ -9347,6 +9874,100 @@ async def _run_phase_2_rep_layer(
         )
 
 
+def _graph_media_snapshot(graph: Any) -> dict[str, Any]:
+    def _variant_media(variants: Any) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
+        for tag, variant in (variants or {}).items():
+            out[str(tag)] = {
+                "image_path": getattr(variant, "image_path", None),
+                "media_path": getattr(variant, "media_path", None),
+                "storage_object_path": getattr(variant, "storage_object_path", None),
+                "storage_bucket": getattr(variant, "storage_bucket", None),
+            }
+        return out
+
+    return {
+        "cast": {
+            cast_id: {
+                "composite_path": getattr(node, "composite_path", None),
+                "composite_status": getattr(node, "composite_status", None),
+                "storage_object_path": getattr(node, "storage_object_path", None),
+                "storage_bucket": getattr(node, "storage_bucket", None),
+                "state_variants": _variant_media(getattr(node, "state_variants", None)),
+            }
+            for cast_id, node in (getattr(graph, "cast", None) or {}).items()
+        },
+        "locations": {
+            loc_id: {
+                "primary_image_path": getattr(node, "primary_image_path", None),
+                "image_status": getattr(node, "image_status", None),
+                "storage_object_path": getattr(node, "storage_object_path", None),
+                "storage_bucket": getattr(node, "storage_bucket", None),
+                "media_path": getattr(node, "media_path", None),
+            }
+            for loc_id, node in (getattr(graph, "locations", None) or {}).items()
+        },
+        "props": {
+            prop_id: {
+                "image_path": getattr(node, "image_path", None),
+                "image_status": getattr(node, "image_status", None),
+                "storage_object_path": getattr(node, "storage_object_path", None),
+                "storage_bucket": getattr(node, "storage_bucket", None),
+                "state_variants": _variant_media(getattr(node, "state_variants", None)),
+            }
+            for prop_id, node in (getattr(graph, "props", None) or {}).items()
+        },
+    }
+
+
+def _apply_graph_media_snapshot(graph: Any, snapshot: dict[str, Any]) -> int:
+    if not snapshot:
+        return 0
+    applied = 0
+
+    def _set_if_present(node: Any, field: str, value: Any) -> None:
+        nonlocal applied
+        if value not in (None, "", [], {}) and hasattr(node, field):
+            if getattr(node, field, None) != value:
+                setattr(node, field, value)
+                applied += 1
+
+    for cast_id, data in (snapshot.get("cast") or {}).items():
+        node = (getattr(graph, "cast", None) or {}).get(cast_id)
+        if node is None:
+            continue
+        for field in ("composite_path", "composite_status", "storage_object_path", "storage_bucket"):
+            _set_if_present(node, field, data.get(field))
+        for tag, variant_data in (data.get("state_variants") or {}).items():
+            variant = (getattr(node, "state_variants", None) or {}).get(tag)
+            if variant is None:
+                continue
+            for field in ("image_path", "media_path", "storage_object_path", "storage_bucket"):
+                _set_if_present(variant, field, variant_data.get(field))
+
+    for loc_id, data in (snapshot.get("locations") or {}).items():
+        node = (getattr(graph, "locations", None) or {}).get(loc_id)
+        if node is None:
+            continue
+        for field in ("primary_image_path", "image_status", "storage_object_path", "storage_bucket", "media_path"):
+            _set_if_present(node, field, data.get(field))
+
+    for prop_id, data in (snapshot.get("props") or {}).items():
+        node = (getattr(graph, "props", None) or {}).get(prop_id)
+        if node is None:
+            continue
+        for field in ("image_path", "image_status", "storage_object_path", "storage_bucket"):
+            _set_if_present(node, field, data.get(field))
+        for tag, variant_data in (data.get("state_variants") or {}).items():
+            variant = (getattr(node, "state_variants", None) or {}).get(tag)
+            if variant is None:
+                continue
+            for field in ("image_path", "media_path", "storage_object_path", "storage_bucket"):
+                _set_if_present(variant, field, variant_data.get(field))
+
+    return applied
+
+
 def _phase_3a_build_or_resume_graph(
     project_dir: Path,
     *,
@@ -9483,7 +10104,20 @@ def _phase_3a_build_or_resume_graph(
         source_files=config.get("sourceFiles", []),
     )
 
+    media_snapshot: dict[str, Any] = {}
+    if had_existing:
+        try:
+            media_snapshot = _graph_media_snapshot(store.load())
+        except Exception as exc:
+            log_warn(f"phase_3a_media_snapshot_skipped: {type(exc).__name__}: {exc}")
+
     graph = parse_cc_output(project_dir, project_node)
+    media_restored = _apply_graph_media_snapshot(graph, media_snapshot)
+    if media_restored:
+        log_ok(
+            "Preserved uploaded/generated entity media across manifest graph rebuild "
+            f"({media_restored} field(s))"
+        )
     store.save(graph)
     # Sibling parser-seed file — see _write_parser_seed_sidecar docstring.
     _write_parser_seed_sidecar(store, graph)

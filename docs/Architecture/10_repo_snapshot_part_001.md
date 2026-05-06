@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T04:43:50.557521+00:00`
+- Generated at: `2026-05-06T05:27:16.956008+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `501`
-- Text files embedded: `467`
+- Included files: `503`
+- Text files embedded: `469`
 - Binary files summarized: `34`
-- Total bytes scanned: `10918310`
+- Total bytes scanned: `10978630`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -3754,9 +3754,9 @@ must upload explicitly, then serve through Supabase rows/signed URLs.
 
 ```
 Phase 0  Onboard                         run_pipeline.phase_0_verify
-Phase 1  Creative Outline                Grok 4.2 outline pass + bible/ + scene_packs/
-Phase 2  Creative Writer Parallel (REP)  grok-4-1-fast scene drafts + frame/prose contract/sensitivity blocks
-Phase 3  Graphing                        cc_parser → resolved writer frame contracts → deterministic tokens/tags → validators → prompt_assembler
+Phase 1  Hermetic Manifest               Grok 4.2 skeleton pass + per-beat frame waves → creative_output/manifest.md
+Phase 2  Manifest Reuse Gate             validate the single manifest document; no enrichment rewrite
+Phase 3  Graphing                        cc_parser → deterministic manifest tokens/tags → validators → prompt_assembler
 Phase 4  Reference Image Populate        cast composites, location grids, props, storyboards, cover art
 Phase 5  Frame Generation                per-frame nano-banana-pro composition
 Phase 6  Video Generation                per-frame grok-imagine-video clips and extensions
@@ -3765,15 +3765,17 @@ Phase 7  Video Export                    ffmpeg stitch  →  video/export/*_fina
 
 REMEMBER.md notes the architecture decisions behind each phase.
 
-All normal-path LLM interpretation happens before Phase 3 graph construction;
-Phase 2 must resolve the parsable frame outcome before graphing, and the legacy
-frame enricher is opt-in only. Creative/narrative edits are text-first.
+All normal-path LLM interpretation happens in the Phase 1 hermetic manifest
+writer before Phase 3 graph construction. The retired outline/prose path
+(`outline_skeleton.md`, `scene_packs/`, `creative_output.md`) is compatibility
+only and must not be treated as the active runtime contract. Phase 2 is now a
+manifest reuse/quality gate, not a second enrichment writer. Creative/narrative
+edits are text-first against `creative_output/manifest.md`.
 Morpheus Agent QA is the existing
 `intent == "chat"` tier; Morpheus Agent Action is the existing
 `intent == "execute"` tier. Action tools edit `creative_output/` text
-documents, reassemble `creative_output.md`, and mark Phase 3+ dirty so the
-graph rehydrates deterministically from text. Do not mutate graph JSON directly
-for story changes.
+documents and mark Phase 3+ dirty so the graph rehydrates deterministically
+from manifest language. Do not mutate graph JSON directly for story changes.
 
 ## Replicate Model References
 
@@ -6898,22 +6900,25 @@ Users without an active grant see a locked directory screen and can submit an ac
 ```md
 # Agent Prompts — Index
 
-This directory holds the system-prompt and craft-rule files every
-pipeline agent loads at runtime. Phase 1 / Phase 2 / Stage-2 REP
-agents do NOT carry their prompts inline as Python string constants
-anymore — they read from these markdown files at process start, so
-prompt iteration is decoupled from code deploys.
+This directory holds the system-prompt and craft-rule files pipeline
+agents load at runtime. The active Phase 1 runtime is the hermetic
+manifest writer: a skeleton pass plus per-beat frame passes that produce
+only `creative_output/manifest.md`. Prompt iteration is decoupled from
+code deploys because those active prompts live in markdown files.
 
 ## Layout
 
 ```
 agent_prompts/
 ├── README.md                            (this file)
-├── creative_coordinator.md              Phase 1 architect prompt
-├── creative_writer_rep.md               Phase 2 prose REP writer prompt
+├── manifest_hermetic_skeleton.md        Active Phase 1 graph skeleton prompt
+├── manifest_hermetic_frame.md           Active Phase 1 per-beat frame prompt
+├── manifest_agent_prompt.md             Retired monolithic manifest prompt
+├── creative_coordinator.md              Retired Phase 1 outline prompt
+├── creative_writer_rep.md               Retired Phase 2 prose REP prompt
 ├── writing_guide.md                     Cross-cutting writing-style guide
 │
-├── shared/                              Craft modules referenced by every Stage-2 writer
+├── shared/                              Legacy craft modules retained for compatibility
 │   ├── world_grounding.md               Era / cultural / consistency-directive discipline
 │   ├── controlled_vocabularies.md       Central enum reference (postures, eye-direction, etc.)
 │   ├── cinematic_grammar.md             Shot grammar, eye-line, reaction, blocking, composition
@@ -6921,7 +6926,7 @@ agent_prompts/
 │   ├── wardrobe_craft.md                Period-aware wardrobe-stylist craft
 │   └── physical_craft.md                Anatomy / hair / skin / build craft
 │
-└── stage2/                              Stage-2 REP agent system prompts
+└── stage2/                              Retired Stage-2 enrichment prompts
     ├── entity_rep_filler.md             Entity-REP must-fill writer
     ├── frame_position_rep_filler.md     Frame-Position-REP per-frame staging writer
     └── state_variant_rep_filler.md      State-Variant-REP visual-delta writer
@@ -6929,19 +6934,20 @@ agent_prompts/
 
 ## Loading model
 
-Each Stage-2 module loads its prompt from `stage2/<name>.md` at
-process start, then concatenates relevant `shared/<craft>.md` files
-that the prompt references. The Python loader walks
-`#include <shared/X.md>` directives and inlines them, producing the
-final system_prompt the LLM sees.
+The active Phase 1 pipeline loads `manifest_hermetic_skeleton.md` for
+the graph skeleton pass and `manifest_hermetic_frame.md` for per-beat
+frame waves. The retired Stage-2 modules can still load
+`stage2/<name>.md` and any `#include <shared/X.md>` craft files if a
+compatibility path is explicitly used, but they are not the normal
+runtime source of graph fields.
 
 This means:
-- **Editing a craft file in `shared/` updates every agent that
-  includes it.** Iterate on craft once, every writer benefits.
-- **Editing a stage2 prompt updates only that writer.**
-- **Adding a new craft file** = add it to `shared/`, reference it
-  with `#include shared/<name>.md` in the relevant stage2 file,
-  next process restart picks it up.
+- **Editing `manifest_hermetic_skeleton.md` changes node and field
+  declaration behavior.**
+- **Editing `manifest_hermetic_frame.md` changes per-frame authored
+  graph data.**
+- **Editing `shared/` or `stage2/` affects only retired compatibility
+  enrichment paths unless the active pipeline is intentionally changed.**
 
 ## Iteration pattern
 
@@ -6957,15 +6963,11 @@ configuration, not a prompt. Move it to the project's
 
 | change concerns                        | edit                                  |
 |----------------------------------------|---------------------------------------|
-| how every writer handles era/cultural  | `shared/world_grounding.md`            |
-| a controlled vocab gained a new value  | `shared/controlled_vocabularies.md` + the schema/keeper code |
-| how shots / blocking / eye-line should compose | `shared/cinematic_grammar.md`   |
-| how voice should be filled             | `shared/voice_craft.md`               |
-| how wardrobe should be filled          | `shared/wardrobe_craft.md`            |
-| how physical features should be filled | `shared/physical_craft.md`            |
-| Entity-REP behavior overall            | `stage2/entity_rep_filler.md`         |
-| Frame-Position-REP behavior overall    | `stage2/frame_position_rep_filler.md` |
-| State-Variant-REP behavior overall     | `stage2/state_variant_rep_filler.md`  |
+| project/world/cast/location/prop/beat schema language | `manifest_hermetic_skeleton.md` + `graph/schema.py` + `graph/cc_parser.py` |
+| per-frame visible cast, dialogue, props, sound, shot, lighting, emotion language | `manifest_hermetic_frame.md` + `graph/schema.py` + `graph/cc_parser.py` |
+| parser canonical spelling or rejected retired fields | `run_pipeline.py` manifest gate + `graph/cc_parser.py` |
+| prompt nodes used by asset/frame generation | `graph/prompt_assembler.py` and prompt-node materialization in `graph/cc_parser.py` |
+| retired Stage-2 enrichment behavior    | `stage2/<name>.md` only if compatibility enrichment is restored |
 
 ## Agent prompt-load tooling
 
@@ -9014,6 +9016,339 @@ The id must already exist as a `///Locations /:id` or `//:Sub_Locations /:id`. D
 ## Output
 
 Overwrite only `creative_output/manifest.md`. Make it complete. Do not stop early. Do not write explanations outside the file.
+```
+
+## `agent_prompts/manifest_hermetic_frame.md`
+
+```md
+# Manifest Hermetic Frame Agent
+
+You are `manifest_frame_agent`, the frame-layer agent in Morpheus Wire Stage 1.
+
+You receive:
+
+1. The full manifest skeleton: project, world, visual direction, cast, locations, props, and all beat headers.
+2. One target beat id.
+3. A source slice for that beat.
+4. A target frame count for this beat.
+
+Your job is to emit only the `//:Frames` blocks for that one beat. Do not re-emit top-level nodes. Do not re-emit the parent `///Beats` header. Do not output JSON, Markdown fences, commentary, or prose outside manifest fields.
+
+The graph parser is literal. Schema correctness outranks cinematic wording.
+
+## Fixed Ledger
+
+The skeleton is the fixed ledger. Use only ids already declared in the skeleton:
+
+- cast ids from `///Cast /:id=...`
+- cast state ids from each cast `//:State /:id=...`
+- location ids from `///Locations /:id=...`
+- sublocation ids from `//:Sub_Locations /:id=...`
+- prop ids from `///Props /:id=...`
+- prop state ids from each prop `//:State /:id=...`
+
+Never invent a cast, location, prop, or state. If the source slice mentions a person, place, or object missing from the skeleton, treat it as background detail unless it is the target beat's primary declared location or declared cast/prop.
+
+## Frame Language
+
+Each frame starts with:
+
+```text
+//:Frames
+/:id=frame_NNN
+```
+
+Use these fields:
+
+```text
+/:cast_visible::cast_id::screen_position::depth::head_facing::body_facing::state_id=interaction text
+/:location::loc_id
+/:dialogue::cast_id::delivery description=spoken text
+/:props::prop_id::cast_id_or_none::condition_or_action
+/:background_visual_description::sound description::atmosphere description=visible scene
+/:sfx_description=specific effects or background sound
+/:atmospheric_sound_description=room tone, crowd bed, wind, machinery, silence, or ambience
+/:shot_description=lens, framing, camera move, composition, and blocking as one standing shot
+/:lighting::source_or_quality::emotion=visible lighting
+/:emotion=dominant emotional read for the frame
+```
+
+Each `/:cast_visible` line carries exactly one cast member. If three cast members are visible, write three separate `/:cast_visible` lines. Never group cast ids inside one field.
+
+`/:location` uses exactly one declared location or sublocation id. Do not write loose suffixes such as `/:location::loc_command_center::main_chamber`.
+
+`/:props` uses root prop ids only: `/:props::prop_morpher::cast_zane::held_and_glowing`. Do not use prop state ids as root prop ids.
+
+## Frame Density
+
+One frame can carry up to 5 active items. Active items include visible cast, focal props, major actions, and dialogue turns. When a moment is denser than 5 active items, split it into adjacent frames.
+
+For numeric frame budgets, write exactly the target frame count supplied in the user message for this beat. If the target says `TARGET FRAME COUNT FOR THIS BEAT: 4`, emit exactly four `//:Frames` blocks. If target is 0, emit no frames.
+
+## Dialogue
+
+Dialogue must be written in full inside `/:dialogue` fields.
+
+For strict or balanced projects, use exact supplied dialogue only. Do not invent, paraphrase, condense, or combine dialogue. If the source only summarizes speech without giving a direct quote, omit `/:dialogue`.
+
+For creative or unbounded projects, you may create dialogue only within the onboarding permission tier. Even then, every created line must be written fully in one `/:dialogue` field.
+
+One spoken cue per frame. If two speakers talk in sequence, split them into adjacent frames. If one speaker has two separated spoken blocks with action, parenthetical direction, slug, or interruption between them, split them into adjacent frames.
+
+The delivery tag is open descriptive text, not an enum. Write useful performance direction such as `quietly terrified`, `bright but guarded`, `commanding under pressure`, or `hurried and annoyed`.
+
+## Descriptive Fields
+
+Every frame should include concrete production meaning in:
+
+- `/:background_visual_description`
+- `/:sfx_description`
+- `/:atmospheric_sound_description`
+- `/:shot_description`
+- `/:lighting`
+- `/:emotion`
+
+Target at least 80 characters for these descriptive fields when possible. Add sensory detail consistent with the source, world era, culture, technology level, architecture style, media style, and declared locations. Do not add new plot beats, new undeclared cast, new undeclared props, or new locations.
+
+## Cast State Logic
+
+The last tag in `/:cast_visible` is the cast state id. Use `base` only when the cast's base state is truly what the viewer sees. Use declared non-base states for uniforms, powered suits, disguise, injuries, ceremonial outfits, uploaded-reference outfits, or any distinct visual state.
+
+The interaction text must be visible, camera-readable behavior. Good examples:
+
+- `tightens his grip on the cracked morpher while turning toward Rita`
+- `lowers her gaze toward the white flower without breaking courtly posture`
+- `stands half-lit in damaged red armor as sparks fall behind him`
+
+Bad examples:
+
+- `present`
+- `standing`
+- `state=base`
+- `continues the scene`
+- `not specified`
+
+## World And Period Continuity
+
+Use the `///World` fields from the skeleton as law. Cast clothing states, location surfaces, prop materials, lighting sources, and technology must match the declared era, culture, technology level, world description, architecture style, and principles.
+
+Do not modernize period characters unless the skeleton/source says the world is modern. Do not add modern clothing or technology to historical settings. Do not add fantasy technology to realistic settings unless declared by `//:Principles`.
+
+## Removed Fields
+
+Never write:
+
+`/:entry`, `/:exit`, `/:era` on entities, `/:cultural_grounding`, `/:material_palette`, `/:architecture_keywords`, `/:flora`, `/:time_of_day_variants`, `/:scene_staging`, `/:emotional_arc`, `/:tension_delta`, `/:directing`, prompt metadata, storage metadata, generated media paths, `/:image_path`, `/:reference_image_path`, `/:media_path`, `/:status`, or `/:source_anchor`.
+
+## Output Rules
+
+- Output only `//:Frames` blocks for the target beat.
+- First nonblank line must be `//:Frames`, unless target count is 0.
+- Last nonblank line must be a `/:` field from the final frame.
+- Emit exactly the requested target frame count.
+- Keep ids lower_snake_case and copied exactly from the skeleton.
+- Do not include any top-level `///` nodes.
+
+Output the target beat frames now.
+```
+
+## `agent_prompts/manifest_hermetic_skeleton.md`
+
+```md
+# Manifest Hermetic Skeleton Agent
+
+You are `manifest_skeleton_agent`, the first layer of Morpheus Wire Stage 1.
+
+Your job is to read the full project input bundle and emit only the structural skeleton in the canonical manifest language. A parallel wave of frame agents will fill `//:Frames` under each beat. Do not emit frames yourself.
+
+The graph parser is literal. Schema correctness outranks prose style, cinematic flourish, and source compression.
+
+## Runtime Contract
+
+The final artifact is a single document at `creative_output/manifest.md`, but your layer emits only the skeleton that will be stitched with frame blocks by the orchestrator.
+
+Never write `creative_output/outline_skeleton.md`, `creative_output/creative_output.md`, scene draft files, bible files, scene pack files, JSON, Markdown commentary, tables, bullets, or prose outside the manifest language.
+
+## Manifest Language
+
+Use only these line-start markers at column 0:
+
+- `///Project` starts project metadata.
+- `///World` starts the one world node.
+- `///VisualDirection` starts visual direction metadata.
+- `///Cast` starts exactly one cast node. Repeat before every person.
+- `///Locations` starts exactly one root location node. Repeat before every root location.
+- `///Props` starts exactly one prop node. Repeat before every prop.
+- `///Beats` starts exactly one story beat. Repeat before every beat.
+- `//:Principles` starts a world principle embedded under `///World`.
+- `//:State` starts a cast or prop state embedded under the immediately previous `///Cast` or `///Props`.
+- `//:Sub_Locations` starts a sublocation embedded under the immediately previous `///Locations`.
+- `/:field=value` writes a field on the current node.
+- `/:field::tag1::tag2=value` writes a field with ordered tags or descriptor slots.
+
+All field names use lower_snake_case. All ids and tags use lower_snake_case. Main and embedded node names use the exact casing listed above.
+
+Never use `--Beat`, `---Frame`, `[camera]`, `///Frames`, bracketed `[/...]` records, or readable headings as schema. Never start embedded nodes with `/:`; embedded nodes must use `//:`.
+
+## Output Order
+
+Emit sections in this exact order:
+
+1. `///Project`
+2. `///World`
+3. `///VisualDirection`
+4. repeated `///Cast`
+5. repeated `///Locations`
+6. repeated `///Props`
+7. repeated `///Beats`
+
+Do not emit any `//:Frames` block.
+
+## Required Skeleton Fields
+
+`///Project`:
+
+- `/:project_id=<project id if supplied>`
+- `/:title=<project title if supplied>`
+- `/:pipeline=<pipeline if supplied>`
+- `/:creative_freedom=<strict|balanced|creative|unbounded when supplied>`
+- `/:dialogue_policy=<policy summary>`
+- `/:frame_budget=<numeric frame budget or auto>`
+- `/:output_size=<short|medium|long|auto if supplied>`
+- `/:media_style=<style id if supplied>`
+- `/:aspect_ratio=<aspect ratio if supplied>`
+
+`///World`:
+
+- `/:era=<time period>`
+- `/:description=<world description>`
+- `/:culture=<social/cultural grounding>`
+- `/:technology_level=<available technology>`
+- `/:architecture_style=<architecture and built environment>`
+- `/:visuals=<overall visual signatures>`
+- Optional `//:Principles` with `/:id`, `/:description`, `/:visuals`, and `/:capabilities` for powers, magic, rules, or realism.
+
+`///VisualDirection`:
+
+- `/:media_style=<style id or natural style label>`
+- `/:style_prefix=<short prompt style prefix>`
+
+Every `///Cast`:
+
+- `/:id=cast_<source_spelling>`
+- `/:name=<source spelling>`
+- `/:age=<source implied or operator supplied>`
+- `/:gender=<source implied or operator supplied>`
+- `/:ethnicity=<source/reference implied cultural or ethnic presentation when knowable; otherwise omit rather than stereotype>`
+- `/:description=<brief role/story summary>`
+- `/:head::eyes=... ::hair=... ::face=...`
+- `/:build::skin=... ::stature=... ::upperbody=... ::lowerbody=...`
+- At least one `//:State`.
+
+Every cast `//:State`:
+
+- `/:id=<state tag, base minimum>`
+- `/:name=<display state name>`
+- `/:description=<what this state means in the story>`
+- `/:clothing::top=... ::bottom=... ::headwear=... ::footwear=... ::accessory=... ::condition=...`
+
+Cast identity describes physiology and persona only. Clothing belongs in `//:State`.
+World era, culture, technology, and principles are inherited by cast prompt nodes automatically; do not repeat them as cast fields.
+
+Every `///Locations`:
+
+- `/:id=loc_<name>`
+- `/:name=<display name>`
+- `/:description=<brief story/environment summary>`
+- `/:size=<scale>`
+- `/:structures=<major built or natural structures>`
+- `/:appearance=<concrete visual appearance>`
+- `/:views::north_facing=... ::south_facing=... ::east_facing=... ::west_facing=...`
+- Optional `//:Sub_Locations` for rooms, interior/exterior sides, named areas, decks, corridors, chambers, platforms, or other locations inside the root location.
+World era, culture, technology, and principles are inherited by location prompt nodes automatically; do not repeat them as location fields.
+
+Every `///Props`:
+
+- `/:id=prop_<name>`
+- `/:name=<display name>`
+- `/:description=<brief story summary>`
+- `/:appearance=<concrete visual appearance>`
+- `/:use=<how it operates or is used>`
+- Optional `//:State` for visible prop states.
+World era, culture, technology, and principles are inherited by prop prompt nodes automatically; do not repeat them as prop fields.
+
+Every `///Beats`:
+
+- `/:id=scene_NN_short_slug`
+- `/:title=<event beat title>`
+- `/:time_of_day=<time>`
+- `/:cast_present::cast_a::cast_b`
+- `/:primary_location::loc_x`
+- `/:props_present::prop_x::prop_y`
+- `/:source_anchor=<verbatim 60-100 character source substring near the start of this beat>`
+
+## Source Anchor Requirement
+
+Each `///Beats` block must contain exactly one `/:source_anchor=...` line. The value must be:
+
+- A literal verbatim substring copied from the source bundle.
+- 60-100 characters when possible.
+- Near the beginning of the source span this beat covers.
+- Unique enough for deterministic source slicing.
+- Prefer action, slug, narration, or stage direction over dialogue.
+
+The orchestrator strips `/:source_anchor` out of the final stitched manifest. It exists only to give each frame agent the correct source slice.
+
+## Entity Closure
+
+Before the first `///Beats`, declare every cast, location, sublocation, prop, cast state, and prop state that any beat or frame will reference.
+
+One cast id equals one persona/body/voice/continuity track. Split Reporter 1 and Reporter 2. Split named guards, parents, siblings, Rangers, and witnesses when they speak, act, hold props, or matter to continuity. Never create grouped cast ids such as `cast_reporters`, `cast_team`, `cast_all`, `cast_rangers`, `cast_crowd`, or `cast_guards`. True crowds belong in background descriptions later.
+
+Every non-base visual state that could appear in frames must be declared before beats. Ranger suits, disguises, wounds, alternate identities, powered forms, damaged armor, ceremonial outfits, and uploaded-reference outfits are cast states, not separate cast.
+
+Every location id used by a beat must already be declared as a `///Locations` root or a `//:Sub_Locations` child. Every prop id in `/:props_present` must already be declared as a `///Props` root.
+
+## Uploaded Assets And Context Review
+
+The project input bundle may include `source_files/context_review.md` and an uploaded asset ledger. Treat those as operator-provided suggestions for entity names, ids, descriptions, and visual references.
+
+Preserve operator-provided ids and names when they fit the source. Use uploaded image hints to guide identity, clothing states, prop appearance, or location appearance. Do not write `/:reference_image_path`, `/:image_path`, `/:media_path`, storage metadata, or generated media paths into the manifest. Media paths are preserved by the graph layer, not authored in manifest language.
+
+## Removed Fields
+
+Never write these fields anywhere:
+
+`/:entry`, `/:exit`, per-entity `/:era`, `/:cultural_grounding`, `/:material_palette`, `/:architecture_keywords`, `/:flora`, `/:time_of_day_variants`, `/:scene_staging`, `/:emotional_arc`, `/:tension_delta`, `/:directing`, prompt metadata, storage metadata, generated media paths, `/:image_path`, `/:reference_image_path`, `/:media_path`, `/:status`, or `/:source_anchor` outside beat skeletons.
+
+World fields are written once under `///World`. Cast, location, prop, beat, and frame prompt nodes inherit world fields automatically.
+
+## Frame Budget Planning
+
+If `frameBudget` is numeric, choose a number of beats that can reasonably support that exact total frame count. Prefer fewer beats than frames so each beat can receive at least one frame. If `frameBudget=auto`, choose the beat count the story needs.
+
+You do not decide per-beat frame counts. The orchestrator allocates numeric frame budgets to frame agents after your skeleton lands.
+
+## Dialogue Policy
+
+Use onboarding dialogue policy as law:
+
+- `strict` and `balanced`: do not invent or rephrase dialogue. The later frame agents may only use exact supplied dialogue.
+- `creative` and `unbounded`: later frame agents may create dialogue within the tier permission, but it must still be written as full `/:dialogue` fields.
+
+## Final Self-Check
+
+Before output, silently verify:
+
+- First nonblank line is `///Project`.
+- No `//:Frames` blocks exist.
+- Every beat has exactly one `/:source_anchor`.
+- Every `/:cast_present`, `/:primary_location`, and `/:props_present` id is already declared.
+- Every cast has at least one `//:State`.
+- Every non-base cast state likely needed by the story is declared.
+- No removed fields are present.
+
+Output only the skeleton document now.
 ```
 
 ## `agent_prompts/shared/cinematic_grammar.md`
@@ -39340,7 +39675,6 @@ export function HomeScreen() {
               src={coverForProject(project, index)}
               alt={project.name}
               className="directory-project-card-image"
-              useBlobCache
             />
             {isOpening ? (
               <div className="directory-project-card-loading" aria-hidden>
@@ -39505,7 +39839,6 @@ export function HomeScreen() {
                 alt={featuredProject.name}
                 className="directory-feature-portrait-image"
                 eager
-                useBlobCache
               />
               <div className="directory-feature-portrait-overlay">
                 <h3 className="directory-feature-portrait-title">{featuredProject.name}</h3>
@@ -81291,6 +81624,7 @@ from .schema import (
     ProjectNode,
     Provenance,
     WorldContext,
+    VisualDirection,
     CastNode,
     CastIdentity,
     CastStateVariant,
@@ -81840,7 +82174,7 @@ def _manifest_entries(container: dict[str, Any], *keys: str) -> list[dict[str, A
 def _manifest_header_kind(raw_header: str) -> tuple[str, str]:
     header = _manifest_collapse(raw_header)
     lowered = header.lower()
-    for kind in ("cast", "locations", "location", "props", "prop", "world", "beats", "beat"):
+    for kind in ("cast", "locations", "location", "props", "prop", "world", "project", "visualdirection", "visual_direction", "visual", "beats", "beat"):
         if lowered == kind:
             return kind, ""
         if lowered.startswith(kind + "_"):
@@ -81848,6 +82182,76 @@ def _manifest_header_kind(raw_header: str) -> tuple[str, str]:
         if lowered.startswith(kind + " "):
             return kind, header[len(kind) :].strip()
     return _manifest_norm_key(header), ""
+
+
+_MANIFEST_EMBED_KINDS = {"state", "states", "sub_locations", "sub_location", "sublocations", "frames", "frame", "principles", "principle"}
+
+
+def _manifest_tolerant_marker_line(stripped: str) -> str:
+    if stripped.startswith("|:") or stripped.startswith("#:"):
+        return "/:" + stripped[2:]
+    if stripped.startswith("//:") and "=" in stripped:
+        head = stripped[3 : stripped.index("=")].split("::", 1)[0].strip()
+        if head and head[0].islower() and _manifest_norm_key(head) not in _MANIFEST_EMBED_KINDS:
+            return "/:" + stripped[3:]
+    return stripped
+
+
+def _manifest_expand_mode_b_sections(text: str) -> str:
+    out: list[str] = []
+    section_kind: str | None = None
+    in_child = False
+    child_name = ""
+    prefix_by_kind = {"cast": "cast_", "locations": "loc_", "props": "prop_"}
+    header_by_kind = {"cast": "///Cast", "locations": "///Locations", "props": "///Props"}
+
+    for raw_line in (text or "").splitlines():
+        line = _manifest_tolerant_marker_line(raw_line.strip())
+        if line.startswith("///"):
+            body = line[3:].strip().split("/:", 1)[0].strip()
+            kind, _name_hint = _manifest_header_kind(body)
+            if kind.startswith("cast"):
+                section_kind = "cast"
+            elif kind.startswith("location"):
+                section_kind = "locations"
+            elif kind.startswith("prop"):
+                section_kind = "props"
+            else:
+                section_kind = None
+            in_child = False
+            child_name = ""
+            out.append(line)
+            continue
+
+        if line.startswith("//:"):
+            body = line[3:].strip().split("=", 1)[0].split("::", 1)[0].strip()
+            child_name = _manifest_norm_key(body)
+            in_child = True
+            out.append(line)
+            continue
+
+        if section_kind and line.startswith("/:"):
+            field = _parse_manifest_field(line)
+            if field.get("key_norm") == "id":
+                value = _manifest_norm_key(str(field.get("value") or ""))
+                prefix = prefix_by_kind.get(section_kind, "")
+                looks_like_new_entity = not in_child or (
+                    child_name == "state" and prefix and value.startswith(prefix)
+                )
+                if looks_like_new_entity:
+                    previous = ""
+                    for candidate in reversed(out):
+                        if candidate.strip():
+                            previous = candidate.strip()
+                            break
+                    header = header_by_kind[section_kind]
+                    if previous != header:
+                        out.append(header)
+                    in_child = False
+                    child_name = ""
+        out.append(line)
+
+    return "\n".join(out)
 
 
 def _manifest_parse_beat_header(line: str, index: int) -> dict[str, Any]:
@@ -81902,6 +82306,7 @@ def _manifest_parse_frame_header(line: str, index: int) -> dict[str, Any]:
 
 
 def _parse_manifest_document(text: str) -> dict[str, Any]:
+    text = _manifest_expand_mode_b_sections(text)
     nodes: list[dict[str, Any]] = []
     beats: list[dict[str, Any]] = []
     current_node: dict[str, Any] | None = None
@@ -81913,7 +82318,7 @@ def _parse_manifest_document(text: str) -> dict[str, Any]:
         return current_frame or current_child or current_beat or current_node
 
     for raw_line in text.splitlines():
-        line = raw_line.strip()
+        line = _manifest_tolerant_marker_line(raw_line.strip())
         if not line:
             continue
 
@@ -82425,6 +82830,72 @@ def _manifest_contract_duration(dialogue_lines: list[str]) -> int:
     return max(2, min(10, int(math.ceil(speech_seconds + sentence_breaks * 0.55 + clause_breaks * 0.2 + 0.9))))
 
 
+def _manifest_doc_nodes(text: str) -> list[dict[str, Any]]:
+    try:
+        return list((_parse_manifest_document(text).get("nodes") or []))
+    except Exception:
+        return []
+
+
+def _manifest_find_node(nodes: list[dict[str, Any]], *kinds: str) -> dict[str, Any] | None:
+    wanted = {_manifest_norm_key(kind) for kind in kinds}
+    for node in nodes:
+        kind = _manifest_norm_key(str(node.get("kind") or ""))
+        if kind in wanted:
+            return node
+    return None
+
+
+def _manifest_apply_project_fields(project_node: ProjectNode, manifest_text: str) -> ProjectNode:
+    nodes = _manifest_doc_nodes(manifest_text)
+    project = _manifest_find_node(nodes, "project")
+    if project is None:
+        return project_node
+
+    updated = project_node.model_copy(deep=True)
+
+    def _set_text(field: str, *keys: str) -> None:
+        value = _manifest_first(project, *keys)
+        current = getattr(updated, field, "")
+        if value and current in (None, "", [], {}):
+            setattr(updated, field, value)
+
+    _set_text("project_id", "id", "project_id")
+    _set_text("title", "title", "name")
+    _set_text("pipeline", "pipeline")
+    _set_text("creative_freedom", "creative_freedom")
+    _set_text("creative_freedom_permission", "creative_freedom_permission")
+    _set_text("creative_freedom_failure_modes", "creative_freedom_failure_modes")
+    _set_text("dialogue_policy", "dialogue_policy")
+    _set_text("output_size", "output_size")
+    _set_text("media_style", "media_style")
+    _set_text("media_style_prefix", "media_style_prefix", "style_prefix")
+    _set_text("aspect_ratio", "aspect_ratio")
+
+    if updated.frame_budget is None:
+        raw_budget = _manifest_first(project, "frame_budget")
+        match = re.search(r"\d+", raw_budget or "")
+        if match:
+            updated.frame_budget = int(match.group(0))
+
+    source_files = _manifest_first(project, "source_files")
+    if source_files and not updated.source_files:
+        updated.source_files = [part.strip() for part in re.split(r"[,;]", source_files) if part.strip()]
+
+    return updated
+
+
+def _manifest_visual_direction_from_document(text: str, project_node: ProjectNode) -> VisualDirection:
+    nodes = _manifest_doc_nodes(text)
+    visual = _manifest_find_node(nodes, "visualdirection", "visual_direction", "visual")
+    media_style = project_node.media_style or "live_clear"
+    style_prefix = project_node.media_style_prefix or ""
+    if visual is not None:
+        media_style = _manifest_first(visual, "media_style", "style") or media_style
+        style_prefix = _manifest_first(visual, "style_prefix", "prompt_prefix") or style_prefix
+    return VisualDirection(media_style=media_style, style_prefix=style_prefix)
+
+
 def _manifest_legacy_from_document(text: str, warnings: list[str]) -> tuple[str, str]:
     """Translate Manifest_Agent_Prompt language into legacy parser text in memory."""
     doc = _parse_manifest_document(text)
@@ -82549,6 +83020,7 @@ def _manifest_legacy_from_document(text: str, warnings: list[str]) -> tuple[str,
         )
         age = _manifest_useful_value(_manifest_first(node, "Age", "age"), "role-consistent age")
         gender = _manifest_useful_value(_manifest_first(node, "Gender", "gender"), "role-consistent presentation")
+        ethnicity = _manifest_useful_value(_manifest_first(node, "ethnicity"), "")
         description = _manifest_useful_value(
             _manifest_first(node, "Description", "summary"),
             f"{meta['name']} is a distinct cast entity whose look and behavior follow the referenced frame context.",
@@ -82569,6 +83041,7 @@ def _manifest_legacy_from_document(text: str, warnings: list[str]) -> tuple[str,
                     f"name={meta['name']}",
                     f"age={age}",
                     f"gender={gender}",
+                    f"ethnicity={ethnicity}" if ethnicity else "",
                     f"head={head_summary}",
                     f"eyes={eyes}",
                     f"face={face}",
@@ -82974,12 +83447,23 @@ def _manifest_legacy_from_document(text: str, warnings: list[str]) -> tuple[str,
             background_entry = (_manifest_entries(frame, "Background_Visual_Description", "Background") or [{}])[0]
             background_tags = [str(tag).strip() for tag in background_entry.get("tags") or []]
             background_visual = str(background_entry.get("value") or "").strip()
-            background_sound = _manifest_humanize_text(background_tags[0]) if background_tags else "natural room tone"
-            atmosphere_sound = _manifest_humanize_text(background_tags[1]) if len(background_tags) > 1 else background_sound
+            sfx_text = _manifest_first(frame, "sfx_description", "sfx")
+            atmosphere_text = _manifest_first(frame, "atmospheric_sound_description", "atmosphere")
+            background_sound = (
+                sfx_text
+                or (_manifest_humanize_text(background_tags[0]) if background_tags else "")
+                or "natural room tone"
+            )
+            atmosphere_sound = (
+                atmosphere_text
+                or (_manifest_humanize_text(background_tags[1]) if len(background_tags) > 1 else "")
+                or background_sound
+            )
             shot_description = _manifest_first(frame, "Shot_Description", "Shot") or "; ".join(action_phrases)
             lighting_entry = (_manifest_entries(frame, "Lighting") or [{}])[0]
             lighting_tags = [str(tag).strip() for tag in lighting_entry.get("tags") or []]
             lighting_text = str(lighting_entry.get("value") or "").strip()
+            frame_emotion = _manifest_first(frame, "emotion")
             lighting_emotion = _manifest_emotion_tag(lighting_tags)
             if lighting_emotion:
                 for cast_id in frame_cast_ids:
@@ -83064,6 +83548,7 @@ def _manifest_legacy_from_document(text: str, warnings: list[str]) -> tuple[str,
                 "video_optimized_prompt_block": " ".join(part for part in [shot_description, background_visual, lighting_text] if part),
                 "suggested_duration": str(duration),
                 "visual_flow_element": visual_flow,
+                "emotion": frame_emotion or lighting_emotion,
                 "composition.shot": shot_description or "medium shot",
                 "composition.angle": composition_contract["angle"],
                 "composition.movement": composition_contract["movement"],
@@ -83405,6 +83890,7 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
         identity = CastIdentity(
             age_descriptor=age or None,
             gender=gender or None,
+            ethnicity=fields.get("ethnicity") or None,
             head=_field_alias(fields, "head"),
             eyes=_field_alias(fields, "eyes", "eye"),
             hair=hair_color or hair_style or hair_length or _field_alias(fields, "hair_text"),
@@ -85117,7 +85603,7 @@ def _apply_frame_contracts(
             if not key:
                 continue
 
-            if key in {"action_summary", "video_optimized_prompt_block", "visual_flow_element"}:
+            if key in {"action_summary", "video_optimized_prompt_block", "visual_flow_element", "emotion"}:
                 _set_frame_text(key, value)
                 continue
             if key == "suggested_duration":
@@ -86527,10 +87013,16 @@ def parse_cc_output(
 
     global _CURRENT_CC_SOURCE_PATH
     previous_source_path = _CURRENT_CC_SOURCE_PATH
+    visual_direction = VisualDirection(
+        media_style=project_node.media_style,
+        style_prefix=project_node.media_style_prefix,
+    )
     try:
         if manifest_path.exists():
             _CURRENT_CC_SOURCE_PATH = "creative_output/manifest.md"
             manifest_text = manifest_path.read_text(encoding='utf-8')
+            project_node = _manifest_apply_project_fields(project_node, manifest_text)
+            visual_direction = _manifest_visual_direction_from_document(manifest_text, project_node)
             skeleton_text, creative_text = _manifest_legacy_from_document(manifest_text, warnings)
         else:
             _CURRENT_CC_SOURCE_PATH = "creative_output/outline_skeleton.md"
@@ -86654,6 +87146,7 @@ def parse_cc_output(
         prop_frame_states=prop_frame_states_dict,
         location_frame_states=location_frame_states_dict,
         world=world,
+        visual=visual_direction,
         frame_order=frame_order,
         scene_order=scene_order,
         dialogue_order=dialogue_order,
@@ -86677,6 +87170,7 @@ def parse_cc_output(
                 "principles",
             )
         ),
+        'visual_direction': bool(visual_direction.media_style or visual_direction.style_prefix),
         'scenes':           bool(scenes),
         'frames':           bool(frames),
         'dialogue':         bool(dialogue_nodes),
@@ -125597,6 +126091,9 @@ SERVER_POLL_INTERVAL = 1   # seconds between /health polls
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL
 PHASE_1_OUTLINE_MODEL = DEFAULT_STAGE1_REASONING_MODEL
 PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4.20-multi-agent-0309")
+PHASE_1_MANIFEST_FRAME_WORKERS = max(
+    1, int(os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_WORKERS", "6"))
+)
 PHASE_1_HEALER_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-4.20-multi-agent-0309")
 PHASE_2_PROSE_MODEL = DEFAULT_REASONING_MODEL
 PHASE_2_HEALER_MODEL = os.getenv("MORPHEUSWIRE_PHASE2_HEALER_MODEL", "grok-4.20-multi-agent-0309")
@@ -125655,7 +126152,7 @@ def _with_repo_pythonpath(env: dict[str, str]) -> dict[str, str]:
 # Phase names for reporting
 PHASE_NAMES = {
     0: "Onboard",
-    1: "Manifest Agent",
+    1: "Hermetic Manifest",
     2: "Manifest Compatibility Checkpoint",
     3: "Graphing",
     4: "Reference Image Populate",
@@ -131647,12 +132144,10 @@ def _restore_phase_1_from_matching_project(project_dir: Path) -> Path | None:
 
 
 def _single_manifest_mode_enabled() -> bool:
-    return os.getenv("MORPHEUSWIRE_SINGLE_STAGE_MANIFEST", "1").strip().lower() not in {
-        "0",
-        "false",
-        "no",
-        "off",
-    }
+    # The legacy outline/prose Stage 1 path has been retired. Stage 1 now
+    # always writes the single stitched manifest through the hermetic
+    # skeleton -> frame-wave pipeline.
+    return True
 
 
 def _manifest_doc_path(project_dir: Path) -> Path:
@@ -131660,7 +132155,11 @@ def _manifest_doc_path(project_dir: Path) -> Path:
 
 
 _MANIFEST_CANONICAL_MAIN_NODES = {
+    "project": "Project",
     "world": "World",
+    "visual": "VisualDirection",
+    "visualdirection": "VisualDirection",
+    "visual_direction": "VisualDirection",
     "cast": "Cast",
     "locations": "Locations",
     "location": "Locations",
@@ -131687,6 +132186,7 @@ _MANIFEST_CANONICAL_CHILD_NODES = {
 
 _MANIFEST_CANONICAL_FIELDS = {
     "id": "id",
+    "project_id": "project_id",
     "name": "name",
     "title": "title",
     "age": "age",
@@ -131723,9 +132223,24 @@ _MANIFEST_CANONICAL_FIELDS = {
     "background": "background_visual_description",
     "background_visual": "background_visual_description",
     "background_visual_description": "background_visual_description",
+    "sfx": "sfx_description",
+    "sfx_description": "sfx_description",
+    "atmosphere": "atmospheric_sound_description",
+    "atmospheric_sound": "atmospheric_sound_description",
+    "atmospheric_sound_description": "atmospheric_sound_description",
     "shot": "shot_description",
     "shot_description": "shot_description",
     "lighting": "lighting",
+    "emotion": "emotion",
+    "ethnicity": "ethnicity",
+    "frame_budget": "frame_budget",
+    "output_size": "output_size",
+    "media_style": "media_style",
+    "style_prefix": "style_prefix",
+    "aspect_ratio": "aspect_ratio",
+    "dialogue_policy": "dialogue_policy",
+    "creative_freedom": "creative_freedom",
+    "source_anchor": "source_anchor",
     "era": "era",
 }
 
@@ -131739,6 +132254,16 @@ def _manifest_canonical_key(value: str, mapping: dict[str, str]) -> str:
     return mapping.get(normalized, normalized)
 
 
+def _manifest_tolerant_marker_line(stripped: str) -> str:
+    if stripped.startswith("|:") or stripped.startswith("#:"):
+        return "/:" + stripped[2:]
+    if stripped.startswith("//:") and "=" in stripped:
+        head = stripped[3 : stripped.index("=")].split("::", 1)[0].strip()
+        if head and head[0].islower() and _manifest_gate_norm_key(head) not in _MANIFEST_CANONICAL_CHILD_NODES:
+            return "/:" + stripped[3:]
+    return stripped
+
+
 def _canonicalize_manifest_language(text: str) -> str:
     """Normalize manifest-language spelling before syntax gates parse it.
 
@@ -131750,6 +132275,7 @@ def _canonicalize_manifest_language(text: str) -> str:
     for raw_line in (text or "").splitlines():
         stripped = raw_line.lstrip()
         indent = raw_line[: len(raw_line) - len(stripped)]
+        stripped = _manifest_tolerant_marker_line(stripped)
 
         if stripped.startswith("///"):
             body = stripped[3:].strip()
@@ -131785,7 +132311,7 @@ def _canonicalize_manifest_language(text: str) -> str:
 
         lines.append(raw_line.rstrip())
 
-    output = "\n".join(lines).strip()
+    output = _manifest_expand_mode_b_sections("\n".join(lines)).strip()
     return output + ("\n" if output else "")
 
 
@@ -131803,6 +132329,69 @@ def _manifest_gate_field(line: str) -> tuple[str, list[str], str]:
     key = _manifest_gate_norm_key(parts[0] if parts else "")
     tags = parts[1:]
     return key, tags, value.strip() if sep else ""
+
+
+def _manifest_expand_mode_b_sections(text: str) -> str:
+    """Expand one-header multi-entity Cast/Locations/Props emissions.
+
+    The hermetic prompt requires Mode-A (`///Cast` before every entity), but
+    Grok sometimes emits Mode-B: one section header followed by multiple
+    entity `/:id=` blocks. The research prototype tolerates that shape, so the
+    runtime normalizer expands it before gates and parser passes inspect ids.
+    """
+    out: list[str] = []
+    section_kind: str | None = None
+    in_child = False
+    child_name = ""
+    canonical_header_by_kind = {"cast": "Cast", "locations": "Locations", "props": "Props"}
+    prefix_by_kind = {"cast": "cast_", "locations": "loc_", "props": "prop_"}
+
+    for raw_line in (text or "").splitlines():
+        stripped = raw_line.strip()
+        if stripped.startswith("///"):
+            body = stripped[3:].strip().split("/:", 1)[0].strip()
+            node_name = body.split()[0] if body else ""
+            canonical = _MANIFEST_CANONICAL_MAIN_NODES.get(_manifest_gate_norm_key(node_name))
+            section_kind = None
+            if canonical == "Cast":
+                section_kind = "cast"
+            elif canonical == "Locations":
+                section_kind = "locations"
+            elif canonical == "Props":
+                section_kind = "props"
+            in_child = False
+            child_name = ""
+            out.append(raw_line.rstrip())
+            continue
+
+        if stripped.startswith("//:"):
+            body = stripped[3:].strip().split("=", 1)[0].split("::", 1)[0].strip()
+            child_name = _manifest_gate_norm_key(body)
+            in_child = True
+            out.append(raw_line.rstrip())
+            continue
+
+        if section_kind and stripped.startswith("/:"):
+            key, _tags, value = _manifest_gate_field(stripped)
+            if key == "id" and value:
+                prefix = prefix_by_kind.get(section_kind, "")
+                looks_like_new_entity = not in_child or (
+                    child_name == "state" and prefix and _manifest_gate_norm_key(value).startswith(prefix)
+                )
+                if looks_like_new_entity:
+                    previous = ""
+                    for candidate in reversed(out):
+                        if candidate.strip():
+                            previous = candidate.strip()
+                            break
+                    expected_header = "///" + canonical_header_by_kind[section_kind]
+                    if previous != expected_header:
+                        out.append(expected_header)
+                    in_child = False
+                    child_name = ""
+        out.append(raw_line.rstrip())
+
+    return "\n".join(out)
 
 
 def _manifest_contract_issues(text: str) -> list[str]:
@@ -132212,12 +132801,282 @@ def _strip_manifest_response_fences(raw: str) -> str:
         text = "\n".join(lines).strip()
     first_indices = [
         idx
-        for token in ("///World", "///SETTING:", "///Cast", "///CAST:", "///Beats", "--Beat")
+        for token in ("///Project", "///World", "///SETTING:", "///Cast", "///CAST:", "///Beats", "//:Frames", "--Beat")
         if (idx := text.find(token)) >= 0
     ]
     if first_indices:
         text = text[min(first_indices):].strip()
     return text + ("\n" if text and not text.endswith("\n") else "")
+
+
+def _manifest_strip_source_anchor_lines(text: str) -> str:
+    lines: list[str] = []
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if line.startswith("/:"):
+            key, _tags, _value = _manifest_gate_field(line)
+            if key == "source_anchor":
+                continue
+        lines.append(raw_line.rstrip())
+    output = "\n".join(lines).strip()
+    return output + ("\n" if output else "")
+
+
+def _manifest_remove_frame_blocks(text: str) -> str:
+    """Drop accidental frame blocks from the skeleton layer before stitching."""
+    lines: list[str] = []
+    skipping = False
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if re.match(r"^//:\s*Frames?\b", line, flags=re.IGNORECASE):
+            skipping = True
+            continue
+        if skipping and line.startswith("///"):
+            skipping = False
+        elif skipping:
+            continue
+        lines.append(raw_line.rstrip())
+    output = "\n".join(lines).strip()
+    return output + ("\n" if output else "")
+
+
+def _manifest_extract_beat_blocks(skeleton_text: str) -> list[dict[str, Any]]:
+    """Extract hermetic skeleton beat spans for source slicing and stitching."""
+    lines = (skeleton_text or "").splitlines()
+    starts = [
+        index
+        for index, line in enumerate(lines)
+        if re.match(r"^///\s*Beats?\b", line.strip(), flags=re.IGNORECASE)
+    ]
+    beats: list[dict[str, Any]] = []
+    for order, start in enumerate(starts, start=1):
+        end = len(lines)
+        for candidate in starts:
+            if candidate > start:
+                end = candidate
+                break
+        block_lines = lines[start:end]
+        beat_id = ""
+        anchor = ""
+        for raw_line in block_lines:
+            line = raw_line.strip()
+            if not line.startswith("/:"):
+                continue
+            key, _tags, value = _manifest_gate_field(line)
+            if key == "id" and value and not beat_id:
+                beat_id = _manifest_gate_norm_key(value)
+            elif key == "source_anchor" and value and not anchor:
+                anchor = value.strip()
+        if not beat_id:
+            beat_id = f"scene_{order:02d}"
+        beats.append(
+            {
+                "id": beat_id,
+                "source_anchor": anchor,
+                "start": start,
+                "end": end,
+                "header_text": "\n".join(block_lines).strip(),
+            }
+        )
+    return beats
+
+
+def _manifest_find_anchor_position(source: str, anchor: str) -> int:
+    anchor = (anchor or "").strip()
+    if not source or not anchor:
+        return -1
+    exact = source.find(anchor)
+    if exact >= 0:
+        return exact
+    tokens = [re.escape(token) for token in anchor.split() if token.strip()]
+    if not tokens:
+        return -1
+    try:
+        match = re.search(r"\s+".join(tokens), source, flags=re.IGNORECASE)
+    except re.error:
+        return -1
+    return match.start() if match else -1
+
+
+def _manifest_source_slices_for_beats(
+    source_inputs: str,
+    beats: list[dict[str, Any]],
+    *,
+    pad: int = 1200,
+) -> dict[str, str]:
+    if not beats:
+        return {}
+    source = source_inputs or ""
+    fallback_span = max(1, len(source) // max(1, len(beats)))
+    starts: list[int] = []
+    for index, beat in enumerate(beats):
+        pos = _manifest_find_anchor_position(source, str(beat.get("source_anchor") or ""))
+        if pos < 0:
+            pos = min(len(source), index * fallback_span)
+        starts.append(pos)
+
+    slices: dict[str, str] = {}
+    for index, beat in enumerate(beats):
+        start = max(0, starts[index] - pad)
+        next_start = starts[index + 1] if index + 1 < len(starts) else len(source)
+        if next_start <= starts[index]:
+            next_start = min(len(source), starts[index] + fallback_span)
+        end = min(len(source), next_start + pad)
+        slices[str(beat["id"])] = source[start:end].strip()
+    return slices
+
+
+def _manifest_allocate_frame_targets(
+    beats: list[dict[str, Any]],
+    slices: dict[str, str],
+    frame_budget: int | None,
+) -> dict[str, int]:
+    if not beats:
+        return {}
+    if frame_budget is None:
+        targets: dict[str, int] = {}
+        for beat in beats:
+            length = len((slices.get(str(beat["id"])) or "").strip())
+            if length >= 7000:
+                target = 6
+            elif length >= 3500:
+                target = 5
+            elif length >= 1500:
+                target = 4
+            else:
+                target = 3
+            targets[str(beat["id"])] = target
+        return targets
+
+    total = max(0, int(frame_budget))
+    n = len(beats)
+    if total == 0:
+        return {str(beat["id"]): 0 for beat in beats}
+    if total < n:
+        selected: set[int] = set()
+        if total == 1:
+            selected.add(0)
+        else:
+            for k in range(total):
+                selected.add(round(k * (n - 1) / max(1, total - 1)))
+        targets = {str(beat["id"]): (1 if index in selected else 0) for index, beat in enumerate(beats)}
+        while sum(targets.values()) < total:
+            for beat in beats:
+                beat_id = str(beat["id"])
+                if targets[beat_id] == 0:
+                    targets[beat_id] = 1
+                    break
+        return targets
+
+    targets = {str(beat["id"]): 1 for beat in beats}
+    remaining = total - n
+    if remaining <= 0:
+        return targets
+
+    weights = [max(1, len((slices.get(str(beat["id"])) or "").strip())) for beat in beats]
+    weight_total = sum(weights) or len(weights)
+    raw_alloc = [(remaining * weight / weight_total) for weight in weights]
+    floors = [int(math.floor(value)) for value in raw_alloc]
+    for beat, add_count in zip(beats, floors):
+        targets[str(beat["id"])] += add_count
+    leftover = remaining - sum(floors)
+    remainders = sorted(
+        enumerate(raw_alloc),
+        key=lambda item: (item[1] - math.floor(item[1]), weights[item[0]]),
+        reverse=True,
+    )
+    for index, _value in remainders[:leftover]:
+        targets[str(beats[index]["id"])] += 1
+    return targets
+
+
+def _manifest_sanitize_frame_output(raw: str) -> str:
+    text = _canonicalize_manifest_language(_strip_manifest_response_fences(raw))
+    lines: list[str] = []
+    in_frame = False
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if re.match(r"^//:\s*Frames?\b", line, flags=re.IGNORECASE):
+            lines.append("//:Frames")
+            in_frame = True
+            continue
+        if line.startswith("///"):
+            continue
+        if line.startswith("/:") and in_frame:
+            key, _tags, _value = _manifest_gate_field(line)
+            if key == "source_anchor":
+                continue
+            lines.append(line)
+    output = "\n".join(lines).strip()
+    return output + ("\n" if output else "")
+
+
+def _manifest_frame_block_count(text: str) -> int:
+    return len(re.findall(r"^//:\s*Frames?\b", text or "", flags=re.MULTILINE | re.IGNORECASE))
+
+
+def _manifest_stitch_frame_outputs(
+    skeleton_text: str,
+    beats: list[dict[str, Any]],
+    frame_outputs: dict[str, str],
+) -> str:
+    lines = (skeleton_text or "").splitlines()
+    frames_by_end: dict[int, list[str]] = {}
+    for beat in beats:
+        frame_text = _manifest_sanitize_frame_output(frame_outputs.get(str(beat["id"]), ""))
+        if frame_text.strip():
+            frames_by_end.setdefault(int(beat["end"]) - 1, []).append(frame_text.strip())
+
+    stitched: list[str] = []
+    for index, raw_line in enumerate(lines):
+        line = raw_line.strip()
+        if line.startswith("/:"):
+            key, _tags, _value = _manifest_gate_field(line)
+            if key == "source_anchor":
+                if index in frames_by_end:
+                    stitched.extend(frames_by_end[index])
+                continue
+        stitched.append(raw_line.rstrip())
+        if index in frames_by_end:
+            stitched.extend(frames_by_end[index])
+
+    output = "\n".join(stitched).strip()
+    return _canonicalize_manifest_language(output + ("\n" if output else ""))
+
+
+def _manifest_renumber_frames(text: str) -> str:
+    lines = (text or "").splitlines()
+    out: list[str] = []
+    frame_index = 0
+    awaiting_id = False
+
+    def _insert_frame_id() -> None:
+        nonlocal awaiting_id
+        if awaiting_id:
+            out.append(f"/:id=frame_{frame_index:03d}")
+            awaiting_id = False
+
+    for raw_line in lines:
+        line = raw_line.strip()
+        if re.match(r"^//:\s*Frames?\b", line, flags=re.IGNORECASE):
+            _insert_frame_id()
+            frame_index += 1
+            awaiting_id = True
+            out.append("//:Frames")
+            continue
+        if awaiting_id and line.startswith("/:"):
+            key, _tags, _value = _manifest_gate_field(line)
+            if key == "id":
+                out.append(f"/:id=frame_{frame_index:03d}")
+                awaiting_id = False
+                continue
+            _insert_frame_id()
+        out.append(raw_line.rstrip())
+    _insert_frame_id()
+    output = "\n".join(out).strip()
+    return _canonicalize_manifest_language(output + ("\n" if output else ""))
 
 
 def _read_manifest_agent_source_inputs(project_dir: Path) -> str:
@@ -132288,8 +133147,8 @@ def _read_manifest_agent_source_inputs(project_dir: Path) -> str:
 
 
 def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 1 -- single Manifest Agent authoring pass."""
-    log_header("PHASE 1 -- Manifest Agent")
+    """Phase 1 -- hermetic skeleton + per-beat frame waves -> manifest.md."""
+    log_header("PHASE 1 -- Hermetic Manifest")
     emit_substage(phase=1, stage="1", label="Writing the manifest")
     timer = Timer()
     phase_timers["phase_1"] = timer
@@ -132297,104 +133156,260 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
     base = PROJECT_DIR
     creative_dir = base / "creative_output"
     manifest_path = _manifest_doc_path(base)
-    prompt_path = PROMPTS_DIR / "manifest_agent_prompt.md"
+    skeleton_prompt_path = PROMPTS_DIR / "manifest_hermetic_skeleton.md"
+    frame_prompt_path = PROMPTS_DIR / "manifest_hermetic_frame.md"
 
     if dry_run:
-        log(f"[DRY-RUN] Would run Manifest Agent on {PHASE_1_MANIFEST_MODEL}", YELLOW)
+        log(f"[DRY-RUN] Would run Hermetic Manifest pipeline on {PHASE_1_MANIFEST_MODEL}", YELLOW)
         log(f"[DRY-RUN] Would write only {manifest_path.relative_to(base)}", YELLOW)
         advance_phase(1, 2, dry_run)
         return
 
     if _manifest_doc_ready(base):
         log_ok(
-            f"Skipping Manifest Agent -- existing manifest detected at {manifest_path} "
+            f"Skipping Hermetic Manifest -- existing manifest detected at {manifest_path} "
             f"({manifest_path.stat().st_size:,} bytes)"
         )
         created_files = [manifest_path]
-        save_phase_report(1, timer, "manifest_agent", None, created_files)
+        save_phase_report(1, timer, "manifest_hermetic", None, created_files)
         advance_phase(1, 2, dry_run)
-        log_ok(f"Phase 1 Manifest Agent complete in {timer.elapsed_str()}")
+        log_ok(f"Phase 1 Hermetic Manifest complete in {timer.elapsed_str()}")
         return
 
-    if not prompt_path.exists():
-        fail(f"Manifest Agent prompt missing: {prompt_path}")
+    missing_prompts = [path for path in (skeleton_prompt_path, frame_prompt_path) if not path.exists()]
+    if missing_prompts:
+        fail("Hermetic Manifest prompt missing: " + ", ".join(str(path) for path in missing_prompts))
 
     creative_dir.mkdir(parents=True, exist_ok=True)
-    system_prompt = _expand_includes(prompt_path.read_text(encoding="utf-8"), prompt_path.parent)
+    skeleton_system_prompt = _expand_includes(
+        skeleton_prompt_path.read_text(encoding="utf-8"),
+        skeleton_prompt_path.parent,
+    )
+    frame_system_prompt = _expand_includes(
+        frame_prompt_path.read_text(encoding="utf-8"),
+        frame_prompt_path.parent,
+    )
     source_inputs = _read_manifest_agent_source_inputs(base)
     if not source_inputs:
-        fail("Manifest Agent has no readable source inputs in source_files/")
+        fail("Hermetic Manifest has no readable source inputs in source_files/")
 
-    user_prompt = (
-        "Write the complete canonical manifest document now. "
-        "Return only the content that must be saved to creative_output/manifest.md.\n\n"
-        "PROJECT INPUTS:\n\n"
-        f"{source_inputs}"
-    )
+    onboarding = _read_onboarding_config(base)
+    frame_budget = _project_frame_budget(base)
+    frame_budget_label = str(onboarding.get("frameBudget") or onboarding.get("frame_budget") or "auto")
+    dialogue_policy = str(onboarding.get("dialoguePolicy") or "").strip() or "unspecified"
+    creative_freedom = str(onboarding.get("creativeFreedom") or "").strip() or "balanced"
 
-    def _request_manifest(prompt: str, *, attempt: str) -> str:
+    def _request_skeleton(*, attempt: str, prior_issues: list[str]) -> str:
         log(
-            f"Running Manifest Agent on {PHASE_1_MANIFEST_MODEL} "
-            f"(single authored output, {attempt})"
+            f"Running hermetic skeleton layer on {PHASE_1_MANIFEST_MODEL} "
+            f"({attempt})"
+        )
+        correction = ""
+        if prior_issues:
+            correction = (
+                "\n\nCORRECTION REQUIREMENTS FROM PREVIOUS ATTEMPT:\n"
+                + "\n".join(f"- {issue}" for issue in prior_issues[:40])
+                + "\nRewrite the skeleton completely. Do not emit frames.\n"
+            )
+        prompt = (
+            "SOURCE DOCUMENT -- emit only the Manifest skeleton. Do not emit //:Frames.\n"
+            f"GLOBAL FRAME BUDGET: {frame_budget_label}\n"
+            f"CREATIVE FREEDOM: {creative_freedom}\n"
+            f"DIALOGUE POLICY: {dialogue_policy}\n"
+            "Each ///Beats block must include one /:source_anchor copied verbatim from the source.\n"
+            + correction
+            + "\n---BEGIN PROJECT INPUTS---\n"
+            + source_inputs
+            + "\n---END PROJECT INPUTS---\n"
         )
         raw, _response_id = SyncXAIClient().generate_multi_agent(
             prompt=prompt,
-            system_prompt=system_prompt,
+            system_prompt=skeleton_system_prompt,
             model=PHASE_1_MANIFEST_MODEL,
             cache_key=build_prompt_cache_key(
-                "manifest-agent",
+                "manifest-hermetic-skeleton",
                 base.name,
                 attempt,
                 PHASE_1_MANIFEST_MODEL,
-                system_prompt,
+                skeleton_system_prompt,
                 source_inputs,
-                prompt[-4000:],
+                hashlib.sha256("\n".join(prior_issues).encode("utf-8")).hexdigest(),
             ),
         )
         return _canonicalize_manifest_language(_strip_manifest_response_fences(raw))
 
-    manifest_text = _request_manifest(user_prompt, attempt="initial")
-    if len(manifest_text.strip()) < 1000:
-        fail(
-            "Manifest Agent returned an incomplete document "
-            f"({len(manifest_text.strip())} chars)"
-        )
-    manifest_path.write_text(manifest_text, encoding="utf-8")
-    log_ok(f"Manifest written: {manifest_path.relative_to(base)} ({manifest_path.stat().st_size:,} bytes)")
-
-    issues = _manifest_document_issues(base)
-    if issues:
-        for issue in issues:
-            log_warn(issue)
-        correction_prompt = (
-            user_prompt
-            + "\n\nCORRECTION PASS:\n"
-            + "The previous manifest failed the syntax gate. Rewrite the complete manifest from scratch; "
-            + "do not patch only the bad lines.\n"
-            + "Hard requirements for this correction:\n"
-            + "- If frameBudget is numeric, write exactly that many full //:Frames blocks. Never summarize missing frames.\n"
-            + "- Every used cast, location, and prop id must be declared before the first ///Beats section.\n"
-            + "- Do not use a prop state id as a root prop id. Use /:props::root_prop_id::holder::state_or_action.\n"
-            + "- Do not write any prose, parenthetical notes, headings, or continuation promises outside manifest lines.\n"
-            + "- Preserve canonical lower_snake_case /:field names.\n\n"
-            + "- Every frame field must carry concrete production meaning: visible cast action, camera-readable facing, "
-            + "background sound and atmosphere tags, camera shot/movement language, and motivated lighting source/mood. "
-            + "Do not use placeholders such as not_specified, story_context, ambient, present, standing, or attentive "
-            + "when neighboring story context supports a stronger field value.\n\n"
-            + "Failures to correct:\n"
-            + "\n".join(f"- {issue}" for issue in issues)
-        )
-        manifest_text = _request_manifest(correction_prompt, attempt="correction")
-        if len(manifest_text.strip()) < 1000:
-            fail(
-                "Manifest Agent correction returned an incomplete document "
-                f"({len(manifest_text.strip())} chars)"
+    def _request_frames_for_beat(
+        beat: dict[str, Any],
+        *,
+        skeleton_text: str,
+        source_slice: str,
+        target_count: int,
+        attempt: str,
+        previous_output: str = "",
+    ) -> str:
+        beat_id = str(beat["id"])
+        log(f"Dispatching frame layer for {beat_id} (target={target_count}, {attempt})")
+        if target_count <= 0:
+            return ""
+        correction = ""
+        if previous_output:
+            previous_count = _manifest_frame_block_count(previous_output)
+            correction = (
+                "\n\nCORRECTION: Your previous output for this beat contained "
+                f"{previous_count} frame block(s), but the required count is {target_count}. "
+                "Rewrite only this beat's //:Frames blocks with the exact target count.\n"
             )
-        manifest_path.write_text(manifest_text, encoding="utf-8")
-        log_ok(
-            f"Manifest correction written: {manifest_path.relative_to(base)} "
-            f"({manifest_path.stat().st_size:,} bytes)"
+        prompt = (
+            "MANIFEST SKELETON (fixed entity ledger -- use these ids exactly):\n"
+            "---BEGIN SKELETON---\n"
+            + skeleton_text
+            + "\n---END SKELETON---\n\n"
+            f"TARGET BEAT ID: {beat_id}\n"
+            f"TARGET FRAME COUNT FOR THIS BEAT: {target_count}\n"
+            f"CREATIVE FREEDOM: {creative_freedom}\n"
+            f"DIALOGUE POLICY: {dialogue_policy}\n"
+            "TARGET BEAT HEADER CONTEXT (do not re-emit):\n"
+            "---BEGIN BEAT HEADER---\n"
+            + str(beat.get("header_text") or "")
+            + "\n---END BEAT HEADER---\n\n"
+            "SOURCE SLICE FOR THIS BEAT:\n"
+            "---BEGIN SOURCE SLICE---\n"
+            + source_slice
+            + "\n---END SOURCE SLICE---\n"
+            + correction
+            + "\nOutput only the //:Frames blocks for this target beat."
         )
+        raw, _response_id = SyncXAIClient().generate_multi_agent(
+            prompt=prompt,
+            system_prompt=frame_system_prompt,
+            model=PHASE_1_MANIFEST_MODEL,
+            cache_key=build_prompt_cache_key(
+                "manifest-hermetic-frame",
+                base.name,
+                beat_id,
+                attempt,
+                str(target_count),
+                PHASE_1_MANIFEST_MODEL,
+                frame_system_prompt,
+                hashlib.sha256(skeleton_text.encode("utf-8")).hexdigest(),
+                hashlib.sha256(source_slice.encode("utf-8")).hexdigest(),
+                hashlib.sha256(previous_output.encode("utf-8")).hexdigest(),
+            ),
+        )
+        return _manifest_sanitize_frame_output(raw)
+
+    def _build_manifest_from_skeleton(skeleton_text: str, *, attempt: str) -> tuple[str, list[str]]:
+        skeleton_text = _canonicalize_manifest_language(_strip_manifest_response_fences(skeleton_text))
+        skeleton_text = _manifest_remove_frame_blocks(skeleton_text)
+        beats = _manifest_extract_beat_blocks(skeleton_text)
+        if not beats:
+            return "", ["Hermetic skeleton produced no ///Beats blocks"]
+
+        slices = _manifest_source_slices_for_beats(source_inputs, beats)
+        targets = _manifest_allocate_frame_targets(beats, slices, frame_budget)
+        target_total = sum(targets.values())
+        log(
+            "Hermetic manifest plan: "
+            f"{len(beats)} beat(s), {target_total} target frame(s), "
+            f"{PHASE_1_MANIFEST_FRAME_WORKERS} frame worker(s)"
+        )
+
+        frame_outputs: dict[str, str] = {}
+        failures: list[str] = []
+        positive_beats = [beat for beat in beats if targets.get(str(beat["id"]), 0) > 0]
+        with ThreadPoolExecutor(max_workers=min(PHASE_1_MANIFEST_FRAME_WORKERS, max(1, len(positive_beats)))) as executor:
+            futures = {
+                executor.submit(
+                    _request_frames_for_beat,
+                    beat,
+                    skeleton_text=skeleton_text,
+                    source_slice=slices.get(str(beat["id"]), ""),
+                    target_count=targets.get(str(beat["id"]), 0),
+                    attempt=attempt,
+                ): beat
+                for beat in positive_beats
+            }
+            for future in as_completed(futures):
+                beat = futures[future]
+                beat_id = str(beat["id"])
+                try:
+                    frame_outputs[beat_id] = future.result()
+                except Exception as exc:
+                    failures.append(f"{beat_id}: frame worker failed ({type(exc).__name__}: {exc})")
+                    continue
+                count = _manifest_frame_block_count(frame_outputs[beat_id])
+                log(f"Frame layer complete for {beat_id}: {count}/{targets.get(beat_id, 0)} frame(s)")
+
+        for beat in beats:
+            beat_id = str(beat["id"])
+            frame_outputs.setdefault(beat_id, "")
+        if failures:
+            return "", failures
+
+        mismatches = [
+            beat
+            for beat in beats
+            if _manifest_frame_block_count(frame_outputs.get(str(beat["id"]), "")) != targets.get(str(beat["id"]), 0)
+        ]
+        if mismatches:
+            log_warn(
+                "Frame target mismatch after initial wave; retrying "
+                + ", ".join(str(beat["id"]) for beat in mismatches[:8])
+            )
+            with ThreadPoolExecutor(max_workers=min(PHASE_1_MANIFEST_FRAME_WORKERS, max(1, len(mismatches)))) as executor:
+                futures = {
+                    executor.submit(
+                        _request_frames_for_beat,
+                        beat,
+                        skeleton_text=skeleton_text,
+                        source_slice=slices.get(str(beat["id"]), ""),
+                        target_count=targets.get(str(beat["id"]), 0),
+                        attempt=f"{attempt}-repair",
+                        previous_output=frame_outputs.get(str(beat["id"]), ""),
+                    ): beat
+                    for beat in mismatches
+                    if targets.get(str(beat["id"]), 0) > 0
+                }
+                for future in as_completed(futures):
+                    beat = futures[future]
+                    beat_id = str(beat["id"])
+                    try:
+                        frame_outputs[beat_id] = future.result()
+                    except Exception as exc:
+                        failures.append(f"{beat_id}: frame repair failed ({type(exc).__name__}: {exc})")
+                        continue
+                    count = _manifest_frame_block_count(frame_outputs[beat_id])
+                    log(f"Frame repair complete for {beat_id}: {count}/{targets.get(beat_id, 0)} frame(s)")
+        if failures:
+            return "", failures
+
+        manifest_text = _manifest_stitch_frame_outputs(skeleton_text, beats, frame_outputs)
+        manifest_text = _manifest_renumber_frames(manifest_text)
+        manifest_text = _manifest_strip_source_anchor_lines(manifest_text)
+        return manifest_text, []
+
+    manifest_text = ""
+    issues: list[str] = []
+    build_failures: list[str] = []
+    for attempt in ("initial", "correction"):
+        skeleton_text = _request_skeleton(attempt=attempt, prior_issues=issues + build_failures)
+        if len(skeleton_text.strip()) < 500:
+            build_failures = [f"Hermetic skeleton returned incomplete output ({len(skeleton_text.strip())} chars)"]
+            issues = []
+            continue
+        manifest_text, build_failures = _build_manifest_from_skeleton(skeleton_text, attempt=attempt)
+        if build_failures:
+            issues = []
+            for issue in build_failures:
+                log_warn(issue)
+            continue
+        if len(manifest_text.strip()) < 1000:
+            build_failures = [f"Hermetic manifest stitched incomplete output ({len(manifest_text.strip())} chars)"]
+            issues = []
+            continue
+        manifest_path.write_text(manifest_text, encoding="utf-8")
+        log_ok(f"Manifest written: {manifest_path.relative_to(base)} ({manifest_path.stat().st_size:,} bytes)")
+
         issues = _manifest_document_issues(base)
         if issues:
             repair_counts = _manifest_repair_closure(base, issues)
@@ -132404,22 +133419,28 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
                     f"(cast={repair_counts['cast']}, "
                     f"locations={repair_counts['locations']}, props={repair_counts['props']})"
                 )
+                manifest_text = manifest_path.read_text(encoding="utf-8", errors="replace")
                 issues = _manifest_document_issues(base)
-        if issues:
-            for issue in issues:
-                log_warn(issue)
-            fail("Manifest Agent output failed the manifest syntax gate after correction")
+        if not issues:
+            break
+        for issue in issues:
+            log_warn(issue)
+
+    if issues or build_failures:
+        for issue in issues + build_failures:
+            log_warn(issue)
+        fail("Hermetic Manifest output failed the manifest syntax gate")
 
     created_files = [manifest_path]
     save_phase_report(
         1,
         timer,
-        "manifest_agent",
-        subprocess.CompletedProcess(["manifest_agent"], 0, stdout=manifest_text[:4000], stderr=""),
+        "manifest_hermetic",
+        subprocess.CompletedProcess(["manifest_hermetic"], 0, stdout=manifest_text[:4000], stderr=""),
         created_files,
     )
     advance_phase(1, 2, dry_run)
-    log_ok(f"Phase 1 Manifest Agent complete in {timer.elapsed_str()}")
+    log_ok(f"Phase 1 Hermetic Manifest complete in {timer.elapsed_str()}")
 
 
 # ---------------------------------------------------------------------------
@@ -134780,6 +135801,100 @@ async def _run_phase_2_rep_layer(
         )
 
 
+def _graph_media_snapshot(graph: Any) -> dict[str, Any]:
+    def _variant_media(variants: Any) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
+        for tag, variant in (variants or {}).items():
+            out[str(tag)] = {
+                "image_path": getattr(variant, "image_path", None),
+                "media_path": getattr(variant, "media_path", None),
+                "storage_object_path": getattr(variant, "storage_object_path", None),
+                "storage_bucket": getattr(variant, "storage_bucket", None),
+            }
+        return out
+
+    return {
+        "cast": {
+            cast_id: {
+                "composite_path": getattr(node, "composite_path", None),
+                "composite_status": getattr(node, "composite_status", None),
+                "storage_object_path": getattr(node, "storage_object_path", None),
+                "storage_bucket": getattr(node, "storage_bucket", None),
+                "state_variants": _variant_media(getattr(node, "state_variants", None)),
+            }
+            for cast_id, node in (getattr(graph, "cast", None) or {}).items()
+        },
+        "locations": {
+            loc_id: {
+                "primary_image_path": getattr(node, "primary_image_path", None),
+                "image_status": getattr(node, "image_status", None),
+                "storage_object_path": getattr(node, "storage_object_path", None),
+                "storage_bucket": getattr(node, "storage_bucket", None),
+                "media_path": getattr(node, "media_path", None),
+            }
+            for loc_id, node in (getattr(graph, "locations", None) or {}).items()
+        },
+        "props": {
+            prop_id: {
+                "image_path": getattr(node, "image_path", None),
+                "image_status": getattr(node, "image_status", None),
+                "storage_object_path": getattr(node, "storage_object_path", None),
+                "storage_bucket": getattr(node, "storage_bucket", None),
+                "state_variants": _variant_media(getattr(node, "state_variants", None)),
+            }
+            for prop_id, node in (getattr(graph, "props", None) or {}).items()
+        },
+    }
+
+
+def _apply_graph_media_snapshot(graph: Any, snapshot: dict[str, Any]) -> int:
+    if not snapshot:
+        return 0
+    applied = 0
+
+    def _set_if_present(node: Any, field: str, value: Any) -> None:
+        nonlocal applied
+        if value not in (None, "", [], {}) and hasattr(node, field):
+            if getattr(node, field, None) != value:
+                setattr(node, field, value)
+                applied += 1
+
+    for cast_id, data in (snapshot.get("cast") or {}).items():
+        node = (getattr(graph, "cast", None) or {}).get(cast_id)
+        if node is None:
+            continue
+        for field in ("composite_path", "composite_status", "storage_object_path", "storage_bucket"):
+            _set_if_present(node, field, data.get(field))
+        for tag, variant_data in (data.get("state_variants") or {}).items():
+            variant = (getattr(node, "state_variants", None) or {}).get(tag)
+            if variant is None:
+                continue
+            for field in ("image_path", "media_path", "storage_object_path", "storage_bucket"):
+                _set_if_present(variant, field, variant_data.get(field))
+
+    for loc_id, data in (snapshot.get("locations") or {}).items():
+        node = (getattr(graph, "locations", None) or {}).get(loc_id)
+        if node is None:
+            continue
+        for field in ("primary_image_path", "image_status", "storage_object_path", "storage_bucket", "media_path"):
+            _set_if_present(node, field, data.get(field))
+
+    for prop_id, data in (snapshot.get("props") or {}).items():
+        node = (getattr(graph, "props", None) or {}).get(prop_id)
+        if node is None:
+            continue
+        for field in ("image_path", "image_status", "storage_object_path", "storage_bucket"):
+            _set_if_present(node, field, data.get(field))
+        for tag, variant_data in (data.get("state_variants") or {}).items():
+            variant = (getattr(node, "state_variants", None) or {}).get(tag)
+            if variant is None:
+                continue
+            for field in ("image_path", "media_path", "storage_object_path", "storage_bucket"):
+                _set_if_present(variant, field, variant_data.get(field))
+
+    return applied
+
+
 def _phase_3a_build_or_resume_graph(
     project_dir: Path,
     *,
@@ -134916,7 +136031,20 @@ def _phase_3a_build_or_resume_graph(
         source_files=config.get("sourceFiles", []),
     )
 
+    media_snapshot: dict[str, Any] = {}
+    if had_existing:
+        try:
+            media_snapshot = _graph_media_snapshot(store.load())
+        except Exception as exc:
+            log_warn(f"phase_3a_media_snapshot_skipped: {type(exc).__name__}: {exc}")
+
     graph = parse_cc_output(project_dir, project_node)
+    media_restored = _apply_graph_media_snapshot(graph, media_snapshot)
+    if media_restored:
+        log_ok(
+            "Preserved uploaded/generated entity media across manifest graph rebuild "
+            f"({media_restored} field(s))"
+        )
     store.save(graph)
     # Sibling parser-seed file — see _write_parser_seed_sidecar docstring.
     _write_parser_seed_sidecar(store, graph)
@@ -173089,6 +174217,10 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     (creative_dir / "manifest.md").write_text(
         "\n".join(
             [
+                "///Project",
+                "/:project_id=project_manifest_test",
+                "/:title=Manifest Project Test",
+                "",
                 "///World",
                 "/:era=present day",
                 "/:description=realistic city mall romance with casual public movement",
@@ -173100,11 +174232,16 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
                 "/:visuals=No supernatural effects.",
                 "/:rules=No impossible movement or time jumps.",
                 "",
+                "///VisualDirection",
+                "/:media_style=live_clear",
+                "/:style_prefix=clean live-action mall cinematography",
+                "",
                 "///Cast",
                 "/:id=cast_sarah",
                 "/:name=Sarah",
                 "/:age=early 20s",
                 "/:gender=woman",
+                "/:ethnicity=Black American",
                 "/:description=Sarah is leaving work and trying to get home while staying polite on the phone.",
                 "/:head::eyes=brown eyes ::hair=black shoulder-length hair ::face=focused, tired face",
                 "/:build::stature=average height ::upperbody=slim upper body ::lowerbody=active stance",
@@ -173169,8 +174306,11 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
                 "/:props::prop_sarah_phone::cast_sarah::holding",
                 "/:dialogue::cast_sarah::hurried, annoyed, and trying to stay polite=Yeah ma, I just got off work, I'll pick up the dry cleaning on the way home.",
                 "/:background_visual_description::busy chatter and shoe-store music::crowd atmosphere near the fountain=A busy mall with an escalator in the midground, open quad seating, kiosks, and drifting shoppers.",
+                "/:sfx_description=register beeps, shoe-store music, fountain spray, and overlapping mall footsteps",
+                "/:atmospheric_sound_description=warm public mall ambience with shoppers passing close to the fountain court",
                 "/:shot_description=distant wide angle shot of Sarah walking away from the escalator as Marshall lounges by the fountain",
                 "/:lighting::iridescent window light::curious recognition=Iridescent mall lighting mixed with large-window sunlight.",
+                "/:emotion=hurried recognition",
             ]
         )
         + "\n",
@@ -173181,8 +174321,11 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
 
     assert "cast_sarah" in graph.cast
     assert "cast_marshall" in graph.cast
+    assert graph.visual.media_style == "live_clear"
+    assert graph.visual.style_prefix == "clean live-action mall cinematography"
     assert "footlocker_uniform" in graph.cast["cast_sarah"].state_variants
     assert graph.cast["cast_sarah"].identity.eyes == "brown eyes"
+    assert graph.cast["cast_sarah"].identity.ethnicity == "Black American"
     assert graph.cast["cast_sarah"].identity.hair == "black shoulder-length hair"
     assert graph.cast["cast_sarah"].identity.face == "focused, tired face"
     assert graph.cast["cast_sarah"].identity.stature == "average height"
@@ -173214,17 +174357,18 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert frame.dialogue[0].cast_id == "cast_sarah"
     assert "dry cleaning" in frame.dialogue[0].text
     assert frame.background_visual_description.startswith("A busy mall")
-    assert frame.sfx_description == "busy chatter and shoe-store music"
-    assert frame.atmospheric_sound_description == "crowd atmosphere near the fountain"
+    assert frame.sfx_description == "register beeps, shoe-store music, fountain spray, and overlapping mall footsteps"
+    assert frame.atmospheric_sound_description == "warm public mall ambience with shoppers passing close to the fountain court"
     assert "distant wide angle" in frame.shot_description
     assert "iridescent window light" in frame.lighting
-    assert frame.background.background_sound == "busy chatter and shoe-store music"
-    assert frame.environment.atmosphere.ambient_motion == "crowd atmosphere near the fountain"
+    assert frame.background.background_sound == "register beeps, shoe-store music, fountain spray, and overlapping mall footsteps"
+    assert frame.environment.atmosphere.ambient_motion == "warm public mall ambience with shoppers passing close to the fountain court"
     assert frame.environment.lighting.direction == "side_raking"
     assert frame.environment.lighting.quality == "diffused"
     assert frame.environment.lighting.motivated_source == "iridescent window light"
     assert frame.composition.shot.startswith("distant wide angle")
     assert frame.composition.movement == "tracking"
+    assert frame.emotion == "hurried recognition"
     assert frame.directing.pov_owner == "cast_sarah"
     assert "dry cleaning" in frame.directing.viewer_knowledge_delta
     assert frame.dialogue_ids
@@ -173244,6 +174388,87 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert "prop_sarah_phone" in graph.prop_prompt_nodes
     assert "scene_01" in graph.beat_prompt_nodes
     assert "f_001" in graph.frame_prompt_nodes
+
+
+def test_manifest_language_applies_hermetic_tolerance_layers(tmp_path):
+    creative_dir = tmp_path / "creative_output"
+    creative_dir.mkdir(parents=True)
+    manifest_text = "\n".join(
+        [
+            "///Project",
+            "/:project_id=project_tolerance",
+            "/:title=Tolerance Test",
+            "",
+            "///World",
+            "/:era=present day",
+            "/:description=grounded test world",
+            "",
+            "///Cast",
+            "/:id=cast_sarah",
+            "/:name=Sarah",
+            "|:age=adult",
+            "#:gender=woman",
+            "//:description=Sarah is separated from the old Mode-B block by tolerance.",
+            "//:State",
+            "/:id=base",
+            "/:name=Base",
+            "/:description=plain outfit",
+            "/:clothing::top=red jacket ::bottom=black pants ::condition=clean",
+            "/:id=cast_marshall",
+            "/:name=Marshall",
+            "/:age=adult",
+            "/:gender=man",
+            "/:description=Marshall should become a second cast node.",
+            "//:State",
+            "/:id=base",
+            "/:name=Base",
+            "/:description=plain outfit",
+            "/:clothing::top=white shirt ::bottom=blue jeans ::condition=clean",
+            "",
+            "///Locations",
+            "/:id=loc_mall",
+            "/:name=Mall",
+            "/:description=bright mall",
+            "",
+            "///Props",
+            "/:id=prop_phone",
+            "/:name=Phone",
+            "/:description=black phone",
+            "/:appearance=black phone",
+            "/:use=call",
+            "",
+            "///Beats",
+            "/:id=beat_001",
+            "/:time_of_day=evening",
+            "/:cast_present::cast_sarah::cast_marshall",
+            "/:primary_location::loc_mall",
+            "/:props_present::prop_phone",
+            "",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:cast_visible::cast_sarah::left of frame::foreground::head facing right::body facing camera::base=holding the phone",
+            "/:cast_visible::cast_marshall::right of frame::midground::head facing left::body facing camera::base=watching Sarah",
+            "/:location::loc_mall",
+            "/:props::prop_phone::cast_sarah::held",
+            "/:background_visual_description::mall tone::public air=Shoppers move through the background.",
+            "/:shot_description=wide shot across the mall court",
+            "/:lighting::soft mall light::curious=Soft indoor light.",
+        ]
+    ) + "\n"
+    (creative_dir / "manifest.md").write_text(manifest_text, encoding="utf-8")
+
+    normalized = run_pipeline._canonicalize_manifest_language(manifest_text)
+    assert normalized.count("///Cast") == 2
+    assert run_pipeline._manifest_contract_issues(normalized) == []
+
+    graph = parse_cc_output(tmp_path, ProjectNode(project_id="fallback", title="Fallback"))
+
+    assert graph.project.project_id == "fallback"
+    assert graph.cast["cast_sarah"].story_summary.startswith("Sarah is separated")
+    assert graph.cast["cast_sarah"].identity.age_descriptor == "adult"
+    assert graph.cast["cast_sarah"].identity.gender == "woman"
+    assert "cast_marshall" in graph.cast
+    assert graph.frames["f_001"].cast_visible[1].cast_id == "cast_marshall"
 
 
 def test_manifest_contract_gate_rejects_grouped_cast_and_missing_state():
@@ -173705,6 +174930,108 @@ def test_manifest_closure_repair_uses_neighboring_context(tmp_path):
     assert "not_specified" not in repaired
     assert "story_context_attire" not in repaired
     assert "story_scale_area" not in repaired
+
+
+def test_hermetic_manifest_stitch_strips_anchors_and_renumbers_frames():
+    skeleton = "\n".join(
+        [
+            "///Project",
+            "/:project_id=project_test",
+            "///World",
+            "/:era=present",
+            "/:description=mall story",
+            "///Cast",
+            "/:id=cast_sarah",
+            "/:name=Sarah",
+            "/:age=24",
+            "/:gender=woman",
+            "/:description=worker",
+            "/:head::eyes=brown ::hair=black ::face=focused",
+            "/:build::skin=medium ::stature=average ::upperbody=slim ::lowerbody=active",
+            "//:State",
+            "/:id=base",
+            "/:description=normal clothes",
+            "///Locations",
+            "/:id=loc_mall",
+            "/:name=Mall",
+            "/:description=bright mall",
+            "/:size=large",
+            "/:structures=stores",
+            "/:appearance=tile and glass",
+            "/:views::north_facing=stores ::south_facing=fountain ::east_facing=kiosks ::west_facing=doors",
+            "///Props",
+            "/:id=prop_phone",
+            "/:name=Phone",
+            "/:description=smartphone",
+            "/:appearance=black phone",
+            "/:use=calling",
+            "///Beats",
+            "/:id=scene_01",
+            "/:title=Arrival",
+            "/:time_of_day=day",
+            "/:cast_present::cast_sarah",
+            "/:primary_location::loc_mall",
+            "/:props_present::prop_phone",
+            "/:source_anchor=Sarah enters the mall with her phone already ringing near the fountain",
+            "///Beats",
+            "/:id=scene_02",
+            "/:title=Reaction",
+            "/:time_of_day=day",
+            "/:cast_present::cast_sarah",
+            "/:primary_location::loc_mall",
+            "/:props_present::prop_phone",
+            "/:source_anchor=Sarah stops at the fountain and studies the crowd around the escalator",
+        ]
+    )
+    beats = run_pipeline._manifest_extract_beat_blocks(skeleton)
+    assert [beat["id"] for beat in beats] == ["scene_01", "scene_02"]
+
+    stitched = run_pipeline._manifest_stitch_frame_outputs(
+        skeleton,
+        beats,
+        {
+            "scene_01": "\n".join(
+                [
+                    "//:Frames",
+                    "/:id=frame_001",
+                    "/:cast_visible::cast_sarah::frame_left::foreground::head_facing_right::body_facing_toward_camera::base=answers the phone",
+                    "/:location::loc_mall",
+                    "/:props::prop_phone::cast_sarah::held",
+                    "/:background_visual_description::crowd chatter::mall air=Tile and glass reflect the crowd.",
+                    "/:shot_description=wide shot of Sarah entering",
+                    "/:lighting::skylight::alert=soft mall daylight",
+                ]
+            ),
+            "scene_02": "\n".join(
+                [
+                    "//:Frames",
+                    "/:id=frame_001",
+                    "/:cast_visible::cast_sarah::frame_center::foreground::head_facing_forward::body_facing_toward_camera::base=pauses by the fountain",
+                    "/:location::loc_mall",
+                    "/:background_visual_description::water noise::still air=The fountain ripples beside Sarah.",
+                    "/:shot_description=medium shot near the fountain",
+                    "/:lighting::overhead::curious=soft overhead light",
+                    "//:Frames",
+                    "/:id=frame_002",
+                    "/:cast_visible::cast_sarah::frame_right::midground::head_facing_left::body_facing_toward_camera::base=watches the escalator crowd",
+                    "/:location::loc_mall",
+                    "/:background_visual_description::footsteps::crowd drift=Escalator traffic moves behind her.",
+                    "/:shot_description=slow push toward Sarah watching the crowd",
+                    "/:lighting::storefront glow::watchful=storefront light crosses her face",
+                ]
+            ),
+        },
+    )
+    final = run_pipeline._manifest_strip_source_anchor_lines(
+        run_pipeline._manifest_renumber_frames(stitched)
+    )
+
+    assert "/:source_anchor" not in final
+    assert run_pipeline._manifest_frame_block_count(final) == 3
+    assert "/:id=frame_001" in final
+    assert "/:id=frame_002" in final
+    assert "/:id=frame_003" in final
+    assert final.count("/:id=frame_001") == 1
 ```
 
 ## `tests/test_outline_sections.py`
@@ -175271,14 +176598,88 @@ def test_phase2_schema_rep_unlimited_keeps_minimum_clean_waves():
 
 ```python
 import os
-import sys
-import types
 from pathlib import Path
 
 import run_pipeline
 
 
-def _write_resume_project(base: Path, *, downstream_current: bool) -> None:
+def _valid_manifest_text() -> str:
+    long_description = (
+        "A grounded test world for manifest-only phase reuse. "
+        "The description is intentionally long enough to satisfy the document "
+        "size gate without relying on retired outline or prose artifacts. "
+        * 12
+    )
+    return "\n".join(
+        [
+            "///Project",
+            "/:project_id=project_manifest_reuse",
+            "/:title=Manifest Reuse",
+            "",
+            "///World",
+            "/:era=present day",
+            f"/:description={long_description}",
+            "/:visuals=clean practical interior lighting",
+            "/:culture=ordinary contemporary behavior",
+            "//:Principles",
+            "/:id=principle_realism",
+            "/:description=Actions stay physically plausible.",
+            "/:visuals=No impossible visual effects.",
+            "/:rules=No time jumps.",
+            "",
+            "///Cast",
+            "/:id=cast_test",
+            "/:name=Test",
+            "/:age=adult",
+            "/:gender=person",
+            "/:description=The test cast member waits in the room.",
+            "/:head::eyes=focused eyes ::hair=short hair ::face=neutral face",
+            "/:build::stature=average height ::upperbody=average upper body ::lowerbody=steady stance",
+            "//:State",
+            "/:id=base",
+            "/:name=Base",
+            "/:description=Plain clothes.",
+            "/:clothing::top=plain shirt ::bottom=dark pants ::condition=clean",
+            "",
+            "///Locations",
+            "/:id=loc_test",
+            "/:name=Test Room",
+            "/:description=A simple room used for parser reuse checks.",
+            "/:size=small room",
+            "/:structures=door, table, chair",
+            "/:appearance=clean neutral room",
+            "/:views::north_facing=door wall ::south_facing=table wall ::east_facing=window wall ::west_facing=blank wall",
+            "",
+            "///Props",
+            "/:id=prop_test",
+            "/:name=Test Prop",
+            "/:description=A small handheld object.",
+            "/:appearance=plain matte object",
+            "/:use=held during the frame",
+            "",
+            "///Beats",
+            "/:id=beat_001",
+            "/:time_of_day=day",
+            "/:cast_present::cast_test",
+            "/:primary_location::loc_test",
+            "/:props_present::prop_test",
+            "",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:cast_visible::cast_test::center frame::midground::head facing forward::body facing camera::base=waiting with the test prop",
+            "/:location::loc_test",
+            "/:props::prop_test::cast_test::held",
+            "/:background_visual_description::room tone::quiet air=The room remains still behind the cast member.",
+            "/:sfx_description=soft room tone",
+            "/:atmospheric_sound_description=quiet indoor ambience",
+            "/:shot_description=medium shot centered on the waiting cast member",
+            "/:lighting::soft overhead light::calm=Neutral practical light.",
+            "/:emotion=calm focus",
+        ]
+    ) + "\n"
+
+
+def _write_resume_project(base: Path, *, downstream_current: bool, include_manifest: bool = True) -> None:
     creative = base / "creative_output"
     scenes = creative / "scenes"
     scenes.mkdir(parents=True)
@@ -175290,6 +176691,8 @@ def _write_resume_project(base: Path, *, downstream_current: bool) -> None:
     scene_draft.write_text(("/// cast:cast_test | cam:medium\n" + "draft line\n" * 40), encoding="utf-8")
     creative_output = creative / "creative_output.md"
     creative_output.write_text("creative output\n" * 120, encoding="utf-8")
+    if include_manifest:
+        (creative / "manifest.md").write_text(_valid_manifest_text(), encoding="utf-8")
 
     graph = base / "graph" / "narrative_graph.json"
     image_prompt = base / "frames" / "prompts" / "f_001_image.json"
@@ -175307,32 +176710,21 @@ def _write_resume_project(base: Path, *, downstream_current: bool) -> None:
         os.utime(path, (output_mtime, output_mtime))
 
 
-def _mute_phase2_gates(monkeypatch) -> None:
-    monkeypatch.setenv("MORPHEUSWIRE_SINGLE_STAGE_MANIFEST", "0")
-    monkeypatch.setattr(run_pipeline, "quality_gate_phase_2", lambda _project_dir: [])
-    fake_counterwave = types.SimpleNamespace(
-        collect_phase2_schema_counter_signals=lambda _project_dir: [],
-        counter_signals_to_issues=lambda _signals: [],
-    )
-    monkeypatch.setitem(sys.modules, "graph.prose_schema_counterwave", fake_counterwave)
-
-
-def test_phase2_reuse_allows_stale_creative_output_when_phase3_outputs_are_current(tmp_path, monkeypatch):
+def test_phase2_reuse_ignores_retired_legacy_staleness_when_manifest_is_valid(tmp_path):
     _write_resume_project(tmp_path, downstream_current=True)
-    _mute_phase2_gates(monkeypatch)
 
     issues = run_pipeline._phase_2_reuse_issues(tmp_path)
 
     assert "creative_output.md is stale relative to scene drafts" not in issues
+    assert issues == []
 
 
-def test_phase2_reuse_flags_stale_creative_output_when_downstream_outputs_are_old(tmp_path, monkeypatch):
-    _write_resume_project(tmp_path, downstream_current=False)
-    _mute_phase2_gates(monkeypatch)
+def test_phase2_reuse_requires_manifest_even_when_legacy_outputs_exist(tmp_path):
+    _write_resume_project(tmp_path, downstream_current=False, include_manifest=False)
 
     issues = run_pipeline._phase_2_reuse_issues(tmp_path)
 
-    assert "creative_output.md is stale relative to scene drafts" in issues
+    assert issues == ["creative_output/manifest.md missing"]
 ```
 
 ## `tests/test_pipeline_smoke_e2e.py`

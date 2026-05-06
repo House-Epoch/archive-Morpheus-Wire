@@ -15,6 +15,10 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     (creative_dir / "manifest.md").write_text(
         "\n".join(
             [
+                "///Project",
+                "/:project_id=project_manifest_test",
+                "/:title=Manifest Project Test",
+                "",
                 "///World",
                 "/:era=present day",
                 "/:description=realistic city mall romance with casual public movement",
@@ -26,11 +30,16 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
                 "/:visuals=No supernatural effects.",
                 "/:rules=No impossible movement or time jumps.",
                 "",
+                "///VisualDirection",
+                "/:media_style=live_clear",
+                "/:style_prefix=clean live-action mall cinematography",
+                "",
                 "///Cast",
                 "/:id=cast_sarah",
                 "/:name=Sarah",
                 "/:age=early 20s",
                 "/:gender=woman",
+                "/:ethnicity=Black American",
                 "/:description=Sarah is leaving work and trying to get home while staying polite on the phone.",
                 "/:head::eyes=brown eyes ::hair=black shoulder-length hair ::face=focused, tired face",
                 "/:build::stature=average height ::upperbody=slim upper body ::lowerbody=active stance",
@@ -95,8 +104,11 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
                 "/:props::prop_sarah_phone::cast_sarah::holding",
                 "/:dialogue::cast_sarah::hurried, annoyed, and trying to stay polite=Yeah ma, I just got off work, I'll pick up the dry cleaning on the way home.",
                 "/:background_visual_description::busy chatter and shoe-store music::crowd atmosphere near the fountain=A busy mall with an escalator in the midground, open quad seating, kiosks, and drifting shoppers.",
+                "/:sfx_description=register beeps, shoe-store music, fountain spray, and overlapping mall footsteps",
+                "/:atmospheric_sound_description=warm public mall ambience with shoppers passing close to the fountain court",
                 "/:shot_description=distant wide angle shot of Sarah walking away from the escalator as Marshall lounges by the fountain",
                 "/:lighting::iridescent window light::curious recognition=Iridescent mall lighting mixed with large-window sunlight.",
+                "/:emotion=hurried recognition",
             ]
         )
         + "\n",
@@ -107,8 +119,11 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
 
     assert "cast_sarah" in graph.cast
     assert "cast_marshall" in graph.cast
+    assert graph.visual.media_style == "live_clear"
+    assert graph.visual.style_prefix == "clean live-action mall cinematography"
     assert "footlocker_uniform" in graph.cast["cast_sarah"].state_variants
     assert graph.cast["cast_sarah"].identity.eyes == "brown eyes"
+    assert graph.cast["cast_sarah"].identity.ethnicity == "Black American"
     assert graph.cast["cast_sarah"].identity.hair == "black shoulder-length hair"
     assert graph.cast["cast_sarah"].identity.face == "focused, tired face"
     assert graph.cast["cast_sarah"].identity.stature == "average height"
@@ -140,17 +155,18 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert frame.dialogue[0].cast_id == "cast_sarah"
     assert "dry cleaning" in frame.dialogue[0].text
     assert frame.background_visual_description.startswith("A busy mall")
-    assert frame.sfx_description == "busy chatter and shoe-store music"
-    assert frame.atmospheric_sound_description == "crowd atmosphere near the fountain"
+    assert frame.sfx_description == "register beeps, shoe-store music, fountain spray, and overlapping mall footsteps"
+    assert frame.atmospheric_sound_description == "warm public mall ambience with shoppers passing close to the fountain court"
     assert "distant wide angle" in frame.shot_description
     assert "iridescent window light" in frame.lighting
-    assert frame.background.background_sound == "busy chatter and shoe-store music"
-    assert frame.environment.atmosphere.ambient_motion == "crowd atmosphere near the fountain"
+    assert frame.background.background_sound == "register beeps, shoe-store music, fountain spray, and overlapping mall footsteps"
+    assert frame.environment.atmosphere.ambient_motion == "warm public mall ambience with shoppers passing close to the fountain court"
     assert frame.environment.lighting.direction == "side_raking"
     assert frame.environment.lighting.quality == "diffused"
     assert frame.environment.lighting.motivated_source == "iridescent window light"
     assert frame.composition.shot.startswith("distant wide angle")
     assert frame.composition.movement == "tracking"
+    assert frame.emotion == "hurried recognition"
     assert frame.directing.pov_owner == "cast_sarah"
     assert "dry cleaning" in frame.directing.viewer_knowledge_delta
     assert frame.dialogue_ids
@@ -170,6 +186,87 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert "prop_sarah_phone" in graph.prop_prompt_nodes
     assert "scene_01" in graph.beat_prompt_nodes
     assert "f_001" in graph.frame_prompt_nodes
+
+
+def test_manifest_language_applies_hermetic_tolerance_layers(tmp_path):
+    creative_dir = tmp_path / "creative_output"
+    creative_dir.mkdir(parents=True)
+    manifest_text = "\n".join(
+        [
+            "///Project",
+            "/:project_id=project_tolerance",
+            "/:title=Tolerance Test",
+            "",
+            "///World",
+            "/:era=present day",
+            "/:description=grounded test world",
+            "",
+            "///Cast",
+            "/:id=cast_sarah",
+            "/:name=Sarah",
+            "|:age=adult",
+            "#:gender=woman",
+            "//:description=Sarah is separated from the old Mode-B block by tolerance.",
+            "//:State",
+            "/:id=base",
+            "/:name=Base",
+            "/:description=plain outfit",
+            "/:clothing::top=red jacket ::bottom=black pants ::condition=clean",
+            "/:id=cast_marshall",
+            "/:name=Marshall",
+            "/:age=adult",
+            "/:gender=man",
+            "/:description=Marshall should become a second cast node.",
+            "//:State",
+            "/:id=base",
+            "/:name=Base",
+            "/:description=plain outfit",
+            "/:clothing::top=white shirt ::bottom=blue jeans ::condition=clean",
+            "",
+            "///Locations",
+            "/:id=loc_mall",
+            "/:name=Mall",
+            "/:description=bright mall",
+            "",
+            "///Props",
+            "/:id=prop_phone",
+            "/:name=Phone",
+            "/:description=black phone",
+            "/:appearance=black phone",
+            "/:use=call",
+            "",
+            "///Beats",
+            "/:id=beat_001",
+            "/:time_of_day=evening",
+            "/:cast_present::cast_sarah::cast_marshall",
+            "/:primary_location::loc_mall",
+            "/:props_present::prop_phone",
+            "",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:cast_visible::cast_sarah::left of frame::foreground::head facing right::body facing camera::base=holding the phone",
+            "/:cast_visible::cast_marshall::right of frame::midground::head facing left::body facing camera::base=watching Sarah",
+            "/:location::loc_mall",
+            "/:props::prop_phone::cast_sarah::held",
+            "/:background_visual_description::mall tone::public air=Shoppers move through the background.",
+            "/:shot_description=wide shot across the mall court",
+            "/:lighting::soft mall light::curious=Soft indoor light.",
+        ]
+    ) + "\n"
+    (creative_dir / "manifest.md").write_text(manifest_text, encoding="utf-8")
+
+    normalized = run_pipeline._canonicalize_manifest_language(manifest_text)
+    assert normalized.count("///Cast") == 2
+    assert run_pipeline._manifest_contract_issues(normalized) == []
+
+    graph = parse_cc_output(tmp_path, ProjectNode(project_id="fallback", title="Fallback"))
+
+    assert graph.project.project_id == "fallback"
+    assert graph.cast["cast_sarah"].story_summary.startswith("Sarah is separated")
+    assert graph.cast["cast_sarah"].identity.age_descriptor == "adult"
+    assert graph.cast["cast_sarah"].identity.gender == "woman"
+    assert "cast_marshall" in graph.cast
+    assert graph.frames["f_001"].cast_visible[1].cast_id == "cast_marshall"
 
 
 def test_manifest_contract_gate_rejects_grouped_cast_and_missing_state():
@@ -631,3 +728,105 @@ def test_manifest_closure_repair_uses_neighboring_context(tmp_path):
     assert "not_specified" not in repaired
     assert "story_context_attire" not in repaired
     assert "story_scale_area" not in repaired
+
+
+def test_hermetic_manifest_stitch_strips_anchors_and_renumbers_frames():
+    skeleton = "\n".join(
+        [
+            "///Project",
+            "/:project_id=project_test",
+            "///World",
+            "/:era=present",
+            "/:description=mall story",
+            "///Cast",
+            "/:id=cast_sarah",
+            "/:name=Sarah",
+            "/:age=24",
+            "/:gender=woman",
+            "/:description=worker",
+            "/:head::eyes=brown ::hair=black ::face=focused",
+            "/:build::skin=medium ::stature=average ::upperbody=slim ::lowerbody=active",
+            "//:State",
+            "/:id=base",
+            "/:description=normal clothes",
+            "///Locations",
+            "/:id=loc_mall",
+            "/:name=Mall",
+            "/:description=bright mall",
+            "/:size=large",
+            "/:structures=stores",
+            "/:appearance=tile and glass",
+            "/:views::north_facing=stores ::south_facing=fountain ::east_facing=kiosks ::west_facing=doors",
+            "///Props",
+            "/:id=prop_phone",
+            "/:name=Phone",
+            "/:description=smartphone",
+            "/:appearance=black phone",
+            "/:use=calling",
+            "///Beats",
+            "/:id=scene_01",
+            "/:title=Arrival",
+            "/:time_of_day=day",
+            "/:cast_present::cast_sarah",
+            "/:primary_location::loc_mall",
+            "/:props_present::prop_phone",
+            "/:source_anchor=Sarah enters the mall with her phone already ringing near the fountain",
+            "///Beats",
+            "/:id=scene_02",
+            "/:title=Reaction",
+            "/:time_of_day=day",
+            "/:cast_present::cast_sarah",
+            "/:primary_location::loc_mall",
+            "/:props_present::prop_phone",
+            "/:source_anchor=Sarah stops at the fountain and studies the crowd around the escalator",
+        ]
+    )
+    beats = run_pipeline._manifest_extract_beat_blocks(skeleton)
+    assert [beat["id"] for beat in beats] == ["scene_01", "scene_02"]
+
+    stitched = run_pipeline._manifest_stitch_frame_outputs(
+        skeleton,
+        beats,
+        {
+            "scene_01": "\n".join(
+                [
+                    "//:Frames",
+                    "/:id=frame_001",
+                    "/:cast_visible::cast_sarah::frame_left::foreground::head_facing_right::body_facing_toward_camera::base=answers the phone",
+                    "/:location::loc_mall",
+                    "/:props::prop_phone::cast_sarah::held",
+                    "/:background_visual_description::crowd chatter::mall air=Tile and glass reflect the crowd.",
+                    "/:shot_description=wide shot of Sarah entering",
+                    "/:lighting::skylight::alert=soft mall daylight",
+                ]
+            ),
+            "scene_02": "\n".join(
+                [
+                    "//:Frames",
+                    "/:id=frame_001",
+                    "/:cast_visible::cast_sarah::frame_center::foreground::head_facing_forward::body_facing_toward_camera::base=pauses by the fountain",
+                    "/:location::loc_mall",
+                    "/:background_visual_description::water noise::still air=The fountain ripples beside Sarah.",
+                    "/:shot_description=medium shot near the fountain",
+                    "/:lighting::overhead::curious=soft overhead light",
+                    "//:Frames",
+                    "/:id=frame_002",
+                    "/:cast_visible::cast_sarah::frame_right::midground::head_facing_left::body_facing_toward_camera::base=watches the escalator crowd",
+                    "/:location::loc_mall",
+                    "/:background_visual_description::footsteps::crowd drift=Escalator traffic moves behind her.",
+                    "/:shot_description=slow push toward Sarah watching the crowd",
+                    "/:lighting::storefront glow::watchful=storefront light crosses her face",
+                ]
+            ),
+        },
+    )
+    final = run_pipeline._manifest_strip_source_anchor_lines(
+        run_pipeline._manifest_renumber_frames(stitched)
+    )
+
+    assert "/:source_anchor" not in final
+    assert run_pipeline._manifest_frame_block_count(final) == 3
+    assert "/:id=frame_001" in final
+    assert "/:id=frame_002" in final
+    assert "/:id=frame_003" in final
+    assert final.count("/:id=frame_001") == 1

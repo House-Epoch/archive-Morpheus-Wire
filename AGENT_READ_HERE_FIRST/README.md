@@ -97,9 +97,9 @@ must upload explicitly, then serve through Supabase rows/signed URLs.
 
 ```
 Phase 0  Onboard                         run_pipeline.phase_0_verify
-Phase 1  Creative Outline                Grok 4.2 outline pass + bible/ + scene_packs/
-Phase 2  Creative Writer Parallel (REP)  grok-4-1-fast scene drafts + frame/prose contract/sensitivity blocks
-Phase 3  Graphing                        cc_parser → resolved writer frame contracts → deterministic tokens/tags → validators → prompt_assembler
+Phase 1  Hermetic Manifest               Grok 4.2 skeleton pass + per-beat frame waves → creative_output/manifest.md
+Phase 2  Manifest Reuse Gate             validate the single manifest document; no enrichment rewrite
+Phase 3  Graphing                        cc_parser → deterministic manifest tokens/tags → validators → prompt_assembler
 Phase 4  Reference Image Populate        cast composites, location grids, props, storyboards, cover art
 Phase 5  Frame Generation                per-frame nano-banana-pro composition
 Phase 6  Video Generation                per-frame grok-imagine-video clips and extensions
@@ -108,15 +108,17 @@ Phase 7  Video Export                    ffmpeg stitch  →  video/export/*_fina
 
 REMEMBER.md notes the architecture decisions behind each phase.
 
-All normal-path LLM interpretation happens before Phase 3 graph construction;
-Phase 2 must resolve the parsable frame outcome before graphing, and the legacy
-frame enricher is opt-in only. Creative/narrative edits are text-first.
+All normal-path LLM interpretation happens in the Phase 1 hermetic manifest
+writer before Phase 3 graph construction. The retired outline/prose path
+(`outline_skeleton.md`, `scene_packs/`, `creative_output.md`) is compatibility
+only and must not be treated as the active runtime contract. Phase 2 is now a
+manifest reuse/quality gate, not a second enrichment writer. Creative/narrative
+edits are text-first against `creative_output/manifest.md`.
 Morpheus Agent QA is the existing
 `intent == "chat"` tier; Morpheus Agent Action is the existing
 `intent == "execute"` tier. Action tools edit `creative_output/` text
-documents, reassemble `creative_output.md`, and mark Phase 3+ dirty so the
-graph rehydrates deterministically from text. Do not mutate graph JSON directly
-for story changes.
+documents and mark Phase 3+ dirty so the graph rehydrates deterministically
+from manifest language. Do not mutate graph JSON directly for story changes.
 
 ## Replicate Model References
 

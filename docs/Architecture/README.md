@@ -32,3 +32,9 @@ default. The only supported compatibility overrides are
 `MORPHEUSWIRE_ALLOW_LOCAL_ASSET_BACKFILL_ON_READ=1` and
 `MORPHEUSWIRE_ALLOW_LOCAL_MEDIA_BACKFILL_ON_READ=1`; deployed web execution
 should leave both unset.
+
+Pipeline snapshot rule: the active story-to-graph contract is the Phase 1
+hermetic manifest writer, which produces `creative_output/manifest.md` from a
+skeleton pass plus per-beat frame waves. Retired outline/prose artifacts are
+compatibility data only and should not be described as the active graph source
+in refreshed architecture reports.

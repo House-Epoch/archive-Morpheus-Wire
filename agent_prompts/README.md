@@ -1,21 +1,24 @@
 # Agent Prompts — Index
 
-This directory holds the system-prompt and craft-rule files every
-pipeline agent loads at runtime. Phase 1 / Phase 2 / Stage-2 REP
-agents do NOT carry their prompts inline as Python string constants
-anymore — they read from these markdown files at process start, so
-prompt iteration is decoupled from code deploys.
+This directory holds the system-prompt and craft-rule files pipeline
+agents load at runtime. The active Phase 1 runtime is the hermetic
+manifest writer: a skeleton pass plus per-beat frame passes that produce
+only `creative_output/manifest.md`. Prompt iteration is decoupled from
+code deploys because those active prompts live in markdown files.
 
 ## Layout
 
 ```
 agent_prompts/
 ├── README.md                            (this file)
-├── creative_coordinator.md              Phase 1 architect prompt
-├── creative_writer_rep.md               Phase 2 prose REP writer prompt
+├── manifest_hermetic_skeleton.md        Active Phase 1 graph skeleton prompt
+├── manifest_hermetic_frame.md           Active Phase 1 per-beat frame prompt
+├── manifest_agent_prompt.md             Retired monolithic manifest prompt
+├── creative_coordinator.md              Retired Phase 1 outline prompt
+├── creative_writer_rep.md               Retired Phase 2 prose REP prompt
 ├── writing_guide.md                     Cross-cutting writing-style guide
 │
-├── shared/                              Craft modules referenced by every Stage-2 writer
+├── shared/                              Legacy craft modules retained for compatibility
 │   ├── world_grounding.md               Era / cultural / consistency-directive discipline
 │   ├── controlled_vocabularies.md       Central enum reference (postures, eye-direction, etc.)
 │   ├── cinematic_grammar.md             Shot grammar, eye-line, reaction, blocking, composition
@@ -23,7 +26,7 @@ agent_prompts/
 │   ├── wardrobe_craft.md                Period-aware wardrobe-stylist craft
 │   └── physical_craft.md                Anatomy / hair / skin / build craft
 │
-└── stage2/                              Stage-2 REP agent system prompts
+└── stage2/                              Retired Stage-2 enrichment prompts
     ├── entity_rep_filler.md             Entity-REP must-fill writer
     ├── frame_position_rep_filler.md     Frame-Position-REP per-frame staging writer
     └── state_variant_rep_filler.md      State-Variant-REP visual-delta writer
@@ -31,19 +34,20 @@ agent_prompts/
 
 ## Loading model
 
-Each Stage-2 module loads its prompt from `stage2/<name>.md` at
-process start, then concatenates relevant `shared/<craft>.md` files
-that the prompt references. The Python loader walks
-`#include <shared/X.md>` directives and inlines them, producing the
-final system_prompt the LLM sees.
+The active Phase 1 pipeline loads `manifest_hermetic_skeleton.md` for
+the graph skeleton pass and `manifest_hermetic_frame.md` for per-beat
+frame waves. The retired Stage-2 modules can still load
+`stage2/<name>.md` and any `#include <shared/X.md>` craft files if a
+compatibility path is explicitly used, but they are not the normal
+runtime source of graph fields.
 
 This means:
-- **Editing a craft file in `shared/` updates every agent that
-  includes it.** Iterate on craft once, every writer benefits.
-- **Editing a stage2 prompt updates only that writer.**
-- **Adding a new craft file** = add it to `shared/`, reference it
-  with `#include shared/<name>.md` in the relevant stage2 file,
-  next process restart picks it up.
+- **Editing `manifest_hermetic_skeleton.md` changes node and field
+  declaration behavior.**
+- **Editing `manifest_hermetic_frame.md` changes per-frame authored
+  graph data.**
+- **Editing `shared/` or `stage2/` affects only retired compatibility
+  enrichment paths unless the active pipeline is intentionally changed.**
 
 ## Iteration pattern
 
@@ -59,15 +63,11 @@ configuration, not a prompt. Move it to the project's
 
 | change concerns                        | edit                                  |
 |----------------------------------------|---------------------------------------|
-| how every writer handles era/cultural  | `shared/world_grounding.md`            |
-| a controlled vocab gained a new value  | `shared/controlled_vocabularies.md` + the schema/keeper code |
-| how shots / blocking / eye-line should compose | `shared/cinematic_grammar.md`   |
-| how voice should be filled             | `shared/voice_craft.md`               |
-| how wardrobe should be filled          | `shared/wardrobe_craft.md`            |
-| how physical features should be filled | `shared/physical_craft.md`            |
-| Entity-REP behavior overall            | `stage2/entity_rep_filler.md`         |
-| Frame-Position-REP behavior overall    | `stage2/frame_position_rep_filler.md` |
-| State-Variant-REP behavior overall     | `stage2/state_variant_rep_filler.md`  |
+| project/world/cast/location/prop/beat schema language | `manifest_hermetic_skeleton.md` + `graph/schema.py` + `graph/cc_parser.py` |
+| per-frame visible cast, dialogue, props, sound, shot, lighting, emotion language | `manifest_hermetic_frame.md` + `graph/schema.py` + `graph/cc_parser.py` |
+| parser canonical spelling or rejected retired fields | `run_pipeline.py` manifest gate + `graph/cc_parser.py` |
+| prompt nodes used by asset/frame generation | `graph/prompt_assembler.py` and prompt-node materialization in `graph/cc_parser.py` |
+| retired Stage-2 enrichment behavior    | `stage2/<name>.md` only if compatibility enrichment is restored |
 
 ## Agent prompt-load tooling
 
