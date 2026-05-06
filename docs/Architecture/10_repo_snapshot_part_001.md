@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T06:26:14.030173+00:00`
+- Generated at: `2026-05-06T07:05:59.287035+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `503`
 - Text files embedded: `469`
 - Binary files summarized: `34`
-- Total bytes scanned: `10997598`
+- Total bytes scanned: `11002738`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -9113,9 +9113,9 @@ One spoken cue per frame. If two speakers talk in sequence, split them into adja
 
 The delivery tag is open descriptive text, not an enum. Write useful performance direction such as `quietly terrified`, `bright but guarded`, `commanding under pressure`, or `hurried and annoyed`.
 
-## Descriptive Fields
+## Prose Floor
 
-Every frame should include concrete production meaning in:
+Every frame must include concrete production meaning in:
 
 - `/:background_visual_description`
 - `/:sfx_description`
@@ -9124,7 +9124,9 @@ Every frame should include concrete production meaning in:
 - `/:lighting`
 - `/:emotion`
 
-Target at least 80 characters for these descriptive fields when possible. Add sensory detail consistent with the source, world era, culture, technology level, architecture style, media style, and declared locations. Do not add new plot beats, new undeclared cast, new undeclared props, or new locations.
+Target at least 80 visible characters for each descriptive field whenever the source gives enough context. Do not let prose collapse because the project is long or the frame target is high.
+
+If a field is short, enrich it with concrete sensory, staging, era, location, lighting, or performance detail from the source slice and fixed skeleton ledger. Stay consistent with the world era, culture, technology level, architecture style, media style, and declared locations. Do not add new plot beats, new undeclared cast, new undeclared props, or new locations.
 
 ## Cast State Logic
 
@@ -9308,6 +9310,31 @@ Every `///Beats`:
 `/:sfx_description`, `/:atmospheric_sound_description`, `/:shot_description`,
 `/:lighting`, or `/:emotion` in a beat header. Those fields belong only inside
 the later `//:Frames` blocks.
+
+## Prose Floor
+
+Long source material must not collapse the skeleton into labels. The manifest is
+the graph ledger, so descriptive fields need enough visible detail for prompt
+nodes and asset generation.
+
+Target at least 80 visible characters for these descriptive fields whenever the
+source gives enough context:
+
+- `///World`: `/:description`, `/:culture`, `/:technology_level`,
+  `/:architecture_style`, `/:visuals`
+- `//:Principles`: `/:description`, `/:visuals`, `/:capabilities`
+- `///Cast`: `/:description`, `/:head`, `/:build`
+- Cast `//:State`: `/:description`, `/:clothing`
+- `///Locations`: `/:description`, `/:size`, `/:structures`,
+  `/:appearance`, `/:views`
+- `//:Sub_Locations`: `/:description`, `/:size`, `/:structures`,
+  `/:appearance`, `/:views`
+- `///Props`: `/:description`, `/:appearance`, `/:use`
+- Prop `//:State`: `/:description`, `/:appearance`, `/:use`
+
+If a source detail is sparse, write the best concrete natural-language
+description supported by the source, uploaded assets, and world fields. Do not
+pad with vague adjectives, repeat the same sentence, or invent new plot events.
 
 ## Source Anchor Requirement
 
@@ -126140,6 +126167,7 @@ from llm.xai_client import (
     DEFAULT_STAGE1_REASONING_MODEL,
     SyncXAIClient,
     build_prompt_cache_key,
+    is_multi_agent_model,
 )
 from screenwire_contracts import (
     creative_freedom_contract,
@@ -126243,7 +126271,14 @@ SERVER_POLL_INTERVAL = 1   # seconds between /health polls
 
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL
 PHASE_1_OUTLINE_MODEL = DEFAULT_STAGE1_REASONING_MODEL
-PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4.20-multi-agent-0309")
+PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4-1-fast")
+PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
+PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS = [REDACTED]
+    os.getenv("MORPHEUSWIRE_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS", "24000")
+)
+PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS = [REDACTED]
+    os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_MAX_OUTPUT_TOKENS", "8000")
+)
 PHASE_1_MANIFEST_FRAME_WORKERS = max(
     1, int(os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_WORKERS", "6"))
 )
@@ -126252,6 +126287,38 @@ PHASE_2_PROSE_MODEL = DEFAULT_REASONING_MODEL
 PHASE_2_HEALER_MODEL = os.getenv("MORPHEUSWIRE_PHASE2_HEALER_MODEL", "grok-4.20-multi-agent-0309")
 REBUILD_GRAPH = False  # Set to True via --rebuild-graph flag to force Phase 3a parser to overwrite an existing narrative_graph.json (ops escape hatch; see docs/inspections/graph_state_persistence_2026-04-23.md §Fix 2).
 MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
+
+
+def _manifest_agent_generate(
+    *,
+    prompt: str,
+    system_prompt: str,
+    cache_key: str,
+    max_output_tokens: int,
+) -> tuple[str, str | None]:
+    """Call the configured Stage 1 manifest model without model coercion."""
+    client = SyncXAIClient()
+    if is_multi_agent_model(PHASE_1_MANIFEST_MODEL):
+        return client.generate_multi_agent(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            model=PHASE_1_MANIFEST_MODEL,
+            cache_key=cache_key,
+            max_output_tokens=max_output_tokens,
+            temperature=PHASE_1_MANIFEST_TEMPERATURE,
+        )
+
+    return (
+        client.generate_text(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            model=PHASE_1_MANIFEST_MODEL,
+            cache_key=cache_key,
+            max_tokens=max_output_tokens,
+            temperature=PHASE_1_MANIFEST_TEMPERATURE,
+        ),
+        None,
+    )
 
 # Exit code emitted when the Phase 3C circuit breaker fires a hard halt.
 # Distinct from generic failure (1) so orchestrators / CI can identify
@@ -133546,7 +133613,8 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
     def _request_skeleton(*, attempt: str, prior_issues: list[str]) -> str:
         log(
             f"Running hermetic skeleton layer on {PHASE_1_MANIFEST_MODEL} "
-            f"({attempt})"
+            f"({attempt}, max_output={PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS}, "
+            f"temperature={PHASE_1_MANIFEST_TEMPERATURE})"
         )
         correction = ""
         if prior_issues:
@@ -133566,10 +133634,10 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             + source_inputs
             + "\n---END PROJECT INPUTS---\n"
         )
-        raw, _response_id = SyncXAIClient().generate_multi_agent(
+        raw, _response_id = _manifest_agent_generate(
             prompt=prompt,
             system_prompt=skeleton_system_prompt,
-            model=PHASE_1_MANIFEST_MODEL,
+            max_output_tokens=PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS,
             cache_key=build_prompt_cache_key(
                 "manifest-hermetic-skeleton",
                 base.name,
@@ -133623,10 +133691,10 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             + correction
             + "\nOutput only the //:Frames blocks for this target beat."
         )
-        raw, _response_id = SyncXAIClient().generate_multi_agent(
+        raw, _response_id = _manifest_agent_generate(
             prompt=prompt,
             system_prompt=frame_system_prompt,
-            model=PHASE_1_MANIFEST_MODEL,
+            max_output_tokens=PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS,
             cache_key=build_prompt_cache_key(
                 "manifest-hermetic-frame",
                 base.name,
@@ -174815,6 +174883,84 @@ def test_manifest_language_applies_hermetic_tolerance_layers(tmp_path):
     assert graph.cast["cast_sarah"].identity.gender == "woman"
     assert "cast_marshall" in graph.cast
     assert graph.frames["f_001"].cast_visible[1].cast_id == "cast_marshall"
+
+
+def test_manifest_agent_generate_uses_chat_path_for_grok_fast(monkeypatch):
+    calls = []
+
+    class FakeClient:
+        def generate_text(self, **kwargs):
+            calls.append(("text", kwargs))
+            return "chat-output"
+
+        def generate_multi_agent(self, **kwargs):
+            calls.append(("multi", kwargs))
+            return "multi-output", "response_id"
+
+    monkeypatch.setattr(run_pipeline, "SyncXAIClient", FakeClient)
+    monkeypatch.setattr(run_pipeline, "PHASE_1_MANIFEST_MODEL", "grok-4-1-fast")
+
+    text, response_id = run_pipeline._manifest_agent_generate(
+        prompt="prompt",
+        system_prompt="system",
+        cache_key="cache",
+        max_output_tokens=24000,
+    )
+
+    assert text == "chat-output"
+    assert response_id is None
+    assert calls == [
+        (
+            "text",
+            {
+                "prompt": "prompt",
+                "system_prompt": "system",
+                "model": "grok-4-1-fast",
+                "cache_key": "cache",
+                "max_tokens": 24000,
+                "temperature": run_pipeline.PHASE_1_MANIFEST_TEMPERATURE,
+            },
+        )
+    ]
+
+
+def test_manifest_agent_generate_preserves_multi_agent_token_budget(monkeypatch):
+    calls = []
+
+    class FakeClient:
+        def generate_text(self, **kwargs):
+            calls.append(("text", kwargs))
+            return "chat-output"
+
+        def generate_multi_agent(self, **kwargs):
+            calls.append(("multi", kwargs))
+            return "multi-output", "response_id"
+
+    monkeypatch.setattr(run_pipeline, "SyncXAIClient", FakeClient)
+    monkeypatch.setattr(run_pipeline, "PHASE_1_MANIFEST_MODEL", "grok-4.20-multi-agent-0309")
+
+    text, response_id = run_pipeline._manifest_agent_generate(
+        prompt="prompt",
+        system_prompt="system",
+        cache_key="cache",
+        max_output_tokens=8000,
+    )
+
+    assert text == "multi-output"
+    assert response_id == "response_id"
+    assert calls == [
+        (
+            "multi",
+            {
+                "prompt": "prompt",
+                "system_prompt": "system",
+                "model": "grok-4.20-multi-agent-0309",
+                "cache_key": "cache",
+                "max_output_tokens": 8000,
+                "temperature": run_pipeline.PHASE_1_MANIFEST_TEMPERATURE,
+            },
+        )
+    ]
 
 
 def test_manifest_contract_gate_rejects_grouped_cast_and_missing_state():

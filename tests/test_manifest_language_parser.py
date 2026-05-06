@@ -269,6 +269,84 @@ def test_manifest_language_applies_hermetic_tolerance_layers(tmp_path):
     assert graph.frames["f_001"].cast_visible[1].cast_id == "cast_marshall"
 
 
+def test_manifest_agent_generate_uses_chat_path_for_grok_fast(monkeypatch):
+    calls = []
+
+    class FakeClient:
+        def generate_text(self, **kwargs):
+            calls.append(("text", kwargs))
+            return "chat-output"
+
+        def generate_multi_agent(self, **kwargs):
+            calls.append(("multi", kwargs))
+            return "multi-output", "response_id"
+
+    monkeypatch.setattr(run_pipeline, "SyncXAIClient", FakeClient)
+    monkeypatch.setattr(run_pipeline, "PHASE_1_MANIFEST_MODEL", "grok-4-1-fast")
+
+    text, response_id = run_pipeline._manifest_agent_generate(
+        prompt="prompt",
+        system_prompt="system",
+        cache_key="cache",
+        max_output_tokens=24000,
+    )
+
+    assert text == "chat-output"
+    assert response_id is None
+    assert calls == [
+        (
+            "text",
+            {
+                "prompt": "prompt",
+                "system_prompt": "system",
+                "model": "grok-4-1-fast",
+                "cache_key": "cache",
+                "max_tokens": 24000,
+                "temperature": run_pipeline.PHASE_1_MANIFEST_TEMPERATURE,
+            },
+        )
+    ]
+
+
+def test_manifest_agent_generate_preserves_multi_agent_token_budget(monkeypatch):
+    calls = []
+
+    class FakeClient:
+        def generate_text(self, **kwargs):
+            calls.append(("text", kwargs))
+            return "chat-output"
+
+        def generate_multi_agent(self, **kwargs):
+            calls.append(("multi", kwargs))
+            return "multi-output", "response_id"
+
+    monkeypatch.setattr(run_pipeline, "SyncXAIClient", FakeClient)
+    monkeypatch.setattr(run_pipeline, "PHASE_1_MANIFEST_MODEL", "grok-4.20-multi-agent-0309")
+
+    text, response_id = run_pipeline._manifest_agent_generate(
+        prompt="prompt",
+        system_prompt="system",
+        cache_key="cache",
+        max_output_tokens=8000,
+    )
+
+    assert text == "multi-output"
+    assert response_id == "response_id"
+    assert calls == [
+        (
+            "multi",
+            {
+                "prompt": "prompt",
+                "system_prompt": "system",
+                "model": "grok-4.20-multi-agent-0309",
+                "cache_key": "cache",
+                "max_output_tokens": 8000,
+                "temperature": run_pipeline.PHASE_1_MANIFEST_TEMPERATURE,
+            },
+        )
+    ]
+
+
 def test_manifest_contract_gate_rejects_grouped_cast_and_missing_state():
     text = "\n".join(
         [

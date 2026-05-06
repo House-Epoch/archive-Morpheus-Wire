@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-06T06:26:14.060688+00:00`
+- Generated at: `2026-05-06T07:05:59.321496+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `113`
 - Internal dependency edges: `282`
@@ -18,21 +18,21 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web_gateway` -> `13` internal imports
 - `handlers.base` -> `9` internal imports
 - `workers.supabase_pipeline_worker` -> `8` internal imports
-- `graph.frame_enricher` -> `7` internal imports
 - `tests.test_pipeline_smoke_e2e` -> `7` internal imports
-- `tests.test_entity_media_canonicalization` -> `7` internal imports
 - `tests.test_manifest_language_parser` -> `7` internal imports
-- `handlers` -> `7` internal imports
-- `graph.cc_parser` -> `7` internal imports
 - `graph.prompt_assembler` -> `7` internal imports
+- `tests.test_entity_media_canonicalization` -> `7` internal imports
+- `graph.frame_enricher` -> `7` internal imports
+- `graph.cc_parser` -> `7` internal imports
+- `handlers` -> `7` internal imports
 - `llm.project_tools` -> `6` internal imports
-- `graph.continuity_validator` -> `6` internal imports
 - `graph.reference_collector` -> `6` internal imports
+- `graph.continuity_validator` -> `6` internal imports
+- `handlers.frame` -> `5` internal imports
 - `graph.runtime_state` -> `5` internal imports
 - `workspace_api` -> `5` internal imports
-- `handlers.frame` -> `5` internal imports
-- `graph.materializer` -> `4` internal imports
 - `handlers.video_clip` -> `4` internal imports
+- `graph.materializer` -> `4` internal imports
 
 ## Highest Fan-In Modules
 
@@ -42,20 +42,20 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.api` <- `15` internal dependents
 - `llm.xai_client` <- `13` internal dependents
 - `supabase_persistence` <- `13` internal dependents
-- `graph.prompt_assembler` <- `9` internal dependents
-- `usage_tracking` <- `9` internal dependents
 - `workspace_api` <- `9` internal dependents
+- `usage_tracking` <- `9` internal dependents
 - `run_pipeline` <- `9` internal dependents
+- `graph.prompt_assembler` <- `9` internal dependents
 - `screenwire_contracts` <- `8` internal dependents
-- `handlers.models` <- `7` internal dependents
-- `telemetry` <- `7` internal dependents
 - `graph.cc_parser` <- `7` internal dependents
+- `telemetry` <- `7` internal dependents
+- `handlers.models` <- `7` internal dependents
 - `handlers.base` <- `6` internal dependents
-- `graph.field_provenance` <- `5` internal dependents
 - `graph.runtime_state` <- `5` internal dependents
-- `graph.reference_collector` <- `5` internal dependents
+- `graph.field_provenance` <- `5` internal dependents
 - `runtime_logging` <- `5` internal dependents
-- `graph.materializer` <- `4` internal dependents
+- `graph.reference_collector` <- `5` internal dependents
+- `agent_prompts` <- `4` internal dependents
 
 ## Standard Library Modules
 

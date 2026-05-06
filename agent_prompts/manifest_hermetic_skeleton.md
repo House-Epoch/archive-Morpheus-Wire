@@ -136,6 +136,31 @@ Every `///Beats`:
 `/:lighting`, or `/:emotion` in a beat header. Those fields belong only inside
 the later `//:Frames` blocks.
 
+## Prose Floor
+
+Long source material must not collapse the skeleton into labels. The manifest is
+the graph ledger, so descriptive fields need enough visible detail for prompt
+nodes and asset generation.
+
+Target at least 80 visible characters for these descriptive fields whenever the
+source gives enough context:
+
+- `///World`: `/:description`, `/:culture`, `/:technology_level`,
+  `/:architecture_style`, `/:visuals`
+- `//:Principles`: `/:description`, `/:visuals`, `/:capabilities`
+- `///Cast`: `/:description`, `/:head`, `/:build`
+- Cast `//:State`: `/:description`, `/:clothing`
+- `///Locations`: `/:description`, `/:size`, `/:structures`,
+  `/:appearance`, `/:views`
+- `//:Sub_Locations`: `/:description`, `/:size`, `/:structures`,
+  `/:appearance`, `/:views`
+- `///Props`: `/:description`, `/:appearance`, `/:use`
+- Prop `//:State`: `/:description`, `/:appearance`, `/:use`
+
+If a source detail is sparse, write the best concrete natural-language
+description supported by the source, uploaded assets, and world fields. Do not
+pad with vague adjectives, repeat the same sentence, or invent new plot events.
+
 ## Source Anchor Requirement
 
 Each `///Beats` block must contain exactly one `/:source_anchor=...` line. The value must be:

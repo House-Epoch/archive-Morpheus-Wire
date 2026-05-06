@@ -60,6 +60,7 @@ from llm.xai_client import (
     DEFAULT_STAGE1_REASONING_MODEL,
     SyncXAIClient,
     build_prompt_cache_key,
+    is_multi_agent_model,
 )
 from screenwire_contracts import (
     creative_freedom_contract,
@@ -163,7 +164,14 @@ SERVER_POLL_INTERVAL = 1   # seconds between /health polls
 
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL
 PHASE_1_OUTLINE_MODEL = DEFAULT_STAGE1_REASONING_MODEL
-PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4.20-multi-agent-0309")
+PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4-1-fast")
+PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
+PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS = int(
+    os.getenv("MORPHEUSWIRE_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS", "24000")
+)
+PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS = int(
+    os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_MAX_OUTPUT_TOKENS", "8000")
+)
 PHASE_1_MANIFEST_FRAME_WORKERS = max(
     1, int(os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_WORKERS", "6"))
 )
@@ -172,6 +180,38 @@ PHASE_2_PROSE_MODEL = DEFAULT_REASONING_MODEL
 PHASE_2_HEALER_MODEL = os.getenv("MORPHEUSWIRE_PHASE2_HEALER_MODEL", "grok-4.20-multi-agent-0309")
 REBUILD_GRAPH = False  # Set to True via --rebuild-graph flag to force Phase 3a parser to overwrite an existing narrative_graph.json (ops escape hatch; see docs/inspections/graph_state_persistence_2026-04-23.md §Fix 2).
 MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
+
+
+def _manifest_agent_generate(
+    *,
+    prompt: str,
+    system_prompt: str,
+    cache_key: str,
+    max_output_tokens: int,
+) -> tuple[str, str | None]:
+    """Call the configured Stage 1 manifest model without model coercion."""
+    client = SyncXAIClient()
+    if is_multi_agent_model(PHASE_1_MANIFEST_MODEL):
+        return client.generate_multi_agent(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            model=PHASE_1_MANIFEST_MODEL,
+            cache_key=cache_key,
+            max_output_tokens=max_output_tokens,
+            temperature=PHASE_1_MANIFEST_TEMPERATURE,
+        )
+
+    return (
+        client.generate_text(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            model=PHASE_1_MANIFEST_MODEL,
+            cache_key=cache_key,
+            max_tokens=max_output_tokens,
+            temperature=PHASE_1_MANIFEST_TEMPERATURE,
+        ),
+        None,
+    )
 
 # Exit code emitted when the Phase 3C circuit breaker fires a hard halt.
 # Distinct from generic failure (1) so orchestrators / CI can identify
@@ -7466,7 +7506,8 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
     def _request_skeleton(*, attempt: str, prior_issues: list[str]) -> str:
         log(
             f"Running hermetic skeleton layer on {PHASE_1_MANIFEST_MODEL} "
-            f"({attempt})"
+            f"({attempt}, max_output={PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS}, "
+            f"temperature={PHASE_1_MANIFEST_TEMPERATURE})"
         )
         correction = ""
         if prior_issues:
@@ -7486,10 +7527,10 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             + source_inputs
             + "\n---END PROJECT INPUTS---\n"
         )
-        raw, _response_id = SyncXAIClient().generate_multi_agent(
+        raw, _response_id = _manifest_agent_generate(
             prompt=prompt,
             system_prompt=skeleton_system_prompt,
-            model=PHASE_1_MANIFEST_MODEL,
+            max_output_tokens=PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS,
             cache_key=build_prompt_cache_key(
                 "manifest-hermetic-skeleton",
                 base.name,
@@ -7543,10 +7584,10 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             + correction
             + "\nOutput only the //:Frames blocks for this target beat."
         )
-        raw, _response_id = SyncXAIClient().generate_multi_agent(
+        raw, _response_id = _manifest_agent_generate(
             prompt=prompt,
             system_prompt=frame_system_prompt,
-            model=PHASE_1_MANIFEST_MODEL,
+            max_output_tokens=PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS,
             cache_key=build_prompt_cache_key(
                 "manifest-hermetic-frame",
                 base.name,

@@ -90,9 +90,9 @@ One spoken cue per frame. If two speakers talk in sequence, split them into adja
 
 The delivery tag is open descriptive text, not an enum. Write useful performance direction such as `quietly terrified`, `bright but guarded`, `commanding under pressure`, or `hurried and annoyed`.
 
-## Descriptive Fields
+## Prose Floor
 
-Every frame should include concrete production meaning in:
+Every frame must include concrete production meaning in:
 
 - `/:background_visual_description`
 - `/:sfx_description`
@@ -101,7 +101,9 @@ Every frame should include concrete production meaning in:
 - `/:lighting`
 - `/:emotion`
 
-Target at least 80 characters for these descriptive fields when possible. Add sensory detail consistent with the source, world era, culture, technology level, architecture style, media style, and declared locations. Do not add new plot beats, new undeclared cast, new undeclared props, or new locations.
+Target at least 80 visible characters for each descriptive field whenever the source gives enough context. Do not let prose collapse because the project is long or the frame target is high.
+
+If a field is short, enrich it with concrete sensory, staging, era, location, lighting, or performance detail from the source slice and fixed skeleton ledger. Stay consistent with the world era, culture, technology level, architecture style, media style, and declared locations. Do not add new plot beats, new undeclared cast, new undeclared props, or new locations.
 
 ## Cast State Logic
 
