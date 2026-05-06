@@ -45,6 +45,7 @@ from telemetry import current_phase, current_run_id
 SERVER_URL = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
 MIN_VALID_SIZE = 10240
 ENTITY_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+LOCKED_ENTITY_IMAGE_STATUSES = {"user_uploaded", "agent_locked"}
 
 
 def _emit_marker(marker_type: str, **fields: object) -> None:
@@ -197,6 +198,54 @@ def _set_entity_status(graph, category: str, entity_id: str, status: str) -> Non
         node = graph.props.get(entity_id)
         if node:
             node.image_status = status
+
+
+def _preserve_locked_entity_from_disk(project_dir: Path, graph, category: str, entity_id: str) -> bool:
+    try:
+        from graph.store import GraphStore
+
+        current_graph = GraphStore(project_dir).load()
+    except Exception:
+        current_graph = None
+
+    if category == "cast":
+        current_node = current_graph.cast.get(entity_id) if current_graph is not None else None
+        status = str(getattr(current_node, "composite_status", "") or "").strip()
+        if status not in LOCKED_ENTITY_IMAGE_STATUSES:
+            return False
+        node = graph.cast.get(entity_id)
+        if not node:
+            return False
+        node.composite_status = status
+        node.composite_path = str(getattr(current_node, "composite_path", "") or node.composite_path or "")
+    elif category == "locations":
+        current_node = current_graph.locations.get(entity_id) if current_graph is not None else None
+        status = str(getattr(current_node, "image_status", "") or "").strip()
+        if status not in LOCKED_ENTITY_IMAGE_STATUSES:
+            return False
+        node = graph.locations.get(entity_id)
+        if not node:
+            return False
+        node.image_status = status
+        node.primary_image_path = str(getattr(current_node, "primary_image_path", "") or node.primary_image_path or "")
+    elif category == "props":
+        current_node = current_graph.props.get(entity_id) if current_graph is not None else None
+        status = str(getattr(current_node, "image_status", "") or "").strip()
+        if status not in LOCKED_ENTITY_IMAGE_STATUSES:
+            return False
+        node = graph.props.get(entity_id)
+        if not node:
+            return False
+        node.image_status = status
+        node.image_path = str(getattr(current_node, "image_path", "") or node.image_path or "")
+    else:
+        return False
+
+    for field in ("storage_object_path", "storage_bucket"):
+        value = str(getattr(current_node, field, "") or "").strip()
+        if value:
+            setattr(node, field, value)
+    return True
 
 
 def _declared_entity_asset_rel(graph, category: str, entity_id: str) -> str:
@@ -469,6 +518,7 @@ async def generate_one(
             "category": category,
             "entity_id": entity_id,
             "path": str(out_abs),
+            "locked_reference": bool(response_payload.get("locked_reference")),
         }
     except Exception as exc:
         duration_ms = int((_time.monotonic() - started) * 1000)
@@ -899,7 +949,7 @@ def _mark_graph_asset(graph, category: str, entity_id: str, rel_path: str, *, ru
         mark_location_asset(graph, entity_id, rel_path, run_id=run_id, actor="graph_generate_assets", phase=phase)
     elif category == "props":
         mark_prop_asset(graph, entity_id, rel_path, run_id=run_id, actor="graph_generate_assets", phase=phase)
-    if previous_status == "user_uploaded":
+    if previous_status in LOCKED_ENTITY_IMAGE_STATUSES:
         _set_entity_status(graph, category, entity_id, previous_status)
 
 
@@ -965,41 +1015,41 @@ def main() -> None:
                     )
                     continue
 
-            # Honour user uploads — never regenerate over them.
+            # Honour user/agent locked references — never regenerate over them.
             # `attach_entity_image` (workspace_api.py) marks composites
             # as composite_status="user_uploaded" / image_status=
             # "user_uploaded" when an operator drops their own
-            # reference. Without this gate, Phase 4 reference_build
-            # rolls in seconds later and overwrites the upload — the
-            # user-visible "image disappears 20 seconds after upload"
-            # bug.
+            # reference; Morpheus apply-mode writes "agent_locked" when
+            # the agent intentionally replaces that reference. Without
+            # this gate, Phase 4 reference_build can roll in seconds
+            # later and overwrite the selected image.
             entity_obj = None
             if category == "cast":
                 entity_obj = graph.cast.get(entity_id)
-                if entity_obj and getattr(entity_obj, "composite_status", "") == "user_uploaded":
+                if entity_obj and getattr(entity_obj, "composite_status", "") in LOCKED_ENTITY_IMAGE_STATUSES:
                     if _is_decodable_entity_asset(out_abs):
                         projected_results.append(
-                            {"success": True, "existing": True, "user_uploaded": True,
+                            {"success": True, "existing": True, "locked_reference": True,
                              "category": category, "entity_id": entity_id,
                              "path": str(out_abs)},
                         )
                         continue
             elif category == "locations":
                 entity_obj = graph.locations.get(entity_id)
-                if entity_obj and getattr(entity_obj, "image_status", "") == "user_uploaded":
+                if entity_obj and getattr(entity_obj, "image_status", "") in LOCKED_ENTITY_IMAGE_STATUSES:
                     if _is_decodable_entity_asset(out_abs):
                         projected_results.append(
-                            {"success": True, "existing": True, "user_uploaded": True,
+                            {"success": True, "existing": True, "locked_reference": True,
                              "category": category, "entity_id": entity_id,
                              "path": str(out_abs)},
                         )
                         continue
             elif category == "props":
                 entity_obj = graph.props.get(entity_id)
-                if entity_obj and getattr(entity_obj, "image_status", "") == "user_uploaded":
+                if entity_obj and getattr(entity_obj, "image_status", "") in LOCKED_ENTITY_IMAGE_STATUSES:
                     if _is_decodable_entity_asset(out_abs):
                         projected_results.append(
-                            {"success": True, "existing": True, "user_uploaded": True,
+                            {"success": True, "existing": True, "locked_reference": True,
                              "category": category, "entity_id": entity_id,
                              "path": str(out_abs)},
                         )
@@ -1073,6 +1123,14 @@ def main() -> None:
         category_results = projected_results + generated_results
         for result in category_results:
             if not result.get("success"):
+                continue
+            if _preserve_locked_entity_from_disk(
+                project_dir,
+                graph,
+                result["category"],
+                result["entity_id"],
+            ):
+                graph_updates += 1
                 continue
             rel_path = project_relative_path(project_dir, result["path"])
             if not rel_path:

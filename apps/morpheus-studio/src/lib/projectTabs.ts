@@ -19,7 +19,7 @@ import {
   LayoutGrid,
   Play,
 } from 'lucide-react';
-import type { TabType } from '../types';
+import type { ProjectStatus, TabType } from '../types';
 
 export interface ProjectTabDef {
   id: TabType;
@@ -38,6 +38,7 @@ export const PROJECT_TABS: ProjectTabDef[] = [
 ];
 
 export interface TabPopulationContext {
+  projectStatus?: ProjectStatus | null;
   skeletonPlan: {
     scenes?: Array<unknown>;
     markdown?: string | null;
@@ -52,6 +53,20 @@ export interface TabPopulationContext {
   finalExport: string | null | undefined;
 }
 
+const REFERENCE_UPLOAD_READY_STATUSES = new Set<ProjectStatus>([
+  'entity_review',
+  'generating_references',
+  'reference_review',
+  'generating_frames',
+  'timeline_review',
+  'generating_video',
+  'complete',
+]);
+
+export function isReferenceUploadReady(status?: ProjectStatus | null): boolean {
+  return Boolean(status && REFERENCE_UPLOAD_READY_STATUSES.has(status));
+}
+
 export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boolean {
   switch (tabId) {
     case 'outline': {
@@ -63,11 +78,11 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
           section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
         ));
     case 'cast':
-      return ctx.cast.length > 0;
+      return ctx.cast.length > 0 && isReferenceUploadReady(ctx.projectStatus);
     case 'locations':
-      return ctx.locations.length > 0;
+      return ctx.locations.length > 0 && isReferenceUploadReady(ctx.projectStatus);
     case 'props':
-      return ctx.props.length > 0;
+      return ctx.props.length > 0 && isReferenceUploadReady(ctx.projectStatus);
     case 'storyboard':
       return ctx.storyboardFrames.some((f) => f.imageUrl || f.thumbnailUrl);
     case 'video':
@@ -84,11 +99,11 @@ export function tabUnlockHint(tabId: TabType): string {
     case 'script':
       return 'Script unlocks once Phase 1 writes frame beats.';
     case 'cast':
-      return 'Cast unlocks once Phase 1 names the characters.';
+      return 'Cast unlocks after the script build, before reference assets are generated.';
     case 'locations':
-      return 'Locations unlocks once Phase 1 names the settings.';
+      return 'Locations unlocks after the script build, before reference assets are generated.';
     case 'props':
-      return 'Props unlocks once Phase 1 names the props.';
+      return 'Props unlocks after the script build, before reference assets are generated.';
     case 'storyboard':
       return 'Storyboard unlocks once Phase 4 produces reference images.';
     case 'video':

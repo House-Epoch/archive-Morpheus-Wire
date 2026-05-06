@@ -138,6 +138,43 @@ def test_phase_four_cover_generation_refreshes_existing_generated_cover_with_ref
     assert cover_path.stat().st_size >= run_pipeline.MIN_VALID_SIZE
 
 
+def test_phase_four_cover_generation_skips_existing_generated_cover(tmp_path: Path, monkeypatch) -> None:
+    cover_path = tmp_path / "reports" / "project_cover.png"
+    cover_path.parent.mkdir(parents=True)
+    original = b"g" * (run_pipeline.MIN_VALID_SIZE + 1)
+    cover_path.write_bytes(original)
+    (tmp_path / "reports" / "project_cover_meta.json").write_text(
+        json.dumps({"generationStatus": "generated", "model": "google/nano-banana-2"}),
+        encoding="utf-8",
+    )
+
+    def fail_generate(*args, **kwargs):
+        raise AssertionError("existing generated cover should not be regenerated")
+
+    monkeypatch.setattr(run_pipeline, "_build_project_cover_summary", fail_generate)
+    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fail_generate)
+
+    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False, force_reference_refresh=True)
+
+    assert cover_path.read_bytes() == original
+
+
+def test_project_cover_generation_skips_when_generation_lock_exists(tmp_path: Path, monkeypatch) -> None:
+    lock_path = run_pipeline._project_cover_generation_lock_path(tmp_path)
+    lock_path.parent.mkdir(parents=True)
+    lock_path.write_text("busy\n", encoding="utf-8")
+
+    def fail_generate(*args, **kwargs):
+        raise AssertionError("parallel cover generation should not start while lock is held")
+
+    monkeypatch.setattr(run_pipeline, "_build_project_cover_summary", fail_generate)
+    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fail_generate)
+
+    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False)
+
+    assert lock_path.exists()
+
+
 def test_project_cover_generation_preserves_user_uploaded_cover(tmp_path: Path, monkeypatch) -> None:
     cover_path = tmp_path / "reports" / "project_cover.png"
     cover_path.parent.mkdir(parents=True)

@@ -10,8 +10,9 @@ from pathlib import Path
 from PIL import Image
 
 import server
+import run_pipeline
 import workspace_api
-from graph.prompt_assembler import assemble_composite_prompt
+from graph.prompt_assembler import assemble_composite_prompt, assemble_location_prompt, assemble_prop_prompt
 from graph.runtime_state import mark_cast_variant_asset
 from graph.schema import CastStateVariant
 from graph.store import GraphStore
@@ -28,6 +29,11 @@ def _image_bytes(fmt: str = "JPEG", *, color: tuple[int, int, int] = (180, 40, 9
 def _write_image(path: Path, fmt: str = "PNG", *, color: tuple[int, int, int] = (40, 90, 180)) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (96, 96), color).save(path, format=fmt)
+
+
+def _write_min_valid_asset(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"x" * (run_pipeline.MIN_VALID_SIZE + 1))
 
 
 def _load_graph_generate_assets_module():
@@ -87,6 +93,9 @@ def test_attach_entity_image_marks_prop_upload_and_replaces_storage_pointer(
     assert prop.image_status == "user_uploaded"
     assert prop.storage_object_path == "project-a/props/generated/prop_signal_pager.png"
     assert prop.storage_bucket == "project-assets"
+    invalidations = workspace_api.load_workspace_state(tmp_path).get("pipelineInvalidations") or {}
+    assert "phase_4" not in invalidations
+    assert invalidations["phase_5"]["reason"] == "user_reference_image_uploaded"
 
 
 def test_phase4_existing_asset_uses_latest_sibling_and_canonicalizes_to_png(tmp_path: Path) -> None:
@@ -121,6 +130,67 @@ def test_phase4_existing_asset_uses_latest_sibling_and_canonicalizes_to_png(tmp_
     assert not uploaded_jpeg.exists()
     with Image.open(canonical_png) as image:
         assert image.format == "PNG"
+
+
+def test_phase4_preserves_agent_locked_reference_status(tmp_path: Path) -> None:
+    module = _load_graph_generate_assets_module()
+    graph = build_live_smoke_graph(tmp_path)
+    cast = graph.cast["cast_nova"]
+    cast.composite_path = "cast/composites/cast_nova_ref.png"
+    cast.composite_status = "agent_locked"
+    target = tmp_path / "cast/composites/cast_nova_ref.png"
+    _write_image(target, "PNG")
+
+    module._mark_graph_asset(
+        graph,
+        "cast",
+        "cast_nova",
+        "cast/composites/cast_nova_ref.png",
+        run_id="test",
+        phase="phase_4",
+    )
+
+    assert graph.cast["cast_nova"].composite_status == "agent_locked"
+
+
+def test_asset_validation_does_not_demote_or_regenerate_user_upload(tmp_path: Path, monkeypatch) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    cast = graph.cast["cast_nova"]
+    cast.composite_path = "cast/composites/cast_nova_ref.png"
+    cast.composite_status = "user_uploaded"
+    GraphStore(tmp_path).save(graph)
+
+    _write_min_valid_asset(tmp_path / assemble_composite_prompt(graph, "cast_nova")["out_path"])
+    for location_id in graph.locations:
+        _write_min_valid_asset(tmp_path / assemble_location_prompt(graph, location_id)["out_path"])
+    for prop_id in graph.props:
+        _write_min_valid_asset(tmp_path / assemble_prop_prompt(graph, prop_id)["out_path"])
+
+    def fail_regen(*args, **kwargs):
+        raise AssertionError("asset validation must not regenerate locked user uploads")
+
+    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fail_regen)
+
+    run_pipeline._programmatic_asset_validation_and_regen(tmp_path)
+
+    saved = GraphStore(tmp_path).load()
+    assert saved.cast["cast_nova"].composite_status == "user_uploaded"
+
+
+def test_phase4_locked_result_refreshes_worker_graph_from_disk(tmp_path: Path) -> None:
+    module = _load_graph_generate_assets_module()
+    disk_graph = build_live_smoke_graph(tmp_path)
+    disk_graph.cast["cast_nova"].composite_status = "user_uploaded"
+    disk_graph.cast["cast_nova"].composite_path = "cast/composites/cast_nova_ref.png"
+    disk_graph.cast["cast_nova"].storage_object_path = "project-a/cast/composites/cast_nova_ref.png"
+    GraphStore(tmp_path).save(disk_graph)
+
+    worker_graph = build_live_smoke_graph(tmp_path)
+    worker_graph.cast["cast_nova"].composite_status = "generated"
+
+    assert module._preserve_locked_entity_from_disk(tmp_path, worker_graph, "cast", "cast_nova")
+    assert worker_graph.cast["cast_nova"].composite_status == "user_uploaded"
+    assert worker_graph.cast["cast_nova"].storage_object_path == "project-a/cast/composites/cast_nova_ref.png"
 
 
 def test_cast_variant_generation_serializes_prompts_per_cast(tmp_path: Path, monkeypatch) -> None:

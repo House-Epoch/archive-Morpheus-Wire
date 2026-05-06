@@ -1586,6 +1586,59 @@ def _project_cover_is_user_uploaded(project_dir: Path) -> bool:
     return _project_cover_generation_status(project_dir) in {"uploaded", "user_uploaded", "user-upload"}
 
 
+PROJECT_COVER_REFRESHABLE_STATUSES = {"fallback", "healed_fallback"}
+PROJECT_COVER_LOCK_STALE_SECONDS = 60 * 60 * 2
+
+
+def _project_cover_generation_lock_path(project_dir: Path) -> Path:
+    return project_dir / "reports" / ".project_cover_generation.lock"
+
+
+def _acquire_project_cover_generation_lock(project_dir: Path) -> Path | None:
+    lock_path = _project_cover_generation_lock_path(project_dir)
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        try:
+            age = time.time() - lock_path.stat().st_mtime
+        except OSError:
+            age = 0
+        if age <= PROJECT_COVER_LOCK_STALE_SECONDS:
+            return None
+        try:
+            lock_path.unlink()
+        except OSError:
+            return None
+        try:
+            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            return None
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump(
+            {
+                "pid": os.getpid(),
+                "runId": os.environ.get(RUN_ID_ENV, PIPELINE_RUN_ID),
+                "createdAt": datetime.now(timezone.utc).isoformat(),
+            },
+            handle,
+            indent=2,
+        )
+        handle.write("\n")
+    return lock_path
+
+
+def _release_project_cover_generation_lock(lock_path: Path | None) -> None:
+    if lock_path is None:
+        return
+    try:
+        lock_path.unlink()
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        log_warn(f"Project cover generation lock cleanup skipped: {exc}")
+
+
 def _record_project_cover_in_manifest(project_dir: Path, payload: dict[str, Any]) -> None:
     manifest_path = project_dir / "project_manifest.json"
     manifest = _read_json_file(manifest_path, {})
@@ -1657,166 +1710,174 @@ def _generate_project_cover_art(
         log_ok("User-uploaded project cover already present; skipping generated cover")
         return
 
-    payload = _build_project_cover_summary(project_dir)
-    summary_path = _write_project_cover_summary(project_dir, payload)
-    reports_dir = project_dir / "reports"
-    cover_path = reports_dir / "project_cover.png"
-    if cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE and not force_reference_refresh:
-        _write_project_cover_meta(
-            project_dir,
-            payload,
-            summary_path=summary_path,
-            cover_prompt="",
-            model="existing",
-            status="existing",
-        )
-        _sync_project_cover_outputs(project_dir, status="existing")
-        log_ok("Project cover artwork already exists")
+    existing_status = _project_cover_generation_status(project_dir)
+    if cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE:
+        if not force_reference_refresh or existing_status not in PROJECT_COVER_REFRESHABLE_STATUSES:
+            log_ok("Project cover artwork already present; skipping duplicate cover generation")
+            return
+
+    lock_path = _acquire_project_cover_generation_lock(project_dir)
+    if lock_path is None:
+        log_ok("Project cover generation already in progress; skipping duplicate cover request")
         return
 
-    top_entities = payload.get("topEntities") or []
-    ref_images = [str(project_dir / item["imagePath"]) for item in top_entities if item.get("imagePath")]
-    ref_images = ref_images[:5]
-    payload["referenceImagePaths"] = [
-        str(Path(path).relative_to(project_dir).as_posix())
-        if Path(path).is_absolute() and Path(path).is_relative_to(project_dir)
-        else str(path)
-        for path in ref_images
-    ]
-
-    focus_names = ", ".join(item["name"] for item in top_entities[:3]) or "the core cast and world"
-    summary = payload.get("summary", "").strip()
-    tagline = payload.get("tagline", "").strip()
-    media_prefix = payload.get("mediaStylePrefix", "")
-    project_name = payload.get("projectName", project_dir.name)
-
-    # Cover-art prompt template — richer + intentionally varied. Ask the
-    # model to render an actual MOVIE POSTER with centered title text,
-    # then give it directorial latitude (action / romantic / abstract /
-    # symbolic / literal) so the cover library doesn't read as a
-    # repeatable template. The "hidden instructions" prefix nudges the
-    # model to pick a tone+focus on its own rather than doing the same
-    # heroic-key-art composition every time.
-    hidden_instructions = (
-        "Determine the emotional tone and central focus from the story summary. "
-        "Choose freely across poster styles: action hero composition, romantic two-shot, "
-        "atmospheric stylized landscape, intimate character close-up, abstract symbolic motif, "
-        "or literal communicative scene. Stylize the title typography appropriately — could be "
-        "embossed serifs, hand-lettered, modernist sans, distressed type, masked-by-imagery. "
-        "Do NOT default to a repeatable cover; lean into either abstract symbolism or literal narrative. "
-        "Pick whichever serves THIS story."
-    )
-    prompt_parts = [
-        media_prefix.strip(),
-        f'Movie poster shot, theatrical one-sheet cover art for "{project_name}".',
-        f'Title centered on the poster, clearly legible: "{project_name}".',
-        f"Story summary: {summary}" if summary else "",
-        f'Tagline / poster feeling: "{tagline}".' if tagline else "",
-        f"Featured cast / locations / props from the story (use as reference cues, not literal cast list): {focus_names}.",
-        (
-            "Use the provided reference images as the visual source of truth for character identity, wardrobe, "
-            "locations, props, era, and palette. Build the poster from those references instead of inventing a new look."
-            if ref_images
-            else ""
-        ),
-        f"DIRECTORIAL INSTRUCTIONS (apply silently — do not render as text): {hidden_instructions}",
-        "Emotionally charged cinematic key art, polished poster finish, dramatic lighting.",
-        "Avoid garbled, unreadable, or misspelled text on garments, signage, or props. The ONLY text in the image should be the title — no credits, no logos, no watermarks, no studio block, no split panels, no collage grid.",
-    ]
-    cover_prompt = " ".join(part.strip() for part in prompt_parts if part and part.strip())
-
-    args = [
-        sys.executable,
-        str(SKILLS_DIR / "sw_fresh_generation"),
-        "--prompt",
-        cover_prompt,
-        "--size",
-        "portrait_3_4",
-        "--out",
-        str(cover_path),
-        "--run-id",
-        os.environ.get(RUN_ID_ENV, PIPELINE_RUN_ID),
-        "--phase",
-        os.environ.get(PHASE_ENV, ""),
-    ]
-    if ref_images:
-        args.extend(["--ref-images", ",".join(ref_images)])
-
     try:
-        result = _stream_subprocess(
-            args,
-            cwd=project_dir,
-            timeout=900,
-            label="project_cover",
+        reports_dir = project_dir / "reports"
+        cover_path = reports_dir / "project_cover.png"
+        existing_status = _project_cover_generation_status(project_dir)
+        if cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE:
+            if not force_reference_refresh or existing_status not in PROJECT_COVER_REFRESHABLE_STATUSES:
+                log_ok("Project cover artwork already present; skipping duplicate cover generation")
+                return
+
+        payload = _build_project_cover_summary(project_dir)
+        summary_path = _write_project_cover_summary(project_dir, payload)
+
+        top_entities = payload.get("topEntities") or []
+        ref_images = [str(project_dir / item["imagePath"]) for item in top_entities if item.get("imagePath")]
+        ref_images = ref_images[:5]
+        payload["referenceImagePaths"] = [
+            str(Path(path).relative_to(project_dir).as_posix())
+            if Path(path).is_absolute() and Path(path).is_relative_to(project_dir)
+            else str(path)
+            for path in ref_images
+        ]
+
+        focus_names = ", ".join(item["name"] for item in top_entities[:3]) or "the core cast and world"
+        summary = payload.get("summary", "").strip()
+        tagline = payload.get("tagline", "").strip()
+        media_prefix = payload.get("mediaStylePrefix", "")
+        project_name = payload.get("projectName", project_dir.name)
+
+        # Cover-art prompt template — richer + intentionally varied. Ask the
+        # model to render an actual MOVIE POSTER with centered title text,
+        # then give it directorial latitude (action / romantic / abstract /
+        # symbolic / literal) so the cover library doesn't read as a
+        # repeatable template. The "hidden instructions" prefix nudges the
+        # model to pick a tone+focus on its own rather than doing the same
+        # heroic-key-art composition every time.
+        hidden_instructions = (
+            "Determine the emotional tone and central focus from the story summary. "
+            "Choose freely across poster styles: action hero composition, romantic two-shot, "
+            "atmospheric stylized landscape, intimate character close-up, abstract symbolic motif, "
+            "or literal communicative scene. Stylize the title typography appropriately — could be "
+            "embossed serifs, hand-lettered, modernist sans, distressed type, masked-by-imagery. "
+            "Do NOT default to a repeatable cover; lean into either abstract symbolism or literal narrative. "
+            "Pick whichever serves THIS story."
         )
-    except subprocess.TimeoutExpired as exc:
-        result = subprocess.CompletedProcess(
-            args,
-            returncode=-1,
-            stdout="",
-            stderr=f"Project cover generation timed out after {exc.timeout} seconds",
+        prompt_parts = [
+            media_prefix.strip(),
+            f'Movie poster shot, theatrical one-sheet cover art for "{project_name}".',
+            f'Title centered on the poster, clearly legible: "{project_name}".',
+            f"Story summary: {summary}" if summary else "",
+            f'Tagline / poster feeling: "{tagline}".' if tagline else "",
+            f"Featured cast / locations / props from the story (use as reference cues, not literal cast list): {focus_names}.",
+            (
+                "Use the provided reference images as the visual source of truth for character identity, wardrobe, "
+                "locations, props, era, and palette. Build the poster from those references instead of inventing a new look."
+                if ref_images
+                else ""
+            ),
+            f"DIRECTORIAL INSTRUCTIONS (apply silently — do not render as text): {hidden_instructions}",
+            "Emotionally charged cinematic key art, polished poster finish, dramatic lighting.",
+            "Avoid garbled, unreadable, or misspelled text on garments, signage, or props. The ONLY text in the image should be the title — no credits, no logos, no watermarks, no studio block, no split panels, no collage grid.",
+        ]
+        cover_prompt = " ".join(part.strip() for part in prompt_parts if part and part.strip())
+
+        args = [
+            sys.executable,
+            str(SKILLS_DIR / "sw_fresh_generation"),
+            "--prompt",
+            cover_prompt,
+            "--size",
+            "portrait_3_4",
+            "--out",
+            str(cover_path),
+            "--run-id",
+            os.environ.get(RUN_ID_ENV, PIPELINE_RUN_ID),
+            "--phase",
+            os.environ.get(PHASE_ENV, ""),
+        ]
+        if ref_images:
+            args.extend(["--ref-images", ",".join(ref_images)])
+
+        try:
+            result = _stream_subprocess(
+                args,
+                cwd=project_dir,
+                timeout=900,
+                label="project_cover",
+            )
+        except subprocess.TimeoutExpired as exc:
+            result = subprocess.CompletedProcess(
+                args,
+                returncode=-1,
+                stdout="",
+                stderr=f"Project cover generation timed out after {exc.timeout} seconds",
+            )
+        except OSError as exc:
+            result = subprocess.CompletedProcess(
+                args,
+                returncode=-1,
+                stdout="",
+                stderr=f"Project cover generation could not start: {exc}",
+            )
+        error_detail = "\n".join(
+            part.strip()
+            for part in (result.stderr or "", result.stdout or "")
+            if str(part or "").strip()
         )
-    except OSError as exc:
-        result = subprocess.CompletedProcess(
-            args,
-            returncode=-1,
-            stdout="",
-            stderr=f"Project cover generation could not start: {exc}",
-        )
-    error_detail = "\n".join(
-        part.strip()
-        for part in (result.stderr or "", result.stdout or "")
-        if str(part or "").strip()
-    )
-    cover_valid = cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE
-    if result.returncode != 0 and cover_valid:
+        cover_valid = cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE
+        if result.returncode != 0 and cover_valid:
+            _write_project_cover_meta(
+                project_dir,
+                payload,
+                summary_path=summary_path,
+                cover_prompt=cover_prompt,
+                model="google/nano-banana-2 -> google/nano-banana-pro",
+                status="generated_with_warning",
+                error=error_detail or f"cover_generation_returncode_{result.returncode}",
+            )
+            _sync_project_cover_outputs(project_dir, status="generated_with_warning")
+            log_warn("Project cover command returned nonzero after writing a valid cover; keeping cover")
+            return
+        if result.returncode != 0 or not cover_valid:
+            reason = (
+                f"cover_generation_failed exit={result.returncode}"
+                if result.returncode != 0
+                else "cover_generation_missing_output"
+            )
+            log_warn("Project cover artwork generation did not produce a valid PNG; writing fallback cover")
+            _write_project_cover_fallback(
+                project_dir,
+                payload,
+                cover_path,
+            )
+            _write_project_cover_meta(
+                project_dir,
+                payload,
+                summary_path=summary_path,
+                cover_prompt=cover_prompt,
+                model="local/fallback-poster",
+                status="fallback",
+                error=error_detail or reason,
+            )
+            _sync_project_cover_outputs(project_dir, status="fallback")
+            log_ok("Project cover fallback artwork saved")
+            return
+
         _write_project_cover_meta(
             project_dir,
             payload,
             summary_path=summary_path,
             cover_prompt=cover_prompt,
             model="google/nano-banana-2 -> google/nano-banana-pro",
-            status="generated_with_warning",
-            error=error_detail or f"cover_generation_returncode_{result.returncode}",
+            status="generated",
         )
-        _sync_project_cover_outputs(project_dir, status="generated_with_warning")
-        log_warn("Project cover command returned nonzero after writing a valid cover; keeping cover")
-        return
-    if result.returncode != 0 or not cover_valid:
-        reason = (
-            f"cover_generation_failed exit={result.returncode}"
-            if result.returncode != 0
-            else "cover_generation_missing_output"
-        )
-        log_warn("Project cover artwork generation did not produce a valid PNG; writing fallback cover")
-        _write_project_cover_fallback(
-            project_dir,
-            payload,
-            cover_path,
-        )
-        _write_project_cover_meta(
-            project_dir,
-            payload,
-            summary_path=summary_path,
-            cover_prompt=cover_prompt,
-            model="local/fallback-poster",
-            status="fallback",
-            error=error_detail or reason,
-        )
-        _sync_project_cover_outputs(project_dir, status="fallback")
-        log_ok("Project cover fallback artwork saved")
-        return
-
-    _write_project_cover_meta(
-        project_dir,
-        payload,
-        summary_path=summary_path,
-        cover_prompt=cover_prompt,
-        model="google/nano-banana-2 -> google/nano-banana-pro",
-        status="generated",
-    )
-    _sync_project_cover_outputs(project_dir, status="generated")
-    log_ok("Project cover artwork generated")
+        _sync_project_cover_outputs(project_dir, status="generated")
+        log_ok("Project cover artwork generated")
+    finally:
+        _release_project_cover_generation_lock(lock_path)
 
 
 def _project_cover_is_valid(project_dir: Path) -> bool:
@@ -11893,6 +11954,52 @@ _AR_TO_SIZE_MAP: dict[str, str] = {
 
 MIN_VALID_SIZE = 10240  # 10KB — anything smaller is likely corrupt/empty
 MAX_REGEN_ATTEMPTS = 2
+LOCKED_ENTITY_IMAGE_STATUSES = {"user_uploaded", "agent_locked"}
+
+
+def _phase4_entity_image_status(node: Any, target: str) -> str:
+    if target == "cast":
+        return str(getattr(node, "composite_status", "") or "").strip().lower()
+    return str(getattr(node, "image_status", "") or "").strip().lower()
+
+
+def _phase4_preserve_locked_entity_from_disk(store: Any, graph: Any, target: str, entity_id: str) -> bool:
+    """Keep late user/agent reference locks from being clobbered by Phase 4."""
+    try:
+        current = store.load()
+    except Exception:
+        return False
+
+    if target == "cast":
+        current_node = current.cast.get(entity_id)
+        graph_node = graph.cast.get(entity_id)
+        status_field = "composite_status"
+        path_field = "composite_path"
+    elif target == "location":
+        current_node = current.locations.get(entity_id)
+        graph_node = graph.locations.get(entity_id)
+        status_field = "image_status"
+        path_field = "primary_image_path"
+    elif target == "prop":
+        current_node = current.props.get(entity_id)
+        graph_node = graph.props.get(entity_id)
+        status_field = "image_status"
+        path_field = "image_path"
+    else:
+        return False
+
+    if current_node is None or graph_node is None:
+        return False
+    status = str(getattr(current_node, status_field, "") or "").strip().lower()
+    if status not in LOCKED_ENTITY_IMAGE_STATUSES:
+        return False
+    setattr(graph_node, status_field, getattr(current_node, status_field, ""))
+    setattr(graph_node, path_field, getattr(current_node, path_field, ""))
+    for field in ("storage_object_path", "storage_bucket"):
+        value = str(getattr(current_node, field, "") or "").strip()
+        if value:
+            setattr(graph_node, field, value)
+    return True
 
 
 def _programmatic_asset_validation_and_regen(base: Path) -> None:
@@ -11938,6 +12045,7 @@ def _programmatic_asset_validation_and_regen(base: Path) -> None:
 
     for target, (registry, prompt_builder) in prompt_builders.items():
         for entity_id in sorted(registry.keys()):
+            node = registry.get(entity_id)
             prompt_data = prompt_builder(graph, entity_id)
             output_path = base / prompt_data["out_path"]
             prompt_file = base / {
@@ -11946,6 +12054,16 @@ def _programmatic_asset_validation_and_regen(base: Path) -> None:
                 "prop": f"props/prompts/{entity_id}_prop.json",
             }[target]
             stats["reviewed"] += 1
+            status = _phase4_entity_image_status(node, target)
+            if status in LOCKED_ENTITY_IMAGE_STATUSES:
+                if output_path.exists() and output_path.stat().st_size >= MIN_VALID_SIZE:
+                    log_ok(f"Locked {target} image preserved: {output_path.name} ({status})")
+                else:
+                    log_warn(
+                        f"Locked {target} image missing/corrupt and will not be regenerated: "
+                        f"{output_path.name} ({status})"
+                    )
+                continue
 
             needs_regen = False
             if not output_path.exists():
@@ -12016,6 +12134,9 @@ def _programmatic_asset_validation_and_regen(base: Path) -> None:
                     continue
 
             if output_path.exists() and output_path.stat().st_size >= MIN_VALID_SIZE:
+                if _phase4_preserve_locked_entity_from_disk(store, graph, target, entity_id):
+                    graph_dirty = True
+                    continue
                 rel_path = str(output_path.relative_to(base))
                 if target == "cast":
                     mark_cast_asset(graph, entity_id, rel_path, run_id=run_id, actor="asset_validation", phase=phase)
@@ -13325,6 +13446,78 @@ def _extend_video_clip(frame_id: str, video_path: Path, prompt: str,
 
 
 _VIDEO_EXTENSION_TAIL_SECONDS = 3.0
+_VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED = str(
+    os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED") or "1"
+).strip().lower() not in {"0", "false", "no", "off"}
+_VIDEO_DIALOGUE_TRANSCRIPTION_MODEL = (
+    os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_MODEL") or "whisper-1"
+).strip()
+_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS = max(
+    1,
+    int(os.getenv("SCREENWIRE_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS") or "4"),
+)
+
+_WORD_TOKEN_RE = re.compile(r"[A-Za-z0-9']+")
+
+
+def _clean_dialogue_for_tracking(text: str) -> str:
+    """Return dialogue text without speaker labels for transcript matching."""
+    cleaned_lines: list[str] = []
+    for raw_line in str(text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        # Projection usually emits speaker-prefixed lines for Grok lip-sync.
+        # Keep the spoken words only so Whisper output can match them.
+        line = re.sub(r"^\s*[A-Za-z][A-Za-z0-9 _.'-]{0,48}\s*:\s*", "", line).strip()
+        if line:
+            cleaned_lines.append(line)
+    cleaned = " ".join(cleaned_lines)
+    cleaned = cleaned.replace("“", '"').replace("”", '"').replace("‘", "'").replace("’", "'")
+    return re.sub(r"\s+", " ", cleaned).strip().strip('"')
+
+
+def _word_key(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
+
+
+def _remaining_dialogue_after_transcript(original_dialogue: str, transcript: str) -> str:
+    """Subtract the spoken transcript from the front of the authored line.
+
+    Whisper rarely returns a perfect string match. This uses ordered word
+    matching against the authored dialogue prefix, then returns the remaining
+    original text with punctuation preserved.
+    """
+    original = _clean_dialogue_for_tracking(original_dialogue)
+    if not original:
+        return ""
+    transcript_words = [_word_key(match.group(0)) for match in _WORD_TOKEN_RE.finditer(transcript or "")]
+    transcript_words = [word for word in transcript_words if word]
+    if not transcript_words:
+        return original
+
+    original_matches = list(_WORD_TOKEN_RE.finditer(original))
+    original_words = [_word_key(match.group(0)) for match in original_matches]
+    consumed = 0
+    for spoken in transcript_words:
+        if consumed >= len(original_words):
+            break
+        if spoken == original_words[consumed]:
+            consumed += 1
+            continue
+        # Whisper often drops short function words. Allow the match to
+        # catch up within the next few authored words without claiming
+        # the whole line was spoken.
+        lookahead = original_words[consumed + 1 : consumed + 5]
+        if spoken in lookahead:
+            consumed += lookahead.index(spoken) + 2
+
+    if consumed <= 0:
+        return original
+    if consumed >= len(original_matches):
+        return ""
+    remaining = original[original_matches[consumed].start() :]
+    return remaining.lstrip(" \t\n\r,.;:!?-")
 
 
 def _video_duration_seconds(path: Path) -> float:
@@ -13364,6 +13557,62 @@ def _extract_video_tail(source_path: Path, tail_path: Path,
         timeout=120,
         dry_run=dry_run,
     )
+
+
+def _extract_video_audio(source_path: Path, audio_path: Path,
+                         *, dry_run: bool = False) -> subprocess.CompletedProcess:
+    audio_path.parent.mkdir(parents=True, exist_ok=True)
+    return run_ffmpeg(
+        [
+            "-y",
+            "-i", str(source_path),
+            "-vn",
+            "-ac", "1",
+            "-ar", "16000",
+            "-f", "wav",
+            str(audio_path),
+        ],
+        step_label="extract video audio for transcription",
+        timeout=180,
+        dry_run=dry_run,
+    )
+
+
+def _transcribe_video_audio(frame_id: str, source_video_path: Path, *,
+                            dry_run: bool = False) -> str:
+    if dry_run or not _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED:
+        return ""
+    api_key = os.getenv("OPENAI_API_KEY") or os.getenv("WHISPER_API_KEY")
+    if not api_key:
+        log_warn(
+            f"  {frame_id}: OPENAI_API_KEY/WHISPER_API_KEY not set — "
+            "dialogue extension will use the authored line without transcript subtraction"
+        )
+        return ""
+    if not source_video_path.exists():
+        return ""
+
+    transcript_dir = source_video_path.parent / "transcripts"
+    audio_path = transcript_dir / f"{source_video_path.stem}_audio.wav"
+    audio_result = _extract_video_audio(source_video_path, audio_path, dry_run=dry_run)
+    if audio_result.returncode != 0 or not audio_path.exists():
+        log_warn(f"  {frame_id}: audio extraction failed — using full remaining dialogue")
+        return ""
+
+    try:
+        from openai import OpenAI
+
+        client = OpenAI(api_key=api_key)
+        with audio_path.open("rb") as handle:
+            response = client.audio.transcriptions.create(
+                model=_VIDEO_DIALOGUE_TRANSCRIPTION_MODEL,
+                file=handle,
+                response_format="text",
+            )
+        return str(response or "").strip()
+    except Exception as exc:
+        log_warn(f"  {frame_id}: dialogue transcription failed ({type(exc).__name__})")
+        return ""
 
 
 def _trim_extension_continuation(extended_tail_path: Path, continuation_path: Path,
@@ -13445,6 +13694,119 @@ def _extend_video_clip_from_tail(frame_id: str, source_video_path: Path, prompt:
         return trim_result
 
     return _concat_video_parts([source_video_path, continuation_path], out_path, dry_run=dry_run)
+
+
+def _dialogue_extension_prompt(
+    extension_plan: dict[str, Any],
+    remaining_dialogue: str,
+    *,
+    fallback_prompt: str,
+    transcript: str = "",
+) -> str:
+    speaker = str(extension_plan.get("speaker") or "").strip()
+    speaker_prefix = f" for {speaker}" if speaker else ""
+    remaining = _clean_dialogue_for_tracking(remaining_dialogue)
+    if not remaining:
+        return str(extension_plan.get("extension_prompt") or fallback_prompt or "").strip()
+    prompt = (
+        f"Continue the exact same shot and performance{speaker_prefix}. "
+        "Use the provided clip tail as the visual and audio continuity anchor. "
+        "Keep the same camera angle, blocking, lighting, cast identity, wardrobe, and room tone. "
+        f"Continue only the remaining unsaid dialogue, without repeating earlier words: {remaining}"
+    )
+    if transcript:
+        prompt += f" Already spoken/transcribed so far: {transcript.strip()}"
+    return prompt.strip()
+
+
+def _write_dialogue_extension_audit(
+    frame_id: str,
+    out_path: Path,
+    audit_rows: list[dict[str, Any]],
+    *,
+    dry_run: bool = False,
+) -> None:
+    if dry_run or not audit_rows:
+        return
+    audit_path = out_path.parent / "transcripts" / f"{frame_id}_dialogue_extension.json"
+    audit_path.parent.mkdir(parents=True, exist_ok=True)
+    audit_path.write_text(json.dumps(audit_rows, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def _extend_dialogue_clip_from_remaining_text(
+    frame_id: str,
+    source_video_path: Path,
+    extension_plan: dict[str, Any],
+    *,
+    fallback_prompt: str,
+    original_dialogue_text: str,
+    duration: int,
+    out_path: Path,
+    dry_run: bool,
+) -> subprocess.CompletedProcess | None:
+    """Extend dialogue by transcribing generated audio and prompting only unsaid text."""
+    authored_dialogue = (
+        str(extension_plan.get("dialogue_text") or "").strip()
+        or str(original_dialogue_text or "").strip()
+    )
+    transcription_can_track = (
+        _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED
+        and bool(os.getenv("OPENAI_API_KEY") or os.getenv("WHISPER_API_KEY"))
+    )
+    max_segments = min(
+        max(1, int(extension_plan.get("extension_count") or 1)) if transcription_can_track else 1,
+        _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
+    )
+    current_source = source_video_path
+    audit_rows: list[dict[str, Any]] = []
+    last_result: subprocess.CompletedProcess | None = None
+
+    for segment_index in range(max_segments):
+        transcript = _transcribe_video_audio(frame_id, current_source, dry_run=dry_run)
+        remaining = _remaining_dialogue_after_transcript(authored_dialogue, transcript)
+        audit_rows.append(
+            {
+                "segment_index": segment_index,
+                "source_video": project_relative_path(PROJECT_DIR, current_source) if PROJECT_DIR else str(current_source),
+                "transcript": transcript,
+                "remaining_dialogue": remaining,
+            }
+        )
+        if _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED and transcript and not remaining:
+            log_ok(f"  {frame_id}: transcript covered authored dialogue — no extension needed")
+            break
+
+        prompt = _dialogue_extension_prompt(
+            extension_plan,
+            remaining or authored_dialogue,
+            fallback_prompt=fallback_prompt,
+            transcript=transcript,
+        )
+        is_last_planned_segment = segment_index == max_segments - 1
+        segment_out = (
+            out_path
+            if is_last_planned_segment
+            else out_path.with_name(f"{out_path.stem}_seg{segment_index + 1:02d}{out_path.suffix}")
+        )
+        last_result = _extend_video_clip_from_tail(
+            frame_id,
+            current_source,
+            prompt,
+            duration,
+            segment_out,
+            dry_run,
+        )
+        if last_result is not None and last_result.returncode != 0:
+            _write_dialogue_extension_audit(frame_id, out_path, audit_rows, dry_run=dry_run)
+            return last_result
+        current_source = segment_out
+
+    if current_source.exists() and current_source.resolve() != out_path.resolve() and not dry_run:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(current_source, out_path)
+
+    _write_dialogue_extension_audit(frame_id, out_path, audit_rows, dry_run=dry_run)
+    return last_result or subprocess.CompletedProcess([], 0, stdout="", stderr="")
 
 
 def _first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, Any] | None:
@@ -13653,22 +14015,24 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
                 extension_failed = False
                 if (result is None or result.returncode == 0) and extension_plan and out_path.exists():
                     requested_count = int(extension_plan.get("extension_count") or 1)
-                    if requested_count > 1:
+                    if requested_count > _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS:
                         log_warn(
                             f"  {fid}: dialogue extension needs {requested_count} segment(s); "
-                            "generating the first segment only until chained tail-extension is available"
+                            f"capping chained extension at {_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS}"
                         )
                     extension_duration = int(extension_plan.get("extension_segment_duration_sec") or 10)
                     extension_prompt = str(extension_plan.get("extension_prompt") or video_prompt).strip()
                     extended_out_path = out_path.with_name(f"{out_path.stem}_extended{out_path.suffix}")
                     log(f"  [{idx}/{total}] {fid} (+{max(2, min(10, extension_duration))}s) → extending dialogue clip")
-                    ext_result = _extend_video_clip_from_tail(
+                    ext_result = _extend_dialogue_clip_from_remaining_text(
                         fid,
                         out_path,
-                        extension_prompt,
-                        extension_duration,
-                        extended_out_path,
-                        dry_run,
+                        extension_plan,
+                        fallback_prompt=extension_prompt,
+                        original_dialogue_text=dialogue_text,
+                        duration=extension_duration,
+                        out_path=extended_out_path,
+                        dry_run=dry_run,
                     )
                     if ext_result is None or ext_result.returncode == 0:
                         final_video_path = extended_out_path if extended_out_path.exists() else out_path

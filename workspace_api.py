@@ -191,6 +191,7 @@ def patch_graph_node(
     updates: dict[str, Any],
     *,
     modified_by: str = "ui",
+    suppress_invalidation: bool = False,
 ) -> dict[str, Any]:
     if not isinstance(updates, dict):
         raise ValueError("Graph updates must be an object")
@@ -227,16 +228,20 @@ def patch_graph_node(
     )
     if collection_name in {"cast", "locations", "props"}:
         record_review_entity_change(project_dir, node_type, node_id, action="updated")
-        mark_pipeline_invalidation(
-            project_dir,
-            4,
-            "entity_graph_updated",
-            source=modified_by,
-            subject_type=node_type,
-            subject_id=node_id,
-            clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
-        )
-    elif collection_name in {"scenes", "frames", "dialogue", "cast_frame_states", "prop_frame_states", "location_frame_states"}:
+        if not suppress_invalidation:
+            mark_pipeline_invalidation(
+                project_dir,
+                4,
+                "entity_graph_updated",
+                source=modified_by,
+                subject_type=node_type,
+                subject_id=node_id,
+                clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+            )
+    elif (
+        not suppress_invalidation
+        and collection_name in {"scenes", "frames", "dialogue", "cast_frame_states", "prop_frame_states", "location_frame_states"}
+    ):
         mark_pipeline_invalidation(
             project_dir,
             4,
@@ -686,11 +691,20 @@ def attach_entity_image(
 ) -> dict[str, Any]:
     rel_path = target_path.relative_to(project_dir).as_posix()
     is_user_upload = modified_by.startswith("ui_") or modified_by == "user_upload"
+    is_agent_upload = modified_by.startswith("morpheus") or modified_by.startswith("agent")
+    is_locked_upload = is_user_upload or is_agent_upload
     # `user_uploaded` is a sentinel status that the Phase 4 asset
     # generator honours to skip regeneration — uploads should
     # OVERRIDE generation, not be overwritten by it. Default
-    # generated assets stay marked "complete" as before.
-    composite_status = "user_uploaded" if is_user_upload else "complete"
+    # generated assets stay marked "complete" as before. Agent-owned
+    # replacements get their own locked tier: Morpheus can intentionally
+    # replace a user upload, but later automatic generation still cannot
+    # replace the agent-selected reference.
+    composite_status = (
+        "user_uploaded"
+        if is_user_upload
+        else "agent_locked" if is_agent_upload else "complete"
+    )
     if entity_type == "cast":
         updates = {
             "composite_path": rel_path,
@@ -711,16 +725,31 @@ def attach_entity_image(
     # storage pointer lets web-only snapshots keep serving the stale sibling.
     updates["storage_object_path"] = str(storage_object_path or "").strip() or None
     updates["storage_bucket"] = str(storage_bucket or "").strip() or None
-    updated = patch_graph_node(project_dir, entity_type, entity_id, updates, modified_by=modified_by)
+    updated = patch_graph_node(
+        project_dir,
+        entity_type,
+        entity_id,
+        updates,
+        modified_by=modified_by,
+        suppress_invalidation=True,
+    )
     record_review_entity_change(project_dir, entity_type, entity_id, action="image_updated", image_path=rel_path)
-    # User uploads should NOT trigger Phase 4 regen — they ARE the
-    # reference. Only invalidate Phase 4 when a non-upload (e.g. a
-    # programmatic regen request) attaches a new image. This is the
-    # bug the user reported as "uploaded image disappears after 20s":
-    # the previous unconditional invalidate kicked off Phase 4 ref
-    # build, which regenerated the canonical composite and replaced
-    # the upload.
-    if not is_user_upload:
+    # Locked uploads should NOT trigger Phase 4 regen — they ARE the
+    # reference. They do, however, dirty downstream frame/video outputs so
+    # any already-started visual generation can restart from the new source.
+    # Only non-upload writers invalidate Phase 4 because those changes came
+    # from automation and need the reference set rebuilt.
+    if is_locked_upload:
+        mark_pipeline_invalidation(
+            project_dir,
+            5,
+            "user_reference_image_uploaded" if is_user_upload else "agent_reference_image_locked",
+            source=modified_by,
+            subject_type=entity_type,
+            subject_id=entity_id,
+            clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
+        )
+    else:
         mark_pipeline_invalidation(
             project_dir,
             4,
