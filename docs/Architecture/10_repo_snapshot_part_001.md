@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T13:18:17.286577+00:00`
+- Generated at: `2026-05-06T13:26:56.749201+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `508`
 - Text files embedded: `474`
 - Binary files summarized: `34`
-- Total bytes scanned: `11046696`
+- Total bytes scanned: `11047002`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -145252,16 +145252,16 @@ def _resolve_worker_origin() -> str:
       1. `SCREENWIRE_WORKER_ORIGIN` — explicit override (mirrors the
          worker-side env var of the same name).
       2. `"local-dev"` if `SCREENWIRE_LOCAL_DEV` is truthy.
-      3. `"deploy"` otherwise — matches the default used by
+      3. `"deploy-hermetic-v2"` otherwise — matches the default used by
          `workers/supabase_pipeline_worker.py::WORKER_ORIGIN` so existing
-         production rows remain claimable by the prod worker.
+         production rows are isolated from older retired workers.
     """
     explicit = str(os.getenv("SCREENWIRE_WORKER_ORIGIN") or "").strip()
     if explicit:
         return explicit
     if str(os.getenv("SCREENWIRE_LOCAL_DEV") or "").strip().lower() in {"1", "true", "yes", "on"}:
         return "local-dev"
-    return "deploy"
+    return "deploy-hermetic-v2"
 
 
 def _parse_asset_event(path: Path) -> dict[str, Any] | None:
@@ -179428,6 +179428,13 @@ def test_skeleton_build_command_runs_phase_1_directly(monkeypatch) -> None:
     assert "--resume" not in command
 
 
+def test_default_worker_origin_is_hermetic_v2(monkeypatch) -> None:
+    monkeypatch.delenv("SCREENWIRE_WORKER_ORIGIN", raising=False)
+    monkeypatch.delenv("SCREENWIRE_LOCAL_DEV", raising=False)
+
+    assert server._resolve_worker_origin() == "deploy-hermetic-v2"
+
+
 def test_phase_4_artifact_heal_promotes_stale_manifest(tmp_path, monkeypatch) -> None:
     manifest = _manifest("ready") | {"version": 12}
     (tmp_path / "project_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
@@ -187961,7 +187968,7 @@ WORKER_ORIGIN = str(
         "local-dev"
         if str(os.getenv("SCREENWIRE_LOCAL_DEV") or "").strip().lower()
         in {"1", "true", "yes", "on"}
-        else "deploy"
+        else "deploy-hermetic-v2"
     )
 )
 LOGGER = configure_logging("screenwire-worker")

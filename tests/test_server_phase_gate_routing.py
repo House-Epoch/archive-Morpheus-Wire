@@ -98,6 +98,13 @@ def test_skeleton_build_command_runs_phase_1_directly(monkeypatch) -> None:
     assert "--resume" not in command
 
 
+def test_default_worker_origin_is_hermetic_v2(monkeypatch) -> None:
+    monkeypatch.delenv("SCREENWIRE_WORKER_ORIGIN", raising=False)
+    monkeypatch.delenv("SCREENWIRE_LOCAL_DEV", raising=False)
+
+    assert server._resolve_worker_origin() == "deploy-hermetic-v2"
+
+
 def test_phase_4_artifact_heal_promotes_stale_manifest(tmp_path, monkeypatch) -> None:
     manifest = _manifest("ready") | {"version": 12}
     (tmp_path / "project_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")

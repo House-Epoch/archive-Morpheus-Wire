@@ -143,7 +143,7 @@ WORKER_ORIGIN = str(
         "local-dev"
         if str(os.getenv("SCREENWIRE_LOCAL_DEV") or "").strip().lower()
         in {"1", "true", "yes", "on"}
-        else "deploy"
+        else "deploy-hermetic-v2"
     )
 )
 LOGGER = configure_logging("screenwire-worker")

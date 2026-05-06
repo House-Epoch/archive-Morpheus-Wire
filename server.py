@@ -550,16 +550,16 @@ def _resolve_worker_origin() -> str:
       1. `SCREENWIRE_WORKER_ORIGIN` — explicit override (mirrors the
          worker-side env var of the same name).
       2. `"local-dev"` if `SCREENWIRE_LOCAL_DEV` is truthy.
-      3. `"deploy"` otherwise — matches the default used by
+      3. `"deploy-hermetic-v2"` otherwise — matches the default used by
          `workers/supabase_pipeline_worker.py::WORKER_ORIGIN` so existing
-         production rows remain claimable by the prod worker.
+         production rows are isolated from older retired workers.
     """
     explicit = str(os.getenv("SCREENWIRE_WORKER_ORIGIN") or "").strip()
     if explicit:
         return explicit
     if str(os.getenv("SCREENWIRE_LOCAL_DEV") or "").strip().lower() in {"1", "true", "yes", "on"}:
         return "local-dev"
-    return "deploy"
+    return "deploy-hermetic-v2"
 
 
 def _parse_asset_event(path: Path) -> dict[str, Any] | None:
