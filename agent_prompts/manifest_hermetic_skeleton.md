@@ -130,6 +130,11 @@ Every `///Beats`:
 - `/:props_present::prop_x::prop_y`
 - `/:source_anchor=<verbatim 60-100 character source substring near the start of this beat>`
 
+For establishing, location-only, prop-only, or transition beats with no cast
+present, write the bare empty-list field `/:cast_present`. Do not invent a
+background person just to fill the field. For beats with no props present,
+write `/:props_present`.
+
 `///Beats` may contain ONLY those seven fields. Never write `/:cast_visible`,
 `/:dialogue`, `/:location`, `/:props`, `/:background_visual_description`,
 `/:sfx_description`, `/:atmospheric_sound_description`, `/:shot_description`,

@@ -6618,6 +6618,9 @@ def _manifest_contract_issues(text: str) -> list[str]:
             continue
 
         key, tags, _value = _manifest_gate_field(line)
+        if key == "cast_present" and not tags:
+            continue
+
         if key in {"cast_present", "cast_visible", "dialogue"}:
             if not tags:
                 issues.append(f"line {line_no}: /:{key} missing cast id tag")

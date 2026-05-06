@@ -547,6 +547,42 @@ def test_manifest_contract_gate_accepts_closed_language():
     assert run_pipeline._manifest_contract_issues(text) == []
 
 
+def test_manifest_contract_gate_allows_castless_beats():
+    text = "\n".join(
+        [
+            "///World",
+            "/:era=present",
+            "/:description=test",
+            "",
+            "///Locations",
+            "/:id=loc_drive_in",
+            "/:name=Drive-In",
+            "",
+            "///Props",
+            "/:id=prop_charger",
+            "/:name=Charger",
+            "",
+            "///Beats",
+            "/:id=scene_01",
+            "/:title=Empty Exterior",
+            "/:time_of_day=night",
+            "/:cast_present",
+            "/:primary_location::loc_drive_in",
+            "/:props_present::prop_charger",
+            "",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:location::loc_drive_in",
+            "/:props::prop_charger::none::parked_under_neon",
+            "/:background_visual_description::neon_hum::empty_lot=The drive-in exterior sits empty under a red and white sign.",
+            "/:shot_description=wide establishing shot of the empty restaurant frontage",
+            "/:lighting::neon::quiet=neon light washes the empty asphalt",
+        ]
+    )
+
+    assert run_pipeline._manifest_contract_issues(text) == []
+
+
 def test_manifest_language_canonicalizes_case_without_breaking_aliases():
     text = "\n".join(
         [

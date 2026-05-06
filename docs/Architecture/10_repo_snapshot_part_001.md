@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T07:05:59.287035+00:00`
+- Generated at: `2026-05-06T07:27:23.974831+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `503`
 - Text files embedded: `469`
 - Binary files summarized: `34`
-- Total bytes scanned: `11002738`
+- Total bytes scanned: `11004260`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -9304,6 +9304,11 @@ Every `///Beats`:
 - `/:primary_location::loc_x`
 - `/:props_present::prop_x::prop_y`
 - `/:source_anchor=<verbatim 60-100 character source substring near the start of this beat>`
+
+For establishing, location-only, prop-only, or transition beats with no cast
+present, write the bare empty-list field `/:cast_present`. Do not invent a
+background person just to fill the field. For beats with no props present,
+write `/:props_present`.
 
 `///Beats` may contain ONLY those seven fields. Never write `/:cast_visible`,
 `/:dialogue`, `/:location`, `/:props`, `/:background_visual_description`,
@@ -132725,6 +132730,9 @@ def _manifest_contract_issues(text: str) -> list[str]:
             continue
 
         key, tags, _value = _manifest_gate_field(line)
+        if key == "cast_present" and not tags:
+            continue
+
         if key in {"cast_present", "cast_visible", "dialogue"}:
             if not tags:
                 issues.append(f"line {line_no}: /:{key} missing cast id tag")
@@ -175157,6 +175165,42 @@ def test_manifest_contract_gate_accepts_closed_language():
             "/:background_visual_description::mall_noise::crowd=The mall is busy.",
             "/:shot_description=medium shot",
             "/:lighting::soft::day=soft daylight",
+        ]
+    )
+
+    assert run_pipeline._manifest_contract_issues(text) == []
+
+
+def test_manifest_contract_gate_allows_castless_beats():
+    text = "\n".join(
+        [
+            "///World",
+            "/:era=present",
+            "/:description=test",
+            "",
+            "///Locations",
+            "/:id=loc_drive_in",
+            "/:name=Drive-In",
+            "",
+            "///Props",
+            "/:id=prop_charger",
+            "/:name=Charger",
+            "",
+            "///Beats",
+            "/:id=scene_01",
+            "/:title=Empty Exterior",
+            "/:time_of_day=night",
+            "/:cast_present",
+            "/:primary_location::loc_drive_in",
+            "/:props_present::prop_charger",
+            "",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:location::loc_drive_in",
+            "/:props::prop_charger::none::parked_under_neon",
+            "/:background_visual_description::neon_hum::empty_lot=The drive-in exterior sits empty under a red and white sign.",
+            "/:shot_description=wide establishing shot of the empty restaurant frontage",
+            "/:lighting::neon::quiet=neon light washes the empty asphalt",
         ]
     )
 
