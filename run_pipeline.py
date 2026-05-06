@@ -7090,6 +7090,197 @@ def _manifest_frame_block_count(text: str) -> int:
     return len(re.findall(r"^//:\s*Frames?\b", text or "", flags=re.MULTILINE | re.IGNORECASE))
 
 
+def _manifest_cast_state_index(text: str) -> tuple[set[str], dict[str, set[str]]]:
+    declared_cast: set[str] = set()
+    cast_states: dict[str, set[str]] = {}
+    current_main = ""
+    current_child = ""
+    current_cast_id = ""
+
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("///"):
+            body = line[3:].strip().split("/:", 1)[0].strip()
+            kind = _manifest_gate_norm_key(body.split()[0] if body else "")
+            current_main = "cast" if kind.startswith("cast") else kind
+            current_child = ""
+            current_cast_id = ""
+            continue
+        if line.startswith("//:"):
+            current_child = _manifest_gate_norm_key(line[3:].strip())
+            continue
+        if not line.startswith("/:"):
+            continue
+        key, _tags, value = _manifest_gate_field(line)
+        if key != "id" or not value:
+            continue
+        if current_main == "cast" and not current_child:
+            current_cast_id = _manifest_gate_entity_id(value, "cast")
+            declared_cast.add(current_cast_id)
+            cast_states.setdefault(current_cast_id, set()).add("base")
+        elif current_main == "cast" and current_child == "state" and current_cast_id:
+            cast_states.setdefault(current_cast_id, set()).add(_manifest_gate_norm_key(value))
+
+    return declared_cast, cast_states
+
+
+def _manifest_resolve_cast_reference(
+    raw: str,
+    declared_cast: set[str],
+    cast_states: dict[str, set[str]],
+) -> str:
+    token = _manifest_gate_norm_key(raw)
+    if not token:
+        return ""
+
+    canonical = _manifest_gate_entity_id(token, "cast")
+    if canonical in declared_cast:
+        return canonical
+
+    # Variant aliases are common in frame waves: the model writes
+    # `batman` as the cast id even though the skeleton declared
+    # cast_bruce_wayne with a `batman` state. Prefer the unique state owner
+    # over creating a duplicate cast_batman closure node.
+    state_matches = [
+        cast_id
+        for cast_id, states in cast_states.items()
+        if token in states and token != "base"
+    ]
+    if len(state_matches) == 1:
+        return state_matches[0]
+
+    return canonical
+
+
+def _manifest_rewrite_cast_field_line(
+    key: str,
+    tags: list[str],
+    value: str,
+    declared_cast: set[str],
+    cast_states: dict[str, set[str]],
+) -> str:
+    if key == "cast_present":
+        rewritten = [
+            _manifest_resolve_cast_reference(tag, declared_cast, cast_states)
+            for tag in tags
+            if _manifest_resolve_cast_reference(tag, declared_cast, cast_states)
+        ]
+        return "/:cast_present" + "".join(f"::{tag}" for tag in dict.fromkeys(rewritten))
+
+    if key == "dialogue":
+        if not tags:
+            return f"/:dialogue={value}" if value else "/:dialogue"
+        rewritten = list(tags)
+        rewritten[0] = _manifest_resolve_cast_reference(tags[0], declared_cast, cast_states) or tags[0]
+        return "/:dialogue" + "".join(f"::{tag}" for tag in rewritten) + (f"={value}" if value else "")
+
+    if key != "cast_visible" or not tags:
+        return "/:" + key + "".join(f"::{tag}" for tag in tags) + (f"={value}" if value else "")
+
+    rewritten = list(tags)
+    rewritten[0] = _manifest_resolve_cast_reference(tags[0], declared_cast, cast_states) or tags[0]
+    cast_id = rewritten[0]
+    states = cast_states.get(cast_id, {"base"})
+
+    # Required slots:
+    # cast_id, screen_position, depth, head_facing, body_facing, state_id.
+    if len(rewritten) == 1:
+        rewritten.extend(["center_frame", "midground", "toward_camera", "toward_camera", "base"])
+    elif len(rewritten) == 2:
+        rewritten.extend(["midground", "toward_camera", "toward_camera", "base"])
+    elif len(rewritten) == 3:
+        rewritten.extend(["toward_camera", "toward_camera", "base"])
+    elif len(rewritten) == 4:
+        rewritten.extend([rewritten[3] or "toward_camera", "base"])
+    elif len(rewritten) == 5:
+        last = _manifest_gate_norm_key(rewritten[4])
+        if last == "base" or last in states:
+            # Missing body_facing; mirror head_facing and keep the authored state.
+            rewritten.insert(4, rewritten[3] or "toward_camera")
+        else:
+            # Missing state; keep the authored body_facing and append base.
+            rewritten.append("base")
+
+    if len(rewritten) > 6:
+        extras = [tag.replace("_", " ") for tag in rewritten[6:] if tag.strip()]
+        if extras:
+            value = " ".join([*extras, value]).strip()
+        rewritten = rewritten[:6]
+
+    state_id = _manifest_gate_norm_key(rewritten[5])
+    if state_id not in states:
+        rewritten[5] = "base"
+    else:
+        rewritten[5] = state_id
+
+    return "/:cast_visible" + "".join(f"::{tag}" for tag in rewritten) + (f"={value}" if value else "")
+
+
+def _manifest_sanitize_contextual_fields(text: str) -> str:
+    """Normalize model drift that is deterministic to repair.
+
+    The hermetic skeleton can occasionally leak frame-only fields into beat
+    headers, and frame workers sometimes use source names or state aliases as
+    cast ids. Both shapes are recoverable from the skeleton ledger, so repair
+    them before the syntax gate instead of spending another full model wave.
+    """
+    declared_cast, cast_states = _manifest_cast_state_index(text)
+    frame_only_fields = {
+        "cast_visible",
+        "dialogue",
+        "location",
+        "props",
+        "background_visual_description",
+        "sfx_description",
+        "atmospheric_sound_description",
+        "shot_description",
+        "lighting",
+        "emotion",
+    }
+    out: list[str] = []
+    in_frame = False
+
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            out.append(raw_line.rstrip())
+            continue
+        if re.match(r"^//:\s*Frames?\b", line, flags=re.IGNORECASE):
+            in_frame = True
+            out.append("//:Frames")
+            continue
+        if line.startswith("///") or re.match(r"^(?:--)?Beat\b", line, flags=re.IGNORECASE):
+            in_frame = False
+            out.append(raw_line.rstrip())
+            continue
+        if not line.startswith("/:"):
+            out.append(raw_line.rstrip())
+            continue
+
+        key, tags, value = _manifest_gate_field(line)
+        if not in_frame and key in frame_only_fields:
+            continue
+        if key in {"cast_present", "cast_visible", "dialogue"}:
+            if key == "cast_visible" and not in_frame:
+                continue
+            out.append(
+                _manifest_rewrite_cast_field_line(
+                    key,
+                    tags,
+                    value,
+                    declared_cast,
+                    cast_states,
+                )
+            )
+            continue
+        out.append(raw_line.rstrip())
+
+    output = "\n".join(out).strip()
+    return _canonicalize_manifest_language(output + ("\n" if output else ""))
+
+
 def _manifest_stitch_frame_outputs(
     skeleton_text: str,
     beats: list[dict[str, Any]],
@@ -7374,6 +7565,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
     def _build_manifest_from_skeleton(skeleton_text: str, *, attempt: str) -> tuple[str, list[str]]:
         skeleton_text = _canonicalize_manifest_language(_strip_manifest_response_fences(skeleton_text))
         skeleton_text = _manifest_remove_frame_blocks(skeleton_text)
+        skeleton_text = _manifest_sanitize_contextual_fields(skeleton_text)
         beats = _manifest_extract_beat_blocks(skeleton_text)
         if not beats:
             return "", ["Hermetic skeleton produced no ///Beats blocks"]
@@ -7459,6 +7651,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
         manifest_text = _manifest_stitch_frame_outputs(skeleton_text, beats, frame_outputs)
         manifest_text = _manifest_renumber_frames(manifest_text)
         manifest_text = _manifest_strip_source_anchor_lines(manifest_text)
+        manifest_text = _manifest_sanitize_contextual_fields(manifest_text)
         return manifest_text, []
 
     manifest_text = ""

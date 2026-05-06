@@ -830,3 +830,62 @@ def test_hermetic_manifest_stitch_strips_anchors_and_renumbers_frames():
     assert "/:id=frame_002" in final
     assert "/:id=frame_003" in final
     assert final.count("/:id=frame_001") == 1
+
+
+def test_manifest_sanitizer_removes_beat_frame_fields_and_repairs_alias_cast_refs():
+    text = "\n".join(
+        [
+            "///Project",
+            "/:project_id=alias_test",
+            "///World",
+            "/:era=present",
+            "///Cast",
+            "/:id=cast_bruce_wayne",
+            "/:name=Bruce Wayne",
+            "//:State",
+            "/:id=base",
+            "//:State",
+            "/:id=batman",
+            "///Cast",
+            "/:id=cast_rachel",
+            "/:name=Rachel",
+            "//:State",
+            "/:id=base",
+            "///Locations",
+            "/:id=loc_gotham",
+            "/:name=Gotham",
+            "///Props",
+            "/:id=prop_batsuit",
+            "/:name=Batsuit",
+            "///Beats",
+            "/:id=scene_01",
+            "/:title=Leverage",
+            "/:time_of_day=night",
+            "/:cast_present::batman::rachel",
+            "/:cast_visible::batman::rachel::gordon::symbol::bad::leak",
+            "/:primary_location::loc_gotham",
+            "/:props_present::prop_batsuit",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:cast_visible::batman::center::foreground::towards_rachel::cape_draped::batman=steps from shadow",
+            "/:cast_visible::rachel::left::midground::towards_batman::base=raises a taser",
+            "/:dialogue::batman::low=Leverage.",
+            "/:location::loc_gotham",
+            "/:props::prop_batsuit::batman::worn",
+            "/:background_visual_description::rain::tense=apartment at night",
+            "/:sfx_description=rain on glass",
+            "/:atmospheric_sound_description=distant traffic",
+            "/:shot_description=medium two shot",
+            "/:lighting::moonlight::tense=blue light",
+            "/:emotion=guarded",
+        ]
+    )
+
+    sanitized = run_pipeline._manifest_sanitize_contextual_fields(text)
+
+    assert "/:cast_visible::batman::rachel::gordon::symbol::bad::leak" not in sanitized
+    assert "/:cast_present::cast_bruce_wayne::cast_rachel" in sanitized
+    assert "/:cast_visible::cast_bruce_wayne::center::foreground::towards_rachel::cape_draped::batman=steps from shadow" in sanitized
+    assert "/:cast_visible::cast_rachel::left::midground::towards_batman::towards_batman::base=raises a taser" in sanitized
+    assert "/:dialogue::cast_bruce_wayne::low=Leverage." in sanitized
+    assert run_pipeline._manifest_contract_issues(sanitized) == []

@@ -130,6 +130,12 @@ Every `///Beats`:
 - `/:props_present::prop_x::prop_y`
 - `/:source_anchor=<verbatim 60-100 character source substring near the start of this beat>`
 
+`///Beats` may contain ONLY those seven fields. Never write `/:cast_visible`,
+`/:dialogue`, `/:location`, `/:props`, `/:background_visual_description`,
+`/:sfx_description`, `/:atmospheric_sound_description`, `/:shot_description`,
+`/:lighting`, or `/:emotion` in a beat header. Those fields belong only inside
+the later `//:Frames` blocks.
+
 ## Source Anchor Requirement
 
 Each `///Beats` block must contain exactly one `/:source_anchor=...` line. The value must be:
@@ -149,6 +155,12 @@ Before the first `///Beats`, declare every cast, location, sublocation, prop, ca
 One cast id equals one persona/body/voice/continuity track. Split Reporter 1 and Reporter 2. Split named guards, parents, siblings, Rangers, and witnesses when they speak, act, hold props, or matter to continuity. Never create grouped cast ids such as `cast_reporters`, `cast_team`, `cast_all`, `cast_rangers`, `cast_crowd`, or `cast_guards`. True crowds belong in background descriptions later.
 
 Every non-base visual state that could appear in frames must be declared before beats. Ranger suits, disguises, wounds, alternate identities, powered forms, damaged armor, ceremonial outfits, and uploaded-reference outfits are cast states, not separate cast.
+
+Alias and alter-ego rule: if a character becomes known by another visual name,
+declare that name as a `//:State` on the same person unless the source makes it
+a different body/voice continuity track. Batman is a state of Bruce Wayne, not a
+separate `///Cast`; a Ranger suit is a state of that Ranger, not a separate
+cast. Frame agents will reference the same cast id plus the state id.
 
 Every location id used by a beat must already be declared as a `///Locations` root or a `//:Sub_Locations` child. Every prop id in `/:props_present` must already be declared as a `///Props` root.
 

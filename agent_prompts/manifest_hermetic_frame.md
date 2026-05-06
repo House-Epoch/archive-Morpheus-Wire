@@ -26,6 +26,15 @@ The skeleton is the fixed ledger. Use only ids already declared in the skeleton:
 
 Never invent a cast, location, prop, or state. If the source slice mentions a person, place, or object missing from the skeleton, treat it as background detail unless it is the target beat's primary declared location or declared cast/prop.
 
+Never shorten cast ids. If the ledger says `cast_bruce_wayne`, every
+`/:cast_visible`, `/:dialogue`, and cast-bearing `/:props` tag must write
+`cast_bruce_wayne`, not `bruce`, `bruce_wayne`, or `batman`.
+
+Alter egos and suits are states, not cast ids. If the ledger declares
+`cast_bruce_wayne` with state `batman`, write
+`/:cast_visible::cast_bruce_wayne::...::batman=...`; never write
+`/:cast_visible::batman::...` or `/:dialogue::batman::...`.
+
 ## Frame Language
 
 Each frame starts with:
@@ -51,6 +60,13 @@ Use these fields:
 ```
 
 Each `/:cast_visible` line carries exactly one cast member. If three cast members are visible, write three separate `/:cast_visible` lines. Never group cast ids inside one field.
+
+Every `/:cast_visible` line must have exactly six ordered tags after the field
+name:
+`cast_id`, `screen_position`, `depth`, `head_facing`, `body_facing`, `state_id`.
+Do not put emotion, posture, a prop, another cast id, or a story symbol in the
+`state_id` slot. Use `base` unless the skeleton declares the exact state id for
+that same cast.
 
 `/:location` uses exactly one declared location or sublocation id. Do not write loose suffixes such as `/:location::loc_command_center::main_chamber`.
 

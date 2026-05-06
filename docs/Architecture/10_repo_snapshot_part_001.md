@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T05:27:16.956008+00:00`
+- Generated at: `2026-05-06T06:26:14.030173+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `503`
 - Text files embedded: `469`
 - Binary files summarized: `34`
-- Total bytes scanned: `10978630`
+- Total bytes scanned: `10997598`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -9049,6 +9049,15 @@ The skeleton is the fixed ledger. Use only ids already declared in the skeleton:
 
 Never invent a cast, location, prop, or state. If the source slice mentions a person, place, or object missing from the skeleton, treat it as background detail unless it is the target beat's primary declared location or declared cast/prop.
 
+Never shorten cast ids. If the ledger says `cast_bruce_wayne`, every
+`/:cast_visible`, `/:dialogue`, and cast-bearing `/:props` tag must write
+`cast_bruce_wayne`, not `bruce`, `bruce_wayne`, or `batman`.
+
+Alter egos and suits are states, not cast ids. If the ledger declares
+`cast_bruce_wayne` with state `batman`, write
+`/:cast_visible::cast_bruce_wayne::...::batman=...`; never write
+`/:cast_visible::batman::...` or `/:dialogue::batman::...`.
+
 ## Frame Language
 
 Each frame starts with:
@@ -9074,6 +9083,13 @@ Use these fields:
 ```
 
 Each `/:cast_visible` line carries exactly one cast member. If three cast members are visible, write three separate `/:cast_visible` lines. Never group cast ids inside one field.
+
+Every `/:cast_visible` line must have exactly six ordered tags after the field
+name:
+`cast_id`, `screen_position`, `depth`, `head_facing`, `body_facing`, `state_id`.
+Do not put emotion, posture, a prop, another cast id, or a story symbol in the
+`state_id` slot. Use `base` unless the skeleton declares the exact state id for
+that same cast.
 
 `/:location` uses exactly one declared location or sublocation id. Do not write loose suffixes such as `/:location::loc_command_center::main_chamber`.
 
@@ -9287,6 +9303,12 @@ Every `///Beats`:
 - `/:props_present::prop_x::prop_y`
 - `/:source_anchor=<verbatim 60-100 character source substring near the start of this beat>`
 
+`///Beats` may contain ONLY those seven fields. Never write `/:cast_visible`,
+`/:dialogue`, `/:location`, `/:props`, `/:background_visual_description`,
+`/:sfx_description`, `/:atmospheric_sound_description`, `/:shot_description`,
+`/:lighting`, or `/:emotion` in a beat header. Those fields belong only inside
+the later `//:Frames` blocks.
+
 ## Source Anchor Requirement
 
 Each `///Beats` block must contain exactly one `/:source_anchor=...` line. The value must be:
@@ -9306,6 +9328,12 @@ Before the first `///Beats`, declare every cast, location, sublocation, prop, ca
 One cast id equals one persona/body/voice/continuity track. Split Reporter 1 and Reporter 2. Split named guards, parents, siblings, Rangers, and witnesses when they speak, act, hold props, or matter to continuity. Never create grouped cast ids such as `cast_reporters`, `cast_team`, `cast_all`, `cast_rangers`, `cast_crowd`, or `cast_guards`. True crowds belong in background descriptions later.
 
 Every non-base visual state that could appear in frames must be declared before beats. Ranger suits, disguises, wounds, alternate identities, powered forms, damaged armor, ceremonial outfits, and uploaded-reference outfits are cast states, not separate cast.
+
+Alias and alter-ego rule: if a character becomes known by another visual name,
+declare that name as a `//:State` on the same person unless the source makes it
+a different body/voice continuity track. Batman is a state of Bruce Wayne, not a
+separate `///Cast`; a Ranger suit is a state of that Ranger, not a separate
+cast. Frame agents will reference the same cast id plus the state id.
 
 Every location id used by a beat must already be declared as a `///Locations` root or a `//:Sub_Locations` child. Every prop id in `/:props_present` must already be declared as a `///Props` root.
 
@@ -29601,7 +29629,7 @@ button.outline-section-item {
 }
 
 .shot-list-card-action,
-.shot-list-dialogue,
+.shot-list-dialogue-line,
 .shot-list-blocking {
   margin: 0;
   overflow-wrap: anywhere;
@@ -29613,12 +29641,49 @@ button.outline-section-item {
   line-height: 1.5;
 }
 
-.shot-list-dialogue {
-  padding-left: 10px;
+.shot-list-dialogue-blocks {
+  display: grid;
+  gap: 12px;
+  padding: 11px 14px;
   border-left: 2px solid rgba(101, 211, 255, 0.42);
-  color: rgba(244, 246, 250, 0.78);
+  background: rgba(0, 0, 0, 0.14);
+}
+
+.shot-list-dialogue-turn {
+  display: grid;
+  gap: 4px;
+}
+
+.shot-list-dialogue-speaker,
+.shot-list-dialogue-parenthetical,
+.shot-list-dialogue-line {
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.shot-list-dialogue-speaker {
+  color: var(--text-primary);
   font-size: 11px;
-  line-height: 1.45;
+  line-height: 1.2;
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: 0;
+}
+
+.shot-list-dialogue-parenthetical {
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.shot-list-dialogue-line {
+  width: min(100%, 58ch);
+  margin-right: auto;
+  margin-left: auto;
+  color: rgba(244, 246, 250, 0.82);
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
 }
 
 .shot-list-blocking {
@@ -46027,15 +46092,18 @@ function renderItem(
   const summaryExit = textValue(item.exit);
   const beatFrame = textValue(item.localFrame) || String(index + 1);
   const beatScene = textValue(item.sceneNumber);
+  const beatShotDescription = textValue(item.shotDescription);
   const beatDescription =
+    beatShotDescription ||
     textValue(item.description) ||
-    textValue(item.backgroundVisualDescription) ||
-    textValue(item.shotDescription) ||
     textValue(item.camera);
   const beatDialogue =
     fullDialogueForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames) ||
     textValue(item.dialogue);
-  const beatShot = textValue(item.shotDescription) || textValue(item.shotTypeTag);
+  const beatShotTypeTag = textValue(item.shotTypeTag);
+  const beatShot = beatShotTypeTag && beatShotTypeTag !== beatShotDescription
+    ? beatShotTypeTag
+    : textValue(item.camera);
   const beatLocation = textValue(item.locationId);
   const beatCast = textValue(item.cast);
   const beatBlocking = textValue(item.blocking);
@@ -47245,13 +47313,89 @@ function listValue(value: unknown): string[] {
   return value.map(textValue).filter(Boolean);
 }
 
+interface ScriptDialogueTurn {
+  speaker: string;
+  tone: string;
+  text: string;
+}
+
+function dialogueTurnsFromRecords(records: unknown): ScriptDialogueTurn[] {
+  if (!Array.isArray(records)) return [];
+  return records
+    .map((record) => {
+      if (!record || typeof record !== 'object') return null;
+      const item = record as Record<string, unknown>;
+      const text =
+        textValue(item.line) ||
+        textValue(item.text) ||
+        textValue(item.dialogue) ||
+        textValue(item.rawLine);
+      if (!text) return null;
+      return {
+        speaker:
+          textValue(item.speaker) ||
+          textValue(item.speaker_tag) ||
+          textValue(item.character) ||
+          textValue(item.castId) ||
+          textValue(item.cast_id),
+        tone:
+          textValue(item.performanceNote) ||
+          textValue(item.tone_delivery) ||
+          textValue(item.performanceDirection),
+        text,
+      };
+    })
+    .filter((turn): turn is ScriptDialogueTurn => Boolean(turn));
+}
+
+function dialogueTurnsFromText(value: string): ScriptDialogueTurn[] {
+  const text = value.trim();
+  if (!text) return [];
+
+  const matches = [...text.matchAll(/(?:^|\s)([A-Za-z][A-Za-z0-9 _.'-]{0,48}):\s*/g)];
+  if (matches.length === 0) {
+    return [{ speaker: '', tone: '', text }];
+  }
+
+  return matches
+    .map((match, index) => {
+      const start = (match.index ?? 0) + match[0].length;
+      const end = index + 1 < matches.length ? matches[index + 1].index ?? text.length : text.length;
+      const line = text.slice(start, end).trim();
+      if (!line) return null;
+      return {
+        speaker: match[1].trim(),
+        tone: '',
+        text: line,
+      };
+    })
+    .filter((turn): turn is ScriptDialogueTurn => Boolean(turn));
+}
+
+function dialogueTurnsForItem(
+  item: Record<string, unknown>,
+  dialogueBlocks: DialogueBlock[],
+  storyboardFrames: StoryboardFrame[],
+  timelineFrames: TimelineFrame[],
+): ScriptDialogueTurn[] {
+  const fromRecords = dialogueTurnsFromRecords(item.dialogueLines);
+  if (fromRecords.length > 0) return fromRecords;
+  const dialogue =
+    fullDialogueForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames) ||
+    textValue(item.dialogue);
+  return dialogueTurnsFromText(dialogue);
+}
+
 function sceneKey(item: Record<string, unknown>): string {
   return textValue(item.sceneId) || `scene-${textValue(item.sceneNumber) || 'unknown'}`;
 }
 
 function sceneLabel(item: Record<string, unknown>): string {
   const number = textValue(item.sceneNumber);
-  return number ? `Beat ${number}` : textValue(item.sceneId) || 'Beat';
+  const base = number ? `Beat ${number}` : textValue(item.sceneId) || 'Beat';
+  const timeOfDay = textValue(item.beatTimeOfDay);
+  const location = textValue(item.beatPrimaryLocation) || textValue(item.locationId);
+  return [base, timeOfDay, location].filter(Boolean).join(' · ');
 }
 
 export function ShotListView({
@@ -47328,18 +47472,19 @@ export function ShotListView({
           <div className="shot-list-cards">
             {group.items.map((item, index) => {
               const localFrame = textValue(item.localFrame) || String(index + 1);
-              const shot = textValue(item.shotDescription) || textValue(item.shotTypeTag) || textValue(item.camera);
+              const shotDescription = textValue(item.shotDescription);
+              const shotTypeTag = textValue(item.shotTypeTag);
+              const shot = shotTypeTag && shotTypeTag !== shotDescription
+                ? shotTypeTag
+                : textValue(item.camera);
               const location = textValue(item.locationId);
               const cast = listValue(item.cast);
               const props = listValue(item.props);
-              const dialogue =
-                fullDialogueForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames) ||
-                textValue(item.dialogue);
+              const dialogueTurns = dialogueTurnsForItem(item, dialogueBlocks, storyboardFrames, timelineFrames);
               const blocking = textValue(item.blocking);
               const description =
+                shotDescription ||
                 textValue(item.description) ||
-                textValue(item.backgroundVisualDescription) ||
-                textValue(item.shotDescription) ||
                 textValue(item.camera) ||
                 'Frame direction pending.';
               return (
@@ -47350,8 +47495,16 @@ export function ShotListView({
                     {location ? <em>{location}</em> : null}
                   </div>
                   <p className="shot-list-card-action">{description}</p>
-                  {dialogue ? (
-                    <p className="shot-list-dialogue">{dialogue}</p>
+                  {dialogueTurns.length > 0 ? (
+                    <div className="shot-list-dialogue-blocks" aria-label={`Dialogue for frame ${localFrame}`}>
+                      {dialogueTurns.map((turn, turnIndex) => (
+                        <div key={`${group.key}-${localFrame}-dialogue-${turnIndex}`} className="shot-list-dialogue-turn">
+                          {turn.speaker ? <div className="shot-list-dialogue-speaker">{turn.speaker}</div> : null}
+                          {turn.tone ? <div className="shot-list-dialogue-parenthetical">({turn.tone})</div> : null}
+                          <p className="shot-list-dialogue-line">{turn.text}</p>
+                        </div>
+                      ))}
+                    </div>
                   ) : null}
                   {blocking ? <p className="shot-list-blocking">{blocking}</p> : null}
                   {(cast.length > 0 || props.length > 0) ? (
@@ -133017,6 +133170,197 @@ def _manifest_frame_block_count(text: str) -> int:
     return len(re.findall(r"^//:\s*Frames?\b", text or "", flags=re.MULTILINE | re.IGNORECASE))
 
 
+def _manifest_cast_state_index(text: str) -> tuple[set[str], dict[str, set[str]]]:
+    declared_cast: set[str] = set()
+    cast_states: dict[str, set[str]] = {}
+    current_main = ""
+    current_child = ""
+    current_cast_id = ""
+
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("///"):
+            body = line[3:].strip().split("/:", 1)[0].strip()
+            kind = _manifest_gate_norm_key(body.split()[0] if body else "")
+            current_main = "cast" if kind.startswith("cast") else kind
+            current_child = ""
+            current_cast_id = ""
+            continue
+        if line.startswith("//:"):
+            current_child = _manifest_gate_norm_key(line[3:].strip())
+            continue
+        if not line.startswith("/:"):
+            continue
+        key, _tags, value = _manifest_gate_field(line)
+        if key != "id" or not value:
+            continue
+        if current_main == "cast" and not current_child:
+            current_cast_id = _manifest_gate_entity_id(value, "cast")
+            declared_cast.add(current_cast_id)
+            cast_states.setdefault(current_cast_id, set()).add("base")
+        elif current_main == "cast" and current_child == "state" and current_cast_id:
+            cast_states.setdefault(current_cast_id, set()).add(_manifest_gate_norm_key(value))
+
+    return declared_cast, cast_states
+
+
+def _manifest_resolve_cast_reference(
+    raw: str,
+    declared_cast: set[str],
+    cast_states: dict[str, set[str]],
+) -> str:
+    token = _manifest_gate_norm_key(raw)
+    if not token:
+        return ""
+
+    canonical = _manifest_gate_entity_id(token, "cast")
+    if canonical in declared_cast:
+        return canonical
+
+    # Variant aliases are common in frame waves: the model writes
+    # `batman` as the cast id even though the skeleton declared
+    # cast_bruce_wayne with a `batman` state. Prefer the unique state owner
+    # over creating a duplicate cast_batman closure node.
+    state_matches = [
+        cast_id
+        for cast_id, states in cast_states.items()
+        if token in states and token != "base"
+    ]
+    if len(state_matches) == 1:
+        return state_matches[0]
+
+    return canonical
+
+
+def _manifest_rewrite_cast_field_line(
+    key: str,
+    tags: list[str],
+    value: str,
+    declared_cast: set[str],
+    cast_states: dict[str, set[str]],
+) -> str:
+    if key == "cast_present":
+        rewritten = [
+            _manifest_resolve_cast_reference(tag, declared_cast, cast_states)
+            for tag in tags
+            if _manifest_resolve_cast_reference(tag, declared_cast, cast_states)
+        ]
+        return "/:cast_present" + "".join(f"::{tag}" for tag in dict.fromkeys(rewritten))
+
+    if key == "dialogue":
+        if not tags:
+            return f"/:dialogue={value}" if value else "/:dialogue"
+        rewritten = list(tags)
+        rewritten[0] = _manifest_resolve_cast_reference(tags[0], declared_cast, cast_states) or tags[0]
+        return "/:dialogue" + "".join(f"::{tag}" for tag in rewritten) + (f"={value}" if value else "")
+
+    if key != "cast_visible" or not tags:
+        return "/:" + key + "".join(f"::{tag}" for tag in tags) + (f"={value}" if value else "")
+
+    rewritten = list(tags)
+    rewritten[0] = _manifest_resolve_cast_reference(tags[0], declared_cast, cast_states) or tags[0]
+    cast_id = rewritten[0]
+    states = cast_states.get(cast_id, {"base"})
+
+    # Required slots:
+    # cast_id, screen_position, depth, head_facing, body_facing, state_id.
+    if len(rewritten) == 1:
+        rewritten.extend(["center_frame", "midground", "toward_camera", "toward_camera", "base"])
+    elif len(rewritten) == 2:
+        rewritten.extend(["midground", "toward_camera", "toward_camera", "base"])
+    elif len(rewritten) == 3:
+        rewritten.extend(["toward_camera", "toward_camera", "base"])
+    elif len(rewritten) == 4:
+        rewritten.extend([rewritten[3] or "toward_camera", "base"])
+    elif len(rewritten) == 5:
+        last = _manifest_gate_norm_key(rewritten[4])
+        if last == "base" or last in states:
+            # Missing body_facing; mirror head_facing and keep the authored state.
+            rewritten.insert(4, rewritten[3] or "toward_camera")
+        else:
+            # Missing state; keep the authored body_facing and append base.
+            rewritten.append("base")
+
+    if len(rewritten) > 6:
+        extras = [tag.replace("_", " ") for tag in rewritten[6:] if tag.strip()]
+        if extras:
+            value = " ".join([*extras, value]).strip()
+        rewritten = rewritten[:6]
+
+    state_id = _manifest_gate_norm_key(rewritten[5])
+    if state_id not in states:
+        rewritten[5] = "base"
+    else:
+        rewritten[5] = state_id
+
+    return "/:cast_visible" + "".join(f"::{tag}" for tag in rewritten) + (f"={value}" if value else "")
+
+
+def _manifest_sanitize_contextual_fields(text: str) -> str:
+    """Normalize model drift that is deterministic to repair.
+
+    The hermetic skeleton can occasionally leak frame-only fields into beat
+    headers, and frame workers sometimes use source names or state aliases as
+    cast ids. Both shapes are recoverable from the skeleton ledger, so repair
+    them before the syntax gate instead of spending another full model wave.
+    """
+    declared_cast, cast_states = _manifest_cast_state_index(text)
+    frame_only_fields = {
+        "cast_visible",
+        "dialogue",
+        "location",
+        "props",
+        "background_visual_description",
+        "sfx_description",
+        "atmospheric_sound_description",
+        "shot_description",
+        "lighting",
+        "emotion",
+    }
+    out: list[str] = []
+    in_frame = False
+
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            out.append(raw_line.rstrip())
+            continue
+        if re.match(r"^//:\s*Frames?\b", line, flags=re.IGNORECASE):
+            in_frame = True
+            out.append("//:Frames")
+            continue
+        if line.startswith("///") or re.match(r"^(?:--)?Beat\b", line, flags=re.IGNORECASE):
+            in_frame = False
+            out.append(raw_line.rstrip())
+            continue
+        if not line.startswith("/:"):
+            out.append(raw_line.rstrip())
+            continue
+
+        key, tags, value = _manifest_gate_field(line)
+        if not in_frame and key in frame_only_fields:
+            continue
+        if key in {"cast_present", "cast_visible", "dialogue"}:
+            if key == "cast_visible" and not in_frame:
+                continue
+            out.append(
+                _manifest_rewrite_cast_field_line(
+                    key,
+                    tags,
+                    value,
+                    declared_cast,
+                    cast_states,
+                )
+            )
+            continue
+        out.append(raw_line.rstrip())
+
+    output = "\n".join(out).strip()
+    return _canonicalize_manifest_language(output + ("\n" if output else ""))
+
+
 def _manifest_stitch_frame_outputs(
     skeleton_text: str,
     beats: list[dict[str, Any]],
@@ -133301,6 +133645,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
     def _build_manifest_from_skeleton(skeleton_text: str, *, attempt: str) -> tuple[str, list[str]]:
         skeleton_text = _canonicalize_manifest_language(_strip_manifest_response_fences(skeleton_text))
         skeleton_text = _manifest_remove_frame_blocks(skeleton_text)
+        skeleton_text = _manifest_sanitize_contextual_fields(skeleton_text)
         beats = _manifest_extract_beat_blocks(skeleton_text)
         if not beats:
             return "", ["Hermetic skeleton produced no ///Beats blocks"]
@@ -133386,6 +133731,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
         manifest_text = _manifest_stitch_frame_outputs(skeleton_text, beats, frame_outputs)
         manifest_text = _manifest_renumber_frames(manifest_text)
         manifest_text = _manifest_strip_source_anchor_lines(manifest_text)
+        manifest_text = _manifest_sanitize_contextual_fields(manifest_text)
         return manifest_text, []
 
     manifest_text = ""
@@ -175032,6 +175378,65 @@ def test_hermetic_manifest_stitch_strips_anchors_and_renumbers_frames():
     assert "/:id=frame_002" in final
     assert "/:id=frame_003" in final
     assert final.count("/:id=frame_001") == 1
+
+
+def test_manifest_sanitizer_removes_beat_frame_fields_and_repairs_alias_cast_refs():
+    text = "\n".join(
+        [
+            "///Project",
+            "/:project_id=alias_test",
+            "///World",
+            "/:era=present",
+            "///Cast",
+            "/:id=cast_bruce_wayne",
+            "/:name=Bruce Wayne",
+            "//:State",
+            "/:id=base",
+            "//:State",
+            "/:id=batman",
+            "///Cast",
+            "/:id=cast_rachel",
+            "/:name=Rachel",
+            "//:State",
+            "/:id=base",
+            "///Locations",
+            "/:id=loc_gotham",
+            "/:name=Gotham",
+            "///Props",
+            "/:id=prop_batsuit",
+            "/:name=Batsuit",
+            "///Beats",
+            "/:id=scene_01",
+            "/:title=Leverage",
+            "/:time_of_day=night",
+            "/:cast_present::batman::rachel",
+            "/:cast_visible::batman::rachel::gordon::symbol::bad::leak",
+            "/:primary_location::loc_gotham",
+            "/:props_present::prop_batsuit",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:cast_visible::batman::center::foreground::towards_rachel::cape_draped::batman=steps from shadow",
+            "/:cast_visible::rachel::left::midground::towards_batman::base=raises a taser",
+            "/:dialogue::batman::low=Leverage.",
+            "/:location::loc_gotham",
+            "/:props::prop_batsuit::batman::worn",
+            "/:background_visual_description::rain::tense=apartment at night",
+            "/:sfx_description=rain on glass",
+            "/:atmospheric_sound_description=distant traffic",
+            "/:shot_description=medium two shot",
+            "/:lighting::moonlight::tense=blue light",
+            "/:emotion=guarded",
+        ]
+    )
+
+    sanitized = run_pipeline._manifest_sanitize_contextual_fields(text)
+
+    assert "/:cast_visible::batman::rachel::gordon::symbol::bad::leak" not in sanitized
+    assert "/:cast_present::cast_bruce_wayne::cast_rachel" in sanitized
+    assert "/:cast_visible::cast_bruce_wayne::center::foreground::towards_rachel::cape_draped::batman=steps from shadow" in sanitized
+    assert "/:cast_visible::cast_rachel::left::midground::towards_batman::towards_batman::base=raises a taser" in sanitized
+    assert "/:dialogue::cast_bruce_wayne::low=Leverage." in sanitized
+    assert run_pipeline._manifest_contract_issues(sanitized) == []
 ```
 
 ## `tests/test_outline_sections.py`
@@ -175249,12 +175654,65 @@ def test_skeleton_plan_uses_simplified_graph_when_manifest_has_no_legacy_outline
     cast = next(section for section in plan["outlineSections"] if section["kind"] == "cast")
 
     assert plan["scenes"][0]["id"] == "scene_01"
-    assert beats["items"][0]["description"] == "Crowds move around the fountain."
+    assert beats["items"][0]["description"] == "wide tracking shot through the mall"
+    assert beats["items"][0]["beatTimeOfDay"] == "evening"
+    assert beats["items"][0]["beatPrimaryLocation"] == "Mall"
     assert beats["items"][0]["dialogue"] == "Sarah: I just got off work."
     assert beats["items"][0]["cast"] == ["cast_sarah"]
     assert beats["items"][0]["props"] == ["prop_phone"]
     assert cast["items"][0]["eyes"] == "brown eyes"
     assert cast["items"][0]["variants"][0]["top"] == "red polo"
+
+
+def test_skeleton_plan_reads_string_dialogue_from_graph_frame(tmp_path: Path) -> None:
+    graph_dir = tmp_path / "graph"
+    graph_dir.mkdir(parents=True)
+    (graph_dir / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "beats": {
+                    "beat_01": {
+                        "beat_id": "beat_01",
+                        "time_of_day": "dawn",
+                        "cast_present": ["cast_mei"],
+                        "primary_location": "loc_courtyard",
+                        "props_present": [],
+                        "frame_ids": ["frame_001"],
+                    }
+                },
+                "beat_order": ["beat_01"],
+                "locations": {
+                    "loc_courtyard": {
+                        "location_id": "loc_courtyard",
+                        "name": "Courtyard",
+                    }
+                },
+                "frames": {
+                    "frame_001": {
+                        "frame_id": "frame_001",
+                        "scene_id": "beat_01",
+                        "parent_beat_id": "beat_01",
+                        "sequence_index": 0,
+                        "location_id": "loc_courtyard",
+                        "speaker_tag": "Mei",
+                        "tone_delivery": "quiet resolve",
+                        "dialogue": "I will not run from this house.",
+                        "shot_description": "close profile of Mei at the courtyard threshold",
+                    }
+                },
+                "frame_order": ["frame_001"],
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    plan = _build_skeleton_plan(tmp_path)
+    beats = next(section for section in plan["outlineSections"] if section["kind"] == "beats")
+
+    assert beats["items"][0]["description"] == "close profile of Mei at the courtyard threshold"
+    assert beats["items"][0]["dialogue"] == "Mei: I will not run from this house."
+    assert beats["items"][0]["dialogueLines"][0]["performanceNote"] == "quiet resolve"
 ```
 
 ## `tests/test_phase1_frame_blueprint_normalization.py`
@@ -192543,19 +193001,52 @@ def _parse_outline_frames(markdown: str) -> dict[str, list[dict[str, Any]]]:
 
 
 def _frame_dialogue_records_from_graph(frame: dict[str, Any], graph: dict[str, Any]) -> list[dict[str, str]]:
-    records: list[dict[str, str]] = []
-    for turn in frame.get("dialogue") or []:
+    def _record_from_turn(turn: Any) -> dict[str, str] | None:
+        if isinstance(turn, str):
+            line = turn.strip()
+            if not line or line.lower() in {"none", "false", "0", "no", "silent"}:
+                return None
+            return {
+                "speaker": str(frame.get("speaker_tag") or "").strip(),
+                "castId": "",
+                "line": line,
+                "performanceNote": str(frame.get("tone_delivery") or "").strip(),
+            }
         if not isinstance(turn, dict):
-            continue
-        line = str(turn.get("text") or "").strip()
-        if not line:
-            continue
-        records.append({
-            "speaker": str(turn.get("speaker_tag") or "").strip(),
+            return None
+        line = str(
+            turn.get("text")
+            or turn.get("line")
+            or turn.get("dialogue")
+            or turn.get("raw_line")
+            or ""
+        ).strip()
+        if not line or line.lower() in {"none", "false", "0", "no", "silent"}:
+            return None
+        return {
+            "speaker": str(turn.get("speaker_tag") or turn.get("speaker") or frame.get("speaker_tag") or "").strip(),
             "castId": str(turn.get("cast_id") or "").strip(),
             "line": line,
-            "performanceNote": str(turn.get("tone_delivery") or "").strip(),
-        })
+            "performanceNote": str(
+                turn.get("tone_delivery")
+                or turn.get("performance_note")
+                or turn.get("performanceDirection")
+                or frame.get("tone_delivery")
+                or ""
+            ).strip(),
+        }
+
+    records: list[dict[str, str]] = []
+    frame_dialogue = frame.get("dialogue")
+    if isinstance(frame_dialogue, list):
+        for turn in frame_dialogue:
+            record = _record_from_turn(turn)
+            if record:
+                records.append(record)
+    else:
+        record = _record_from_turn(frame_dialogue)
+        if record:
+            records.append(record)
     if records:
         return records
 
@@ -192614,7 +193105,7 @@ def _graph_outline_frames_by_beat(graph: dict[str, Any]) -> dict[str, list[dict[
         out.setdefault(beat_id, []).append({
             "localFrame": local_frame,
             "frameId": str(frame.get("frame_id") or frame_id),
-            "description": background_visual or action_summary or narrative_beat or shot_description,
+            "description": shot_description or action_summary or narrative_beat or background_visual,
             "camera": str((frame.get("background") or {}).get("camera_facing") or "").strip() if isinstance(frame.get("background"), dict) else "",
             "shotTypeTag": shot_description or str((frame.get("composition") or {}).get("shot") or "").strip() if isinstance(frame.get("composition"), dict) else shot_description,
             "shotDescription": shot_description,
@@ -192928,6 +193419,11 @@ def _build_outline_sections(
                 "id": frame_id,
                 "sceneId": scene_id,
                 "sceneNumber": scene_number,
+                "beatId": scene_id,
+                "beatTimeOfDay": scene.get("timeOfDay") or "",
+                "beatPrimaryLocation": scene.get("location") or scene.get("locationId") or "",
+                "beatCastPresent": scene.get("characters") if isinstance(scene.get("characters"), list) else [],
+                "beatPropsPresent": scene.get("propsPresent") if isinstance(scene.get("propsPresent"), list) else [],
                 "name": f"Beat {scene_number} · Frame {local_frame}",
                 "localFrame": local_frame,
                 "description": frame.get("description") or "",
