@@ -26,6 +26,7 @@ import {
   GENERATING_PROJECT_STATUSES,
   PROJECT_STATUS_LABELS,
   checkpointLabelForGate,
+  continueButtonLabelForGate,
   continueTitleForGate,
   type WorkflowGate,
 } from '../lib/pipelineDisplay';
@@ -456,10 +457,10 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
                       <Loader2 size={14} className="btn-spinner" />
                       <span>Continuing…</span>
                     </>
-                  ) : (
-                    'Continue'
-                  )}
-                </button>
+	                  ) : (
+	                    continueGate ? continueButtonLabelForGate(continueGate) : 'Continue'
+	                  )}
+	                </button>
               ) : null}
             </>
           ) : null}

@@ -7,8 +7,8 @@ export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   onboarding: 'Setup',
   skeleton_review: 'Context Review',
   generating_assets: 'Script Build',
-  entity_review: 'Script Review',
-  generating_references: 'Reference Image Populate',
+  entity_review: 'Reference Upload',
+  generating_references: 'Reference Asset Generation',
   reference_review: 'Asset Review',
   generating_frames: 'Frame Generation',
   timeline_review: 'Frame Review',
@@ -25,7 +25,7 @@ export const GENERATING_PROJECT_STATUSES: readonly ProjectStatus[] = [
 
 export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
   skeleton: 'Context Review',
-  entity_review: 'Script Review',
+  entity_review: 'Reference Upload',
   references: 'Asset Review',
   timeline: 'Frame Review',
   video: 'Video Review',
@@ -34,7 +34,7 @@ export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
 export const PIPELINE_WORKER_NAMES = {
   creativeOutline: 'Script Build',
   creativeBuild: 'Script Build',
-  referencePopulate: 'Reference Image Populate',
+  referencePopulate: 'Reference Asset Generation',
   frameGeneration: 'Frame Generation',
   videoGeneration: 'Video Generation',
 } as const;
@@ -45,4 +45,21 @@ export function checkpointLabelForGate(gate: WorkflowGate | string): string {
 
 export function continueTitleForGate(gate: WorkflowGate): string {
   return `Continue from ${checkpointLabelForGate(gate).toLowerCase()}`;
+}
+
+export function continueButtonLabelForGate(gate: WorkflowGate): string {
+  switch (gate) {
+    case 'skeleton':
+      return 'Build Script';
+    case 'entity_review':
+      return 'Generate References';
+    case 'references':
+      return 'Generate Frames';
+    case 'timeline':
+      return 'Generate Video';
+    case 'video':
+      return 'Finish Video';
+    default:
+      return 'Continue';
+  }
 }

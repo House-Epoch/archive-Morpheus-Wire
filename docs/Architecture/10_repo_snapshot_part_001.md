@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T19:51:43.803439+00:00`
+- Generated at: `2026-05-06T22:24:49.429542+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `515`
-- Text files embedded: `481`
+- Included files: `516`
+- Text files embedded: `482`
 - Binary files summarized: `34`
-- Total bytes scanned: `11129088`
+- Total bytes scanned: `11169173`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -25001,28 +25001,33 @@ if __name__ == "__main__":
 }
 
 .help-menu-trigger {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border-subtle);
-  color: #ff5c7a;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-secondary);
   cursor: pointer;
-  transition: background 140ms ease, color 140ms ease, border-color 140ms ease, transform 140ms ease;
+  transition: color 140ms ease, transform 140ms ease;
 }
 
 .help-menu-trigger:hover {
-  background: rgba(255, 92, 122, 0.14);
-  border-color: rgba(255, 92, 122, 0.45);
+  background: transparent;
   color: #ff7f98;
 }
 
 .help-menu-trigger.is-open {
-  background: rgba(255, 92, 122, 0.22);
+  background: transparent;
   color: #ff9aae;
-  border-color: rgba(255, 92, 122, 0.62);
+}
+
+.help-menu-question-mark {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .help-menu-dropdown {
@@ -28495,7 +28500,7 @@ if __name__ == "__main__":
 }
 
 .entity-card-image.cast {
-  aspect-ratio: 1 / 1;
+  aspect-ratio: 9 / 16;
   background:
     radial-gradient(circle at top, rgba(255, 255, 255, 0.1), rgba(8, 12, 18, 0.92) 74%),
     linear-gradient(180deg, rgba(12, 19, 30, 0.96), rgba(8, 12, 18, 0.98));
@@ -28516,6 +28521,10 @@ if __name__ == "__main__":
 
 .entity-card.has-image:not(.entity-card-wide) {
   aspect-ratio: 1 / 1;
+}
+
+.entity-card.has-image.entity-card-cast {
+  aspect-ratio: 9 / 16;
 }
 
 .entity-card.has-image.entity-card-wide {
@@ -33646,6 +33655,118 @@ button.outline-section-item {
   margin-top: 8px;
   font-size: 11px;
   color: var(--text-muted);
+}
+
+.frame-target-control {
+  min-height: 62px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 18px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.frame-auto-toggle {
+  min-width: 0;
+  flex: 1 1 auto;
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.frame-auto-toggle.is-active {
+  border-color: var(--accent-border);
+  background: rgba(101, 211, 255, 0.1);
+}
+
+.frame-auto-toggle-track {
+  position: relative;
+  width: 34px;
+  height: 19px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  transition: background 160ms ease;
+}
+
+.frame-auto-toggle.is-active .frame-auto-toggle-track {
+  background: linear-gradient(135deg, var(--accent-strong), var(--accent));
+}
+
+.frame-auto-toggle-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  transition: transform 160ms ease;
+}
+
+.frame-auto-toggle.is-active .frame-auto-toggle-thumb {
+  transform: translateX(15px);
+}
+
+.frame-auto-toggle-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.frame-auto-toggle-copy span:first-child {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.frame-auto-toggle-copy span:last-child {
+  width: fit-content;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(101, 211, 255, 0.16);
+  color: var(--accent-strong);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.frame-count-stepper {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.frame-count-input {
+  width: 78px;
+  min-height: 38px;
+  padding: 9px 8px 9px 12px;
+  text-align: center;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 13px;
+}
+
+.frame-count-input:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
 }
 
 .creativity-grid {
@@ -39753,7 +39874,6 @@ import { toast } from 'sonner';
 import {
   BookOpen,
   Bug,
-  HelpCircle,
   Lightbulb,
   MessageSquarePlus,
   PlayCircle,
@@ -39867,7 +39987,7 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
         title="Help & feedback"
         data-tour="help-button"
       >
-        <HelpCircle size={14} />
+        <span className="help-menu-question-mark" aria-hidden="true">?</span>
       </button>
 
       {open && (
@@ -42907,9 +43027,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMorpheusStore } from '../store';
 import type { TimelineFrame } from '../types';
 import {
+  MapPin,
+  Package,
   Play,
   SkipBack,
   SkipForward,
+  Upload,
+  Users,
   Volume2,
   Maximize
 } from 'lucide-react';
@@ -42943,14 +43067,59 @@ export function MainStage() {
     storyboardFrames,
     timelineFrames,
     selectedFrameId,
-    dialogueBlocks,
-    scriptText,
-    reports,
-    setIsExportWizardOpen,
-  } = useMorpheusStore();
+	    dialogueBlocks,
+	    scriptText,
+	    reports,
+	    entities,
+	    setActiveTab,
+	    setIsExportWizardOpen,
+	  } = useMorpheusStore();
 
-  const status = currentProject?.status;
-  const [showRawScript, setShowRawScript] = useState(false);
+	  const status = currentProject?.status;
+	  const [showRawScript, setShowRawScript] = useState(false);
+	  const castCount = entities.filter((entity) => entity.type === 'cast' || entity.type === 'cast_variant').length;
+	  const locationCount = entities.filter((entity) => entity.type === 'location').length;
+	  const propCount = entities.filter((entity) => entity.type === 'prop').length;
+	  const isReferenceUploadCheckpoint = status === 'entity_review';
+
+	  const renderReferenceUploadPrompt = () => {
+	    if (!isReferenceUploadCheckpoint) {
+	      return null;
+	    }
+	    const targets = [
+	      { tab: 'cast' as const, label: 'Cast', count: castCount, Icon: Users },
+	      { tab: 'locations' as const, label: 'Locations', count: locationCount, Icon: MapPin },
+	      { tab: 'props' as const, label: 'Props', count: propCount, Icon: Package },
+	    ];
+	    return (
+	      <div className="reference-upload-prompt">
+	        <div className="reference-upload-prompt-icon" aria-hidden="true">
+	          <Upload size={18} />
+	        </div>
+	        <div className="reference-upload-prompt-copy">
+	          <span className="outline-artifact-kicker">Reference Upload</span>
+	          <h3>Add the images you already have</h3>
+	          <p>
+	            Upload cast, location, and prop references now. Empty cards will be generated after this checkpoint.
+	          </p>
+	        </div>
+	        <div className="reference-upload-prompt-actions">
+	          {targets.map(({ tab, label, count, Icon }) => (
+	            <button
+	              key={tab}
+	              type="button"
+	              className="reference-upload-target"
+	              onClick={() => setActiveTab(tab)}
+	            >
+	              <Icon size={15} />
+	              <span>{label}</span>
+	              <strong>{count}</strong>
+	            </button>
+	          ))}
+	        </div>
+	      </div>
+	    );
+	  };
 
   const renderOutlineArtifacts = () => {
     if (!skeletonPlan) {
@@ -43096,17 +43265,21 @@ export function MainStage() {
             marginBottom: '16px'
           }}
         >
-          <span style={{ fontSize: '13px', color: 'var(--accent)' }}>
-            Script Review is ready
-          </span>
-        </div>
-        <h2 style={{ fontSize: '28px', fontWeight: 600, marginBottom: '8px' }}>
-          Review the Script
-        </h2>
-        <p style={{ color: 'var(--text-secondary)' }}>
-          Check the generated scene flow, cast, locations, props, dialogue, and frame plan before reference assets are created.
-        </p>
-      </div>
+	        <span style={{ fontSize: '13px', color: 'var(--accent)' }}>
+	            {isReferenceUploadCheckpoint ? 'Reference Upload is ready' : 'Script Review is ready'}
+	          </span>
+	        </div>
+	        <h2 style={{ fontSize: '28px', fontWeight: 600, marginBottom: '8px' }}>
+	          {isReferenceUploadCheckpoint ? 'Review Script and Add References' : 'Review the Script'}
+	        </h2>
+	        <p style={{ color: 'var(--text-secondary)' }}>
+	          {isReferenceUploadCheckpoint
+	            ? 'Check the generated script, then upload any cast, location, or prop references before reference assets are created.'
+	            : 'Check the generated scene flow, cast, locations, props, dialogue, and frame plan before reference assets are created.'}
+	        </p>
+	      </div>
+
+	      {renderReferenceUploadPrompt()}
 
       {scriptText || skeletonPlan ? (
         <ShotListView
@@ -45606,6 +45779,7 @@ import {
   GENERATING_PROJECT_STATUSES,
   PROJECT_STATUS_LABELS,
   checkpointLabelForGate,
+  continueButtonLabelForGate,
   continueTitleForGate,
   type WorkflowGate,
 } from '../lib/pipelineDisplay';
@@ -46036,10 +46210,10 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
                       <Loader2 size={14} className="btn-spinner" />
                       <span>Continuing…</span>
                     </>
-                  ) : (
-                    'Continue'
-                  )}
-                </button>
+	                  ) : (
+	                    continueGate ? continueButtonLabelForGate(continueGate) : 'Continue'
+	                  )}
+	                </button>
               ) : null}
             </>
           ) : null}
@@ -46486,7 +46660,8 @@ export function OnboardingWizard() {
   const [ideaText, setIdeaText] = useState(() => currentProject?.description ?? '');
   const [selectedMediaStyle, setSelectedMediaStyle] = useState<MediaStyle>('live_clear');
   const [showMediaStylePicker, setShowMediaStylePicker] = useState(false);
-  const [frameCount, setFrameCount] = useState('');
+  const [useAutoFrameBudget, setUseAutoFrameBudget] = useState(true);
+  const [frameCount, setFrameCount] = useState('60');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const selectedStyle = MEDIA_STYLES.find((style) => style.id === selectedMediaStyle) ?? MEDIA_STYLES[0];
@@ -46622,9 +46797,9 @@ export function OnboardingWizard() {
         const savedConcept = await API.concept.set(currentProject.id, {
           sourceText: sourceTextForSubmit,
           mediaStyle: selectedMediaStyle,
-          frameCount: frameCount.trim().toLowerCase() === 'auto' || !frameCount.trim()
+          frameCount: useAutoFrameBudget
             ? 'auto'
-            : Math.max(0, Number(frameCount) || 0),
+            : Math.max(1, Math.floor(Number(frameCount) || 1)),
           creativityLevel,
         });
         setCreativeConcept(savedConcept);
@@ -46925,16 +47100,44 @@ export function OnboardingWizard() {
                   <label className="wizard-field-label">
                     Frame target
                   </label>
-                  <input
-                    type="text"
-                    className="input-field"
-                    data-testid="onboarding-frame-budget"
-                    placeholder="auto or e.g. 60"
-                    value={frameCount}
-                    onChange={(e) => setFrameCount(e.target.value)}
-                  />
+                  <div className="frame-target-control">
+                    <button
+                      type="button"
+                      className={`frame-auto-toggle ${useAutoFrameBudget ? 'is-active' : ''}`}
+                      data-testid="onboarding-frame-auto-toggle"
+                      role="switch"
+                      aria-checked={useAutoFrameBudget}
+                      onClick={() => setUseAutoFrameBudget((value) => !value)}
+                    >
+                      <span className="frame-auto-toggle-track" aria-hidden="true">
+                        <span className="frame-auto-toggle-thumb" />
+                      </span>
+                      <span className="frame-auto-toggle-copy">
+                        <span>Auto</span>
+                        <span>Recommended</span>
+                      </span>
+                    </button>
+                    <label className="frame-count-stepper">
+                      <span>Frames</span>
+                      <input
+                        type="number"
+                        className="input-field frame-count-input"
+                        data-testid="onboarding-frame-budget"
+                        min={1}
+                        max={999}
+                        step={1}
+                        inputMode="numeric"
+                        value={frameCount}
+                        disabled={useAutoFrameBudget}
+                        onChange={(e) => setFrameCount(e.target.value.replace(/[^\d]/g, ''))}
+                        onBlur={() => {
+                          setFrameCount((value) => String(Math.max(1, Math.floor(Number(value) || 1))));
+                        }}
+                      />
+                    </label>
+                  </div>
                   <p className="wizard-note">
-                    Use <strong>auto</strong> when the idea should decide the shot count, or set a target frame count.
+                    Auto lets the story decide coverage. Turn it off to set an exact frame target.
                   </p>
                 </div>
               </div>
@@ -47684,16 +47887,16 @@ export function ProjectWorkspace() {
         content: 'Context Review is ready. Organize the idea, story items, and references, then accept it to start REP writing.',
         actions: ['new_seed', 'edit', 'accept'],
       },
-      reference_review: {
-        gate: 'references',
-        content: 'Reference images are ready. Review cast, location, and prop images, request changes, or accept them to begin frame generation.',
-        actions: ['edit', 'accept'],
-      },
-      entity_review: {
-        gate: 'entity_review',
-        content: 'Script Review is ready. Review the generated script, graph structure, cast, locations, props, and frame plan, then accept to generate reference assets.',
-        actions: ['edit', 'accept'],
-      },
+	      reference_review: {
+	        gate: 'references',
+	        content: 'Reference images are ready. Review cast, location, and prop images, request changes, or accept them to begin frame generation.',
+	        actions: ['edit', 'accept'],
+	      },
+	      entity_review: {
+	        gate: 'entity_review',
+	        content: 'Reference upload is ready. Review the script, open Cast, Locations, or Props, upload any reference images you already have, then accept to generate the missing reference assets.',
+	        actions: ['edit', 'accept'],
+	      },
       timeline_review: {
         gate: 'timeline',
         content: 'Generated frames are ready. Review the frame pass, request changes, or accept it to begin video generation.',
@@ -67424,8 +67627,8 @@ export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   onboarding: 'Setup',
   skeleton_review: 'Context Review',
   generating_assets: 'Script Build',
-  entity_review: 'Script Review',
-  generating_references: 'Reference Image Populate',
+  entity_review: 'Reference Upload',
+  generating_references: 'Reference Asset Generation',
   reference_review: 'Asset Review',
   generating_frames: 'Frame Generation',
   timeline_review: 'Frame Review',
@@ -67442,7 +67645,7 @@ export const GENERATING_PROJECT_STATUSES: readonly ProjectStatus[] = [
 
 export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
   skeleton: 'Context Review',
-  entity_review: 'Script Review',
+  entity_review: 'Reference Upload',
   references: 'Asset Review',
   timeline: 'Frame Review',
   video: 'Video Review',
@@ -67451,7 +67654,7 @@ export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
 export const PIPELINE_WORKER_NAMES = {
   creativeOutline: 'Script Build',
   creativeBuild: 'Script Build',
-  referencePopulate: 'Reference Image Populate',
+  referencePopulate: 'Reference Asset Generation',
   frameGeneration: 'Frame Generation',
   videoGeneration: 'Video Generation',
 } as const;
@@ -67462,6 +67665,23 @@ export function checkpointLabelForGate(gate: WorkflowGate | string): string {
 
 export function continueTitleForGate(gate: WorkflowGate): string {
   return `Continue from ${checkpointLabelForGate(gate).toLowerCase()}`;
+}
+
+export function continueButtonLabelForGate(gate: WorkflowGate): string {
+  switch (gate) {
+    case 'skeleton':
+      return 'Build Script';
+    case 'entity_review':
+      return 'Generate References';
+    case 'references':
+      return 'Generate Frames';
+    case 'timeline':
+      return 'Generate Video';
+    case 'video':
+      return 'Finish Video';
+    default:
+      return 'Continue';
+  }
 }
 ```
 
@@ -67489,7 +67709,7 @@ import {
   LayoutGrid,
   Play,
 } from 'lucide-react';
-import type { TabType } from '../types';
+import type { ProjectStatus, TabType } from '../types';
 
 export interface ProjectTabDef {
   id: TabType;
@@ -67508,6 +67728,7 @@ export const PROJECT_TABS: ProjectTabDef[] = [
 ];
 
 export interface TabPopulationContext {
+  projectStatus?: ProjectStatus | null;
   skeletonPlan: {
     scenes?: Array<unknown>;
     markdown?: string | null;
@@ -67522,6 +67743,20 @@ export interface TabPopulationContext {
   finalExport: string | null | undefined;
 }
 
+const REFERENCE_UPLOAD_READY_STATUSES = new Set<ProjectStatus>([
+  'entity_review',
+  'generating_references',
+  'reference_review',
+  'generating_frames',
+  'timeline_review',
+  'generating_video',
+  'complete',
+]);
+
+export function isReferenceUploadReady(status?: ProjectStatus | null): boolean {
+  return Boolean(status && REFERENCE_UPLOAD_READY_STATUSES.has(status));
+}
+
 export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boolean {
   switch (tabId) {
     case 'outline': {
@@ -67533,11 +67768,11 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
           section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
         ));
     case 'cast':
-      return ctx.cast.length > 0;
+      return ctx.cast.length > 0 && isReferenceUploadReady(ctx.projectStatus);
     case 'locations':
-      return ctx.locations.length > 0;
+      return ctx.locations.length > 0 && isReferenceUploadReady(ctx.projectStatus);
     case 'props':
-      return ctx.props.length > 0;
+      return ctx.props.length > 0 && isReferenceUploadReady(ctx.projectStatus);
     case 'storyboard':
       return ctx.storyboardFrames.some((f) => f.imageUrl || f.thumbnailUrl);
     case 'video':
@@ -67554,11 +67789,11 @@ export function tabUnlockHint(tabId: TabType): string {
     case 'script':
       return 'Script unlocks once Phase 1 writes frame beats.';
     case 'cast':
-      return 'Cast unlocks once Phase 1 names the characters.';
+      return 'Cast unlocks after the script build, before reference assets are generated.';
     case 'locations':
-      return 'Locations unlocks once Phase 1 names the settings.';
+      return 'Locations unlocks after the script build, before reference assets are generated.';
     case 'props':
-      return 'Props unlocks once Phase 1 names the props.';
+      return 'Props unlocks after the script build, before reference assets are generated.';
     case 'storyboard':
       return 'Storyboard unlocks once Phase 4 produces reference images.';
     case 'video':
@@ -103832,6 +104067,8 @@ def _resolve_video_duration(
             if getattr(dnode, "video_extension_required", False):
                 extension_plans.append({
                     "dialogue_id": dialogue_id,
+                    "dialogue_text": getattr(dnode, "line", "") or getattr(dnode, "raw_line", "") or "",
+                    "speaker": getattr(dnode, "speaker", "") or "",
                     "primary_clip_duration_sec": float(getattr(dnode, "primary_clip_duration_sec", 0.0) or 0.0),
                     "extension_count": int(getattr(dnode, "video_extension_count", 0) or 0),
                     "extension_total_duration_sec": float(getattr(dnode, "video_extension_total_duration_sec", 0.0) or 0.0),
@@ -117157,6 +117394,14 @@ PRESET_TEMPLATES: dict[str, list[PanelDesc]] = {
     ],
 }
 
+_DIRECTIONAL_CONTINUITY_RULE = (
+    "Generate each direction as a continuous view of the same location. "
+    "Apply spatial logic and consistency from the neighboring directions: "
+    "left and right relationships must line up across NORTH, EAST, WEST, and SOUTH, "
+    "so each panel reads as the same place from a different camera-facing angle. "
+    "Keep environment, structure, materials, scale, lighting, and major landmarks consistent."
+)
+
 
 # ── Prompt Builder ────────────────────────────────────────────────
 
@@ -117198,6 +117443,7 @@ def build_grid_prompt(
 
     parts = [
         f"Generate a 2x2 grid image showing four directional views of {base_prompt}.",
+        _DIRECTIONAL_CONTINUITY_RULE,
         "",
         *panel_lines,
         "",
@@ -122522,7 +122768,7 @@ def make_project_tool_executor(
             project_root,
             "cast",
             cast_id,
-            {"composite_path": rel_output, "compositeStatus": "generated"},
+            {"composite_path": rel_output, "composite_status": "agent_locked"},
             modified_by="morpheus_apply_mode",
         )
         mark_project_file_change(project_root, rel_output, source="morpheus_regenerate_cast")
@@ -129294,6 +129540,59 @@ def _project_cover_is_user_uploaded(project_dir: Path) -> bool:
     return _project_cover_generation_status(project_dir) in {"uploaded", "user_uploaded", "user-upload"}
 
 
+PROJECT_COVER_REFRESHABLE_STATUSES = {"fallback", "healed_fallback"}
+PROJECT_COVER_LOCK_STALE_SECONDS = 60 * 60 * 2
+
+
+def _project_cover_generation_lock_path(project_dir: Path) -> Path:
+    return project_dir / "reports" / ".project_cover_generation.lock"
+
+
+def _acquire_project_cover_generation_lock(project_dir: Path) -> Path | None:
+    lock_path = _project_cover_generation_lock_path(project_dir)
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        try:
+            age = time.time() - lock_path.stat().st_mtime
+        except OSError:
+            age = 0
+        if age <= PROJECT_COVER_LOCK_STALE_SECONDS:
+            return None
+        try:
+            lock_path.unlink()
+        except OSError:
+            return None
+        try:
+            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            return None
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump(
+            {
+                "pid": os.getpid(),
+                "runId": os.environ.get(RUN_ID_ENV, PIPELINE_RUN_ID),
+                "createdAt": datetime.now(timezone.utc).isoformat(),
+            },
+            handle,
+            indent=2,
+        )
+        handle.write("\n")
+    return lock_path
+
+
+def _release_project_cover_generation_lock(lock_path: Path | None) -> None:
+    if lock_path is None:
+        return
+    try:
+        lock_path.unlink()
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        log_warn(f"Project cover generation lock cleanup skipped: {exc}")
+
+
 def _record_project_cover_in_manifest(project_dir: Path, payload: dict[str, Any]) -> None:
     manifest_path = project_dir / "project_manifest.json"
     manifest = _read_json_file(manifest_path, {})
@@ -129365,166 +129664,174 @@ def _generate_project_cover_art(
         log_ok("User-uploaded project cover already present; skipping generated cover")
         return
 
-    payload = _build_project_cover_summary(project_dir)
-    summary_path = _write_project_cover_summary(project_dir, payload)
-    reports_dir = project_dir / "reports"
-    cover_path = reports_dir / "project_cover.png"
-    if cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE and not force_reference_refresh:
-        _write_project_cover_meta(
-            project_dir,
-            payload,
-            summary_path=summary_path,
-            cover_prompt="",
-            model="existing",
-            status="existing",
-        )
-        _sync_project_cover_outputs(project_dir, status="existing")
-        log_ok("Project cover artwork already exists")
+    existing_status = _project_cover_generation_status(project_dir)
+    if cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE:
+        if not force_reference_refresh or existing_status not in PROJECT_COVER_REFRESHABLE_STATUSES:
+            log_ok("Project cover artwork already present; skipping duplicate cover generation")
+            return
+
+    lock_path = _acquire_project_cover_generation_lock(project_dir)
+    if lock_path is None:
+        log_ok("Project cover generation already in progress; skipping duplicate cover request")
         return
 
-    top_entities = payload.get("topEntities") or []
-    ref_images = [str(project_dir / item["imagePath"]) for item in top_entities if item.get("imagePath")]
-    ref_images = ref_images[:5]
-    payload["referenceImagePaths"] = [
-        str(Path(path).relative_to(project_dir).as_posix())
-        if Path(path).is_absolute() and Path(path).is_relative_to(project_dir)
-        else str(path)
-        for path in ref_images
-    ]
-
-    focus_names = ", ".join(item["name"] for item in top_entities[:3]) or "the core cast and world"
-    summary = payload.get("summary", "").strip()
-    tagline = payload.get("tagline", "").strip()
-    media_prefix = payload.get("mediaStylePrefix", "")
-    project_name = payload.get("projectName", project_dir.name)
-
-    # Cover-art prompt template — richer + intentionally varied. Ask the
-    # model to render an actual MOVIE POSTER with centered title text,
-    # then give it directorial latitude (action / romantic / abstract /
-    # symbolic / literal) so the cover library doesn't read as a
-    # repeatable template. The "hidden instructions" prefix nudges the
-    # model to pick a tone+focus on its own rather than doing the same
-    # heroic-key-art composition every time.
-    hidden_instructions = (
-        "Determine the emotional tone and central focus from the story summary. "
-        "Choose freely across poster styles: action hero composition, romantic two-shot, "
-        "atmospheric stylized landscape, intimate character close-up, abstract symbolic motif, "
-        "or literal communicative scene. Stylize the title typography appropriately — could be "
-        "embossed serifs, hand-lettered, modernist sans, distressed type, masked-by-imagery. "
-        "Do NOT default to a repeatable cover; lean into either abstract symbolism or literal narrative. "
-        "Pick whichever serves THIS story."
-    )
-    prompt_parts = [
-        media_prefix.strip(),
-        f'Movie poster shot, theatrical one-sheet cover art for "{project_name}".',
-        f'Title centered on the poster, clearly legible: "{project_name}".',
-        f"Story summary: {summary}" if summary else "",
-        f'Tagline / poster feeling: "{tagline}".' if tagline else "",
-        f"Featured cast / locations / props from the story (use as reference cues, not literal cast list): {focus_names}.",
-        (
-            "Use the provided reference images as the visual source of truth for character identity, wardrobe, "
-            "locations, props, era, and palette. Build the poster from those references instead of inventing a new look."
-            if ref_images
-            else ""
-        ),
-        f"DIRECTORIAL INSTRUCTIONS (apply silently — do not render as text): {hidden_instructions}",
-        "Emotionally charged cinematic key art, polished poster finish, dramatic lighting.",
-        "Avoid garbled, unreadable, or misspelled text on garments, signage, or props. The ONLY text in the image should be the title — no credits, no logos, no watermarks, no studio block, no split panels, no collage grid.",
-    ]
-    cover_prompt = " ".join(part.strip() for part in prompt_parts if part and part.strip())
-
-    args = [
-        sys.executable,
-        str(SKILLS_DIR / "sw_fresh_generation"),
-        "--prompt",
-        cover_prompt,
-        "--size",
-        "portrait_3_4",
-        "--out",
-        str(cover_path),
-        "--run-id",
-        os.environ.get(RUN_ID_ENV, PIPELINE_RUN_ID),
-        "--phase",
-        os.environ.get(PHASE_ENV, ""),
-    ]
-    if ref_images:
-        args.extend(["--ref-images", ",".join(ref_images)])
-
     try:
-        result = _stream_subprocess(
-            args,
-            cwd=project_dir,
-            timeout=900,
-            label="project_cover",
+        reports_dir = project_dir / "reports"
+        cover_path = reports_dir / "project_cover.png"
+        existing_status = _project_cover_generation_status(project_dir)
+        if cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE:
+            if not force_reference_refresh or existing_status not in PROJECT_COVER_REFRESHABLE_STATUSES:
+                log_ok("Project cover artwork already present; skipping duplicate cover generation")
+                return
+
+        payload = _build_project_cover_summary(project_dir)
+        summary_path = _write_project_cover_summary(project_dir, payload)
+
+        top_entities = payload.get("topEntities") or []
+        ref_images = [str(project_dir / item["imagePath"]) for item in top_entities if item.get("imagePath")]
+        ref_images = ref_images[:5]
+        payload["referenceImagePaths"] = [
+            str(Path(path).relative_to(project_dir).as_posix())
+            if Path(path).is_absolute() and Path(path).is_relative_to(project_dir)
+            else str(path)
+            for path in ref_images
+        ]
+
+        focus_names = ", ".join(item["name"] for item in top_entities[:3]) or "the core cast and world"
+        summary = payload.get("summary", "").strip()
+        tagline = payload.get("tagline", "").strip()
+        media_prefix = payload.get("mediaStylePrefix", "")
+        project_name = payload.get("projectName", project_dir.name)
+
+        # Cover-art prompt template — richer + intentionally varied. Ask the
+        # model to render an actual MOVIE POSTER with centered title text,
+        # then give it directorial latitude (action / romantic / abstract /
+        # symbolic / literal) so the cover library doesn't read as a
+        # repeatable template. The "hidden instructions" prefix nudges the
+        # model to pick a tone+focus on its own rather than doing the same
+        # heroic-key-art composition every time.
+        hidden_instructions = (
+            "Determine the emotional tone and central focus from the story summary. "
+            "Choose freely across poster styles: action hero composition, romantic two-shot, "
+            "atmospheric stylized landscape, intimate character close-up, abstract symbolic motif, "
+            "or literal communicative scene. Stylize the title typography appropriately — could be "
+            "embossed serifs, hand-lettered, modernist sans, distressed type, masked-by-imagery. "
+            "Do NOT default to a repeatable cover; lean into either abstract symbolism or literal narrative. "
+            "Pick whichever serves THIS story."
         )
-    except subprocess.TimeoutExpired as exc:
-        result = subprocess.CompletedProcess(
-            args,
-            returncode=-1,
-            stdout="",
-            stderr=f"Project cover generation timed out after {exc.timeout} seconds",
+        prompt_parts = [
+            media_prefix.strip(),
+            f'Movie poster shot, theatrical one-sheet cover art for "{project_name}".',
+            f'Title centered on the poster, clearly legible: "{project_name}".',
+            f"Story summary: {summary}" if summary else "",
+            f'Tagline / poster feeling: "{tagline}".' if tagline else "",
+            f"Featured cast / locations / props from the story (use as reference cues, not literal cast list): {focus_names}.",
+            (
+                "Use the provided reference images as the visual source of truth for character identity, wardrobe, "
+                "locations, props, era, and palette. Build the poster from those references instead of inventing a new look."
+                if ref_images
+                else ""
+            ),
+            f"DIRECTORIAL INSTRUCTIONS (apply silently — do not render as text): {hidden_instructions}",
+            "Emotionally charged cinematic key art, polished poster finish, dramatic lighting.",
+            "Avoid garbled, unreadable, or misspelled text on garments, signage, or props. The ONLY text in the image should be the title — no credits, no logos, no watermarks, no studio block, no split panels, no collage grid.",
+        ]
+        cover_prompt = " ".join(part.strip() for part in prompt_parts if part and part.strip())
+
+        args = [
+            sys.executable,
+            str(SKILLS_DIR / "sw_fresh_generation"),
+            "--prompt",
+            cover_prompt,
+            "--size",
+            "portrait_3_4",
+            "--out",
+            str(cover_path),
+            "--run-id",
+            os.environ.get(RUN_ID_ENV, PIPELINE_RUN_ID),
+            "--phase",
+            os.environ.get(PHASE_ENV, ""),
+        ]
+        if ref_images:
+            args.extend(["--ref-images", ",".join(ref_images)])
+
+        try:
+            result = _stream_subprocess(
+                args,
+                cwd=project_dir,
+                timeout=900,
+                label="project_cover",
+            )
+        except subprocess.TimeoutExpired as exc:
+            result = subprocess.CompletedProcess(
+                args,
+                returncode=-1,
+                stdout="",
+                stderr=f"Project cover generation timed out after {exc.timeout} seconds",
+            )
+        except OSError as exc:
+            result = subprocess.CompletedProcess(
+                args,
+                returncode=-1,
+                stdout="",
+                stderr=f"Project cover generation could not start: {exc}",
+            )
+        error_detail = "\n".join(
+            part.strip()
+            for part in (result.stderr or "", result.stdout or "")
+            if str(part or "").strip()
         )
-    except OSError as exc:
-        result = subprocess.CompletedProcess(
-            args,
-            returncode=-1,
-            stdout="",
-            stderr=f"Project cover generation could not start: {exc}",
-        )
-    error_detail = "\n".join(
-        part.strip()
-        for part in (result.stderr or "", result.stdout or "")
-        if str(part or "").strip()
-    )
-    cover_valid = cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE
-    if result.returncode != 0 and cover_valid:
+        cover_valid = cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE
+        if result.returncode != 0 and cover_valid:
+            _write_project_cover_meta(
+                project_dir,
+                payload,
+                summary_path=summary_path,
+                cover_prompt=cover_prompt,
+                model="google/nano-banana-2 -> google/nano-banana-pro",
+                status="generated_with_warning",
+                error=error_detail or f"cover_generation_returncode_{result.returncode}",
+            )
+            _sync_project_cover_outputs(project_dir, status="generated_with_warning")
+            log_warn("Project cover command returned nonzero after writing a valid cover; keeping cover")
+            return
+        if result.returncode != 0 or not cover_valid:
+            reason = (
+                f"cover_generation_failed exit={result.returncode}"
+                if result.returncode != 0
+                else "cover_generation_missing_output"
+            )
+            log_warn("Project cover artwork generation did not produce a valid PNG; writing fallback cover")
+            _write_project_cover_fallback(
+                project_dir,
+                payload,
+                cover_path,
+            )
+            _write_project_cover_meta(
+                project_dir,
+                payload,
+                summary_path=summary_path,
+                cover_prompt=cover_prompt,
+                model="local/fallback-poster",
+                status="fallback",
+                error=error_detail or reason,
+            )
+            _sync_project_cover_outputs(project_dir, status="fallback")
+            log_ok("Project cover fallback artwork saved")
+            return
+
         _write_project_cover_meta(
             project_dir,
             payload,
             summary_path=summary_path,
             cover_prompt=cover_prompt,
             model="google/nano-banana-2 -> google/nano-banana-pro",
-            status="generated_with_warning",
-            error=error_detail or f"cover_generation_returncode_{result.returncode}",
+            status="generated",
         )
-        _sync_project_cover_outputs(project_dir, status="generated_with_warning")
-        log_warn("Project cover command returned nonzero after writing a valid cover; keeping cover")
-        return
-    if result.returncode != 0 or not cover_valid:
-        reason = (
-            f"cover_generation_failed exit={result.returncode}"
-            if result.returncode != 0
-            else "cover_generation_missing_output"
-        )
-        log_warn("Project cover artwork generation did not produce a valid PNG; writing fallback cover")
-        _write_project_cover_fallback(
-            project_dir,
-            payload,
-            cover_path,
-        )
-        _write_project_cover_meta(
-            project_dir,
-            payload,
-            summary_path=summary_path,
-            cover_prompt=cover_prompt,
-            model="local/fallback-poster",
-            status="fallback",
-            error=error_detail or reason,
-        )
-        _sync_project_cover_outputs(project_dir, status="fallback")
-        log_ok("Project cover fallback artwork saved")
-        return
-
-    _write_project_cover_meta(
-        project_dir,
-        payload,
-        summary_path=summary_path,
-        cover_prompt=cover_prompt,
-        model="google/nano-banana-2 -> google/nano-banana-pro",
-        status="generated",
-    )
-    _sync_project_cover_outputs(project_dir, status="generated")
-    log_ok("Project cover artwork generated")
+        _sync_project_cover_outputs(project_dir, status="generated")
+        log_ok("Project cover artwork generated")
+    finally:
+        _release_project_cover_generation_lock(lock_path)
 
 
 def _project_cover_is_valid(project_dir: Path) -> bool:
@@ -139601,6 +139908,52 @@ _AR_TO_SIZE_MAP: dict[str, str] = {
 
 MIN_VALID_SIZE = 10240  # 10KB — anything smaller is likely corrupt/empty
 MAX_REGEN_ATTEMPTS = 2
+LOCKED_ENTITY_IMAGE_STATUSES = {"user_uploaded", "agent_locked"}
+
+
+def _phase4_entity_image_status(node: Any, target: str) -> str:
+    if target == "cast":
+        return str(getattr(node, "composite_status", "") or "").strip().lower()
+    return str(getattr(node, "image_status", "") or "").strip().lower()
+
+
+def _phase4_preserve_locked_entity_from_disk(store: Any, graph: Any, target: str, entity_id: str) -> bool:
+    """Keep late user/agent reference locks from being clobbered by Phase 4."""
+    try:
+        current = store.load()
+    except Exception:
+        return False
+
+    if target == "cast":
+        current_node = current.cast.get(entity_id)
+        graph_node = graph.cast.get(entity_id)
+        status_field = "composite_status"
+        path_field = "composite_path"
+    elif target == "location":
+        current_node = current.locations.get(entity_id)
+        graph_node = graph.locations.get(entity_id)
+        status_field = "image_status"
+        path_field = "primary_image_path"
+    elif target == "prop":
+        current_node = current.props.get(entity_id)
+        graph_node = graph.props.get(entity_id)
+        status_field = "image_status"
+        path_field = "image_path"
+    else:
+        return False
+
+    if current_node is None or graph_node is None:
+        return False
+    status = str(getattr(current_node, status_field, "") or "").strip().lower()
+    if status not in LOCKED_ENTITY_IMAGE_STATUSES:
+        return False
+    setattr(graph_node, status_field, getattr(current_node, status_field, ""))
+    setattr(graph_node, path_field, getattr(current_node, path_field, ""))
+    for field in ("storage_object_path", "storage_bucket"):
+        value = str(getattr(current_node, field, "") or "").strip()
+        if value:
+            setattr(graph_node, field, value)
+    return True
 
 
 def _programmatic_asset_validation_and_regen(base: Path) -> None:
@@ -139646,6 +139999,7 @@ def _programmatic_asset_validation_and_regen(base: Path) -> None:
 
     for target, (registry, prompt_builder) in prompt_builders.items():
         for entity_id in sorted(registry.keys()):
+            node = registry.get(entity_id)
             prompt_data = prompt_builder(graph, entity_id)
             output_path = base / prompt_data["out_path"]
             prompt_file = base / {
@@ -139654,6 +140008,16 @@ def _programmatic_asset_validation_and_regen(base: Path) -> None:
                 "prop": f"props/prompts/{entity_id}_prop.json",
             }[target]
             stats["reviewed"] += 1
+            status = _phase4_entity_image_status(node, target)
+            if status in LOCKED_ENTITY_IMAGE_STATUSES:
+                if output_path.exists() and output_path.stat().st_size >= MIN_VALID_SIZE:
+                    log_ok(f"Locked {target} image preserved: {output_path.name} ({status})")
+                else:
+                    log_warn(
+                        f"Locked {target} image missing/corrupt and will not be regenerated: "
+                        f"{output_path.name} ({status})"
+                    )
+                continue
 
             needs_regen = False
             if not output_path.exists():
@@ -139724,6 +140088,9 @@ def _programmatic_asset_validation_and_regen(base: Path) -> None:
                     continue
 
             if output_path.exists() and output_path.stat().st_size >= MIN_VALID_SIZE:
+                if _phase4_preserve_locked_entity_from_disk(store, graph, target, entity_id):
+                    graph_dirty = True
+                    continue
                 rel_path = str(output_path.relative_to(base))
                 if target == "cast":
                     mark_cast_asset(graph, entity_id, rel_path, run_id=run_id, actor="asset_validation", phase=phase)
@@ -141033,6 +141400,78 @@ def _extend_video_clip(frame_id: str, video_path: Path, prompt: str,
 
 
 _VIDEO_EXTENSION_TAIL_SECONDS = 3.0
+_VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED = str(
+    os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED") or "1"
+).strip().lower() not in {"0", "false", "no", "off"}
+_VIDEO_DIALOGUE_TRANSCRIPTION_MODEL = (
+    os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_MODEL") or "whisper-1"
+).strip()
+_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS = max(
+    1,
+    int(os.getenv("SCREENWIRE_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS") or "4"),
+)
+
+_WORD_TOKEN_RE = [REDACTED]
+
+
+def _clean_dialogue_for_tracking(text: str) -> str:
+    """Return dialogue text without speaker labels for transcript matching."""
+    cleaned_lines: list[str] = []
+    for raw_line in str(text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        # Projection usually emits speaker-prefixed lines for Grok lip-sync.
+        # Keep the spoken words only so Whisper output can match them.
+        line = re.sub(r"^\s*[A-Za-z][A-Za-z0-9 _.'-]{0,48}\s*:\s*", "", line).strip()
+        if line:
+            cleaned_lines.append(line)
+    cleaned = " ".join(cleaned_lines)
+    cleaned = cleaned.replace("“", '"').replace("”", '"').replace("‘", "'").replace("’", "'")
+    return re.sub(r"\s+", " ", cleaned).strip().strip('"')
+
+
+def _word_key(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
+
+
+def _remaining_dialogue_after_transcript(original_dialogue: str, transcript: str) -> str:
+    """Subtract the spoken transcript from the front of the authored line.
+
+    Whisper rarely returns a perfect string match. This uses ordered word
+    matching against the authored dialogue prefix, then returns the remaining
+    original text with punctuation preserved.
+    """
+    original = _clean_dialogue_for_tracking(original_dialogue)
+    if not original:
+        return ""
+    transcript_words = [_word_key(match.group(0)) for match in _WORD_TOKEN_RE.finditer(transcript or "")]
+    transcript_words = [word for word in transcript_words if word]
+    if not transcript_words:
+        return original
+
+    original_matches = list(_WORD_TOKEN_RE.finditer(original))
+    original_words = [_word_key(match.group(0)) for match in original_matches]
+    consumed = 0
+    for spoken in transcript_words:
+        if consumed >= len(original_words):
+            break
+        if spoken == original_words[consumed]:
+            consumed += 1
+            continue
+        # Whisper often drops short function words. Allow the match to
+        # catch up within the next few authored words without claiming
+        # the whole line was spoken.
+        lookahead = original_words[consumed + 1 : consumed + 5]
+        if spoken in lookahead:
+            consumed += lookahead.index(spoken) + 2
+
+    if consumed <= 0:
+        return original
+    if consumed >= len(original_matches):
+        return ""
+    remaining = original[original_matches[consumed].start() :]
+    return remaining.lstrip(" \t\n\r,.;:!?-")
 
 
 def _video_duration_seconds(path: Path) -> float:
@@ -141072,6 +141511,62 @@ def _extract_video_tail(source_path: Path, tail_path: Path,
         timeout=120,
         dry_run=dry_run,
     )
+
+
+def _extract_video_audio(source_path: Path, audio_path: Path,
+                         *, dry_run: bool = False) -> subprocess.CompletedProcess:
+    audio_path.parent.mkdir(parents=True, exist_ok=True)
+    return run_ffmpeg(
+        [
+            "-y",
+            "-i", str(source_path),
+            "-vn",
+            "-ac", "1",
+            "-ar", "16000",
+            "-f", "wav",
+            str(audio_path),
+        ],
+        step_label="extract video audio for transcription",
+        timeout=180,
+        dry_run=dry_run,
+    )
+
+
+def _transcribe_video_audio(frame_id: str, source_video_path: Path, *,
+                            dry_run: bool = False) -> str:
+    if dry_run or not _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED:
+        return ""
+    api_key = os.getenv("OPENAI_API_KEY") or os.getenv("WHISPER_API_KEY")
+    if not api_key:
+        log_warn(
+            f"  {frame_id}: OPENAI_API_KEY/WHISPER_API_KEY not set — "
+            "dialogue extension will use the authored line without transcript subtraction"
+        )
+        return ""
+    if not source_video_path.exists():
+        return ""
+
+    transcript_dir = source_video_path.parent / "transcripts"
+    audio_path = transcript_dir / f"{source_video_path.stem}_audio.wav"
+    audio_result = _extract_video_audio(source_video_path, audio_path, dry_run=dry_run)
+    if audio_result.returncode != 0 or not audio_path.exists():
+        log_warn(f"  {frame_id}: audio extraction failed — using full remaining dialogue")
+        return ""
+
+    try:
+        from openai import OpenAI
+
+        client = OpenAI(api_key=api_key)
+        with audio_path.open("rb") as handle:
+            response = client.audio.transcriptions.create(
+                model=_VIDEO_DIALOGUE_TRANSCRIPTION_MODEL,
+                file=handle,
+                response_format="text",
+            )
+        return str(response or "").strip()
+    except Exception as exc:
+        log_warn(f"  {frame_id}: dialogue transcription failed ({type(exc).__name__})")
+        return ""
 
 
 def _trim_extension_continuation(extended_tail_path: Path, continuation_path: Path,
@@ -141153,6 +141648,119 @@ def _extend_video_clip_from_tail(frame_id: str, source_video_path: Path, prompt:
         return trim_result
 
     return _concat_video_parts([source_video_path, continuation_path], out_path, dry_run=dry_run)
+
+
+def _dialogue_extension_prompt(
+    extension_plan: dict[str, Any],
+    remaining_dialogue: str,
+    *,
+    fallback_prompt: str,
+    transcript: str = "",
+) -> str:
+    speaker = str(extension_plan.get("speaker") or "").strip()
+    speaker_prefix = f" for {speaker}" if speaker else ""
+    remaining = _clean_dialogue_for_tracking(remaining_dialogue)
+    if not remaining:
+        return str(extension_plan.get("extension_prompt") or fallback_prompt or "").strip()
+    prompt = (
+        f"Continue the exact same shot and performance{speaker_prefix}. "
+        "Use the provided clip tail as the visual and audio continuity anchor. "
+        "Keep the same camera angle, blocking, lighting, cast identity, wardrobe, and room tone. "
+        f"Continue only the remaining unsaid dialogue, without repeating earlier words: {remaining}"
+    )
+    if transcript:
+        prompt += f" Already spoken/transcribed so far: {transcript.strip()}"
+    return prompt.strip()
+
+
+def _write_dialogue_extension_audit(
+    frame_id: str,
+    out_path: Path,
+    audit_rows: list[dict[str, Any]],
+    *,
+    dry_run: bool = False,
+) -> None:
+    if dry_run or not audit_rows:
+        return
+    audit_path = out_path.parent / "transcripts" / f"{frame_id}_dialogue_extension.json"
+    audit_path.parent.mkdir(parents=True, exist_ok=True)
+    audit_path.write_text(json.dumps(audit_rows, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def _extend_dialogue_clip_from_remaining_text(
+    frame_id: str,
+    source_video_path: Path,
+    extension_plan: dict[str, Any],
+    *,
+    fallback_prompt: str,
+    original_dialogue_text: str,
+    duration: int,
+    out_path: Path,
+    dry_run: bool,
+) -> subprocess.CompletedProcess | None:
+    """Extend dialogue by transcribing generated audio and prompting only unsaid text."""
+    authored_dialogue = (
+        str(extension_plan.get("dialogue_text") or "").strip()
+        or str(original_dialogue_text or "").strip()
+    )
+    transcription_can_track = (
+        _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED
+        and bool(os.getenv("OPENAI_API_KEY") or os.getenv("WHISPER_API_KEY"))
+    )
+    max_segments = min(
+        max(1, int(extension_plan.get("extension_count") or 1)) if transcription_can_track else 1,
+        _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
+    )
+    current_source = source_video_path
+    audit_rows: list[dict[str, Any]] = []
+    last_result: subprocess.CompletedProcess | None = None
+
+    for segment_index in range(max_segments):
+        transcript = _transcribe_video_audio(frame_id, current_source, dry_run=dry_run)
+        remaining = _remaining_dialogue_after_transcript(authored_dialogue, transcript)
+        audit_rows.append(
+            {
+                "segment_index": segment_index,
+                "source_video": project_relative_path(PROJECT_DIR, current_source) if PROJECT_DIR else str(current_source),
+                "transcript": transcript,
+                "remaining_dialogue": remaining,
+            }
+        )
+        if _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED and transcript and not remaining:
+            log_ok(f"  {frame_id}: transcript covered authored dialogue — no extension needed")
+            break
+
+        prompt = _dialogue_extension_prompt(
+            extension_plan,
+            remaining or authored_dialogue,
+            fallback_prompt=fallback_prompt,
+            transcript=transcript,
+        )
+        is_last_planned_segment = segment_index == max_segments - 1
+        segment_out = (
+            out_path
+            if is_last_planned_segment
+            else out_path.with_name(f"{out_path.stem}_seg{segment_index + 1:02d}{out_path.suffix}")
+        )
+        last_result = _extend_video_clip_from_tail(
+            frame_id,
+            current_source,
+            prompt,
+            duration,
+            segment_out,
+            dry_run,
+        )
+        if last_result is not None and last_result.returncode != 0:
+            _write_dialogue_extension_audit(frame_id, out_path, audit_rows, dry_run=dry_run)
+            return last_result
+        current_source = segment_out
+
+    if current_source.exists() and current_source.resolve() != out_path.resolve() and not dry_run:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(current_source, out_path)
+
+    _write_dialogue_extension_audit(frame_id, out_path, audit_rows, dry_run=dry_run)
+    return last_result or subprocess.CompletedProcess([], 0, stdout="", stderr="")
 
 
 def _first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, Any] | None:
@@ -141361,22 +141969,24 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
                 extension_failed = False
                 if (result is None or result.returncode == 0) and extension_plan and out_path.exists():
                     requested_count = int(extension_plan.get("extension_count") or 1)
-                    if requested_count > 1:
+                    if requested_count > _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS:
                         log_warn(
                             f"  {fid}: dialogue extension needs {requested_count} segment(s); "
-                            "generating the first segment only until chained tail-extension is available"
+                            f"capping chained extension at {_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS}"
                         )
                     extension_duration = int(extension_plan.get("extension_segment_duration_sec") or 10)
                     extension_prompt = str(extension_plan.get("extension_prompt") or video_prompt).strip()
                     extended_out_path = out_path.with_name(f"{out_path.stem}_extended{out_path.suffix}")
                     log(f"  [{idx}/{total}] {fid} (+{max(2, min(10, extension_duration))}s) → extending dialogue clip")
-                    ext_result = _extend_video_clip_from_tail(
+                    ext_result = _extend_dialogue_clip_from_remaining_text(
                         fid,
                         out_path,
-                        extension_prompt,
-                        extension_duration,
-                        extended_out_path,
-                        dry_run,
+                        extension_plan,
+                        fallback_prompt=extension_prompt,
+                        original_dialogue_text=dialogue_text,
+                        duration=extension_duration,
+                        out_path=extended_out_path,
+                        dry_run=dry_run,
                     )
                     if ext_result is None or ext_result.returncode == 0:
                         final_video_path = extended_out_path if extended_out_path.exists() else out_path
@@ -148152,6 +148762,61 @@ def _publish_handler_output(
     return requested_output
 
 
+LOCKED_ENTITY_IMAGE_STATUSES = {"user_uploaded", "agent_locked"}
+
+
+def _entity_type_for_asset_kind(asset_kind: str) -> str:
+    if asset_kind == "location_asset":
+        return "location"
+    if asset_kind == "prop_asset":
+        return "prop"
+    return "cast"
+
+
+def _entity_reference_status(project_dir: Path, entity_type: str, entity_id: str) -> tuple[str, str]:
+    try:
+        from graph.store import GraphStore
+
+        graph = GraphStore(project_dir).load()
+    except Exception:
+        return "", ""
+
+    if entity_type == "cast":
+        node = graph.cast.get(entity_id)
+        return (
+            str(getattr(node, "composite_status", "") or "").strip().lower(),
+            str(getattr(node, "composite_path", "") or "").strip(),
+        )
+    if entity_type == "location":
+        node = graph.locations.get(entity_id)
+        return (
+            str(getattr(node, "image_status", "") or "").strip().lower(),
+            str(getattr(node, "primary_image_path", "") or "").strip(),
+        )
+    node = graph.props.get(entity_id)
+    return (
+        str(getattr(node, "image_status", "") or "").strip().lower(),
+        str(getattr(node, "image_path", "") or "").strip(),
+    )
+
+
+def _entity_reference_is_locked(project_dir: Path, entity_type: str, entity_id: str, output: Path) -> bool:
+    status, rel_path = _entity_reference_status(project_dir, entity_type, entity_id)
+    if status not in LOCKED_ENTITY_IMAGE_STATUSES:
+        return False
+    try:
+        requested_rel = output.relative_to(project_dir).as_posix()
+    except ValueError:
+        requested_rel = output.as_posix()
+    return not rel_path or rel_path == requested_rel
+
+
+def _temp_handler_output_dir(project_dir: Path, category: str, entity_id: str) -> Path:
+    root = project_dir / ".tmp" / "handler_outputs"
+    root.mkdir(parents=True, exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix=f"{category}_{entity_id}_", dir=str(root)))
+
+
 def _publish_batch_handler_output(
     entry: dict[str, Any],
     generated_path: Path | None,
@@ -150077,7 +150742,12 @@ async def _terminate_job_process(job: dict[str, Any]) -> None:
         job["process"] = None
 
 
-async def _cancel_ui_pipeline_job(job: dict[str, Any], *, reason: str = "Stopped by user") -> None:
+async def _cancel_ui_pipeline_job(
+    job: dict[str, Any],
+    *,
+    reason: str = "Stopped by user",
+    invalidate: bool = True,
+) -> None:
     job["cancelRequested"] = True
     await _terminate_job_process(job)
 
@@ -150091,7 +150761,7 @@ async def _cancel_ui_pipeline_job(job: dict[str, Any], *, reason: str = "Stopped
         except Exception as exc:
             log("UIJob", f"Cancellation cleanup for {job.get('id')} raised {type(exc).__name__}: {exc}")
 
-    stop_state = _job_stop_phase_and_approvals(job)
+    stop_state = _job_stop_phase_and_approvals(job) if invalidate else None
     if stop_state is not None:
         start_phase, clear_approvals = stop_state
         mark_pipeline_invalidation(
@@ -150544,6 +151214,7 @@ async def _cancel_queue_job(
     *,
     reason: str = "Stopped by user",
     request: Request | WebSocket | None = None,
+    invalidate: bool = True,
 ) -> None:
     persistence = get_supabase_persistence(http_client)
     if persistence is None:
@@ -150552,7 +151223,7 @@ async def _cancel_queue_job(
     project_dir = _assert_project(project_id)
     requester = current_request_user(request) if request is not None else {"id": "", "email": ""}
 
-    stop_state = _queue_job_stop_phase_and_approvals(job)
+    stop_state = _queue_job_stop_phase_and_approvals(job) if invalidate else None
     if stop_state is not None:
         start_phase, clear_approvals = stop_state
         mark_pipeline_invalidation(
@@ -153646,10 +154317,73 @@ async def patch_project_graph_node(project_id: str, node_type: str, node_id: str
     return await _workspace_snapshot_async(project_id)
 
 
+async def _cancel_downstream_jobs_for_reference_upload(project_id: str, request: Request) -> list[str]:
+    """Stop frame/video jobs so late user references can drive the next run."""
+    reason = "Reference image uploaded; downstream generation will restart with the latest source."
+    cancelled: list[str] = []
+    if _queue_execution_enabled():
+        try:
+            active_jobs = await _active_queue_jobs(project_id) or []
+        except Exception as exc:
+            log_exception_with_context(
+                "Queue",
+                "reference_upload_active_jobs_lookup_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_id,
+            )
+            return cancelled
+        for job in active_jobs:
+            target_phase = int(job.get("target_phase") or 0)
+            status = str(job.get("status") or "").strip().lower()
+            if target_phase < 5 or status not in {"queued", "running"}:
+                continue
+            try:
+                await _cancel_queue_job(
+                    job,
+                    reason=reason,
+                    request=request,
+                    invalidate=False,
+                )
+                cancelled.append(str(job.get("job_key") or ""))
+            except Exception as exc:
+                log_exception_with_context(
+                    "Queue",
+                    "reference_upload_downstream_cancel_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    job_key=str(job.get("job_key") or ""),
+                    target_phase=target_phase,
+                )
+        return cancelled
+
+    for job in list(ui_pipeline_jobs.values()):
+        target_phase = int(job.get("targetPhase") or 0)
+        status = str(job.get("status") or "").strip().lower()
+        if target_phase < 5 or status not in {"queued", "running"}:
+            continue
+        try:
+            await _cancel_ui_pipeline_job(job, reason=reason, invalidate=False)
+            cancelled.append(str(job.get("id") or ""))
+        except Exception as exc:
+            log_exception_with_context(
+                "UIJob",
+                "reference_upload_downstream_cancel_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_id,
+                job_id=str(job.get("id") or ""),
+                target_phase=target_phase,
+            )
+    return cancelled
+
+
 @app.post("/api/projects/{project_id}/entities/{entity_id}/upload")
 async def upload_entity_image(
     project_id: str,
     entity_id: str,
+    request: Request,
     image: UploadFile = File(...),
     label: Optional[str] = Form(None),
 ):
@@ -153674,6 +154408,17 @@ async def upload_entity_image(
         entity_id,
         entity["type"],
         raw_bytes,
+    )
+    # Lock the graph to the user upload immediately, before tagging and
+    # Supabase sync. Those steps can take several seconds on large files;
+    # without this early sentinel, an already-running Phase 4 request can
+    # finish in the gap and overwrite the same canonical path.
+    attach_entity_image(
+        PROJECT_DIR,
+        entity["type"],
+        entity_id,
+        target,
+        modified_by="ui_upload",
     )
 
     # Tag the uploaded image with the entity name IN-LINE, before the
@@ -153703,6 +154448,8 @@ async def upload_entity_image(
 
     asset_row = await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
     await _delete_stale_project_assets_if_needed(PROJECT_DIR, stale_rel_paths)
+    # Re-apply after storage sync so graph/storage pointers are current
+    # while preserving the `user_uploaded` lock tier.
     attach_entity_image(
         PROJECT_DIR,
         entity["type"],
@@ -153712,9 +154459,23 @@ async def upload_entity_image(
         storage_object_path=str((asset_row or {}).get("storage_object_path") or "") or None,
         storage_bucket=str((asset_row or {}).get("storage_bucket") or "") or None,
     )
+    cancelled_jobs = await _cancel_downstream_jobs_for_reference_upload(project_id, request)
+    if cancelled_jobs:
+        log_event(
+            logging.getLogger("Queue"),
+            logging.INFO,
+            "reference_upload_cancelled_downstream_jobs",
+            project_id=project_id,
+            entity_type=str(entity.get("type") or ""),
+            entity_id=entity_id,
+            job_keys=cancelled_jobs,
+        )
     await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
-    return {"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))}
+    return {
+        "imageUrl": _project_file_url(target.relative_to(PROJECT_DIR)),
+        "cancelledJobs": cancelled_jobs,
+    }
 
 
 @app.get("/api/projects/{project_id}/storyboard")
@@ -154686,6 +155447,24 @@ async def generate_image(req: GenerateImageRequest):
     """Reference image generation via cast_image handler (prunaai/p-image + optional upscale)."""
     output = _resolve_output(req.output_path)
     cast_id = req.cast_id or cast_id_from_composite_path(output)
+    descriptor = None
+    try:
+        descriptor = entity_descriptor_from_relative_path(output.relative_to(PROJECT_DIR))
+    except ValueError:
+        descriptor = entity_descriptor_from_relative_path(output)
+    asset_kind = str((descriptor or ("cast_asset", cast_id))[0])
+    entity_id = str((descriptor or ("cast_asset", cast_id))[1] or cast_id)
+    entity_type = _entity_type_for_asset_kind(asset_kind)
+    if entity_type in {"cast", "prop"} and _entity_reference_is_locked(PROJECT_DIR, entity_type, entity_id, output):
+        return {
+            "success": True,
+            "path": str(output),
+            "seed": req.seed,
+            "prediction_id": "",
+            "model": "existing-locked-reference",
+            "upscaled": False,
+            "locked_reference": True,
+        }
 
     handler = get_handler(
         "cast_image",
@@ -154693,13 +155472,14 @@ async def generate_image(req: GenerateImageRequest):
         xai_key=XAI_API_KEY,
         http_client=http_client,
     )
+    temp_output_dir = _temp_handler_output_dir(PROJECT_DIR, entity_type, entity_id)
     try:
         with activate_run_context(run_id=req.run_id or "", phase=req.phase):
             result = await handler.generate(CastImageInput(
                 cast_id=cast_id,
                 prompt=req.prompt,
                 media_style=req.media_style or "",
-                output_dir=_current_project_dir(),
+                output_dir=temp_output_dir,
                 seed=req.seed,
                 run_id=req.run_id,
                 phase=req.phase,
@@ -154708,6 +155488,7 @@ async def generate_image(req: GenerateImageRequest):
         await handler.close()
 
     if not result.success:
+        shutil.rmtree(temp_output_dir, ignore_errors=True)
         emit_event(
             PROJECT_DIR,
             event="asset_generation_failed",
@@ -154721,7 +155502,20 @@ async def generate_image(req: GenerateImageRequest):
         error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
         raise HTTPException(status_code=502, detail=error_detail)
 
+    if entity_type in {"cast", "prop"} and _entity_reference_is_locked(PROJECT_DIR, entity_type, entity_id, output):
+        shutil.rmtree(temp_output_dir, ignore_errors=True)
+        return {
+            "success": True,
+            "path": str(output),
+            "seed": req.seed,
+            "prediction_id": "",
+            "model": "existing-locked-reference",
+            "upscaled": False,
+            "locked_reference": True,
+        }
+
     _publish_handler_output(result.image_path, output, handler="cast_image", asset_id=cast_id)
+    shutil.rmtree(temp_output_dir, ignore_errors=True)
 
     emit_event(
         PROJECT_DIR,
@@ -155374,6 +156168,16 @@ class GenerateLocationGridRequest(BaseModel):
 async def generate_location_grid(req: GenerateLocationGridRequest):
     """Location reference grid via location_grid handler (nano-banana-pro, 16:9, 2K, no fallback)."""
     output = _resolve_output(req.output_path)
+    if _entity_reference_is_locked(PROJECT_DIR, "location", req.location_id, output):
+        return {
+            "success": True,
+            "path": str(output),
+            "seed": req.seed,
+            "prediction_id": "",
+            "model": "existing-locked-reference",
+            "resolution": "",
+            "locked_reference": True,
+        }
 
     handler = get_handler(
         "location_grid",
@@ -155381,6 +156185,7 @@ async def generate_location_grid(req: GenerateLocationGridRequest):
         xai_key=XAI_API_KEY,
         http_client=http_client,
     )
+    temp_output_dir = _temp_handler_output_dir(PROJECT_DIR, "location", req.location_id)
     try:
         with activate_run_context(run_id=req.run_id or "", phase=req.phase):
             result = await handler.generate(LocationGridInput(
@@ -155388,7 +156193,7 @@ async def generate_location_grid(req: GenerateLocationGridRequest):
                 prompt=req.prompt,
                 template_type=req.template_type,
                 media_style=req.media_style,
-                output_dir=_current_project_dir(),
+                output_dir=temp_output_dir,
                 seed=req.seed,
                 output_format=req.output_format,
                 run_id=req.run_id,
@@ -155399,6 +156204,7 @@ async def generate_location_grid(req: GenerateLocationGridRequest):
         await handler.close()
 
     if not result.success:
+        shutil.rmtree(temp_output_dir, ignore_errors=True)
         emit_event(
             PROJECT_DIR,
             event="location_generation_failed",
@@ -155412,7 +156218,20 @@ async def generate_location_grid(req: GenerateLocationGridRequest):
         error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
         raise HTTPException(status_code=502, detail=error_detail)
 
+    if _entity_reference_is_locked(PROJECT_DIR, "location", req.location_id, output):
+        shutil.rmtree(temp_output_dir, ignore_errors=True)
+        return {
+            "success": True,
+            "path": str(output),
+            "seed": req.seed,
+            "prediction_id": "",
+            "model": "existing-locked-reference",
+            "resolution": "",
+            "locked_reference": True,
+        }
+
     _publish_handler_output(result.image_path, output, handler="location_grid", asset_id=req.location_id)
+    shutil.rmtree(temp_output_dir, ignore_errors=True)
 
     emit_event(
         PROJECT_DIR,
@@ -156845,6 +157664,7 @@ from telemetry import current_phase, current_run_id
 SERVER_URL = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
 MIN_VALID_SIZE = 10240
 ENTITY_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+LOCKED_ENTITY_IMAGE_STATUSES = {"user_uploaded", "agent_locked"}
 
 
 def _emit_marker(marker_type: str, **fields: object) -> None:
@@ -156997,6 +157817,54 @@ def _set_entity_status(graph, category: str, entity_id: str, status: str) -> Non
         node = graph.props.get(entity_id)
         if node:
             node.image_status = status
+
+
+def _preserve_locked_entity_from_disk(project_dir: Path, graph, category: str, entity_id: str) -> bool:
+    try:
+        from graph.store import GraphStore
+
+        current_graph = GraphStore(project_dir).load()
+    except Exception:
+        current_graph = None
+
+    if category == "cast":
+        current_node = current_graph.cast.get(entity_id) if current_graph is not None else None
+        status = str(getattr(current_node, "composite_status", "") or "").strip()
+        if status not in LOCKED_ENTITY_IMAGE_STATUSES:
+            return False
+        node = graph.cast.get(entity_id)
+        if not node:
+            return False
+        node.composite_status = status
+        node.composite_path = str(getattr(current_node, "composite_path", "") or node.composite_path or "")
+    elif category == "locations":
+        current_node = current_graph.locations.get(entity_id) if current_graph is not None else None
+        status = str(getattr(current_node, "image_status", "") or "").strip()
+        if status not in LOCKED_ENTITY_IMAGE_STATUSES:
+            return False
+        node = graph.locations.get(entity_id)
+        if not node:
+            return False
+        node.image_status = status
+        node.primary_image_path = str(getattr(current_node, "primary_image_path", "") or node.primary_image_path or "")
+    elif category == "props":
+        current_node = current_graph.props.get(entity_id) if current_graph is not None else None
+        status = str(getattr(current_node, "image_status", "") or "").strip()
+        if status not in LOCKED_ENTITY_IMAGE_STATUSES:
+            return False
+        node = graph.props.get(entity_id)
+        if not node:
+            return False
+        node.image_status = status
+        node.image_path = str(getattr(current_node, "image_path", "") or node.image_path or "")
+    else:
+        return False
+
+    for field in ("storage_object_path", "storage_bucket"):
+        value = str(getattr(current_node, field, "") or "").strip()
+        if value:
+            setattr(node, field, value)
+    return True
 
 
 def _declared_entity_asset_rel(graph, category: str, entity_id: str) -> str:
@@ -157269,6 +158137,7 @@ async def generate_one(
             "category": category,
             "entity_id": entity_id,
             "path": str(out_abs),
+            "locked_reference": bool(response_payload.get("locked_reference")),
         }
     except Exception as exc:
         duration_ms = int((_time.monotonic() - started) * 1000)
@@ -157699,7 +158568,7 @@ def _mark_graph_asset(graph, category: str, entity_id: str, rel_path: str, *, ru
         mark_location_asset(graph, entity_id, rel_path, run_id=run_id, actor="graph_generate_assets", phase=phase)
     elif category == "props":
         mark_prop_asset(graph, entity_id, rel_path, run_id=run_id, actor="graph_generate_assets", phase=phase)
-    if previous_status == "user_uploaded":
+    if previous_status in LOCKED_ENTITY_IMAGE_STATUSES:
         _set_entity_status(graph, category, entity_id, previous_status)
 
 
@@ -157765,41 +158634,41 @@ def main() -> None:
                     )
                     continue
 
-            # Honour user uploads — never regenerate over them.
+            # Honour user/agent locked references — never regenerate over them.
             # `attach_entity_image` (workspace_api.py) marks composites
             # as composite_status="user_uploaded" / image_status=
             # "user_uploaded" when an operator drops their own
-            # reference. Without this gate, Phase 4 reference_build
-            # rolls in seconds later and overwrites the upload — the
-            # user-visible "image disappears 20 seconds after upload"
-            # bug.
+            # reference; Morpheus apply-mode writes "agent_locked" when
+            # the agent intentionally replaces that reference. Without
+            # this gate, Phase 4 reference_build can roll in seconds
+            # later and overwrite the selected image.
             entity_obj = None
             if category == "cast":
                 entity_obj = graph.cast.get(entity_id)
-                if entity_obj and getattr(entity_obj, "composite_status", "") == "user_uploaded":
+                if entity_obj and getattr(entity_obj, "composite_status", "") in LOCKED_ENTITY_IMAGE_STATUSES:
                     if _is_decodable_entity_asset(out_abs):
                         projected_results.append(
-                            {"success": True, "existing": True, "user_uploaded": True,
+                            {"success": True, "existing": True, "locked_reference": True,
                              "category": category, "entity_id": entity_id,
                              "path": str(out_abs)},
                         )
                         continue
             elif category == "locations":
                 entity_obj = graph.locations.get(entity_id)
-                if entity_obj and getattr(entity_obj, "image_status", "") == "user_uploaded":
+                if entity_obj and getattr(entity_obj, "image_status", "") in LOCKED_ENTITY_IMAGE_STATUSES:
                     if _is_decodable_entity_asset(out_abs):
                         projected_results.append(
-                            {"success": True, "existing": True, "user_uploaded": True,
+                            {"success": True, "existing": True, "locked_reference": True,
                              "category": category, "entity_id": entity_id,
                              "path": str(out_abs)},
                         )
                         continue
             elif category == "props":
                 entity_obj = graph.props.get(entity_id)
-                if entity_obj and getattr(entity_obj, "image_status", "") == "user_uploaded":
+                if entity_obj and getattr(entity_obj, "image_status", "") in LOCKED_ENTITY_IMAGE_STATUSES:
                     if _is_decodable_entity_asset(out_abs):
                         projected_results.append(
-                            {"success": True, "existing": True, "user_uploaded": True,
+                            {"success": True, "existing": True, "locked_reference": True,
                              "category": category, "entity_id": entity_id,
                              "path": str(out_abs)},
                         )
@@ -157873,6 +158742,14 @@ def main() -> None:
         category_results = projected_results + generated_results
         for result in category_results:
             if not result.get("success"):
+                continue
+            if _preserve_locked_entity_from_disk(
+                project_dir,
+                graph,
+                result["category"],
+                result["entity_id"],
+            ):
+                graph_updates += 1
                 continue
             rel_path = project_relative_path(project_dir, result["path"])
             if not rel_path:
@@ -177378,6 +178255,40 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 ```
 
+## `tests/test_dialogue_extension_tracking.py`
+
+```python
+from __future__ import annotations
+
+from run_pipeline import _clean_dialogue_for_tracking, _remaining_dialogue_after_transcript
+
+
+def test_clean_dialogue_for_tracking_removes_speaker_label() -> None:
+    assert (
+        _clean_dialogue_for_tracking('Danny: "Yeah ma, I just got off work."')
+        == 'Yeah ma, I just got off work.'
+    )
+
+
+def test_remaining_dialogue_after_transcript_preserves_unsaid_suffix() -> None:
+    original = 'Sarah: "Yeah ma, I just got off work, I will pick up the dry cleaning."'
+    transcript = "Yeah ma I just got off work"
+
+    assert (
+        _remaining_dialogue_after_transcript(original, transcript)
+        == "I will pick up the dry cleaning."
+    )
+
+
+def test_remaining_dialogue_after_empty_transcript_keeps_original_line() -> None:
+    original = "Marshall: We still have time before the train."
+
+    assert (
+        _remaining_dialogue_after_transcript(original, "")
+        == "We still have time before the train."
+    )
+```
+
 ## `tests/test_entity_media_canonicalization.py`
 
 ```python
@@ -177393,8 +178304,9 @@ from pathlib import Path
 from PIL import Image
 
 import server
+import run_pipeline
 import workspace_api
-from graph.prompt_assembler import assemble_composite_prompt
+from graph.prompt_assembler import assemble_composite_prompt, assemble_location_prompt, assemble_prop_prompt
 from graph.runtime_state import mark_cast_variant_asset
 from graph.schema import CastStateVariant
 from graph.store import GraphStore
@@ -177411,6 +178323,11 @@ def _image_bytes(fmt: str = "JPEG", *, color: tuple[int, int, int] = (180, 40, 9
 def _write_image(path: Path, fmt: str = "PNG", *, color: tuple[int, int, int] = (40, 90, 180)) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (96, 96), color).save(path, format=fmt)
+
+
+def _write_min_valid_asset(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"x" * (run_pipeline.MIN_VALID_SIZE + 1))
 
 
 def _load_graph_generate_assets_module():
@@ -177470,6 +178387,9 @@ def test_attach_entity_image_marks_prop_upload_and_replaces_storage_pointer(
     assert prop.image_status == "user_uploaded"
     assert prop.storage_object_path == "project-a/props/generated/prop_signal_pager.png"
     assert prop.storage_bucket == "project-assets"
+    invalidations = workspace_api.load_workspace_state(tmp_path).get("pipelineInvalidations") or {}
+    assert "phase_4" not in invalidations
+    assert invalidations["phase_5"]["reason"] == "user_reference_image_uploaded"
 
 
 def test_phase4_existing_asset_uses_latest_sibling_and_canonicalizes_to_png(tmp_path: Path) -> None:
@@ -177504,6 +178424,67 @@ def test_phase4_existing_asset_uses_latest_sibling_and_canonicalizes_to_png(tmp_
     assert not uploaded_jpeg.exists()
     with Image.open(canonical_png) as image:
         assert image.format == "PNG"
+
+
+def test_phase4_preserves_agent_locked_reference_status(tmp_path: Path) -> None:
+    module = _load_graph_generate_assets_module()
+    graph = build_live_smoke_graph(tmp_path)
+    cast = graph.cast["cast_nova"]
+    cast.composite_path = "cast/composites/cast_nova_ref.png"
+    cast.composite_status = "agent_locked"
+    target = tmp_path / "cast/composites/cast_nova_ref.png"
+    _write_image(target, "PNG")
+
+    module._mark_graph_asset(
+        graph,
+        "cast",
+        "cast_nova",
+        "cast/composites/cast_nova_ref.png",
+        run_id="test",
+        phase="phase_4",
+    )
+
+    assert graph.cast["cast_nova"].composite_status == "agent_locked"
+
+
+def test_asset_validation_does_not_demote_or_regenerate_user_upload(tmp_path: Path, monkeypatch) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    cast = graph.cast["cast_nova"]
+    cast.composite_path = "cast/composites/cast_nova_ref.png"
+    cast.composite_status = "user_uploaded"
+    GraphStore(tmp_path).save(graph)
+
+    _write_min_valid_asset(tmp_path / assemble_composite_prompt(graph, "cast_nova")["out_path"])
+    for location_id in graph.locations:
+        _write_min_valid_asset(tmp_path / assemble_location_prompt(graph, location_id)["out_path"])
+    for prop_id in graph.props:
+        _write_min_valid_asset(tmp_path / assemble_prop_prompt(graph, prop_id)["out_path"])
+
+    def fail_regen(*args, **kwargs):
+        raise AssertionError("asset validation must not regenerate locked user uploads")
+
+    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fail_regen)
+
+    run_pipeline._programmatic_asset_validation_and_regen(tmp_path)
+
+    saved = GraphStore(tmp_path).load()
+    assert saved.cast["cast_nova"].composite_status == "user_uploaded"
+
+
+def test_phase4_locked_result_refreshes_worker_graph_from_disk(tmp_path: Path) -> None:
+    module = _load_graph_generate_assets_module()
+    disk_graph = build_live_smoke_graph(tmp_path)
+    disk_graph.cast["cast_nova"].composite_status = "user_uploaded"
+    disk_graph.cast["cast_nova"].composite_path = "cast/composites/cast_nova_ref.png"
+    disk_graph.cast["cast_nova"].storage_object_path = "project-a/cast/composites/cast_nova_ref.png"
+    GraphStore(tmp_path).save(disk_graph)
+
+    worker_graph = build_live_smoke_graph(tmp_path)
+    worker_graph.cast["cast_nova"].composite_status = "generated"
+
+    assert module._preserve_locked_entity_from_disk(tmp_path, worker_graph, "cast", "cast_nova")
+    assert worker_graph.cast["cast_nova"].composite_status == "user_uploaded"
+    assert worker_graph.cast["cast_nova"].storage_object_path == "project-a/cast/composites/cast_nova_ref.png"
 
 
 def test_cast_variant_generation_serializes_prompts_per_cast(tmp_path: Path, monkeypatch) -> None:
@@ -181666,6 +182647,43 @@ def test_phase_four_cover_generation_refreshes_existing_generated_cover_with_ref
     assert meta["generationStatus"] == "generated"
     assert meta["referenceImagePaths"] == ["cast/composites/cast_mei_composite.png"]
     assert cover_path.stat().st_size >= run_pipeline.MIN_VALID_SIZE
+
+
+def test_phase_four_cover_generation_skips_existing_generated_cover(tmp_path: Path, monkeypatch) -> None:
+    cover_path = tmp_path / "reports" / "project_cover.png"
+    cover_path.parent.mkdir(parents=True)
+    original = b"g" * (run_pipeline.MIN_VALID_SIZE + 1)
+    cover_path.write_bytes(original)
+    (tmp_path / "reports" / "project_cover_meta.json").write_text(
+        json.dumps({"generationStatus": "generated", "model": "google/nano-banana-2"}),
+        encoding="utf-8",
+    )
+
+    def fail_generate(*args, **kwargs):
+        raise AssertionError("existing generated cover should not be regenerated")
+
+    monkeypatch.setattr(run_pipeline, "_build_project_cover_summary", fail_generate)
+    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fail_generate)
+
+    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False, force_reference_refresh=True)
+
+    assert cover_path.read_bytes() == original
+
+
+def test_project_cover_generation_skips_when_generation_lock_exists(tmp_path: Path, monkeypatch) -> None:
+    lock_path = run_pipeline._project_cover_generation_lock_path(tmp_path)
+    lock_path.parent.mkdir(parents=True)
+    lock_path.write_text("busy\n", encoding="utf-8")
+
+    def fail_generate(*args, **kwargs):
+        raise AssertionError("parallel cover generation should not start while lock is held")
+
+    monkeypatch.setattr(run_pipeline, "_build_project_cover_summary", fail_generate)
+    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fail_generate)
+
+    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False)
+
+    assert lock_path.exists()
 
 
 def test_project_cover_generation_preserves_user_uploaded_cover(tmp_path: Path, monkeypatch) -> None:
@@ -193930,6 +194948,7 @@ def patch_graph_node(
     updates: dict[str, Any],
     *,
     modified_by: str = "ui",
+    suppress_invalidation: bool = False,
 ) -> dict[str, Any]:
     if not isinstance(updates, dict):
         raise ValueError("Graph updates must be an object")
@@ -193966,16 +194985,20 @@ def patch_graph_node(
     )
     if collection_name in {"cast", "locations", "props"}:
         record_review_entity_change(project_dir, node_type, node_id, action="updated")
-        mark_pipeline_invalidation(
-            project_dir,
-            4,
-            "entity_graph_updated",
-            source=modified_by,
-            subject_type=node_type,
-            subject_id=node_id,
-            clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
-        )
-    elif collection_name in {"scenes", "frames", "dialogue", "cast_frame_states", "prop_frame_states", "location_frame_states"}:
+        if not suppress_invalidation:
+            mark_pipeline_invalidation(
+                project_dir,
+                4,
+                "entity_graph_updated",
+                source=modified_by,
+                subject_type=node_type,
+                subject_id=node_id,
+                clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+            )
+    elif (
+        not suppress_invalidation
+        and collection_name in {"scenes", "frames", "dialogue", "cast_frame_states", "prop_frame_states", "location_frame_states"}
+    ):
         mark_pipeline_invalidation(
             project_dir,
             4,
@@ -194425,11 +195448,20 @@ def attach_entity_image(
 ) -> dict[str, Any]:
     rel_path = target_path.relative_to(project_dir).as_posix()
     is_user_upload = modified_by.startswith("ui_") or modified_by == "user_upload"
+    is_agent_upload = modified_by.startswith("morpheus") or modified_by.startswith("agent")
+    is_locked_upload = is_user_upload or is_agent_upload
     # `user_uploaded` is a sentinel status that the Phase 4 asset
     # generator honours to skip regeneration — uploads should
     # OVERRIDE generation, not be overwritten by it. Default
-    # generated assets stay marked "complete" as before.
-    composite_status = "user_uploaded" if is_user_upload else "complete"
+    # generated assets stay marked "complete" as before. Agent-owned
+    # replacements get their own locked tier: Morpheus can intentionally
+    # replace a user upload, but later automatic generation still cannot
+    # replace the agent-selected reference.
+    composite_status = (
+        "user_uploaded"
+        if is_user_upload
+        else "agent_locked" if is_agent_upload else "complete"
+    )
     if entity_type == "cast":
         updates = {
             "composite_path": rel_path,
@@ -194450,16 +195482,31 @@ def attach_entity_image(
     # storage pointer lets web-only snapshots keep serving the stale sibling.
     updates["storage_object_path"] = str(storage_object_path or "").strip() or None
     updates["storage_bucket"] = str(storage_bucket or "").strip() or None
-    updated = patch_graph_node(project_dir, entity_type, entity_id, updates, modified_by=modified_by)
+    updated = patch_graph_node(
+        project_dir,
+        entity_type,
+        entity_id,
+        updates,
+        modified_by=modified_by,
+        suppress_invalidation=True,
+    )
     record_review_entity_change(project_dir, entity_type, entity_id, action="image_updated", image_path=rel_path)
-    # User uploads should NOT trigger Phase 4 regen — they ARE the
-    # reference. Only invalidate Phase 4 when a non-upload (e.g. a
-    # programmatic regen request) attaches a new image. This is the
-    # bug the user reported as "uploaded image disappears after 20s":
-    # the previous unconditional invalidate kicked off Phase 4 ref
-    # build, which regenerated the canonical composite and replaced
-    # the upload.
-    if not is_user_upload:
+    # Locked uploads should NOT trigger Phase 4 regen — they ARE the
+    # reference. They do, however, dirty downstream frame/video outputs so
+    # any already-started visual generation can restart from the new source.
+    # Only non-upload writers invalidate Phase 4 because those changes came
+    # from automation and need the reference set rebuilt.
+    if is_locked_upload:
+        mark_pipeline_invalidation(
+            project_dir,
+            5,
+            "user_reference_image_uploaded" if is_user_upload else "agent_reference_image_locked",
+            source=modified_by,
+            subject_type=entity_type,
+            subject_id=entity_id,
+            clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
+        )
+    else:
         mark_pipeline_invalidation(
             project_dir,
             4,

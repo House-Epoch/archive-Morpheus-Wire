@@ -88,6 +88,7 @@ graph TD
     telemetry["telemetry"]
     tests["tests"]
     tests_conftest["tests.conftest"]
+    tests_test_dialogue_extension_tracking["tests.test_dialogue_extension_tracking"]
     tests_test_entity_media_canonicalization["tests.test_entity_media_canonicalization"]
     tests_test_frame_continuity_ladder["tests.test_frame_continuity_ladder"]
     tests_test_graph_validate_video_direction["tests.test_graph_validate_video_direction"]
@@ -326,10 +327,12 @@ graph TD
     team_console_api --> gateway_metrics
     team_console_api --> supabase_persistence
     team_console_api --> web_gateway
+    tests_test_dialogue_extension_tracking --> run_pipeline
     tests_test_entity_media_canonicalization --> graph_prompt_assembler
     tests_test_entity_media_canonicalization --> graph_runtime_state
     tests_test_entity_media_canonicalization --> graph_schema
     tests_test_entity_media_canonicalization --> graph_store
+    tests_test_entity_media_canonicalization --> run_pipeline
     tests_test_entity_media_canonicalization --> server
     tests_test_entity_media_canonicalization --> tests_test_pipeline_smoke_e2e
     tests_test_entity_media_canonicalization --> workspace_api

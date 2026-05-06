@@ -2035,6 +2035,8 @@ def _resolve_video_duration(
             if getattr(dnode, "video_extension_required", False):
                 extension_plans.append({
                     "dialogue_id": dialogue_id,
+                    "dialogue_text": getattr(dnode, "line", "") or getattr(dnode, "raw_line", "") or "",
+                    "speaker": getattr(dnode, "speaker", "") or "",
                     "primary_clip_duration_sec": float(getattr(dnode, "primary_clip_duration_sec", 0.0) or 0.0),
                     "extension_count": int(getattr(dnode, "video_extension_count", 0) or 0),
                     "extension_total_duration_sec": float(getattr(dnode, "video_extension_total_duration_sec", 0.0) or 0.0),

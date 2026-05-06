@@ -1302,7 +1302,7 @@ def make_project_tool_executor(
             project_root,
             "cast",
             cast_id,
-            {"composite_path": rel_output, "compositeStatus": "generated"},
+            {"composite_path": rel_output, "composite_status": "agent_locked"},
             modified_by="morpheus_apply_mode",
         )
         mark_project_file_change(project_root, rel_output, source="morpheus_regenerate_cast")

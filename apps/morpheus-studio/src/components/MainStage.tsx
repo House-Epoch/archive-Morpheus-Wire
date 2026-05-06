@@ -2,9 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMorpheusStore } from '../store';
 import type { TimelineFrame } from '../types';
 import {
+  MapPin,
+  Package,
   Play,
   SkipBack,
   SkipForward,
+  Upload,
+  Users,
   Volume2,
   Maximize
 } from 'lucide-react';
@@ -38,14 +42,59 @@ export function MainStage() {
     storyboardFrames,
     timelineFrames,
     selectedFrameId,
-    dialogueBlocks,
-    scriptText,
-    reports,
-    setIsExportWizardOpen,
-  } = useMorpheusStore();
+	    dialogueBlocks,
+	    scriptText,
+	    reports,
+	    entities,
+	    setActiveTab,
+	    setIsExportWizardOpen,
+	  } = useMorpheusStore();
 
-  const status = currentProject?.status;
-  const [showRawScript, setShowRawScript] = useState(false);
+	  const status = currentProject?.status;
+	  const [showRawScript, setShowRawScript] = useState(false);
+	  const castCount = entities.filter((entity) => entity.type === 'cast' || entity.type === 'cast_variant').length;
+	  const locationCount = entities.filter((entity) => entity.type === 'location').length;
+	  const propCount = entities.filter((entity) => entity.type === 'prop').length;
+	  const isReferenceUploadCheckpoint = status === 'entity_review';
+
+	  const renderReferenceUploadPrompt = () => {
+	    if (!isReferenceUploadCheckpoint) {
+	      return null;
+	    }
+	    const targets = [
+	      { tab: 'cast' as const, label: 'Cast', count: castCount, Icon: Users },
+	      { tab: 'locations' as const, label: 'Locations', count: locationCount, Icon: MapPin },
+	      { tab: 'props' as const, label: 'Props', count: propCount, Icon: Package },
+	    ];
+	    return (
+	      <div className="reference-upload-prompt">
+	        <div className="reference-upload-prompt-icon" aria-hidden="true">
+	          <Upload size={18} />
+	        </div>
+	        <div className="reference-upload-prompt-copy">
+	          <span className="outline-artifact-kicker">Reference Upload</span>
+	          <h3>Add the images you already have</h3>
+	          <p>
+	            Upload cast, location, and prop references now. Empty cards will be generated after this checkpoint.
+	          </p>
+	        </div>
+	        <div className="reference-upload-prompt-actions">
+	          {targets.map(({ tab, label, count, Icon }) => (
+	            <button
+	              key={tab}
+	              type="button"
+	              className="reference-upload-target"
+	              onClick={() => setActiveTab(tab)}
+	            >
+	              <Icon size={15} />
+	              <span>{label}</span>
+	              <strong>{count}</strong>
+	            </button>
+	          ))}
+	        </div>
+	      </div>
+	    );
+	  };
 
   const renderOutlineArtifacts = () => {
     if (!skeletonPlan) {
@@ -191,17 +240,21 @@ export function MainStage() {
             marginBottom: '16px'
           }}
         >
-          <span style={{ fontSize: '13px', color: 'var(--accent)' }}>
-            Script Review is ready
-          </span>
-        </div>
-        <h2 style={{ fontSize: '28px', fontWeight: 600, marginBottom: '8px' }}>
-          Review the Script
-        </h2>
-        <p style={{ color: 'var(--text-secondary)' }}>
-          Check the generated scene flow, cast, locations, props, dialogue, and frame plan before reference assets are created.
-        </p>
-      </div>
+	        <span style={{ fontSize: '13px', color: 'var(--accent)' }}>
+	            {isReferenceUploadCheckpoint ? 'Reference Upload is ready' : 'Script Review is ready'}
+	          </span>
+	        </div>
+	        <h2 style={{ fontSize: '28px', fontWeight: 600, marginBottom: '8px' }}>
+	          {isReferenceUploadCheckpoint ? 'Review Script and Add References' : 'Review the Script'}
+	        </h2>
+	        <p style={{ color: 'var(--text-secondary)' }}>
+	          {isReferenceUploadCheckpoint
+	            ? 'Check the generated script, then upload any cast, location, or prop references before reference assets are created.'
+	            : 'Check the generated scene flow, cast, locations, props, dialogue, and frame plan before reference assets are created.'}
+	        </p>
+	      </div>
+
+	      {renderReferenceUploadPrompt()}
 
       {scriptText || skeletonPlan ? (
         <ShotListView

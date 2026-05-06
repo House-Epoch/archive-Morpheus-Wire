@@ -1493,6 +1493,61 @@ def _publish_handler_output(
     return requested_output
 
 
+LOCKED_ENTITY_IMAGE_STATUSES = {"user_uploaded", "agent_locked"}
+
+
+def _entity_type_for_asset_kind(asset_kind: str) -> str:
+    if asset_kind == "location_asset":
+        return "location"
+    if asset_kind == "prop_asset":
+        return "prop"
+    return "cast"
+
+
+def _entity_reference_status(project_dir: Path, entity_type: str, entity_id: str) -> tuple[str, str]:
+    try:
+        from graph.store import GraphStore
+
+        graph = GraphStore(project_dir).load()
+    except Exception:
+        return "", ""
+
+    if entity_type == "cast":
+        node = graph.cast.get(entity_id)
+        return (
+            str(getattr(node, "composite_status", "") or "").strip().lower(),
+            str(getattr(node, "composite_path", "") or "").strip(),
+        )
+    if entity_type == "location":
+        node = graph.locations.get(entity_id)
+        return (
+            str(getattr(node, "image_status", "") or "").strip().lower(),
+            str(getattr(node, "primary_image_path", "") or "").strip(),
+        )
+    node = graph.props.get(entity_id)
+    return (
+        str(getattr(node, "image_status", "") or "").strip().lower(),
+        str(getattr(node, "image_path", "") or "").strip(),
+    )
+
+
+def _entity_reference_is_locked(project_dir: Path, entity_type: str, entity_id: str, output: Path) -> bool:
+    status, rel_path = _entity_reference_status(project_dir, entity_type, entity_id)
+    if status not in LOCKED_ENTITY_IMAGE_STATUSES:
+        return False
+    try:
+        requested_rel = output.relative_to(project_dir).as_posix()
+    except ValueError:
+        requested_rel = output.as_posix()
+    return not rel_path or rel_path == requested_rel
+
+
+def _temp_handler_output_dir(project_dir: Path, category: str, entity_id: str) -> Path:
+    root = project_dir / ".tmp" / "handler_outputs"
+    root.mkdir(parents=True, exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix=f"{category}_{entity_id}_", dir=str(root)))
+
+
 def _publish_batch_handler_output(
     entry: dict[str, Any],
     generated_path: Path | None,
@@ -3418,7 +3473,12 @@ async def _terminate_job_process(job: dict[str, Any]) -> None:
         job["process"] = None
 
 
-async def _cancel_ui_pipeline_job(job: dict[str, Any], *, reason: str = "Stopped by user") -> None:
+async def _cancel_ui_pipeline_job(
+    job: dict[str, Any],
+    *,
+    reason: str = "Stopped by user",
+    invalidate: bool = True,
+) -> None:
     job["cancelRequested"] = True
     await _terminate_job_process(job)
 
@@ -3432,7 +3492,7 @@ async def _cancel_ui_pipeline_job(job: dict[str, Any], *, reason: str = "Stopped
         except Exception as exc:
             log("UIJob", f"Cancellation cleanup for {job.get('id')} raised {type(exc).__name__}: {exc}")
 
-    stop_state = _job_stop_phase_and_approvals(job)
+    stop_state = _job_stop_phase_and_approvals(job) if invalidate else None
     if stop_state is not None:
         start_phase, clear_approvals = stop_state
         mark_pipeline_invalidation(
@@ -3885,6 +3945,7 @@ async def _cancel_queue_job(
     *,
     reason: str = "Stopped by user",
     request: Request | WebSocket | None = None,
+    invalidate: bool = True,
 ) -> None:
     persistence = get_supabase_persistence(http_client)
     if persistence is None:
@@ -3893,7 +3954,7 @@ async def _cancel_queue_job(
     project_dir = _assert_project(project_id)
     requester = current_request_user(request) if request is not None else {"id": "", "email": ""}
 
-    stop_state = _queue_job_stop_phase_and_approvals(job)
+    stop_state = _queue_job_stop_phase_and_approvals(job) if invalidate else None
     if stop_state is not None:
         start_phase, clear_approvals = stop_state
         mark_pipeline_invalidation(
@@ -6987,10 +7048,73 @@ async def patch_project_graph_node(project_id: str, node_type: str, node_id: str
     return await _workspace_snapshot_async(project_id)
 
 
+async def _cancel_downstream_jobs_for_reference_upload(project_id: str, request: Request) -> list[str]:
+    """Stop frame/video jobs so late user references can drive the next run."""
+    reason = "Reference image uploaded; downstream generation will restart with the latest source."
+    cancelled: list[str] = []
+    if _queue_execution_enabled():
+        try:
+            active_jobs = await _active_queue_jobs(project_id) or []
+        except Exception as exc:
+            log_exception_with_context(
+                "Queue",
+                "reference_upload_active_jobs_lookup_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_id,
+            )
+            return cancelled
+        for job in active_jobs:
+            target_phase = int(job.get("target_phase") or 0)
+            status = str(job.get("status") or "").strip().lower()
+            if target_phase < 5 or status not in {"queued", "running"}:
+                continue
+            try:
+                await _cancel_queue_job(
+                    job,
+                    reason=reason,
+                    request=request,
+                    invalidate=False,
+                )
+                cancelled.append(str(job.get("job_key") or ""))
+            except Exception as exc:
+                log_exception_with_context(
+                    "Queue",
+                    "reference_upload_downstream_cancel_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    job_key=str(job.get("job_key") or ""),
+                    target_phase=target_phase,
+                )
+        return cancelled
+
+    for job in list(ui_pipeline_jobs.values()):
+        target_phase = int(job.get("targetPhase") or 0)
+        status = str(job.get("status") or "").strip().lower()
+        if target_phase < 5 or status not in {"queued", "running"}:
+            continue
+        try:
+            await _cancel_ui_pipeline_job(job, reason=reason, invalidate=False)
+            cancelled.append(str(job.get("id") or ""))
+        except Exception as exc:
+            log_exception_with_context(
+                "UIJob",
+                "reference_upload_downstream_cancel_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_id,
+                job_id=str(job.get("id") or ""),
+                target_phase=target_phase,
+            )
+    return cancelled
+
+
 @app.post("/api/projects/{project_id}/entities/{entity_id}/upload")
 async def upload_entity_image(
     project_id: str,
     entity_id: str,
+    request: Request,
     image: UploadFile = File(...),
     label: Optional[str] = Form(None),
 ):
@@ -7015,6 +7139,17 @@ async def upload_entity_image(
         entity_id,
         entity["type"],
         raw_bytes,
+    )
+    # Lock the graph to the user upload immediately, before tagging and
+    # Supabase sync. Those steps can take several seconds on large files;
+    # without this early sentinel, an already-running Phase 4 request can
+    # finish in the gap and overwrite the same canonical path.
+    attach_entity_image(
+        PROJECT_DIR,
+        entity["type"],
+        entity_id,
+        target,
+        modified_by="ui_upload",
     )
 
     # Tag the uploaded image with the entity name IN-LINE, before the
@@ -7044,6 +7179,8 @@ async def upload_entity_image(
 
     asset_row = await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
     await _delete_stale_project_assets_if_needed(PROJECT_DIR, stale_rel_paths)
+    # Re-apply after storage sync so graph/storage pointers are current
+    # while preserving the `user_uploaded` lock tier.
     attach_entity_image(
         PROJECT_DIR,
         entity["type"],
@@ -7053,9 +7190,23 @@ async def upload_entity_image(
         storage_object_path=str((asset_row or {}).get("storage_object_path") or "") or None,
         storage_bucket=str((asset_row or {}).get("storage_bucket") or "") or None,
     )
+    cancelled_jobs = await _cancel_downstream_jobs_for_reference_upload(project_id, request)
+    if cancelled_jobs:
+        log_event(
+            logging.getLogger("Queue"),
+            logging.INFO,
+            "reference_upload_cancelled_downstream_jobs",
+            project_id=project_id,
+            entity_type=str(entity.get("type") or ""),
+            entity_id=entity_id,
+            job_keys=cancelled_jobs,
+        )
     await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
-    return {"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))}
+    return {
+        "imageUrl": _project_file_url(target.relative_to(PROJECT_DIR)),
+        "cancelledJobs": cancelled_jobs,
+    }
 
 
 @app.get("/api/projects/{project_id}/storyboard")
@@ -8027,6 +8178,24 @@ async def generate_image(req: GenerateImageRequest):
     """Reference image generation via cast_image handler (prunaai/p-image + optional upscale)."""
     output = _resolve_output(req.output_path)
     cast_id = req.cast_id or cast_id_from_composite_path(output)
+    descriptor = None
+    try:
+        descriptor = entity_descriptor_from_relative_path(output.relative_to(PROJECT_DIR))
+    except ValueError:
+        descriptor = entity_descriptor_from_relative_path(output)
+    asset_kind = str((descriptor or ("cast_asset", cast_id))[0])
+    entity_id = str((descriptor or ("cast_asset", cast_id))[1] or cast_id)
+    entity_type = _entity_type_for_asset_kind(asset_kind)
+    if entity_type in {"cast", "prop"} and _entity_reference_is_locked(PROJECT_DIR, entity_type, entity_id, output):
+        return {
+            "success": True,
+            "path": str(output),
+            "seed": req.seed,
+            "prediction_id": "",
+            "model": "existing-locked-reference",
+            "upscaled": False,
+            "locked_reference": True,
+        }
 
     handler = get_handler(
         "cast_image",
@@ -8034,13 +8203,14 @@ async def generate_image(req: GenerateImageRequest):
         xai_key=XAI_API_KEY,
         http_client=http_client,
     )
+    temp_output_dir = _temp_handler_output_dir(PROJECT_DIR, entity_type, entity_id)
     try:
         with activate_run_context(run_id=req.run_id or "", phase=req.phase):
             result = await handler.generate(CastImageInput(
                 cast_id=cast_id,
                 prompt=req.prompt,
                 media_style=req.media_style or "",
-                output_dir=_current_project_dir(),
+                output_dir=temp_output_dir,
                 seed=req.seed,
                 run_id=req.run_id,
                 phase=req.phase,
@@ -8049,6 +8219,7 @@ async def generate_image(req: GenerateImageRequest):
         await handler.close()
 
     if not result.success:
+        shutil.rmtree(temp_output_dir, ignore_errors=True)
         emit_event(
             PROJECT_DIR,
             event="asset_generation_failed",
@@ -8062,7 +8233,20 @@ async def generate_image(req: GenerateImageRequest):
         error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
         raise HTTPException(status_code=502, detail=error_detail)
 
+    if entity_type in {"cast", "prop"} and _entity_reference_is_locked(PROJECT_DIR, entity_type, entity_id, output):
+        shutil.rmtree(temp_output_dir, ignore_errors=True)
+        return {
+            "success": True,
+            "path": str(output),
+            "seed": req.seed,
+            "prediction_id": "",
+            "model": "existing-locked-reference",
+            "upscaled": False,
+            "locked_reference": True,
+        }
+
     _publish_handler_output(result.image_path, output, handler="cast_image", asset_id=cast_id)
+    shutil.rmtree(temp_output_dir, ignore_errors=True)
 
     emit_event(
         PROJECT_DIR,
@@ -8715,6 +8899,16 @@ class GenerateLocationGridRequest(BaseModel):
 async def generate_location_grid(req: GenerateLocationGridRequest):
     """Location reference grid via location_grid handler (nano-banana-pro, 16:9, 2K, no fallback)."""
     output = _resolve_output(req.output_path)
+    if _entity_reference_is_locked(PROJECT_DIR, "location", req.location_id, output):
+        return {
+            "success": True,
+            "path": str(output),
+            "seed": req.seed,
+            "prediction_id": "",
+            "model": "existing-locked-reference",
+            "resolution": "",
+            "locked_reference": True,
+        }
 
     handler = get_handler(
         "location_grid",
@@ -8722,6 +8916,7 @@ async def generate_location_grid(req: GenerateLocationGridRequest):
         xai_key=XAI_API_KEY,
         http_client=http_client,
     )
+    temp_output_dir = _temp_handler_output_dir(PROJECT_DIR, "location", req.location_id)
     try:
         with activate_run_context(run_id=req.run_id or "", phase=req.phase):
             result = await handler.generate(LocationGridInput(
@@ -8729,7 +8924,7 @@ async def generate_location_grid(req: GenerateLocationGridRequest):
                 prompt=req.prompt,
                 template_type=req.template_type,
                 media_style=req.media_style,
-                output_dir=_current_project_dir(),
+                output_dir=temp_output_dir,
                 seed=req.seed,
                 output_format=req.output_format,
                 run_id=req.run_id,
@@ -8740,6 +8935,7 @@ async def generate_location_grid(req: GenerateLocationGridRequest):
         await handler.close()
 
     if not result.success:
+        shutil.rmtree(temp_output_dir, ignore_errors=True)
         emit_event(
             PROJECT_DIR,
             event="location_generation_failed",
@@ -8753,7 +8949,20 @@ async def generate_location_grid(req: GenerateLocationGridRequest):
         error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
         raise HTTPException(status_code=502, detail=error_detail)
 
+    if _entity_reference_is_locked(PROJECT_DIR, "location", req.location_id, output):
+        shutil.rmtree(temp_output_dir, ignore_errors=True)
+        return {
+            "success": True,
+            "path": str(output),
+            "seed": req.seed,
+            "prediction_id": "",
+            "model": "existing-locked-reference",
+            "resolution": "",
+            "locked_reference": True,
+        }
+
     _publish_handler_output(result.image_path, output, handler="location_grid", asset_id=req.location_id)
+    shutil.rmtree(temp_output_dir, ignore_errors=True)
 
     emit_event(
         PROJECT_DIR,

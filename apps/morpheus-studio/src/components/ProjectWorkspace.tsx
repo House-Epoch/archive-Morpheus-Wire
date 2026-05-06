@@ -157,16 +157,16 @@ export function ProjectWorkspace() {
         content: 'Context Review is ready. Organize the idea, story items, and references, then accept it to start REP writing.',
         actions: ['new_seed', 'edit', 'accept'],
       },
-      reference_review: {
-        gate: 'references',
-        content: 'Reference images are ready. Review cast, location, and prop images, request changes, or accept them to begin frame generation.',
-        actions: ['edit', 'accept'],
-      },
-      entity_review: {
-        gate: 'entity_review',
-        content: 'Script Review is ready. Review the generated script, graph structure, cast, locations, props, and frame plan, then accept to generate reference assets.',
-        actions: ['edit', 'accept'],
-      },
+	      reference_review: {
+	        gate: 'references',
+	        content: 'Reference images are ready. Review cast, location, and prop images, request changes, or accept them to begin frame generation.',
+	        actions: ['edit', 'accept'],
+	      },
+	      entity_review: {
+	        gate: 'entity_review',
+	        content: 'Reference upload is ready. Review the script, open Cast, Locations, or Props, upload any reference images you already have, then accept to generate the missing reference assets.',
+	        actions: ['edit', 'accept'],
+	      },
       timeline_review: {
         gate: 'timeline',
         content: 'Generated frames are ready. Review the frame pass, request changes, or accept it to begin video generation.',
