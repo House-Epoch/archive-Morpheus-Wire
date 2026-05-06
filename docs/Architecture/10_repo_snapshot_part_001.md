@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T18:00:06.545507+00:00`
+- Generated at: `2026-05-06T18:11:13.296254+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `510`
 - Text files embedded: `476`
 - Binary files summarized: `34`
-- Total bytes scanned: `11070751`
+- Total bytes scanned: `11065627`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -180333,9 +180333,8 @@ def test_worker_reference_command_runs_phase_4_directly() -> None:
     assert "--resume" not in command
 
 
-def test_worker_frame_checkpoint_marks_progress_and_requests_sync() -> None:
+def test_worker_frame_checkpoint_requests_sync_without_timeout_state() -> None:
     state = worker.JobProgressState(target_phase=5)
-    state.last_progress_monotonic = 0
 
     state.apply_checkpoint(
         {
@@ -180346,7 +180345,6 @@ def test_worker_frame_checkpoint_marks_progress_and_requests_sync() -> None:
         }
     )
 
-    assert state.last_progress_monotonic > 0
     assert state.sync_requested is True
 ```
 
@@ -188595,21 +188593,6 @@ MID_PHASE_SYNC_INTERVAL_SECONDS = float(
 # Cap the size of completedItems we keep in payload so the JSONB row stays
 # under Supabase's 1 MiB row limit on long projects (hundreds of frames).
 MAX_COMPLETED_ITEMS = int(os.getenv("SCREENWIRE_WORKER_CHECKPOINT_HISTORY") or "200")
-# OBJ-021: progress-aware checkpoint ceiling. Long auto frame counts can run
-# past 30 minutes while still making healthy CHECKPOINT progress, so this is
-# intentionally an idle/stall budget rather than a wall-clock budget. When it
-# expires, the worker syncs partial output and requeues the job to continue
-# from the saved checkpoint instead of surfacing a false timeout failure.
-JOB_STALL_SECONDS = float(
-    os.getenv("SCREENWIRE_WORKER_JOB_STALL_SECONDS")
-    or os.getenv("SCREENWIRE_WORKER_JOB_TIMEOUT_SECONDS")
-    or str(30 * 60)
-)
-# Optional hard wall-clock cap for operators who need one. Disabled by
-# default because auto frame generation is expected to run in long waves.
-JOB_MAX_RUNTIME_SECONDS = float(
-    os.getenv("SCREENWIRE_WORKER_JOB_MAX_RUNTIME_SECONDS") or "0"
-)
 # In-process job concurrency. The claim RPC uses FOR UPDATE SKIP LOCKED so
 # multiple concurrent claims can't double-claim the same row, which means
 # a single worker container can safely dispatch N jobs in parallel. Cap
@@ -189087,7 +189070,6 @@ class JobProgressState:
         self.failed_items: list[dict[str, Any]] = []
         self.completed_keys: set[str] = set()
         self.started_at = _utc_iso()
-        self.last_progress_monotonic = time.monotonic()
         self.sync_requested = False
         self.dirty = True
 
@@ -189095,7 +189077,6 @@ class JobProgressState:
         return f"{fields.get('kind','')}::{fields.get('id','')}"
 
     def apply_substage(self, fields: dict[str, str]) -> None:
-        self.last_progress_monotonic = time.monotonic()
         self.sub_stage = {
             "phase": fields.get("phase", str(self.target_phase)),
             "stage": fields.get("stage", ""),
@@ -189109,7 +189090,6 @@ class JobProgressState:
         self.dirty = True
 
     def apply_activity(self, fields: dict[str, str]) -> None:
-        self.last_progress_monotonic = time.monotonic()
         self.current_activity = {
             "kind": fields.get("kind", ""),
             "id": fields.get("id", ""),
@@ -189121,7 +189101,6 @@ class JobProgressState:
         self.dirty = True
 
     def apply_checkpoint(self, fields: dict[str, str]) -> None:
-        self.last_progress_monotonic = time.monotonic()
         status = (fields.get("status") or "succeeded").lower()
         entry = {
             "kind": fields.get("kind", ""),
@@ -190670,89 +190649,8 @@ async def _run_claimed_job_body(
     last_sync_at = time.monotonic()
     next_sync_not_before = 0.0
     sync_failures = 0
-    job_start_monotonic = time.monotonic()
     try:
         while not wait_task.done():
-            elapsed = time.monotonic() - job_start_monotonic
-            idle_seconds = time.monotonic() - progress_state.last_progress_monotonic
-            hard_runtime_expired = bool(JOB_MAX_RUNTIME_SECONDS > 0 and elapsed > JOB_MAX_RUNTIME_SECONDS)
-            stalled = bool(idle_seconds > JOB_STALL_SECONDS)
-            # OBJ-021: checkpoint on lack of progress, not on long healthy
-            # runtime. Auto frame sweeps can exceed 30 minutes while steadily
-            # emitting frame CHECKPOINT markers; only interrupt when no marker
-            # has arrived for the stall window or an explicit operator hard
-            # cap is configured.
-            if stalled or hard_runtime_expired:
-                proc.terminate()
-                try:
-                    await asyncio.wait_for(proc.wait(), timeout=5)
-                except asyncio.TimeoutError:
-                    proc.kill()
-                    await proc.wait()
-                try:
-                    await persistence.sync_project_tree(project_dir)
-                except Exception as sync_exc:
-                    log_exception(
-                        LOGGER,
-                        "worker_checkpoint_sync_failed",
-                        sync_exc,
-                        project_id=project_id,
-                        job_key=job_key,
-                        phase="checkpoint_requeue",
-                    )
-                active_phase, progress, _message = _project_manifest_progress(project_dir, target_phase)
-                checkpoint_reason = "worker_stall" if stalled else "worker_max_runtime"
-                checkpoint_payload = progress_state.snapshot_payload(target_phase=target_phase)
-                checkpoint_payload["checkpoint"] = {
-                    "reason": checkpoint_reason,
-                    "elapsedSeconds": int(elapsed),
-                    "idleSeconds": int(idle_seconds),
-                    "stallLimitSeconds": int(JOB_STALL_SECONDS),
-                    "maxRuntimeSeconds": int(JOB_MAX_RUNTIME_SECONDS),
-                    "checkpointedAt": _utc_iso(),
-                }
-                await persistence.update_pipeline_job(
-                    project_id=project_id,
-                    job_key=job_key,
-                    status="queued",
-                    progress=progress,
-                    message=(
-                        f"Checkpoint saved after {int(idle_seconds / 60)} min without progress; "
-                        "requeued to continue."
-                    ),
-                    active_phase=active_phase,
-                    target_phase=target_phase,
-                    cancel_requested=False,
-                    payload=checkpoint_payload,
-                    worker_name="",
-                )
-                if usage_handle is not None and tracker is not None:
-                    try:
-                        await tracker.complete_job(
-                            usage_handle,
-                            status="interrupted",
-                            metadata={
-                                "reason": checkpoint_reason,
-                                "elapsed_seconds": int(elapsed),
-                                "idle_seconds": int(idle_seconds),
-                            },
-                        )
-                    except Exception as _exc:
-                        LOGGER.debug("Usage tracker complete_job (checkpoint requeue) failed: %s", _exc, exc_info=True)
-                log_event(
-                    LOGGER,
-                    logging.WARNING,
-                    "worker_job_checkpoint_requeued",
-                    project_id=project_id,
-                    job_key=job_key,
-                    reason=checkpoint_reason,
-                    elapsed_seconds=int(elapsed),
-                    idle_seconds=int(idle_seconds),
-                    stall_limit_seconds=int(JOB_STALL_SECONDS),
-                    max_runtime_seconds=int(JOB_MAX_RUNTIME_SECONDS),
-                )
-                return
-
             current = await _current_job_row(persistence, project_id, job_key)
             if current and bool(current.get("cancel_requested")):
                 proc.terminate()

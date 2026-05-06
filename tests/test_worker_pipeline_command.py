@@ -28,9 +28,8 @@ def test_worker_reference_command_runs_phase_4_directly() -> None:
     assert "--resume" not in command
 
 
-def test_worker_frame_checkpoint_marks_progress_and_requests_sync() -> None:
+def test_worker_frame_checkpoint_requests_sync_without_timeout_state() -> None:
     state = worker.JobProgressState(target_phase=5)
-    state.last_progress_monotonic = 0
 
     state.apply_checkpoint(
         {
@@ -41,5 +40,4 @@ def test_worker_frame_checkpoint_marks_progress_and_requests_sync() -> None:
         }
     )
 
-    assert state.last_progress_monotonic > 0
     assert state.sync_requested is True
