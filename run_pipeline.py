@@ -10596,6 +10596,97 @@ def _write_parser_seed_sidecar(store, graph) -> None:
         log_warn(f"phase_3a_parser_seed_write_failed: {type(exc).__name__}: {exc}")
 
 
+def _manifest_language_frame_count(project_dir: Path) -> int:
+    manifest_path = Path(project_dir) / "creative_output" / "manifest.md"
+    if not manifest_path.exists():
+        return 0
+    try:
+        text = manifest_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return 0
+    return len(re.findall(r"^//:\s*Frames\b", text, flags=re.MULTILINE | re.IGNORECASE))
+
+
+def _phase_3_simplified_contract_gaps(project_dir: Path, graph: Any) -> list[str]:
+    frames = list((getattr(graph, "frames", {}) or {}).values())
+    if not frames:
+        return ["graph has no frames"]
+
+    gaps: list[str] = []
+    manifest_frame_count = _manifest_language_frame_count(project_dir)
+    if manifest_frame_count and manifest_frame_count != len(frames):
+        gaps.append(
+            f"manifest.md declares {manifest_frame_count} //:Frames block(s) but graph has {len(frames)} frame(s)"
+        )
+
+    if not (getattr(graph, "beats", {}) or {}):
+        gaps.append("graph.beats is empty")
+    if not (getattr(graph, "frame_prompt_nodes", {}) or {}):
+        gaps.append("graph.frame_prompt_nodes is empty")
+    if not (getattr(graph, "beat_prompt_nodes", {}) or {}):
+        gaps.append("graph.beat_prompt_nodes is empty")
+
+    missing_counts = {
+        "shot_description": sum(1 for frame in frames if not str(getattr(frame, "shot_description", "") or "").strip()),
+        "background_visual_description": sum(
+            1 for frame in frames if not str(getattr(frame, "background_visual_description", "") or "").strip()
+        ),
+        "lighting": sum(1 for frame in frames if not str(getattr(frame, "lighting", "") or "").strip()),
+        "emotion": sum(1 for frame in frames if not str(getattr(frame, "emotion", "") or "").strip()),
+    }
+    for field, count in missing_counts.items():
+        if count:
+            gaps.append(f"{count}/{len(frames)} frame(s) missing {field}")
+
+    has_cast_state_source = bool(getattr(graph, "cast_frame_states", {}) or {})
+    cast_visible_count = sum(1 for frame in frames if getattr(frame, "cast_visible", None) or getattr(frame, "cast_ids", None))
+    if has_cast_state_source and cast_visible_count == 0:
+        gaps.append("all frames have empty simplified cast_visible/cast_ids despite cast_frame_states")
+
+    return gaps
+
+
+def _ensure_phase_3_simplified_contract(project_dir: Path) -> None:
+    """Hard-stop legacy-shaped graph output before Phase 4 burns media jobs."""
+    from graph.store import GraphStore
+
+    store = GraphStore(project_dir)
+    graph = store.load()
+    gaps = _phase_3_simplified_contract_gaps(project_dir, graph)
+    if not gaps:
+        log_ok(
+            "Phase 3 simplified graph contract verified: "
+            f"{len(graph.beats)} beat(s), {len(graph.frames)} frame(s), "
+            f"{len(graph.frame_prompt_nodes)} frame prompt node(s)"
+        )
+        return
+
+    log_warn(
+        "Phase 3 simplified graph contract incomplete; rebuilding graph from manifest before Phase 4. "
+        + " | ".join(gaps[:8])
+    )
+    rebuilt_graph, rebuilt_store, origin = _phase_3a_build_or_resume_graph(
+        project_dir,
+        rebuild_forced=True,
+        run_id=PIPELINE_RUN_ID,
+    )
+    rebuilt_store.save(rebuilt_graph)
+    _run_phase_3_postprocessing(project_dir)
+
+    verified_graph = GraphStore(project_dir).load()
+    remaining = _phase_3_simplified_contract_gaps(project_dir, verified_graph)
+    if remaining:
+        raise RuntimeError(
+            "Phase 3 simplified graph contract did not converge after rebuild: "
+            + " | ".join(remaining[:12])
+        )
+    log_ok(
+        "Phase 3 simplified graph contract healed from manifest "
+        f"(origin={origin}, {len(verified_graph.beats)} beat(s), "
+        f"{len(verified_graph.frames)} frame(s))"
+    )
+
+
 def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
     """Phase 3 -- CC-First deterministic graph construction + enrichment.
 
@@ -11078,6 +11169,7 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
     # ── Step 3d: Prompt assembly + materialization ─────────────────────────
     if not dry_run:
         _run_phase_3_postprocessing(PROJECT_DIR)
+        _ensure_phase_3_simplified_contract(PROJECT_DIR)
     else:
         log("[DRY-RUN] Would run prompt assembly + materialization (_run_phase_3_postprocessing)", YELLOW)
 
