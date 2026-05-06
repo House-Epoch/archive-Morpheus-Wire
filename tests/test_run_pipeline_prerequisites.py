@@ -42,3 +42,39 @@ def test_phase_5_prerequisites_heal_ready_status_from_reusable_artifacts(
         assert healed["phases"][f"phase_{phase}"]["status"] == "complete"
     assert "invalidatedAt" not in healed["phases"]["phase_1"]
     assert "invalidationReason" not in healed["phases"]["phase_1"]
+
+
+def test_phase_5_prerequisites_heal_from_downstream_reference_artifacts(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    manifest_path = tmp_path / "project_manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "ready"},
+                    "phase_2": {"status": "pending"},
+                    "phase_3": {"status": "pending"},
+                    "phase_4": {"status": "ready"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(run_pipeline, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(run_pipeline, "MANIFEST_PATH", manifest_path)
+
+    def reuse_status(phase: int, project_dir: Path) -> tuple[bool, list[str]]:
+        return (phase == 4, [] if phase == 4 else [f"phase_{phase} missing legacy marker"])
+
+    monkeypatch.setattr(run_pipeline, "_phase_reuse_status", reuse_status)
+
+    run_pipeline.verify_prerequisites(5)
+
+    healed = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for phase in range(5):
+        assert healed["phases"][f"phase_{phase}"]["status"] == "complete"

@@ -3917,7 +3917,17 @@ def verify_prerequisites(target_phase: int) -> None:
             # instead of bouncing the user back to earlier phases.
             if target_phase >= 5:
                 reusable, issues = _phase_reuse_status(i, PROJECT_DIR)
-                if reusable:
+                downstream_reusable_phase: int | None = None
+                if not reusable:
+                    for later_phase in range(target_phase - 1, i, -1):
+                        later_reusable, _later_issues = _phase_reuse_status(
+                            later_phase,
+                            PROJECT_DIR,
+                        )
+                        if later_reusable:
+                            downstream_reusable_phase = later_phase
+                            break
+                if reusable or downstream_reusable_phase is not None:
                     phase_data["status"] = "complete"
                     phase_data.setdefault("completedAt", datetime.now(timezone.utc).isoformat())
                     for stale_key in (
@@ -3931,10 +3941,17 @@ def verify_prerequisites(target_phase: int) -> None:
                         phase_data.pop(stale_key, None)
                     phases[phase_key] = phase_data
                     healed_phases.append(i)
-                    log_warn(
-                        f"Prerequisite phase_{i} manifest status was '{status}', "
-                        "but artifacts are reusable; healing status to complete."
-                    )
+                    if reusable:
+                        log_warn(
+                            f"Prerequisite phase_{i} manifest status was '{status}', "
+                            "but artifacts are reusable; healing status to complete."
+                        )
+                    else:
+                        log_warn(
+                            f"Prerequisite phase_{i} manifest status was '{status}', "
+                            f"but phase_{downstream_reusable_phase} artifacts are reusable; "
+                            "healing status to complete."
+                        )
                     continue
             fail(f"Prerequisite not met: phase_{i} status is '{status}' "
                  f"(expected 'complete'). Run earlier phases first or use "

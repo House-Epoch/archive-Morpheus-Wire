@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T11:48:31.334178+00:00`
+- Generated at: `2026-05-06T11:53:26.040864+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `507`
 - Text files embedded: `473`
 - Binary files summarized: `34`
-- Total bytes scanned: `11036811`
+- Total bytes scanned: `11038957`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -130035,7 +130035,17 @@ def verify_prerequisites(target_phase: int) -> None:
             # instead of bouncing the user back to earlier phases.
             if target_phase >= 5:
                 reusable, issues = _phase_reuse_status(i, PROJECT_DIR)
-                if reusable:
+                downstream_reusable_phase: int | None = None
+                if not reusable:
+                    for later_phase in range(target_phase - 1, i, -1):
+                        later_reusable, _later_issues = _phase_reuse_status(
+                            later_phase,
+                            PROJECT_DIR,
+                        )
+                        if later_reusable:
+                            downstream_reusable_phase = later_phase
+                            break
+                if reusable or downstream_reusable_phase is not None:
                     phase_data["status"] = "complete"
                     phase_data.setdefault("completedAt", datetime.now(timezone.utc).isoformat())
                     for stale_key in (
@@ -130049,10 +130059,17 @@ def verify_prerequisites(target_phase: int) -> None:
                         phase_data.pop(stale_key, None)
                     phases[phase_key] = phase_data
                     healed_phases.append(i)
-                    log_warn(
-                        f"Prerequisite phase_{i} manifest status was '{status}', "
-                        "but artifacts are reusable; healing status to complete."
-                    )
+                    if reusable:
+                        log_warn(
+                            f"Prerequisite phase_{i} manifest status was '{status}', "
+                            "but artifacts are reusable; healing status to complete."
+                        )
+                    else:
+                        log_warn(
+                            f"Prerequisite phase_{i} manifest status was '{status}', "
+                            f"but phase_{downstream_reusable_phase} artifacts are reusable; "
+                            "healing status to complete."
+                        )
                     continue
             fail(f"Prerequisite not met: phase_{i} status is '{status}' "
                  f"(expected 'complete'). Run earlier phases first or use "
@@ -179128,6 +179145,42 @@ def test_phase_5_prerequisites_heal_ready_status_from_reusable_artifacts(
         assert healed["phases"][f"phase_{phase}"]["status"] == "complete"
     assert "invalidatedAt" not in healed["phases"]["phase_1"]
     assert "invalidationReason" not in healed["phases"]["phase_1"]
+
+
+def test_phase_5_prerequisites_heal_from_downstream_reference_artifacts(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    manifest_path = tmp_path / "project_manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "ready"},
+                    "phase_2": {"status": "pending"},
+                    "phase_3": {"status": "pending"},
+                    "phase_4": {"status": "ready"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(run_pipeline, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(run_pipeline, "MANIFEST_PATH", manifest_path)
+
+    def reuse_status(phase: int, project_dir: Path) -> tuple[bool, list[str]]:
+        return (phase == 4, [] if phase == 4 else [f"phase_{phase} missing legacy marker"])
+
+    monkeypatch.setattr(run_pipeline, "_phase_reuse_status", reuse_status)
+
+    run_pipeline.verify_prerequisites(5)
+
+    healed = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for phase in range(5):
+        assert healed["phases"][f"phase_{phase}"]["status"] == "complete"
 ```
 
 ## `tests/test_server_phase_gate_routing.py`
