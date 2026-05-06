@@ -149,7 +149,8 @@ export function OnboardingWizard() {
   const [ideaText, setIdeaText] = useState(() => currentProject?.description ?? '');
   const [selectedMediaStyle, setSelectedMediaStyle] = useState<MediaStyle>('live_clear');
   const [showMediaStylePicker, setShowMediaStylePicker] = useState(false);
-  const [frameCount, setFrameCount] = useState('');
+  const [useAutoFrameBudget, setUseAutoFrameBudget] = useState(true);
+  const [frameCount, setFrameCount] = useState('60');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const selectedStyle = MEDIA_STYLES.find((style) => style.id === selectedMediaStyle) ?? MEDIA_STYLES[0];
@@ -285,9 +286,9 @@ export function OnboardingWizard() {
         const savedConcept = await API.concept.set(currentProject.id, {
           sourceText: sourceTextForSubmit,
           mediaStyle: selectedMediaStyle,
-          frameCount: frameCount.trim().toLowerCase() === 'auto' || !frameCount.trim()
+          frameCount: useAutoFrameBudget
             ? 'auto'
-            : Math.max(0, Number(frameCount) || 0),
+            : Math.max(1, Math.floor(Number(frameCount) || 1)),
           creativityLevel,
         });
         setCreativeConcept(savedConcept);
@@ -588,16 +589,44 @@ export function OnboardingWizard() {
                   <label className="wizard-field-label">
                     Frame target
                   </label>
-                  <input
-                    type="text"
-                    className="input-field"
-                    data-testid="onboarding-frame-budget"
-                    placeholder="auto or e.g. 60"
-                    value={frameCount}
-                    onChange={(e) => setFrameCount(e.target.value)}
-                  />
+                  <div className="frame-target-control">
+                    <button
+                      type="button"
+                      className={`frame-auto-toggle ${useAutoFrameBudget ? 'is-active' : ''}`}
+                      data-testid="onboarding-frame-auto-toggle"
+                      role="switch"
+                      aria-checked={useAutoFrameBudget}
+                      onClick={() => setUseAutoFrameBudget((value) => !value)}
+                    >
+                      <span className="frame-auto-toggle-track" aria-hidden="true">
+                        <span className="frame-auto-toggle-thumb" />
+                      </span>
+                      <span className="frame-auto-toggle-copy">
+                        <span>Auto</span>
+                        <span>Recommended</span>
+                      </span>
+                    </button>
+                    <label className="frame-count-stepper">
+                      <span>Frames</span>
+                      <input
+                        type="number"
+                        className="input-field frame-count-input"
+                        data-testid="onboarding-frame-budget"
+                        min={1}
+                        max={999}
+                        step={1}
+                        inputMode="numeric"
+                        value={frameCount}
+                        disabled={useAutoFrameBudget}
+                        onChange={(e) => setFrameCount(e.target.value.replace(/[^\d]/g, ''))}
+                        onBlur={() => {
+                          setFrameCount((value) => String(Math.max(1, Math.floor(Number(value) || 1))));
+                        }}
+                      />
+                    </label>
+                  </div>
                   <p className="wizard-note">
-                    Use <strong>auto</strong> when the idea should decide the shot count, or set a target frame count.
+                    Auto lets the story decide coverage. Turn it off to set an exact frame target.
                   </p>
                 </div>
               </div>

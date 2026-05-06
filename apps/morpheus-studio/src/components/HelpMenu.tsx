@@ -3,7 +3,6 @@ import { toast } from 'sonner';
 import {
   BookOpen,
   Bug,
-  HelpCircle,
   Lightbulb,
   MessageSquarePlus,
   PlayCircle,
@@ -117,7 +116,7 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
         title="Help & feedback"
         data-tour="help-button"
       >
-        <HelpCircle size={14} />
+        <span className="help-menu-question-mark" aria-hidden="true">?</span>
       </button>
 
       {open && (

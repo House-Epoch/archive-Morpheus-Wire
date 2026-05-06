@@ -154,6 +154,14 @@ PRESET_TEMPLATES: dict[str, list[PanelDesc]] = {
     ],
 }
 
+_DIRECTIONAL_CONTINUITY_RULE = (
+    "Generate each direction as a continuous view of the same location. "
+    "Apply spatial logic and consistency from the neighboring directions: "
+    "left and right relationships must line up across NORTH, EAST, WEST, and SOUTH, "
+    "so each panel reads as the same place from a different camera-facing angle. "
+    "Keep environment, structure, materials, scale, lighting, and major landmarks consistent."
+)
+
 
 # ── Prompt Builder ────────────────────────────────────────────────
 
@@ -195,6 +203,7 @@ def build_grid_prompt(
 
     parts = [
         f"Generate a 2x2 grid image showing four directional views of {base_prompt}.",
+        _DIRECTIONAL_CONTINUITY_RULE,
         "",
         *panel_lines,
         "",
