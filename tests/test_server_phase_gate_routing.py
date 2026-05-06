@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 
 import server
+import supabase_persistence
 
 
 def _manifest(phase_4_status: str = "ready") -> dict:
@@ -63,3 +65,31 @@ def test_reference_approval_routes_to_phase_5_after_phase_4_is_complete(monkeypa
         "frame_generation",
         5,
     )
+
+
+def test_phase_4_artifact_heal_promotes_stale_manifest(tmp_path, monkeypatch) -> None:
+    manifest = _manifest("ready") | {"version": 12}
+    (tmp_path / "project_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.setattr(
+        server,
+        "is_phase_artifact_complete",
+        lambda _project_dir, _manifest, phase_number: phase_number == 4,
+    )
+    monkeypatch.setattr(supabase_persistence, "schedule_manifest_sync", lambda *_args, **_kwargs: None)
+
+    healed = server._heal_manifest_phase_complete_from_artifacts(
+        "project-test",
+        tmp_path,
+        manifest,
+        4,
+        5,
+        reason="test",
+    )
+
+    assert healed["phases"]["phase_4"]["status"] == "complete"
+    assert healed["phases"]["phase_5"]["status"] == "ready"
+    assert healed["version"] == 13
+
+    persisted = json.loads((tmp_path / "project_manifest.json").read_text(encoding="utf-8"))
+    assert persisted["phases"]["phase_4"]["status"] == "complete"
+    assert persisted["phases"]["phase_5"]["status"] == "ready"

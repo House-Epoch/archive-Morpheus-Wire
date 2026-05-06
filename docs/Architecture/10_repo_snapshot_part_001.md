@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T09:22:20.085190+00:00`
+- Generated at: `2026-05-06T09:56:51.028517+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `504`
 - Text files embedded: `470`
 - Binary files summarized: `34`
-- Total bytes scanned: `11017550`
+- Total bytes scanned: `11023488`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -147431,6 +147431,100 @@ def _manifest_phase_complete(manifest: dict[str, Any], phase_number: int) -> boo
     return str((phase or {}).get("status") or "").strip().lower() == "complete"
 
 
+def _heal_manifest_phase_complete_from_artifacts(
+    project_id: str,
+    project_dir: Path,
+    manifest: dict[str, Any],
+    phase_number: int,
+    next_phase_number: int,
+    *,
+    reason: str,
+) -> dict[str, Any]:
+    """Promote a stale manifest phase when artifact evidence is complete.
+
+    Hosted web and worker pods do not share a filesystem. A worker can finish
+    Phase 4, upload every reference asset, and still leave the web pod reading
+    an older ``project_manifest.json`` for a short window. If the user approves
+    references during that window, routing back through Phase 4 restarts work
+    that already finished. Artifact completion is already accepted by
+    ``phase_completion_state`` as a source of truth, so mirror that proof into
+    the manifest before making gate decisions.
+    """
+    if not isinstance(manifest, dict):
+        return {}
+    if _manifest_phase_complete(manifest, phase_number):
+        return manifest
+    try:
+        artifacts_complete = is_phase_artifact_complete(project_dir, manifest, phase_number)
+    except Exception as exc:
+        log_exception_with_context(
+            "PipelineGate",
+            "artifact_complete_manifest_heal_check_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            phase_number=phase_number,
+        )
+        return manifest
+    if not artifacts_complete:
+        return manifest
+
+    healed = dict(manifest)
+    phases = healed.get("phases")
+    if not isinstance(phases, dict):
+        phases = {}
+    else:
+        phases = dict(phases)
+
+    timestamp = datetime.now(timezone.utc).isoformat()
+    phase_key = f"phase_{int(phase_number)}"
+    phase_payload = phases.get(phase_key)
+    phase_payload = dict(phase_payload) if isinstance(phase_payload, dict) else {}
+    phase_payload["status"] = "complete"
+    phase_payload.setdefault("completedAt", timestamp)
+    for stale_key in ("blockedReason", "blockedAt", "blockedDetails", "invalidatedAt", "invalidationReason", "invalidationSource"):
+        phase_payload.pop(stale_key, None)
+    phases[phase_key] = phase_payload
+
+    next_key = f"phase_{int(next_phase_number)}"
+    next_payload = phases.get(next_key)
+    next_payload = dict(next_payload) if isinstance(next_payload, dict) else {}
+    if str(next_payload.get("status") or "").strip().lower() not in {"complete", "blocked"}:
+        next_payload["status"] = "ready"
+    phases[next_key] = next_payload
+
+    healed["phases"] = phases
+    healed["status"] = f"phase_{int(phase_number)}_complete"
+    healed["version"] = int(healed.get("version") or 0) + 1
+    healed["updatedAt"] = timestamp
+    _atomic_write_manifest(project_dir, healed)
+
+    try:
+        from supabase_persistence import schedule_manifest_sync
+
+        schedule_manifest_sync(project_dir, reason=reason)
+    except Exception as exc:  # pragma: no cover - observability only
+        log_exception_with_context(
+            "PipelineGate",
+            "artifact_complete_manifest_heal_sync_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            phase_number=phase_number,
+        )
+
+    log_event(
+        logging.getLogger("PipelineGate"),
+        logging.INFO,
+        "artifact_complete_manifest_healed",
+        project_id=project_id,
+        phase_number=phase_number,
+        next_phase_number=next_phase_number,
+        reason=reason,
+    )
+    return healed
+
+
 def _phase_ready_for_downstream(manifest: dict[str, Any], phase_number: int) -> bool:
     return _manifest_phase_complete(manifest, phase_number) and _phase_complete(manifest, phase_number)
 
@@ -148436,7 +148530,7 @@ _scaffold_refresh_locks: dict[str, asyncio.Lock] = {}
 _scaffold_refresh_locks_guard = asyncio.Lock()
 
 
-async def _refresh_project_scaffold(project_id: str) -> None:
+async def _refresh_project_scaffold(project_id: str, *, force: bool = False) -> None:
     """Re-sync small coordination files from Supabase Storage so the
     workspace snapshot reflects the worker's most recent manifest /
     graph writes.
@@ -148502,7 +148596,7 @@ async def _refresh_project_scaffold(project_id: str) -> None:
 
     async with lock:
         last = _scaffold_refresh_state.get(project_id, 0.0)
-        if now - last < _SCAFFOLD_REFRESH_TTL_SECONDS:
+        if not force and now - last < _SCAFFOLD_REFRESH_TTL_SECONDS:
             return
         _scaffold_refresh_state[project_id] = time.monotonic()
     try:
@@ -149036,6 +149130,16 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
                     project_id=project_id,
                     desynced_phases=desynced_phases,
                 )
+
+    manifest = _heal_manifest_phase_complete_from_artifacts(
+        project_id,
+        PROJECT_DIR,
+        manifest,
+        4,
+        5,
+        reason="phase_4_artifact_complete_catchup",
+    )
+    artifact_progress = pipeline_artifact_progress(PROJECT_DIR, manifest)
 
     next_target = _next_pipeline_target(manifest, approvals, artifact_progress, invalidations)
     if next_target is None:
@@ -149613,9 +149717,24 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             display_name="Script Build",
         )
     elif normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets", "reference", "references"}:
+        # Gate approvals are user-driven and should make routing decisions
+        # from the freshest worker output available. Force a scaffold refresh
+        # here instead of relying on the normal workspace-poll TTL; otherwise
+        # a fast references approval can see stale Phase-4 manifest state and
+        # re-queue reference generation that already completed.
+        await _refresh_project_scaffold(project_id, force=True)
         manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
         pre_asset_gate = normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets"}
         references_gate = normalized_gate in {"reference", "references"}
+        if references_gate:
+            manifest = _heal_manifest_phase_complete_from_artifacts(
+                project_id,
+                PROJECT_DIR,
+                manifest,
+                4,
+                5,
+                reason="phase_4_artifact_complete_reference_gate",
+            )
         existing_approvals = state.get("approvals") or {}
         phase4_ready_for_frames = _phase_ready_for_downstream(manifest, 4)
         # References gate (post-Phase-4 review): the user has reviewed the
@@ -149839,7 +149958,18 @@ async def _spawn_pipeline_phase_job(
     started_at = datetime.now(timezone.utc)
     project_id = _current_project_id()
     project_dir = _assert_project(project_id)
+    if target_phase == 5:
+        await _refresh_project_scaffold(project_id, force=True)
     manifest = load_json(project_dir / "project_manifest.json", {})
+    if target_phase == 5:
+        manifest = _heal_manifest_phase_complete_from_artifacts(
+            project_id,
+            project_dir,
+            manifest,
+            4,
+            5,
+            reason="phase_4_artifact_complete_frame_spawn",
+        )
     if target_phase == 5 and not _phase_ready_for_downstream(manifest, 4):
         log(
             "Pipeline",
@@ -178642,8 +178772,10 @@ def test_workspace_counts_cloud_prompt_artifacts_after_phase_three(tmp_path: Pat
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 
 import server
+import supabase_persistence
 
 
 def _manifest(phase_4_status: str = "ready") -> dict:
@@ -178704,6 +178836,34 @@ def test_reference_approval_routes_to_phase_5_after_phase_4_is_complete(monkeypa
         "frame_generation",
         5,
     )
+
+
+def test_phase_4_artifact_heal_promotes_stale_manifest(tmp_path, monkeypatch) -> None:
+    manifest = _manifest("ready") | {"version": 12}
+    (tmp_path / "project_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.setattr(
+        server,
+        "is_phase_artifact_complete",
+        lambda _project_dir, _manifest, phase_number: phase_number == 4,
+    )
+    monkeypatch.setattr(supabase_persistence, "schedule_manifest_sync", lambda *_args, **_kwargs: None)
+
+    healed = server._heal_manifest_phase_complete_from_artifacts(
+        "project-test",
+        tmp_path,
+        manifest,
+        4,
+        5,
+        reason="test",
+    )
+
+    assert healed["phases"]["phase_4"]["status"] == "complete"
+    assert healed["phases"]["phase_5"]["status"] == "ready"
+    assert healed["version"] == 13
+
+    persisted = json.loads((tmp_path / "project_manifest.json").read_text(encoding="utf-8"))
+    assert persisted["phases"]["phase_4"]["status"] == "complete"
+    assert persisted["phases"]["phase_5"]["status"] == "ready"
 ```
 
 ## `tests/test_slash_outline_parser.py`
