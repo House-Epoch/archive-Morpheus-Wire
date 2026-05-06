@@ -1552,25 +1552,6 @@ def _assert_project(project_id: str) -> Path:
 
 def _workspace_snapshot(project_id: str, workers: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     project_dir = _assert_project(project_id)
-    # Read-time auto-heal for the world-lock staleness loop. Without
-    # this, web pods serving an era-less local sidecar produce a
-    # `schemaUpdate.stale=true` snapshot every poll. A worker's
-    # periodic sync_project_tree can also re-clobber any cloud heal
-    # within ~30 s (live evidence on power-rangers, 2026-05-03).
-    # Calling refresh_schema before the snapshot is built patches the
-    # local sidecar in-line; subsequent persistence writes from any
-    # path now flow through `_lift_world_lock_pre_persist` so the
-    # lift survives the round trip. Outline-checksum cache prevents
-    # repeat work — refresh_schema returns `applied=False,
-    # reason="already_locked"` once the graph is fully lifted.
-    try:
-        from workspace_api import refresh_schema as _refresh_schema_for_read
-        _refresh_schema_for_read(project_dir)
-    except Exception as exc:
-        logging.getLogger("WorkspaceSnapshot").debug(
-            "workspace_snapshot_world_lock_heal_failed: %s: %s",
-            type(exc).__name__, exc,
-        )
     snapshot = build_workspace_snapshot(project_id, project_dir)
     if workers is None:
         workers = _local_project_workers_payload()
@@ -3052,7 +3033,8 @@ def _next_pipeline_target(
         if re.fullmatch(r"phase_\d+", str(key))
     }
     skeleton_path = PROJECT_DIR / "creative_output" / "outline_skeleton.md"
-    has_skeleton = skeleton_path.exists()
+    manifest_doc_path = PROJECT_DIR / "creative_output" / "manifest.md"
+    has_skeleton = skeleton_path.exists() or manifest_doc_path.exists()
 
     skeleton_gate_approved = (
         approvals.get("skeletonApprovedAt")
@@ -4743,11 +4725,17 @@ def _review_alignment_schema(node_type: str) -> dict[str, Any]:
             "type": "object",
             "additionalProperties": False,
             "properties": {
-                "physical_description": {"type": "string"},
-                "wardrobe_description": {"type": "string"},
+                "head": {"type": "string"},
+                "eyes": {"type": "string"},
+                "hair": {"type": "string"},
+                "face": {"type": "string"},
+                "build": {"type": "string"},
+                "stature": {"type": "string"},
+                "upperbody": {"type": "string"},
+                "lowerbody": {"type": "string"},
                 "personality": {"type": "string"},
             },
-            "required": ["physical_description", "wardrobe_description", "personality"],
+            "required": ["head", "eyes", "hair", "face", "build", "stature", "upperbody", "lowerbody", "personality"],
         }
     if node_type == "location":
         return {
@@ -4755,18 +4743,22 @@ def _review_alignment_schema(node_type: str) -> dict[str, Any]:
             "additionalProperties": False,
             "properties": {
                 "description": {"type": "string"},
-                "atmosphere": {"type": "string"},
+                "size": {"type": "string"},
+                "structures": {"type": "string"},
+                "appearance": {"type": "string"},
+                "views": {"type": "string"},
             },
-            "required": ["description", "atmosphere"],
+            "required": ["description", "size", "structures", "appearance", "views"],
         }
     return {
         "type": "object",
         "additionalProperties": False,
         "properties": {
             "description": {"type": "string"},
-            "narrative_significance": {"type": "string"},
+            "appearance": {"type": "string"},
+            "use": {"type": "string"},
         },
-        "required": ["description", "narrative_significance"],
+        "required": ["description", "appearance", "use"],
     }
 
 
@@ -4775,35 +4767,41 @@ def _review_alignment_instruction(node_type: str, node: Any) -> str:
     if node_type == "cast":
         return (
             "Review this cast node against the uploaded reference image. Return concise corrections "
-            "that make the identity and wardrobe description match the reference image while preserving "
-            "the story role. Do not invent weapons, locations, or scene actions.\n\n"
+            "that make the canonical identity fields match the reference image while preserving the story role. "
+            "Clothing belongs in cast state variants, not cast identity. Do not invent weapons, locations, or scene actions.\n\n"
             f"Current node:\n{base_summary}"
         )
     if node_type == "location":
         return (
             "Review this location node against the uploaded reference image. Return concise corrections "
-            "to the location description and atmosphere so downstream prompts match the actual place.\n\n"
+            "to description, size, structures, appearance, and views so downstream prompts match the actual place.\n\n"
             f"Current node:\n{base_summary}"
         )
     return (
         "Review this prop node against the uploaded reference image. Return concise corrections "
-        "to the prop description and narrative significance so downstream prompts match the actual object.\n\n"
+        "to prop description, appearance, and use so downstream prompts match the actual object.\n\n"
         f"Current node:\n{base_summary}"
     )
 
 
 def _apply_review_alignment_patch(node_type: str, node: Any, patch: dict[str, Any]) -> None:
     if node_type == "cast":
-        node.identity.physical_description = str(patch.get("physical_description") or node.identity.physical_description or "")
-        node.identity.wardrobe_description = str(patch.get("wardrobe_description") or node.identity.wardrobe_description or "")
+        for field in ("head", "eyes", "hair", "face", "build", "stature", "upperbody", "lowerbody"):
+            value = str(patch.get(field) or "").strip()
+            if value:
+                setattr(node.identity, field, value)
         node.personality = str(patch.get("personality") or node.personality or "")
         return
     if node_type == "location":
         node.description = str(patch.get("description") or node.description or "")
-        node.atmosphere = str(patch.get("atmosphere") or node.atmosphere or "")
+        for field in ("size", "structures", "appearance", "views"):
+            value = str(patch.get(field) or "").strip()
+            if value:
+                setattr(node, field, value)
         return
     node.description = str(patch.get("description") or node.description or "")
-    node.narrative_significance = str(patch.get("narrative_significance") or node.narrative_significance or "")
+    node.appearance = str(patch.get("appearance") or node.appearance or "")
+    node.use = str(patch.get("use") or node.use or "")
 
 
 def _review_change_impacted_frames(graph: Any, changes: list[dict[str, Any]]) -> list[str]:
@@ -6101,30 +6099,14 @@ async def get_workspace(project_id: str):
 
 @app.get("/api/projects/{project_id}/schema/staleness")
 async def get_schema_staleness(project_id: str):
-    """Report whether the project's narrative_graph.json is missing
-    fields that the outline_skeleton.md already supplies.
-
-    Used by the studio's Morpheus chat to render an "Update" notification
-    when a user opens a project that pre-dates a schema addition.
-    Currently checks the world-lock fields (era + cultural_grounding on
-    cast/location/prop) introduced by AUDIT-2 from 2026-05-02.
-    """
+    """Compatibility endpoint for older clients; simplified schema has no lift."""
     project_dir = _assert_project(project_id)
     return detect_schema_staleness(project_dir)
 
 
 @app.post("/api/projects/{project_id}/schema/refresh")
 async def post_schema_refresh(project_id: str):
-    """Lift any pending schema fields from outline_skeleton.md onto the
-    structured graph nodes. Idempotent — re-running on a fresh project
-    no-ops with reason='already_locked'. The Morpheus chat hits this on
-    "Update" button click.
-
-    Persistence path: writes patched narrative_graph.json + dirtyAssets-
-    flagged project_manifest.json directly through the persistence layer
-    (ensure_asset_synced) so a stale runtime sidecar's local-write +
-    silent sync-failure pattern can't leave the live project unchanged.
-    """
+    """Compatibility endpoint for older clients; simplified schema has no lift."""
     project_dir = _assert_project(project_id)
     result = refresh_schema(project_dir)
     if not result.get("applied"):
@@ -6758,24 +6740,53 @@ async def update_project_entity(project_id: str, entity_id: str, req: UIEntityUp
     if metadata:
         if node_type == "cast":
             identity_updates = {}
-            if "physical_description" in metadata:
-                identity_updates["physical_description"] = metadata.get("physical_description")
-            if "wardrobe_description" in metadata:
-                identity_updates["wardrobe_description"] = metadata.get("wardrobe_description")
+            raw_identity = metadata.get("identity") if isinstance(metadata.get("identity"), dict) else {}
+            for field in (
+                "age_descriptor",
+                "gender",
+                "ethnicity",
+                "head",
+                "eyes",
+                "hair",
+                "face",
+                "skin",
+                "build",
+                "stature",
+                "upperbody",
+                "lowerbody",
+            ):
+                if field in raw_identity:
+                    identity_updates[field] = raw_identity.get(field)
+                elif field in metadata:
+                    identity_updates[field] = metadata.get(field)
+            if "appearance" in metadata and not any(
+                field in identity_updates
+                for field in ("head", "eyes", "hair", "face", "build", "stature", "upperbody", "lowerbody")
+            ):
+                identity_updates["head"] = metadata.get("appearance")
             if identity_updates:
                 updates["identity"] = identity_updates
             if "story_summary" in metadata:
                 updates["story_summary"] = metadata.get("story_summary")
         elif node_type == "location":
-            if "atmosphere" in metadata:
-                updates["atmosphere"] = metadata.get("atmosphere")
-            if "location_type" in metadata:
-                updates["location_type"] = metadata.get("location_type")
+            for field in (
+                "size",
+                "structures",
+                "appearance",
+                "views",
+                "northfacing",
+                "southfacing",
+                "eastfacing",
+                "westfacing",
+            ):
+                if field in metadata:
+                    updates[field] = metadata.get(field)
             if "story_summary" in metadata:
                 updates["story_summary"] = metadata.get("story_summary")
         elif node_type == "prop":
-            if "narrative_significance" in metadata:
-                updates["narrative_significance"] = metadata.get("narrative_significance")
+            for field in ("appearance", "use"):
+                if field in metadata:
+                    updates[field] = metadata.get(field)
             if "story_summary" in metadata:
                 updates["story_summary"] = metadata.get("story_summary")
 

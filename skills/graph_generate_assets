@@ -556,7 +556,26 @@ def _cast_display_name(cast) -> str:
     return str(getattr(cast, "display_name", "") or getattr(cast, "name", "") or getattr(cast, "cast_id", "")).strip()
 
 
-def _variant_edit_prompt(cast, variant: CastStateVariant) -> str:
+def _world_prompt_for_cast_reference(graph) -> str:
+    world = getattr(graph, "world", None)
+    if world is None:
+        return ""
+    parts: list[str] = []
+    for field in (
+        "era",
+        "culture",
+        "technology_level",
+        "world_description",
+        "architecture_style",
+        "principles",
+    ):
+        value = str(getattr(world, field, "") or "").strip()
+        if value:
+            parts.append(value)
+    return "; ".join(parts)
+
+
+def _variant_edit_prompt(cast, variant: CastStateVariant, *, world_prompt: str = "") -> str:
     tag = str(variant.state_tag or "").strip() or "base"
     description = str(variant.description or "").strip()
     instruction = description or _CAST_STATE_EDIT_INSTRUCTIONS.get(
@@ -564,12 +583,23 @@ def _variant_edit_prompt(cast, variant: CastStateVariant) -> str:
         f"make the character appear in the '{_humanize_tag(tag)}' state while preserving identity, wardrobe silhouette, face, body proportions, and art style",
     )
     name = _cast_display_name(cast) or "this character"
+    world_line = (
+        "World and period lock: "
+        + world_prompt
+        + ". Apply this era, culture, technology level, textile logic, hair styling, uniform logic, and social role. Do not modernize clothing, tailoring, military dress, shoes, cosmetics, props, or hair.\n"
+        if world_prompt
+        else ""
+    )
     return (
-        f"Create a canonical full-body reference image variant for {name}: state '{_humanize_tag(tag)}'.\n"
+        f"Create one portrait-format full-body image of {name}: state '{_humanize_tag(tag)}'.\n"
         f"Edit instruction: {instruction}.\n"
-        "Use the source image as the identity lock. Preserve the same character, face, body proportions, "
+        + world_line
+        + "Use the source image as the identity lock. Preserve the same character, face, body proportions, "
         "core wardrobe design, pose readability, background simplicity, and visual style. Only change the "
-        "appearance details required by this state variant. Output a clean square character reference."
+        "appearance details required by this state variant. Output exactly one person, one centered character only, one body, one pose, "
+        "plain background, no contact-sheet layout. No companions, duplicate bodies, alternate versions, team lineup, "
+        "front-back turnarounds, split panels, poster layout, nameplate, caption, typography, logo, watermark, UI, "
+        "annotation panel, or readable text anywhere in the image."
     )
 
 
@@ -612,6 +642,7 @@ def _cast_base_reference_path(project_dir: Path, cast_id: str, cast) -> Path:
 def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: bool) -> tuple[list[dict], list[dict]]:
     work_items: list[dict] = []
     projected_results: list[dict] = []
+    world_prompt = _world_prompt_for_cast_reference(graph)
 
     for cast_id, cast in sorted(graph.cast.items()):
         base_path = _cast_base_reference_path(project_dir, cast_id, cast)
@@ -687,7 +718,7 @@ def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: b
                     "base_abs": base_path,
                     "out_rel": out_rel,
                     "out_abs": out_abs,
-                    "prompt": _variant_edit_prompt(cast, variant),
+                    "prompt": _variant_edit_prompt(cast, variant, world_prompt=world_prompt),
                 }
             )
 
@@ -720,7 +751,7 @@ async def generate_cast_variant_one(
     body = {
         "input_path": str(item["base_abs"]),
         "prompt": item["prompt"],
-        "size": "square",
+        "size": "portrait_9_16",
         "output_path": str(out_abs),
         "output_format": "png",
         "run_id": run_id or None,

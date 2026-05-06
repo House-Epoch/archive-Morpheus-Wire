@@ -331,14 +331,11 @@ def _world_grounding_prompt(graph: NarrativeGraph) -> str:
         return ""
     parts: list[str] = []
     for field in (
-        "world_description",
         "era",
-        "current_period",
         "culture",
         "technology_level",
+        "world_description",
         "architecture_style",
-        "color_palette",
-        "lighting_style",
         "principles",
     ):
         value = str(getattr(world, field, "") or "").strip()
@@ -351,6 +348,23 @@ def _world_grounding_prompt(graph: NarrativeGraph) -> str:
     if len(text) > 420:
         text = text[:420].rsplit(" ", 1)[0] + "..."
     return f"World grounding: {text}."
+
+
+def _infer_location_template_type(prompt_text: str) -> str:
+    lowered = (prompt_text or "").lower()
+    interior_tokens = (
+        "interior", "room", "chamber", "hall", "corridor", "office", "bedroom",
+        "kitchen", "lab", "laboratory", "shop", "store", "temple room", "courtroom",
+    )
+    exterior_tokens = (
+        "exterior", "outdoor", "street", "road", "forest", "garden", "courtyard",
+        "rooftop", "sky", "field", "quarry", "shore", "river", "mountain",
+    )
+    if any(token in lowered for token in interior_tokens):
+        return "interior"
+    if any(token in lowered for token in exterior_tokens):
+        return "exterior"
+    return "exterior"
 
 
 def _resolve_world_position(camera_facing: str, screen_position: str) -> Optional[str]:
@@ -2506,7 +2520,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
 
 
 def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
-    """Build a cast composite reference image prompt."""
+    """Build a cast composite image prompt from canonical cast prompt fields."""
     cast = graph.cast.get(cast_id)
     if not cast:
         raise KeyError(f"Cast {cast_id} not found")
@@ -2514,76 +2528,100 @@ def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
     style_prefix = _resolve_style_prefix(graph)
 
     identity = cast.identity
-    parts = [style_prefix + "Full body character portrait, head to toe visible."]
-    world_grounding = _world_grounding_prompt(graph)
-    if world_grounding:
-        parts.append(world_grounding)
+    prompt_node = getattr(graph, "cast_prompt_nodes", {}).get(cast_id) if getattr(graph, "cast_prompt_nodes", None) else None
+    base_state = (cast.state_variants or {}).get("base")
 
-    # Age, ethnicity, gender, build
-    demo = []
-    if identity.age_descriptor:
-        demo.append(identity.age_descriptor)
-    if identity.ethnicity:
-        demo.append(identity.ethnicity)
-    if identity.gender:
-        demo.append(identity.gender)
-    if identity.build:
-        demo.append(f"{identity.build} build")
-    if demo:
-        parts.append(" ".join(demo) + ".")
+    def _clean(value: object) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, (list, tuple, set)):
+            return ", ".join(str(item).strip() for item in value if str(item).strip())
+        return str(value).strip()
 
-    # Hair
-    hair = []
-    if identity.hair_color:
-        hair.append(identity.hair_color)
-    if identity.hair_length:
-        hair.append(identity.hair_length)
-    if identity.hair_style:
-        hair.append(identity.hair_style)
-    hair.append("hair")
-    if any([identity.hair_color, identity.hair_length, identity.hair_style]):
-        parts.append(" ".join(hair) + ".")
+    def _world_prompt() -> str:
+        if prompt_node is not None and _clean(getattr(prompt_node, "world_prompt", "")):
+            return _clean(getattr(prompt_node, "world_prompt", ""))
+        world = getattr(graph, "world", None)
+        if world is None:
+            return ""
+        values = [
+            getattr(world, "era", ""),
+            getattr(world, "culture", ""),
+            getattr(world, "technology_level", ""),
+            getattr(world, "world_description", ""),
+            getattr(world, "architecture_style", ""),
+            getattr(world, "principles", ""),
+        ]
+        return "; ".join(_clean(value) for value in values if _clean(value))
 
-    # Skin
-    if identity.skin:
-        parts.append(f"{identity.skin} skin.")
+    canonical_parts: list[str] = []
+    if prompt_node is not None and _clean(getattr(prompt_node, "identity_prompt", "")):
+        canonical_parts.append(_clean(getattr(prompt_node, "identity_prompt", "")))
+    elif prompt_node is not None and _clean(getattr(prompt_node, "prompt_text", "")):
+        canonical_parts.append(_clean(getattr(prompt_node, "prompt_text", "")))
+    else:
+        for value in (
+            cast.display_name or cast.name,
+            identity.age_descriptor,
+            identity.gender,
+            identity.ethnicity,
+            identity.head,
+            identity.eyes,
+            identity.hair,
+            identity.face,
+            identity.skin,
+            identity.build,
+            identity.stature,
+            identity.upperbody,
+            identity.lowerbody,
+        ):
+            cleaned = _clean(value)
+            if cleaned:
+                canonical_parts.append(cleaned)
 
-    # Wardrobe — with non-Latin-script guard. Diffusion image models
-    # (nano-banana-2/-pro included) can't reliably render Greek letters,
-    # kanji, Cyrillic, etc. and fall back to Latin gibberish on shirts /
-    # signage / packaging. When the wardrobe text mentions a specific
-    # script the model can't draw, soften the ask to a generic emblem so
-    # the picture doesn't end up with garbled text on the chest. The
-    # canonical example: "fraternity shirt with Greek lettering" → the
-    # model produces "BRA AITY" or similar Latin nonsense. Better to ask
-    # for an unreadable embroidered crest than to chase letterforms.
-    wardrobe = identity.wardrobe_description or ", ".join(identity.clothing) if identity.clothing else ""
-    if wardrobe:
-        wardrobe = _soften_unrenderable_text(wardrobe)
-        parts.append(f"Wearing {wardrobe}.")
+    base_state_prompt = _clean(getattr(prompt_node, "base_state_prompt", "")) if prompt_node is not None else ""
+    if base_state_prompt:
+        canonical_parts.append(f"Base state: {base_state_prompt}.")
+    elif base_state is not None:
+        state_parts = [
+            _clean(getattr(base_state, "description", "")),
+            _clean(getattr(base_state, "clothing", "")),
+            _clean(getattr(base_state, "top", "")),
+            _clean(getattr(base_state, "bottom", "")),
+            _clean(getattr(base_state, "headwear", "")),
+            _clean(getattr(base_state, "footwear", "")),
+            _clean(getattr(base_state, "accessory", "")),
+            _clean(getattr(base_state, "condition", "")),
+        ]
+        state_text = "; ".join(part for part in state_parts if part)
+        if state_text:
+            canonical_parts.append(f"Base state: {state_text}.")
 
-    # Footwear
-    if identity.footwear:
-        parts.append(f"Footwear: {identity.footwear}.")
+    parts = [
+        style_prefix
+        + "Portrait-format full-body studio image of exactly one person, centered and standing alone. "
+        "Render one continuous body in one pose, front-facing or slight natural angle, head to toe visible. "
+        "Use a plain clean background with no design panels and no layout divisions."
+    ]
 
-    # Era + cultural grounding — anchors the composite to the right
-    # period aesthetic so the model doesn't drift to modern-default cuts.
-    # Honours the AUDIT-2 world-lock lift; before this branch existed
-    # the composite prompt only consumed identity.wardrobe + footwear
-    # and ignored era / cultural_grounding even when populated.
-    if getattr(identity, "era", "").strip():
-        parts.append(f"Period setting: {identity.era.strip()}.")
-    if getattr(identity, "cultural_grounding", "").strip():
-        # Truncate cultural_grounding to ~280 chars — full text can run
-        # 600+ and pushes out the wardrobe instructions in the model's
-        # attention budget.
-        cg = identity.cultural_grounding.strip()
-        if len(cg) > 280:
-            cg = cg[:280].rsplit(" ", 1)[0] + "…"
-        parts.append(f"Cultural anchor: {cg}")
+    if canonical_parts:
+        parts.append("Character details: " + " ".join(canonical_parts))
 
-    parts.append("Neutral dark background, soft key light from upper left with rim light from behind, three-quarter view, standing pose.")
-    parts.append("Avoid garbled, unreadable, or misspelled text on garments, signage, or props.")
+    world_context = _world_prompt()
+    if world_context:
+        parts.append(
+            "World and period lock: "
+            + world_context
+            + ". Apply this era, culture, technology level, textile logic, hair styling, uniform logic, and social role to the cast appearance. Do not modernize clothing, tailoring, military dress, shoes, cosmetics, props, or hair."
+        )
+
+    parts.append("Neutral background, soft key light, natural standing pose, professional full-body portrait framing.")
+    parts.append(
+        "Output one person only. No companions, duplicate bodies, alternate versions, front-back turnarounds, "
+        "contact sheets, reference sheets, team lineups, split panels, poster layout, before-and-after view, "
+        "nameplate, caption, typography, logo, watermark, readable text, UI, annotation panels, silhouettes, "
+        "reflections that look like extra bodies, or multiple versions of the character."
+    )
 
     return {
         "cast_id": cast_id,
@@ -2632,51 +2670,67 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
         raise KeyError(f"Location {location_id} not found")
 
     style_prefix = _resolve_style_prefix(graph)
-    world_grounding = _world_grounding_prompt(graph)
+    prompt_node = getattr(graph, "location_prompt_nodes", {}).get(location_id) if getattr(graph, "location_prompt_nodes", None) else None
 
-    # Find first scene that uses this location for mood
-    mood = ""
-    for sid in loc.scenes_used[:1]:
-        scene = graph.scenes.get(sid)
-        if scene and scene.mood_keywords:
-            mood = ", ".join(scene.mood_keywords)
+    def _clean(value: object) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, (list, tuple, set)):
+            return ", ".join(str(item).strip() for item in value if str(item).strip())
+        return str(value).strip()
+
+    canonical_prompt = _clean(getattr(prompt_node, "prompt_text", "")) if prompt_node is not None else ""
+    if not canonical_prompt:
+        canonical_prompt = " ".join(
+            part
+            for part in [
+                loc.name,
+                loc.description,
+                loc.size,
+                loc.structures,
+                loc.appearance,
+                loc.views,
+                loc.northfacing,
+                loc.southfacing,
+                loc.eastfacing,
+                loc.westfacing,
+            ]
+            if _clean(part)
+        )
+    world_grounding = _clean(getattr(prompt_node, "world_prompt", "")) if prompt_node is not None else ""
+    if not world_grounding:
+        world_grounding = _world_grounding_prompt(graph)
 
     parts = [
         style_prefix + "Cinematic wide establishing shot.",
-        f"{loc.name}: {loc.description}." if loc.description else f"{loc.name}.",
+        f"{loc.name}: {canonical_prompt}." if canonical_prompt else f"{loc.name}.",
     ]
     if world_grounding:
-        parts.append(world_grounding)
-    if loc.atmosphere:
-        parts.append(loc.atmosphere + ".")
-    if mood:
-        parts.append(f"Mood: {mood}.")
+        parts.append("World and period lock: " + world_grounding + ".")
     parts.append(
         "Single coherent reference image only. No split panels, no labels, no collage, "
         "no character presence. Environmental focus with production-design clarity."
     )
 
     # Direction descriptions remain textual spatial anchors for downstream frame prompts.
-    if loc.directions:
-        direction_summaries = []
-        for direction in ("north", "south", "east", "west"):
-            view = getattr(loc.directions, direction, None)
-            if view and view.description:
-                direction_summaries.append(f"{direction}: {view.description}")
-        if direction_summaries:
-            parts.append(
-                "Spatial orientation anchors for later camera-facing continuity: "
-                + "; ".join(direction_summaries)
-                + "."
-            )
+    direction_summaries = [
+        f"north: {loc.northfacing}" if loc.northfacing else "",
+        f"south: {loc.southfacing}" if loc.southfacing else "",
+        f"east: {loc.eastfacing}" if loc.eastfacing else "",
+        f"west: {loc.westfacing}" if loc.westfacing else "",
+    ]
+    direction_summaries = [part for part in direction_summaries if part]
+    if direction_summaries:
+        parts.append(
+            "Spatial orientation anchors for later camera-facing continuity: "
+            + "; ".join(direction_summaries)
+            + "."
+        )
 
     ar = graph.project.aspect_ratio
     size_map = {"16:9": "landscape_16_9", "9:16": "portrait_9_16", "4:3": "landscape_4_3", "1:1": "square_hd"}
 
-    # Map location_type → template_type for the grid handler.
-    # Valid handler templates: "exterior", "interior".  Default to "exterior".
-    raw_type = (loc.location_type or "exterior").strip().lower()
-    template_type = raw_type if raw_type in ("interior", "exterior") else "exterior"
+    template_type = _infer_location_template_type(canonical_prompt)
 
     return {
         "location_id": location_id,
@@ -2692,12 +2746,28 @@ def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str) -> dict:
         raise KeyError(f"Prop {prop_id} not found")
 
     style_prefix = _resolve_style_prefix(graph)
-    world_grounding = _world_grounding_prompt(graph)
+    prompt_node = getattr(graph, "prop_prompt_nodes", {}).get(prop_id) if getattr(graph, "prop_prompt_nodes", None) else None
+
+    def _clean(value: object) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, (list, tuple, set)):
+            return ", ".join(str(item).strip() for item in value if str(item).strip())
+        return str(value).strip()
+
+    canonical_prompt = _clean(getattr(prompt_node, "prompt_text", "")) if prompt_node is not None else ""
+    if not canonical_prompt:
+        canonical_prompt = " ".join(
+            part for part in [prop.name, prop.description, prop.appearance, prop.use] if _clean(part)
+        )
+    world_grounding = _clean(getattr(prompt_node, "world_prompt", "")) if prompt_node is not None else ""
+    if not world_grounding:
+        world_grounding = _world_grounding_prompt(graph)
 
     parts = [
         style_prefix + f"Detailed product-shot style image of {prop.name}.",
-        prop.description + "." if prop.description else "",
-        world_grounding,
+        "Prop details: " + canonical_prompt + "." if canonical_prompt else "",
+        "World and period lock: " + world_grounding + "." if world_grounding else "",
         "Centered composition, clean presentation, slight dramatic lighting.",
         (
             "Object-only reference on a neutral surface: no people, no hands, "
@@ -3069,14 +3139,24 @@ def _get_cast_name(cast_list: list[dict], cast_id: str) -> str:
 
 
 def _get_cast_wardrobe(cast_list: list[dict], cast_id: str) -> str:
-    """Return baseline wardrobe from CastIdentity (wardrobe_description or clothing list, 60-char max)."""
+    """Return baseline wardrobe from the canonical base state variant."""
     for c in cast_list:
         if c.get("cast_id") == cast_id:
-            identity = c.get("identity", {})
-            wardrobe = identity.get("wardrobe_description", "")
-            if not wardrobe:
-                clothing = identity.get("clothing", [])
-                wardrobe = ", ".join(clothing) if clothing else ""
+            variants = c.get("state_variants") or {}
+            base = variants.get("base") or {}
+            wardrobe = ", ".join(
+                part
+                for part in (
+                    base.get("clothing", ""),
+                    base.get("top", ""),
+                    base.get("bottom", ""),
+                    base.get("headwear", ""),
+                    base.get("footwear", ""),
+                    base.get("accessory", ""),
+                    base.get("condition", ""),
+                )
+                if str(part or "").strip()
+            )
             return wardrobe[:60]
     return ""
 
@@ -3095,51 +3175,29 @@ def _get_cast_appearance(cast_list: list[dict], cast_state: dict) -> str:
                 parts.append(identity["gender"])
             if identity.get("build"):
                 parts.append(f"{identity['build']} build")
-            if identity.get("hair_color") and identity.get("hair_length"):
-                _hair_parts = [identity["hair_length"], identity["hair_color"]]
-                if identity.get("hair_style"):
-                    _hair_parts.append(identity["hair_style"])
-                parts.append(" ".join(_hair_parts) + " hair")
-            elif identity.get("hair_color"):
-                if identity.get("hair_style"):
-                    parts.append(f"{identity['hair_color']} {identity['hair_style']} hair")
-                else:
-                    parts.append(f"{identity['hair_color']} hair")
-            elif identity.get("hair_style"):
-                parts.append(f"{identity['hair_style']} hair")
+            for key in ("head", "eyes", "hair", "face", "stature", "upperbody", "lowerbody"):
+                value = str(identity.get(key) or "").strip()
+                if value:
+                    parts.append(value)
             if identity.get("skin"):
                 parts.append(f"{identity['skin']} skin")
-            # Use current clothing from frame state if available, else identity wardrobe.
-            # Do not truncate: silent [:2] slicing was dropping accessories like
-            # measuring tape / wire-rim glasses from cast composites and breaking
-            # the rendered character's wardrobe stickiness across frames.
             clothing = cast_state.get("clothing_current", [])
-            if not clothing and identity.get("wardrobe_description"):
-                parts.append(f"wearing {identity['wardrobe_description']}")
-            elif clothing:
+            if clothing:
                 parts.append(f"wearing {', '.join(clothing)}")
-            accessories = identity.get("accessories", [])
-            if accessories:
-                parts.append(f"with {', '.join(accessories)}")
+            else:
+                wardrobe = _get_cast_wardrobe(cast_list, cast_state.get("cast_id") or "")
+                if wardrobe:
+                    parts.append(f"wearing {wardrobe}")
             return ", ".join(parts)
     return ""
 
 
 def _get_cast_voice_profile(cast_list: list[dict], cast_id: str) -> dict:
-    """Return structured voice metadata, personality, and prose voice notes for a cast member."""
+    """Return canonical cast-level performance metadata for dialogue prompts."""
     for c in cast_list:
         if c.get("cast_id") == cast_id:
-            voice = c.get("voice") or {}
             return {
                 "personality": c.get("personality", ""),
-                "voice_description": voice.get("voice_description", ""),
-                "tone": voice.get("tone", ""),
-                "pitch": voice.get("pitch", ""),
-                "accent": voice.get("accent", ""),
-                "delivery_style": voice.get("delivery_style", ""),
-                "tempo": voice.get("tempo", ""),
-                "emotional_range": voice.get("emotional_range", ""),
-                "vocal_style": voice.get("vocal_style", ""),
                 "voice_notes": c.get("voice_notes", ""),
             }
     return {}

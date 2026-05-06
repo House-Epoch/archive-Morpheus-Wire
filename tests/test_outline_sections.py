@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from workspace_api import _build_creative_concept, _build_outline_sections
+from workspace_api import _build_creative_concept, _build_outline_sections, _build_skeleton_plan
 
 
 def test_outline_sections_keep_summary_entry_exit_only_and_flatten_frames() -> None:
@@ -56,14 +56,14 @@ def test_outline_sections_keep_summary_entry_exit_only_and_flatten_frames() -> N
             "id": "scene_01:summary",
             "sceneId": "scene_01",
             "sceneNumber": 1,
-            "focusName": "Scene 1 Summary",
+            "focusName": "Beat 1 Summary",
             "entry": "Danny is alone, mildly frustrated by delay, observant of surroundings.",
             "exit": "Danny still waiting, aware of isolation and the platform's theater.",
-            "focusType": "scene",
+            "focusType": "beat",
             "editSectionType": "scene_spec",
             "editEntityId": "scene_01",
             "focusContext": (
-                "Outline Summary for Platform Delay. Entry: Danny is alone, mildly frustrated by delay, "
+                "Beat summary for Platform Delay. Entry: Danny is alone, mildly frustrated by delay, "
                 "observant of surroundings. Exit: Danny still waiting, aware of isolation and the platform's theater."
             ),
         }
@@ -100,3 +100,119 @@ def test_creative_concept_exposes_uploaded_source_documents(tmp_path: Path) -> N
             "truncated": False,
         }
     ]
+
+
+def test_skeleton_plan_uses_simplified_graph_when_manifest_has_no_legacy_outline(tmp_path: Path) -> None:
+    graph_dir = tmp_path / "graph"
+    graph_dir.mkdir(parents=True)
+    (graph_dir / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "cast": {
+                    "cast_sarah": {
+                        "cast_id": "cast_sarah",
+                        "name": "Sarah",
+                        "story_summary": "Mall employee trying to get home.",
+                        "identity": {
+                            "age_descriptor": "early 20s",
+                            "eyes": "brown eyes",
+                            "hair": "black shoulder-length hair",
+                            "stature": "average height",
+                        },
+                        "state_variants": {
+                            "footlocker_uniform": {
+                                "state_tag": "footlocker_uniform",
+                                "description": "Work uniform",
+                                "top": "red polo",
+                                "bottom": "black pants",
+                            }
+                        },
+                    }
+                },
+                "locations": {
+                    "loc_mall": {
+                        "location_id": "loc_mall",
+                        "name": "Mall",
+                        "description": "Bright indoor mall",
+                        "size": "large two-story interior",
+                        "structures": "fountain and escalators",
+                    }
+                },
+                "props": {
+                    "prop_phone": {
+                        "prop_id": "prop_phone",
+                        "name": "Phone",
+                        "appearance": "black smartphone",
+                        "use": "active call",
+                    }
+                },
+                "beats": {
+                    "scene_01": {
+                        "beat_id": "scene_01",
+                        "time_of_day": "evening",
+                        "cast_present": ["cast_sarah"],
+                        "primary_location": "loc_mall",
+                        "props_present": ["prop_phone"],
+                        "frame_ids": ["f_001"],
+                    }
+                },
+                "beat_order": ["scene_01"],
+                "frames": {
+                    "f_001": {
+                        "frame_id": "f_001",
+                        "scene_id": "scene_01",
+                        "parent_beat_id": "scene_01",
+                        "sequence_index": 0,
+                        "location_id": "loc_mall",
+                        "cast_visible": [
+                            {
+                                "cast_id": "cast_sarah",
+                                "position": "frame_left",
+                                "depth": "foreground",
+                                "head_facing": "head_facing_right",
+                                "body_facing": "body_facing_toward_camera",
+                                "state": "footlocker_uniform",
+                                "interaction_document": "holding her phone while walking through the mall",
+                            }
+                        ],
+                        "prop_visible": [
+                            {
+                                "prop_id": "prop_phone",
+                                "holder_cast_id": "cast_sarah",
+                                "condition_or_action": "held during call",
+                            }
+                        ],
+                        "dialogue": [
+                            {
+                                "speaker_tag": "Sarah",
+                                "cast_id": "cast_sarah",
+                                "tone_delivery": "hurried",
+                                "text": "I just got off work.",
+                                "text_coordinate": "dlg_001",
+                            }
+                        ],
+                        "background_visual_description": "Crowds move around the fountain.",
+                        "sfx_description": "busy mall chatter",
+                        "atmospheric_sound_description": "fountain spray and footsteps",
+                        "shot_description": "wide tracking shot through the mall",
+                        "lighting": "window sunlight and mall overheads",
+                    }
+                },
+                "frame_order": ["f_001"],
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    plan = _build_skeleton_plan(tmp_path)
+    beats = next(section for section in plan["outlineSections"] if section["kind"] == "beats")
+    cast = next(section for section in plan["outlineSections"] if section["kind"] == "cast")
+
+    assert plan["scenes"][0]["id"] == "scene_01"
+    assert beats["items"][0]["description"] == "Crowds move around the fountain."
+    assert beats["items"][0]["dialogue"] == "Sarah: I just got off work."
+    assert beats["items"][0]["cast"] == ["cast_sarah"]
+    assert beats["items"][0]["props"] == ["prop_phone"]
+    assert cast["items"][0]["eyes"] == "brown eyes"
+    assert cast["items"][0]["variants"][0]["top"] == "red polo"

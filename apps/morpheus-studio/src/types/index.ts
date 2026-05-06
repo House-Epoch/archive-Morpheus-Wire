@@ -124,15 +124,25 @@ export interface SkeletonPlan {
 
 export interface OutlineFrame {
   localFrame: number;
+  frameId?: string;
   description?: string;
   camera?: string;
   shotTypeTag?: string;
+  shotDescription?: string;
+  backgroundVisualDescription?: string;
+  sfxDescription?: string;
+  atmosphericSoundDescription?: string;
+  lighting?: string;
+  emotion?: string;
   locationId?: string;
   cast?: string[];
+  castVisible?: Record<string, unknown>[];
   castVariants?: Record<string, string>;
   props?: string[];
+  propVisible?: Record<string, unknown>[];
   hasDialogue?: boolean;
   dialogue?: string;
+  dialogueLines?: Record<string, unknown>[];
   blocking?: string;
   source?: string;
 }
@@ -308,9 +318,21 @@ export interface SceneGraphNode {
 
 export interface FrameGraphNode {
   scene_id?: string | null;
+  parent_beat_id?: string | null;
   narrative_beat?: string | null;
   source_text?: string | null;
   action_summary?: string | null;
+  cast_visible?: Record<string, unknown>[] | null;
+  cast_ids?: string[] | null;
+  prop_visible?: Record<string, unknown>[] | null;
+  prop_ids?: string[] | null;
+  dialogue?: Record<string, unknown>[] | null;
+  background_visual_description?: string | null;
+  sfx_description?: string | null;
+  atmospheric_sound_description?: string | null;
+  shot_description?: string | null;
+  lighting?: string | null;
+  emotion?: string | null;
   background?: ({ camera_facing?: string | null } & Record<string, unknown>) | null;
   composition?: ({
     shot?: string | null;

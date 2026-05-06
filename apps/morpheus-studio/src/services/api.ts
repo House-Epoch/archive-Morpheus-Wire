@@ -962,9 +962,8 @@ export const WorkspaceAPI = {
     fetchApi(`/api/projects/${projectId}/diagnostics`),
   greenlight: (projectId: string): Promise<Record<string, unknown>> =>
     fetchApi(`/api/projects/${projectId}/greenlight`),
-  // AUDIT-2 follow-up: triggers server-side lift of era +
-  // cultural_grounding from outline_skeleton.md onto narrative_graph.json
-  // for projects shipped before the schema additions. Idempotent.
+  // Compatibility endpoint. The simplified manifest schema writes canonical
+  // fields directly in Stage 1, so the old schema lift is now a no-op.
   refreshSchema: (projectId: string): Promise<{
     applied: boolean;
     counts?: { cast?: number; locations?: number; props?: number };

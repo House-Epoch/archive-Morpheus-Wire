@@ -240,10 +240,12 @@ def _track_xai_usage(
 
 _STAGE1_HINTS = (
     "creative_coordinator",
+    "manifest_agent",
     "director",
 )
 _MULTI_AGENT_HINTS = (
     "creative_coordinator",
+    "manifest_agent",
 )
 
 

@@ -27,6 +27,7 @@ projects/*/
 logs/
 dispatch/
 .codex-runtime/
+output/
 
 # Prompt verifier outputs (runtime generated)
 prompt_composition_verifier_*.md

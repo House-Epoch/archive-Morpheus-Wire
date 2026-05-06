@@ -11,6 +11,8 @@ from PIL import Image
 
 import server
 import workspace_api
+from graph.prompt_assembler import assemble_composite_prompt
+from graph.schema import CastStateVariant
 from graph.store import GraphStore
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
@@ -159,3 +161,20 @@ def test_cast_variant_generation_serializes_prompts_per_cast(tmp_path: Path, mon
     assert len(results) == 3
     assert max_active["cast_a"] == 1
     assert calls.index("cast_a:wet") < calls.index("cast_a:dirty")
+
+
+def test_cast_reference_prompts_forbid_labels_and_extra_people(tmp_path: Path) -> None:
+    module = _load_graph_generate_assets_module()
+    graph = build_live_smoke_graph(tmp_path)
+
+    prompt = assemble_composite_prompt(graph, "cast_nova")["prompt"].lower()
+    variant_prompt = module._variant_edit_prompt(
+        graph.cast["cast_nova"],
+        CastStateVariant(state_tag="rain_drenched", description="rain-drenched jacket and wet hair"),
+    ).lower()
+
+    for text in (prompt, variant_prompt):
+        assert "exactly one person" in text or "single-character" in text
+        assert "no companions" in text
+        assert "readable text" in text
+        assert "nameplate" in text

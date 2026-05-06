@@ -214,19 +214,7 @@ def audit_phase_4_references(project_dir: Path, manifest: dict, graph: dict, rep
                     suggested_action="re-render — likely truncated or error placeholder",
                 ))
 
-        # Era token: identity.era should be non-empty
         identity = cnode.get("identity") or {}
-        era = (identity.get("era") or "").strip()
-        if not era:
-            report.add(Finding(
-                kind="era", severity="fail",
-                artifact=f"cast/{cid}",
-                predicate="identity_era_empty",
-                observed="''",
-                expected=f"era set to match world lock ({world['era'][:60] or 'unset'})",
-                suggested_action="run Stage-2 entity_rep to fill identity.era",
-            ))
-
         # Forbidden-token check on wardrobe + physical descriptions
         wardrobe = (identity.get("wardrobe_description") or "").lower()
         physical = (identity.get("physical_description") or "").lower()
@@ -240,23 +228,6 @@ def audit_phase_4_references(project_dir: Path, manifest: dict, graph: dict, rep
                     expected=f"token absent (consistency_directive forbids it)",
                     suggested_action=f"re-run Stage-2 entity_rep for {cid} with forbidden token reminder",
                 ))
-
-    # Locations + props (lighter checks)
-    for kind, key in (("location", "locations"), ("prop", "props")):
-        for eid, node in (graph.get(key) or {}).items():
-            if not isinstance(node, dict):
-                continue
-            era = (node.get("era") or "").strip()
-            if not era:
-                report.add(Finding(
-                    kind="era", severity="warn",
-                    artifact=f"{kind}/{eid}",
-                    predicate="era_empty",
-                    observed="''",
-                    expected="era set",
-                    suggested_action=f"run Stage-2 entity_rep to fill {kind}.{eid}.era",
-                ))
-
 
 def audit_phase_5_frames(project_dir: Path, manifest: dict, graph: dict, report: AuditReport) -> None:
     """Frame composites + per-frame state coverage + cross-frame continuity."""

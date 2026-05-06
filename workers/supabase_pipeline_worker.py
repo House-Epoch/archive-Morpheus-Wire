@@ -470,6 +470,30 @@ def _worker_project_frame_budget(project_dir: Path) -> int | None:
 
 
 def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
+    manifest_path = project_dir / "creative_output" / "manifest.md"
+    if manifest_path.exists() and manifest_path.stat().st_size > 0:
+        text = manifest_path.read_text(encoding="utf-8", errors="replace")
+        issues: list[str] = []
+        required_patterns = {
+            "///World": r"^///World\b",
+            "///Cast": r"^///Cast\b",
+            "///Location(s)": r"^///Locations?\b",
+            "///Prop(s)": r"^///Props?\b",
+            "///Beat(s)": r"^///Beats?\b",
+            "//:Frame(s)": r"^//:Frames?\b",
+        }
+        for label, pattern in required_patterns.items():
+            if not re.search(pattern, text, flags=re.MULTILINE):
+                issues.append(f"manifest.md missing {label} block")
+
+        frame_count = len(re.findall(r"^//:Frames?\b", text, flags=re.MULTILINE))
+        frame_budget = _worker_project_frame_budget(project_dir)
+        if frame_budget is not None and frame_count != frame_budget:
+            issues.append(
+                f"manifest.md has {frame_count} //:Frame blocks; expected exactly {frame_budget}"
+            )
+        return issues
+
     skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
     if not skeleton_path.exists() or skeleton_path.stat().st_size == 0:
         return ["outline_skeleton.md missing after Stage 1 success"]
@@ -2351,10 +2375,11 @@ async def _run_claimed_job_body(
         await wait_task
         await asyncio.gather(stdout_task, stderr_task)
 
-        if proc.returncode == 0 and target_phase == 1:
+        effective_returncode = int(proc.returncode or 0)
+        if effective_returncode == 0 and target_phase == 1:
             contract_issues = _phase1_skeleton_success_contract_issues(project_dir)
             if contract_issues:
-                proc.returncode = 1
+                effective_returncode = 1
                 contract_summary = (
                     "FAIL: Phase 1 skeleton contract failed after subprocess success: "
                     + "; ".join(contract_issues[:8])
@@ -2369,7 +2394,7 @@ async def _run_claimed_job_body(
                     issues=contract_issues,
                 )
 
-        if proc.returncode == 0:
+        if effective_returncode == 0:
             _clear_successful_job_invalidations(project_dir, target_phase, job_started_at)
             # unlink_uploaded=True keeps the worker's ephemeral disk bounded
             # — media files (4K frames, MP4 clips) get pushed to Supabase
@@ -2544,12 +2569,12 @@ async def _run_claimed_job_body(
                 "worker_job_complete",
                 project_id=project_id,
                 job_key=job_key,
-                return_code=proc.returncode,
+                return_code=effective_returncode,
                 synced=int(sync_result.get("synced") or 0),
                 unlinked=int(sync_result.get("unlinked") or 0),
                 freed_bytes=int(sync_result.get("freed_bytes") or 0),
             )
-        elif proc.returncode in (-15, -2):
+        elif effective_returncode in (-15, -2):
             # Graceful-shutdown requeue. The subprocess was killed by SIGTERM
             # (-15, e.g. Railway rolling deploy or local-dev kill) or SIGINT
             # (-2, Ctrl-C). It is NOT a real failure: the work was simply
@@ -2566,14 +2591,14 @@ async def _run_claimed_job_body(
                 "worker_job_interrupted",
                 project_id=project_id,
                 job_key=job_key,
-                return_code=proc.returncode,
-                signal_name="SIGTERM" if proc.returncode == -15 else "SIGINT",
+                return_code=effective_returncode,
+                signal_name="SIGTERM" if effective_returncode == -15 else "SIGINT",
             )
             interrupt_payload = dict(payload or {})
             interrupt_payload["interrupted_at"] = _utc_iso()
             interrupt_payload["interrupted_by"] = WORKER_NAME
             interrupt_payload["interrupt_signal"] = (
-                "SIGTERM" if proc.returncode == -15 else "SIGINT"
+                "SIGTERM" if effective_returncode == -15 else "SIGINT"
             )
             # Preserve the worker_origin tag and correlation_id so the
             # next claim by the same worker class lands on the same row
@@ -2601,7 +2626,7 @@ async def _run_claimed_job_body(
                         usage_handle,
                         status="interrupted",
                         metadata={
-                            "exit_code": proc.returncode,
+                            "exit_code": effective_returncode,
                             "interrupt_signal": interrupt_payload["interrupt_signal"],
                         },
                     )
@@ -2662,7 +2687,7 @@ async def _run_claimed_job_body(
                 "signature_history": sorted(prior_sigs)[-20:],  # cap size
                 "last_failure_at": _utc_iso(),
                 "last_worker": WORKER_NAME,
-                "last_exit_code": int(proc.returncode or 0),
+                "last_exit_code": effective_returncode,
             }
             failure_payload["circuit_breaker"] = breaker_state
             # Pillar 2.4D — classify the failure and fingerprint any
@@ -2673,7 +2698,7 @@ async def _run_claimed_job_body(
             # is populated only for pydantic_validation and may be None when
             # the stderr format doesn't match the v2 header regex.
             failure_cause = _classify_failure_cause(
-                stderr_tail, int(proc.returncode or 0), stdout_tail
+                stderr_tail, effective_returncode, stdout_tail
             )
             failure_detail: dict[str, str | None] | None = None
             if failure_cause == "pydantic_validation":
@@ -2726,7 +2751,7 @@ async def _run_claimed_job_body(
                     failure_message = detail
             else:
                 failure_message = (
-                    f"Pipeline job failed (exit {proc.returncode}, {failure_cause})"
+                    f"Pipeline job failed (exit {effective_returncode}, {failure_cause})"
                 )
                 if stderr_summary:
                     failure_message = f"{failure_message}: {stderr_summary}"
@@ -2747,7 +2772,7 @@ async def _run_claimed_job_body(
                         usage_handle,
                         status="failed",
                         metadata={
-                            "exit_code": proc.returncode,
+                            "exit_code": effective_returncode,
                             "stderr_signature": new_signature,
                             "same_failure_count": same_count,
                             "failure_cause": failure_cause,
@@ -2761,7 +2786,7 @@ async def _run_claimed_job_body(
                 "worker_job_failed",
                 project_id=project_id,
                 job_key=job_key,
-                return_code=proc.returncode,
+                return_code=effective_returncode,
                 stderr_signature=new_signature,
                 same_failure_count=same_count,
                 failure_cause=failure_cause,
@@ -2783,7 +2808,7 @@ async def _run_claimed_job_body(
                     error_type=failure_cause,
                     message=failure_message[:1000],
                     details={
-                        "return_code": int(proc.returncode or 0),
+                        "return_code": effective_returncode,
                         "stderr_signature": new_signature,
                         "stderr_tail_summary": stderr_tail_snippet[:2000] or None,
                         "stdout_tail_summary": stdout_tail_snippet[:2000] or None,

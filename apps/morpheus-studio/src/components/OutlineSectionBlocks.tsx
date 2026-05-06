@@ -92,6 +92,13 @@ function renderItem(
     'variants',
     'sublocations',
     'directionalViews',
+    'castVisible',
+    'propVisible',
+    'dialogueLines',
+    'shotDescription',
+    'backgroundVisualDescription',
+    'sfxDescription',
+    'atmosphericSoundDescription',
     'focusName',
     'focusType',
     'focusContext',
@@ -117,11 +124,15 @@ function renderItem(
   const summaryExit = textValue(item.exit);
   const beatFrame = textValue(item.localFrame) || String(index + 1);
   const beatScene = textValue(item.sceneNumber);
-  const beatDescription = textValue(item.description) || textValue(item.camera);
+  const beatDescription =
+    textValue(item.description) ||
+    textValue(item.backgroundVisualDescription) ||
+    textValue(item.shotDescription) ||
+    textValue(item.camera);
   const beatDialogue =
     fullDialogueForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames) ||
     textValue(item.dialogue);
-  const beatShot = textValue(item.shotTypeTag);
+  const beatShot = textValue(item.shotDescription) || textValue(item.shotTypeTag);
   const beatLocation = textValue(item.locationId);
   const beatCast = textValue(item.cast);
   const beatBlocking = textValue(item.blocking);
@@ -133,7 +144,7 @@ function renderItem(
   ) : section.kind === 'beats' ? (
     <div className="outline-event-card">
       <div className="outline-event-topline">
-        <span>{beatScene ? `S${beatScene}` : 'Scene'}</span>
+        <span>{beatScene ? `B${beatScene}` : 'Beat'}</span>
         <strong>F{beatFrame}</strong>
         {beatShot ? <em>{beatShot}</em> : null}
       </div>

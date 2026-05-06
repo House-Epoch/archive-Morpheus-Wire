@@ -983,7 +983,8 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
     approvals = workspace_state.get("approvals") or {}
     creative_output = project_dir / "creative_output" / "creative_output.md"
     skeleton = project_dir / "creative_output" / "outline_skeleton.md"
-    has_skeleton = skeleton.exists() or creative_output.exists()
+    manifest_doc = project_dir / "creative_output" / "manifest.md"
+    has_skeleton = skeleton.exists() or creative_output.exists() or manifest_doc.exists()
     reference_expected = expected_reference_entity_count(manifest, graph)
     reference_ready = count_completed_reference_assets(manifest, graph)
     has_reference_assets = reference_expected > 0 and reference_ready >= reference_expected
@@ -1045,6 +1046,8 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
             phase_2_complete=phase_2_complete,
             phase_3_complete=phase_3_complete,
             pre_assets_approved=pre_assets_approved,
+            has_submitted_concept=has_submitted_concept,
+            phase_1_started=phase_1_started,
         )
         if dirty_status is not None:
             return {"status": dirty_status, "progress": progress}

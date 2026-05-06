@@ -163,10 +163,12 @@ SERVER_POLL_INTERVAL = 1   # seconds between /health polls
 
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL
 PHASE_1_OUTLINE_MODEL = DEFAULT_STAGE1_REASONING_MODEL
+PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4.20-multi-agent-0309")
 PHASE_1_HEALER_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-4.20-multi-agent-0309")
 PHASE_2_PROSE_MODEL = DEFAULT_REASONING_MODEL
 PHASE_2_HEALER_MODEL = os.getenv("MORPHEUSWIRE_PHASE2_HEALER_MODEL", "grok-4.20-multi-agent-0309")
 REBUILD_GRAPH = False  # Set to True via --rebuild-graph flag to force Phase 3a parser to overwrite an existing narrative_graph.json (ops escape hatch; see docs/inspections/graph_state_persistence_2026-04-23.md §Fix 2).
+MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
 
 # Exit code emitted when the Phase 3C circuit breaker fires a hard halt.
 # Distinct from generic failure (1) so orchestrators / CI can identify
@@ -220,8 +222,8 @@ def _with_repo_pythonpath(env: dict[str, str]) -> dict[str, str]:
 # Phase names for reporting
 PHASE_NAMES = {
     0: "Onboard",
-    1: "Creative Outline",
-    2: "Creative Writer Parallel (REP)",
+    1: "Manifest Agent",
+    2: "Manifest Compatibility Checkpoint",
     3: "Graphing",
     4: "Reference Image Populate",
     5: "Frame Generation",
@@ -1101,12 +1103,21 @@ def _project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
             node = registry.get(entity_id) or {}
             identity = node.get("identity") or {}
             name = node.get("display_name") or node.get("name") or entity_id
-            description = (
-                node.get("description")
-                or identity.get("physical_description")
-                or identity.get("wardrobe_description")
-                or node.get("personality")
-                or ""
+            description = " ".join(
+                str(part).strip()
+                for part in (
+                    identity.get("head"),
+                    identity.get("eyes"),
+                    identity.get("hair"),
+                    identity.get("face"),
+                    identity.get("skin"),
+                    identity.get("build"),
+                    identity.get("stature"),
+                    identity.get("upperbody"),
+                    identity.get("lowerbody"),
+                    node.get("personality"),
+                )
+                if str(part or "").strip()
             )
             image_rel = _find_existing_rel_path(
                 project_dir,
@@ -1116,7 +1127,17 @@ def _project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
             registry = graph.get("locations") or {}
             node = registry.get(entity_id) or {}
             name = node.get("name") or entity_id
-            description = node.get("description") or node.get("atmosphere") or ""
+            description = " ".join(
+                str(part).strip()
+                for part in (
+                    node.get("description"),
+                    node.get("size"),
+                    node.get("structures"),
+                    node.get("appearance"),
+                    node.get("views"),
+                )
+                if str(part or "").strip()
+            )
             image_rel = _find_existing_rel_path(
                 project_dir,
                 [
@@ -1128,7 +1149,15 @@ def _project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
             registry = graph.get("props") or {}
             node = registry.get(entity_id) or {}
             name = node.get("name") or entity_id
-            description = node.get("description") or node.get("narrative_significance") or ""
+            description = " ".join(
+                str(part).strip()
+                for part in (
+                    node.get("description"),
+                    node.get("appearance"),
+                    node.get("use"),
+                )
+                if str(part or "").strip()
+            )
             image_rel = _find_existing_rel_path(
                 project_dir,
                 [
@@ -2982,6 +3011,7 @@ _PHASE1_STRUCTURED_CAST_REFERENCE_FIELDS = {
     "speaker_id",
 }
 _ORDINAL_CAST_ROLE_TOKENS = {
+    "alpha",
     "anchor",
     "announcer",
     "cadet",
@@ -2995,6 +3025,15 @@ _ORDINAL_CAST_ROLE_TOKENS = {
     "technician",
     "worker",
 }
+
+
+def _is_allowed_numbered_cast_name(name: str) -> bool:
+    tokens = [token for token in re.split(r"\s+", (name or "").strip().lower()) if token]
+    return (
+        len(tokens) == 2
+        and tokens[0] in _ORDINAL_CAST_ROLE_TOKENS
+        and tokens[1].isdigit()
+    )
 
 
 def _is_aggregate_cast_identifier(cast_id: str) -> bool:
@@ -3036,14 +3075,9 @@ def _suspicious_cast_name_reasons(name: str) -> list[str]:
     if not lowered:
         return ["empty"]
     reasons: list[str] = []
-    tokens = [token for token in re.split(r"\s+", lowered) if token]
-    has_allowed_ordinal_role = (
-        len(tokens) == 2
-        and tokens[0] in _ORDINAL_CAST_ROLE_TOKENS
-        and tokens[1].isdigit()
-    )
-    if any(char.isdigit() for char in lowered) and not has_allowed_ordinal_role:
+    if any(char.isdigit() for char in lowered) and not _is_allowed_numbered_cast_name(lowered):
         reasons.append("contains digits")
+    tokens = [token for token in re.split(r"\s+", lowered) if token]
     if len(tokens) >= 2 and tokens[-1] in _CAST_LOCATION_SUFFIXES:
         reasons.append("ends with location-like token")
     return reasons
@@ -3051,6 +3085,9 @@ def _suspicious_cast_name_reasons(name: str) -> list[str]:
 
 def quality_gate_phase_1(base: Path) -> list[str]:
     """Validate Phase 1 Creative Outline outputs."""
+    if _single_manifest_mode_enabled():
+        return _manifest_document_issues(base)
+
     issues: list[str] = []
     skeleton = base / "creative_output" / "outline_skeleton.md"
     if not skeleton.exists():
@@ -3099,6 +3136,9 @@ def _phase2_drop_removed_pose_issues(issues: list[str]) -> list[str]:
 
 def quality_gate_phase_2(base: Path) -> list[str]:
     """Validate Phase 2 prose outputs. Returns list of failure reasons (empty = pass)."""
+    if _single_manifest_mode_enabled():
+        return _manifest_document_issues(base)
+
     issues = []
     output_size = _project_output_size(base)
     min_scene_drafts = 1 if output_size == "short" else 2
@@ -3514,7 +3554,7 @@ def quality_gate_phase_3(base: Path) -> list[str]:
             )
 
         suspicious_cast_names: list[str] = []
-        seen_cast_tokens: dict[str, str] = {}
+        seen_cast_tokens: dict[str, tuple[str, str]] = {}
         near_duplicate_cast_names: list[str] = []
         for cast_id, cast_node in sorted(graph.cast.items()):
             display_name = getattr(cast_node, "display_name", None) or cast_node.name
@@ -3524,13 +3564,20 @@ def quality_gate_phase_3(base: Path) -> list[str]:
             compact = re.sub(r"[^a-z0-9]+", "", display_name.lower())
             if not compact:
                 continue
-            for seen_compact, seen_cast_id in seen_cast_tokens.items():
+            for seen_compact, (seen_cast_id, seen_display_name) in seen_cast_tokens.items():
                 if compact == seen_compact or _edit_distance_le_one(compact, seen_compact):
+                    current_numbered = _is_allowed_numbered_cast_name(display_name)
+                    seen_numbered = _is_allowed_numbered_cast_name(seen_display_name)
+                    if current_numbered and seen_numbered:
+                        current_role = display_name.strip().lower().split()[0]
+                        seen_role = seen_display_name.strip().lower().split()[0]
+                        if current_role == seen_role:
+                            continue
                     near_duplicate_cast_names.append(
                         f"{seen_cast_id} and {cast_id} have near-duplicate display names"
                     )
                     break
-            seen_cast_tokens.setdefault(compact, cast_id)
+            seen_cast_tokens.setdefault(compact, (cast_id, display_name))
 
         if suspicious_cast_names:
             issues.append(
@@ -3805,6 +3852,9 @@ def _dedupe_issues(items: list[str]) -> list[str]:
 
 
 def _phase_1_reuse_issues(project_dir: Path) -> list[str]:
+    if _single_manifest_mode_enabled():
+        return _dedupe_issues(_manifest_document_issues(project_dir))
+
     state = _scan_phase_1_state(project_dir)
     issues: list[str] = []
     if not state["skeleton_exists"]:
@@ -3816,6 +3866,9 @@ def _phase_1_reuse_issues(project_dir: Path) -> list[str]:
 
 
 def _phase_2_reuse_issues(project_dir: Path) -> list[str]:
+    if _single_manifest_mode_enabled():
+        return _dedupe_issues(_manifest_document_issues(project_dir))
+
     state = _scan_phase_1_state(project_dir)
     issues: list[str] = []
     if not state["skeleton_exists"]:
@@ -6160,6 +6213,782 @@ def _restore_phase_1_from_matching_project(project_dir: Path) -> Path | None:
     return candidate
 
 
+def _single_manifest_mode_enabled() -> bool:
+    return os.getenv("MORPHEUSWIRE_SINGLE_STAGE_MANIFEST", "1").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+        "off",
+    }
+
+
+def _manifest_doc_path(project_dir: Path) -> Path:
+    return project_dir / MANIFEST_DOC_REL
+
+
+_MANIFEST_CANONICAL_MAIN_NODES = {
+    "world": "World",
+    "cast": "Cast",
+    "locations": "Locations",
+    "location": "Locations",
+    "props": "Props",
+    "prop": "Props",
+    "beats": "Beats",
+    "beat": "Beats",
+}
+
+
+_MANIFEST_CANONICAL_CHILD_NODES = {
+    "state": "State",
+    "states": "State",
+    "sub_location": "Sub_Locations",
+    "sub_locations": "Sub_Locations",
+    "sublocation": "Sub_Locations",
+    "sublocations": "Sub_Locations",
+    "principle": "Principles",
+    "principles": "Principles",
+    "frame": "Frames",
+    "frames": "Frames",
+}
+
+
+_MANIFEST_CANONICAL_FIELDS = {
+    "id": "id",
+    "name": "name",
+    "title": "title",
+    "age": "age",
+    "gender": "gender",
+    "description": "description",
+    "world_description": "description",
+    "world_descriptions": "description",
+    "visuals": "visuals",
+    "culture": "culture",
+    "rules": "rules",
+    "capabilities": "capabilities",
+    "capabilites": "capabilities",
+    "head": "head",
+    "build": "build",
+    "clothing": "clothing",
+    "size": "size",
+    "structures": "structures",
+    "structure": "structure",
+    "appearance": "appearance",
+    "views": "views",
+    "directional_views": "views",
+    "use": "use",
+    "operation": "operation",
+    "time_of_day": "time_of_day",
+    "cast_present": "cast_present",
+    "primary_location": "primary_location",
+    "props_present": "props_present",
+    "cast_visible": "cast_visible",
+    "location": "location",
+    "props": "props",
+    "prop": "props",
+    "dialogue": "dialogue",
+    "dialog": "dialogue",
+    "background": "background_visual_description",
+    "background_visual": "background_visual_description",
+    "background_visual_description": "background_visual_description",
+    "shot": "shot_description",
+    "shot_description": "shot_description",
+    "lighting": "lighting",
+    "era": "era",
+}
+
+
+def _manifest_gate_norm_key(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", (value or "").strip().lower()).strip("_")
+
+
+def _manifest_canonical_key(value: str, mapping: dict[str, str]) -> str:
+    normalized = _manifest_gate_norm_key(value)
+    return mapping.get(normalized, normalized)
+
+
+def _canonicalize_manifest_language(text: str) -> str:
+    """Normalize manifest-language spelling before syntax gates parse it.
+
+    The parser remains case-tolerant, but the authored `manifest.md` should be
+    stable enough for humans, UI review, and model training. Main/embedded
+    nodes keep the user-facing Pascal_Snake form; fields are lower_snake_case.
+    """
+    lines: list[str] = []
+    for raw_line in (text or "").splitlines():
+        stripped = raw_line.lstrip()
+        indent = raw_line[: len(raw_line) - len(stripped)]
+
+        if stripped.startswith("///"):
+            body = stripped[3:].strip()
+            match = re.match(r"([A-Za-z][A-Za-z0-9_\-\s]*?)(\s+/:.*|:.*|\s.*|$)", body)
+            if match:
+                node = match.group(1).strip()
+                rest = match.group(2) or ""
+                canonical = _MANIFEST_CANONICAL_MAIN_NODES.get(_manifest_gate_norm_key(node))
+                if canonical:
+                    lines.append(f"{indent}///{canonical}{rest.rstrip()}")
+                    continue
+
+        if stripped.startswith("//:"):
+            body = stripped[3:].strip()
+            match = re.match(r"([A-Za-z][A-Za-z0-9_\-\s]*?)(\s+/:.*|:.*|\s.*|$)", body)
+            if match:
+                node = match.group(1).strip()
+                rest = match.group(2) or ""
+                canonical = _MANIFEST_CANONICAL_CHILD_NODES.get(_manifest_gate_norm_key(node))
+                if canonical:
+                    lines.append(f"{indent}//:{canonical}{rest.rstrip()}")
+                    continue
+
+        if stripped.startswith("/:"):
+            body = stripped[2:].strip()
+            left, sep, value = body.partition("=")
+            parts = [part.strip() for part in left.split("::")]
+            if parts and parts[0]:
+                field = _manifest_canonical_key(parts[0], _MANIFEST_CANONICAL_FIELDS)
+                left = "::".join([field, *parts[1:]])
+                lines.append(f"{indent}/:{left}{sep}{value}" if sep else f"{indent}/:{left}")
+                continue
+
+        lines.append(raw_line.rstrip())
+
+    output = "\n".join(lines).strip()
+    return output + ("\n" if output else "")
+
+
+def _manifest_gate_entity_id(value: str, prefix: str) -> str:
+    normalized = _manifest_gate_norm_key(value)
+    if not normalized:
+        return ""
+    return normalized if normalized.startswith(prefix + "_") else f"{prefix}_{normalized}"
+
+
+def _manifest_gate_field(line: str) -> tuple[str, list[str], str]:
+    body = line.strip()[2:].strip() if line.strip().startswith("/:") else line.strip()
+    left, sep, value = body.partition("=")
+    parts = [part.strip() for part in left.split("::") if part.strip()]
+    key = _manifest_gate_norm_key(parts[0] if parts else "")
+    tags = parts[1:]
+    return key, tags, value.strip() if sep else ""
+
+
+def _manifest_contract_issues(text: str) -> list[str]:
+    """Strict manifest-language gate for Stage 1 single-document output.
+
+    The parser can sometimes recover from malformed manifest language by
+    auto-creating referenced nodes or inferring variants later. That recovery is
+    useful operationally, but Stage 1 training should reject those patterns so
+    the Manifest Agent learns the contract directly.
+    """
+    issues: list[str] = []
+    declared_cast: set[str] = set()
+    declared_locations: set[str] = set()
+    declared_props: set[str] = set()
+    cast_states: dict[str, set[str]] = {}
+    removed_manifest_fields = {
+        "entry",
+        "exit",
+        "cultural_grounding",
+        "material_palette",
+        "architecture_keywords",
+        "flora",
+        "time_of_day_variants",
+        "scene_staging",
+        "emotional_arc",
+        "tension_delta",
+        "prompt_metadata",
+        "storage_metadata",
+        "generated_media_paths",
+        "image_path",
+        "reference_image_path",
+        "media_path",
+        "status",
+    }
+
+    current_main = ""
+    current_child = ""
+    current_cast_id = ""
+    current_location_id = ""
+    current_prop_id = ""
+
+    for line_no, raw_line in enumerate(text.splitlines(), start=1):
+        line = raw_line.strip()
+        if not line:
+            continue
+
+        if re.match(r"^/:\s*(?:Principles|State|States|Sub[_\s-]*Locations?)\b", line, flags=re.IGNORECASE):
+            issues.append(
+                f"line {line_no}: embedded node '{line}' uses /:; use //: for embedded nodes"
+            )
+
+        if line.startswith("///"):
+            body = line[3:].strip()
+            body = body.split("/:", 1)[0].strip()
+            kind = _manifest_gate_norm_key(body.split()[0] if body else "")
+            if kind.startswith("cast"):
+                current_main = "cast"
+            elif kind.startswith("location"):
+                current_main = "location"
+            elif kind.startswith("prop"):
+                current_main = "prop"
+            else:
+                current_main = kind
+            current_child = ""
+            current_cast_id = ""
+            current_location_id = ""
+            current_prop_id = ""
+            continue
+
+        if line.startswith("//:"):
+            current_child = _manifest_gate_norm_key(line[3:].strip())
+            continue
+
+        if not line.startswith("/:"):
+            continue
+
+        key, _tags, value = _manifest_gate_field(line)
+        if key in removed_manifest_fields or key.startswith("directing"):
+            issues.append(f"line {line_no}: /:{key} is not part of the simplified manifest contract")
+        if key == "era" and current_main in {"cast", "location", "prop"}:
+            issues.append(f"line {line_no}: per-entity /:era is not part of the simplified manifest contract")
+        if key != "id" or not value:
+            continue
+        if current_main == "cast" and not current_child:
+            current_cast_id = _manifest_gate_entity_id(value, "cast")
+            declared_cast.add(current_cast_id)
+            cast_states.setdefault(current_cast_id, set()).add("base")
+        elif current_main == "cast" and current_child == "state" and current_cast_id:
+            cast_states.setdefault(current_cast_id, set()).add(_manifest_gate_norm_key(value))
+        elif current_main == "location" and not current_child:
+            current_location_id = _manifest_gate_entity_id(value, "loc")
+            declared_locations.add(current_location_id)
+        elif current_main == "location" and current_child in {"sub_locations", "sub_location", "sublocations"}:
+            declared_locations.add(_manifest_gate_entity_id(value, "loc"))
+        elif current_main == "prop" and not current_child:
+            current_prop_id = _manifest_gate_entity_id(value, "prop")
+            declared_props.add(current_prop_id)
+
+    in_frame = False
+    for line_no, raw_line in enumerate(text.splitlines(), start=1):
+        line = raw_line.strip()
+        if not line:
+            continue
+        if re.match(r"^(?:---)?Frame\b|^//:\s*Frames?\b", line, flags=re.IGNORECASE):
+            in_frame = True
+            continue
+        if line.startswith("///") or re.match(r"^(?:--)?Beat\b", line, flags=re.IGNORECASE):
+            in_frame = False
+            continue
+        if not line.startswith("/:"):
+            continue
+
+        key, tags, _value = _manifest_gate_field(line)
+        if key in {"cast_present", "cast_visible", "dialogue"}:
+            if not tags:
+                issues.append(f"line {line_no}: /:{key} missing cast id tag")
+                continue
+            cast_id = _manifest_gate_entity_id(tags[0], "cast")
+            if tags[0] != cast_id:
+                issues.append(f"line {line_no}: /:{key} must use canonical cast id, got '{tags[0]}'")
+            if cast_id not in declared_cast:
+                issues.append(f"line {line_no}: /:{key} references undeclared cast '{cast_id}'")
+
+        if key == "cast_present":
+            for tag in tags:
+                cast_id = _manifest_gate_entity_id(tag, "cast")
+                if cast_id not in declared_cast:
+                    issues.append(f"line {line_no}: /:cast_present references undeclared cast '{cast_id}'")
+
+        if key == "cast_visible":
+            if len(tags) > 1 and _manifest_gate_norm_key(tags[1]).startswith("cast_"):
+                issues.append(
+                    f"line {line_no}: /:cast_visible groups multiple cast ids; write one /:cast_visible line per cast"
+                )
+            if len(tags) < 6:
+                issues.append(f"line {line_no}: /:cast_visible has {len(tags)} tag(s); expected 6 ordered tags")
+            else:
+                cast_id = _manifest_gate_entity_id(tags[0], "cast")
+                state_id = _manifest_gate_norm_key(tags[5])
+                if state_id and state_id != "base" and state_id not in cast_states.get(cast_id, set()):
+                    issues.append(
+                        f"line {line_no}: /:cast_visible uses undeclared state '{state_id}' for '{cast_id}'"
+                    )
+
+        if key in {"primary_location", "location"}:
+            if not tags:
+                issues.append(f"line {line_no}: /:{key} missing location id tag")
+                continue
+            if len(tags) != 1:
+                issues.append(
+                    f"line {line_no}: /:{key} must use exactly one declared location id, got {len(tags)} tags"
+                )
+            location_id = _manifest_gate_entity_id(tags[0], "loc")
+            if location_id not in declared_locations:
+                issues.append(f"line {line_no}: /:{key} references undeclared location '{location_id}'")
+
+        if key == "props_present":
+            if in_frame:
+                issues.append(f"line {line_no}: /:props_present is beat-level only; use /:props inside frames")
+            for tag in tags:
+                prop_id = _manifest_gate_entity_id(tag, "prop")
+                if prop_id not in declared_props:
+                    issues.append(f"line {line_no}: /:props_present references undeclared prop '{prop_id}'")
+
+        if key in {"props", "prop"}:
+            if not tags:
+                issues.append(f"line {line_no}: /:props missing prop id tag")
+                continue
+            prop_id = _manifest_gate_entity_id(tags[0], "prop")
+            if prop_id not in declared_props:
+                issues.append(f"line {line_no}: /:props references undeclared prop '{prop_id}'")
+
+    return _dedupe_issues(issues)
+
+
+def _manifest_document_issues(project_dir: Path) -> list[str]:
+    path = _manifest_doc_path(project_dir)
+    issues: list[str] = []
+    if not path.exists():
+        return ["creative_output/manifest.md missing"]
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        return [f"creative_output/manifest.md unreadable: {exc}"]
+
+    stripped = text.strip()
+    if len(stripped) < 1000:
+        issues.append(f"creative_output/manifest.md too small ({path.stat().st_size} bytes)")
+    if not re.search(r"^///\s*World\b|^///SETTING:", text, flags=re.MULTILINE | re.IGNORECASE):
+        issues.append("creative_output/manifest.md missing ///World")
+    if not re.search(r"^///\s*Cast(?:\b|_)|^///CAST:", text, flags=re.MULTILINE | re.IGNORECASE):
+        issues.append("creative_output/manifest.md missing ///Cast nodes")
+    if not re.search(r"^///\s*Locations?(?:\b|_)|^///LOCATION:", text, flags=re.MULTILINE | re.IGNORECASE):
+        issues.append("creative_output/manifest.md missing ///Location nodes")
+    if not re.search(r"^///\s*Beats?\b|^--Beat\b|^///SCENE:", text, flags=re.MULTILINE | re.IGNORECASE):
+        issues.append("creative_output/manifest.md missing ///Beats sections")
+    if not re.search(r"^---Frame\b|^//:\s*Frames?\b|^///\s+", text, flags=re.MULTILINE | re.IGNORECASE):
+        issues.append("creative_output/manifest.md missing frame sections")
+    if "/:" not in text:
+        issues.append("creative_output/manifest.md missing /: field syntax")
+    expected_frame_budget = _project_frame_budget(project_dir)
+    authored_frame_count = len(
+        re.findall(r"^(?:---Frame\b|//:\s*Frames?\b)", text, flags=re.MULTILINE | re.IGNORECASE)
+    )
+    if expected_frame_budget is not None and authored_frame_count != expected_frame_budget:
+        issues.append(
+            "creative_output/manifest.md frame count "
+            f"{authored_frame_count} does not match frameBudget {expected_frame_budget}"
+        )
+    for line_no, raw_line in enumerate(text.splitlines(), start=1):
+        line = raw_line.strip()
+        if not line:
+            continue
+        if (
+            line.startswith(("///", "//:", "/:"))
+            or re.match(r"^(?:--)?Beat\b", line, flags=re.IGNORECASE)
+            or re.match(r"^(?:---)?Frame\b", line, flags=re.IGNORECASE)
+            or line.startswith("```")
+        ):
+            continue
+        issues.append(
+            f"line {line_no}: non-manifest prose is not allowed; write a complete //:Frames block instead"
+        )
+    issues.extend(_manifest_contract_issues(_canonicalize_manifest_language(text)))
+    return _dedupe_issues(issues)
+
+
+def _manifest_repair_display_name(entity_id: str, prefix: str) -> str:
+    raw = _manifest_gate_norm_key(entity_id).removeprefix(prefix + "_")
+    return " ".join(part.capitalize() for part in raw.split("_") if part) or entity_id
+
+
+def _manifest_repair_context_snippets(text: str, entity_id: str) -> list[str]:
+    """Collect nearby frame language for a referenced id before closure repair."""
+    snippets: list[str] = []
+    frame_blocks = re.split(r"(?=^//:\s*Frames?\b)", text or "", flags=re.MULTILINE | re.IGNORECASE)
+    contextual_fields = {
+        "cast_visible",
+        "dialogue",
+        "background_visual_description",
+        "shot_description",
+        "lighting",
+        "location",
+        "props",
+        "props_present",
+        "primary_location",
+    }
+    for block in frame_blocks:
+        if entity_id not in block:
+            continue
+        for raw_line in block.splitlines():
+            line = raw_line.strip()
+            if not line.startswith("/:"):
+                continue
+            key, tags, value = _manifest_gate_field(line)
+            if key not in contextual_fields:
+                continue
+            if entity_id not in line and key not in {"background_visual_description", "shot_description", "lighting"}:
+                continue
+            label = key.replace("_", " ")
+            tag_text = " ".join(tag.replace("_", " ") for tag in tags if tag and tag != entity_id)
+            value_text = (value or "").replace("_", " ")
+            snippet = re.sub(r"\s+", " ", f"{label}: {tag_text} {value_text}").strip(" ;")
+            if snippet and snippet not in snippets:
+                snippets.append(snippet)
+            if len(snippets) >= 8:
+                return snippets
+    return snippets
+
+
+def _manifest_repair_summary(snippets: list[str], fallback: str) -> str:
+    if not snippets:
+        return fallback
+    summary = "; ".join(snippets[:3])
+    return summary[:500].rstrip(" ;") or fallback
+
+
+def _manifest_repair_closure(project_dir: Path, issues: list[str]) -> dict[str, int]:
+    """Add minimal declarations for referenced-but-undeclared manifest ids.
+
+    This is a last-mile graph closure repair, not a creative rewrite. It only
+    handles ids that are already referenced by valid beat/frame fields and that
+    the gate reports as undeclared.
+    """
+    missing_cast: set[str] = set()
+    missing_locations: set[str] = set()
+    missing_props: set[str] = set()
+    for issue in issues:
+        match = re.search(r"undeclared cast '([^']+)'", issue)
+        if match:
+            missing_cast.add(_manifest_gate_entity_id(match.group(1), "cast"))
+            continue
+        match = re.search(r"undeclared location '([^']+)'", issue)
+        if match:
+            missing_locations.add(_manifest_gate_entity_id(match.group(1), "loc"))
+            continue
+        match = re.search(r"undeclared prop '([^']+)'", issue)
+        if match:
+            missing_props.add(_manifest_gate_entity_id(match.group(1), "prop"))
+
+    manifest_path = _manifest_doc_path(project_dir)
+    if not manifest_path.exists() or not (missing_cast or missing_locations or missing_props):
+        return {"cast": 0, "locations": 0, "props": 0}
+
+    text = manifest_path.read_text(encoding="utf-8", errors="replace")
+    existing = set(re.findall(r"^/:id=([a-z0-9_]+)\s*$", text, flags=re.MULTILINE))
+    missing_cast.difference_update(existing)
+    missing_locations.difference_update(existing)
+    missing_props.difference_update(existing)
+    if not (missing_cast or missing_locations or missing_props):
+        return {"cast": 0, "locations": 0, "props": 0}
+
+    blocks: list[str] = []
+    for cast_id in sorted(missing_cast):
+        name = _manifest_repair_display_name(cast_id, "cast")
+        snippets = _manifest_repair_context_snippets(text, cast_id)
+        context = _manifest_repair_summary(
+            snippets,
+            f"{name} appears in the referenced frame action and must remain visually consistent with the source context.",
+        )
+        blocks.extend(
+            [
+                "///Cast",
+                f"/:id={cast_id}",
+                f"/:name={name}",
+                "/:age=source_implied",
+                "/:gender=source_implied",
+                f"/:description={context}",
+                f"/:head::eyes=source consistent eyes for {name} ::hair=source consistent hair for {name} ::face=face continuity drawn from referenced frame context",
+                f"/:build::stature=source consistent stature for {name} ::upperbody=role appropriate upper-body silhouette ::lowerbody=role appropriate lower-body stance",
+                "//:State",
+                "/:id=base",
+                f"/:description={name}'s base appearance follows the same referenced frame context: {context}",
+                "/:clothing::top=source consistent top ::bottom=source consistent bottom ::accessory=source consistent accessory ::condition=continuity consistent",
+                "",
+            ]
+        )
+
+    for loc_id in sorted(missing_locations):
+        name = _manifest_repair_display_name(loc_id, "loc")
+        snippets = _manifest_repair_context_snippets(text, loc_id)
+        context = _manifest_repair_summary(
+            snippets,
+            f"{name} is the declared environment for the referenced frame action.",
+        )
+        blocks.extend(
+            [
+                "///Locations",
+                f"/:id={loc_id}",
+                f"/:name={name}",
+                f"/:size=scale implied by frame action in {name}",
+                f"/:structures=visible structures inferred from referenced frame context: {context}",
+                f"/:appearance={context}",
+                f"/:views::north_facing=primary approach into {name} ::south_facing=deep view through {name} action space ::east_facing=active subject side of {name} ::west_facing=reaction side of {name}",
+                "",
+            ]
+        )
+
+    for prop_id in sorted(missing_props):
+        name = _manifest_repair_display_name(prop_id, "prop")
+        snippets = _manifest_repair_context_snippets(text, prop_id)
+        context = _manifest_repair_summary(
+            snippets,
+            f"{name} is visible or used in the referenced frame action.",
+        )
+        blocks.extend(
+            [
+                "///Props",
+                f"/:id={prop_id}",
+                f"/:name={name}",
+                f"/:appearance={context}",
+                f"/:use={name} participates in the referenced frame action: {context}",
+                "//:State",
+                "/:id=base",
+                f"/:appearance={name} in the visible state implied by frame context.",
+                f"/:use={name} follows the referenced frame action.",
+                "",
+            ]
+        )
+
+    insertion = "\n".join(blocks).strip() + "\n\n"
+    match = re.search(r"^///\s*Beats?\b", text, flags=re.MULTILINE | re.IGNORECASE)
+    if match:
+        repaired = text[: match.start()].rstrip() + "\n\n" + insertion + text[match.start():].lstrip()
+    else:
+        repaired = text.rstrip() + "\n\n" + insertion
+    manifest_path.write_text(_canonicalize_manifest_language(repaired), encoding="utf-8")
+    return {
+        "cast": len(missing_cast),
+        "locations": len(missing_locations),
+        "props": len(missing_props),
+    }
+
+
+def _manifest_doc_ready(project_dir: Path) -> bool:
+    return not _manifest_document_issues(project_dir)
+
+
+def _strip_manifest_response_fences(raw: str) -> str:
+    text = (raw or "").strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines and lines[0].strip().startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip().startswith("```"):
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
+    first_indices = [
+        idx
+        for token in ("///World", "///SETTING:", "///Cast", "///CAST:", "///Beats", "--Beat")
+        if (idx := text.find(token)) >= 0
+    ]
+    if first_indices:
+        text = text[min(first_indices):].strip()
+    return text + ("\n" if text and not text.endswith("\n") else "")
+
+
+def _read_manifest_agent_source_inputs(project_dir: Path) -> str:
+    source_dir = project_dir / "source_files"
+    onboarding = _read_onboarding_config(project_dir)
+    sections: list[str] = []
+
+    onboarding_path = source_dir / "onboarding_config.json"
+    if onboarding_path.exists():
+        sections.append(
+            "## source_files/onboarding_config.json\n"
+            + json.dumps(onboarding, indent=2, ensure_ascii=False)
+        )
+
+    declared_sources = onboarding.get("sourceFiles") or []
+    ordered_names: list[str] = []
+    if isinstance(declared_sources, list):
+        ordered_names.extend(
+            str(item).replace("source_files/", "").strip()
+            for item in declared_sources
+            if str(item).strip()
+        )
+
+    if source_dir.exists():
+        for candidate in sorted(source_dir.iterdir()):
+            if candidate.is_file() and candidate.name not in ordered_names:
+                ordered_names.append(candidate.name)
+
+    excluded_names = {"onboarding_config.json"}
+    text_suffixes = {
+        ".txt",
+        ".md",
+        ".markdown",
+        ".csv",
+        ".json",
+        ".yaml",
+        ".yml",
+        ".rtf",
+    }
+    seen: set[str] = set()
+    for name in ordered_names:
+        if not name or name in excluded_names or name in seen:
+            continue
+        seen.add(name)
+        path = source_dir / name
+        if not path.exists() or not path.is_file():
+            continue
+        if path.suffix.lower() not in text_suffixes:
+            continue
+        if path.name.endswith(".cache.json"):
+            continue
+        try:
+            content = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if not content.strip():
+            continue
+        sections.append(f"## source_files/{path.name}\n{content}")
+
+    context_review = source_dir / "context_review.md"
+    if context_review.exists() and "context_review.md" not in seen:
+        try:
+            sections.append(f"## source_files/context_review.md\n{context_review.read_text(encoding='utf-8', errors='replace')}")
+        except OSError:
+            pass
+
+    return "\n\n---\n\n".join(sections).strip()
+
+
+def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
+    """Phase 1 -- single Manifest Agent authoring pass."""
+    log_header("PHASE 1 -- Manifest Agent")
+    emit_substage(phase=1, stage="1", label="Writing the manifest")
+    timer = Timer()
+    phase_timers["phase_1"] = timer
+
+    base = PROJECT_DIR
+    creative_dir = base / "creative_output"
+    manifest_path = _manifest_doc_path(base)
+    prompt_path = PROMPTS_DIR / "manifest_agent_prompt.md"
+
+    if dry_run:
+        log(f"[DRY-RUN] Would run Manifest Agent on {PHASE_1_MANIFEST_MODEL}", YELLOW)
+        log(f"[DRY-RUN] Would write only {manifest_path.relative_to(base)}", YELLOW)
+        advance_phase(1, 2, dry_run)
+        return
+
+    if _manifest_doc_ready(base):
+        log_ok(
+            f"Skipping Manifest Agent -- existing manifest detected at {manifest_path} "
+            f"({manifest_path.stat().st_size:,} bytes)"
+        )
+        created_files = [manifest_path]
+        save_phase_report(1, timer, "manifest_agent", None, created_files)
+        advance_phase(1, 2, dry_run)
+        log_ok(f"Phase 1 Manifest Agent complete in {timer.elapsed_str()}")
+        return
+
+    if not prompt_path.exists():
+        fail(f"Manifest Agent prompt missing: {prompt_path}")
+
+    creative_dir.mkdir(parents=True, exist_ok=True)
+    system_prompt = _expand_includes(prompt_path.read_text(encoding="utf-8"), prompt_path.parent)
+    source_inputs = _read_manifest_agent_source_inputs(base)
+    if not source_inputs:
+        fail("Manifest Agent has no readable source inputs in source_files/")
+
+    user_prompt = (
+        "Write the complete canonical manifest document now. "
+        "Return only the content that must be saved to creative_output/manifest.md.\n\n"
+        "PROJECT INPUTS:\n\n"
+        f"{source_inputs}"
+    )
+
+    def _request_manifest(prompt: str, *, attempt: str) -> str:
+        log(
+            f"Running Manifest Agent on {PHASE_1_MANIFEST_MODEL} "
+            f"(single authored output, {attempt})"
+        )
+        raw, _response_id = SyncXAIClient().generate_multi_agent(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            model=PHASE_1_MANIFEST_MODEL,
+            cache_key=build_prompt_cache_key(
+                "manifest-agent",
+                base.name,
+                attempt,
+                PHASE_1_MANIFEST_MODEL,
+                system_prompt,
+                source_inputs,
+                prompt[-4000:],
+            ),
+        )
+        return _canonicalize_manifest_language(_strip_manifest_response_fences(raw))
+
+    manifest_text = _request_manifest(user_prompt, attempt="initial")
+    if len(manifest_text.strip()) < 1000:
+        fail(
+            "Manifest Agent returned an incomplete document "
+            f"({len(manifest_text.strip())} chars)"
+        )
+    manifest_path.write_text(manifest_text, encoding="utf-8")
+    log_ok(f"Manifest written: {manifest_path.relative_to(base)} ({manifest_path.stat().st_size:,} bytes)")
+
+    issues = _manifest_document_issues(base)
+    if issues:
+        for issue in issues:
+            log_warn(issue)
+        correction_prompt = (
+            user_prompt
+            + "\n\nCORRECTION PASS:\n"
+            + "The previous manifest failed the syntax gate. Rewrite the complete manifest from scratch; "
+            + "do not patch only the bad lines.\n"
+            + "Hard requirements for this correction:\n"
+            + "- If frameBudget is numeric, write exactly that many full //:Frames blocks. Never summarize missing frames.\n"
+            + "- Every used cast, location, and prop id must be declared before the first ///Beats section.\n"
+            + "- Do not use a prop state id as a root prop id. Use /:props::root_prop_id::holder::state_or_action.\n"
+            + "- Do not write any prose, parenthetical notes, headings, or continuation promises outside manifest lines.\n"
+            + "- Preserve canonical lower_snake_case /:field names.\n\n"
+            + "- Every frame field must carry concrete production meaning: visible cast action, camera-readable facing, "
+            + "background sound and atmosphere tags, camera shot/movement language, and motivated lighting source/mood. "
+            + "Do not use placeholders such as not_specified, story_context, ambient, present, standing, or attentive "
+            + "when neighboring story context supports a stronger field value.\n\n"
+            + "Failures to correct:\n"
+            + "\n".join(f"- {issue}" for issue in issues)
+        )
+        manifest_text = _request_manifest(correction_prompt, attempt="correction")
+        if len(manifest_text.strip()) < 1000:
+            fail(
+                "Manifest Agent correction returned an incomplete document "
+                f"({len(manifest_text.strip())} chars)"
+            )
+        manifest_path.write_text(manifest_text, encoding="utf-8")
+        log_ok(
+            f"Manifest correction written: {manifest_path.relative_to(base)} "
+            f"({manifest_path.stat().st_size:,} bytes)"
+        )
+        issues = _manifest_document_issues(base)
+        if issues:
+            repair_counts = _manifest_repair_closure(base, issues)
+            if any(repair_counts.values()):
+                log_warn(
+                    "Applied deterministic manifest closure repair "
+                    f"(cast={repair_counts['cast']}, "
+                    f"locations={repair_counts['locations']}, props={repair_counts['props']})"
+                )
+                issues = _manifest_document_issues(base)
+        if issues:
+            for issue in issues:
+                log_warn(issue)
+            fail("Manifest Agent output failed the manifest syntax gate after correction")
+
+    created_files = [manifest_path]
+    save_phase_report(
+        1,
+        timer,
+        "manifest_agent",
+        subprocess.CompletedProcess(["manifest_agent"], 0, stdout=manifest_text[:4000], stderr=""),
+        created_files,
+    )
+    advance_phase(1, 2, dry_run)
+    log_ok(f"Phase 1 Manifest Agent complete in {timer.elapsed_str()}")
+
+
 # ---------------------------------------------------------------------------
 # Phase runners
 # ---------------------------------------------------------------------------
@@ -6627,6 +7456,10 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
 def phase_1_creative_outline(dry_run: bool, phase_timers: dict) -> None:
     """Phase 1 -- Creative Outline: skeleton, Bible, and Scene Packs."""
     global SKELETON_ONLY_MODE
+    if _single_manifest_mode_enabled():
+        phase_1_manifest_agent(dry_run, phase_timers)
+        return
+
     log_header("PHASE 1 -- Creative Outline")
     original_skeleton_only = SKELETON_ONLY_MODE
     SKELETON_ONLY_MODE = True
@@ -7658,6 +8491,33 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
     creative_output_path = creative_dir / "creative_output.md"
     prompt_file = str(PROMPTS_DIR / "creative_writer_rep.md")
 
+    if _single_manifest_mode_enabled():
+        manifest_path = _manifest_doc_path(base)
+        if dry_run:
+            log("[DRY-RUN] Would validate manifest and advance Phase 2 without enrichment", YELLOW)
+            advance_phase(2, 3, dry_run)
+            return
+        issues = _manifest_document_issues(base)
+        if issues:
+            block_phase(
+                2,
+                "manifest_missing_or_invalid",
+                {"issues": issues[:20]},
+                dry_run=False,
+            )
+            fail(
+                "Cannot advance Phase 2 in single-manifest mode:\n"
+                + "\n".join(f"- {issue}" for issue in issues)
+            )
+        log_ok(
+            "Single-manifest mode enabled; Phase 2 enrichment is skipped so Stage 1 fields remain authoritative"
+        )
+        created_files = [manifest_path] if manifest_path.exists() else []
+        save_phase_report(2, timer, "manifest_compatibility_checkpoint", None, created_files)
+        advance_phase(2, 3, dry_run)
+        log_ok(f"Phase 2 manifest checkpoint complete in {timer.elapsed_str()}")
+        return
+
     if dry_run:
         log("[DRY-RUN] Would run REP-coordinated prose workers and assemble creative_output.md", YELLOW)
         advance_phase(2, 3, dry_run)
@@ -8647,6 +9507,7 @@ def _phase_3a_build_or_resume_graph(
 def _phase_3_text_source_paths(project_dir: Path) -> list[Path]:
     creative_dir = project_dir / "creative_output"
     paths = [
+        creative_dir / "manifest.md",
         creative_dir / "outline_skeleton.md",
         creative_dir / "creative_output.md",
     ]

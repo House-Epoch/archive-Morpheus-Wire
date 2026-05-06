@@ -65,22 +65,29 @@ function entityAppearance(entity: Entity): string {
   if (entity.type === 'cast') {
     const identity = recordValue(metadata.identity);
     return [
-      identity.physical_description,
-      identity.wardrobe_description,
-      stringValue(identity.clothing),
+      identity.head,
+      identity.eyes,
+      identity.hair,
+      identity.face,
+      identity.skin,
+      identity.build,
+      identity.stature,
+      identity.upperbody,
+      identity.lowerbody,
     ].map(stringValue).filter(Boolean).join(' ');
   }
   if (entity.type === 'location') {
     return [
-      metadata.atmosphere,
-      stringValue(metadata.material_palette),
-      stringValue(metadata.architecture_keywords),
+      metadata.size,
+      metadata.structures,
+      metadata.appearance,
+      metadata.views,
     ].map(stringValue).filter(Boolean).join(' ');
   }
   return [
+    metadata.appearance,
+    metadata.use,
     entity.description,
-    metadata.narrative_significance,
-    stringValue(metadata.material_context),
   ].map(stringValue).filter(Boolean).join(' ');
 }
 
@@ -105,23 +112,23 @@ function entityTypeLabel(type: EditableEntityType): string {
 function metadataForForm(type: EditableEntityType, form: EntityForm): Record<string, unknown> {
   if (type === 'cast') {
     return {
-      physical_description: form.appearance.trim(),
+      appearance: form.appearance.trim(),
+      identity: {
+        head: form.appearance.trim(),
+      },
       story_summary: form.description.trim(),
     };
   }
   if (type === 'location') {
     return {
-      atmosphere: form.appearance.trim(),
+      appearance: form.appearance.trim(),
       story_summary: form.description.trim(),
     };
   }
   return {
-    narrative_significance: form.description.trim(),
+    appearance: form.appearance.trim(),
+    use: form.description.trim(),
     story_summary: form.description.trim(),
-    material_context: form.appearance
-      .split(',')
-      .map((item) => item.trim())
-      .filter(Boolean),
   };
 }
 
@@ -373,8 +380,7 @@ export function IdeaContextReview() {
           metadata: {
             parent_location_id: entity.id,
             story_summary: draft.description.trim(),
-            atmosphere: draft.description.trim(),
-            location_type: stringValue(entityMetadata(entity).location_type) || 'interior',
+            appearance: draft.description.trim(),
           },
         });
         await refreshWorkspace();

@@ -33,7 +33,7 @@ function sceneKey(item: Record<string, unknown>): string {
 
 function sceneLabel(item: Record<string, unknown>): string {
   const number = textValue(item.sceneNumber);
-  return number ? `Scene ${number}` : textValue(item.sceneId) || 'Scene';
+  return number ? `Beat ${number}` : textValue(item.sceneId) || 'Beat';
 }
 
 export function ShotListView({
@@ -110,7 +110,7 @@ export function ShotListView({
           <div className="shot-list-cards">
             {group.items.map((item, index) => {
               const localFrame = textValue(item.localFrame) || String(index + 1);
-              const shot = textValue(item.shotTypeTag) || textValue(item.camera);
+              const shot = textValue(item.shotDescription) || textValue(item.shotTypeTag) || textValue(item.camera);
               const location = textValue(item.locationId);
               const cast = listValue(item.cast);
               const props = listValue(item.props);
@@ -118,7 +118,12 @@ export function ShotListView({
                 fullDialogueForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames) ||
                 textValue(item.dialogue);
               const blocking = textValue(item.blocking);
-              const description = textValue(item.description) || textValue(item.camera) || 'Frame direction pending.';
+              const description =
+                textValue(item.description) ||
+                textValue(item.backgroundVisualDescription) ||
+                textValue(item.shotDescription) ||
+                textValue(item.camera) ||
+                'Frame direction pending.';
               return (
                 <article key={`${group.key}-${localFrame}-${index}`} className="shot-list-card">
                   <div className="shot-list-card-topline">

@@ -26,6 +26,20 @@ from .reference_collector import ReferenceImageCollector, cast_bible_snapshot_fo
 from .store import GraphStore
 
 
+def _join_text(*values: object) -> str:
+    parts: list[str] = []
+    for value in values:
+        if isinstance(value, str):
+            text = value.strip()
+            if text:
+                parts.append(text)
+        elif isinstance(value, list):
+            text = ", ".join(str(item).strip() for item in value if str(item).strip())
+            if text:
+                parts.append(text)
+    return "; ".join(dict.fromkeys(parts))
+
+
 def materialize_all(graph: NarrativeGraph, project_dir: str | Path) -> dict:
     """Export the full graph to flat files. Returns summary."""
     project_dir = Path(project_dir)
@@ -50,55 +64,65 @@ def materialize_cast_profiles(graph: NarrativeGraph, project_dir: Path) -> int:
 
     count = 0
     for cast_id, cast in graph.cast.items():
+        ident = cast.identity
+        prompt_node = graph.cast_prompt_nodes.get(cast_id)
+        canonical_appearance = _join_text(
+            ident.head,
+            ident.eyes,
+            ident.hair,
+            ident.face,
+            ident.skin,
+            ident.build,
+            ident.stature,
+            ident.upperbody,
+            ident.lowerbody,
+        )
         profile = {
             "castId": cast.cast_id,
             "name": cast.name,
-            "physicalDescription": cast.identity.physical_description,
-            "wardrobeDescription": cast.identity.wardrobe_description,
+            "displayName": cast.display_name,
+            "appearance": canonical_appearance,
             "personality": cast.personality,
             "role": cast.role.value if hasattr(cast.role, 'value') else cast.role,
             "arcSummary": cast.arc_summary,
+            "storySummary": cast.story_summary,
             "relationships": cast.relationships,
-            "wardrobe": cast.identity.wardrobe_description or ", ".join(cast.identity.clothing),
             "firstAppearance": cast.first_appearance,
             "scenesPresent": cast.scenes_present,
             "dialogueLineCount": cast.dialogue_line_count,
             "sceneCount": cast.scene_count,
             "importanceScore": cast.importance_score,
             "voiceNotes": cast.voice_notes,
-            # Full identity breakdown
+            "referencePreset": prompt_node.reference_preset if prompt_node else "single_subject_full_body",
+            "worldPrompt": prompt_node.world_prompt if prompt_node else "",
+            "identityPrompt": prompt_node.identity_prompt if prompt_node else canonical_appearance,
+            "baseStatePrompt": prompt_node.base_state_prompt if prompt_node else "",
+            "promptText": prompt_node.prompt_text if prompt_node else "",
+            "statePrompts": prompt_node.state_prompts if prompt_node else {},
+            "mediaPaths": prompt_node.media_paths if prompt_node else [],
+            "stateMediaPaths": prompt_node.state_media_paths if prompt_node else {},
             "identity": {
-                "ageDescriptor": cast.identity.age_descriptor,
-                "gender": cast.identity.gender,
-                "ethnicity": cast.identity.ethnicity,
-                "build": cast.identity.build,
-                "skin": cast.identity.skin,
-                "hairLength": cast.identity.hair_length,
-                "hairStyle": cast.identity.hair_style,
-                "hairColor": cast.identity.hair_color,
-                "clothing": cast.identity.clothing,
-                "clothingStyle": cast.identity.clothing_style,
-                "clothingFabric": cast.identity.clothing_fabric,
-                "clothingFit": cast.identity.clothing_fit,
-                "footwear": cast.identity.footwear,
-                "accessories": cast.identity.accessories,
-            },
-            # Voice sub-profile
-            "voice": {
-                "voiceDescription": cast.voice.voice_description,
-                "qualityPrefix": cast.voice.quality_prefix,
-                "tone": cast.voice.tone,
-                "pitch": cast.voice.pitch,
-                "accent": cast.voice.accent,
-                "deliveryStyle": cast.voice.delivery_style,
-                "tempo": cast.voice.tempo,
-                "emotionalRange": cast.voice.emotional_range,
-                "vocalStyle": cast.voice.vocal_style,
+                "ageDescriptor": ident.age_descriptor,
+                "gender": ident.gender,
+                "ethnicity": ident.ethnicity,
+                "head": ident.head,
+                "eyes": ident.eyes,
+                "hair": ident.hair,
+                "face": ident.face,
+                "skin": ident.skin,
+                "build": ident.build,
+                "stature": ident.stature,
+                "upperbody": ident.upperbody,
+                "lowerbody": ident.lowerbody,
             },
             "stateVariants": {k: {"stateTag": v.state_tag, "description": v.description,
-                                  "derivedFrom": v.derived_from, "imagePath": v.image_path,
-                                  "triggerFrame": v.trigger_frame,
-                                  "activeThrough": v.active_through}
+                                  "clothing": v.clothing, "top": v.top,
+                                  "bottom": v.bottom, "headwear": v.headwear,
+                                  "footwear": v.footwear, "accessory": v.accessory,
+                                  "condition": v.condition,
+                                  "derivedFrom": v.derived_from,
+                                  "mediaPath": v.media_path,
+                                  "triggerFrame": v.trigger_frame}
                               for k, v in cast.state_variants.items()},
             # Generation tracking
             "compositePath": cast.composite_path,
@@ -118,30 +142,37 @@ def materialize_location_profiles(graph: NarrativeGraph, project_dir: Path) -> i
 
     count = 0
     for loc_id, loc in graph.locations.items():
+        prompt_node = graph.location_prompt_nodes.get(loc_id)
         profile = {
             "locationId": loc.location_id,
             "name": loc.name,
-            "parentLocationId": loc.parent_location_id,
             "description": loc.description,
-            "atmosphere": loc.atmosphere,
-            "narrativePurpose": loc.narrative_purpose,
-            "locationType": loc.location_type,
-            "materialPalette": loc.material_palette,
-            "architectureKeywords": loc.architecture_keywords,
-            "flora": loc.flora,
+            "size": loc.size,
+            "structures": loc.structures,
+            "appearance": loc.appearance,
+            "views": loc.views,
+            "northfacing": loc.northfacing,
+            "southfacing": loc.southfacing,
+            "eastfacing": loc.eastfacing,
+            "westfacing": loc.westfacing,
+            "storySummary": loc.story_summary,
             "scenesUsed": loc.scenes_used,
-            "timeOfDayVariants": loc.time_of_day_variants,
-            "moodPerScene": loc.mood_per_scene,
-            "directions": {
-                d: (view.model_dump() if view else None)
-                for d, view in [
-                    ("north", loc.directions.north),
-                    ("south", loc.directions.south),
-                    ("east", loc.directions.east),
-                    ("west", loc.directions.west),
-                    ("exterior", loc.directions.exterior),
-                ]
-            } if loc.directions else {},
+            "referencePreset": prompt_node.reference_preset if prompt_node else "single_environment_reference",
+            "worldPrompt": prompt_node.world_prompt if prompt_node else "",
+            "promptText": prompt_node.prompt_text if prompt_node else _join_text(
+                loc.description,
+                loc.size,
+                loc.structures,
+                loc.appearance,
+                loc.views,
+                loc.northfacing,
+                loc.southfacing,
+                loc.eastfacing,
+                loc.westfacing,
+            ),
+            "sublocationPrompts": prompt_node.sublocation_prompts if prompt_node else {},
+            "mediaPaths": prompt_node.media_paths if prompt_node else [],
+            "sublocationMediaPaths": prompt_node.sublocation_media_paths if prompt_node else {},
             "primaryImagePath": loc.primary_image_path,
             "imageStatus": loc.image_status,
         }
@@ -159,15 +190,26 @@ def materialize_prop_profiles(graph: NarrativeGraph, project_dir: Path) -> int:
 
     count = 0
     for prop_id, prop in graph.props.items():
+        prompt_node = graph.prop_prompt_nodes.get(prop_id)
         profile = {
             "propId": prop.prop_id,
             "name": prop.name,
             "description": prop.description,
-            "narrativeSignificance": prop.narrative_significance,
-            "materialContext": prop.material_context,
+            "appearance": prop.appearance,
+            "use": prop.use,
+            "states": prop.states,
+            "storySummary": prop.story_summary,
             "scenesUsed": prop.scenes_used,
-            "associatedCast": prop.associated_cast,
-            "introductionFrame": prop.introduction_frame,
+            "referencePreset": prompt_node.reference_preset if prompt_node else "single_object_reference",
+            "worldPrompt": prompt_node.world_prompt if prompt_node else "",
+            "promptText": prompt_node.prompt_text if prompt_node else _join_text(
+                prop.description,
+                prop.appearance,
+                prop.use,
+            ),
+            "statePrompts": prompt_node.state_prompts if prompt_node else {},
+            "mediaPaths": prompt_node.media_paths if prompt_node else [],
+            "stateMediaPaths": prompt_node.state_media_paths if prompt_node else {},
             "imagePath": prop.image_path,
         }
         path = prop_dir / f"{prop_id}.json"
@@ -231,10 +273,6 @@ def materialize_visual_analysis(graph: NarrativeGraph, output_path: Path) -> int
     analysis = {
         "mediaStyle": visual.media_style,
         "stylePrefix": visual.style_prefix,
-        "styleDirection": visual.style_direction,
-        "genreInfluence": visual.genre_influence,
-        "moodPalette": visual.mood_palette,
-        "visualTonePerAct": visual.visual_tone_per_act,
         "generationPriority": [],
         "entitiesToSkip": [],
         "skipReason": {},
@@ -351,6 +389,7 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
         "isDialogue",
         "dialogueIds",
         "dialogueRef",
+        "dialogue",
         "sourceText",
         "timeOfDay",
         "emotionalArc",
@@ -358,6 +397,13 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
         "composition",
         "background",
         "directing",
+        "backgroundVisualDescription",
+        "sfxDescription",
+        "atmosphericSoundDescription",
+        "shotDescription",
+        "lighting",
+        "emotion",
+        "promptNode",
         "castBibleSnapshot",
         "continuityChain",
         "previousFrameId",
@@ -384,6 +430,18 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
         except Exception as _exc:
             _logger.debug("build_shot_packet failed for %s: %s", fid, _exc, exc_info=True)
         prop_ids = [ps.prop_id for ps in prop_states]
+        frame_prompt = graph.frame_prompt_nodes.get(fid)
+        if frame_prompt:
+            if frame_prompt.visible_prop_ids:
+                prop_ids = list(frame_prompt.visible_prop_ids)
+            if frame_prompt.location_id:
+                location_id = frame_prompt.location_id
+            else:
+                location_id = frame.location_id
+            prompt_text = frame_prompt.prompt_text
+        else:
+            location_id = frame.location_id
+            prompt_text = frame.shot_description or frame.narrative_beat or frame.source_text
 
         existing_frame = existing_frames_by_id.get(frame.frame_id, {})
         runtime_fields = {
@@ -403,31 +461,25 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
                 "ai_prompt_language": ct.ai_prompt_language,
             },
             "castIds": cast_ids,
-            "locationId": frame.location_id,
+            "locationId": location_id,
             "propIds": prop_ids,
             "narrativeBeat": frame.narrative_beat,
-            "actionSummary": frame.action_summary,
-            "videoOptimizedPromptBlock": frame.video_optimized_prompt_block,
-            "suggestedDuration": frame.suggested_duration,
-            "isDialogue": frame.is_dialogue,
-            "dialogueIds": frame.dialogue_ids,
-            "dialogueRef": frame.dialogue_ids[0] if frame.dialogue_ids else None,
+            "videoOptimizedPromptBlock": prompt_text,
             "sourceText": frame.source_text,
-            "timeOfDay": frame.time_of_day.value if frame.time_of_day else None,
-            "emotionalArc": frame.emotional_arc.value if frame.emotional_arc else None,
-            "visualFlowElement": frame.visual_flow_element,
-            "composition": frame.composition.model_dump(),
-            "background": frame.background.model_dump(),
-            "directing": frame.directing.model_dump(),
+            "dialogue": [turn.model_dump() for turn in frame.dialogue],
+            "backgroundVisualDescription": frame.background_visual_description,
+            "sfxDescription": frame.sfx_description,
+            "atmosphericSoundDescription": frame.atmospheric_sound_description,
+            "shotDescription": frame.shot_description,
+            "lighting": frame.lighting,
+            "emotion": frame.emotion,
+            "promptNode": frame_prompt.model_dump(exclude={"frame"}) if frame_prompt else None,
             "castBibleSnapshot": cast_bible_snapshot_for_frame(
                 cast_bible,
                 graph,
                 frame.frame_id,
                 cast_ids=cast_ids,
             ),
-            "continuityChain": frame.continuity_chain,
-            "previousFrameId": frame.previous_frame_id,
-            "nextFrameId": frame.next_frame_id,
             "status": frame.status,
             "generatedImagePath": frame.composed_image_path,
             "videoPath": frame.video_path,

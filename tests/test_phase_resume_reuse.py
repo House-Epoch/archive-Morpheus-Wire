@@ -36,6 +36,7 @@ def _write_resume_project(base: Path, *, downstream_current: bool) -> None:
 
 
 def _mute_phase2_gates(monkeypatch) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_SINGLE_STAGE_MANIFEST", "0")
     monkeypatch.setattr(run_pipeline, "quality_gate_phase_2", lambda _project_dir: [])
     fake_counterwave = types.SimpleNamespace(
         collect_phase2_schema_counter_signals=lambda _project_dir: [],

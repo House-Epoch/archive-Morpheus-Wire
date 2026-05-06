@@ -67,6 +67,7 @@ _VALID_FIT_STATUSES: frozenset[str] = frozenset({
     "no_dialogue",
     "span_allocated",
     "capped_to_model_max",
+    "extension_required",
 })
 
 # Subtitle/caption markers that must not appear in image prompts

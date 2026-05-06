@@ -782,6 +782,11 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> ShotPacket:
     frame = graph.frames.get(frame_id)
     if frame is None:
         raise KeyError(f"Frame {frame_id} not found in graph")
+    frame_prompt_node = (
+        getattr(graph, "frame_prompt_nodes", {}).get(frame_id)
+        if getattr(graph, "frame_prompt_nodes", None)
+        else None
+    )
 
     prev_frame = graph.frames.get(frame.previous_frame_id) if frame.previous_frame_id else None
     next_frame = graph.frames.get(frame.next_frame_id) if frame.next_frame_id else None
@@ -793,6 +798,8 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> ShotPacket:
     prop_states = get_frame_prop_state_models(graph, frame_id)
     location_state = get_frame_location_state_model(graph, frame_id)
     audio = _build_audio_beat(ctx)
+    if not audio.turns and getattr(frame, "dialogue", None):
+        audio = _build_audio_from_frame_dialogue(frame)
 
     inferred_visible_cast_ids = _infer_visible_cast_ids(
         graph,
@@ -803,16 +810,33 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> ShotPacket:
         audio=audio,
         visible_cast_states=visible_cast_states,
     )
-    subject_count = _resolve_subject_count(
-        frame=frame,
-        ctx=ctx,
-        audio=audio,
-        visible_cast_states=visible_cast_states,
-        inferred_visible_cast_ids=inferred_visible_cast_ids,
+
+    prompt_visible_cast_ids = _dedupe_preserve_order(
+        list(getattr(frame_prompt_node, "visible_cast_ids", []) or [])
+        + list(getattr(frame, "cast_ids", []) or [])
+        + [item.cast_id for item in getattr(frame, "cast_visible", []) or [] if getattr(item, "cast_id", "")]
+    )
+    prompt_visible_prop_ids = _dedupe_preserve_order(
+        list(getattr(frame_prompt_node, "visible_prop_ids", []) or [])
+        + list(getattr(frame, "prop_ids", []) or [])
+        + [item.prop_id for item in getattr(frame, "prop_visible", []) or [] if getattr(item, "prop_id", "")]
     )
 
+    if prompt_visible_cast_ids:
+        subject_count = len(prompt_visible_cast_ids)
+    else:
+        subject_count = _resolve_subject_count(
+            frame=frame,
+            ctx=ctx,
+            audio=audio,
+            visible_cast_states=visible_cast_states,
+            inferred_visible_cast_ids=inferred_visible_cast_ids,
+        )
+
     explicit_visible_cast_ids = [state.cast_id for state in visible_cast_states]
-    if explicit_visible_cast_ids:
+    if prompt_visible_cast_ids:
+        visible_cast_ids = prompt_visible_cast_ids
+    elif explicit_visible_cast_ids:
         if (
             inferred_visible_cast_ids
             and subject_count < len(explicit_visible_cast_ids)
@@ -828,13 +852,25 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> ShotPacket:
             visible_cast_ids = explicit_visible_cast_ids
     else:
         visible_cast_ids = inferred_visible_cast_ids
-    visible_prop_ids = [state.prop_id for state in prop_states]
+    visible_prop_ids = prompt_visible_prop_ids or [state.prop_id for state in prop_states]
 
     continuity_deltas = _build_continuity_deltas(graph, frame, prev_frame, visible_cast_states, prop_states, location_state)
-    cast_invariants = _build_cast_invariants(graph, visible_cast_states)
-    prop_invariants = _build_prop_invariants(graph, prop_states)
-    location_invariants = _build_location_invariants(graph, frame, ctx, location_state)
-    blocking = _build_blocking_lines(graph, ctx, visible_cast_states, prop_states=prop_states)
+    cast_invariants = _dedupe_preserve_order(
+        _build_prompt_cast_invariants(graph, visible_cast_ids)
+        + _build_cast_invariants(graph, visible_cast_states)
+    )
+    prop_invariants = _dedupe_preserve_order(
+        _build_prompt_prop_invariants(graph, visible_prop_ids)
+        + _build_prop_invariants(graph, prop_states)
+    )
+    location_invariants = _dedupe_preserve_order(
+        _build_prompt_location_invariants(graph, getattr(frame, "location_id", "") or "")
+        + _build_location_invariants(graph, frame, ctx, location_state)
+    )
+    blocking = _dedupe_preserve_order(
+        _build_frame_visible_blocking(graph, frame)
+        + _build_blocking_lines(graph, ctx, visible_cast_states, prop_states=prop_states)
+    )
     background = _build_background_lines(frame, ctx)
 
     intent = ShotIntent(
@@ -877,8 +913,8 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> ShotPacket:
         visible_cast_ids=visible_cast_ids,
         visible_prop_ids=visible_prop_ids,
         previous_beat=_neighbor_beat(prev_frame),
-        current_beat=frame.narrative_beat or frame.action_summary or frame.source_text,
-        video_optimized_prompt_block=frame.video_optimized_prompt_block,
+        current_beat=getattr(frame_prompt_node, "prompt_text", "") or frame.shot_description or frame.narrative_beat or frame.action_summary or frame.source_text,
+        video_optimized_prompt_block=frame.video_optimized_prompt_block or getattr(frame_prompt_node, "prompt_text", ""),
         next_beat=_neighbor_beat(next_frame),
         continuity_deltas=continuity_deltas,
         cast_invariants=cast_invariants,
@@ -940,6 +976,158 @@ def _dedupe_preserve_order(values: list[str]) -> list[str]:
         seen.add(value)
         ordered.append(value)
     return ordered
+
+
+def _build_audio_from_frame_dialogue(frame: FrameNode) -> ShotAudioBeat:
+    turns: list[ShotAudioTurn] = []
+    for index, turn in enumerate(getattr(frame, "dialogue", []) or [], start=1):
+        text = str(getattr(turn, "text", "") or "").strip()
+        cast_id = str(getattr(turn, "cast_id", "") or "").strip()
+        speaker = str(getattr(turn, "speaker_tag", "") or cast_id).strip()
+        if not text and not cast_id:
+            continue
+        turns.append(
+            ShotAudioTurn(
+                dialogue_id=str(getattr(turn, "text_coordinate", "") or f"{frame.frame_id}_dialogue_{index:02d}"),
+                cast_id=cast_id,
+                speaker=speaker,
+                line=text,
+                performance_direction=str(getattr(turn, "tone_delivery", "") or "").strip(),
+            )
+        )
+    ambient_layers = _dedupe_preserve_order([
+        str(getattr(frame, "sfx_description", "") or "").strip(),
+        str(getattr(frame, "atmospheric_sound_description", "") or "").strip(),
+    ])
+    return ShotAudioBeat(
+        dialogue_present=bool(turns),
+        turns=turns,
+        ambient_layers=ambient_layers,
+    )
+
+
+def _build_prompt_cast_invariants(graph: NarrativeGraph, cast_ids: list[str]) -> list[str]:
+    invariants: list[str] = []
+    prompt_nodes = getattr(graph, "cast_prompt_nodes", {}) or {}
+    for cast_id in cast_ids:
+        prompt_node = prompt_nodes.get(cast_id)
+        if prompt_node is not None:
+            bits = [
+                getattr(prompt_node, "identity_prompt", "") or getattr(prompt_node, "prompt_text", ""),
+                getattr(prompt_node, "base_state_prompt", ""),
+            ]
+            text = " | ".join(str(bit).strip() for bit in bits if str(bit).strip())
+            if text:
+                invariants.append(text)
+                continue
+        cast = graph.cast.get(cast_id)
+        if cast is None:
+            continue
+        identity = cast.identity
+        bits = [
+            cast.name,
+            identity.age_descriptor or "",
+            identity.gender or "",
+            identity.ethnicity or "",
+            identity.head,
+            identity.eyes,
+            identity.hair,
+            identity.face,
+            identity.skin or "",
+            identity.build or "",
+            identity.stature,
+            identity.upperbody,
+            identity.lowerbody,
+        ]
+        text = " | ".join(str(bit).strip() for bit in bits if str(bit).strip())
+        if text:
+            invariants.append(text)
+    return invariants
+
+
+def _build_prompt_prop_invariants(graph: NarrativeGraph, prop_ids: list[str]) -> list[str]:
+    invariants: list[str] = []
+    prompt_nodes = getattr(graph, "prop_prompt_nodes", {}) or {}
+    for prop_id in prop_ids:
+        prompt_node = prompt_nodes.get(prop_id)
+        text = str(getattr(prompt_node, "prompt_text", "") or "").strip() if prompt_node is not None else ""
+        if text:
+            invariants.append(text)
+            continue
+        prop = graph.props.get(prop_id)
+        if prop is not None:
+            text = " | ".join(
+                part
+                for part in [prop.name, prop.description, prop.appearance, prop.use]
+                if str(part).strip()
+            )
+            if text:
+                invariants.append(text)
+    return invariants
+
+
+def _build_prompt_location_invariants(graph: NarrativeGraph, location_id: str) -> list[str]:
+    if not location_id:
+        return []
+    prompt_node = (getattr(graph, "location_prompt_nodes", {}) or {}).get(location_id)
+    if prompt_node is not None and getattr(prompt_node, "prompt_text", ""):
+        return [str(getattr(prompt_node, "prompt_text", "")).strip()]
+    location = graph.locations.get(location_id)
+    if location is None:
+        location = (getattr(graph, "sublocations", {}) or {}).get(location_id)
+    if location is None:
+        return []
+    text = " | ".join(
+        str(part).strip()
+        for part in [
+            getattr(location, "name", ""),
+            getattr(location, "description", ""),
+            getattr(location, "size", ""),
+            getattr(location, "structures", ""),
+            getattr(location, "appearance", ""),
+            getattr(location, "views", ""),
+        ]
+        if str(part).strip()
+    )
+    return [text] if text else []
+
+
+def _build_frame_visible_blocking(graph: NarrativeGraph, frame: FrameNode) -> list[str]:
+    lines: list[str] = []
+    cast_lookup = {cast.cast_id: cast.name for cast in graph.cast.values()}
+    prop_lookup = {prop.prop_id: prop.name for prop in graph.props.values()}
+
+    for item in getattr(frame, "cast_visible", []) or []:
+        cast_id = str(getattr(item, "cast_id", "") or "").strip()
+        if not cast_id:
+            continue
+        bits = [
+            cast_lookup.get(cast_id, cast_id),
+            getattr(item, "position", ""),
+            getattr(item, "depth", ""),
+            getattr(item, "head_facing", ""),
+            getattr(item, "body_facing", ""),
+            f"state {getattr(item, 'state', '')}" if getattr(item, "state", "") else "",
+            getattr(item, "interaction_document", ""),
+        ]
+        line = " | ".join(str(bit).strip() for bit in bits if str(bit).strip())
+        if line:
+            lines.append(line)
+
+    for item in getattr(frame, "prop_visible", []) or []:
+        prop_id = str(getattr(item, "prop_id", "") or "").strip()
+        if not prop_id:
+            continue
+        holder = str(getattr(item, "holder_cast_id", "") or "").strip()
+        bits = [
+            prop_lookup.get(prop_id, prop_id),
+            f"held by {cast_lookup.get(holder, holder)}" if holder and holder != "none" else "",
+            getattr(item, "condition_or_action", ""),
+        ]
+        line = " | ".join(str(bit).strip() for bit in bits if str(bit).strip())
+        if line:
+            lines.append(line)
+    return lines
 
 
 def _shot_implied_subject_count(frame: FrameNode) -> int:
@@ -1251,36 +1439,36 @@ def _build_continuity_deltas(
 
 def _build_cast_invariants(graph: NarrativeGraph, cast_states: list[CastFrameState]) -> list[str]:
     invariants: list[str] = []
+    prompt_nodes = getattr(graph, "cast_prompt_nodes", {}) or {}
     for state in cast_states:
         cast = graph.cast.get(state.cast_id)
         if cast is None:
             continue
-        # Prefer the canonical physical_description for `appearance`. If a
-        # world-grounded wardrobe paragraph is available (Phase 2 entity
-        # enricher rewrote `wardrobe_description` to a period/cultural
-        # block ~120-320 chars), use that for the `wearing` slot instead
-        # of the short per-frame clothing_current list. Per-frame clothing
-        # comes from frame enrichment which only knows the original
-        # ///CAST clothing= tokens — it never sees the enrichment, so
-        # using it would leak pre-enrichment "silk kimono, ribbon" copy
-        # into Phase 6 prompt sheets even after Phase 2 locked the
-        # project to Tang Dynasty hanfu. The 64-char threshold separates
-        # "rewritten by enricher" from "raw clothing tokens joined".
-        appearance = cast.identity.physical_description or ""
-        wardrobe_text = (cast.identity.wardrobe_description or "").strip()
-        bits = [cast.name]
-        if appearance:
-            bits.append(appearance)
-        if wardrobe_text and len(wardrobe_text) >= 64:
-            # Enriched wardrobe — use as-is. Trim to 320 chars to keep
-            # the prompt sheet from blowing past the model's tolerance.
-            if len(wardrobe_text) > 320:
-                wardrobe_text = wardrobe_text[:320].rstrip()
-            bits.append("wearing " + wardrobe_text)
-        elif state.clothing_current:
-            bits.append("wearing " + ", ".join(state.clothing_current[:3]))
-        elif wardrobe_text:
-            bits.append("wearing " + wardrobe_text)
+        prompt_node = prompt_nodes.get(state.cast_id)
+        if prompt_node is not None:
+            bits = [
+                getattr(prompt_node, "identity_prompt", "") or getattr(prompt_node, "prompt_text", ""),
+                (getattr(prompt_node, "state_prompts", {}) or {}).get(state.active_state_tag or "base", ""),
+            ]
+        else:
+            identity = cast.identity
+            bits = [
+                cast.name,
+                identity.age_descriptor or "",
+                identity.gender or "",
+                identity.ethnicity or "",
+                identity.head,
+                identity.eyes,
+                identity.hair,
+                identity.face,
+                identity.skin or "",
+                identity.build or "",
+                identity.stature,
+                identity.upperbody,
+                identity.lowerbody,
+            ]
+            if state.clothing_current:
+                bits.append("wearing " + ", ".join(state.clothing_current[:3]))
         if state.active_state_tag and state.active_state_tag != "base":
             bits.append(f"state {state.active_state_tag}")
         if state.injury:
@@ -1315,8 +1503,18 @@ def _build_location_invariants(
         invariants.append(location.name)
         if location.description:
             invariants.append(location.description)
-        if location.atmosphere:
-            invariants.append(location.atmosphere)
+        for value in (
+            location.size,
+            location.structures,
+            location.appearance,
+            location.views,
+            location.northfacing,
+            location.southfacing,
+            location.eastfacing,
+            location.westfacing,
+        ):
+            if value:
+                invariants.append(value)
     if frame.time_of_day:
         time_of_day = getattr(frame.time_of_day, "value", frame.time_of_day)
         invariants.append(f"time_of_day {time_of_day}")
@@ -1587,6 +1785,14 @@ def _build_background_lines(frame: FrameNode, ctx: dict) -> list[str]:
     if frame.time_of_day:
         time_of_day = getattr(frame.time_of_day, "value", frame.time_of_day)
         lines.append(f"time_of_day {time_of_day}")
+    if getattr(frame, "background_visual_description", ""):
+        lines.append(frame.background_visual_description)
+    if getattr(frame, "sfx_description", ""):
+        lines.append(f"sound cue {frame.sfx_description}")
+    if getattr(frame, "atmospheric_sound_description", ""):
+        lines.append(f"atmosphere {frame.atmospheric_sound_description}")
+    if getattr(frame, "lighting", ""):
+        lines.append(f"lighting {frame.lighting}")
     bg = frame.background
     if bg.visible_description:
         lines.append(bg.visible_description)
@@ -1606,7 +1812,7 @@ def _build_background_lines(frame: FrameNode, ctx: dict) -> list[str]:
         lines.append("midground " + env.midground_detail)
     if env.background_depth:
         lines.append("background depth " + env.background_depth)
-    return lines
+    return _dedupe_preserve_order(lines)
 
 
 def _build_audio_beat(ctx: dict) -> ShotAudioBeat:
@@ -1633,6 +1839,8 @@ def _build_audio_beat(ctx: dict) -> ShotAudioBeat:
                 ambient_layers.append(tag)
 
     for value in (
+        ctx.get("frame", {}).get("sfx_description"),
+        ctx.get("frame", {}).get("atmospheric_sound_description"),
         atmosphere.get("weather"),
         atmosphere.get("ambient_motion"),
         background.get("background_sound"),

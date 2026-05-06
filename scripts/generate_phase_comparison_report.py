@@ -32,7 +32,7 @@ from typing import Any
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from graph.cc_parser import parse_skeleton, parse_creative_output, wire_edges
+from graph.cc_parser import parse_skeleton, parse_creative_output, wire_edges, _manifest_legacy_from_document
 from graph.schema import NarrativeGraph
 from graph.prompt_assembler import assemble_image_prompt, assemble_video_prompt
 
@@ -68,8 +68,14 @@ def assemble_creative_output(project_dir: Path) -> str:
 def load_phase1(project_dir: Path) -> dict:
     """Load Phase 1 skeleton as raw text + parsed entities."""
     skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
-    skeleton_text = skeleton_path.read_text(encoding="utf-8")
     warnings: list[str] = []
+    if skeleton_path.exists():
+        skeleton_text = skeleton_path.read_text(encoding="utf-8")
+    else:
+        manifest_path = project_dir / "creative_output" / "manifest.md"
+        if not manifest_path.exists():
+            raise FileNotFoundError(f"Neither outline_skeleton.md nor manifest.md exists under {project_dir / 'creative_output'}")
+        skeleton_text, _ = _manifest_legacy_from_document(manifest_path.read_text(encoding="utf-8"), warnings)
     entities = parse_skeleton(skeleton_text, warnings)
     return {
         "raw_text": skeleton_text,
@@ -80,9 +86,13 @@ def load_phase1(project_dir: Path) -> dict:
 
 def load_phase2(project_dir: Path) -> dict:
     """Load Phase 2 creative output as assembled text + parsed scenes/frames."""
-    creative_text = assemble_creative_output(project_dir)
     warnings: list[str] = []
     phase1_skeleton = load_phase1(project_dir)
+    creative_text = assemble_creative_output(project_dir)
+    if not creative_text.strip():
+        manifest_path = project_dir / "creative_output" / "manifest.md"
+        if manifest_path.exists():
+            _, creative_text = _manifest_legacy_from_document(manifest_path.read_text(encoding="utf-8"), warnings)
     name_map = phase1_skeleton["entities"]["name_map"]
 
     scenes_data = parse_creative_output(creative_text, phase1_skeleton["raw_text"], name_map, warnings)

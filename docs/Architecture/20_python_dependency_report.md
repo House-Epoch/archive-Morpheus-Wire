@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-05T10:57:32.231515+00:00`
+- Generated at: `2026-05-06T03:58:34.052186+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `112`
-- Internal dependency edges: `274`
+- Python modules indexed: `113`
+- Internal dependency edges: `278`
 - Standard-library modules referenced: `50`
 - Third-party packages referenced: `20`
 
@@ -18,44 +18,44 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web_gateway` -> `13` internal imports
 - `handlers.base` -> `9` internal imports
 - `workers.supabase_pipeline_worker` -> `8` internal imports
-- `graph.cc_parser` -> `7` internal imports
-- `handlers` -> `7` internal imports
 - `graph.prompt_assembler` -> `7` internal imports
-- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
+- `handlers` -> `7` internal imports
 - `graph.frame_enricher` -> `7` internal imports
+- `graph.cc_parser` -> `7` internal imports
+- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
 - `llm.project_tools` -> `6` internal imports
-- `workspace_api` -> `6` internal imports
-- `graph.reference_collector` -> `6` internal imports
 - `graph.continuity_validator` -> `6` internal imports
+- `graph.reference_collector` -> `6` internal imports
+- `tests.test_entity_media_canonicalization` -> `6` internal imports
 - `handlers.frame` -> `5` internal imports
+- `workspace_api` -> `5` internal imports
 - `graph.runtime_state` -> `5` internal imports
-- `handlers.video_clip` -> `4` internal imports
-- `tests.test_entity_media_canonicalization` -> `4` internal imports
+- `tests.test_manifest_language_parser` -> `4` internal imports
 - `graph.materializer` -> `4` internal imports
 - `tests.test_project_cover_generation` -> `4` internal imports
 
 ## Highest Fan-In Modules
 
+- `graph.schema` <- `18` internal dependents
 - `media_paths` <- `17` internal dependents
-- `graph.schema` <- `16` internal dependents
 - `graph.api` <- `15` internal dependents
 - `graph.store` <- `15` internal dependents
-- `supabase_persistence` <- `13` internal dependents
 - `llm.xai_client` <- `13` internal dependents
+- `supabase_persistence` <- `13` internal dependents
+- `run_pipeline` <- `9` internal dependents
+- `graph.prompt_assembler` <- `9` internal dependents
 - `usage_tracking` <- `9` internal dependents
-- `workspace_api` <- `9` internal dependents
+- `workspace_api` <- `8` internal dependents
 - `screenwire_contracts` <- `8` internal dependents
-- `run_pipeline` <- `8` internal dependents
-- `telemetry` <- `7` internal dependents
-- `graph.prompt_assembler` <- `7` internal dependents
 - `handlers.models` <- `7` internal dependents
+- `telemetry` <- `7` internal dependents
+- `graph.cc_parser` <- `7` internal dependents
 - `handlers.base` <- `6` internal dependents
-- `graph.field_provenance` <- `6` internal dependents
-- `graph.cc_parser` <- `6` internal dependents
 - `graph.reference_collector` <- `5` internal dependents
 - `runtime_logging` <- `5` internal dependents
-- `handlers.reference_pack` <- `4` internal dependents
+- `graph.field_provenance` <- `5` internal dependents
 - `graph.runtime_state` <- `4` internal dependents
+- `agent_prompts` <- `4` internal dependents
 
 ## Standard Library Modules
 
@@ -65,7 +65,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `json` referenced `57` time(s)
 - `os` referenced `53` time(s)
 - `logging` referenced `50` time(s)
-- `re` referenced `48` time(s)
+- `re` referenced `46` time(s)
 - `asyncio` referenced `41` time(s)
 - `datetime` referenced `40` time(s)
 - `sys` referenced `32` time(s)
@@ -216,6 +216,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.conftest` -> `tests/conftest.py`
 - `tests.test_entity_media_canonicalization` -> `tests/test_entity_media_canonicalization.py`
 - `tests.test_frame_continuity_ladder` -> `tests/test_frame_continuity_ladder.py`
+- `tests.test_manifest_language_parser` -> `tests/test_manifest_language_parser.py`
 - `tests.test_outline_sections` -> `tests/test_outline_sections.py`
 - `tests.test_phase1_frame_blueprint_normalization` -> `tests/test_phase1_frame_blueprint_normalization.py`
 - `tests.test_phase2_graph_healer` -> `tests/test_phase2_graph_healer.py`
@@ -445,10 +446,11 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `server` -> `workspace_api`
 - `supabase_persistence` -> `media_paths`
 - `supabase_persistence` -> `runtime_logging`
-- `supabase_persistence` -> `workspace_api`
 - `team_console_api` -> `gateway_metrics`
 - `team_console_api` -> `supabase_persistence`
 - `team_console_api` -> `web_gateway`
+- `tests.test_entity_media_canonicalization` -> `graph.prompt_assembler`
+- `tests.test_entity_media_canonicalization` -> `graph.schema`
 - `tests.test_entity_media_canonicalization` -> `graph.store`
 - `tests.test_entity_media_canonicalization` -> `server`
 - `tests.test_entity_media_canonicalization` -> `tests.test_pipeline_smoke_e2e`
@@ -456,6 +458,10 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_frame_continuity_ladder` -> `run_pipeline`
 - `tests.test_frame_continuity_ladder` -> `tests.test_pipeline_smoke_e2e`
 - `tests.test_frame_continuity_ladder` -> `workers.supabase_pipeline_worker`
+- `tests.test_manifest_language_parser` -> `graph.cc_parser`
+- `tests.test_manifest_language_parser` -> `graph.prompt_assembler`
+- `tests.test_manifest_language_parser` -> `graph.schema`
+- `tests.test_manifest_language_parser` -> `run_pipeline`
 - `tests.test_outline_sections` -> `workspace_api`
 - `tests.test_phase1_frame_blueprint_normalization` -> `run_pipeline`
 - `tests.test_phase2_graph_healer` -> `graph.prose_schema_counterwave`
@@ -509,7 +515,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `workers.supabase_pipeline_worker` -> `usage_tracking`
 - `workers.supabase_pipeline_worker` -> `workspace_api`
 - `workspace_api` -> `graph.api`
-- `workspace_api` -> `graph.field_provenance`
 - `workspace_api` -> `graph.runtime_state`
 - `workspace_api` -> `graph.store`
 - `workspace_api` -> `media_paths`

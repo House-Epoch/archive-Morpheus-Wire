@@ -77,10 +77,11 @@ class ResolutionSpec(BaseModel):
 #
 # Both nano-banana models accept the literal string "1K" in their
 # `resolution` parameter — see AGENT_READ_HERE_FIRST/replicate_nano-banana-{2,pro}.md.
-# cast_image stays on prunaai/p-image (not nano-banana) so its
-# target_megapixels-driven path is left alone.
+# cast_image stays on prunaai/p-image (not nano-banana), but it uses a
+# portrait aspect ratio because square full-body prompts tend to produce
+# turnarounds/contact sheets instead of one isolated character.
 RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
-    "cast_image": ResolutionSpec(aspect_ratio="1:1", target_megapixels=1.0),
+    "cast_image": ResolutionSpec(aspect_ratio="9:16", target_megapixels=1.0),
     "location_grid": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
     "storyboard": ResolutionSpec(aspect_ratio="1:1", resolution="1K"),
     "frame": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
@@ -156,8 +157,8 @@ class CastImageInput(HandlerInput):
 
     Model: prunaai/p-image (outputs JPG natively).
     Post-process: live-action styles -> prunaai/p-image-upscale to 2 MP.
-    Aspect: 1:1.
-    Content: Full-body cast member, head-to-toes, front AND back views.
+    Aspect: 9:16.
+    Content: one full-body cast member, head-to-toes, one pose.
     """
 
     cast_id: str
