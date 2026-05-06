@@ -6787,7 +6787,7 @@ button.outline-section-item {
 }
 
 .shot-list-card-action,
-.shot-list-dialogue,
+.shot-list-dialogue-line,
 .shot-list-blocking {
   margin: 0;
   overflow-wrap: anywhere;
@@ -6799,12 +6799,49 @@ button.outline-section-item {
   line-height: 1.5;
 }
 
-.shot-list-dialogue {
-  padding-left: 10px;
+.shot-list-dialogue-blocks {
+  display: grid;
+  gap: 12px;
+  padding: 11px 14px;
   border-left: 2px solid rgba(101, 211, 255, 0.42);
-  color: rgba(244, 246, 250, 0.78);
+  background: rgba(0, 0, 0, 0.14);
+}
+
+.shot-list-dialogue-turn {
+  display: grid;
+  gap: 4px;
+}
+
+.shot-list-dialogue-speaker,
+.shot-list-dialogue-parenthetical,
+.shot-list-dialogue-line {
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.shot-list-dialogue-speaker {
+  color: var(--text-primary);
   font-size: 11px;
-  line-height: 1.45;
+  line-height: 1.2;
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: 0;
+}
+
+.shot-list-dialogue-parenthetical {
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.shot-list-dialogue-line {
+  width: min(100%, 58ch);
+  margin-right: auto;
+  margin-left: auto;
+  color: rgba(244, 246, 250, 0.82);
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
 }
 
 .shot-list-blocking {

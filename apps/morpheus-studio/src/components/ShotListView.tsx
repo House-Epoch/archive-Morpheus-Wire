@@ -27,6 +27,79 @@ function listValue(value: unknown): string[] {
   return value.map(textValue).filter(Boolean);
 }
 
+interface ScriptDialogueTurn {
+  speaker: string;
+  tone: string;
+  text: string;
+}
+
+function dialogueTurnsFromRecords(records: unknown): ScriptDialogueTurn[] {
+  if (!Array.isArray(records)) return [];
+  return records
+    .map((record) => {
+      if (!record || typeof record !== 'object') return null;
+      const item = record as Record<string, unknown>;
+      const text =
+        textValue(item.line) ||
+        textValue(item.text) ||
+        textValue(item.dialogue) ||
+        textValue(item.rawLine);
+      if (!text) return null;
+      return {
+        speaker:
+          textValue(item.speaker) ||
+          textValue(item.speaker_tag) ||
+          textValue(item.character) ||
+          textValue(item.castId) ||
+          textValue(item.cast_id),
+        tone:
+          textValue(item.performanceNote) ||
+          textValue(item.tone_delivery) ||
+          textValue(item.performanceDirection),
+        text,
+      };
+    })
+    .filter((turn): turn is ScriptDialogueTurn => Boolean(turn));
+}
+
+function dialogueTurnsFromText(value: string): ScriptDialogueTurn[] {
+  const text = value.trim();
+  if (!text) return [];
+
+  const matches = [...text.matchAll(/(?:^|\s)([A-Za-z][A-Za-z0-9 _.'-]{0,48}):\s*/g)];
+  if (matches.length === 0) {
+    return [{ speaker: '', tone: '', text }];
+  }
+
+  return matches
+    .map((match, index) => {
+      const start = (match.index ?? 0) + match[0].length;
+      const end = index + 1 < matches.length ? matches[index + 1].index ?? text.length : text.length;
+      const line = text.slice(start, end).trim();
+      if (!line) return null;
+      return {
+        speaker: match[1].trim(),
+        tone: '',
+        text: line,
+      };
+    })
+    .filter((turn): turn is ScriptDialogueTurn => Boolean(turn));
+}
+
+function dialogueTurnsForItem(
+  item: Record<string, unknown>,
+  dialogueBlocks: DialogueBlock[],
+  storyboardFrames: StoryboardFrame[],
+  timelineFrames: TimelineFrame[],
+): ScriptDialogueTurn[] {
+  const fromRecords = dialogueTurnsFromRecords(item.dialogueLines);
+  if (fromRecords.length > 0) return fromRecords;
+  const dialogue =
+    fullDialogueForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames) ||
+    textValue(item.dialogue);
+  return dialogueTurnsFromText(dialogue);
+}
+
 function sceneKey(item: Record<string, unknown>): string {
   return textValue(item.sceneId) || `scene-${textValue(item.sceneNumber) || 'unknown'}`;
 }
@@ -121,9 +194,7 @@ export function ShotListView({
               const location = textValue(item.locationId);
               const cast = listValue(item.cast);
               const props = listValue(item.props);
-              const dialogue =
-                fullDialogueForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames) ||
-                textValue(item.dialogue);
+              const dialogueTurns = dialogueTurnsForItem(item, dialogueBlocks, storyboardFrames, timelineFrames);
               const blocking = textValue(item.blocking);
               const description =
                 shotDescription ||
@@ -138,8 +209,16 @@ export function ShotListView({
                     {location ? <em>{location}</em> : null}
                   </div>
                   <p className="shot-list-card-action">{description}</p>
-                  {dialogue ? (
-                    <p className="shot-list-dialogue">{dialogue}</p>
+                  {dialogueTurns.length > 0 ? (
+                    <div className="shot-list-dialogue-blocks" aria-label={`Dialogue for frame ${localFrame}`}>
+                      {dialogueTurns.map((turn, turnIndex) => (
+                        <div key={`${group.key}-${localFrame}-dialogue-${turnIndex}`} className="shot-list-dialogue-turn">
+                          {turn.speaker ? <div className="shot-list-dialogue-speaker">{turn.speaker}</div> : null}
+                          {turn.tone ? <div className="shot-list-dialogue-parenthetical">({turn.tone})</div> : null}
+                          <p className="shot-list-dialogue-line">{turn.text}</p>
+                        </div>
+                      ))}
+                    </div>
                   ) : null}
                   {blocking ? <p className="shot-list-blocking">{blocking}</p> : null}
                   {(cast.length > 0 || props.length > 0) ? (
