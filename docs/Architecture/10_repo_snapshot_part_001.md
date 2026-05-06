@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T07:45:38.166047+00:00`
+- Generated at: `2026-05-06T07:54:12.069305+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `503`
 - Text files embedded: `469`
 - Binary files summarized: `34`
-- Total bytes scanned: `11007597`
+- Total bytes scanned: `11008831`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -132486,6 +132486,8 @@ def _manifest_canonical_key(value: str, mapping: dict[str, str]) -> str:
 
 
 def _manifest_tolerant_marker_line(stripped: str) -> str:
+    if stripped.startswith("///:"):
+        return "/:" + stripped[4:]
     if stripped.startswith("|:") or stripped.startswith("#:"):
         return "/:" + stripped[2:]
     if stripped.startswith("//:") and "=" in stripped:
@@ -132533,6 +132535,27 @@ def _canonicalize_manifest_language(text: str) -> str:
         if stripped.startswith("/:"):
             body = stripped[2:].strip()
             left, sep, value = body.partition("=")
+            if not sep and "::" not in left:
+                normalized_left = _manifest_gate_norm_key(left)
+                for open_field in (
+                    "appearance",
+                    "description",
+                    "structures",
+                    "structure",
+                    "size",
+                    "use",
+                    "operation",
+                    "emotion",
+                    "shot_description",
+                    "sfx_description",
+                    "atmospheric_sound_description",
+                    "background_visual_description",
+                ):
+                    if normalized_left.startswith(open_field + "_"):
+                        left = _manifest_canonical_key(open_field, _MANIFEST_CANONICAL_FIELDS)
+                        value = normalized_left.removeprefix(open_field + "_")
+                        sep = "="
+                        break
             parts = [part.strip() for part in left.split("::")]
             if parts and parts[0]:
                 field = _manifest_canonical_key(parts[0], _MANIFEST_CANONICAL_FIELDS)
@@ -175226,9 +175249,11 @@ def test_manifest_language_canonicalizes_case_without_breaking_aliases():
         [
             "///world",
             "/:Era=present",
+            "///:Culture=mall regulars and commuters",
             "/:Visuals=bright storefronts",
             "//:principles",
             "/:Rules=grounded",
+            "/:Appearance_dimly_lit_with_machines_quarters",
             "///CAST",
             "/:ID=cast_sarah",
             "/:Name=Sarah",
@@ -175254,7 +175279,9 @@ def test_manifest_language_canonicalizes_case_without_breaking_aliases():
     assert "///Beats" in canonical
     assert "//:Frames" in canonical
     assert "/:era=present" in canonical
+    assert "/:culture=mall regulars and commuters" in canonical
     assert "/:visuals=bright storefronts" in canonical
+    assert "/:appearance=dimly_lit_with_machines_quarters" in canonical
     assert "/:age=24" in canonical
     assert "/:time_of_day=Evening" in canonical
     assert "/:cast_visible::cast_sarah" in canonical

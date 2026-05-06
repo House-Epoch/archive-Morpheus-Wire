@@ -588,9 +588,11 @@ def test_manifest_language_canonicalizes_case_without_breaking_aliases():
         [
             "///world",
             "/:Era=present",
+            "///:Culture=mall regulars and commuters",
             "/:Visuals=bright storefronts",
             "//:principles",
             "/:Rules=grounded",
+            "/:Appearance_dimly_lit_with_machines_quarters",
             "///CAST",
             "/:ID=cast_sarah",
             "/:Name=Sarah",
@@ -616,7 +618,9 @@ def test_manifest_language_canonicalizes_case_without_breaking_aliases():
     assert "///Beats" in canonical
     assert "//:Frames" in canonical
     assert "/:era=present" in canonical
+    assert "/:culture=mall regulars and commuters" in canonical
     assert "/:visuals=bright storefronts" in canonical
+    assert "/:appearance=dimly_lit_with_machines_quarters" in canonical
     assert "/:age=24" in canonical
     assert "/:time_of_day=Evening" in canonical
     assert "/:cast_visible::cast_sarah" in canonical

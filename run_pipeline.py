@@ -6368,6 +6368,8 @@ def _manifest_canonical_key(value: str, mapping: dict[str, str]) -> str:
 
 
 def _manifest_tolerant_marker_line(stripped: str) -> str:
+    if stripped.startswith("///:"):
+        return "/:" + stripped[4:]
     if stripped.startswith("|:") or stripped.startswith("#:"):
         return "/:" + stripped[2:]
     if stripped.startswith("//:") and "=" in stripped:
@@ -6415,6 +6417,27 @@ def _canonicalize_manifest_language(text: str) -> str:
         if stripped.startswith("/:"):
             body = stripped[2:].strip()
             left, sep, value = body.partition("=")
+            if not sep and "::" not in left:
+                normalized_left = _manifest_gate_norm_key(left)
+                for open_field in (
+                    "appearance",
+                    "description",
+                    "structures",
+                    "structure",
+                    "size",
+                    "use",
+                    "operation",
+                    "emotion",
+                    "shot_description",
+                    "sfx_description",
+                    "atmospheric_sound_description",
+                    "background_visual_description",
+                ):
+                    if normalized_left.startswith(open_field + "_"):
+                        left = _manifest_canonical_key(open_field, _MANIFEST_CANONICAL_FIELDS)
+                        value = normalized_left.removeprefix(open_field + "_")
+                        sep = "="
+                        break
             parts = [part.strip() for part in left.split("::")]
             if parts and parts[0]:
                 field = _manifest_canonical_key(parts[0], _MANIFEST_CANONICAL_FIELDS)
