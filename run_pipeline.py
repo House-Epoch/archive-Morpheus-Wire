@@ -6656,13 +6656,22 @@ def _manifest_contract_issues(text: str) -> list[str]:
             if not tags:
                 issues.append(f"line {line_no}: /:{key} missing location id tag")
                 continue
-            if len(tags) != 1:
-                issues.append(
-                    f"line {line_no}: /:{key} must use exactly one declared location id, got {len(tags)} tags"
-                )
             location_id = _manifest_gate_entity_id(tags[0], "loc")
+            if len(tags) != 1:
+                chained_location_id = _manifest_gate_entity_id(tags[-1], "loc")
+                chain_is_declared = chained_location_id in declared_locations and all(
+                    _manifest_gate_entity_id(tag, "loc") in declared_locations for tag in tags[:-1]
+                )
+                if chain_is_declared:
+                    location_id = chained_location_id
+                else:
+                    issues.append(
+                        f"line {line_no}: /:{key} must use exactly one declared location id, got {len(tags)} tags"
+                    )
             if location_id not in declared_locations:
-                issues.append(f"line {line_no}: /:{key} references undeclared location '{location_id}'")
+                issues.append(
+                    f"line {line_no}: /:{key} references undeclared location '{location_id}'"
+                )
 
         if key == "props_present":
             if in_frame:
@@ -6674,7 +6683,6 @@ def _manifest_contract_issues(text: str) -> list[str]:
 
         if key in {"props", "prop"}:
             if not tags:
-                issues.append(f"line {line_no}: /:props missing prop id tag")
                 continue
             prop_id = _manifest_gate_entity_id(tags[0], "prop")
             if prop_id not in declared_props:

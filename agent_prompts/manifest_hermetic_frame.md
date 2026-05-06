@@ -68,9 +68,15 @@ Do not put emotion, posture, a prop, another cast id, or a story symbol in the
 `state_id` slot. Use `base` unless the skeleton declares the exact state id for
 that same cast.
 
-`/:location` uses exactly one declared location or sublocation id. Do not write loose suffixes such as `/:location::loc_command_center::main_chamber`.
+`/:location` uses exactly one declared location or sublocation id. If the frame
+is inside a sublocation, write only that sublocation id, for example
+`/:location::sub_driveway`. Do not chain root plus child ids such as
+`/:location::loc_drews_house::sub_driveway`, and do not write loose suffixes
+such as `/:location::loc_command_center::main_chamber`.
 
 `/:props` uses root prop ids only: `/:props::prop_morpher::cast_zane::held_and_glowing`. Do not use prop state ids as root prop ids.
+If the frame has no focal prop, either omit `/:props` or write the bare
+empty-list field `/:props`. Never invent a prop just to fill the field.
 
 ## Frame Density
 

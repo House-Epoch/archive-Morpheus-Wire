@@ -1003,3 +1003,81 @@ def test_manifest_sanitizer_removes_beat_frame_fields_and_repairs_alias_cast_ref
     assert "/:cast_visible::cast_rachel::left::midground::towards_batman::towards_batman::base=raises a taser" in sanitized
     assert "/:dialogue::cast_bruce_wayne::low=Leverage." in sanitized
     assert run_pipeline._manifest_contract_issues(sanitized) == []
+
+
+def test_manifest_contract_gate_allows_empty_frame_props():
+    text = "\n".join(
+        [
+            "///World",
+            "/:era=present",
+            "/:description=test",
+            "///Cast",
+            "/:id=cast_sarah",
+            "/:name=Sarah",
+            "//:State",
+            "/:id=base",
+            "///Locations",
+            "/:id=loc_mall",
+            "/:name=Mall",
+            "///Beats",
+            "/:id=scene_01",
+            "/:cast_present::cast_sarah",
+            "/:primary_location::loc_mall",
+            "/:props_present",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:cast_visible::cast_sarah::frame_center::foreground::camera::camera::base=waits",
+            "/:location::loc_mall",
+            "/:props::",
+            "/:background_visual_description=empty walkway",
+            "/:sfx_description=soft crowd",
+            "/:atmospheric_sound_description=mall air",
+            "/:shot_description=medium shot",
+            "/:lighting::soft::calm=soft light",
+            "/:emotion=calm",
+        ]
+    )
+
+    assert run_pipeline._manifest_contract_issues(text) == []
+
+
+def test_manifest_contract_gate_allows_declared_location_chain_to_sublocation():
+    text = "\n".join(
+        [
+            "///World",
+            "/:era=present",
+            "/:description=test",
+            "///Cast",
+            "/:id=cast_drew",
+            "/:name=Drew",
+            "//:State",
+            "/:id=base",
+            "///Locations",
+            "/:id=loc_drews_house",
+            "/:name=Drew's House",
+            "//:Sub_Locations",
+            "/:id=sub_driveway",
+            "/:name=Driveway",
+            "///Props",
+            "/:id=prop_charger",
+            "/:name=Charger",
+            "///Beats",
+            "/:id=scene_01",
+            "/:cast_present::cast_drew",
+            "/:primary_location::loc_drews_house",
+            "/:props_present::prop_charger",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:cast_visible::cast_drew::frame_center::foreground::camera::camera::base=stands near the car",
+            "/:location::loc_drews_house::sub_driveway",
+            "/:props::prop_charger::cast_drew::leaned_against",
+            "/:background_visual_description=driveway outside the house",
+            "/:sfx_description=birds",
+            "/:atmospheric_sound_description=morning suburb",
+            "/:shot_description=wide driveway shot",
+            "/:lighting::sun::hopeful=bright sun",
+            "/:emotion=hopeful",
+        ]
+    )
+
+    assert run_pipeline._manifest_contract_issues(text) == []

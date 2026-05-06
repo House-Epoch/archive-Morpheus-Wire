@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T07:27:23.974831+00:00`
+- Generated at: `2026-05-06T07:45:38.166047+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `503`
 - Text files embedded: `469`
 - Binary files summarized: `34`
-- Total bytes scanned: `11004260`
+- Total bytes scanned: `11007597`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -9091,9 +9091,15 @@ Do not put emotion, posture, a prop, another cast id, or a story symbol in the
 `state_id` slot. Use `base` unless the skeleton declares the exact state id for
 that same cast.
 
-`/:location` uses exactly one declared location or sublocation id. Do not write loose suffixes such as `/:location::loc_command_center::main_chamber`.
+`/:location` uses exactly one declared location or sublocation id. If the frame
+is inside a sublocation, write only that sublocation id, for example
+`/:location::sub_driveway`. Do not chain root plus child ids such as
+`/:location::loc_drews_house::sub_driveway`, and do not write loose suffixes
+such as `/:location::loc_command_center::main_chamber`.
 
 `/:props` uses root prop ids only: `/:props::prop_morpher::cast_zane::held_and_glowing`. Do not use prop state ids as root prop ids.
+If the frame has no focal prop, either omit `/:props` or write the bare
+empty-list field `/:props`. Never invent a prop just to fill the field.
 
 ## Frame Density
 
@@ -132768,13 +132774,22 @@ def _manifest_contract_issues(text: str) -> list[str]:
             if not tags:
                 issues.append(f"line {line_no}: /:{key} missing location id tag")
                 continue
-            if len(tags) != 1:
-                issues.append(
-                    f"line {line_no}: /:{key} must use exactly one declared location id, got {len(tags)} tags"
-                )
             location_id = _manifest_gate_entity_id(tags[0], "loc")
+            if len(tags) != 1:
+                chained_location_id = _manifest_gate_entity_id(tags[-1], "loc")
+                chain_is_declared = chained_location_id in declared_locations and all(
+                    _manifest_gate_entity_id(tag, "loc") in declared_locations for tag in tags[:-1]
+                )
+                if chain_is_declared:
+                    location_id = chained_location_id
+                else:
+                    issues.append(
+                        f"line {line_no}: /:{key} must use exactly one declared location id, got {len(tags)} tags"
+                    )
             if location_id not in declared_locations:
-                issues.append(f"line {line_no}: /:{key} references undeclared location '{location_id}'")
+                issues.append(
+                    f"line {line_no}: /:{key} references undeclared location '{location_id}'"
+                )
 
         if key == "props_present":
             if in_frame:
@@ -132786,7 +132801,6 @@ def _manifest_contract_issues(text: str) -> list[str]:
 
         if key in {"props", "prop"}:
             if not tags:
-                issues.append(f"line {line_no}: /:props missing prop id tag")
                 continue
             prop_id = _manifest_gate_entity_id(tags[0], "prop")
             if prop_id not in declared_props:
@@ -175627,6 +175641,84 @@ def test_manifest_sanitizer_removes_beat_frame_fields_and_repairs_alias_cast_ref
     assert "/:cast_visible::cast_rachel::left::midground::towards_batman::towards_batman::base=raises a taser" in sanitized
     assert "/:dialogue::cast_bruce_wayne::low=Leverage." in sanitized
     assert run_pipeline._manifest_contract_issues(sanitized) == []
+
+
+def test_manifest_contract_gate_allows_empty_frame_props():
+    text = "\n".join(
+        [
+            "///World",
+            "/:era=present",
+            "/:description=test",
+            "///Cast",
+            "/:id=cast_sarah",
+            "/:name=Sarah",
+            "//:State",
+            "/:id=base",
+            "///Locations",
+            "/:id=loc_mall",
+            "/:name=Mall",
+            "///Beats",
+            "/:id=scene_01",
+            "/:cast_present::cast_sarah",
+            "/:primary_location::loc_mall",
+            "/:props_present",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:cast_visible::cast_sarah::frame_center::foreground::camera::camera::base=waits",
+            "/:location::loc_mall",
+            "/:props::",
+            "/:background_visual_description=empty walkway",
+            "/:sfx_description=soft crowd",
+            "/:atmospheric_sound_description=mall air",
+            "/:shot_description=medium shot",
+            "/:lighting::soft::calm=soft light",
+            "/:emotion=calm",
+        ]
+    )
+
+    assert run_pipeline._manifest_contract_issues(text) == []
+
+
+def test_manifest_contract_gate_allows_declared_location_chain_to_sublocation():
+    text = "\n".join(
+        [
+            "///World",
+            "/:era=present",
+            "/:description=test",
+            "///Cast",
+            "/:id=cast_drew",
+            "/:name=Drew",
+            "//:State",
+            "/:id=base",
+            "///Locations",
+            "/:id=loc_drews_house",
+            "/:name=Drew's House",
+            "//:Sub_Locations",
+            "/:id=sub_driveway",
+            "/:name=Driveway",
+            "///Props",
+            "/:id=prop_charger",
+            "/:name=Charger",
+            "///Beats",
+            "/:id=scene_01",
+            "/:cast_present::cast_drew",
+            "/:primary_location::loc_drews_house",
+            "/:props_present::prop_charger",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:cast_visible::cast_drew::frame_center::foreground::camera::camera::base=stands near the car",
+            "/:location::loc_drews_house::sub_driveway",
+            "/:props::prop_charger::cast_drew::leaned_against",
+            "/:background_visual_description=driveway outside the house",
+            "/:sfx_description=birds",
+            "/:atmospheric_sound_description=morning suburb",
+            "/:shot_description=wide driveway shot",
+            "/:lighting::sun::hopeful=bright sun",
+            "/:emotion=hopeful",
+        ]
+    )
+
+    assert run_pipeline._manifest_contract_issues(text) == []
 ```
 
 ## `tests/test_outline_sections.py`
