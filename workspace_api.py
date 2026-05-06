@@ -2699,6 +2699,35 @@ def _project_cover_rel(
     return None
 
 
+def _project_selection_description(project_dir: Path, onboarding: dict[str, Any]) -> str:
+    graph = _graph_data(project_dir)
+    world = graph.get("world") if isinstance(graph, dict) else {}
+    if isinstance(world, dict):
+        world_description = _sentence_limited_summary(
+            world.get("world_description"),
+            world.get("culture"),
+            world.get("era"),
+        )
+        if world_description:
+            return world_description
+
+    bible_summary = load_json(project_dir / "bible" / "bible_summary.json", {})
+    if isinstance(bible_summary, dict):
+        bible_description = _sentence_limited_summary(
+            bible_summary.get("story_premise"),
+            bible_summary.get("foundation_excerpt"),
+        )
+        if bible_description:
+            return bible_description
+
+    cover_meta = _load_project_cover_meta(project_dir)
+    cover_description = _sentence_limited_summary(cover_meta.get("summary"))
+    if cover_description:
+        return cover_description
+
+    return _sentence_limited_summary(onboarding.get("extraDetails"))
+
+
 def _build_project_summary(
     project_id: str,
     project_dir: Path,
@@ -2716,7 +2745,7 @@ def _build_project_summary(
     return {
         "id": project_id,
         "name": manifest.get("projectName") or onboarding.get("projectName") or project_id,
-        "description": onboarding.get("extraDetails", ""),
+        "description": _project_selection_description(project_dir, onboarding),
         "status": status,
         "createdAt": created_at,
         "updatedAt": updated_at,
@@ -5129,9 +5158,9 @@ def _build_chat_history(project_dir: Path) -> list[dict[str, Any]]:
 def detect_schema_staleness(project_dir: Path) -> dict[str, Any]:
     """Legacy schema-lift endpoint compatibility.
 
-    The simplified manifest schema keeps world era/culture only on
-    WorldContext and carries it into PromptNodes. Per-entity world-lock
-    backfills are intentionally disabled.
+    The simplified manifest schema writes world fields only on WorldContext.
+    Graph construction inherits those fields into location/prop graph nodes
+    and all PromptNodes, so no compatibility backfill endpoint is needed.
     """
     return {"stale": False}
 
@@ -5139,9 +5168,9 @@ def detect_schema_staleness(project_dir: Path) -> dict[str, Any]:
 def refresh_schema(project_dir: Path) -> dict[str, Any]:
     """Compatibility endpoint retained for older clients.
 
-    There is no per-entity schema lift in the simplified manifest flow.
-    Stage 1 writes canonical fields, and PromptNodes receive WorldContext
-    directly when graphing completes.
+    There is no client-triggered schema lift in the simplified manifest flow.
+    Stage 1 writes canonical fields, and graph construction copies WorldContext
+    into location/prop nodes plus PromptNodes when graphing completes.
     """
     return {"applied": False, "reason": "simplified_manifest_schema"}
 

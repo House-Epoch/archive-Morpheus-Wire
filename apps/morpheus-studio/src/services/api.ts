@@ -849,14 +849,21 @@ async function normalizeEntityAsync(entity: Entity): Promise<Entity> {
   // Cast / location / prop cards are square — use the entity-specific
   // transforms so the CDN serves a 640x640 (preview) and 320x320
   // (thumbnail) variant instead of letterboxing a 16:9 derivation.
-  const [imageUrl, thumbnailUrl] = await Promise.all([
+  const [imageUrl, thumbnailUrl, stateVariants] = await Promise.all([
     resolveProjectMediaUrl(normalized.imageUrl, MEDIA_ENTITY_PREVIEW_TRANSFORM),
     resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl, MEDIA_ENTITY_THUMBNAIL_TRANSFORM),
+    Promise.all(
+      (normalized.stateVariants || []).map(async (variant) => ({
+        ...variant,
+        imageUrl: await resolveProjectMediaUrl(variant.imageUrl, MEDIA_ENTITY_PREVIEW_TRANSFORM),
+      })),
+    ),
   ]);
   return {
     ...normalized,
     imageUrl,
     thumbnailUrl,
+    stateVariants,
   };
 }
 

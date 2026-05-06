@@ -898,10 +898,16 @@ class LocationNode(BaseModel):
     flora: Optional[str] = Field(default=None, exclude=True)
     location_type: Optional[str] = Field(default="exterior", exclude=True)
 
-    # World-lock fields (AUDIT-2 from 2026-05-02 audit) — see CastIdentity
-    # for rationale. Empty-string sentinel = not enriched yet.
-    era: str = Field(default="", exclude=True)
-    cultural_grounding: str = Field(default="", exclude=True)
+    # World fields inherited from the single ///World node. Stage 1 writes
+    # these once at the top level; graph construction copies them here so
+    # location prompts and UI data stay era/culture/technology aware without
+    # asking the manifest agent to repeat per-entity world fields.
+    era: str = ""
+    culture: str = ""
+    technology_level: str = ""
+    world_description: str = ""
+    architecture_style: str = ""
+    principles: str = ""
 
     # Cardinal direction views
     directions: LocationDirections = Field(default_factory=LocationDirections, exclude=True)
@@ -946,6 +952,12 @@ class SubLocationNode(BaseModel):
     southfacing: str = ""
     eastfacing: str = ""
     westfacing: str = ""
+    era: str = ""
+    culture: str = ""
+    technology_level: str = ""
+    world_description: str = ""
+    architecture_style: str = ""
+    principles: str = ""
     scenes_used: list[str] = Field(default_factory=list)
     primary_image_path: Optional[str] = None
     media_path: Optional[str] = None
@@ -974,9 +986,16 @@ class PropNode(BaseModel):
     material_context: list[str] = Field(default_factory=list, exclude=True)
     state_variants: dict[str, PropStateVariant] = Field(default_factory=dict)
 
-    # World-lock fields (AUDIT-2 from 2026-05-02 audit) — see CastIdentity.
-    era: str = Field(default="", exclude=True)
-    cultural_grounding: str = Field(default="", exclude=True)
+    # World fields inherited from the single ///World node. Stage 1 writes
+    # these once at the top level; graph construction copies them here so
+    # prop prompts and UI data stay era/culture/technology aware without
+    # asking the manifest agent to repeat per-entity world fields.
+    era: str = ""
+    culture: str = ""
+    technology_level: str = ""
+    world_description: str = ""
+    architecture_style: str = ""
+    principles: str = ""
 
     # Ownership tracking (temporal)
     associated_cast: list[str] = Field(default_factory=list, exclude=True)   # cast_ids
@@ -1496,6 +1515,7 @@ class CastPromptNode(BaseModel):
     cast_id: str
     reference_preset: str = "single_subject_full_body"
     world_prompt: str = ""
+    world_fields: dict[str, str] = Field(default_factory=dict)
     identity_prompt: str = ""
     base_state_prompt: str = ""
     prompt_text: str = ""
@@ -1510,6 +1530,7 @@ class LocationPromptNode(BaseModel):
     location_id: str
     reference_preset: str = "single_environment_reference"
     world_prompt: str = ""
+    world_fields: dict[str, str] = Field(default_factory=dict)
     prompt_text: str = ""
     media_paths: list[str] = Field(default_factory=list)
     sublocation_prompts: dict[str, str] = Field(default_factory=dict)
@@ -1522,6 +1543,7 @@ class PropPromptNode(BaseModel):
     prop_id: str
     reference_preset: str = "single_object_reference"
     world_prompt: str = ""
+    world_fields: dict[str, str] = Field(default_factory=dict)
     prompt_text: str = ""
     media_paths: list[str] = Field(default_factory=list)
     state_prompts: dict[str, str] = Field(default_factory=dict)
@@ -1534,6 +1556,7 @@ class FramePromptNode(BaseModel):
     frame_id: str
     parent_beat_id: str = ""
     world_prompt: str = ""
+    world_fields: dict[str, str] = Field(default_factory=dict)
     prompt_text: str = ""
     visible_cast_ids: list[str] = Field(default_factory=list)
     visible_prop_ids: list[str] = Field(default_factory=list)
@@ -1552,6 +1575,7 @@ class BeatPromptNode(BaseModel):
 
     beat_id: str
     world_prompt: str = ""
+    world_fields: dict[str, str] = Field(default_factory=dict)
     prompt_text: str = ""
     frame_prompt_ids: list[str] = Field(default_factory=list)
     beat: Optional[BeatNode] = None

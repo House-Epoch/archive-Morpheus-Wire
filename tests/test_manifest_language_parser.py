@@ -1,7 +1,12 @@
+import json
+
 from graph.cc_parser import parse_cc_output
+from graph.materializer import materialize_location_profiles, materialize_prop_profiles
 from graph.prompt_assembler import assemble_composite_prompt, assemble_location_prompt, assemble_prop_prompt
 from graph.schema import ProjectNode
+from graph.store import GraphStore
 import run_pipeline
+import workspace_api
 
 
 def test_manifest_language_parses_without_legacy_outputs(tmp_path):
@@ -531,6 +536,32 @@ def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path):
     )
 
     graph = parse_cc_output(tmp_path, ProjectNode(project_id="manifest-test", title="Manifest Test"))
+
+    assert graph.locations["loc_flower_house"].era == "Tang Dynasty China"
+    assert graph.locations["loc_flower_house"].culture == "classical Chinese courtly etiquette"
+    assert graph.locations["loc_flower_house"].technology_level == "preindustrial handcraft"
+    assert graph.locations["loc_flower_house"].world_description == "period courtesan drama inside a lantern-lit flower house"
+    assert graph.props["prop_white_flower"].era == "Tang Dynasty China"
+    assert graph.props["prop_white_flower"].architecture_style == "carved timber screens and silk drapery"
+    assert graph.location_prompt_nodes["loc_flower_house"].world_fields["culture"] == "classical Chinese courtly etiquette"
+    assert graph.prop_prompt_nodes["prop_white_flower"].world_fields["principles"] == ""
+
+    materialize_location_profiles(graph, tmp_path)
+    materialize_prop_profiles(graph, tmp_path)
+    loc_profile = json.loads((tmp_path / "locations" / "loc_flower_house.json").read_text(encoding="utf-8"))
+    prop_profile = json.loads((tmp_path / "props" / "prop_white_flower.json").read_text(encoding="utf-8"))
+    assert loc_profile["worldFields"]["era"] == "Tang Dynasty China"
+    assert prop_profile["worldFields"]["technology_level"] == "preindustrial handcraft"
+
+    GraphStore(tmp_path).save(graph)
+    project_summary = workspace_api._build_project_summary(
+        "manifest-test",
+        tmp_path,
+        {},
+        {"extraDetails": "Uploaded source text should not be the project-card summary."},
+    )
+    assert project_summary["description"].startswith("period courtesan drama")
+    assert "Uploaded source text" not in project_summary["description"]
 
     graph.cast["cast_mei"].identity.physical_description = "modern black cocktail dress"
     graph.cast["cast_mei"].identity.wardrobe_description = "modern stilettos and nightclub makeup"

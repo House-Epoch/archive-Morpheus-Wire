@@ -460,8 +460,8 @@ export function HomeScreen() {
     }).format(new Date(date));
 
   const projectSummary = (project: Project) =>
-    project.coverSummary ||
     project.description ||
+    project.coverSummary ||
     'Open the workspace to keep turning the idea into cast, scenes, frames, and film.';
 
   // Stat counts retired with the old "Creation pulse" panel — recompute

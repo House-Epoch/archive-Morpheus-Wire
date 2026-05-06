@@ -321,6 +321,7 @@ graph TD
     team_console_api --> supabase_persistence
     team_console_api --> web_gateway
     tests_test_entity_media_canonicalization --> graph_prompt_assembler
+    tests_test_entity_media_canonicalization --> graph_runtime_state
     tests_test_entity_media_canonicalization --> graph_schema
     tests_test_entity_media_canonicalization --> graph_store
     tests_test_entity_media_canonicalization --> server
@@ -330,9 +331,12 @@ graph TD
     tests_test_frame_continuity_ladder --> tests_test_pipeline_smoke_e2e
     tests_test_frame_continuity_ladder --> workers_supabase_pipeline_worker
     tests_test_manifest_language_parser --> graph_cc_parser
+    tests_test_manifest_language_parser --> graph_materializer
     tests_test_manifest_language_parser --> graph_prompt_assembler
     tests_test_manifest_language_parser --> graph_schema
+    tests_test_manifest_language_parser --> graph_store
     tests_test_manifest_language_parser --> run_pipeline
+    tests_test_manifest_language_parser --> workspace_api
     tests_test_outline_sections --> workspace_api
     tests_test_phase1_frame_blueprint_normalization --> run_pipeline
     tests_test_phase2_graph_healer --> graph_prose_schema_counterwave

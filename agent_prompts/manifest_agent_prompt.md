@@ -47,13 +47,15 @@ Never start embedded nodes with `/:`. Embedded nodes must start with double slas
 
 Never write removed fields: `/:entry`, `/:exit`, `/:era` on cast/location/prop, `/:cultural_grounding`, `/:material_palette`, `/:architecture_keywords`, `/:flora`, `/:time_of_day_variants`, `/:scene_staging`, `/:emotional_arc`, `/:tension_delta`, `/:directing`, prompt metadata, storage metadata, generated media paths, or status fields. Frames carry the event data.
 
+Write world fields once under `///World` only. The graph builder inherits `/:era`, `/:culture`, `/:technology_level`, `/:description` as `world_description`, `/:architecture_style`, and `//:Principles` into cast, location, prop, beat, and frame prompt nodes automatically. Do not repeat world fields inside `///Cast`, `///Locations`, or `///Props`.
+
 Canonical prompt-node inputs only:
 
-- CastPromptNode receives `///Cast` identity fields plus every `//:State`.
-- LocationPromptNode receives `///Locations` fields plus every `//:Sub_Locations`.
-- PropPromptNode receives `///Props` fields plus every `//:State`.
-- BeatPromptNode receives `///Beats` fields and its child frame ids.
-- FramePromptNode receives every `//:Frames` field, visible cast ids, visible prop ids, location id, dialogue text, sound, lighting, emotion, and shot description.
+- CastPromptNode receives `///World`, `///Cast` identity fields, plus every `//:State`.
+- LocationPromptNode receives `///World`, `///Locations` fields, plus every `//:Sub_Locations`.
+- PropPromptNode receives `///World`, `///Props` fields, plus every `//:State`.
+- BeatPromptNode receives `///World`, `///Beats` fields, and its child frame ids.
+- FramePromptNode receives `///World`, every `//:Frames` field, visible cast ids, visible prop ids, location id, dialogue text, sound, lighting, emotion, and shot description.
 
 Inline parser logic:
 

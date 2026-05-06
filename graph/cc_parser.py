@@ -3231,6 +3231,31 @@ def _join_prompt_parts(*parts: Any) -> str:
     return "; ".join(dict.fromkeys(values))
 
 
+_WORLD_INHERITED_FIELD_NAMES = (
+    "era",
+    "culture",
+    "technology_level",
+    "world_description",
+    "architecture_style",
+    "principles",
+)
+
+
+def _world_inherited_fields(world: WorldContext | None) -> dict[str, str]:
+    if world is None:
+        return {field: "" for field in _WORLD_INHERITED_FIELD_NAMES}
+    return {
+        field: _scalar_text(getattr(world, field, ""))
+        for field in _WORLD_INHERITED_FIELD_NAMES
+    }
+
+
+def _apply_world_inheritance(target: Any, world_fields: dict[str, str]) -> None:
+    for field, value in world_fields.items():
+        if hasattr(target, field) and value and not _scalar_text(getattr(target, field, "")):
+            setattr(target, field, value)
+
+
 def _direction_text(location: LocationNode, key: str) -> str:
     direct_attr = {
         "north": "northfacing",
@@ -3316,6 +3341,8 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
     but this pass fills the simplified Stage 1 contract the UI and prompt
     assemblers can read without reinterpreting nested compatibility fields.
     """
+    world_fields = _world_inherited_fields(getattr(graph, "world", None))
+
     # Entity details.
     for cast_id, cast_node in (graph.cast or {}).items():
         identity = getattr(cast_node, "identity", None)
@@ -3347,6 +3374,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
 
     graph.sublocations = {}
     for loc_id, location in (graph.locations or {}).items():
+        _apply_world_inheritance(location, world_fields)
         location.structures = location.structures or _join_prompt_parts(location.description, location.name)
         location.appearance = location.appearance or location.description
         location.views = location.views or _location_views_text(location)
@@ -3368,6 +3396,12 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
                 southfacing=location.southfacing,
                 eastfacing=location.eastfacing,
                 westfacing=location.westfacing,
+                era=location.era,
+                culture=location.culture,
+                technology_level=location.technology_level,
+                world_description=location.world_description,
+                architecture_style=location.architecture_style,
+                principles=location.principles,
                 scenes_used=list(location.scenes_used or []),
                 primary_image_path=location.primary_image_path,
                 media_path=_location_media_path(location),
@@ -3378,6 +3412,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             )
 
     for prop_id, prop_node in (graph.props or {}).items():
+        _apply_world_inheritance(prop_node, world_fields)
         prop_node.appearance = prop_node.appearance or prop_node.description
         prop_node.use = prop_node.use or prop_node.description
         variant_tags = list((prop_node.state_variants or {}).keys())
@@ -3575,6 +3610,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
         graph.cast_prompt_nodes[cast_id] = CastPromptNode(
             cast_id=cast_id,
             world_prompt=world_prompt,
+            world_fields=world_fields,
             identity_prompt=identity_prompt,
             base_state_prompt=state_prompts.get("base", ""),
             prompt_text=identity_prompt,
@@ -3609,6 +3645,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
         graph.location_prompt_nodes[loc_id] = LocationPromptNode(
             location_id=loc_id,
             world_prompt=world_prompt,
+            world_fields=world_fields,
             prompt_text=_join_prompt_parts(
                 location.name,
                 location.description,
@@ -3631,6 +3668,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
         graph.prop_prompt_nodes[prop_id] = PropPromptNode(
             prop_id=prop_id,
             world_prompt=world_prompt,
+            world_fields=world_fields,
             prompt_text=_join_prompt_parts(prop_node.name, prop_node.description, prop_node.appearance, prop_node.use),
             media_paths=[path for path in [_prop_media_path(prop_node)] if path],
             state_prompts={
@@ -3654,6 +3692,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             frame_id=frame.frame_id,
             parent_beat_id=frame.parent_beat_id,
             world_prompt=world_prompt,
+            world_fields=world_fields,
             prompt_text=_join_prompt_parts(
                 frame.shot_description,
                 frame.background_visual_description,
@@ -3707,6 +3746,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
         graph.beat_prompt_nodes[beat_id] = BeatPromptNode(
             beat_id=beat.beat_id,
             world_prompt=world_prompt,
+            world_fields=world_fields,
             prompt_text=_join_prompt_parts(
                 beat.time_of_day,
                 beat.primary_location,

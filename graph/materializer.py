@@ -40,6 +40,27 @@ def _join_text(*values: object) -> str:
     return "; ".join(dict.fromkeys(parts))
 
 
+_WORLD_FIELD_NAMES = (
+    "era",
+    "culture",
+    "technology_level",
+    "world_description",
+    "architecture_style",
+    "principles",
+)
+
+
+def _world_fields_from_node(node: object | None) -> dict[str, str]:
+    if node is None:
+        return {}
+    return {
+        field: text
+        for field in _WORLD_FIELD_NAMES
+        for text in [str(getattr(node, field, "") or "").strip()]
+        if text
+    }
+
+
 def materialize_all(graph: NarrativeGraph, project_dir: str | Path) -> dict:
     """Export the full graph to flat files. Returns summary."""
     project_dir = Path(project_dir)
@@ -95,6 +116,7 @@ def materialize_cast_profiles(graph: NarrativeGraph, project_dir: Path) -> int:
             "voiceNotes": cast.voice_notes,
             "referencePreset": prompt_node.reference_preset if prompt_node else "single_subject_full_body",
             "worldPrompt": prompt_node.world_prompt if prompt_node else "",
+            "worldFields": prompt_node.world_fields if prompt_node else {},
             "identityPrompt": prompt_node.identity_prompt if prompt_node else canonical_appearance,
             "baseStatePrompt": prompt_node.base_state_prompt if prompt_node else "",
             "promptText": prompt_node.prompt_text if prompt_node else "",
@@ -159,6 +181,7 @@ def materialize_location_profiles(graph: NarrativeGraph, project_dir: Path) -> i
             "scenesUsed": loc.scenes_used,
             "referencePreset": prompt_node.reference_preset if prompt_node else "single_environment_reference",
             "worldPrompt": prompt_node.world_prompt if prompt_node else "",
+            "worldFields": prompt_node.world_fields if prompt_node else _world_fields_from_node(loc),
             "promptText": prompt_node.prompt_text if prompt_node else _join_text(
                 loc.description,
                 loc.size,
@@ -202,6 +225,7 @@ def materialize_prop_profiles(graph: NarrativeGraph, project_dir: Path) -> int:
             "scenesUsed": prop.scenes_used,
             "referencePreset": prompt_node.reference_preset if prompt_node else "single_object_reference",
             "worldPrompt": prompt_node.world_prompt if prompt_node else "",
+            "worldFields": prompt_node.world_fields if prompt_node else _world_fields_from_node(prop),
             "promptText": prompt_node.prompt_text if prompt_node else _join_text(
                 prop.description,
                 prop.appearance,

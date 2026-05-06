@@ -207,7 +207,7 @@ export function IdeaContextReview() {
     });
   }, [baseEntities]);
 
-  const startingIdea = (currentProject?.description || creativeConcept?.synopsis || '').trim();
+  const startingIdea = (creativeConcept?.synopsis || currentProject?.description || '').trim();
   const sourceDocuments = creativeConcept?.sourceDocuments || [];
 
   useEffect(() => {

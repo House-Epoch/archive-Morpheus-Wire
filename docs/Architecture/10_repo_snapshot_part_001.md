@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T03:58:34.017884+00:00`
+- Generated at: `2026-05-06T04:32:58.513856+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `501`
 - Text files embedded: `467`
 - Binary files summarized: `34`
-- Total bytes scanned: `10906524`
+- Total bytes scanned: `10914259`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -480,6 +480,7 @@ projects/*/
 logs/
 dispatch/
 .codex-runtime/
+output/
 
 # Prompt verifier outputs (runtime generated)
 prompt_composition_verifier_*.md
@@ -8535,13 +8536,15 @@ Never start embedded nodes with `/:`. Embedded nodes must start with double slas
 
 Never write removed fields: `/:entry`, `/:exit`, `/:era` on cast/location/prop, `/:cultural_grounding`, `/:material_palette`, `/:architecture_keywords`, `/:flora`, `/:time_of_day_variants`, `/:scene_staging`, `/:emotional_arc`, `/:tension_delta`, `/:directing`, prompt metadata, storage metadata, generated media paths, or status fields. Frames carry the event data.
 
+Write world fields once under `///World` only. The graph builder inherits `/:era`, `/:culture`, `/:technology_level`, `/:description` as `world_description`, `/:architecture_style`, and `//:Principles` into cast, location, prop, beat, and frame prompt nodes automatically. Do not repeat world fields inside `///Cast`, `///Locations`, or `///Props`.
+
 Canonical prompt-node inputs only:
 
-- CastPromptNode receives `///Cast` identity fields plus every `//:State`.
-- LocationPromptNode receives `///Locations` fields plus every `//:Sub_Locations`.
-- PropPromptNode receives `///Props` fields plus every `//:State`.
-- BeatPromptNode receives `///Beats` fields and its child frame ids.
-- FramePromptNode receives every `//:Frames` field, visible cast ids, visible prop ids, location id, dialogue text, sound, lighting, emotion, and shot description.
+- CastPromptNode receives `///World`, `///Cast` identity fields, plus every `//:State`.
+- LocationPromptNode receives `///World`, `///Locations` fields, plus every `//:Sub_Locations`.
+- PropPromptNode receives `///World`, `///Props` fields, plus every `//:State`.
+- BeatPromptNode receives `///World`, `///Beats` fields, and its child frame ids.
+- FramePromptNode receives `///World`, every `//:Frames` field, visible cast ids, visible prop ids, location id, dialogue text, sound, lighting, emotion, and shot description.
 
 Inline parser logic:
 
@@ -39279,8 +39282,8 @@ export function HomeScreen() {
     }).format(new Date(date));
 
   const projectSummary = (project: Project) =>
-    project.coverSummary ||
     project.description ||
+    project.coverSummary ||
     'Open the workspace to keep turning the idea into cast, scenes, frames, and film.';
 
   // Stat counts retired with the old "Creation pulse" panel — recompute
@@ -40160,7 +40163,7 @@ export function IdeaContextReview() {
     });
   }, [baseEntities]);
 
-  const startingIdea = (currentProject?.description || creativeConcept?.synopsis || '').trim();
+  const startingIdea = (creativeConcept?.synopsis || currentProject?.description || '').trim();
   const sourceDocuments = creativeConcept?.sourceDocuments || [];
 
   useEffect(() => {
@@ -70230,14 +70233,21 @@ async function normalizeEntityAsync(entity: Entity): Promise<Entity> {
   // Cast / location / prop cards are square — use the entity-specific
   // transforms so the CDN serves a 640x640 (preview) and 320x320
   // (thumbnail) variant instead of letterboxing a 16:9 derivation.
-  const [imageUrl, thumbnailUrl] = await Promise.all([
+  const [imageUrl, thumbnailUrl, stateVariants] = await Promise.all([
     resolveProjectMediaUrl(normalized.imageUrl, MEDIA_ENTITY_PREVIEW_TRANSFORM),
     resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl, MEDIA_ENTITY_THUMBNAIL_TRANSFORM),
+    Promise.all(
+      (normalized.stateVariants || []).map(async (variant) => ({
+        ...variant,
+        imageUrl: await resolveProjectMediaUrl(variant.imageUrl, MEDIA_ENTITY_PREVIEW_TRANSFORM),
+      })),
+    ),
   ]);
   return {
     ...normalized,
     imageUrl,
     thumbnailUrl,
+    stateVariants,
   };
 }
 
@@ -84473,6 +84483,31 @@ def _join_prompt_parts(*parts: Any) -> str:
     return "; ".join(dict.fromkeys(values))
 
 
+_WORLD_INHERITED_FIELD_NAMES = (
+    "era",
+    "culture",
+    "technology_level",
+    "world_description",
+    "architecture_style",
+    "principles",
+)
+
+
+def _world_inherited_fields(world: WorldContext | None) -> dict[str, str]:
+    if world is None:
+        return {field: "" for field in _WORLD_INHERITED_FIELD_NAMES}
+    return {
+        field: _scalar_text(getattr(world, field, ""))
+        for field in _WORLD_INHERITED_FIELD_NAMES
+    }
+
+
+def _apply_world_inheritance(target: Any, world_fields: dict[str, str]) -> None:
+    for field, value in world_fields.items():
+        if hasattr(target, field) and value and not _scalar_text(getattr(target, field, "")):
+            setattr(target, field, value)
+
+
 def _direction_text(location: LocationNode, key: str) -> str:
     direct_attr = {
         "north": "northfacing",
@@ -84558,6 +84593,8 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
     but this pass fills the simplified Stage 1 contract the UI and prompt
     assemblers can read without reinterpreting nested compatibility fields.
     """
+    world_fields = _world_inherited_fields(getattr(graph, "world", None))
+
     # Entity details.
     for cast_id, cast_node in (graph.cast or {}).items():
         identity = getattr(cast_node, "identity", None)
@@ -84589,6 +84626,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
 
     graph.sublocations = {}
     for loc_id, location in (graph.locations or {}).items():
+        _apply_world_inheritance(location, world_fields)
         location.structures = location.structures or _join_prompt_parts(location.description, location.name)
         location.appearance = location.appearance or location.description
         location.views = location.views or _location_views_text(location)
@@ -84610,6 +84648,12 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
                 southfacing=location.southfacing,
                 eastfacing=location.eastfacing,
                 westfacing=location.westfacing,
+                era=location.era,
+                culture=location.culture,
+                technology_level=location.technology_level,
+                world_description=location.world_description,
+                architecture_style=location.architecture_style,
+                principles=location.principles,
                 scenes_used=list(location.scenes_used or []),
                 primary_image_path=location.primary_image_path,
                 media_path=_location_media_path(location),
@@ -84620,6 +84664,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             )
 
     for prop_id, prop_node in (graph.props or {}).items():
+        _apply_world_inheritance(prop_node, world_fields)
         prop_node.appearance = prop_node.appearance or prop_node.description
         prop_node.use = prop_node.use or prop_node.description
         variant_tags = list((prop_node.state_variants or {}).keys())
@@ -84817,6 +84862,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
         graph.cast_prompt_nodes[cast_id] = CastPromptNode(
             cast_id=cast_id,
             world_prompt=world_prompt,
+            world_fields=world_fields,
             identity_prompt=identity_prompt,
             base_state_prompt=state_prompts.get("base", ""),
             prompt_text=identity_prompt,
@@ -84851,6 +84897,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
         graph.location_prompt_nodes[loc_id] = LocationPromptNode(
             location_id=loc_id,
             world_prompt=world_prompt,
+            world_fields=world_fields,
             prompt_text=_join_prompt_parts(
                 location.name,
                 location.description,
@@ -84873,6 +84920,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
         graph.prop_prompt_nodes[prop_id] = PropPromptNode(
             prop_id=prop_id,
             world_prompt=world_prompt,
+            world_fields=world_fields,
             prompt_text=_join_prompt_parts(prop_node.name, prop_node.description, prop_node.appearance, prop_node.use),
             media_paths=[path for path in [_prop_media_path(prop_node)] if path],
             state_prompts={
@@ -84896,6 +84944,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             frame_id=frame.frame_id,
             parent_beat_id=frame.parent_beat_id,
             world_prompt=world_prompt,
+            world_fields=world_fields,
             prompt_text=_join_prompt_parts(
                 frame.shot_description,
                 frame.background_visual_description,
@@ -84949,6 +84998,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
         graph.beat_prompt_nodes[beat_id] = BeatPromptNode(
             beat_id=beat.beat_id,
             world_prompt=world_prompt,
+            world_fields=world_fields,
             prompt_text=_join_prompt_parts(
                 beat.time_of_day,
                 beat.primary_location,
@@ -94753,6 +94803,27 @@ def _join_text(*values: object) -> str:
     return "; ".join(dict.fromkeys(parts))
 
 
+_WORLD_FIELD_NAMES = (
+    "era",
+    "culture",
+    "technology_level",
+    "world_description",
+    "architecture_style",
+    "principles",
+)
+
+
+def _world_fields_from_node(node: object | None) -> dict[str, str]:
+    if node is None:
+        return {}
+    return {
+        field: text
+        for field in _WORLD_FIELD_NAMES
+        for text in [str(getattr(node, field, "") or "").strip()]
+        if text
+    }
+
+
 def materialize_all(graph: NarrativeGraph, project_dir: str | Path) -> dict:
     """Export the full graph to flat files. Returns summary."""
     project_dir = Path(project_dir)
@@ -94808,6 +94879,7 @@ def materialize_cast_profiles(graph: NarrativeGraph, project_dir: Path) -> int:
             "voiceNotes": cast.voice_notes,
             "referencePreset": prompt_node.reference_preset if prompt_node else "single_subject_full_body",
             "worldPrompt": prompt_node.world_prompt if prompt_node else "",
+            "worldFields": prompt_node.world_fields if prompt_node else {},
             "identityPrompt": prompt_node.identity_prompt if prompt_node else canonical_appearance,
             "baseStatePrompt": prompt_node.base_state_prompt if prompt_node else "",
             "promptText": prompt_node.prompt_text if prompt_node else "",
@@ -94872,6 +94944,7 @@ def materialize_location_profiles(graph: NarrativeGraph, project_dir: Path) -> i
             "scenesUsed": loc.scenes_used,
             "referencePreset": prompt_node.reference_preset if prompt_node else "single_environment_reference",
             "worldPrompt": prompt_node.world_prompt if prompt_node else "",
+            "worldFields": prompt_node.world_fields if prompt_node else _world_fields_from_node(loc),
             "promptText": prompt_node.prompt_text if prompt_node else _join_text(
                 loc.description,
                 loc.size,
@@ -94915,6 +94988,7 @@ def materialize_prop_profiles(graph: NarrativeGraph, project_dir: Path) -> int:
             "scenesUsed": prop.scenes_used,
             "referencePreset": prompt_node.reference_preset if prompt_node else "single_object_reference",
             "worldPrompt": prompt_node.world_prompt if prompt_node else "",
+            "worldFields": prompt_node.world_fields if prompt_node else _world_fields_from_node(prop),
             "promptText": prompt_node.prompt_text if prompt_node else _join_text(
                 prop.description,
                 prop.appearance,
@@ -107717,8 +107791,11 @@ class ReferenceImageCollector:
             # State variant image (e.g. wet, wounded, formal)
             if cs.active_state_tag and cs.active_state_tag != "base":
                 variant = cast.state_variants.get(cs.active_state_tag)
-                if variant and variant.image_path:
-                    entries.append((cs, self._to_absolute(variant.image_path)))
+                variant_media_path = ""
+                if variant:
+                    variant_media_path = variant.media_path or variant.image_path or ""
+                if variant_media_path:
+                    entries.append((cs, self._to_absolute(variant_media_path)))
                     continue
 
             # Base composite from graph
@@ -108524,7 +108601,9 @@ def mark_cast_variant_asset(
         cast.state_variants[tag] = variant
     variant.state_tag = tag
     variant.derived_from = variant.derived_from or "base"
-    variant.image_path = validate_graph_media_path("cast_variant", cast_id, path_value, state_tag=tag)
+    media_path = validate_graph_media_path("cast_variant", cast_id, path_value, state_tag=tag)
+    variant.media_path = media_path
+    variant.image_path = media_path
     touch_provenance(cast.provenance, run_id=run_id, actor=actor, phase=phase)
     return True
 
@@ -110262,10 +110341,16 @@ class LocationNode(BaseModel):
     flora: Optional[str] = Field(default=None, exclude=True)
     location_type: Optional[str] = Field(default="exterior", exclude=True)
 
-    # World-lock fields (AUDIT-2 from 2026-05-02 audit) — see CastIdentity
-    # for rationale. Empty-string sentinel = not enriched yet.
-    era: str = Field(default="", exclude=True)
-    cultural_grounding: str = Field(default="", exclude=True)
+    # World fields inherited from the single ///World node. Stage 1 writes
+    # these once at the top level; graph construction copies them here so
+    # location prompts and UI data stay era/culture/technology aware without
+    # asking the manifest agent to repeat per-entity world fields.
+    era: str = ""
+    culture: str = ""
+    technology_level: str = ""
+    world_description: str = ""
+    architecture_style: str = ""
+    principles: str = ""
 
     # Cardinal direction views
     directions: LocationDirections = Field(default_factory=LocationDirections, exclude=True)
@@ -110310,6 +110395,12 @@ class SubLocationNode(BaseModel):
     southfacing: str = ""
     eastfacing: str = ""
     westfacing: str = ""
+    era: str = ""
+    culture: str = ""
+    technology_level: str = ""
+    world_description: str = ""
+    architecture_style: str = ""
+    principles: str = ""
     scenes_used: list[str] = Field(default_factory=list)
     primary_image_path: Optional[str] = None
     media_path: Optional[str] = None
@@ -110338,9 +110429,16 @@ class PropNode(BaseModel):
     material_context: list[str] = Field(default_factory=list, exclude=True)
     state_variants: dict[str, PropStateVariant] = Field(default_factory=dict)
 
-    # World-lock fields (AUDIT-2 from 2026-05-02 audit) — see CastIdentity.
-    era: str = Field(default="", exclude=True)
-    cultural_grounding: str = Field(default="", exclude=True)
+    # World fields inherited from the single ///World node. Stage 1 writes
+    # these once at the top level; graph construction copies them here so
+    # prop prompts and UI data stay era/culture/technology aware without
+    # asking the manifest agent to repeat per-entity world fields.
+    era: str = ""
+    culture: str = ""
+    technology_level: str = ""
+    world_description: str = ""
+    architecture_style: str = ""
+    principles: str = ""
 
     # Ownership tracking (temporal)
     associated_cast: list[str] = Field(default_factory=list, exclude=True)   # cast_ids
@@ -110860,6 +110958,7 @@ class CastPromptNode(BaseModel):
     cast_id: str
     reference_preset: str = "single_subject_full_body"
     world_prompt: str = ""
+    world_fields: dict[str, str] = Field(default_factory=dict)
     identity_prompt: str = ""
     base_state_prompt: str = ""
     prompt_text: str = ""
@@ -110874,6 +110973,7 @@ class LocationPromptNode(BaseModel):
     location_id: str
     reference_preset: str = "single_environment_reference"
     world_prompt: str = ""
+    world_fields: dict[str, str] = Field(default_factory=dict)
     prompt_text: str = ""
     media_paths: list[str] = Field(default_factory=list)
     sublocation_prompts: dict[str, str] = Field(default_factory=dict)
@@ -110886,6 +110986,7 @@ class PropPromptNode(BaseModel):
     prop_id: str
     reference_preset: str = "single_object_reference"
     world_prompt: str = ""
+    world_fields: dict[str, str] = Field(default_factory=dict)
     prompt_text: str = ""
     media_paths: list[str] = Field(default_factory=list)
     state_prompts: dict[str, str] = Field(default_factory=dict)
@@ -110898,6 +110999,7 @@ class FramePromptNode(BaseModel):
     frame_id: str
     parent_beat_id: str = ""
     world_prompt: str = ""
+    world_fields: dict[str, str] = Field(default_factory=dict)
     prompt_text: str = ""
     visible_cast_ids: list[str] = Field(default_factory=list)
     visible_prop_ids: list[str] = Field(default_factory=list)
@@ -110916,6 +111018,7 @@ class BeatPromptNode(BaseModel):
 
     beat_id: str
     world_prompt: str = ""
+    world_fields: dict[str, str] = Field(default_factory=dict)
     prompt_text: str = ""
     frame_prompt_ids: list[str] = Field(default_factory=list)
     beat: Optional[BeatNode] = None
@@ -153412,7 +153515,8 @@ def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: b
             out_rel = cast_variant_path(cast_id, tag)
             out_abs = project_dir / out_rel
 
-            existing_path = project_dir / variant.image_path if variant.image_path else out_abs
+            existing_media_path = (variant.media_path or variant.image_path or "").strip()
+            existing_path = project_dir / existing_media_path if existing_media_path else out_abs
             if skip_existing and _is_valid_asset(existing_path):
                 projected_results.append(
                     {
@@ -172686,6 +172790,7 @@ from PIL import Image
 import server
 import workspace_api
 from graph.prompt_assembler import assemble_composite_prompt
+from graph.runtime_state import mark_cast_variant_asset
 from graph.schema import CastStateVariant
 from graph.store import GraphStore
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
@@ -172837,6 +172942,21 @@ def test_cast_variant_generation_serializes_prompts_per_cast(tmp_path: Path, mon
     assert calls.index("cast_a:wet") < calls.index("cast_a:dirty")
 
 
+def test_cast_variant_asset_marks_media_path(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+
+    assert mark_cast_variant_asset(
+        graph,
+        "cast_nova",
+        "rain_drenched",
+        "cast/variants/cast_nova_rain_drenched.png",
+    )
+
+    variant = graph.cast["cast_nova"].state_variants["rain_drenched"]
+    assert variant.media_path == "cast/variants/cast_nova_rain_drenched.png"
+    assert variant.image_path == "cast/variants/cast_nova_rain_drenched.png"
+
+
 def test_cast_reference_prompts_forbid_labels_and_extra_people(tmp_path: Path) -> None:
     module = _load_graph_generate_assets_module()
     graph = build_live_smoke_graph(tmp_path)
@@ -172952,10 +173072,15 @@ def test_non_frame_checkpoint_does_not_request_immediate_sync() -> None:
 ## `tests/test_manifest_language_parser.py`
 
 ```python
+import json
+
 from graph.cc_parser import parse_cc_output
+from graph.materializer import materialize_location_profiles, materialize_prop_profiles
 from graph.prompt_assembler import assemble_composite_prompt, assemble_location_prompt, assemble_prop_prompt
 from graph.schema import ProjectNode
+from graph.store import GraphStore
 import run_pipeline
+import workspace_api
 
 
 def test_manifest_language_parses_without_legacy_outputs(tmp_path):
@@ -173485,6 +173610,32 @@ def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path):
     )
 
     graph = parse_cc_output(tmp_path, ProjectNode(project_id="manifest-test", title="Manifest Test"))
+
+    assert graph.locations["loc_flower_house"].era == "Tang Dynasty China"
+    assert graph.locations["loc_flower_house"].culture == "classical Chinese courtly etiquette"
+    assert graph.locations["loc_flower_house"].technology_level == "preindustrial handcraft"
+    assert graph.locations["loc_flower_house"].world_description == "period courtesan drama inside a lantern-lit flower house"
+    assert graph.props["prop_white_flower"].era == "Tang Dynasty China"
+    assert graph.props["prop_white_flower"].architecture_style == "carved timber screens and silk drapery"
+    assert graph.location_prompt_nodes["loc_flower_house"].world_fields["culture"] == "classical Chinese courtly etiquette"
+    assert graph.prop_prompt_nodes["prop_white_flower"].world_fields["principles"] == ""
+
+    materialize_location_profiles(graph, tmp_path)
+    materialize_prop_profiles(graph, tmp_path)
+    loc_profile = json.loads((tmp_path / "locations" / "loc_flower_house.json").read_text(encoding="utf-8"))
+    prop_profile = json.loads((tmp_path / "props" / "prop_white_flower.json").read_text(encoding="utf-8"))
+    assert loc_profile["worldFields"]["era"] == "Tang Dynasty China"
+    assert prop_profile["worldFields"]["technology_level"] == "preindustrial handcraft"
+
+    GraphStore(tmp_path).save(graph)
+    project_summary = workspace_api._build_project_summary(
+        "manifest-test",
+        tmp_path,
+        {},
+        {"extraDetails": "Uploaded source text should not be the project-card summary."},
+    )
+    assert project_summary["description"].startswith("period courtesan drama")
+    assert "Uploaded source text" not in project_summary["description"]
 
     graph.cast["cast_mei"].identity.physical_description = "modern black cocktail dress"
     graph.cast["cast_mei"].identity.wardrobe_description = "modern stilettos and nightclub makeup"
@@ -190284,6 +190435,35 @@ def _project_cover_rel(
     return None
 
 
+def _project_selection_description(project_dir: Path, onboarding: dict[str, Any]) -> str:
+    graph = _graph_data(project_dir)
+    world = graph.get("world") if isinstance(graph, dict) else {}
+    if isinstance(world, dict):
+        world_description = _sentence_limited_summary(
+            world.get("world_description"),
+            world.get("culture"),
+            world.get("era"),
+        )
+        if world_description:
+            return world_description
+
+    bible_summary = load_json(project_dir / "bible" / "bible_summary.json", {})
+    if isinstance(bible_summary, dict):
+        bible_description = _sentence_limited_summary(
+            bible_summary.get("story_premise"),
+            bible_summary.get("foundation_excerpt"),
+        )
+        if bible_description:
+            return bible_description
+
+    cover_meta = _load_project_cover_meta(project_dir)
+    cover_description = _sentence_limited_summary(cover_meta.get("summary"))
+    if cover_description:
+        return cover_description
+
+    return _sentence_limited_summary(onboarding.get("extraDetails"))
+
+
 def _build_project_summary(
     project_id: str,
     project_dir: Path,
@@ -190301,7 +190481,7 @@ def _build_project_summary(
     return {
         "id": project_id,
         "name": manifest.get("projectName") or onboarding.get("projectName") or project_id,
-        "description": onboarding.get("extraDetails", ""),
+        "description": _project_selection_description(project_dir, onboarding),
         "status": status,
         "createdAt": created_at,
         "updatedAt": updated_at,
@@ -191890,7 +192070,7 @@ def _build_cast_variant_entities(
         or ""
     )
     # Same trust-the-graph rationale as _build_cast_state_variants —
-    # variant rows only carry image_path after a successful upload.
+    # variant rows carry media_path after a successful upload.
     base_available = bool((base_composite_path or "").strip())
     rows: list[dict[str, Any]] = []
     for tag, raw in sorted(state_variants.items()):
@@ -191899,7 +192079,7 @@ def _build_cast_variant_entities(
             continue
         if not isinstance(raw, dict):
             continue
-        variant_image_path = (raw.get("image_path") or "").strip() or None
+        variant_image_path = (raw.get("media_path") or raw.get("image_path") or "").strip() or None
         if variant_image_path:
             status = "ready"
         elif not base_available:
@@ -191937,12 +192117,13 @@ def _build_cast_variant_entities(
                     "parent_name": base_name,
                     "state_tag": tag_clean,
                     "derived_from": raw.get("derived_from") or "base",
+                    "media_path": variant_image_path,
                     "image_path": variant_image_path,
                     # `storage_object_path` removed — when the
                     # trust-graph readiness fix dropped variant_storage
                     # local lookup, this metadata key was left dangling
                     # at NameError. Variants no longer carry a separate
-                    # storage path; image_path IS the canonical
+                    # storage path; media_path IS the canonical
                     # reference (graph-resolved). Surface raw value if
                     # the row has one, fall back to None.
                     "storage_object_path": raw.get("storage_object_path"),
@@ -191987,7 +192168,7 @@ def _build_cast_state_variants(
         or ""
     )
     # Trust graph paths as authoritative. The cast variant generator only
-    # writes `image_path` (and the base `composite_path`) AFTER a
+    # writes `media_path` (and the base `composite_path`) AFTER a
     # successful Replicate response + Supabase Storage upload — see
     # `mark_cast_variant_asset` in graph/runtime_state.py and the post-
     # generation `mark_cast_variant_asset` calls in skills/graph_generate_assets.
@@ -192006,7 +192187,7 @@ def _build_cast_state_variants(
             continue
         if not isinstance(raw, dict):
             continue
-        variant_image_path = (raw.get("image_path") or "").strip() or None
+        variant_image_path = (raw.get("media_path") or raw.get("image_path") or "").strip() or None
         if variant_image_path:
             status = "ready"
         elif not base_available:
@@ -192021,6 +192202,7 @@ def _build_cast_state_variants(
                 "tag": tag_clean,
                 "description": (str(raw.get("description") or "").strip() or None),
                 "imageUrl": _project_file_url(project_dir, variant_image_path) if variant_image_path else None,
+                "mediaPath": variant_image_path,
                 "status": status,
                 "triggerFrame": raw.get("trigger_frame") or None,
             }
@@ -192712,9 +192894,9 @@ def _build_chat_history(project_dir: Path) -> list[dict[str, Any]]:
 def detect_schema_staleness(project_dir: Path) -> dict[str, Any]:
     """Legacy schema-lift endpoint compatibility.
 
-    The simplified manifest schema keeps world era/culture only on
-    WorldContext and carries it into PromptNodes. Per-entity world-lock
-    backfills are intentionally disabled.
+    The simplified manifest schema writes world fields only on WorldContext.
+    Graph construction inherits those fields into location/prop graph nodes
+    and all PromptNodes, so no compatibility backfill endpoint is needed.
     """
     return {"stale": False}
 
@@ -192722,9 +192904,9 @@ def detect_schema_staleness(project_dir: Path) -> dict[str, Any]:
 def refresh_schema(project_dir: Path) -> dict[str, Any]:
     """Compatibility endpoint retained for older clients.
 
-    There is no per-entity schema lift in the simplified manifest flow.
-    Stage 1 writes canonical fields, and PromptNodes receive WorldContext
-    directly when graphing completes.
+    There is no client-triggered schema lift in the simplified manifest flow.
+    Stage 1 writes canonical fields, and graph construction copies WorldContext
+    into location/prop nodes plus PromptNodes when graphing completes.
     """
     return {"applied": False, "reason": "simplified_manifest_schema"}
 
