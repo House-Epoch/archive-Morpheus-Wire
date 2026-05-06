@@ -583,6 +583,35 @@ def test_manifest_contract_gate_allows_castless_beats():
     assert run_pipeline._manifest_contract_issues(text) == []
 
 
+def test_phase3_quality_gate_treats_frame_budget_drift_as_warning(tmp_path):
+    source_dir = tmp_path / "source_files"
+    source_dir.mkdir(parents=True)
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps({"frameBudget": 10}),
+        encoding="utf-8",
+    )
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "frames": [
+                    {
+                        "frameId": f"f_{idx:03d}",
+                        "castIds": ["cast_sarah"],
+                        "locationId": "loc_mall",
+                    }
+                    for idx in range(1, 21)
+                ],
+                "cast": [{"id": "cast_sarah", "role": "lead"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    issues = run_pipeline.quality_gate_phase_3(tmp_path)
+
+    assert not any("exceeds requested budget" in issue for issue in issues)
+
+
 def test_manifest_language_canonicalizes_case_without_breaking_aliases():
     text = "\n".join(
         [

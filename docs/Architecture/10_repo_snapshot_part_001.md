@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T08:19:31.056093+00:00`
+- Generated at: `2026-05-06T08:49:53.298214+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `504`
 - Text files embedded: `470`
 - Binary files summarized: `34`
-- Total bytes scanned: `11011606`
+- Total bytes scanned: `11012517`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -129519,7 +129519,7 @@ def quality_gate_phase_3(base: Path) -> list[str]:
     # screenwire_pipeline_events without auto-failing legitimate runs.
     requested_budget = _project_frame_budget(base, manifest)
     if requested_budget and len(frames) > int(requested_budget * 1.5):
-        issues.append(
+        log_warn(
             f"Frame count {len(frames)} exceeds requested budget "
             f"{requested_budget} by >50% — CC over-allocated; review the "
             f"per-scene beat distribution in outline_skeleton.md"
@@ -175244,6 +175244,35 @@ def test_manifest_contract_gate_allows_castless_beats():
     )
 
     assert run_pipeline._manifest_contract_issues(text) == []
+
+
+def test_phase3_quality_gate_treats_frame_budget_drift_as_warning(tmp_path):
+    source_dir = tmp_path / "source_files"
+    source_dir.mkdir(parents=True)
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps({"frameBudget": 10}),
+        encoding="utf-8",
+    )
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "frames": [
+                    {
+                        "frameId": f"f_{idx:03d}",
+                        "castIds": ["cast_sarah"],
+                        "locationId": "loc_mall",
+                    }
+                    for idx in range(1, 21)
+                ],
+                "cast": [{"id": "cast_sarah", "role": "lead"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    issues = run_pipeline.quality_gate_phase_3(tmp_path)
+
+    assert not any("exceeds requested budget" in issue for issue in issues)
 
 
 def test_manifest_language_canonicalizes_case_without_breaking_aliases():

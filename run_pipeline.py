@@ -3401,7 +3401,7 @@ def quality_gate_phase_3(base: Path) -> list[str]:
     # screenwire_pipeline_events without auto-failing legitimate runs.
     requested_budget = _project_frame_budget(base, manifest)
     if requested_budget and len(frames) > int(requested_budget * 1.5):
-        issues.append(
+        log_warn(
             f"Frame count {len(frames)} exceeds requested budget "
             f"{requested_budget} by >50% — CC over-allocated; review the "
             f"per-scene beat distribution in outline_skeleton.md"
