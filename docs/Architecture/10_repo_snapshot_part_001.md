@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T08:15:07.495519+00:00`
+- Generated at: `2026-05-06T08:19:31.056093+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `503`
-- Text files embedded: `469`
+- Included files: `504`
+- Text files embedded: `470`
 - Binary files summarized: `34`
-- Total bytes scanned: `11009745`
+- Total bytes scanned: `11011606`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -170716,7 +170716,6 @@ class SupabasePersistence:
             "message": message,
             "active_phase": active_phase,
             "target_phase": target_phase,
-            "cancel_requested": cancel_requested if cancel_requested is not None else False,
             "payload": payload_out,
             "result": result or {},
             "worker_name": worker_name,
@@ -170724,6 +170723,8 @@ class SupabasePersistence:
             "completed_at": _utc_now() if status in {"complete", "error"} else None,
             "updated_at": _utc_now(),
         }
+        if cancel_requested is not None or status in {"queued", "complete", "error"}:
+            row["cancel_requested"] = bool(cancel_requested) if cancel_requested is not None else False
         if status == "queued":
             # Unbounded-climb fix (origin/main 6079e4e): zero the attempt
             # counter on every queued transition so a fresh user-driven
@@ -178677,6 +178678,77 @@ def test_slash_outline_patterns_reach_graph(tmp_path):
     prop_state = graph.prop_frame_states["prop_morpher@f_001"]
     assert prop_state.screen_position == "frame_center"
     assert prop_state.condition == "lit"
+```
+
+## `tests/test_supabase_pipeline_jobs.py`
+
+```python
+import asyncio
+
+from supabase_persistence import SupabasePersistence, SupabaseSettings
+
+
+def _client_with_captured_upserts():
+    client = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="assets",
+            export_bucket="exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+    captured = []
+
+    async def fake_upsert(table, row, on_conflict=None):
+        captured.append(row)
+        return [row]
+
+    async def fake_owner(project_id):
+        return {}
+
+    client.upsert_rows = fake_upsert
+    client._project_owner_fallback = fake_owner
+    return client, captured
+
+
+def test_running_job_update_does_not_clear_existing_cancel_request():
+    client, captured = _client_with_captured_upserts()
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="preproduction_build",
+            status="running",
+            progress=31,
+            message="Building narrative graph...",
+            active_phase=3,
+            target_phase=3,
+            worker_name="worker",
+        )
+    )
+
+    assert "cancel_requested" not in captured[0]
+
+
+def test_terminal_job_update_writes_explicit_cancel_state():
+    client, captured = _client_with_captured_upserts()
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="preproduction_build",
+            status="error",
+            progress=100,
+            message="Stopped by user",
+            active_phase=3,
+            target_phase=3,
+            cancel_requested=True,
+            worker_name="worker",
+        )
+    )
+
+    assert captured[0]["cancel_requested"] is True
 ```
 
 ## `tests/test_xai_client_json_parse.py`

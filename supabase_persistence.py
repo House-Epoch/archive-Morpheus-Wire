@@ -2265,7 +2265,6 @@ class SupabasePersistence:
             "message": message,
             "active_phase": active_phase,
             "target_phase": target_phase,
-            "cancel_requested": cancel_requested if cancel_requested is not None else False,
             "payload": payload_out,
             "result": result or {},
             "worker_name": worker_name,
@@ -2273,6 +2272,8 @@ class SupabasePersistence:
             "completed_at": _utc_now() if status in {"complete", "error"} else None,
             "updated_at": _utc_now(),
         }
+        if cancel_requested is not None or status in {"queued", "complete", "error"}:
+            row["cancel_requested"] = bool(cancel_requested) if cancel_requested is not None else False
         if status == "queued":
             # Unbounded-climb fix (origin/main 6079e4e): zero the attempt
             # counter on every queued transition so a fresh user-driven

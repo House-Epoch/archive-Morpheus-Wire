@@ -101,6 +101,7 @@ graph TD
     tests_test_project_cover_generation["tests.test_project_cover_generation"]
     tests_test_server_phase_gate_routing["tests.test_server_phase_gate_routing"]
     tests_test_slash_outline_parser["tests.test_slash_outline_parser"]
+    tests_test_supabase_pipeline_jobs["tests.test_supabase_pipeline_jobs"]
     tests_test_xai_client_json_parse["tests.test_xai_client_json_parse"]
     tier_guard["tier_guard"]
     tools_audit_harness["tools.audit_harness"]
@@ -360,6 +361,7 @@ graph TD
     tests_test_server_phase_gate_routing --> server
     tests_test_slash_outline_parser --> graph_cc_parser
     tests_test_slash_outline_parser --> graph_schema
+    tests_test_supabase_pipeline_jobs --> supabase_persistence
     tests_test_xai_client_json_parse --> llm_xai_client
     tier_guard --> alerts
     tier_guard --> supabase_persistence
