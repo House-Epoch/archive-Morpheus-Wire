@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T11:56:57.507668+00:00`
+- Generated at: `2026-05-06T12:19:35.430749+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `507`
 - Text files embedded: `473`
 - Binary files summarized: `34`
-- Total bytes scanned: `11039885`
+- Total bytes scanned: `11040077`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -143857,6 +143857,14 @@ class AuditPDF(FPDF):
         self.ln(2)
 
 
+def _display_value(value: Any, default: str = "N/A") -> str:
+    raw = getattr(value, "value", value)
+    if raw is None:
+        return default
+    text = str(raw)
+    return text if text else default
+
+
 def generate_pdf(
     findings: list[dict],
     phase1: dict,
@@ -143903,7 +143911,7 @@ def generate_pdf(
         states = list(cast.state_variants.keys())
         pdf.body_text(
             f"• {cast.cast_id}: {cast.name}\n"
-            f"  Role: {cast.role.value}, Personality: {cast.personality}\n"
+            f"  Role: {_display_value(cast.role)}, Personality: {cast.personality}\n"
             f"  Arc: {cast.arc_summary}\n"
             f"  State variants: {states}"
         )
@@ -143929,7 +143937,7 @@ def generate_pdf(
         scene_frames = [f for f in graph.frames.values() if f.scene_id == scene.scene_id]
         pdf.section_title(f"3.{scene.scene_number} {scene.scene_id}: {scene.title}")
         pdf.body_text(
-            f"Location: {scene.location_id or 'N/A'} | Time: {scene.time_of_day.value if scene.time_of_day else 'N/A'}\n"
+            f"Location: {scene.location_id or 'N/A'} | Time: {_display_value(scene.time_of_day)}\n"
             f"Mood: {scene.mood_keywords} | Pacing: {scene.pacing}\n"
             f"Frames extracted: {len(scene_frames)}"
         )
