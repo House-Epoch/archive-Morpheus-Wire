@@ -454,7 +454,11 @@ def audit_dialogue_preservation(phase2: dict, graph: NarrativeGraph) -> list[dic
 # Unicode-safe font paths
 _DEJAVU_SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 _DEJAVU_SANS_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-_DEJAVU_SANS_OBLIQUE = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf"
+_DEJAVU_SANS_OBLIQUE = (
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf"
+    if Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf").exists()
+    else _DEJAVU_SANS
+)
 _DEJAVU_SANS_MONO = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
 
 

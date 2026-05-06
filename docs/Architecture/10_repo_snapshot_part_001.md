@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T10:59:17.088194+00:00`
+- Generated at: `2026-05-06T11:20:59.006332+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `505`
-- Text files embedded: `471`
+- Included files: `506`
+- Text files embedded: `472`
 - Binary files summarized: `34`
-- Total bytes scanned: `11031235`
+- Total bytes scanned: `11033237`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -143694,7 +143694,11 @@ def audit_dialogue_preservation(phase2: dict, graph: NarrativeGraph) -> list[dic
 # Unicode-safe font paths
 _DEJAVU_SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 _DEJAVU_SANS_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-_DEJAVU_SANS_OBLIQUE = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf"
+_DEJAVU_SANS_OBLIQUE = (
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf"
+    if Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf").exists()
+    else _DEJAVU_SANS
+)
 _DEJAVU_SANS_MONO = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
 
 
@@ -156648,6 +156652,22 @@ def _is_high_tension_scene(scene) -> bool:
     )
 
 
+def _is_repeated_high_tension_pose_error(
+    *,
+    high_tension: bool,
+    total_frames: int,
+    dominant_pose: str,
+    dominant_pose_count: int,
+) -> bool:
+    if not high_tension or total_frames < 3:
+        return False
+    if dominant_pose in {"no_subject", "unset_posture|unset_facing"}:
+        return False
+    if dominant_pose_count <= 1:
+        return False
+    return dominant_pose_count / total_frames > HIGH_TENSION_MAX_POSE_RATIO
+
+
 def _primary_pose_signature(graph, frame) -> str:
     visible_cast = [
         cs for cs in get_frame_cast_state_models(graph, frame.frame_id)
@@ -157342,13 +157362,17 @@ def main():
             dominant_angle, dominant_angle_count = max(angle_counts.items(), key=lambda item: item[1])
             dominant_location, dominant_location_count = max(location_counts.items(), key=lambda item: item[1])
 
-            if high_tension and dominant_pose not in {"no_subject", "unset_posture|unset_facing"}:
+            if _is_repeated_high_tension_pose_error(
+                high_tension=high_tension,
+                total_frames=total_frames,
+                dominant_pose=dominant_pose,
+                dominant_pose_count=dominant_pose_count,
+            ):
                 pose_ratio = dominant_pose_count / total_frames
-                if dominant_pose_count > 1 and pose_ratio > HIGH_TENSION_MAX_POSE_RATIO:
-                    errors.append(
-                        f"{scene_id}: primary pose signature '{dominant_pose}' reused in "
-                        f"{dominant_pose_count}/{total_frames} frames ({pose_ratio:.0%})"
-                    )
+                errors.append(
+                    f"{scene_id}: primary pose signature '{dominant_pose}' reused in "
+                    f"{dominant_pose_count}/{total_frames} frames ({pose_ratio:.0%})"
+                )
 
             if high_tension and total_frames >= 10:
                 location_ratio = dominant_location_count / total_frames
@@ -174951,6 +174975,54 @@ def test_non_frame_checkpoint_does_not_request_immediate_sync() -> None:
     )
 
     assert state.sync_requested is False
+```
+
+## `tests/test_graph_validate_video_direction.py`
+
+```python
+from __future__ import annotations
+
+import importlib.util
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+
+def _load_validator():
+    script_path = Path(__file__).resolve().parents[1] / "skills" / "graph_validate_video_direction"
+    loader = SourceFileLoader("graph_validate_video_direction_skill", str(script_path))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_high_tension_pose_repetition_ignores_tiny_scenes() -> None:
+    validator = _load_validator()
+
+    assert not validator._is_repeated_high_tension_pose_error(
+        high_tension=True,
+        total_frames=1,
+        dominant_pose="cast_mei|standing|three_quarter_left",
+        dominant_pose_count=1,
+    )
+    assert not validator._is_repeated_high_tension_pose_error(
+        high_tension=True,
+        total_frames=2,
+        dominant_pose="cast_mei|standing|three_quarter_left",
+        dominant_pose_count=2,
+    )
+
+
+def test_high_tension_pose_repetition_flags_real_reuse() -> None:
+    validator = _load_validator()
+
+    assert validator._is_repeated_high_tension_pose_error(
+        high_tension=True,
+        total_frames=5,
+        dominant_pose="cast_mei|standing|three_quarter_left",
+        dominant_pose_count=3,
+    )
 ```
 
 ## `tests/test_manifest_language_parser.py`

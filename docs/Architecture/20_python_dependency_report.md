@@ -1,8 +1,8 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-06T10:59:17.119800+00:00`
+- Generated at: `2026-05-06T11:20:59.037568+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `115`
+- Python modules indexed: `116`
 - Internal dependency edges: `285`
 - Standard-library modules referenced: `50`
 - Third-party packages referenced: `20`
@@ -18,20 +18,20 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web_gateway` -> `13` internal imports
 - `handlers.base` -> `9` internal imports
 - `workers.supabase_pipeline_worker` -> `8` internal imports
-- `graph.frame_enricher` -> `7` internal imports
-- `tests.test_manifest_language_parser` -> `7` internal imports
-- `graph.prompt_assembler` -> `7` internal imports
 - `handlers` -> `7` internal imports
+- `graph.prompt_assembler` -> `7` internal imports
+- `graph.frame_enricher` -> `7` internal imports
+- `graph.cc_parser` -> `7` internal imports
+- `tests.test_manifest_language_parser` -> `7` internal imports
 - `tests.test_pipeline_smoke_e2e` -> `7` internal imports
 - `tests.test_entity_media_canonicalization` -> `7` internal imports
-- `graph.cc_parser` -> `7` internal imports
-- `llm.project_tools` -> `6` internal imports
-- `graph.reference_collector` -> `6` internal imports
 - `graph.continuity_validator` -> `6` internal imports
+- `graph.reference_collector` -> `6` internal imports
+- `llm.project_tools` -> `6` internal imports
 - `workspace_api` -> `5` internal imports
 - `handlers.frame` -> `5` internal imports
 - `graph.runtime_state` -> `5` internal imports
-- `handlers.video_clip` -> `4` internal imports
+- `graph.materializer` -> `4` internal imports
 - `tests.test_project_cover_generation` -> `4` internal imports
 
 ## Highest Fan-In Modules
@@ -39,28 +39,28 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.schema` <- `18` internal dependents
 - `media_paths` <- `17` internal dependents
 - `graph.store` <- `16` internal dependents
-- `graph.api` <- `15` internal dependents
 - `supabase_persistence` <- `15` internal dependents
+- `graph.api` <- `15` internal dependents
 - `llm.xai_client` <- `13` internal dependents
 - `run_pipeline` <- `10` internal dependents
+- `usage_tracking` <- `9` internal dependents
 - `workspace_api` <- `9` internal dependents
 - `graph.prompt_assembler` <- `9` internal dependents
-- `usage_tracking` <- `9` internal dependents
 - `screenwire_contracts` <- `8` internal dependents
+- `graph.cc_parser` <- `7` internal dependents
 - `handlers.models` <- `7` internal dependents
 - `telemetry` <- `7` internal dependents
-- `graph.cc_parser` <- `7` internal dependents
 - `handlers.base` <- `6` internal dependents
-- `graph.field_provenance` <- `5` internal dependents
 - `graph.reference_collector` <- `5` internal dependents
 - `graph.runtime_state` <- `5` internal dependents
 - `runtime_logging` <- `5` internal dependents
-- `graph.materializer` <- `4` internal dependents
+- `graph.field_provenance` <- `5` internal dependents
+- `circuit_breaker` <- `4` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `93` time(s)
-- `pathlib` referenced `79` time(s)
+- `__future__` referenced `94` time(s)
+- `pathlib` referenced `80` time(s)
 - `typing` referenced `71` time(s)
 - `json` referenced `59` time(s)
 - `os` referenced `53` time(s)
@@ -86,6 +86,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `base64` referenced `5` time(s)
 - `contextvars` referenced `4` time(s)
 - `io` referenced `4` time(s)
+- `importlib` referenced `4` time(s)
 - `copy` referenced `3` time(s)
 - `ast` referenced `2` time(s)
 - `itertools` referenced `2` time(s)
@@ -96,7 +97,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `atexit` referenced `2` time(s)
 - `signal` referenced `2` time(s)
 - `queue` referenced `2` time(s)
-- `importlib` referenced `2` time(s)
 - `socket` referenced `2` time(s)
 - `codecs` referenced `1` time(s)
 
@@ -216,6 +216,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.conftest` -> `tests/conftest.py`
 - `tests.test_entity_media_canonicalization` -> `tests/test_entity_media_canonicalization.py`
 - `tests.test_frame_continuity_ladder` -> `tests/test_frame_continuity_ladder.py`
+- `tests.test_graph_validate_video_direction` -> `tests/test_graph_validate_video_direction.py`
 - `tests.test_manifest_language_parser` -> `tests/test_manifest_language_parser.py`
 - `tests.test_outline_sections` -> `tests/test_outline_sections.py`
 - `tests.test_phase1_frame_blueprint_normalization` -> `tests/test_phase1_frame_blueprint_normalization.py`
