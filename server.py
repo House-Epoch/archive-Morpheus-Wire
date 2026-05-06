@@ -3209,7 +3209,7 @@ def _build_pipeline_job_command(target_phase: int, *, skeleton_only: bool = Fals
     # Post-approval catch-up should resume from the approved gate itself rather
     # than rewinding earlier "complete" phases based on reuse warnings.
     if skeleton_only:
-        cmd.extend(["--resume", "--through-phase", "1", "--skeleton-only"])
+        cmd.extend(["--phase", "1", "--skeleton-only"])
     elif target_phase == 6:
         # Phase 6 (video clip generation) is the natural pair with Phase 7
         # (ffmpeg stitch → video/export/<slug>_final.mp4). The Export Wizard
