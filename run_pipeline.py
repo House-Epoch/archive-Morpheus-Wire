@@ -3935,6 +3935,49 @@ def verify_prerequisites(target_phase: int) -> None:
                     "deferring to phase artifact gates."
                 )
                 continue
+            if target_phase == 4:
+                reusable, issues = _phase_reuse_status(i, PROJECT_DIR)
+                downstream_reusable_phase: int | None = None
+                if not reusable:
+                    for later_phase in range(target_phase - 1, i, -1):
+                        later_reusable, _later_issues = _phase_reuse_status(
+                            later_phase,
+                            PROJECT_DIR,
+                        )
+                        if later_reusable:
+                            downstream_reusable_phase = later_phase
+                            break
+                if reusable or downstream_reusable_phase is not None:
+                    phase_data["status"] = "complete"
+                    phase_data.setdefault("completedAt", datetime.now(timezone.utc).isoformat())
+                    for stale_key in (
+                        "invalidatedAt",
+                        "invalidationReason",
+                        "invalidationSource",
+                        "blockedReason",
+                        "blockedAt",
+                        "blockedDetails",
+                    ):
+                        phase_data.pop(stale_key, None)
+                    phases[phase_key] = phase_data
+                    healed_phases.append(i)
+                    if reusable:
+                        log_warn(
+                            f"Prerequisite phase_{i} manifest status was '{status}', "
+                            "but artifacts are reusable; healing status to complete."
+                        )
+                    else:
+                        log_warn(
+                            f"Prerequisite phase_{i} manifest status was '{status}', "
+                            f"but phase_{downstream_reusable_phase} artifacts are reusable; "
+                            "healing status to complete."
+                        )
+                    continue
+                log_warn(
+                    f"Prerequisite phase_{i} manifest status was '{status}' "
+                    "and artifacts were not reusable: "
+                    + "; ".join(issues[:3])
+                )
             if target_phase >= 5:
                 reusable, issues = _phase_reuse_status(i, PROJECT_DIR)
                 downstream_reusable_phase: int | None = None

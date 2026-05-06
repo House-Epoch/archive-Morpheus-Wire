@@ -67,6 +67,16 @@ def test_reference_approval_routes_to_phase_5_after_phase_4_is_complete(monkeypa
     )
 
 
+def test_reference_build_command_runs_phase_4_directly(monkeypatch) -> None:
+    monkeypatch.setattr(server, "_current_project_id", lambda: "project-test")
+
+    command = server._build_pipeline_job_command(4)
+
+    assert "--phase" in command
+    assert command[command.index("--phase") + 1] == "4"
+    assert "--resume" not in command
+
+
 def test_phase_4_artifact_heal_promotes_stale_manifest(tmp_path, monkeypatch) -> None:
     manifest = _manifest("ready") | {"version": 12}
     (tmp_path / "project_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")

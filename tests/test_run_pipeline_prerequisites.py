@@ -78,3 +78,39 @@ def test_phase_5_prerequisites_heal_from_downstream_reference_artifacts(
     healed = json.loads(manifest_path.read_text(encoding="utf-8"))
     for phase in range(5):
         assert healed["phases"][f"phase_{phase}"]["status"] == "complete"
+
+
+def test_phase_4_prerequisites_heal_ready_status_from_graph_artifacts(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    manifest_path = tmp_path / "project_manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "ready"},
+                    "phase_3": {"status": "ready"},
+                    "phase_4": {"status": "pending"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(run_pipeline, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(run_pipeline, "MANIFEST_PATH", manifest_path)
+
+    def reuse_status(phase: int, project_dir: Path) -> tuple[bool, list[str]]:
+        return (phase in {0, 1, 3}, [] if phase in {0, 1, 3} else [f"phase_{phase} stale"])
+
+    monkeypatch.setattr(run_pipeline, "_phase_reuse_status", reuse_status)
+
+    run_pipeline.verify_prerequisites(4)
+
+    healed = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for phase in range(4):
+        assert healed["phases"][f"phase_{phase}"]["status"] == "complete"

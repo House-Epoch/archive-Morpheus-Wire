@@ -3224,6 +3224,8 @@ def _build_pipeline_job_command(target_phase: int, *, skeleton_only: bool = Fals
         # --through-phase 7 instead.
         cmd = cmd[:-2]  # drop --phase 6
         cmd.extend(["--resume", "--through-phase", "7"])
+    elif target_phase == 4:
+        cmd.extend(["--phase", "4"])
     elif target_phase >= 5:
         cmd.extend(["--phase", str(target_phase)])
     else:
