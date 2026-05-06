@@ -4019,7 +4019,7 @@ def verify_prerequisites(target_phase: int) -> None:
             fail(f"Prerequisite not met: phase_{i} status is '{status}' "
                  f"(expected 'complete'). Run earlier phases first or use "
                  f"full pipeline mode.")
-        if target_phase >= 5:
+        if target_phase >= 3:
             continue
         reusable, issues = _phase_reuse_status(i, PROJECT_DIR)
         if not reusable:

@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T13:26:56.749201+00:00`
+- Generated at: `2026-05-06T13:38:45.303983+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `508`
 - Text files embedded: `474`
 - Binary files summarized: `34`
-- Total bytes scanned: `11047002`
+- Total bytes scanned: `11047990`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -130137,7 +130137,7 @@ def verify_prerequisites(target_phase: int) -> None:
             fail(f"Prerequisite not met: phase_{i} status is '{status}' "
                  f"(expected 'complete'). Run earlier phases first or use "
                  f"full pipeline mode.")
-        if target_phase >= 5:
+        if target_phase >= 3:
             continue
         reusable, issues = _phase_reuse_status(i, PROJECT_DIR)
         if not reusable:
@@ -179323,6 +179323,38 @@ def test_phase_3_prerequisites_heal_manifest_checkpoint_status(
     healed = json.loads(manifest_path.read_text(encoding="utf-8"))
     for phase in range(3):
         assert healed["phases"][f"phase_{phase}"]["status"] == "complete"
+
+
+def test_phase_4_prerequisites_trust_completed_phase_3_without_density_regate(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    manifest_path = tmp_path / "project_manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "complete"},
+                    "phase_3": {"status": "complete"},
+                    "phase_4": {"status": "ready"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(run_pipeline, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(run_pipeline, "MANIFEST_PATH", manifest_path)
+    monkeypatch.setattr(
+        run_pipeline,
+        "_phase_reuse_status",
+        lambda phase, project_dir: (False, ["Dialogue density too low"]),
+    )
+
+    run_pipeline.verify_prerequisites(4)
 ```
 
 ## `tests/test_server_phase_gate_routing.py`

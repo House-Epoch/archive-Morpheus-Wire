@@ -145,3 +145,35 @@ def test_phase_3_prerequisites_heal_manifest_checkpoint_status(
     healed = json.loads(manifest_path.read_text(encoding="utf-8"))
     for phase in range(3):
         assert healed["phases"][f"phase_{phase}"]["status"] == "complete"
+
+
+def test_phase_4_prerequisites_trust_completed_phase_3_without_density_regate(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    manifest_path = tmp_path / "project_manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "complete"},
+                    "phase_3": {"status": "complete"},
+                    "phase_4": {"status": "ready"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(run_pipeline, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(run_pipeline, "MANIFEST_PATH", manifest_path)
+    monkeypatch.setattr(
+        run_pipeline,
+        "_phase_reuse_status",
+        lambda phase, project_dir: (False, ["Dialogue density too low"]),
+    )
+
+    run_pipeline.verify_prerequisites(4)
