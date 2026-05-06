@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T19:32:18.895510+00:00`
+- Generated at: `2026-05-06T19:43:53.572513+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `515`
 - Text files embedded: `481`
 - Binary files summarized: `34`
-- Total bytes scanned: `11122772`
+- Total bytes scanned: `11125027`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -28664,6 +28664,7 @@ if __name__ == "__main__":
 
 .entity-card-info {
   padding: 14px;
+  min-height: 0;
 }
 
 .entity-card-story-summary {
@@ -28671,6 +28672,27 @@ if __name__ == "__main__":
   font-size: 11px;
   line-height: 1.45;
   color: var(--text-secondary);
+  max-height: 6.1em;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.36) transparent;
+}
+
+.entity-card-story-summary::-webkit-scrollbar {
+  width: 5px;
+}
+
+.entity-card-story-summary::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.entity-card-story-summary::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.32);
+  border-radius: 999px;
 }
 
 .entity-card-overlay {
@@ -28758,10 +28780,19 @@ if __name__ == "__main__":
 .entity-card:not(.entity-card-wide):not(.entity-card-cast) .entity-card-story-summary-overlay {
   margin: 0;
   max-width: 42ch;
+  max-height: 5.7em;
   font-size: 11px;
   line-height: 1.42;
   color: rgba(255, 255, 255, 0.92);
-  -webkit-line-clamp: 2;
+  display: block;
+  overflow-y: auto;
+  overflow-x: hidden;
+  pointer-events: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.34) transparent;
 }
 
 /* Top-center name pill on cast + prop cards. Always visible (not gated
@@ -28838,10 +28869,29 @@ if __name__ == "__main__":
   margin: 2px 0 0;
   font-size: 12px;
   line-height: 1.35;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  display: block;
+  max-height: 5.4em;
+  overflow-y: auto;
+  overflow-x: hidden;
+  pointer-events: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.34) transparent;
+}
+
+.entity-card-story-summary-overlay::-webkit-scrollbar {
+  width: 5px;
+}
+
+.entity-card-story-summary-overlay::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.entity-card-story-summary-overlay::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.32);
+  border-radius: 999px;
 }
 
 .entity-card-dropzone {
@@ -38792,6 +38842,42 @@ export function DetailPanel() {
     setShouldAutoplayQueuedVideo(true);
   };
 
+  const entityMetadataText = (entity: Entity, ...keys: string[]) => {
+    const metadata = entity.metadata && typeof entity.metadata === 'object' ? entity.metadata : {};
+    for (const key of keys) {
+      const value = metadata[key];
+      if (typeof value === 'string' && value.trim()) {
+        return value.trim();
+      }
+    }
+    return '';
+  };
+
+  const entityCardDescription = (entity: Entity) => {
+    if (entity.type === 'cast' || entity.type === 'cast_variant') {
+      return (
+        entityMetadataText(entity, 'story_summary', 'storySummary') ||
+        entity.storySummary?.trim() ||
+        'Cast story summary will land here once the entity pack is enriched.'
+      );
+    }
+    if (entity.type === 'location') {
+      return (
+        entityMetadataText(entity, 'description') ||
+        entity.description?.trim() ||
+        'Location description will land here once the entity pack is enriched.'
+      );
+    }
+    if (entity.type === 'prop') {
+      return (
+        entityMetadataText(entity, 'description') ||
+        entity.description?.trim() ||
+        'Prop description will land here once the entity pack is enriched.'
+      );
+    }
+    return entity.description?.trim() || entity.storySummary?.trim() || '';
+  };
+
   const renderEntityCard = (
     entity: Entity,
     typeLabel: string,
@@ -38815,10 +38901,7 @@ export function DetailPanel() {
     const entityImageUrl = variantOverride
       ? variantOverride.imageUrl || null
       : entity.thumbnailUrl || entity.imageUrl;
-    const summaryText = variantOverride
-      ? variantOverride.description ||
-        `${entity.name} — ${variantLabel} state variant.`
-      : entity.storySummary || entity.description || 'Story placement summary will land here once the entity pack is enriched.';
+    const summaryText = entityCardDescription(entity);
     const cardKey = variantOverride ? `${entity.id}:${variantOverride.tag}` : entity.id;
     const cardTestId = variantOverride
       ? `entity-card-${entity.id}-${variantOverride.tag}`

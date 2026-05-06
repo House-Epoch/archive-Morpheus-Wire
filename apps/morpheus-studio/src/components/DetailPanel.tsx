@@ -789,6 +789,42 @@ export function DetailPanel() {
     setShouldAutoplayQueuedVideo(true);
   };
 
+  const entityMetadataText = (entity: Entity, ...keys: string[]) => {
+    const metadata = entity.metadata && typeof entity.metadata === 'object' ? entity.metadata : {};
+    for (const key of keys) {
+      const value = metadata[key];
+      if (typeof value === 'string' && value.trim()) {
+        return value.trim();
+      }
+    }
+    return '';
+  };
+
+  const entityCardDescription = (entity: Entity) => {
+    if (entity.type === 'cast' || entity.type === 'cast_variant') {
+      return (
+        entityMetadataText(entity, 'story_summary', 'storySummary') ||
+        entity.storySummary?.trim() ||
+        'Cast story summary will land here once the entity pack is enriched.'
+      );
+    }
+    if (entity.type === 'location') {
+      return (
+        entityMetadataText(entity, 'description') ||
+        entity.description?.trim() ||
+        'Location description will land here once the entity pack is enriched.'
+      );
+    }
+    if (entity.type === 'prop') {
+      return (
+        entityMetadataText(entity, 'description') ||
+        entity.description?.trim() ||
+        'Prop description will land here once the entity pack is enriched.'
+      );
+    }
+    return entity.description?.trim() || entity.storySummary?.trim() || '';
+  };
+
   const renderEntityCard = (
     entity: Entity,
     typeLabel: string,
@@ -812,10 +848,7 @@ export function DetailPanel() {
     const entityImageUrl = variantOverride
       ? variantOverride.imageUrl || null
       : entity.thumbnailUrl || entity.imageUrl;
-    const summaryText = variantOverride
-      ? variantOverride.description ||
-        `${entity.name} — ${variantLabel} state variant.`
-      : entity.storySummary || entity.description || 'Story placement summary will land here once the entity pack is enriched.';
+    const summaryText = entityCardDescription(entity);
     const cardKey = variantOverride ? `${entity.id}:${variantOverride.tag}` : entity.id;
     const cardTestId = variantOverride
       ? `entity-card-${entity.id}-${variantOverride.tag}`
