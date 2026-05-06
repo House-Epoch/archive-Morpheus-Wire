@@ -1941,9 +1941,11 @@
   color: #b91c1c;
 }
 
-.team-console-status-canceled {
-  background: rgba(234, 179, 8, 0.14);
+.team-console-status-canceled,
+.team-console-status-paused {
+  background: rgba(234, 179, 8, 0.18);
   color: #854d0e;
+  border: 1px solid rgba(234, 179, 8, 0.35);
 }
 
 .team-console-usage-export {
@@ -1994,28 +1996,33 @@
 }
 
 .help-menu-trigger {
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border-subtle);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
-  transition: background 140ms ease, color 140ms ease, border-color 140ms ease, transform 140ms ease;
+  transition: color 140ms ease, transform 140ms ease;
 }
 
 .help-menu-trigger:hover {
-  background: rgba(101, 211, 255, 0.14);
-  border-color: var(--accent-border);
-  color: var(--accent-strong);
+  background: transparent;
+  color: #ff7f98;
 }
 
 .help-menu-trigger.is-open {
-  background: rgba(101, 211, 255, 0.22);
-  color: var(--accent-strong);
-  border-color: rgba(101, 211, 255, 0.55);
+  background: transparent;
+  color: #ff9aae;
+}
+
+.help-menu-question-mark {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .help-menu-dropdown {
@@ -2811,6 +2818,13 @@
   color: var(--accent-secondary, #4dc9ff);
 }
 
+.nav-brand-icon-only {
+  width: 38px;
+  height: 38px;
+  object-fit: contain;
+  filter: drop-shadow(0 12px 24px rgba(123, 92, 255, 0.34));
+}
+
 .nav-project-controls {
   display: flex;
   align-items: center;
@@ -2896,8 +2910,9 @@
 }
 
 .nav-project-name {
-  font-size: 14px;
-  font-weight: 700;
+  font-family: 'Space Grotesk', 'Poppins', 'Manrope', sans-serif;
+  font-size: 16px;
+  font-weight: 650;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2941,6 +2956,115 @@
   text-transform: uppercase;
   letter-spacing: 0.12em;
   white-space: nowrap;
+}
+
+.nav-profile-menu {
+  position: relative;
+  display: inline-flex;
+}
+
+.nav-profile-trigger {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.nav-profile-trigger:hover,
+.nav-profile-trigger[aria-expanded='true'] {
+  background: rgba(101, 211, 255, 0.12);
+  border-color: var(--accent-border);
+}
+
+.nav-profile-dropdown {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  z-index: 150;
+  width: min(320px, calc(100vw - 40px));
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(8, 13, 20, 0.96);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(18px);
+}
+
+.nav-profile-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 8px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  margin-bottom: 4px;
+}
+
+.nav-profile-card div {
+  display: grid;
+  min-width: 0;
+}
+
+.nav-profile-card strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.nav-profile-card span,
+.nav-profile-row em {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-style: normal;
+}
+
+.nav-profile-row {
+  min-height: 34px;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.nav-profile-row:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+}
+
+.nav-profile-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.nav-profile-row.is-disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.nav-profile-row.is-danger {
+  color: #ff8ba0;
 }
 
 .nav-worker-strip {
@@ -3508,7 +3632,7 @@
 
 .project-card-cover {
   position: relative;
-  aspect-ratio: 4 / 5;
+  aspect-ratio: 3 / 4;
   border-radius: 24px;
   overflow: hidden;
   border: 1px solid var(--border-subtle);
@@ -3778,6 +3902,252 @@
   gap: 18px;
 }
 
+/* Three-column redesign — last/selected cover card · description ·
+   recent-list. The cover card stays at a 3:4 poster ratio by widening
+   this column instead of shortening the card. */
+.project-directory-top.three-col {
+  grid-template-columns: clamp(268px, 22vw, 320px) minmax(0, 1.15fr) minmax(260px, 0.65fr);
+  gap: 16px;
+}
+
+.directory-feature-card-portrait {
+  position: relative;
+  display: block;
+  width: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 18px;
+  overflow: hidden;
+  background: rgba(120, 28, 28, 0.78);
+  cursor: pointer;
+  text-align: left;
+  transition: transform 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.04),
+    0 12px 28px rgba(0, 0, 0, 0.42);
+}
+.directory-feature-card-portrait:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.32);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 18px 40px rgba(0, 0, 0, 0.48);
+}
+
+.directory-feature-card-portrait > .media-image-wrapper {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 4;
+}
+
+.directory-feature-portrait-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.85;
+  display: block;
+}
+.directory-feature-portrait-kicker {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(0, 0, 0, 0.45);
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(6px);
+}
+.directory-feature-portrait-overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  padding: 28px 16px 18px;
+  background: linear-gradient(
+    180deg,
+    rgba(4, 7, 12, 0) 0%,
+    rgba(4, 7, 12, 0.6) 60%,
+    rgba(4, 7, 12, 0.94) 100%
+  );
+  pointer-events: none;
+}
+.directory-feature-portrait-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: #fff;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.directory-feature-description {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  max-height: min(70vh, 430px);
+  padding: 24px 26px;
+  border-radius: 22px;
+  overflow: hidden;
+}
+.directory-feature-description .directory-feature-title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+.directory-feature-description .directory-feature-summary {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: clamp(110px, 32vh, 240px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
+}
+.directory-feature-description .directory-feature-summary::-webkit-scrollbar {
+  width: 6px;
+}
+.directory-feature-description .directory-feature-summary::-webkit-scrollbar-track {
+  background: transparent;
+}
+.directory-feature-description .directory-feature-summary::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.24);
+  border-radius: 999px;
+}
+.directory-feature-description .directory-feature-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.directory-feature-description .directory-feature-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.directory-feature-open-cta {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: rgba(101, 211, 255, 0.12);
+  color: var(--accent-strong);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 140ms ease, transform 140ms ease;
+}
+.directory-feature-open-cta:hover:not(:disabled) {
+  background: rgba(101, 211, 255, 0.22);
+  transform: translateY(-1px);
+}
+.directory-feature-open-cta:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.directory-recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  border-radius: 22px;
+}
+.directory-recent-list-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 auto;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.directory-recent-list-row .directory-recent-list-btn {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 12px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  border-radius: 10px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+.directory-recent-list-row .directory-recent-list-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+}
+.directory-recent-list-row.is-active .directory-recent-list-btn {
+  background: rgba(101, 211, 255, 0.1);
+  color: var(--accent-strong);
+}
+.directory-recent-list-name {
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.directory-recent-list-meta {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+.directory-recent-list-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.directory-recent-list-dot.stage-0,
+.directory-recent-list-dot.stage-1,
+.directory-recent-list-dot.stage-2,
+.directory-recent-list-dot.stage-3 { background: rgba(239, 68, 68, 0.85); }
+.directory-recent-list-dot.stage-4 { background: rgba(249, 115, 22, 0.9); }
+.directory-recent-list-dot.stage-5 { background: rgba(234, 179, 8, 0.95); }
+.directory-recent-list-dot.stage-6 { background: rgba(74, 222, 128, 0.85); }
+.directory-recent-list-dot.stage-7 { background: rgba(34, 255, 120, 1); box-shadow: 0 0 8px rgba(34, 255, 120, 0.55); }
+
+.directory-recent-list-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+@media (max-width: 1100px) {
+  .project-directory-top.three-col {
+    grid-template-columns: 1fr;
+  }
+}
+
 .directory-feature-card,
 .directory-stats-panel,
 .directory-recent-section,
@@ -3981,12 +4351,12 @@
 
 .directory-project-grid {
   display: grid;
-  /* Four columns on desktop keeps cards ~25-33% narrower than the
-     previous three-column layout, which better matches the 16:9 cover
-     aspect Replicate outputs and tightens the density so the directory
-     reads at a glance instead of dominating the viewport. */
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  /* Eight columns on desktop — half the previous four-column width so
+     the gallery reads at twice the density. Cards stay portrait 9:16
+     so they remain legible even at this smaller size. Min 0 so each
+     column can shrink in narrow containers without overflowing. */
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 12px;
   margin-top: 18px;
 }
 
@@ -4001,17 +4371,42 @@
 }
 
 .directory-project-card {
+  position: relative;
   padding: 0;
-  border: none;
-  border-radius: 24px;
+  border-radius: 18px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(8, 12, 18, 0.86);
   color: inherit;
   text-align: left;
   cursor: pointer;
-  transition: transform 180ms ease, box-shadow 180ms ease;
   width: 100%;
+  display: block;
+  /* Card chrome matches the reference screenshot: clean neutral light
+     border, soft drop shadow, no colored glow ring. Stage color is
+     surfaced as a tiny hairline accent only (set via --stage-accent
+     overrides below) so the cover art stays the hero. */
+  --stage-accent: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.04),
+    0 12px 28px rgba(0, 0, 0, 0.42);
+  transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease;
 }
+
+/* Phase color is held in --stage-accent only — used by the thin status
+   underline at the top of the bottom name bar (see .directory-project-
+   card-namebar::before). Border + shadow stay neutral so the row of
+   cards reads as a uniform gallery. */
+.directory-project-card.stage-0,
+.directory-project-card.stage-1,
+.directory-project-card.stage-2,
+.directory-project-card.stage-3 {
+  --stage-accent: rgba(239, 68, 68, 0.7);
+}
+.directory-project-card.stage-4 { --stage-accent: rgba(249, 115, 22, 0.78); }
+.directory-project-card.stage-5 { --stage-accent: rgba(234, 179, 8, 0.82); }
+.directory-project-card.stage-6 { --stage-accent: rgba(74, 222, 128, 0.7); }
+.directory-project-card.stage-7 { --stage-accent: rgba(34, 255, 120, 0.95); }
 
 .directory-project-card-delete {
   position: absolute;
@@ -4050,15 +4445,223 @@
 
 .directory-project-card:hover {
   transform: translateY(-2px);
-  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.24);
+  border-color: rgba(255, 255, 255, 0.32);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 18px 36px rgba(0, 0, 0, 0.42);
+}
+
+/* Name strip — overlays the bottom of the cover image rather than
+   sitting beneath it. Gradient fades from transparent at top to a
+   near-black scrim at the bottom so the name reads cleanly while the
+   picture stays visible the whole way down (matches the New Camelot
+   reference). */
+.directory-project-card-namebar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  /* Tighter padding now that cards are half-size — keep the title
+     readable but don't dominate a small card. */
+  padding: 22px 10px 9px;
+  text-align: center;
+  background: linear-gradient(
+    180deg,
+    rgba(4, 7, 12, 0) 0%,
+    rgba(4, 7, 12, 0.18) 22%,
+    rgba(4, 7, 12, 0.7) 62%,
+    rgba(4, 7, 12, 0.94) 100%
+  );
+  pointer-events: none;
+}
+.directory-project-card-namebar input,
+.directory-project-card-namebar > * {
+  pointer-events: auto;
+}
+/* Hairline phase accent inside the gradient overlay — sits just
+   above the name as a subtle progress hint. */
+.directory-project-card-namebar::before {
+  content: '';
+  position: absolute;
+  left: 18%;
+  right: 18%;
+  bottom: 44px;
+  height: 2px;
+  background: var(--stage-accent);
+  opacity: 0.85;
+  border-radius: 2px;
+}
+/* Hide the phase hairline in manage mode — its position assumes the
+   small-namebar layout and would clash with the giant centered title. */
+.directory-project-card-wrap.is-managing .directory-project-card-namebar::before {
+  display: none;
+}
+.directory-project-card-namebar .directory-project-card-title {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: rgba(255, 255, 255, 0.96);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Manage mode — names display at ~6x larger font, wrap multiline so
+   they grow UPWARD from the bottom of the card. The gradient fills
+   most of the card vertically (transparent top → near-black bottom)
+   so the title stays legible against any cover. */
+.directory-project-card-wrap.is-managing .directory-project-card-namebar {
+  /* Anchor content to the BOTTOM so multi-line titles stack upward
+     from the bottom edge into the card. */
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  /* Fill ~70% of the card height so the gradient has room to fade. */
+  top: 30%;
+  padding: 14px 12px 14px;
+  background: linear-gradient(
+    180deg,
+    rgba(4, 7, 12, 0) 0%,
+    rgba(4, 7, 12, 0.32) 30%,
+    rgba(4, 7, 12, 0.78) 70%,
+    rgba(4, 7, 12, 0.96) 100%
+  );
+  /* Pull above the manage-overlay buttons in z-order so a long title
+     that wraps tall doesn't get clipped under them. pointer-events
+     stays none so clicks fall through to the action buttons. */
+  z-index: 5;
+  pointer-events: none;
+}
+
+.directory-project-card-wrap.is-managing .directory-project-card-namebar .directory-project-card-title {
+  /* Sized PROPORTIONALLY to card width using container query units (cqw)
+     instead of viewport units — at 8-col desktop each card is ~12.5%
+     of viewport which made the old 12vw clamp blow past the card edge.
+     14cqw = 14% of the wrap's inline size, capped at 28px so very wide
+     cards (e.g. tablet/manage on a smaller grid) stay readable without
+     dominating. Floor 13px so narrow grids still show text. */
+  font-size: clamp(13px, 14cqw, 28px);
+  line-height: 1.05;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  white-space: normal;
+  word-break: break-word;
+  text-overflow: clip;
+  overflow: visible;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+}
+
+/* Container-query context — scopes the cqw unit above to each card
+   rather than the viewport. Without this, cqw falls back to vw. */
+.directory-project-card-wrap {
+  container-type: inline-size;
+}
+
+.directory-project-card-rename-input {
+  width: 100%;
+  background: rgba(8, 12, 18, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  color: #fff;
+  font-size: 14px;
+  padding: 6px 10px;
+  text-align: center;
+}
+.directory-project-card-rename-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-dim);
+}
+
+/* Manage-mode overlay — covers each card when "Manage projects" is on.
+   Stacks the four actions over the card with a soft scrim so the cover
+   stays visible behind. Drop-hint appears when an image is being dragged
+   onto the card. */
+.directory-project-card-manage-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  grid-template-rows: repeat(4, auto);
+  /* Anchor actions to the TOP so the bottom of the card stays clear
+     for the now-much-larger project name. Was align-content: center
+     which placed buttons over the name area. */
+  align-content: start;
+  justify-items: center;
+  gap: 8px;
+  padding: 14px;
+  /* Scrim removed in manage mode so the cover image + the big name
+     overlay both stay visible behind the action buttons. The buttons
+     carry their own backdrop-blur for legibility. */
+  background: transparent;
+  border-radius: 18px;
+  pointer-events: auto;
+}
+.directory-project-card-manage-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 72%;
+  padding: 8px 14px;
+  background: rgba(20, 28, 40, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  justify-content: center;
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+.directory-project-card-manage-action:hover:not(:disabled) {
+  background: rgba(34, 46, 64, 0.96);
+  border-color: rgba(255, 255, 255, 0.22);
+  transform: translateY(-1px);
+}
+.directory-project-card-manage-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.directory-project-card-manage-action.is-danger {
+  color: rgba(255, 180, 180, 0.96);
+  border-color: rgba(255, 80, 80, 0.4);
+}
+.directory-project-card-manage-action.is-danger:hover:not(:disabled) {
+  background: rgba(120, 30, 30, 0.6);
+  border-color: rgba(255, 80, 80, 0.7);
+}
+.directory-project-card-wrap.is-drag-over .directory-project-card-manage-overlay {
+  background: rgba(8, 32, 22, 0.88);
+}
+.directory-project-card-drop-hint {
+  margin-top: 4px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(34, 197, 94, 0.18);
+  border: 1px dashed rgba(34, 197, 94, 0.6);
+  color: #d4f8e4;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.directory-manage-toggle.is-active {
+  background: rgba(101, 211, 255, 0.18);
+  border-color: rgba(101, 211, 255, 0.55);
+  color: var(--accent-strong);
 }
 
 .directory-project-card-cover {
   position: relative;
-  /* Match the generated cover image aspect (16:9 from nano-banana-pro)
-     so the card fills without cropping or letterboxing. */
-  aspect-ratio: 16 / 9;
+  /* Match generated and uploaded cover artwork at a consistent 3:4 poster ratio.
+     The image fills the WHOLE card; the bottom name strip rides on
+     top of the picture as a gradient overlay (see the .namebar rule
+     below) — matches the New Camelot reference. */
+  aspect-ratio: 3 / 4;
   overflow: hidden;
+  flex: 1 1 100%;
 }
 
 .directory-project-card-image,
@@ -4342,13 +4945,19 @@
   }
 
   .directory-project-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 960px) {
   .directory-project-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .directory-project-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -4716,6 +5325,35 @@
   border-color: var(--accent-border);
 }
 
+/* Unpopulated tabs render dim AND non-interactive — drives the user
+   toward the next actionable phase instead of into empty surfaces.
+   The button is also `disabled`, which is the primary input gate;
+   these styles just make the disabled state readable. Active still
+   wins the cascade so a tab the user has already navigated into
+   keeps a clear active indicator even if its data momentarily
+   de-populates. */
+.tab.is-muted,
+.tab:disabled,
+.tab[aria-disabled='true'] {
+  opacity: 0.38;
+  cursor: not-allowed;
+  filter: grayscale(0.45);
+}
+.tab.is-muted:hover,
+.tab:disabled:hover,
+.tab[aria-disabled='true']:hover {
+  /* Suppress the bright hover treatment from `.tab:hover` so empty
+     tabs don't visually invite a click that won't fire. */
+  background: transparent;
+  color: var(--text-secondary);
+  opacity: 0.45;
+}
+.tab.is-muted.active {
+  opacity: 1;
+  cursor: pointer;
+  filter: none;
+}
+
 .detail-content {
   flex: 1;
   overflow-y: auto;
@@ -4814,6 +5452,10 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 14px;
+  /* Don't let CSS grid row-stretch the cards beyond their intrinsic
+     square — without this an empty dark band appears below the image
+     whenever a sibling card is taller. */
+  align-items: start;
 }
 
 .entity-grid-cast {
@@ -4853,7 +5495,7 @@
 }
 
 .entity-card-image.cast {
-  aspect-ratio: 1 / 1;
+  aspect-ratio: 9 / 16;
   background:
     radial-gradient(circle at top, rgba(255, 255, 255, 0.1), rgba(8, 12, 18, 0.92) 74%),
     linear-gradient(180deg, rgba(12, 19, 30, 0.96), rgba(8, 12, 18, 0.98));
@@ -4863,36 +5505,52 @@
   aspect-ratio: 16 / 9;
 }
 
-.entity-card-image img {
-  width: 100%;
-  height: 100%;
-  /* Show the full media — Replicate's nano-banana cast portraits and
-     location landscapes are pre-cropped to their target aspect, and
-     cropping further (object-fit: cover) was hiding the rendered
-     output. The card's aspect-ratio matches the model's output ratio
-     (cast=1/1, location=16/9, prop=3/4) so 'contain' fits without
-     letterboxing. */
-  object-fit: contain;
-  object-position: center center;
-  background: var(--bg-tertiary);
-}
-
-.entity-card-img-cast {
-  object-fit: contain;
-  object-position: center center;
-}
-
-/* Image-as-card layout: image fills the full card; the overlay
-   carries name + caption + tag chips and is REVEALED ON HOVER so the
-   art reads first and the metadata layers in only when the operator
-   wants it. Card aspect ratio matches the underlying media (cast 1:1,
-   location 16/9, prop 3/4) so no padding or letterboxing. */
+/* Populated cards are image cards. The card owns the aspect ratio and
+   every media wrapper inside it stretches inset:0, including the
+   upload path's OverflowMediaImage slot. That prevents the global
+   16:9 overflow-media slot from clipping cast portraits halfway down
+   inside square character cards. */
 .entity-card.has-image {
   padding: 0;
 }
 
+.entity-card.has-image:not(.entity-card-wide) {
+  aspect-ratio: 1 / 1;
+}
+
+.entity-card.has-image.entity-card-cast {
+  aspect-ratio: 9 / 16;
+}
+
+.entity-card.has-image.entity-card-wide {
+  aspect-ratio: 16 / 9;
+}
+
 .entity-card.has-image .entity-card-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
   height: 100%;
+  aspect-ratio: auto;
+  background: var(--bg-tertiary);
+}
+
+.entity-card.has-image .entity-card-image .overflow-media-slot,
+.entity-card.has-image .entity-card-image .media-image-wrapper,
+.entity-card.has-image .entity-card-image img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  aspect-ratio: auto;
+  display: block;
+}
+
+.entity-card.has-image .entity-card-image img,
+.entity-card.has-image .entity-card-image .media-image,
+.entity-card-img-cast {
+  object-fit: cover;
+  object-position: center center;
+  background: var(--bg-tertiary);
 }
 
 /* Hover-reveal overlay (every card type — cast, prop, wide
@@ -5010,6 +5668,7 @@
 
 .entity-card-info {
   padding: 14px;
+  min-height: 0;
 }
 
 .entity-card-story-summary {
@@ -5017,6 +5676,27 @@
   font-size: 11px;
   line-height: 1.45;
   color: var(--text-secondary);
+  max-height: 6.1em;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.36) transparent;
+}
+
+.entity-card-story-summary::-webkit-scrollbar {
+  width: 5px;
+}
+
+.entity-card-story-summary::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.entity-card-story-summary::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.32);
+  border-radius: 999px;
 }
 
 .entity-card-overlay {
@@ -5032,7 +5712,13 @@
   transition: opacity 180ms ease, transform 180ms ease;
 }
 
-.entity-card-wide .entity-card-overlay {
+/* Glassy floating-chip overlay — same hover-reveal pattern across all
+   entity card types (cast 1:1, location 16:9, prop 3:4). The image
+   reads first; metadata layers in only on hover / focus / selection
+   so the art stays the hero. */
+.entity-card-wide .entity-card-overlay,
+.entity-card-cast .entity-card-overlay,
+.entity-card:not(.entity-card-wide):not(.entity-card-cast) .entity-card-overlay {
   opacity: 0;
   transform: translateY(14px);
   inset: auto 10px 10px 10px;
@@ -5048,35 +5734,41 @@
     0 10px 28px rgba(3, 7, 12, 0.18);
 }
 
-.entity-card-wide:hover .entity-card-overlay,
-.entity-card-wide:focus-within .entity-card-overlay,
-.entity-card-wide.is-selected .entity-card-overlay,
-.entity-card-wide.is-drag-over .entity-card-overlay {
+.entity-card:hover .entity-card-overlay,
+.entity-card:focus-within .entity-card-overlay,
+.entity-card.is-selected .entity-card-overlay,
+.entity-card.is-drag-over .entity-card-overlay {
   opacity: 1;
   transform: translateY(0);
 }
 
-.entity-card-wide .entity-card-overlay-header {
+.entity-card-wide .entity-card-overlay-header,
+.entity-card-cast .entity-card-overlay-header,
+.entity-card:not(.entity-card-wide):not(.entity-card-cast) .entity-card-overlay-header {
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
 }
 
-.entity-card-wide .entity-card-name-overlay,
-.entity-card-wide .entity-card-type-overlay,
-.entity-card-wide .entity-card-story-summary-overlay {
+.entity-card .entity-card-name-overlay,
+.entity-card .entity-card-type-overlay,
+.entity-card .entity-card-story-summary-overlay {
   text-shadow:
     0 1px 2px rgba(0, 0, 0, 0.66),
     0 8px 20px rgba(0, 0, 0, 0.28);
 }
 
-.entity-card-wide .entity-card-name-overlay {
+.entity-card-wide .entity-card-name-overlay,
+.entity-card-cast .entity-card-name-overlay,
+.entity-card:not(.entity-card-wide):not(.entity-card-cast) .entity-card-name-overlay {
   max-width: 18ch;
   font-size: 18px;
   line-height: 1.04;
 }
 
-.entity-card-wide .entity-card-type-overlay {
+.entity-card-wide .entity-card-type-overlay,
+.entity-card-cast .entity-card-type-overlay,
+.entity-card:not(.entity-card-wide):not(.entity-card-cast) .entity-card-type-overlay {
   width: fit-content;
   padding: 4px 8px;
   border-radius: 999px;
@@ -5087,13 +5779,68 @@
   letter-spacing: 0.14em;
 }
 
-.entity-card-wide .entity-card-story-summary-overlay {
+.entity-card-wide .entity-card-story-summary-overlay,
+.entity-card-cast .entity-card-story-summary-overlay,
+.entity-card:not(.entity-card-wide):not(.entity-card-cast) .entity-card-story-summary-overlay {
   margin: 0;
   max-width: 42ch;
+  max-height: 5.7em;
   font-size: 11px;
   line-height: 1.42;
   color: rgba(255, 255, 255, 0.92);
-  -webkit-line-clamp: 2;
+  display: block;
+  overflow-y: auto;
+  overflow-x: hidden;
+  pointer-events: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.34) transparent;
+}
+
+/* Top-center name pill on cast + prop cards. Always visible (not gated
+   on hover) — operator can scan a grid of cards by name without hovering.
+   Sits over the image's top edge so the picture is the hero. Matches the
+   "Lin" reference screenshot. */
+.entity-card-name-pill {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(8, 12, 18, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(14px) saturate(140%);
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+  max-width: calc(100% - 24px);
+}
+
+.entity-card-name-pill span {
+  display: block;
+  font-family: 'IBM Plex Sans', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: #fff;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+/* Cast + prop hover overlays now suppress the duplicate name (the pill
+   carries it) and surface the type chip + story summary instead, so
+   hovering reveals NEW info rather than repeating the pill. */
+.entity-card-cast .entity-card-overlay-header .entity-card-name-overlay,
+.entity-card:not(.entity-card-wide):not(.entity-card-cast) .entity-card-overlay-header .entity-card-name-overlay {
+  display: none;
 }
 
 .entity-card-overlay-header {
@@ -5126,10 +5873,29 @@
   margin: 2px 0 0;
   font-size: 12px;
   line-height: 1.35;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  display: block;
+  max-height: 5.4em;
+  overflow-y: auto;
+  overflow-x: hidden;
+  pointer-events: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.34) transparent;
+}
+
+.entity-card-story-summary-overlay::-webkit-scrollbar {
+  width: 5px;
+}
+
+.entity-card-story-summary-overlay::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.entity-card-story-summary-overlay::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.32);
+  border-radius: 999px;
 }
 
 .entity-card-dropzone {
@@ -5425,6 +6191,755 @@
   background: rgba(255, 255, 255, 0.02);
 }
 
+.outline-section-blocks {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.outline-section-block {
+  display: grid;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.outline-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.outline-section-heading span {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.outline-section-heading small {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.outline-section-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+}
+
+.outline-section-item {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+  padding: 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.028);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.outline-section-item {
+  appearance: none;
+}
+
+.outline-section-item.is-focusable {
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 140ms ease;
+}
+
+.outline-section-item.is-focusable:hover,
+.outline-section-item.is-focusable:focus-visible {
+  border-color: rgba(118, 255, 210, 0.45);
+  background: rgba(118, 255, 210, 0.07);
+  outline: none;
+}
+
+.outline-section-item.is-focusable:hover {
+  transform: translateY(-1px);
+}
+
+.outline-section-item.is-focused {
+  border-color: rgba(118, 255, 210, 0.72);
+  background: rgba(118, 255, 210, 0.1);
+  box-shadow: 0 0 0 1px rgba(118, 255, 210, 0.18);
+}
+
+.outline-section-item-title {
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.outline-section-item-fields {
+  display: grid;
+  gap: 6px;
+}
+
+.outline-section-item-fields div {
+  display: grid;
+  gap: 2px;
+}
+
+.outline-section-item-fields span {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.outline-section-item-fields p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.outline-section-frame-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.outline-section-frame-strip span {
+  display: inline-flex;
+  max-width: 100%;
+  min-height: 20px;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.outline-summary-card p,
+.outline-event-action,
+.outline-event-dialogue,
+.outline-event-blocking {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.outline-summary-card p {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.outline-event-card {
+  display: grid;
+  gap: 7px;
+}
+
+.outline-event-topline {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.outline-event-topline span,
+.outline-event-topline strong {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.outline-event-topline span {
+  color: var(--text-muted);
+}
+
+.outline-event-topline strong {
+  color: var(--accent-strong);
+}
+
+.outline-event-topline em {
+  min-width: 0;
+  color: var(--text-secondary);
+  font-style: normal;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outline-event-action {
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.outline-event-dialogue {
+  padding-left: 8px;
+  border-left: 2px solid rgba(101, 211, 255, 0.38);
+  color: rgba(244, 246, 250, 0.74);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.outline-event-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.outline-event-meta span {
+  min-height: 19px;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.outline-event-blocking {
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.tab-wait-surface {
+  position: relative;
+  min-height: min(520px, calc(100vh - 260px));
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: #0b0e14;
+}
+
+.left-idea-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.left-idea-summary p {
+  margin: 0;
+  color: var(--text-primary);
+}
+
+.left-idea-summary div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.left-idea-summary span,
+.idea-state-row span {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  border-radius: 999px;
+  padding: 5px 9px;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.idea-context-review {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.idea-context-summary {
+  display: grid;
+  grid-template-columns: minmax(140px, 220px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 18px;
+}
+
+.idea-context-kicker {
+  display: block;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0;
+  margin-bottom: 6px;
+}
+
+.idea-context-summary h2 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 22px;
+  line-height: 1.15;
+}
+
+.idea-context-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.idea-add-menu {
+  position: relative;
+}
+
+.idea-add-button,
+.idea-save-button,
+.idea-context-input button,
+.idea-state-row button,
+.idea-state-editor button,
+.idea-add-menu-popover button {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border-radius: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.idea-add-button,
+.idea-state-row button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.idea-add-button:hover,
+.idea-save-button:hover,
+.idea-context-input button:hover,
+.idea-state-row button:hover,
+.idea-state-editor button:hover,
+.idea-add-menu-popover button:hover,
+.idea-entity-card-head button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.idea-add-menu-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  width: 150px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-panel);
+}
+
+.idea-add-menu-popover button {
+  width: 100%;
+  text-align: left;
+}
+
+.idea-entity-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 14px;
+}
+
+.idea-entity-card {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  gap: 12px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+  border-radius: 8px;
+  padding: 12px;
+  min-width: 0;
+}
+
+.idea-entity-card.is-draft {
+  border-style: dashed;
+}
+
+.idea-image-drop {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  min-height: 148px;
+  overflow: hidden;
+  border: 1px dashed var(--border-subtle);
+  background: var(--bg-primary);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.idea-image-drop.has-image {
+  border-style: solid;
+}
+
+.idea-image-drop img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.idea-image-drop input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.idea-entity-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.idea-entity-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.idea-entity-card-head span {
+  color: var(--text-muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0;
+}
+
+.idea-entity-card-head button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.idea-entity-fields input,
+.idea-entity-fields textarea,
+.idea-context-input textarea,
+.idea-state-editor input {
+  width: 100%;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border-radius: 6px;
+  padding: 9px 10px;
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+
+.idea-context-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.idea-context-input textarea {
+  min-height: 108px;
+  line-height: 1.5;
+}
+
+.idea-source-documents {
+  grid-column: 2;
+  min-width: 0;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.idea-source-documents-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.idea-source-scroll {
+  max-height: 320px;
+  overflow: auto;
+  padding: 12px;
+  background: var(--bg-primary);
+}
+
+.idea-source-document + .idea-source-document {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.idea-source-document-title {
+  margin-bottom: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.idea-source-document pre {
+  margin: 0;
+  color: var(--text-primary);
+  font: 12px/1.55 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.idea-entity-fields textarea {
+  min-height: 74px;
+}
+
+.idea-state-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.idea-state-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) auto;
+  gap: 6px;
+}
+
+@media (max-width: 760px) {
+  .idea-context-summary,
+  .idea-entity-card,
+  .idea-context-input,
+  .idea-state-editor {
+    grid-template-columns: 1fr;
+  }
+
+  .idea-source-documents {
+    grid-column: auto;
+  }
+
+  .idea-image-drop {
+    max-width: 220px;
+  }
+}
+
+.shot-list-view {
+  display: grid;
+  gap: 12px;
+}
+
+.shot-list-toolbar {
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 2px;
+  color: var(--text-muted);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.shot-list-toolbar button {
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.shot-list-toolbar button:hover {
+  border-color: var(--border-hover);
+  color: var(--text-primary);
+}
+
+.shot-list-scene {
+  display: grid;
+  gap: 8px;
+}
+
+.shot-list-scene-title {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.shot-list-cards {
+  display: grid;
+  gap: 8px;
+}
+
+.shot-list-card {
+  display: grid;
+  gap: 7px;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.shot-list-card-topline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.shot-list-card-topline span,
+.shot-list-card-topline strong {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.shot-list-card-topline span {
+  color: var(--accent-strong);
+}
+
+.shot-list-card-topline strong {
+  color: var(--text-secondary);
+}
+
+.shot-list-card-topline em {
+  margin-left: auto;
+  min-width: 0;
+  max-width: 42%;
+  color: var(--text-muted);
+  font-style: normal;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shot-list-card-action,
+.shot-list-dialogue-line,
+.shot-list-blocking {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.shot-list-card-action {
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.shot-list-dialogue-blocks {
+  display: grid;
+  gap: 12px;
+  padding: 11px 14px;
+  border-left: 2px solid rgba(101, 211, 255, 0.42);
+  background: rgba(0, 0, 0, 0.14);
+}
+
+.shot-list-dialogue-turn {
+  display: grid;
+  gap: 4px;
+}
+
+.shot-list-dialogue-speaker,
+.shot-list-dialogue-parenthetical,
+.shot-list-dialogue-line {
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.shot-list-dialogue-speaker {
+  color: var(--text-primary);
+  font-size: 11px;
+  line-height: 1.2;
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: 0;
+}
+
+.shot-list-dialogue-parenthetical {
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.shot-list-dialogue-line {
+  width: min(100%, 58ch);
+  margin-right: auto;
+  margin-left: auto;
+  color: rgba(244, 246, 250, 0.82);
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.shot-list-blocking {
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.shot-list-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.shot-list-pills span {
+  min-height: 19px;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.shot-list-raw {
+  margin: 0;
+  padding: 16px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: 'IBM Plex Serif', serif;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
 .scene-outline-card {
   display: flex;
   flex-direction: column;
@@ -5590,6 +7105,64 @@
   font-size: 12px;
   line-height: 1.45;
   color: var(--text-secondary);
+}
+
+.scene-card-frame-field {
+  align-items: stretch;
+}
+
+.scene-card-frame-list {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.scene-card-frame-blueprint {
+  display: grid;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+  min-width: 0;
+}
+
+.scene-card-frame-blueprint-top,
+.scene-card-frame-blueprint-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.scene-card-frame-blueprint-top span,
+.scene-card-frame-blueprint-meta span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.scene-card-frame-blueprint p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.scene-card-frame-blueprint-meta span {
+  color: var(--text-secondary);
+  font-family: inherit;
 }
 
 .scene-card-label {
@@ -6757,14 +8330,33 @@
   background: rgba(255, 255, 255, 0.03);
 }
 
+/* Inline variant — sits at the top of the chat scroll stack and
+   scrolls away naturally when real messages append. No center-pinning,
+   smaller padding, and a soft fade-out on the bottom edge so the
+   transition into real chat feels continuous. */
+.agent-empty-state.agent-empty-state-inline {
+  margin: 0 0 12px;
+  padding: 18px 20px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
 .agent-empty-state h3 {
   margin-bottom: 10px;
   font-size: 28px;
+}
+.agent-empty-state.agent-empty-state-inline h3 {
+  font-size: 18px;
+  margin-bottom: 6px;
+  line-height: 1.2;
 }
 
 .agent-empty-state p {
   font-size: 14px;
   color: var(--text-secondary);
+}
+.agent-empty-state.agent-empty-state-inline p {
+  font-size: 12px;
 }
 
 .chat-thread {
@@ -6788,6 +8380,81 @@
   border-radius: 8px;
   background: rgba(101, 211, 255, 0.08);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.schema-update-card {
+  width: min(100%, 460px);
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid rgba(189, 132, 255, 0.32);
+  border-radius: 10px;
+  background: linear-gradient(
+    180deg,
+    rgba(189, 132, 255, 0.12) 0%,
+    rgba(189, 132, 255, 0.04) 100%
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.schema-update-card-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: rgba(214, 183, 255, 0.92);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.schema-update-card-copy {
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.schema-update-card-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.schema-update-card-button {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid rgba(189, 132, 255, 0.5);
+  border-radius: 999px;
+  background: rgba(189, 132, 255, 0.18);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.schema-update-card-button:hover:not(:disabled) {
+  background: rgba(189, 132, 255, 0.28);
+  border-color: rgba(189, 132, 255, 0.7);
+}
+
+.schema-update-card-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.schema-update-card-button .is-spinning {
+  animation: schema-update-spin 0.9s linear infinite;
+}
+
+@keyframes schema-update-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .checkpoint-card-mobile {
@@ -8360,6 +10027,32 @@
   color: var(--danger, #ff6a6a);
 }
 
+/* Paused = user-initiated stop. Yellow/amber to read as "intentional"
+   instead of "broken" — distinct from .is-error red. */
+.worker-events-badge.is-paused {
+  background: rgba(250, 204, 21, 0.18);
+  color: #facc15;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+}
+
+.worker-icon-wrap.is-paused {
+  color: #facc15;
+}
+
+.worker-resume-btn {
+  border-color: rgba(250, 204, 21, 0.45);
+  color: #facc15;
+}
+
+.worker-resume-btn:hover:not(:disabled) {
+  background: rgba(250, 204, 21, 0.14);
+  border-color: rgba(250, 204, 21, 0.7);
+}
+
+.worker-events-item.is-paused {
+  border-left-color: #facc15;
+}
+
 .worker-events-list {
   margin: 8px 0 0;
   padding: 0;
@@ -8758,15 +10451,17 @@
 
 .media-style-trigger {
   width: 100%;
-  min-height: 48px;
-  padding: 0 14px;
-  display: flex;
+  min-height: 116px;
+  padding: 10px;
+  display: grid;
+  grid-template-columns: minmax(96px, 0.9fr) minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 14px;
   border-radius: 18px;
   border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.03);
+  color: var(--text-primary);
+  text-align: left;
   cursor: pointer;
 }
 
@@ -8775,17 +10470,113 @@
   box-shadow: 0 0 0 4px rgba(101, 211, 255, 0.08);
 }
 
-.media-style-menu {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 0;
-  right: 0;
-  z-index: 12;
-  padding: 12px;
-  border-radius: 22px;
+.media-style-trigger-preview {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.media-style-trigger-preview img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.media-style-trigger-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.media-style-trigger-kicker {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  color: var(--accent-strong);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.media-style-trigger-name {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.media-style-trigger-description {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.35;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.media-style-trigger-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.media-style-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(2, 6, 12, 0.7);
+  backdrop-filter: blur(12px);
+}
+
+.media-style-modal {
+  width: min(920px, 100%);
+  max-height: min(760px, calc(100vh - 48px));
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border-radius: 28px;
   border: 1px solid var(--border-subtle);
-  background: rgba(7, 12, 18, 0.96);
+  background: rgba(7, 12, 18, 0.98);
   box-shadow: var(--shadow-panel);
+}
+
+.media-style-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 22px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.media-style-modal-header h3 {
+  margin: 4px 0 0;
+  font-size: 22px;
+}
+
+.media-style-modal-close {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.media-style-modal-close:hover {
+  border-color: var(--accent-border);
+  background: rgba(101, 211, 255, 0.1);
 }
 
 .media-style-grid {
@@ -8793,7 +10584,15 @@
   gap: 10px;
 }
 
+.media-style-modal-grid {
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  overflow-y: auto;
+  padding: 18px;
+}
+
 .media-style-option {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -8827,10 +10626,142 @@
   font-weight: 700;
 }
 
+.media-style-description {
+  color: var(--text-secondary);
+  font-size: 10px;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.media-style-selected-mark {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: rgba(101, 211, 255, 0.95);
+  color: #07111b;
+}
+
 .wizard-note {
   margin-top: 8px;
   font-size: 11px;
   color: var(--text-muted);
+}
+
+.frame-target-control {
+  min-height: 62px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 18px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.frame-auto-toggle {
+  min-width: 0;
+  flex: 1 1 auto;
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.frame-auto-toggle.is-active {
+  border-color: var(--accent-border);
+  background: rgba(101, 211, 255, 0.1);
+}
+
+.frame-auto-toggle-track {
+  position: relative;
+  width: 34px;
+  height: 19px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  transition: background 160ms ease;
+}
+
+.frame-auto-toggle.is-active .frame-auto-toggle-track {
+  background: linear-gradient(135deg, var(--accent-strong), var(--accent));
+}
+
+.frame-auto-toggle-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  transition: transform 160ms ease;
+}
+
+.frame-auto-toggle.is-active .frame-auto-toggle-thumb {
+  transform: translateX(15px);
+}
+
+.frame-auto-toggle-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.frame-auto-toggle-copy span:first-child {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.frame-auto-toggle-copy span:last-child {
+  width: fit-content;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(101, 211, 255, 0.16);
+  color: var(--accent-strong);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.frame-count-stepper {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.frame-count-input {
+  width: 78px;
+  min-height: 38px;
+  padding: 9px 8px 9px 12px;
+  text-align: center;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 13px;
+}
+
+.frame-count-input:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
 }
 
 .creativity-grid {
@@ -9117,6 +11048,519 @@
 
 .workspace-empty-card p {
   color: var(--text-secondary);
+}
+
+.directory-feature-news-cta {
+  min-height: 42px;
+  margin-top: 10px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.directory-feature-news-cta:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* News & More */
+.news-more-shell {
+  min-height: 100vh;
+  background:
+    linear-gradient(180deg, rgba(8, 12, 20, 0.4), #080c14 44%),
+    #080c14;
+  color: var(--text-primary);
+}
+
+.news-more-hero {
+  position: relative;
+  min-height: min(540px, 76vh);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.news-more-hero > img,
+.news-more-hero-shade {
+  position: absolute;
+  inset: 0;
+}
+
+.news-more-hero > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+}
+
+.news-more-hero-shade {
+  z-index: -1;
+  background:
+    linear-gradient(90deg, rgba(4, 9, 18, 0.92), rgba(4, 9, 18, 0.58), rgba(4, 9, 18, 0.2)),
+    linear-gradient(180deg, rgba(4, 9, 18, 0.16), #080c14);
+}
+
+.news-more-nav {
+  position: absolute;
+  top: 24px;
+  left: 24px;
+  right: 24px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  z-index: 2;
+}
+
+.news-more-nav-btn,
+.news-more-support,
+.news-more-role {
+  min-height: 40px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(8, 12, 20, 0.58);
+  color: #f9fbff;
+  font-size: 13px;
+  font-weight: 750;
+  text-decoration: none;
+  backdrop-filter: blur(14px);
+}
+
+.news-more-nav-btn {
+  cursor: pointer;
+}
+
+.news-more-hero-copy {
+  width: min(820px, calc(100vw - 40px));
+  padding: 0 0 72px 88px;
+}
+
+.news-more-kicker {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  margin-bottom: 12px;
+  color: #9de7ff;
+  font-size: 11px;
+  font-weight: 850;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.news-more-hero-copy h1 {
+  max-width: 13ch;
+  margin: 0;
+  font-size: 64px;
+  line-height: 0.98;
+}
+
+.news-more-hero-copy p {
+  max-width: 620px;
+  margin: 18px 0 0;
+  color: rgba(247, 250, 255, 0.78);
+  font-size: 17px;
+  line-height: 1.48;
+}
+
+.news-more-hero-actions {
+  margin-top: 26px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.news-more-content {
+  width: min(1180px, calc(100vw - 40px));
+  margin: -54px auto 0;
+  padding: 0 0 80px;
+  position: relative;
+  z-index: 2;
+}
+
+.news-more-featured,
+.news-more-post-card {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 22px;
+  background: rgba(12, 18, 30, 0.78);
+  box-shadow: 0 22px 70px rgba(0, 0, 0, 0.34);
+  backdrop-filter: blur(18px);
+}
+
+.news-more-featured {
+  padding: 26px;
+  display: grid;
+  grid-template-columns: minmax(260px, 0.72fr) minmax(0, 1.28fr);
+  gap: 20px;
+}
+
+.news-more-featured h2,
+.news-more-post-card h3 {
+  margin: 0;
+  line-height: 1.05;
+}
+
+.news-more-featured h2 {
+  font-size: 34px;
+}
+
+.news-more-featured p,
+.news-more-post-card p,
+.news-more-loading {
+  color: rgba(236, 242, 255, 0.74);
+  line-height: 1.48;
+}
+
+.news-more-date {
+  display: inline-flex;
+  margin-top: 14px;
+  color: rgba(236, 242, 255, 0.52);
+  font-size: 12px;
+}
+
+.news-more-grid {
+  margin-top: 22px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+}
+
+.news-more-post-card {
+  min-height: 0;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.news-more-post-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  color: #9de7ff;
+  font-size: 11px;
+  font-weight: 850;
+  text-transform: uppercase;
+}
+
+.news-more-post-card-head em {
+  color: rgba(236, 242, 255, 0.45);
+  font-style: normal;
+  white-space: nowrap;
+}
+
+.news-more-change-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.news-more-change-list.is-featured {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.news-more-change-item {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.news-more-change-item span {
+  display: inline-flex;
+  margin-bottom: 8px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(157, 231, 255, 0.12);
+  color: #9de7ff;
+  font-size: 9px;
+  font-weight: 850;
+  text-transform: uppercase;
+}
+
+.news-more-change-item p {
+  margin: 0;
+  color: rgba(247, 250, 255, 0.82);
+  font-size: 13px;
+  line-height: 1.42;
+}
+
+.news-more-post-html,
+.news-more-post-code-live {
+  max-width: 100%;
+  margin-top: 16px;
+  max-height: 260px;
+  overflow: auto;
+  border-radius: 16px;
+}
+
+.news-more-tech-note {
+  margin-top: 10px;
+}
+
+.news-more-tech-note summary {
+  width: fit-content;
+  cursor: pointer;
+  color: rgba(236, 242, 255, 0.62);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.news-more-post-code {
+  max-width: 100%;
+  margin: 10px 0 0;
+  padding: 14px;
+  overflow: auto;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.28);
+  color: #e8f3ff;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.news-mini-orbit {
+  min-height: 180px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 18px;
+  background:
+    linear-gradient(135deg, rgba(157, 231, 255, 0.16), rgba(255, 211, 112, 0.08)),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.04) 0 1px, transparent 1px 18px),
+    rgba(255, 255, 255, 0.05);
+}
+
+.news-mini-orbit span {
+  position: absolute;
+  width: 120px;
+  height: 120px;
+  border: 1px solid rgba(157, 231, 255, 0.34);
+  border-radius: 999px;
+  animation: newsMiniOrbit 8s linear infinite;
+}
+
+.news-mini-orbit span:nth-child(2) {
+  width: 170px;
+  height: 170px;
+  border-color: rgba(255, 211, 112, 0.3);
+  animation-duration: 12s;
+  animation-direction: reverse;
+}
+
+.news-mini-orbit span:nth-child(3) {
+  width: 220px;
+  height: 220px;
+  border-color: rgba(155, 130, 255, 0.26);
+  animation-duration: 16s;
+}
+
+.news-mini-orbit strong {
+  max-width: 250px;
+  padding: 16px;
+  text-align: center;
+  line-height: 1.35;
+}
+
+@keyframes newsMiniOrbit {
+  from { transform: rotate(0deg) translateX(8px) rotate(0deg); }
+  to { transform: rotate(360deg) translateX(8px) rotate(-360deg); }
+}
+
+.team-console-news-composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 0.75fr);
+  gap: 22px;
+}
+
+.team-console-news-composer > .team-console-section-heading {
+  grid-column: 1 / -1;
+}
+
+.team-console-news-form,
+.team-console-news-preview-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.team-console-news-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.team-console-news-form input,
+.team-console-news-form select,
+.team-console-news-form textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.82);
+  color: #0f172a;
+  font: inherit;
+}
+
+.team-console-news-form textarea {
+  resize: vertical;
+  min-height: 90px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.team-console-news-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.team-console-news-checkbox {
+  min-height: 42px;
+  flex-direction: row !important;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: 20px;
+}
+
+.team-console-news-checkbox input {
+  width: 16px;
+  height: 16px;
+}
+
+.team-console-news-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.team-console-news-preview-wrap {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 16px;
+  background: rgba(248, 250, 252, 0.72);
+}
+
+.team-console-news-preview-summary,
+.team-console-news-preview-empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.team-console-news-preview,
+.team-console-news-preview-html,
+.team-console-news-preview-code-live {
+  max-width: 100%;
+  overflow: auto;
+}
+
+.team-console-news-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.team-console-news-preview-code {
+  max-width: 100%;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  border-radius: 12px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.team-console-usage-empty.is-success {
+  justify-content: flex-start;
+  border-color: rgba(34, 197, 94, 0.18);
+  background: rgba(34, 197, 94, 0.1);
+  color: #166534;
+}
+
+@media (max-width: 980px) {
+  .news-more-hero-copy {
+    padding-left: 36px;
+  }
+
+  .news-more-hero-copy h1 {
+    font-size: 64px;
+  }
+
+  .news-more-featured,
+  .team-console-news-composer {
+    grid-template-columns: 1fr;
+  }
+
+  .news-more-grid,
+  .team-console-news-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 680px) {
+  .news-more-nav {
+    top: 14px;
+    left: 12px;
+    right: 12px;
+  }
+
+  .news-more-nav-btn {
+    padding: 0 11px;
+    font-size: 12px;
+  }
+
+  .news-more-hero-copy {
+    width: calc(100vw - 24px);
+    padding: 0 12px 56px;
+  }
+
+  .news-more-hero-copy h1 {
+    max-width: 10ch;
+    font-size: 44px;
+  }
+
+  .news-more-hero-copy p {
+    font-size: 16px;
+  }
+
+  .news-more-featured {
+    padding: 22px;
+  }
+
+  .news-more-change-list.is-featured {
+    grid-template-columns: 1fr;
+  }
+
+  .news-more-featured h2 {
+    font-size: 30px;
+  }
+
+  .news-more-content {
+    width: calc(100vw - 24px);
+  }
 }
 
 /* Responsive */
@@ -9408,7 +11852,7 @@
   }
 
   .project-card-cover {
-    aspect-ratio: 16 / 10;
+    aspect-ratio: 3 / 4;
   }
 
   .project-card-title {
@@ -9476,6 +11920,35 @@
     grid-template-columns: 1fr;
   }
 
+  .media-style-trigger {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+
+  .media-style-trigger-action {
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  .media-style-modal-overlay {
+    align-items: end;
+    padding: 12px;
+  }
+
+  .media-style-modal {
+    max-height: calc(100vh - 24px);
+    border-radius: 24px;
+  }
+
+  .media-style-modal-header {
+    padding: 16px;
+  }
+
+  .media-style-modal-grid {
+    grid-template-columns: 1fr;
+    padding: 14px;
+  }
+
   .wizard-actions {
     flex-direction: column-reverse;
     align-items: stretch;
@@ -9516,6 +11989,14 @@
   -webkit-font-smoothing: antialiased;
 }
 
+.mw-loader.mw-loader-compact {
+  position: absolute;
+  inset: 0;
+  min-height: 100%;
+  z-index: 1;
+  border-radius: inherit;
+}
+
 .mw-loader-bg-vignette,
 .mw-loader-bg-grid,
 .mw-loader-bg-noise {
@@ -9554,6 +12035,37 @@
   display: grid;
   grid-template-rows: 1fr auto;
   padding: 32px 48px;
+}
+
+.mw-loader-compact .mw-loader-shell {
+  min-height: 100%;
+  padding: 18px;
+}
+
+.mw-loader-compact .mw-loader-stage {
+  gap: 18px;
+}
+
+.mw-loader-compact .mw-loader-ribbon {
+  width: min(260px, 52vw);
+  height: min(260px, 52vw);
+}
+
+.mw-loader-compact .mw-loader-headline {
+  width: min(520px, 88%);
+  min-height: 78px;
+}
+
+.mw-loader-compact .mw-loader-hl-line {
+  font-size: 26px;
+}
+
+.mw-loader-compact .mw-loader-hl-line.is-tip {
+  font-size: 15px;
+}
+
+.mw-loader-compact .mw-loader-bottom {
+  padding-top: 8px;
 }
 
 .mw-loader-topbar {

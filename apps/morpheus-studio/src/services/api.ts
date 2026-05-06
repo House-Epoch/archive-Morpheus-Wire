@@ -849,14 +849,21 @@ async function normalizeEntityAsync(entity: Entity): Promise<Entity> {
   // Cast / location / prop cards are square — use the entity-specific
   // transforms so the CDN serves a 640x640 (preview) and 320x320
   // (thumbnail) variant instead of letterboxing a 16:9 derivation.
-  const [imageUrl, thumbnailUrl] = await Promise.all([
+  const [imageUrl, thumbnailUrl, stateVariants] = await Promise.all([
     resolveProjectMediaUrl(normalized.imageUrl, MEDIA_ENTITY_PREVIEW_TRANSFORM),
     resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl, MEDIA_ENTITY_THUMBNAIL_TRANSFORM),
+    Promise.all(
+      (normalized.stateVariants || []).map(async (variant) => ({
+        ...variant,
+        imageUrl: await resolveProjectMediaUrl(variant.imageUrl, MEDIA_ENTITY_PREVIEW_TRANSFORM),
+      })),
+    ),
   ]);
   return {
     ...normalized,
     imageUrl,
     thumbnailUrl,
+    stateVariants,
   };
 }
 
@@ -936,16 +943,19 @@ export const ProjectsAPI = {
       body: JSON.stringify(data),
     }),
 
-  // PUT /api/projects/:id - Update project
-  update: (id: string, data: Partial<Project>): Promise<Project> =>
-    fetchApi(`/api/projects/${id}`, {
-      method: 'PUT',
+  // PATCH /bridge/projects/:id - Update project (currently: name).
+  // Lives on the gateway (not the per-project sidecar) so it works
+  // even when the runtime is down for that project. See
+  // bridge_update_project in web_gateway.py.
+  update: (id: string, data: Partial<Project>): Promise<{ updated: string; patch: Record<string, unknown> }> =>
+    fetchApi(`/bridge/projects/${id}`, {
+      method: 'PATCH',
       body: JSON.stringify(data),
     }),
 
-  // DELETE /api/projects/:id - Delete project
+  // DELETE /bridge/projects/:id - Delete project (cascade clean-up).
   delete: (id: string): Promise<void> =>
-    fetchApi(`/api/projects/${id}`, { method: 'DELETE' }),
+    fetchApi(`/bridge/projects/${id}`, { method: 'DELETE' }),
 
   // POST /api/projects/:id/duplicate - Duplicate project
   duplicate: (id: string): Promise<Project> =>
@@ -959,6 +969,15 @@ export const WorkspaceAPI = {
     fetchApi(`/api/projects/${projectId}/diagnostics`),
   greenlight: (projectId: string): Promise<Record<string, unknown>> =>
     fetchApi(`/api/projects/${projectId}/greenlight`),
+  // Compatibility endpoint. The simplified manifest schema writes canonical
+  // fields directly in Stage 1, so the old schema lift is now a no-op.
+  refreshSchema: (projectId: string): Promise<{
+    applied: boolean;
+    counts?: { cast?: number; locations?: number; props?: number };
+    total?: number;
+    reason?: string;
+  }> =>
+    fetchApi(`/api/projects/${projectId}/schema/refresh`, { method: 'POST' }),
 };
 
 // ============================================================================
@@ -983,7 +1002,7 @@ export const CreativeConceptAPI = {
     }),
 
   // POST /api/projects/:id/concept/upload - Upload source file
-  uploadFile: (projectId: string, file: File): Promise<{ text: string }> => {
+  uploadFile: (projectId: string, file: File): Promise<{ text: string; path: string }> => {
     const formData = new FormData();
     formData.append('file', file);
     return fetchApi(`/api/projects/${projectId}/concept/upload`, {
@@ -992,6 +1011,14 @@ export const CreativeConceptAPI = {
       headers: {}, // Let browser set content-type for FormData
     });
   },
+};
+
+export const ContextReviewAPI = {
+  saveIdea: (projectId: string, sourceText: string): Promise<WorkspaceSnapshot> =>
+    fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/context-review/idea`, {
+      method: 'PUT',
+      body: JSON.stringify({ sourceText }),
+    }).then(normalizeWorkspace),
 };
 
 // ============================================================================
@@ -1087,9 +1114,12 @@ export const EntitiesAPI = {
     fetchApi(`/api/projects/${projectId}/entities/${entityId}`, { method: 'DELETE' }),
 
   // POST /api/projects/:id/entities/:entityId/upload - Upload entity image
-  uploadImage: (projectId: string, entityId: string, file: File): Promise<{ imageUrl: string }> => {
+  uploadImage: (projectId: string, entityId: string, file: File, label?: string): Promise<{ imageUrl: string }> => {
     const formData = new FormData();
     formData.append('image', file);
+    if (label?.trim()) {
+      formData.append('label', label.trim());
+    }
     return fetchApi<{ imageUrl: string }>(`/api/projects/${projectId}/entities/${entityId}/upload`, {
       method: 'POST',
       body: formData,
@@ -1391,14 +1421,20 @@ export const AgentChatAPI = {
     mode?: 'suggest' | 'apply' | 'regenerate';
     conversationId?: string;
     focusTarget?: {
-      type: 'storyboard' | 'entity' | 'scene' | 'frame' | 'cast' | 'location' | 'prop';
+      type: string;
       id: string;
       name: string;
+      context?: string;
+      editSectionType?: string;
+      editEntityId?: string;
     };
     focusTargets?: Array<{
       type: string;
       id: string;
       name: string;
+      context?: string;
+      editSectionType?: string;
+      editEntityId?: string;
     }>;
   }): Promise<{ response: AgentMessage; conversationId: string }> => {
     const payload = await fetchApi<{ response: AgentMessage; conversation_id?: string }>(
@@ -1828,6 +1864,7 @@ export const API = {
   workspace: WorkspaceAPI,
   projects: ProjectsAPI,
   concept: CreativeConceptAPI,
+  contextReview: ContextReviewAPI,
   skeleton: SkeletonAPI,
   entities: EntitiesAPI,
   graph: GraphAPI,

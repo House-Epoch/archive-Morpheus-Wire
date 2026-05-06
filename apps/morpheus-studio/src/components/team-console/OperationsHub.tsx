@@ -48,8 +48,11 @@ function statusClass(status: string): string {
     case 'error':
     case 'failed':
       return 'team-console-status-failed';
+    case 'paused':
     case 'canceled':
-      return 'team-console-status-canceled';
+    case 'cancelled':
+    case 'cancel_requested':
+      return 'team-console-status-paused';
     default:
       return 'team-console-status-queued';
   }

@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMorpheusStore } from '../store';
+import API from '../services/api';
 import {
   ArrowRight,
-  ChevronDown,
-  ChevronUp,
   Clock3,
+  ImagePlus,
+  Link as LinkIcon,
   Loader2,
+  Newspaper,
+  Pencil,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -54,10 +57,59 @@ function consumeSessionValue(key: string): string | null {
   return value;
 }
 
-export function HomeScreen() {
+// Map ProjectStatus → broad pipeline stage (0..7) so the project-card
+// glow ring can change color as a project progresses. Stages map to
+// classic 7-phase cuts:
+//   0  draft / onboarding
+//   1  skeleton_review
+//   2  generating_assets
+//   3  entity_review
+//   4  generating_references / reference_review
+//   5  generating_frames / timeline_review
+//   6  generating_video
+//   7  complete
+function projectPhaseStage(status: string): number {
+  switch (status) {
+    case 'draft':
+    case 'onboarding':
+      return 0;
+    case 'skeleton_review':
+      return 1;
+    case 'generating_assets':
+      return 2;
+    case 'entity_review':
+      return 3;
+    case 'generating_references':
+    case 'reference_review':
+      return 4;
+    case 'generating_frames':
+    case 'timeline_review':
+      return 5;
+    case 'generating_video':
+      return 6;
+    case 'complete':
+      return 7;
+    default:
+      return 0;
+  }
+}
+
+interface HomeScreenProps {
+  onOpenNewsMore?(): void;
+}
+
+export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
   const { projects, selectProject, setCurrentView, currentProject } = useMorpheusStore();
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
+
+  // Help-menu trigger lives in Navigation; it dispatches this custom
+  // event to open the modal here without prop-drilling through App.
+  useEffect(() => {
+    const handler = () => setShowHowItWorks(true);
+    window.addEventListener('morpheus:show-how-it-works', handler);
+    return () => window.removeEventListener('morpheus:show-how-it-works', handler);
+  }, []);
   const [newProjectName, setNewProjectName] = useState('');
   const [displayProjects, setDisplayProjects] = useState<Project[]>(projects);
   const [actionError, setActionError] = useState<string | null>(() =>
@@ -67,7 +119,82 @@ export function HomeScreen() {
   const [openingProjectId, setOpeningProjectId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
   const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null);
-  const [showAllProjects, setShowAllProjects] = useState(false);
+  // Manage mode + per-card menu state. When manage mode is on, every
+  // card gets an action menu overlay (edit / delete / share / upload
+  // cover) instead of the bare click-to-open behaviour.
+  const [isManageMode, setIsManageMode] = useState(false);
+  const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [uploadingCoverId, setUploadingCoverId] = useState<string | null>(null);
+  const [coverDragOverId, setCoverDragOverId] = useState<string | null>(null);
+  const [coverCacheBusters, setCoverCacheBusters] = useState<Record<string, number>>({});
+  const [shareToastId, setShareToastId] = useState<string | null>(null);
+
+  const handleRenameProject = useCallback(
+    async (projectId: string) => {
+      const draft = renameDraft.trim();
+      setRenamingProjectId(null);
+      setRenameDraft('');
+      if (!draft) return;
+      try {
+        await API.projects.update(projectId, { name: draft });
+        setDisplayProjects((prev) =>
+          prev.map((p) => (p.id === projectId ? { ...p, name: draft } : p)),
+        );
+      } catch (err) {
+        console.error('rename failed:', err);
+        setActionError('Could not rename project. Try again.');
+      }
+    },
+    [renameDraft],
+  );
+
+  const handleShareProject = useCallback((project: Project) => {
+    // Build a deterministic deep link the user can paste anywhere.
+    // Honors the current origin so it works on local dev, dev Railway,
+    // and production without configuration.
+    const link = `${window.location.origin}/?project=${encodeURIComponent(project.id)}`;
+    void navigator.clipboard
+      .writeText(link)
+      .then(() => {
+        setShareToastId(project.id);
+        window.setTimeout(() => setShareToastId(null), 1800);
+      })
+      .catch((err) => {
+        console.error('clipboard write failed:', err);
+        setActionError('Could not copy share link.');
+      });
+  }, []);
+
+  const handleCoverUpload = useCallback(
+    async (projectId: string, file: File) => {
+      if (!file.type.startsWith('image/')) {
+        setActionError('Cover must be an image file.');
+        return;
+      }
+      setUploadingCoverId(projectId);
+      try {
+        const form = new FormData();
+        form.append('file', file);
+        const url = `/api/projects/${encodeURIComponent(projectId)}/cover`;
+        const res = await fetch(url, { method: 'POST', body: form });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        setCoverCacheBusters((prev) => ({ ...prev, [projectId]: Date.now() }));
+        // Bust the cover image cache for this project so the new one
+        // shows up immediately.
+        setDisplayProjects((prev) => prev.map((p) => ({ ...p })));
+      } catch (err) {
+        console.error('cover upload failed:', err);
+        setActionError('Could not upload cover image.');
+      } finally {
+        setUploadingCoverId(null);
+        setCoverDragOverId(null);
+      }
+    },
+    [],
+  );
   const [lastOpenedProjectId, setLastOpenedProjectId] = useState<string | null>(() =>
     getStoredProjectId(LAST_OPENED_PROJECT_KEY),
   );
@@ -213,12 +340,8 @@ export function HomeScreen() {
       }
       rememberProject(created.id);
       setDisplayProjects((prev) => [created, ...prev.filter((project) => project.id !== created.id)]);
-      // Intentionally do NOT call selectProject(created) here. Setting
-      // currentProject in the store triggers the App.tsx effect that
-      // auto-navigates to onboarding/project view; we want the user to
-      // stay on the project selection page so the fresh card shows up
-      // in the grid and they can click it deliberately. Matches the
-      // Figma / Notion pattern (create space → pick space → enter).
+      selectProject(created);
+      setCurrentView('onboarding');
       setShowNewProjectModal(false);
       setNewProjectName('');
     } catch (error) {
@@ -325,19 +448,15 @@ export function HomeScreen() {
     () => sortedProjects.filter((project) => project.id !== featuredProject?.id),
     [featuredProject?.id, sortedProjects],
   );
-  // Show every non-featured project in the directory by default. The
-  // old "Browse all" affordance is kept as a compact/expanded toggle
-  // (collapse to RECENT_PROJECT_LIMIT on user click) but the initial
-  // render exposes the full list so a returning user sees the whole
-  // portfolio without a second interaction.
-  const visibleProjects = showAllProjects
-    ? recentProjects.slice(0, RECENT_PROJECT_LIMIT)
-    : recentProjects;
-  const hasHiddenProjects = recentProjects.length > RECENT_PROJECT_LIMIT;
+  const visibleProjects = recentProjects;
 
   const getProjectCover = (index: number) => PROJECT_COVERS[index % PROJECT_COVERS.length];
-  const coverForProject = (project: Project, index: number) =>
-    withBridgeAccessToken(project.coverImageUrl) || getProjectCover(index);
+  const coverForProject = (project: Project, index: number) => {
+    const primary = withBridgeAccessToken(project.coverImageUrl);
+    const bust = coverCacheBusters[project.id];
+    if (!primary) return getProjectCover(index);
+    return bust ? `${primary}${primary.includes('?') ? '&' : '?'}coverUpload=${bust}` : primary;
+  };
 
   const formatDate = (date: Date) =>
     new Intl.DateTimeFormat('en-US', {
@@ -346,39 +465,65 @@ export function HomeScreen() {
     }).format(new Date(date));
 
   const projectSummary = (project: Project) =>
-    project.coverSummary ||
     project.description ||
+    project.coverSummary ||
     'Open the workspace to keep turning the idea into cast, scenes, frames, and film.';
 
-  const activeProjects = sortedProjects.filter((project) => project.status !== 'complete').length;
-  const completedProjects = sortedProjects.filter((project) => project.status === 'complete').length;
-  const averageProgress = sortedProjects.length
-    ? Math.round(
-        sortedProjects.reduce((sum, project) => sum + project.progress, 0) / sortedProjects.length,
-      )
-    : 0;
+  // Stat counts retired with the old "Creation pulse" panel — recompute
+  // here only if a future surface re-introduces them.
+  // const activeProjects = sortedProjects.filter((project) => project.status !== 'complete').length;
+  // const completedProjects = sortedProjects.filter((project) => project.status === 'complete').length;
 
   const renderProjectCard = (project: Project, index: number) => {
     const isOpening = openingProjectId === project.id;
     const isDeletingThis = deletingProjectId === project.id;
+    // Phase-driven glow color matching the user's spec:
+    //   0–3 (draft → entity_review)        → red
+    //   4 (generating_references / review) → orange
+    //   5 (generating_frames / review)     → yellow
+    //   6 (generating_video)               → muted green
+    //   complete                           → bright neon green
+    const phaseStage = projectPhaseStage(project.status);
+    const isUploading = uploadingCoverId === project.id;
+    const isDragOver = coverDragOverId === project.id;
+    const isRenaming = renamingProjectId === project.id;
+    const showShareToast = shareToastId === project.id;
     return (
-      <div key={project.id} className="directory-project-card-wrap">
+      <div
+        key={project.id}
+        className={`directory-project-card-wrap stage-${phaseStage}${isManageMode ? ' is-managing' : ''}${isDragOver ? ' is-drag-over' : ''}`}
+        onDragOver={(e) => {
+          if (!isManageMode) return;
+          e.preventDefault();
+          setCoverDragOverId(project.id);
+        }}
+        onDragLeave={() => setCoverDragOverId((id) => (id === project.id ? null : id))}
+        onDrop={(e) => {
+          if (!isManageMode) return;
+          e.preventDefault();
+          const file = e.dataTransfer.files?.[0];
+          if (file) void handleCoverUpload(project.id, file);
+        }}
+      >
         <button
           type="button"
-          className={`directory-project-card${isOpening ? ' is-opening' : ''}`}
+          className={`directory-project-card stage-${phaseStage}${isOpening ? ' is-opening' : ''}`}
           data-testid={`project-card-${project.id}`}
-          onClick={() => void handleProjectClick(project)}
+          data-stage={phaseStage}
+          onClick={() => {
+            if (isManageMode) return; // manage mode disables open-on-click
+            void handleProjectClick(project);
+          }}
           disabled={(Boolean(openingProjectId) && !isOpening) || isDeletingThis}
           aria-busy={isOpening || isDeletingThis}
+          title={`${PROJECT_STATUS_LABELS[project.status]} · ${project.progress}%`}
         >
           <div className="directory-project-card-cover">
             <MediaImage
               src={coverForProject(project, index)}
               alt={project.name}
               className="directory-project-card-image"
-              useBlobCache
             />
-            <div className="directory-project-card-gradient" />
             {isOpening ? (
               <div className="directory-project-card-loading" aria-hidden>
                 <Loader2 size={18} className="btn-spinner" />
@@ -391,51 +536,106 @@ export function HomeScreen() {
                 <span>Deleting…</span>
               </div>
             ) : null}
-            <div className="directory-project-card-status">
-              <span
-                className="status-dot"
-                style={{
-                  background:
-                    project.status === 'complete'
-                      ? 'var(--success)'
-                      : project.status.includes('generating')
-                        ? 'var(--accent)'
-                        : 'var(--warning)',
+            {isUploading ? (
+              <div className="directory-project-card-loading" aria-hidden>
+                <Loader2 size={18} className="btn-spinner" />
+                <span>Uploading cover…</span>
+              </div>
+            ) : null}
+          </div>
+          {/* Bottom name strip — only the project name overlays the card,
+              matching the New Camelot reference. Phase + progress flow
+              into the outer glow ring instead. */}
+          <div className="directory-project-card-namebar">
+            {isRenaming ? (
+              <input
+                className="directory-project-card-rename-input"
+                value={renameDraft}
+                autoFocus
+                onChange={(e) => setRenameDraft(e.target.value)}
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleRenameProject(project.id);
+                  } else if (e.key === 'Escape') {
+                    setRenamingProjectId(null);
+                    setRenameDraft('');
+                  }
+                }}
+                onBlur={() => void handleRenameProject(project.id)}
+              />
+            ) : (
+              <span className="directory-project-card-title">{project.name}</span>
+            )}
+          </div>
+        </button>
+
+        {/* Manage-mode overlay — appears over each card when manage
+            projects is on. Edit, Delete, Share link, Upload cover. */}
+        {isManageMode ? (
+          <div className="directory-project-card-manage-overlay" data-testid={`project-card-manage-${project.id}`}>
+            <button
+              type="button"
+              className="directory-project-card-manage-action"
+              onClick={(e) => {
+                e.stopPropagation();
+                setRenamingProjectId(project.id);
+                setRenameDraft(project.name);
+              }}
+              title="Rename project"
+            >
+              <Pencil size={14} />
+              <span>Edit name</span>
+            </button>
+
+            <label className="directory-project-card-manage-action" title="Upload a new cover image">
+              <ImagePlus size={14} />
+              <span>Upload cover</span>
+              <input
+                type="file"
+                accept="image/*"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleCoverUpload(project.id, file);
+                  e.target.value = '';
                 }}
               />
-              <span>{PROJECT_STATUS_LABELS[project.status]}</span>
-            </div>
+            </label>
+
+            <button
+              type="button"
+              className="directory-project-card-manage-action"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleShareProject(project);
+              }}
+              title="Copy share link to clipboard"
+            >
+              <LinkIcon size={14} />
+              <span>{showShareToast ? 'Link copied' : 'Share link'}</span>
+            </button>
+
+            <button
+              type="button"
+              className="directory-project-card-manage-action is-danger"
+              onClick={(e) => {
+                e.stopPropagation();
+                setDeleteTarget(project);
+              }}
+              disabled={isOpening || isDeletingThis || Boolean(deletingProjectId)}
+              title="Delete project"
+            >
+              <Trash2 size={14} />
+              <span>Delete</span>
+            </button>
+
+            {isDragOver ? (
+              <div className="directory-project-card-drop-hint">Drop image to set cover</div>
+            ) : null}
           </div>
-          <div className="directory-project-card-body">
-            <div className="directory-project-card-head">
-              <span className="directory-project-card-title">{project.name}</span>
-              <span className="directory-project-card-progress">{project.progress}%</span>
-            </div>
-            <p className="directory-project-card-summary">{projectSummary(project)}</p>
-            <div className="directory-project-card-meta">
-              <span>{formatDate(project.updatedAt)}</span>
-              <span>{project.creativityLevel}</span>
-            </div>
-          </div>
-        </button>
-        {/* Delete lives outside the card <button> so clicking the trash
-            doesn't also fire the open-project handler. stopPropagation is
-            paranoia for event bubbling edge cases. */}
-        <button
-          type="button"
-          className="directory-project-card-delete"
-          data-testid={`project-card-delete-${project.id}`}
-          onClick={(event) => {
-            event.stopPropagation();
-            event.preventDefault();
-            setDeleteTarget(project);
-          }}
-          disabled={isOpening || isDeletingThis || Boolean(deletingProjectId)}
-          aria-label={`Delete ${project.name}`}
-          title={`Delete ${project.name}`}
-        >
-          <Trash2 size={14} />
-        </button>
+        ) : null}
       </div>
     );
   };
@@ -469,106 +669,106 @@ export function HomeScreen() {
         ) : null}
 
         {featuredProject ? (
-          <div className="project-directory-top">
+          <div className="project-directory-top three-col">
+            {/* LEFT: portrait card showing the last/selected project. */}
             <button
               type="button"
-              className={`directory-feature-card glass-panel${openingProjectId === featuredProject.id ? ' is-opening' : ''}`}
+              className={`directory-feature-card-portrait${openingProjectId === featuredProject.id ? ' is-opening' : ''}`}
               data-testid={`featured-project-${featuredProject.id}`}
               onClick={() => void handleProjectClick(featuredProject)}
               disabled={Boolean(openingProjectId) && openingProjectId !== featuredProject.id}
               aria-busy={openingProjectId === featuredProject.id}
             >
-              <div className="directory-feature-visual">
-                <MediaImage
-                  src={coverForProject(featuredProject, 0)}
-                  alt={featuredProject.name}
-                  className="directory-feature-image"
-                  eager
-                  useBlobCache
-                />
-                <div className="directory-feature-gradient" />
-                {openingProjectId === featuredProject.id ? (
-                  <div className="directory-project-card-loading" aria-hidden>
-                    <Loader2 size={18} className="btn-spinner" />
-                    <span>Opening…</span>
-                  </div>
-                ) : null}
-                <div className="directory-feature-badges">
-                  <span className="directory-feature-chip">
-                    {featuredProject.id === lastOpenedProjectId ? 'Last opened' : 'Latest update'}
-                  </span>
-                  <span className="directory-feature-chip is-muted">
-                    {PROJECT_STATUS_LABELS[featuredProject.status]}
-                  </span>
-                </div>
+              <span className="directory-feature-portrait-kicker">
+                {featuredProject.id === lastOpenedProjectId ? 'Last opened' : 'Latest update'}
+              </span>
+              <MediaImage
+                src={coverForProject(featuredProject, 0)}
+                alt={featuredProject.name}
+                className="directory-feature-portrait-image"
+                eager
+              />
+              <div className="directory-feature-portrait-overlay">
+                <h3 className="directory-feature-portrait-title">{featuredProject.name}</h3>
               </div>
-              <div className="directory-feature-body">
-                <span className="directory-feature-kicker">Keep building the dream</span>
-                <h2 className="directory-feature-title">{featuredProject.name}</h2>
-                <p className="directory-feature-summary">{projectSummary(featuredProject)}</p>
-                <div className="directory-feature-meta">
-                  <span>
-                    <Clock3 size={13} />
-                    Updated {formatDate(featuredProject.updatedAt)}
-                  </span>
-                  <span>{featuredProject.progress}% ready</span>
-                  <span>{featuredProject.creativityLevel}</span>
+              {openingProjectId === featuredProject.id ? (
+                <div className="directory-project-card-loading" aria-hidden>
+                  <Loader2 size={18} className="btn-spinner" />
+                  <span>Opening…</span>
                 </div>
-                <span className="directory-feature-cta">
-                  {openingProjectId === featuredProject.id ? (
-                    <>
-                      <Loader2 size={14} className="btn-spinner" />
-                      Opening film workspace…
-                    </>
-                  ) : (
-                    <>
-                      Open film workspace
-                      <ArrowRight size={14} />
-                    </>
-                  )}
-                </span>
-              </div>
+              ) : null}
             </button>
 
-            <aside className="directory-stats-panel glass-panel">
-              <span className="section-kicker">Creation pulse</span>
-              <div className="directory-stats-grid">
-                <div className="directory-stat">
-                  <strong>{sortedProjects.length}</strong>
-                  <span>dreams wired</span>
-                </div>
-                <div className="directory-stat">
-                  <strong>{activeProjects}</strong>
-                  <span>in motion</span>
-                </div>
-                <div className="directory-stat">
-                  <strong>{completedProjects}</strong>
-                  <span>films ready</span>
-                </div>
-                <div className="directory-stat">
-                  <strong>{averageProgress}%</strong>
-                  <span>average clarity</span>
-                </div>
+            {/* CENTER: project description + Open workspace CTA. */}
+            <div className="directory-feature-description glass-panel">
+              <span className="directory-feature-kicker">Keep building the dream</span>
+              <h2 className="directory-feature-title">{featuredProject.name}</h2>
+              <p className="directory-feature-summary">{projectSummary(featuredProject)}</p>
+              <div className="directory-feature-meta">
+                <span>
+                  <Clock3 size={13} />
+                  Updated {formatDate(featuredProject.updatedAt)}
+                </span>
+                <span>{featuredProject.progress}% ready</span>
+                <span>{featuredProject.creativityLevel}</span>
               </div>
-              <div className="directory-stats-actions">
+              <button
+                type="button"
+                className="directory-feature-open-cta"
+                onClick={() => void handleProjectClick(featuredProject)}
+                disabled={Boolean(openingProjectId)}
+              >
+                {openingProjectId === featuredProject.id ? (
+                  <>
+                    <Loader2 size={14} className="btn-spinner" />
+                    Opening film workspace…
+                  </>
+                ) : (
+                  <>
+                    Open film workspace
+                    <ArrowRight size={14} />
+                  </>
+                )}
+              </button>
+              {onOpenNewsMore ? (
                 <button
                   type="button"
-                  className="directory-folder-link"
-                  data-testid="home-see-how-it-works"
-                  onClick={() => setShowHowItWorks(true)}
+                  className="directory-feature-news-cta"
+                  onClick={onOpenNewsMore}
                 >
-                  See how it works
+                  <Newspaper size={14} />
+                  News &amp; More
                 </button>
-                <button
-                  type="button"
-                  className="directory-folder-link"
-                  onClick={() => void handleProjectClick(featuredProject)}
-                  disabled={Boolean(openingProjectId)}
-                >
-                  <ArrowRight size={15} />
-                  Jump back into the last visual build
-                </button>
-              </div>
+              ) : null}
+            </div>
+
+            {/* RIGHT: quick recent-project list. */}
+            <aside className="directory-recent-list glass-panel">
+              <span className="section-kicker">Recent builds</span>
+              <ul className="directory-recent-list-items">
+                {sortedProjects.slice(0, RECENT_PROJECT_LIMIT + 2).map((p) => {
+                  const isActive = p.id === featuredProject.id;
+                  const phase = projectPhaseStage(p.status);
+                  return (
+                    <li key={p.id} className={`directory-recent-list-row${isActive ? ' is-active' : ''}`}>
+                      <button
+                        type="button"
+                        className="directory-recent-list-btn"
+                        onClick={() => void handleProjectClick(p)}
+                        disabled={Boolean(openingProjectId) && openingProjectId !== p.id}
+                        title={`${PROJECT_STATUS_LABELS[p.status]} · ${p.progress}%`}
+                      >
+                        <span
+                          className={`directory-recent-list-dot stage-${phase}`}
+                          aria-hidden="true"
+                        />
+                        <span className="directory-recent-list-name">{p.name}</span>
+                        <span className="directory-recent-list-meta">{p.progress}%</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
             </aside>
           </div>
         ) : (
@@ -577,32 +777,36 @@ export function HomeScreen() {
             <h2>Start with an idea.</h2>
             <p>Share a prompt, script, or reference images. Morpheus Wire will build the first visual workspace from there.</p>
             <div className="directory-empty-actions">
-              <button type="button" className="btn-secondary" data-testid="home-see-how-it-works" onClick={() => setShowHowItWorks(true)}>
-                See how it works
-              </button>
               <button type="button" className="btn-accent" onClick={openCreateProjectModal}>
                 <Plus size={15} />
                 Start the first film build
               </button>
+              {onOpenNewsMore ? (
+                <button type="button" className="btn-secondary" onClick={onOpenNewsMore}>
+                  <Newspaper size={15} />
+                  News &amp; More
+                </button>
+              ) : null}
             </div>
           </div>
         )}
 
-        <section className="directory-recent-section glass-panel">
+        <section className={`directory-recent-section glass-panel${isManageMode ? ' is-managing' : ''}`}>
           <div className="directory-section-header">
             <div>
               <span className="section-kicker">All film builds</span>
             </div>
-            {hasHiddenProjects ? (
+            <div style={{ display: 'flex', gap: 8 }}>
               <button
                 type="button"
-                className="btn-secondary directory-browse-toggle"
-                onClick={() => setShowAllProjects((value) => !value)}
+                className={`btn-secondary directory-manage-toggle${isManageMode ? ' is-active' : ''}`}
+                onClick={() => setIsManageMode((v) => !v)}
+                data-testid="home-manage-projects-toggle"
+                title={isManageMode ? 'Exit manage mode' : 'Manage projects'}
               >
-                {showAllProjects ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
-                {showAllProjects ? 'Show all' : 'Show fewer'}
+                {isManageMode ? 'Done' : 'Manage projects'}
               </button>
-            ) : null}
+            </div>
           </div>
 
           {visibleProjects.length > 0 ? (

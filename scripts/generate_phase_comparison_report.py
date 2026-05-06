@@ -32,7 +32,7 @@ from typing import Any
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from graph.cc_parser import parse_skeleton, parse_creative_output, wire_edges
+from graph.cc_parser import parse_skeleton, parse_creative_output, wire_edges, _manifest_legacy_from_document
 from graph.schema import NarrativeGraph
 from graph.prompt_assembler import assemble_image_prompt, assemble_video_prompt
 
@@ -68,8 +68,14 @@ def assemble_creative_output(project_dir: Path) -> str:
 def load_phase1(project_dir: Path) -> dict:
     """Load Phase 1 skeleton as raw text + parsed entities."""
     skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
-    skeleton_text = skeleton_path.read_text(encoding="utf-8")
     warnings: list[str] = []
+    if skeleton_path.exists():
+        skeleton_text = skeleton_path.read_text(encoding="utf-8")
+    else:
+        manifest_path = project_dir / "creative_output" / "manifest.md"
+        if not manifest_path.exists():
+            raise FileNotFoundError(f"Neither outline_skeleton.md nor manifest.md exists under {project_dir / 'creative_output'}")
+        skeleton_text, _ = _manifest_legacy_from_document(manifest_path.read_text(encoding="utf-8"), warnings)
     entities = parse_skeleton(skeleton_text, warnings)
     return {
         "raw_text": skeleton_text,
@@ -80,9 +86,13 @@ def load_phase1(project_dir: Path) -> dict:
 
 def load_phase2(project_dir: Path) -> dict:
     """Load Phase 2 creative output as assembled text + parsed scenes/frames."""
-    creative_text = assemble_creative_output(project_dir)
     warnings: list[str] = []
     phase1_skeleton = load_phase1(project_dir)
+    creative_text = assemble_creative_output(project_dir)
+    if not creative_text.strip():
+        manifest_path = project_dir / "creative_output" / "manifest.md"
+        if manifest_path.exists():
+            _, creative_text = _manifest_legacy_from_document(manifest_path.read_text(encoding="utf-8"), warnings)
     name_map = phase1_skeleton["entities"]["name_map"]
 
     scenes_data = parse_creative_output(creative_text, phase1_skeleton["raw_text"], name_map, warnings)
@@ -444,7 +454,11 @@ def audit_dialogue_preservation(phase2: dict, graph: NarrativeGraph) -> list[dic
 # Unicode-safe font paths
 _DEJAVU_SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 _DEJAVU_SANS_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-_DEJAVU_SANS_OBLIQUE = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf"
+_DEJAVU_SANS_OBLIQUE = (
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf"
+    if Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf").exists()
+    else _DEJAVU_SANS
+)
 _DEJAVU_SANS_MONO = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
 
 
@@ -522,6 +536,14 @@ class AuditPDF(FPDF):
         self.ln(2)
 
 
+def _display_value(value: Any, default: str = "N/A") -> str:
+    raw = getattr(value, "value", value)
+    if raw is None:
+        return default
+    text = str(raw)
+    return text if text else default
+
+
 def generate_pdf(
     findings: list[dict],
     phase1: dict,
@@ -568,7 +590,7 @@ def generate_pdf(
         states = list(cast.state_variants.keys())
         pdf.body_text(
             f"• {cast.cast_id}: {cast.name}\n"
-            f"  Role: {cast.role.value}, Personality: {cast.personality}\n"
+            f"  Role: {_display_value(cast.role)}, Personality: {cast.personality}\n"
             f"  Arc: {cast.arc_summary}\n"
             f"  State variants: {states}"
         )
@@ -594,7 +616,7 @@ def generate_pdf(
         scene_frames = [f for f in graph.frames.values() if f.scene_id == scene.scene_id]
         pdf.section_title(f"3.{scene.scene_number} {scene.scene_id}: {scene.title}")
         pdf.body_text(
-            f"Location: {scene.location_id or 'N/A'} | Time: {scene.time_of_day.value if scene.time_of_day else 'N/A'}\n"
+            f"Location: {scene.location_id or 'N/A'} | Time: {_display_value(scene.time_of_day)}\n"
             f"Mood: {scene.mood_keywords} | Pacing: {scene.pacing}\n"
             f"Frames extracted: {len(scene_frames)}"
         )

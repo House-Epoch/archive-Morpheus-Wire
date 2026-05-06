@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import codecs
 import hashlib
 import os
 import re
@@ -49,6 +50,7 @@ PRESERVED_ARCHITECTURE_FILES = {
 }
 EXCLUDED_TOP_LEVEL_DIR_NAMES = {
     "docs",
+    "output",
 }
 EXCLUDED_DIR_NAMES = {
     ".codex-runtime",
@@ -217,7 +219,7 @@ def looks_binary(path: Path) -> bool:
     if b"\x00" in chunk:
         return True
     try:
-        chunk.decode("utf-8")
+        codecs.getincrementaldecoder("utf-8")().decode(chunk, final=False)
     except UnicodeDecodeError:
         return True
     return False

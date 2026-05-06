@@ -28,6 +28,13 @@ Rules:
 ```
 
 - Use `/// cam:north` only when no cast member is visible.
+- A cast marker entry is one individual persona, never a plural/team/crowd
+  label. Use canonical individual IDs/names from the skeleton. Reporter 1
+  and Reporter 2 must be listed separately when both are visible; named
+  supporting figures such as Zane must keep their own cast identity. Do not
+  emit group cast references like `cast_reporters`, `cast_team`,
+  `cast_all`, `cast_all_rangers`, or `cast_crowd`; true crowds belong in
+  background action.
 - Add `| dlg` to the frame marker when the following paragraph contains
   spoken dialogue.
 - Do not use numbered list labels such as `1.` or `[CAMERA NORTH]` as frame
@@ -87,6 +94,7 @@ SPEAKER NAME
 | environment.atmosphere.ambient_motion: fabric_sway, console_flicker
 | background.visible_description: what is visibly behind the subject
 | background.background_action: specific non-subject/background action in the frame
+| background.background_sound: concrete non-dialogue room tone / atmosphere / SFX bed for this frame
 | background.depth_layers: foreground object, midground subject, background feature
 | directing.dramatic_purpose: reveal|intimacy|tension|reaction|transition
 | directing.beat_turn: what changes by the end of this frame
@@ -107,8 +115,14 @@ SPEAKER NAME
 | cast.cast_id.looking_at: cast_id|prop_id|camera|distance
 | cast.cast_id.facing_direction: toward_camera|away|profile_left|profile_right|three_quarter_left|three_quarter_right
 | cast.cast_id.eye_direction: forward|downward|upward|glancing_left|glancing_right|closed
+| cast.cast_id.frame_role: subject|object|background|partial|referenced
 | cast.cast_id.emotion: concise emotion state
+| cast.cast_id.emotion_intensity: number 0.0-1.0
 | cast.cast_id.posture: standing|sitting|crouching|kneeling|lying|walking|running|leaning|hunched
+| cast.cast_id.action: present-tense physical action
+| cast.cast_id.movement: subject/body movement or held-still continuity
+| cast.cast_id.acting_cue: playable performance cue for this frame
+| cast.cast_id.voice_quality: silent or concrete vocal texture
 | prop.prop_id.condition: intact|selected|damaged|open
 | prop.prop_id.screen_position: frame_left|frame_center|frame_right|foreground|background
 | prop.prop_id.holder_cast_id: cast_id
@@ -117,7 +131,9 @@ SPEAKER NAME
 | location.location_id.lighting_override: current frame lighting condition
 ```
 
-- Include one `cast.cast_id.*` group for every visible cast member in the frame.
+- Include one complete `cast.cast_id.*` group for every visible cast member in the frame.
+- Each `cast.cast_id.*` group must describe exactly one individual cast member.
+  Never use one cast field group to stand in for multiple personas.
 - Include prop/location lines whenever a prop is visible or the location state
   changes. Use canonical `cast_`, `prop_`, and `loc_` IDs from the skeleton.
 - When a REP coordination context is present, use it to resolve continuity,
@@ -196,5 +212,8 @@ Before finalizing, run this self-check:
   frame before Phase 3.
 - Every referenced ID starts with canonical `cast_`, `prop_`, or `loc_` when it
   appears in a frame contract.
+- No referenced cast ID is plural, collective, or missing from the skeleton
+  roster. Add individual visible cast only when the skeleton declares them;
+  otherwise keep background people as prose/background life.
 - The `///CONTRACT` frame_count equals the number of frame markers and frame
   contracts in this draft.

@@ -91,6 +91,22 @@ def _is_high_tension_scene(scene) -> bool:
     )
 
 
+def _is_repeated_high_tension_pose_error(
+    *,
+    high_tension: bool,
+    total_frames: int,
+    dominant_pose: str,
+    dominant_pose_count: int,
+) -> bool:
+    if not high_tension or total_frames < 3:
+        return False
+    if dominant_pose in {"no_subject", "unset_posture|unset_facing"}:
+        return False
+    if dominant_pose_count <= 1:
+        return False
+    return dominant_pose_count / total_frames > HIGH_TENSION_MAX_POSE_RATIO
+
+
 def _primary_pose_signature(graph, frame) -> str:
     visible_cast = [
         cs for cs in get_frame_cast_state_models(graph, frame.frame_id)
@@ -105,7 +121,10 @@ def _primary_pose_signature(graph, frame) -> str:
         return "no_subject"
     posture = getattr(getattr(primary, "posture", None), "value", getattr(primary, "posture", None)) or "unset_posture"
     facing = getattr(primary, "facing_direction", None) or "unset_facing"
-    return f"{posture}|{facing}"
+    cast_id = getattr(primary, "cast_id", None) or "unknown_cast"
+    if posture == "unset_posture" and facing == "unset_facing":
+        return "unset_posture|unset_facing"
+    return f"{cast_id}|{posture}|{facing}"
 
 
 def _display_cast_name(graph, cast_id: str) -> str:
@@ -319,6 +338,8 @@ def _auto_diversify_high_tension_scene(graph, scene_id: str, frames: list) -> in
 
     total_frames = len(frames)
     if total_frames <= 0:
+        return 0
+    if dominant_pose_count <= 1:
         return 0
     if dominant_pose_count / total_frames <= HIGH_TENSION_MAX_POSE_RATIO:
         return 0
@@ -780,13 +801,17 @@ def main():
             dominant_angle, dominant_angle_count = max(angle_counts.items(), key=lambda item: item[1])
             dominant_location, dominant_location_count = max(location_counts.items(), key=lambda item: item[1])
 
-            if high_tension and dominant_pose not in {"no_subject", "unset_posture|unset_facing"}:
+            if _is_repeated_high_tension_pose_error(
+                high_tension=high_tension,
+                total_frames=total_frames,
+                dominant_pose=dominant_pose,
+                dominant_pose_count=dominant_pose_count,
+            ):
                 pose_ratio = dominant_pose_count / total_frames
-                if pose_ratio > HIGH_TENSION_MAX_POSE_RATIO:
-                    errors.append(
-                        f"{scene_id}: primary pose signature '{dominant_pose}' reused in "
-                        f"{dominant_pose_count}/{total_frames} frames ({pose_ratio:.0%})"
-                    )
+                errors.append(
+                    f"{scene_id}: primary pose signature '{dominant_pose}' reused in "
+                    f"{dominant_pose_count}/{total_frames} frames ({pose_ratio:.0%})"
+                )
 
             if high_tension and total_frames >= 10:
                 location_ratio = dominant_location_count / total_frames

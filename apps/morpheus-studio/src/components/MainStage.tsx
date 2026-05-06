@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMorpheusStore } from '../store';
 import type { TimelineFrame } from '../types';
 import {
@@ -8,7 +8,8 @@ import {
   Volume2,
   Maximize
 } from 'lucide-react';
-import { SceneOutlineCard } from './SceneOutlineCard';
+import { IdeaContextReview } from './IdeaContextReview';
+import { ShotListView } from './ShotListView';
 
 function textField(item: Record<string, unknown>, ...keys: string[]): string {
   for (const key of keys) {
@@ -38,12 +39,13 @@ export function MainStage() {
     timelineFrames,
     selectedFrameId,
     dialogueBlocks,
+    scriptText,
     reports,
-    entities,
     setIsExportWizardOpen,
   } = useMorpheusStore();
 
   const status = currentProject?.status;
+  const [showRawScript, setShowRawScript] = useState(false);
 
   const renderOutlineArtifacts = () => {
     if (!skeletonPlan) {
@@ -115,7 +117,7 @@ export function MainStage() {
                   <div className="outline-artifact-counts">
                     <span>{frameBudget} frames</span>
                     {timeOfDay ? <span>{timeOfDay}</span> : null}
-                    <span>{dialogueCount(pack.dialogueBySpeaker)} dialogue gists</span>
+                    <span>{dialogueCount(pack.dialogueBySpeaker)} dialogue turns</span>
                   </div>
                 </div>
               );
@@ -141,14 +143,14 @@ export function MainStage() {
           }}
         >
           <span style={{ fontSize: '13px', color: 'var(--accent)' }}>
-            Creative outline is ready
+            Context Review is ready
           </span>
         </div>
         <h2 style={{ fontSize: '28px', fontWeight: 600, marginBottom: '8px' }}>
-          Review Your Story Structure
+          Review Your Materials
         </h2>
         <p style={{ color: 'var(--text-secondary)' }}>
-          This is the Phase 1 outline that guides REP scene writing and graphing.
+          Organize the idea, entity notes, and uploaded references before the next build step.
         </p>
       </div>
 
@@ -156,16 +158,14 @@ export function MainStage() {
 
       <div className="skeleton-viewer" style={{ marginBottom: '24px' }}>
         {skeletonPlan ? (
-          skeletonPlan.scenes.map((scene) => (
-            <SceneOutlineCard key={scene.id} scene={scene} entities={entities} defaultExpanded />
-          ))
+          <IdeaContextReview />
         ) : (
           <div style={{ textAlign: 'center', padding: '40px' }}>
             <div className="loading-dots" style={{ justifyContent: 'center', marginBottom: '16px' }}>
               <span /><span /><span />
             </div>
             <p style={{ color: 'var(--text-secondary)' }}>
-              Generating creative outline...
+              Preparing context review...
             </p>
           </div>
         )}
@@ -173,6 +173,59 @@ export function MainStage() {
 
       <div style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: '13px' }}>
         Continue is available from the top-right navigation once the next review gate is ready.
+      </div>
+    </div>
+  );
+
+  const renderScriptApproval = () => (
+    <div style={{ maxWidth: '1000px', margin: '0 auto' }}>
+      <div style={{ textAlign: 'center', marginBottom: '32px' }}>
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '8px 16px',
+            background: 'var(--accent-dim)',
+            borderRadius: '20px',
+            marginBottom: '16px'
+          }}
+        >
+          <span style={{ fontSize: '13px', color: 'var(--accent)' }}>
+            Script Review is ready
+          </span>
+        </div>
+        <h2 style={{ fontSize: '28px', fontWeight: 600, marginBottom: '8px' }}>
+          Review the Script
+        </h2>
+        <p style={{ color: 'var(--text-secondary)' }}>
+          Check the generated scene flow, cast, locations, props, dialogue, and frame plan before reference assets are created.
+        </p>
+      </div>
+
+      {scriptText || skeletonPlan ? (
+        <ShotListView
+          skeletonPlan={skeletonPlan}
+          scriptText={scriptText}
+          dialogueBlocks={dialogueBlocks}
+          storyboardFrames={storyboardFrames}
+          timelineFrames={timelineFrames}
+          showRaw={showRawScript}
+          onToggleRaw={() => setShowRawScript((value) => !value)}
+        />
+      ) : (
+        <div style={{ textAlign: 'center', padding: '40px' }}>
+          <div className="loading-dots" style={{ justifyContent: 'center', marginBottom: '16px' }}>
+            <span /><span /><span />
+          </div>
+          <p style={{ color: 'var(--text-secondary)' }}>
+            Preparing script review...
+          </p>
+        </div>
+      )}
+
+      <div style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: '13px', marginTop: '24px' }}>
+        Continue is available from the top-right navigation once the script is ready to approve.
       </div>
     </div>
   );
@@ -192,14 +245,14 @@ export function MainStage() {
           }}
         >
           <span style={{ fontSize: '13px', color: 'var(--accent)' }}>
-            Storyboard is ready for review
+            Assets are ready for review
           </span>
         </div>
         <h2 style={{ fontSize: '28px', fontWeight: 600, marginBottom: '8px' }}>
-          Review Your Storyboard
+          Review Assets and Storyboard
         </h2>
         <p style={{ color: 'var(--text-secondary)' }}>
-          These are the visual shots that will guide frame generation.
+          Check the generated cast, location, prop, and storyboard guidance before frame generation.
         </p>
       </div>
 
@@ -384,6 +437,7 @@ export function MainStage() {
       case 'skeleton_review':
         return renderSkeletonApproval();
       case 'entity_review':
+        return renderScriptApproval();
       case 'reference_review':
         return renderStoryboardApproval();
       case 'timeline_review':

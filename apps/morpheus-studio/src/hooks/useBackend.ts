@@ -766,7 +766,7 @@ export function useAgentChat(projectId: string | null) {
 
   const sendMessage = useCallback(async (
     content: string,
-    focusTarget?: { type: 'storyboard' | 'entity' | 'scene' | 'frame'; id: string; name: string }
+    focusTarget?: { type: string; id: string; name: string; context?: string; editSectionType?: string; editEntityId?: string }
   ) => {
     if (!projectId) return;
     setIsLoading(true);
@@ -782,7 +782,7 @@ export function useAgentChat(projectId: string | null) {
     }
   }, [projectId]);
 
-  const setFocus = useCallback(async (focus: { type: string; id: string; name: string } | null) => {
+  const setFocus = useCallback(async (focus: { type: string; id: string; name: string; context?: string; editSectionType?: string; editEntityId?: string } | null) => {
     if (!projectId) return;
     try {
       await API.chat.setFocus(projectId, focus);

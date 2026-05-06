@@ -26,7 +26,9 @@ create table if not exists public.screenwire_expense_reports (
     -- (always the 1st of the next month at 00:00 UTC).
     period_start        timestamptz not null,
     period_end          timestamptz not null,
-    period_label        text generated always as (to_char(period_start, 'YYYY-MM')) stored,
+    -- Derived by trg_expense_reports_touch in UTC. A generated column cannot
+    -- use to_char(timestamptz, text) because Postgres marks it stable, not immutable.
+    period_label        text not null,
     -- Roll-up totals (USD).
     total_usd           numeric(12,4) not null default 0,
     ai_cost_usd         numeric(12,4) not null default 0,
@@ -57,6 +59,7 @@ create index if not exists ix_expense_reports_period_label
 create or replace function public.touch_expense_report_updated_at()
 returns trigger language plpgsql as $$
 begin
+    new.period_label := to_char(new.period_start at time zone 'UTC', 'YYYY-MM');
     new.updated_at := timezone('utc', now());
     return new;
 end;
@@ -64,7 +67,7 @@ $$;
 
 drop trigger if exists trg_expense_reports_touch on public.screenwire_expense_reports;
 create trigger trg_expense_reports_touch
-    before update on public.screenwire_expense_reports
+    before insert or update on public.screenwire_expense_reports
     for each row execute function public.touch_expense_report_updated_at();
 
 -- RLS — operators only. Service-role bypasses all policies. The Studio

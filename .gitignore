@@ -27,6 +27,7 @@ projects/*/
 logs/
 dispatch/
 .codex-runtime/
+output/
 
 # Prompt verifier outputs (runtime generated)
 prompt_composition_verifier_*.md
@@ -35,6 +36,7 @@ prompt_composition_verifier_*.md
 docs/*
 !docs/pipeline_redesign.md
 !docs/Architectural_Report.md
+!docs/Pipeline_Quality_Finding.md
 !docs/Architecture/
 docs/Architecture/*
 !docs/Architecture/00_architecture_summary.md

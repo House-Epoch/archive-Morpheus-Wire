@@ -47,6 +47,7 @@ from rep_health_coordinator import (  # noqa: E402
     modulate_local_breaker,
     publish_health_signal,
 )
+from screenwire_contracts import normalize_frame_budget  # noqa: E402
 
 
 # Pillar 1.3 — Cross-service tracing. Wrap the imported log_event /
@@ -109,16 +110,6 @@ MID_PHASE_SYNC_INTERVAL_SECONDS = float(
 # Cap the size of completedItems we keep in payload so the JSONB row stays
 # under Supabase's 1 MiB row limit on long projects (hundreds of frames).
 MAX_COMPLETED_ITEMS = int(os.getenv("SCREENWIRE_WORKER_CHECKPOINT_HISTORY") or "200")
-# OBJ-021: hard ceiling on how long a single pipeline subprocess can run
-# before the worker kills it and marks the job errored. A wedged handler
-# (xAI connection hang, Replicate prediction stuck in queue, PIL decode
-# pathological input) previously pinned the worker forever; 30 minutes
-# is comfortably longer than any healthy end-to-end run we've observed
-# (~8-15 min full pipeline) and short enough that the user notices
-# before the day is out.
-JOB_TIMEOUT_SECONDS = float(
-    os.getenv("SCREENWIRE_WORKER_JOB_TIMEOUT_SECONDS") or str(30 * 60)
-)
 # In-process job concurrency. The claim RPC uses FOR UPDATE SKIP LOCKED so
 # multiple concurrent claims can't double-claim the same row, which means
 # a single worker container can safely dispatch N jobs in parallel. Cap
@@ -142,7 +133,7 @@ WORKER_ORIGIN = str(
         "local-dev"
         if str(os.getenv("SCREENWIRE_LOCAL_DEV") or "").strip().lower()
         in {"1", "true", "yes", "on"}
-        else "deploy"
+        else "deploy-hermetic-v2"
     )
 )
 LOGGER = configure_logging("screenwire-worker")
@@ -432,13 +423,95 @@ def _project_manifest_progress(project_dir: Path, target_phase: int) -> tuple[in
 def _build_pipeline_command(project_id: str, target_phase: int, *, skeleton_only: bool = False) -> list[str]:
     cmd = [sys.executable, str(APP_DIR / "run_pipeline.py"), "--project", project_id]
     if skeleton_only:
-        cmd.extend(["--resume", "--through-phase", "1", "--skeleton-only"])
+        cmd.extend(["--phase", "1", "--skeleton-only"])
+    elif target_phase == 3:
+        cmd.extend(["--phase", "3"])
+    elif target_phase == 4:
+        cmd.extend(["--phase", "4"])
     elif target_phase >= 5:
         cmd.extend(["--phase", str(target_phase)])
     else:
         cmd.extend(["--resume", "--through-phase", str(target_phase)])
     cmd.append("--live")
     return cmd
+
+
+def _read_json_file(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _worker_project_frame_budget(project_dir: Path) -> int | None:
+    config = _read_json_file(project_dir / "source_files" / "onboarding_config.json")
+    manifest = _read_json_file(project_dir / "project_manifest.json")
+    raw = (
+        config.get("frameBudget")
+        or config.get("frame_budget")
+        or manifest.get("frameBudget")
+        or manifest.get("frame_budget")
+    )
+    if raw in (None, "", []):
+        return None
+    try:
+        return normalize_frame_budget(raw)
+    except ValueError:
+        return None
+
+
+def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
+    manifest_path = project_dir / "creative_output" / "manifest.md"
+    if manifest_path.exists() and manifest_path.stat().st_size > 0:
+        text = manifest_path.read_text(encoding="utf-8", errors="replace")
+        issues: list[str] = []
+        required_patterns = {
+            "///World": r"^///World\b",
+            "///Cast": r"^///Cast\b",
+            "///Location(s)": r"^///Locations?\b",
+            "///Prop(s)": r"^///Props?\b",
+            "///Beat(s)": r"^///Beats?\b",
+            "//:Frame(s)": r"^//:Frames?\b",
+        }
+        for label, pattern in required_patterns.items():
+            if not re.search(pattern, text, flags=re.MULTILINE):
+                issues.append(f"manifest.md missing {label} block")
+
+        frame_count = len(re.findall(r"^//:Frames?\b", text, flags=re.MULTILINE))
+        frame_budget = _worker_project_frame_budget(project_dir)
+        if frame_budget is not None and frame_count != frame_budget:
+            issues.append(
+                f"manifest.md has {frame_count} //:Frame blocks; expected exactly {frame_budget}"
+            )
+        return issues
+
+    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
+    if not skeleton_path.exists() or skeleton_path.stat().st_size == 0:
+        return ["outline_skeleton.md missing after Stage 1 success"]
+
+    text = skeleton_path.read_text(encoding="utf-8", errors="replace")
+    issues: list[str] = []
+    frame_count = len(re.findall(r"^///FRAME:\s*", text, flags=re.MULTILINE))
+    if frame_count == 0:
+        issues.append("outline_skeleton.md has 0 ///FRAME tags")
+    frame_budget = _worker_project_frame_budget(project_dir)
+    if frame_budget is not None and frame_count != frame_budget:
+        issues.append(
+            f"outline_skeleton.md has {frame_count} ///FRAME tags; expected exactly {frame_budget}"
+        )
+
+    scene_count = len(re.findall(r"^///SCENE:\s*", text, flags=re.MULTILINE))
+    scene_map = _read_json_file(project_dir / "source_files" / "scene_map.json")
+    mapped_scenes = scene_map.get("scenes") if isinstance(scene_map, dict) else None
+    mapped_scene_count = len(mapped_scenes) if isinstance(mapped_scenes, list) else 0
+    if mapped_scene_count and scene_count < mapped_scene_count:
+        issues.append(
+            f"outline_skeleton.md has {scene_count} ///SCENE tags; expected {mapped_scene_count} from scene_map.json"
+        )
+    return issues
 
 
 async def _current_job_row(persistence, project_id: str, job_key: str) -> dict | None:
@@ -514,6 +587,7 @@ class JobProgressState:
         self.failed_items: list[dict[str, Any]] = []
         self.completed_keys: set[str] = set()
         self.started_at = _utc_iso()
+        self.sync_requested = False
         self.dirty = True
 
     def _key(self, fields: dict[str, str]) -> str:
@@ -568,6 +642,12 @@ class JobProgressState:
                         self.completed_keys.discard(self._key({"kind": stale["kind"], "id": stale["id"]}))
                     self.completed_items = self.completed_items[drop:]
             self.last_completed = entry
+            if (
+                self.target_phase == 5
+                and entry["kind"] == "frame"
+                and str(entry.get("path") or "").strip()
+            ):
+                self.sync_requested = True
         else:
             self.failed_items.append(entry)
         # Once an item finishes the "now doing" pointer should stop pointing
@@ -2086,73 +2166,8 @@ async def _run_claimed_job_body(
     last_sync_at = time.monotonic()
     next_sync_not_before = 0.0
     sync_failures = 0
-    job_start_monotonic = time.monotonic()
     try:
         while not wait_task.done():
-            elapsed = time.monotonic() - job_start_monotonic
-            # OBJ-021: per-job wall-clock deadline. If the subprocess has
-            # run longer than JOB_TIMEOUT_SECONDS the pipeline is almost
-            # certainly wedged — treat it like a user-initiated cancel
-            # (terminate, partial sync, mark error) so the worker frees
-            # up to claim the next job instead of spinning on a dead one.
-            if elapsed > JOB_TIMEOUT_SECONDS:
-                proc.terminate()
-                try:
-                    await asyncio.wait_for(proc.wait(), timeout=5)
-                except asyncio.TimeoutError:
-                    proc.kill()
-                    await proc.wait()
-                try:
-                    await persistence.sync_project_tree(project_dir)
-                except Exception as sync_exc:
-                    log_exception(
-                        LOGGER,
-                        "worker_timeout_sync_failed",
-                        sync_exc,
-                        project_id=project_id,
-                        job_key=job_key,
-                        phase="timeout",
-                    )
-                timeout_payload = progress_state.snapshot_payload(
-                    target_phase=target_phase, cancel_requested=True
-                )
-                await persistence.update_pipeline_job(
-                    project_id=project_id,
-                    job_key=job_key,
-                    status="error",
-                    progress=100,
-                    message=(
-                        f"Job timed out after {int(JOB_TIMEOUT_SECONDS / 60)} min"
-                    ),
-                    active_phase=target_phase,
-                    target_phase=target_phase,
-                    cancel_requested=True,
-                    payload=timeout_payload,
-                    worker_name=WORKER_NAME,
-                )
-                if usage_handle is not None and tracker is not None:
-                    try:
-                        await tracker.complete_job(
-                            usage_handle,
-                            status="canceled",
-                            metadata={
-                                "reason": "worker_timeout",
-                                "elapsed_seconds": int(elapsed),
-                            },
-                        )
-                    except Exception as _exc:
-                        LOGGER.debug("Usage tracker complete_job (timeout) failed: %s", _exc, exc_info=True)
-                log_event(
-                    LOGGER,
-                    logging.WARNING,
-                    "worker_job_timeout",
-                    project_id=project_id,
-                    job_key=job_key,
-                    elapsed_seconds=int(elapsed),
-                    limit_seconds=int(JOB_TIMEOUT_SECONDS),
-                )
-                return
-
             current = await _current_job_row(persistence, project_id, job_key)
             if current and bool(current.get("cancel_requested")):
                 proc.terminate()
@@ -2247,13 +2262,16 @@ async def _run_claimed_job_body(
             )
 
             now = time.monotonic()
-            if now >= next_sync_not_before and now - last_sync_at >= MID_PHASE_SYNC_INTERVAL_SECONDS:
+            checkpoint_sync_requested = bool(progress_state.sync_requested and now >= next_sync_not_before)
+            periodic_sync_due = now >= next_sync_not_before and now - last_sync_at >= MID_PHASE_SYNC_INTERVAL_SECONDS
+            if checkpoint_sync_requested or periodic_sync_due:
                 try:
+                    progress_state.sync_requested = False
                     sync_result = await persistence.sync_project_tree(project_dir)
                     log_event(
                         LOGGER,
                         logging.INFO,
-                        "worker_mid_phase_sync",
+                        "worker_checkpoint_sync" if checkpoint_sync_requested else "worker_mid_phase_sync",
                         project_id=project_id,
                         job_key=job_key,
                         active_phase=active_phase,
@@ -2263,6 +2281,8 @@ async def _run_claimed_job_body(
                     sync_failures = 0
                     next_sync_not_before = 0.0
                 except Exception as sync_exc:
+                    if checkpoint_sync_requested:
+                        progress_state.sync_requested = True
                     sync_failures += 1
                     backoff = min(30 * (2 ** (sync_failures - 1)), 300)
                     next_sync_not_before = now + backoff
@@ -2284,7 +2304,26 @@ async def _run_claimed_job_body(
         await wait_task
         await asyncio.gather(stdout_task, stderr_task)
 
-        if proc.returncode == 0:
+        effective_returncode = int(proc.returncode or 0)
+        if effective_returncode == 0 and target_phase == 1:
+            contract_issues = _phase1_skeleton_success_contract_issues(project_dir)
+            if contract_issues:
+                effective_returncode = 1
+                contract_summary = (
+                    "FAIL: Phase 1 skeleton contract failed after subprocess success: "
+                    + "; ".join(contract_issues[:8])
+                )
+                stdout_tail.append(contract_summary)
+                log_event(
+                    LOGGER,
+                    logging.ERROR,
+                    "worker_phase1_skeleton_contract_failed",
+                    project_id=project_id,
+                    job_key=job_key,
+                    issues=contract_issues,
+                )
+
+        if effective_returncode == 0:
             _clear_successful_job_invalidations(project_dir, target_phase, job_started_at)
             # unlink_uploaded=True keeps the worker's ephemeral disk bounded
             # — media files (4K frames, MP4 clips) get pushed to Supabase
@@ -2459,12 +2498,12 @@ async def _run_claimed_job_body(
                 "worker_job_complete",
                 project_id=project_id,
                 job_key=job_key,
-                return_code=proc.returncode,
+                return_code=effective_returncode,
                 synced=int(sync_result.get("synced") or 0),
                 unlinked=int(sync_result.get("unlinked") or 0),
                 freed_bytes=int(sync_result.get("freed_bytes") or 0),
             )
-        elif proc.returncode in (-15, -2):
+        elif effective_returncode in (-15, -2):
             # Graceful-shutdown requeue. The subprocess was killed by SIGTERM
             # (-15, e.g. Railway rolling deploy or local-dev kill) or SIGINT
             # (-2, Ctrl-C). It is NOT a real failure: the work was simply
@@ -2481,14 +2520,14 @@ async def _run_claimed_job_body(
                 "worker_job_interrupted",
                 project_id=project_id,
                 job_key=job_key,
-                return_code=proc.returncode,
-                signal_name="SIGTERM" if proc.returncode == -15 else "SIGINT",
+                return_code=effective_returncode,
+                signal_name="SIGTERM" if effective_returncode == -15 else "SIGINT",
             )
             interrupt_payload = dict(payload or {})
             interrupt_payload["interrupted_at"] = _utc_iso()
             interrupt_payload["interrupted_by"] = WORKER_NAME
             interrupt_payload["interrupt_signal"] = (
-                "SIGTERM" if proc.returncode == -15 else "SIGINT"
+                "SIGTERM" if effective_returncode == -15 else "SIGINT"
             )
             # Preserve the worker_origin tag and correlation_id so the
             # next claim by the same worker class lands on the same row
@@ -2516,7 +2555,7 @@ async def _run_claimed_job_body(
                         usage_handle,
                         status="interrupted",
                         metadata={
-                            "exit_code": proc.returncode,
+                            "exit_code": effective_returncode,
                             "interrupt_signal": interrupt_payload["interrupt_signal"],
                         },
                     )
@@ -2577,7 +2616,7 @@ async def _run_claimed_job_body(
                 "signature_history": sorted(prior_sigs)[-20:],  # cap size
                 "last_failure_at": _utc_iso(),
                 "last_worker": WORKER_NAME,
-                "last_exit_code": int(proc.returncode or 0),
+                "last_exit_code": effective_returncode,
             }
             failure_payload["circuit_breaker"] = breaker_state
             # Pillar 2.4D — classify the failure and fingerprint any
@@ -2588,7 +2627,7 @@ async def _run_claimed_job_body(
             # is populated only for pydantic_validation and may be None when
             # the stderr format doesn't match the v2 header regex.
             failure_cause = _classify_failure_cause(
-                stderr_tail, int(proc.returncode or 0), stdout_tail
+                stderr_tail, effective_returncode, stdout_tail
             )
             failure_detail: dict[str, str | None] | None = None
             if failure_cause == "pydantic_validation":
@@ -2641,7 +2680,7 @@ async def _run_claimed_job_body(
                     failure_message = detail
             else:
                 failure_message = (
-                    f"Pipeline job failed (exit {proc.returncode}, {failure_cause})"
+                    f"Pipeline job failed (exit {effective_returncode}, {failure_cause})"
                 )
                 if stderr_summary:
                     failure_message = f"{failure_message}: {stderr_summary}"
@@ -2662,7 +2701,7 @@ async def _run_claimed_job_body(
                         usage_handle,
                         status="failed",
                         metadata={
-                            "exit_code": proc.returncode,
+                            "exit_code": effective_returncode,
                             "stderr_signature": new_signature,
                             "same_failure_count": same_count,
                             "failure_cause": failure_cause,
@@ -2676,7 +2715,7 @@ async def _run_claimed_job_body(
                 "worker_job_failed",
                 project_id=project_id,
                 job_key=job_key,
-                return_code=proc.returncode,
+                return_code=effective_returncode,
                 stderr_signature=new_signature,
                 same_failure_count=same_count,
                 failure_cause=failure_cause,
@@ -2698,7 +2737,7 @@ async def _run_claimed_job_body(
                     error_type=failure_cause,
                     message=failure_message[:1000],
                     details={
-                        "return_code": int(proc.returncode or 0),
+                        "return_code": effective_returncode,
                         "stderr_signature": new_signature,
                         "stderr_tail_summary": stderr_tail_snippet[:2000] or None,
                         "stdout_tail_summary": stdout_tail_snippet[:2000] or None,

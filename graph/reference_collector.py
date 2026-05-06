@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import math
+import os
 from dataclasses import dataclass, field
 from itertools import chain
 from pathlib import Path
@@ -148,6 +149,9 @@ def pose_state_from_cast_state(
         ("eye_direction", cast_state.eye_direction),
         ("looking_at", cast_state.looking_at),
         ("emotion", cast_state.emotion),
+        ("movement", getattr(cast_state, "movement", None)),
+        ("acting_cue", getattr(cast_state, "acting_cue", None)),
+        ("voice_quality", getattr(cast_state, "voice_quality", None)),
         ("state_tag", cast_state.active_state_tag if cast_state.active_state_tag != "base" else ""),
         ("clothing_state", cast_state.clothing_state if cast_state.clothing_state != "base" else ""),
     ):
@@ -756,8 +760,11 @@ class ReferenceImageCollector:
             # State variant image (e.g. wet, wounded, formal)
             if cs.active_state_tag and cs.active_state_tag != "base":
                 variant = cast.state_variants.get(cs.active_state_tag)
-                if variant and variant.image_path:
-                    entries.append((cs, self._to_absolute(variant.image_path)))
+                variant_media_path = ""
+                if variant:
+                    variant_media_path = variant.media_path or variant.image_path or ""
+                if variant_media_path:
+                    entries.append((cs, self._to_absolute(variant_media_path)))
                     continue
 
             # Base composite from graph
@@ -828,7 +835,16 @@ class ReferenceImageCollector:
             y = gap + row * (cell_h + gap) + max((cell_h - tile.height) // 2, 0)
             canvas.alpha_composite(tile, (x, y))
 
-        canvas.save(out_path)
+        tmp_path = out_path.with_name(f".{out_path.name}.{os.getpid()}.tmp")
+        try:
+            canvas.save(tmp_path, "PNG")
+            os.replace(tmp_path, out_path)
+        finally:
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
         return out_path
 
     def _resolve_location(self, frame_id: str) -> Optional[Path]:

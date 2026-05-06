@@ -2,6 +2,8 @@
 // Every call threads the Supabase bearer token so PostgREST RLS can scope
 // the response to the viewer's team membership.
 
+import type { NewsMorePost, NewsMorePostDraft } from './newsMore';
+
 export interface TeamSummary {
   id: string;
   slug: string;
@@ -68,7 +70,7 @@ export interface UsageJobRow {
   frame_id: string | null;
   asset_id: string | null;
   handler: string | null;
-  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled' | string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'paused' | 'canceled' | string;
   started_at: string | null;
   completed_at: string | null;
   duration_ms: number | null;
@@ -576,6 +578,33 @@ export async function updateAdminProject(
 ): Promise<{ project: AdminProject }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/admin/projects/${encodeURIComponent(projectId)}`, opts, {
     method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// News & More Publishing
+// ---------------------------------------------------------------------------
+
+export async function fetchNewsMorePosts(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { includeDrafts?: boolean; limit?: number; offset?: number },
+): Promise<{ posts: NewsMorePost[]; limit: number; offset: number }> {
+  const params = new URLSearchParams();
+  if (opts.includeDrafts != null) params.set('include_drafts', opts.includeDrafts ? 'true' : 'false');
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/news-more-posts${query}`, opts);
+}
+
+export async function createNewsMorePost(
+  teamId: string,
+  payload: NewsMorePostDraft,
+  opts: TeamConsoleApiOptions,
+): Promise<{ post: NewsMorePost }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/news-more-posts`, opts, {
+    method: 'POST',
     body: JSON.stringify(payload),
   });
 }

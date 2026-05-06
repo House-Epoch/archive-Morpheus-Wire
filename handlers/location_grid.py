@@ -61,9 +61,9 @@ def extract_directional_location_variants(grid_path: Path, location_id: str) -> 
         width, height = grid.size
         half_w = width // 2
         half_h = height // 2
-        pad_x = max(24, half_w // 12)
-        pad_y = max(24, half_h // 10)
-        top_row_extra = max(pad_y, half_h // 8)
+        pad_x = max(40, int(half_w * 0.16))
+        pad_y = max(40, int(half_h * 0.18))
+        top_row_extra = max(pad_y, int(half_h * 0.24))
 
         for direction, (col, row) in _DIRECTION_PANEL_ORDER.items():
             left = col * half_w
@@ -154,6 +154,14 @@ PRESET_TEMPLATES: dict[str, list[PanelDesc]] = {
     ],
 }
 
+_DIRECTIONAL_CONTINUITY_RULE = (
+    "Generate each direction as a continuous view of the same location. "
+    "Apply spatial logic and consistency from the neighboring directions: "
+    "left and right relationships must line up across NORTH, EAST, WEST, and SOUTH, "
+    "so each panel reads as the same place from a different camera-facing angle. "
+    "Keep environment, structure, materials, scale, lighting, and major landmarks consistent."
+)
+
 
 # ── Prompt Builder ────────────────────────────────────────────────
 
@@ -195,6 +203,7 @@ def build_grid_prompt(
 
     parts = [
         f"Generate a 2x2 grid image showing four directional views of {base_prompt}.",
+        _DIRECTIONAL_CONTINUITY_RULE,
         "",
         *panel_lines,
         "",
@@ -204,7 +213,9 @@ def build_grid_prompt(
             "EAST = top-right panel, label in the bottom-left inner corner; "
             "WEST = bottom-left panel, label in the top-right inner corner; "
             "SOUTH = bottom-right panel, label in the top-left inner corner. "
-            "Do not swap panel positions or move the labels."
+            "Do not swap panel positions or move the labels. Do not add a "
+            "global title, location name, watermark, captions, signage, or any "
+            "extra text beyond the four small directional labels."
         ),
         "",
     ]

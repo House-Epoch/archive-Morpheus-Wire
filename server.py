@@ -23,6 +23,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from pathlib import Path
 from typing import Any, Optional
 
@@ -49,6 +50,7 @@ from llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from media_paths import (
     cast_composites_dir,
     cast_id_from_composite_path,
+    entity_image_candidates,
     entity_descriptor_from_relative_path,
     frame_composed_dir,
     frame_id_from_frame_image_path,
@@ -73,6 +75,8 @@ from workspace_api import (
     build_frame_context,
     build_workspace_snapshot,
     classify_ui_gate,
+    detect_schema_staleness,
+    refresh_schema,
     clear_pipeline_invalidations,
     clear_review_entity_changes,
     create_graph_node,
@@ -85,6 +89,7 @@ from workspace_api import (
     load_pipeline_invalidations,
     load_review_entity_changes,
     load_json,
+    _build_source_documents,
     _status_from_phase_files,
     pipeline_runtime_progress,
     load_timeline_overrides,
@@ -95,11 +100,13 @@ from workspace_api import (
     pipeline_artifact_progress,
     rewind_manifest_phases,
     attach_entity_image,
+    _read_source_document_text,
     patch_graph_node,
     is_phase_artifact_complete,
     phase_completion_state,
     save_timeline_overrides,
     save_workspace_state,
+    write_context_review_from_graph,
     write_ui_phase_report,
 )
 from supabase_persistence import (
@@ -155,6 +162,15 @@ PROJECTS_ROOT = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT") or (APP_DIR / "projec
 DEFAULT_PROJECT_ID = str(os.getenv("SCREENWIRE_DEFAULT_PROJECT_ID") or "").strip()
 HOSTED_MODE = SINGLE_PROJECT_DIR is None
 WEB_DIST_DIR = Path(os.getenv("SCREENWIRE_WEB_DIST_DIR") or (APP_DIR / "apps" / "morpheus-studio" / "dist")).resolve()
+
+# Mirrors run_pipeline.REP_ROUND_CAP_VERSION. Bumped each time the
+# Phase-2 integrated creative/schema REP ceiling is raised. The
+# server-side catch-up self-heal compares this against the
+# `rep_round_cap_version` stamped into a stale `rep_did_not_converge`
+# block to decide whether to clear the block and re-enqueue Phase 2
+# under the new ceiling.
+#   1 = 7-round cap, 2 = 12-round cap, 3 = 22-round cap (current)
+CURRENT_REP_ROUND_CAP_VERSION = 3
 
 _request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("screenwire_request_id", default=None)
 _project_dir_var: contextvars.ContextVar[Path | None] = contextvars.ContextVar("screenwire_project_dir", default=SINGLE_PROJECT_DIR)
@@ -534,16 +550,16 @@ def _resolve_worker_origin() -> str:
       1. `SCREENWIRE_WORKER_ORIGIN` — explicit override (mirrors the
          worker-side env var of the same name).
       2. `"local-dev"` if `SCREENWIRE_LOCAL_DEV` is truthy.
-      3. `"deploy"` otherwise — matches the default used by
+      3. `"deploy-hermetic-v2"` otherwise — matches the default used by
          `workers/supabase_pipeline_worker.py::WORKER_ORIGIN` so existing
-         production rows remain claimable by the prod worker.
+         production rows are isolated from older retired workers.
     """
     explicit = str(os.getenv("SCREENWIRE_WORKER_ORIGIN") or "").strip()
     if explicit:
         return explicit
     if str(os.getenv("SCREENWIRE_LOCAL_DEV") or "").strip().lower() in {"1", "true", "yes", "on"}:
         return "local-dev"
-    return "deploy"
+    return "deploy-hermetic-v2"
 
 
 def _parse_asset_event(path: Path) -> dict[str, Any] | None:
@@ -1125,6 +1141,10 @@ class UIEntityUpdateRequest(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class UIContextIdeaRequest(BaseModel):
+    sourceText: str = ""
+
+
 class TimelineFrameUpdateRequest(BaseModel):
     duration: Optional[float] = None
     prompt: Optional[str] = None
@@ -1593,6 +1613,8 @@ def _creative_concept_payload(project_id: str) -> dict[str, Any]:
         "synopsis": source_summary,
         "tone": tone,
         "genre": genre_text,
+        "sourceText": source_summary,
+        "sourceDocuments": _build_source_documents(project_dir),
     }
 
 
@@ -1668,6 +1690,21 @@ def _save_conversation_history(conversation_id: str, history: list[dict[str, Any
     path = _conversation_path(conversation_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
+    # Sync to Supabase Storage so the conversation survives sidecar
+    # restarts and is queryable from any pod (including the team
+    # console + audit tooling). Best-effort: if persistence isn't
+    # configured or upload fails, the local write still landed and
+    # the next chat read from this sidecar serves correctly.
+    try:
+        rel = path.relative_to(PROJECT_DIR).as_posix()
+        # Fire-and-forget — pre-existing pattern in /api/projects/{id}/concept
+        # for other text-document syncs. The sync coroutine guards
+        # internally against a missing persistence layer.
+        asyncio.create_task(_sync_project_asset_if_needed(PROJECT_DIR, rel))
+    except Exception as exc:
+        logging.getLogger("ChatPersistence").debug(
+            "conversation_sync_dispatch_failed: %s", exc,
+        )
 
 
 def _conversation_preview(history: list[dict[str, Any]]) -> str:
@@ -1903,18 +1940,225 @@ def _project_file_url(rel_path: str | Path | None) -> str | None:
     return url
 
 
-async def _sync_project_asset_if_needed(project_dir: Path, rel_path: str | Path) -> None:
-    normalized = Path(rel_path).as_posix().lstrip("./")
-    if not normalized or not should_persist_rel_path(normalized):
-        return
-    persistence = get_supabase_persistence(http_client)
-    if persistence is None:
-        return
-    target = (project_dir / normalized).resolve()
-    if not target.exists() or not target.is_file():
+_ENTITY_UPLOAD_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+
+
+def _entity_image_candidate_rels(entity_type: str, entity_id: str) -> list[str]:
+    rels: list[str] = []
+    seen: set[str] = set()
+    for candidate in entity_image_candidates(entity_type, entity_id):
+        normalized = Path(candidate).as_posix().lstrip("./")
+        if not normalized:
+            continue
+        if any(token in normalized for token in ("*", "?", "[")):
+            if normalized.endswith(".*"):
+                expanded = [
+                    f"{normalized[:-2]}{suffix}"
+                    for suffix in _ENTITY_UPLOAD_IMAGE_SUFFIXES
+                ]
+            else:
+                expanded = []
+        else:
+            expanded = [normalized]
+        for rel in expanded:
+            if rel and rel not in seen:
+                rels.append(rel)
+                seen.add(rel)
+    return rels
+
+
+def _remove_stale_entity_image_files(
+    project_dir: Path,
+    entity_type: str,
+    entity_id: str,
+    *,
+    keep: Path,
+) -> list[str]:
+    keep_resolved = keep.resolve()
+    removed: list[str] = []
+    for rel in _entity_image_candidate_rels(entity_type, entity_id):
+        candidate = project_dir / rel
+        if candidate.suffix.lower() not in _ENTITY_UPLOAD_IMAGE_SUFFIXES:
+            continue
+        try:
+            if candidate.resolve() == keep_resolved:
+                continue
+            if not candidate.exists() or not candidate.is_file():
+                continue
+            candidate.unlink()
+            removed.append(rel)
+        except OSError as exc:
+            log_exception_with_context(
+                "EntityUpload",
+                "stale_entity_image_unlink_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_dir.name,
+                entity_id=entity_id,
+                rel_path=rel,
+            )
+    return removed
+
+
+def _save_entity_upload_as_png(
+    project_dir: Path,
+    entity_id: str,
+    entity_type: str,
+    raw_bytes: bytes,
+) -> tuple[Path, list[str]]:
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded image is empty")
+
+    target = entity_upload_path(project_dir, entity_id, entity_type, ".png")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    stale_rel_paths = [
+        rel
+        for rel in _entity_image_candidate_rels(entity_type, entity_id)
+        if rel != target.relative_to(project_dir).as_posix()
+    ]
+
+    try:
+        with Image.open(BytesIO(raw_bytes)) as source:
+            if getattr(source, "is_animated", False):
+                source.seek(0)
+            image = ImageOps.exif_transpose(source)
+            has_alpha = image.mode in {"RGBA", "LA"} or "transparency" in image.info
+            if image.mode not in {"RGB", "RGBA"}:
+                image = image.convert("RGBA" if has_alpha else "RGB")
+            image.save(target, format="PNG", optimize=True)
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=415, detail=f"Unable to decode uploaded image: {exc}") from exc
+
+    _remove_stale_entity_image_files(
+        project_dir,
+        entity_type,
+        entity_id,
+        keep=target,
+    )
+    return target, stale_rel_paths
+
+
+def _save_cover_upload_as_png(project_dir: Path, raw_bytes: bytes) -> Path:
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Empty upload")
+    target = project_dir / "reports" / "project_cover.png"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with Image.open(BytesIO(raw_bytes)) as source:
+            if getattr(source, "is_animated", False):
+                source.seek(0)
+            image = ImageOps.exif_transpose(source)
+            has_alpha = image.mode in {"RGBA", "LA"} or "transparency" in image.info
+            if image.mode not in {"RGB", "RGBA"}:
+                image = image.convert("RGBA" if has_alpha else "RGB")
+            image.save(target, format="PNG", optimize=True)
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=415, detail=f"Unable to decode uploaded cover: {exc}") from exc
+    return target
+
+
+def _record_cover_upload_meta(project_dir: Path) -> None:
+    reports_dir = project_dir / "reports"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    now = datetime.now(timezone.utc).isoformat()
+    summary_path = reports_dir / "project_cover_summary.md"
+    meta_path = reports_dir / "project_cover_meta.json"
+    summary = "User uploaded project cover."
+    summary_path.write_text(
+        "\n".join(
+            [
+                "# Project Cover Summary",
+                "",
+                f"- Project: `{project_dir.name}`",
+                "",
+                summary,
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    meta_path.write_text(
+        json.dumps(
+            {
+                "projectName": project_dir.name,
+                "summary": summary,
+                "imagePath": "reports/project_cover.png",
+                "summaryPath": "reports/project_cover_summary.md",
+                "model": "user-upload",
+                "generationStatus": "uploaded",
+                "generatedAt": now,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    manifest_path = project_dir / "project_manifest.json"
+    if not manifest_path.exists():
         return
     try:
-        await persistence.ensure_asset_synced(project_dir, normalized, local_path=target)
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(manifest, dict):
+        return
+    project = manifest.setdefault("project", {})
+    if not isinstance(project, dict):
+        project = {}
+        manifest["project"] = project
+    cover = {
+        "imagePath": "reports/project_cover.png",
+        "summaryPath": "reports/project_cover_summary.md",
+        "metaPath": "reports/project_cover_meta.json",
+        "summary": summary,
+        "generationStatus": "uploaded",
+        "generatedAt": now,
+    }
+    project["cover"] = cover
+    project["coverImagePath"] = cover["imagePath"]
+    project["coverSummaryPath"] = cover["summaryPath"]
+    project["coverMetaPath"] = cover["metaPath"]
+    tmp_path = manifest_path.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp_path, manifest_path)
+
+
+async def _delete_stale_project_assets_if_needed(project_dir: Path, rel_paths: list[str]) -> None:
+    if not rel_paths:
+        return
+    persistence = get_supabase_persistence(http_client)
+    delete_asset = getattr(persistence, "delete_asset_by_rel_path", None) if persistence is not None else None
+    if delete_asset is None:
+        return
+    for rel in rel_paths:
+        if not should_persist_rel_path(rel):
+            continue
+        try:
+            await delete_asset(project_dir.name, rel)
+        except Exception as exc:
+            log_exception_with_context(
+                "SupabasePersistence",
+                "stale_entity_asset_row_delete_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_dir.name,
+                asset_path=rel,
+            )
+
+
+async def _sync_project_asset_if_needed(project_dir: Path, rel_path: str | Path) -> dict[str, Any] | None:
+    normalized = Path(rel_path).as_posix().lstrip("./")
+    if not normalized or not should_persist_rel_path(normalized):
+        return None
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        return None
+    target = (project_dir / normalized).resolve()
+    if not target.exists() or not target.is_file():
+        return None
+    try:
+        return await persistence.ensure_asset_synced(project_dir, normalized, local_path=target)
     except Exception as exc:
         log_exception_with_context(
             "SupabasePersistence",
@@ -1924,6 +2168,7 @@ async def _sync_project_asset_if_needed(project_dir: Path, rel_path: str | Path)
             project_id=project_dir.name,
             asset_path=normalized,
         )
+    return None
 
 
 _MEDIA_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".mov"}
@@ -2335,7 +2580,15 @@ def _supabase_job_to_worker_payload(
         worker_status = "running"
     elif status == "complete":
         worker_status = "complete"
-    elif status in {"error", "cancel_requested"}:
+    elif status == "cancel_requested":
+        # Mid-flight cancel — worker is winding down but hasn't finalized
+        # yet. Treat as paused (yellow) rather than error (red).
+        worker_status = "paused"
+    elif status == "error" and bool(row.get("cancel_requested")):
+        # Finalized user cancel: worker writes status=error +
+        # cancel_requested=True. Distinct from a real failure.
+        worker_status = "paused"
+    elif status == "error":
         worker_status = "error"
     elif status == "queued":
         worker_status = "queued"
@@ -2664,7 +2917,7 @@ def _default_job_name(job_name: str, target_phase: int) -> str:
     if job_name == "skeleton_generation":
         return "Creative Outline"
     if job_name == "preproduction_build" or target_phase == 3:
-        return "Creative Writing + Graphing"
+        return "Script Build"
     if job_name == "reference_build" or target_phase == 4:
         return "Reference Image Populate"
     if job_name == "frame_generation" or target_phase == 5:
@@ -2683,8 +2936,8 @@ def _default_job_running_message(job_name: str, target_phase: int, active_phase:
         if active_phase == 1:
             return "Building creative outline..."
         if active_phase == 2:
-            return "Writing scenes with REP coordination..."
-        return "Graphing writer-authored frame contracts..."
+            return "Validating manifest checkpoint..."
+        return "Preparing writer-authored frame contracts..."
     if job_name == "reference_build" or target_phase == 4:
         return "Populating reference images..."
     if job_name == "frame_generation" or target_phase == 5:
@@ -2698,7 +2951,7 @@ def _default_job_complete_message(job_name: str, target_phase: int) -> str:
     if job_name == "skeleton_generation":
         return "Creative outline completed"
     if job_name == "preproduction_build" or target_phase == 3:
-        return "Creative writing + graphing completed"
+        return "Script build completed"
     if job_name == "reference_build" or target_phase == 4:
         return "Reference image populate completed"
     if job_name == "frame_generation" or target_phase == 5:
@@ -2728,6 +2981,110 @@ def _pipeline_spawn_kwargs(job_name: str, target_phase: int) -> dict[str, Any]:
 
 def _phase_complete(manifest: dict[str, Any], phase_number: int) -> bool:
     return is_phase_artifact_complete(PROJECT_DIR, manifest, phase_number)
+
+
+def _manifest_phase_complete(manifest: dict[str, Any], phase_number: int) -> bool:
+    phases = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
+    phase = phases.get(f"phase_{phase_number}") if isinstance(phases, dict) else {}
+    return str((phase or {}).get("status") or "").strip().lower() == "complete"
+
+
+def _heal_manifest_phase_complete_from_artifacts(
+    project_id: str,
+    project_dir: Path,
+    manifest: dict[str, Any],
+    phase_number: int,
+    next_phase_number: int,
+    *,
+    reason: str,
+) -> dict[str, Any]:
+    """Promote a stale manifest phase when artifact evidence is complete.
+
+    Hosted web and worker pods do not share a filesystem. A worker can finish
+    Phase 4, upload every reference asset, and still leave the web pod reading
+    an older ``project_manifest.json`` for a short window. If the user approves
+    references during that window, routing back through Phase 4 restarts work
+    that already finished. Artifact completion is already accepted by
+    ``phase_completion_state`` as a source of truth, so mirror that proof into
+    the manifest before making gate decisions.
+    """
+    if not isinstance(manifest, dict):
+        return {}
+    if _manifest_phase_complete(manifest, phase_number):
+        return manifest
+    try:
+        artifacts_complete = is_phase_artifact_complete(project_dir, manifest, phase_number)
+    except Exception as exc:
+        log_exception_with_context(
+            "PipelineGate",
+            "artifact_complete_manifest_heal_check_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            phase_number=phase_number,
+        )
+        return manifest
+    if not artifacts_complete:
+        return manifest
+
+    healed = dict(manifest)
+    phases = healed.get("phases")
+    if not isinstance(phases, dict):
+        phases = {}
+    else:
+        phases = dict(phases)
+
+    timestamp = datetime.now(timezone.utc).isoformat()
+    phase_key = f"phase_{int(phase_number)}"
+    phase_payload = phases.get(phase_key)
+    phase_payload = dict(phase_payload) if isinstance(phase_payload, dict) else {}
+    phase_payload["status"] = "complete"
+    phase_payload.setdefault("completedAt", timestamp)
+    for stale_key in ("blockedReason", "blockedAt", "blockedDetails", "invalidatedAt", "invalidationReason", "invalidationSource"):
+        phase_payload.pop(stale_key, None)
+    phases[phase_key] = phase_payload
+
+    next_key = f"phase_{int(next_phase_number)}"
+    next_payload = phases.get(next_key)
+    next_payload = dict(next_payload) if isinstance(next_payload, dict) else {}
+    if str(next_payload.get("status") or "").strip().lower() not in {"complete", "blocked"}:
+        next_payload["status"] = "ready"
+    phases[next_key] = next_payload
+
+    healed["phases"] = phases
+    healed["status"] = f"phase_{int(phase_number)}_complete"
+    healed["version"] = int(healed.get("version") or 0) + 1
+    healed["updatedAt"] = timestamp
+    _atomic_write_manifest(project_dir, healed)
+
+    try:
+        from supabase_persistence import schedule_manifest_sync
+
+        schedule_manifest_sync(project_dir, reason=reason)
+    except Exception as exc:  # pragma: no cover - observability only
+        log_exception_with_context(
+            "PipelineGate",
+            "artifact_complete_manifest_heal_sync_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            phase_number=phase_number,
+        )
+
+    log_event(
+        logging.getLogger("PipelineGate"),
+        logging.INFO,
+        "artifact_complete_manifest_healed",
+        project_id=project_id,
+        phase_number=phase_number,
+        next_phase_number=next_phase_number,
+        reason=reason,
+    )
+    return healed
+
+
+def _phase_ready_for_downstream(manifest: dict[str, Any], phase_number: int) -> bool:
+    return _manifest_phase_complete(manifest, phase_number) and _phase_complete(manifest, phase_number)
 
 
 def _phases_complete_through(manifest: dict[str, Any], target_phase: int) -> bool:
@@ -2770,7 +3127,8 @@ def _next_pipeline_target(
         if re.fullmatch(r"phase_\d+", str(key))
     }
     skeleton_path = PROJECT_DIR / "creative_output" / "outline_skeleton.md"
-    has_skeleton = skeleton_path.exists()
+    manifest_doc_path = PROJECT_DIR / "creative_output" / "manifest.md"
+    has_skeleton = skeleton_path.exists() or manifest_doc_path.exists()
 
     skeleton_gate_approved = (
         approvals.get("skeletonApprovedAt")
@@ -2811,10 +3169,8 @@ def _next_pipeline_target(
             return ("preproduction_build", 3)
         return None
 
-    if not _phase_complete(manifest, 4) or 4 in dirty_phases:
-        if references_gate_approved:
-            return ("frame_generation", 5)
-        if pre_assets_gate_approved:
+    if not _phase_ready_for_downstream(manifest, 4) or 4 in dirty_phases:
+        if pre_assets_gate_approved or references_gate_approved:
             return ("reference_build", 4)
         return None
 
@@ -2853,7 +3209,7 @@ def _build_pipeline_job_command(target_phase: int, *, skeleton_only: bool = Fals
     # Post-approval catch-up should resume from the approved gate itself rather
     # than rewinding earlier "complete" phases based on reuse warnings.
     if skeleton_only:
-        cmd.extend(["--resume", "--through-phase", "1", "--skeleton-only"])
+        cmd.extend(["--phase", "1", "--skeleton-only"])
     elif target_phase == 6:
         # Phase 6 (video clip generation) is the natural pair with Phase 7
         # (ffmpeg stitch → video/export/<slug>_final.mp4). The Export Wizard
@@ -2868,6 +3224,10 @@ def _build_pipeline_job_command(target_phase: int, *, skeleton_only: bool = Fals
         # --through-phase 7 instead.
         cmd = cmd[:-2]  # drop --phase 6
         cmd.extend(["--resume", "--through-phase", "7"])
+    elif target_phase == 3:
+        cmd.extend(["--phase", "3"])
+    elif target_phase == 4:
+        cmd.extend(["--phase", "4"])
     elif target_phase >= 5:
         cmd.extend(["--phase", str(target_phase)])
     else:
@@ -2911,6 +3271,14 @@ def _pipeline_job_status_from_row(row: dict[str, Any] | None) -> dict[str, Any] 
         "updated_at": str(row.get("updated_at") or ""),
         "message": str(row.get("message") or ""),
         "payload": payload,
+        # Pause-vs-fail split: the worker sets status="error" when a
+        # user-initiated cancel finalizes (see workers/supabase_pipeline_worker.py
+        # ~L2007) AND keeps cancel_requested=True on the row. The UI was
+        # painting both as red "Failed" — misleading because the user did
+        # this on purpose. Surface the flag so workspace_api can emit
+        # subProgress.kind="paused" and the studio can swap in a yellow
+        # "Paused" pill + Resume CTA.
+        "cancel_requested": bool(row.get("cancel_requested")),
     }
 
 
@@ -3130,6 +3498,264 @@ async def _failed_queue_job(project_id: str, job_key: str) -> dict[str, Any] | N
     if str((row or {}).get("status") or "").strip().lower() != "error":
         return None
     return row
+
+
+_REP_HEAL_AUTO_RESOLVED_KIND = "rep_round_cap_bumped"
+
+
+def _atomic_write_manifest(project_dir: Path, manifest: dict[str, Any]) -> None:
+    """Mirror of run_pipeline.write_manifest for server-side edits.
+
+    Used by the catch-up self-heal to clear stale Phase-2 blocks. Same
+    tempfile + os.replace pattern so a partial write can never leave the
+    on-disk manifest in a torn state.
+    """
+    target = project_dir / "project_manifest.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(manifest, indent=2))
+    os.replace(tmp, target)
+
+
+def _has_rep_heal_marker(manifest: dict[str, Any], to_version: int) -> bool:
+    """True if the manifest already records an auto-heal at the given cap version."""
+    entries = manifest.get("autoResolved")
+    if not isinstance(entries, list):
+        return False
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        if str(entry.get("kind") or "") != _REP_HEAL_AUTO_RESOLVED_KIND:
+            continue
+        try:
+            if int(entry.get("to_version") or 0) >= to_version:
+                return True
+        except (TypeError, ValueError):
+            continue
+    return False
+
+
+async def _maybe_heal_stale_rep_converge_block(
+    project_id: str,
+    manifest: dict[str, Any],
+    persistence: Any,
+    *,
+    force: bool = False,
+) -> dict[str, Any] | None:
+    """Auto-clear a Phase-2 ``rep_did_not_converge`` block produced under
+    an older REP round cap so catch-up can re-enqueue Phase 2 under the
+    current cap.
+
+    Idempotent: stamps ``manifest.autoResolved`` with a
+    ``rep_round_cap_bumped`` entry tagged with the current cap version.
+    A second pass through catch-up at the same cap version is a no-op.
+
+    `force=True` bypasses both the version-stale check and the
+    idempotency tag, for the operator-driven `/heal-rep-converge`
+    endpoint.
+
+    Returns a summary dict on heal, ``None`` when nothing was healed.
+    """
+    phases = manifest.get("phases") if isinstance(manifest, dict) else None
+    if not isinstance(phases, dict):
+        return None
+    phase_2 = phases.get("phase_2") if isinstance(phases.get("phase_2"), dict) else None
+    if not isinstance(phase_2, dict):
+        return None
+    status = str(phase_2.get("status") or "").strip().lower()
+    reason = str(phase_2.get("blockedReason") or "").strip().lower()
+    if status != "blocked" or reason != "rep_did_not_converge":
+        return None
+
+    details = phase_2.get("blockedDetails") if isinstance(phase_2.get("blockedDetails"), dict) else {}
+    # Pre-instrumentation blocks have no version stamp — treat as v1.
+    prior_version_raw = details.get("rep_round_cap_version") if isinstance(details, dict) else None
+    try:
+        prior_version = int(prior_version_raw) if prior_version_raw is not None else 1
+    except (TypeError, ValueError):
+        prior_version = 1
+    prior_cap = details.get("rep_max_rounds") if isinstance(details, dict) else None
+
+    if not force:
+        if prior_version >= CURRENT_REP_ROUND_CAP_VERSION:
+            return None
+        if _has_rep_heal_marker(manifest, CURRENT_REP_ROUND_CAP_VERSION):
+            return None
+
+    healed_at = datetime.now(timezone.utc).isoformat()
+
+    # 1. Clear blocked markers from phase_2 + reset overall manifest status.
+    phase_2.pop("blockedReason", None)
+    phase_2.pop("blockedAt", None)
+    phase_2.pop("blockedDetails", None)
+    phase_2["status"] = "ready"
+    phases["phase_2"] = phase_2
+    if str(manifest.get("status") or "").strip().lower() == "phase_2_blocked":
+        manifest["status"] = "phase_1_complete"
+
+    # 2. Append the autoResolved entry — forensic + idempotency guard.
+    auto_log = manifest.setdefault("autoResolved", [])
+    if not isinstance(auto_log, list):
+        auto_log = []
+        manifest["autoResolved"] = auto_log
+    auto_log.append({
+        "phase": 2,
+        "at": healed_at,
+        "kind": _REP_HEAL_AUTO_RESOLVED_KIND,
+        "from_version": prior_version,
+        "to_version": CURRENT_REP_ROUND_CAP_VERSION,
+        "prior_cap": prior_cap,
+        "force": bool(force),
+    })
+
+    manifest["version"] = int(manifest.get("version") or 0) + 1
+    _atomic_write_manifest(PROJECT_DIR, manifest)
+
+    try:
+        from supabase_persistence import schedule_manifest_sync
+        schedule_manifest_sync(PROJECT_DIR, reason="rep_round_cap_heal")
+    except Exception as exc:  # pragma: no cover - observability only
+        log_event(
+            logging.getLogger("PipelineCatchup"),
+            logging.WARNING,
+            "rep_converge_heal_manifest_sync_failed",
+            project_id=project_id,
+            error=str(exc)[:300],
+        )
+
+    # 3. Wipe the failed Phase-2 queue row so the catch-up bail-out branch
+    # ("latest queue job failed and requires an explicit retry") does not
+    # block the re-enqueue. Phase 2 catch-up runs through the
+    # `preproduction_build` job (see _next_pipeline_target).
+    cleared_job_keys: list[str] = []
+    if persistence is not None and _queue_execution_enabled():
+        for job_key in ("preproduction_build",):
+            try:
+                row = await persistence.get_pipeline_job(project_id, job_key)
+            except Exception as exc:
+                log_exception_with_context(
+                    "PipelineCatchup",
+                    "rep_converge_heal_job_lookup_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    job_key=job_key,
+                )
+                continue
+            if not row:
+                continue
+            row_status = str(row.get("status") or "").strip().lower()
+            payload = dict(row.get("payload") or {}) if isinstance(row.get("payload"), dict) else {}
+            is_dead_lettered = bool(payload.get("dead_lettered"))
+            if row_status != "error" and not is_dead_lettered:
+                continue
+
+            prior_failure_cause = str(payload.get("failure_cause") or "").strip() or None
+            prior_attempt_count = int(payload.get("attempt_count") or row.get("attempt_count") or 0)
+            cleared_payload = {
+                key: value
+                for key, value in payload.items()
+                if key not in {
+                    "dead_lettered",
+                    "dead_lettered_at",
+                    "dead_lettered_by",
+                    "failure_cause",
+                    "attempt_count",
+                    "last_claim_at",
+                }
+            }
+            if prior_failure_cause:
+                cleared_payload["prior_failure_cause"] = prior_failure_cause
+            cleared_payload["failure_cleared_at"] = healed_at
+            cleared_payload["failure_cleared_prior_attempts"] = prior_attempt_count
+            cleared_payload["rep_round_cap_heal"] = {
+                "from_version": prior_version,
+                "to_version": CURRENT_REP_ROUND_CAP_VERSION,
+                "prior_cap": prior_cap,
+            }
+            if not cleared_payload.get("worker_origin"):
+                cleared_payload["worker_origin"] = _resolve_worker_origin()
+
+            try:
+                await persistence.update_pipeline_job(
+                    project_id=project_id,
+                    job_key=job_key,
+                    status="error",
+                    progress=int(row.get("progress") or 0),
+                    message=(
+                        f"Failure auto-cleared by REP round-cap heal "
+                        f"(v{prior_version} → v{CURRENT_REP_ROUND_CAP_VERSION}). "
+                        "Catch-up will re-queue."
+                    ),
+                    active_phase=int(row.get("active_phase") or 0) or None,
+                    target_phase=int(row.get("target_phase") or 0) or None,
+                    cancel_requested=False,
+                    payload=cleared_payload,
+                    result=dict(row.get("result") or {}) if isinstance(row.get("result"), dict) else {},
+                    worker_name=str(row.get("worker_name") or ""),
+                    attempt_count=0,
+                    next_eligible_at=None,
+                )
+                cleared_job_keys.append(job_key)
+            except Exception as exc:
+                log_exception_with_context(
+                    "PipelineCatchup",
+                    "rep_converge_heal_job_clear_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    job_key=job_key,
+                )
+
+    # 4. Pipeline event so the studio timeline narrates the heal.
+    if persistence is not None:
+        try:
+            await persistence.append_pipeline_event(
+                project_id=project_id,
+                event="auto_healed_rep_converge_block",
+                level="info",
+                job_key="preproduction_build",
+                message=(
+                    f"Phase 2 unblocked: prior REP cap v{prior_version} → "
+                    f"v{CURRENT_REP_ROUND_CAP_VERSION}. Re-running under new ceiling."
+                ),
+                details={
+                    "from_version": prior_version,
+                    "to_version": CURRENT_REP_ROUND_CAP_VERSION,
+                    "prior_cap": prior_cap,
+                    "cleared_job_keys": cleared_job_keys,
+                    "force": bool(force),
+                },
+            )
+        except Exception as exc:  # pragma: no cover - observability only
+            log_exception_with_context(
+                "PipelineCatchup",
+                "rep_converge_heal_event_emit_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_id,
+            )
+
+    log_event(
+        logging.getLogger("PipelineCatchup"),
+        logging.WARNING,
+        "auto_healed_rep_converge_block",
+        project_id=project_id,
+        from_version=prior_version,
+        to_version=CURRENT_REP_ROUND_CAP_VERSION,
+        prior_cap=prior_cap,
+        cleared_job_keys=cleared_job_keys,
+        force=bool(force),
+    )
+
+    return {
+        "healed": True,
+        "from_version": prior_version,
+        "to_version": CURRENT_REP_ROUND_CAP_VERSION,
+        "prior_cap": prior_cap,
+        "cleared_job_keys": cleared_job_keys,
+        "healed_at": healed_at,
+    }
 
 
 def _parse_utc_datetime(value: Any) -> datetime | None:
@@ -3466,7 +4092,7 @@ _scaffold_refresh_locks: dict[str, asyncio.Lock] = {}
 _scaffold_refresh_locks_guard = asyncio.Lock()
 
 
-async def _refresh_project_scaffold(project_id: str) -> None:
+async def _refresh_project_scaffold(project_id: str, *, force: bool = False) -> None:
     """Re-sync small coordination files from Supabase Storage so the
     workspace snapshot reflects the worker's most recent manifest /
     graph writes.
@@ -3532,7 +4158,7 @@ async def _refresh_project_scaffold(project_id: str) -> None:
 
     async with lock:
         last = _scaffold_refresh_state.get(project_id, 0.0)
-        if now - last < _SCAFFOLD_REFRESH_TTL_SECONDS:
+        if not force and now - last < _SCAFFOLD_REFRESH_TTL_SECONDS:
             return
         _scaffold_refresh_state[project_id] = time.monotonic()
     try:
@@ -3714,7 +4340,8 @@ async def _overlay_asset_index_onto_local_graph(
     decisions: list[str] = []
     for row in rows:
         logical = str(row.get("logical_path") or "")
-        parsed = _parse_logical_path_for_overlay(logical)
+        logical_norm = Path(logical).as_posix().lstrip("./")
+        parsed = _parse_logical_path_for_overlay(logical_norm)
         if parsed is None:
             decisions.append(f"skip_unparsed:{logical}")
             continue
@@ -3749,8 +4376,18 @@ async def _overlay_asset_index_onto_local_graph(
         if not isinstance(node, dict):
             decisions.append(f"skip_node_missing:{collection_name}/{node_id}")
             continue
+        entity_path_field = {
+            "cast": "composite_path",
+            "locations": "primary_image_path",
+            "props": "image_path",
+        }.get(collection_name)
+        if entity_path_field:
+            canonical_rel = Path(str(node.get(entity_path_field) or "").strip()).as_posix().lstrip("./")
+            if canonical_rel and canonical_rel != logical_norm:
+                decisions.append(f"skip_noncanonical_entity_asset:{collection_name}/{node_id}:{logical_norm}")
+                continue
         existing_sop = node.get("storage_object_path")
-        if not existing_sop:
+        if not existing_sop or (entity_path_field and existing_sop != object_path):
             node["storage_object_path"] = object_path
             changed = True
             decisions.append(f"patched_sop:{collection_name}/{node_id}")
@@ -3853,6 +4490,33 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
                     keys_added=sorted(missing.keys()),
                 )
     manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+
+    # Phase-2 REP self-heal. If the manifest carries a stale
+    # `rep_did_not_converge` block produced under an older REP round
+    # cap, clear it so the rest of catch-up can re-enqueue Phase 2
+    # under the current ceiling. Idempotent — `manifest.autoResolved`
+    # tagging keeps a second tick from re-firing the heal at the same
+    # cap version.
+    try:
+        heal_result = await _maybe_heal_stale_rep_converge_block(
+            project_id, manifest, persistence
+        )
+    except Exception as exc:
+        log_exception_with_context(
+            "PipelineCatchup",
+            "rep_converge_heal_unexpected_failure",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+        )
+        heal_result = None
+    if heal_result is not None:
+        # Reload from disk so downstream derivations see the cleared
+        # phase_2.status + bumped manifest.version, and reset the debounce
+        # signature so the just-cleared invalidation does not no-op us.
+        manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+        _catchup_last_run.pop(project_id, None)
+
     workspace_state = _workspace_state()
     approvals = dict((workspace_state.get("approvals") or {}))
     invalidations = load_pipeline_invalidations(PROJECT_DIR)
@@ -4029,6 +4693,16 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
                     desynced_phases=desynced_phases,
                 )
 
+    manifest = _heal_manifest_phase_complete_from_artifacts(
+        project_id,
+        PROJECT_DIR,
+        manifest,
+        4,
+        5,
+        reason="phase_4_artifact_complete_catchup",
+    )
+    artifact_progress = pipeline_artifact_progress(PROJECT_DIR, manifest)
+
     next_target = _next_pipeline_target(manifest, approvals, artifact_progress, invalidations)
     if next_target is None:
         log("PipelineCatchup", "No pipeline catch-up needed", project_id=project_id)
@@ -4159,11 +4833,17 @@ def _review_alignment_schema(node_type: str) -> dict[str, Any]:
             "type": "object",
             "additionalProperties": False,
             "properties": {
-                "physical_description": {"type": "string"},
-                "wardrobe_description": {"type": "string"},
+                "head": {"type": "string"},
+                "eyes": {"type": "string"},
+                "hair": {"type": "string"},
+                "face": {"type": "string"},
+                "build": {"type": "string"},
+                "stature": {"type": "string"},
+                "upperbody": {"type": "string"},
+                "lowerbody": {"type": "string"},
                 "personality": {"type": "string"},
             },
-            "required": ["physical_description", "wardrobe_description", "personality"],
+            "required": ["head", "eyes", "hair", "face", "build", "stature", "upperbody", "lowerbody", "personality"],
         }
     if node_type == "location":
         return {
@@ -4171,18 +4851,22 @@ def _review_alignment_schema(node_type: str) -> dict[str, Any]:
             "additionalProperties": False,
             "properties": {
                 "description": {"type": "string"},
-                "atmosphere": {"type": "string"},
+                "size": {"type": "string"},
+                "structures": {"type": "string"},
+                "appearance": {"type": "string"},
+                "views": {"type": "string"},
             },
-            "required": ["description", "atmosphere"],
+            "required": ["description", "size", "structures", "appearance", "views"],
         }
     return {
         "type": "object",
         "additionalProperties": False,
         "properties": {
             "description": {"type": "string"},
-            "narrative_significance": {"type": "string"},
+            "appearance": {"type": "string"},
+            "use": {"type": "string"},
         },
-        "required": ["description", "narrative_significance"],
+        "required": ["description", "appearance", "use"],
     }
 
 
@@ -4191,35 +4875,41 @@ def _review_alignment_instruction(node_type: str, node: Any) -> str:
     if node_type == "cast":
         return (
             "Review this cast node against the uploaded reference image. Return concise corrections "
-            "that make the identity and wardrobe description match the reference image while preserving "
-            "the story role. Do not invent weapons, locations, or scene actions.\n\n"
+            "that make the canonical identity fields match the reference image while preserving the story role. "
+            "Clothing belongs in cast state variants, not cast identity. Do not invent weapons, locations, or scene actions.\n\n"
             f"Current node:\n{base_summary}"
         )
     if node_type == "location":
         return (
             "Review this location node against the uploaded reference image. Return concise corrections "
-            "to the location description and atmosphere so downstream prompts match the actual place.\n\n"
+            "to description, size, structures, appearance, and views so downstream prompts match the actual place.\n\n"
             f"Current node:\n{base_summary}"
         )
     return (
         "Review this prop node against the uploaded reference image. Return concise corrections "
-        "to the prop description and narrative significance so downstream prompts match the actual object.\n\n"
+        "to prop description, appearance, and use so downstream prompts match the actual object.\n\n"
         f"Current node:\n{base_summary}"
     )
 
 
 def _apply_review_alignment_patch(node_type: str, node: Any, patch: dict[str, Any]) -> None:
     if node_type == "cast":
-        node.identity.physical_description = str(patch.get("physical_description") or node.identity.physical_description or "")
-        node.identity.wardrobe_description = str(patch.get("wardrobe_description") or node.identity.wardrobe_description or "")
+        for field in ("head", "eyes", "hair", "face", "build", "stature", "upperbody", "lowerbody"):
+            value = str(patch.get(field) or "").strip()
+            if value:
+                setattr(node.identity, field, value)
         node.personality = str(patch.get("personality") or node.personality or "")
         return
     if node_type == "location":
         node.description = str(patch.get("description") or node.description or "")
-        node.atmosphere = str(patch.get("atmosphere") or node.atmosphere or "")
+        for field in ("size", "structures", "appearance", "views"):
+            value = str(patch.get(field) or "").strip()
+            if value:
+                setattr(node, field, value)
         return
     node.description = str(patch.get("description") or node.description or "")
-    node.narrative_significance = str(patch.get("narrative_significance") or node.narrative_significance or "")
+    node.appearance = str(patch.get("appearance") or node.appearance or "")
+    node.use = str(patch.get("use") or node.use or "")
 
 
 def _review_change_impacted_frames(graph: Any, changes: list[dict[str, Any]]) -> list[str]:
@@ -4397,6 +5087,17 @@ async def _finalize_entity_edits_before_phase5(job: dict[str, Any] | None = None
 def _focus_target_context_summary(target: dict[str, Any]) -> str:
     target_type = str(target.get("type") or "").strip().lower()
     target_id = str(target.get("id") or "").strip()
+    outline_context = str(target.get("context") or target.get("focusContext") or "").strip()
+    edit_section_type = str(target.get("editSectionType") or target.get("edit_section_type") or "").strip()
+    edit_entity_id = str(target.get("editEntityId") or target.get("edit_entity_id") or "").strip()
+    if outline_context or edit_section_type or edit_entity_id:
+        edit_hint = ""
+        if edit_section_type and edit_entity_id:
+            edit_hint = (
+                f" For execute-mode outline edits, prefer edit_skeleton_section("
+                f"section_type={edit_section_type!r}, entity_id={edit_entity_id!r}, new_content=...)."
+            )
+        return f" Outline focus context: {outline_context or target_id}.{edit_hint}"
     if target_type not in {"frame", "storyboard"} or not target_id:
         return ""
     try:
@@ -4575,16 +5276,33 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         await _spawn_pipeline_phase_job(
             "preproduction_build",
             3,
-            display_name="Creative Writing + Graphing",
+            display_name="Script Build",
         )
     elif normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets", "reference", "references"}:
+        # Gate approvals are user-driven and should make routing decisions
+        # from the freshest worker output available. Force a scaffold refresh
+        # here instead of relying on the normal workspace-poll TTL; otherwise
+        # a fast references approval can see stale Phase-4 manifest state and
+        # re-queue reference generation that already completed.
+        await _refresh_project_scaffold(project_id, force=True)
         manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
         pre_asset_gate = normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets"}
         references_gate = normalized_gate in {"reference", "references"}
+        if references_gate:
+            manifest = _heal_manifest_phase_complete_from_artifacts(
+                project_id,
+                PROJECT_DIR,
+                manifest,
+                4,
+                5,
+                reason="phase_4_artifact_complete_reference_gate",
+            )
         existing_approvals = state.get("approvals") or {}
+        phase4_ready_for_frames = _phase_ready_for_downstream(manifest, 4)
         # References gate (post-Phase-4 review): the user has reviewed the
-        # generated cast/locations/props and is approving them. Trust that
-        # explicit approval over the local artifact-completion check.
+        # generated cast/locations/props and is approving them. Only move to
+        # Phase 5 when Phase 4 is complete in both the manifest and artifact
+        # evidence; run_pipeline.py --phase 5 enforces the manifest prerequisite.
         #
         # The graph desync that originally motivated this branch (Phase 4
         # worker writing `storage_object_path` for cast composites but not
@@ -4597,10 +5315,10 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         # This branch is retained as belt-and-suspenders for the residual
         # race where the user POSTs the references gate inside the catchup
         # debounce window before the self-heal lands, AND for any future
-        # desync class we haven't anticipated. Cost: 8 lines + two unit
-        # tests. Pre-asset gate keeps the legacy spawn behavior because
-        # that gate signals the *start* of asset gen, not its completion.
-        if references_gate and existing_approvals.get("preAssetsApprovedAt"):
+        # desync class we haven't anticipated. Pre-asset gate keeps the legacy
+        # spawn behavior because that gate signals the *start* of asset gen, not
+        # its completion.
+        if references_gate and existing_approvals.get("preAssetsApprovedAt") and phase4_ready_for_frames:
             approvals = _apply_gate_approval(state, gate)
             await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
             await _spawn_pipeline_phase_job(
@@ -4609,9 +5327,11 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                 display_name="Frame Generation",
                 **_pipeline_spawn_kwargs("frame_generation", 5),
             )
-        elif pre_asset_gate or not _phase_complete(manifest, 4):
+        elif pre_asset_gate or not phase4_ready_for_frames:
             approvals = dict(existing_approvals)
             approvals["preAssetsApprovedAt"] = datetime.now(timezone.utc).isoformat()
+            if references_gate:
+                approvals.pop("referencesApprovedAt", None)
             state["approvals"] = approvals
             _save_workspace_state_file(state)
             await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
@@ -4639,7 +5359,7 @@ _PHASE_NAMES = {
     0: "Onboard",
     1: "Creative Outline",
     2: "Creative Writer Parallel (REP)",
-    3: "Graphing",
+    3: "Story Assembly",
     4: "Reference Image Populate",
     5: "Frame Generation",
     6: "Video Generation",
@@ -4693,7 +5413,7 @@ def _stage_context_summary() -> str:
     approvals = state.get("approvals") if isinstance(state.get("approvals"), dict) else {}
     approval_labels = {
         "skeletonApprovedAt": "Creative outline",
-        "preAssetsApprovedAt": "Graph review",
+        "preAssetsApprovedAt": "Script review",
         "referencesApprovedAt": "Reference images",
         "timelineApprovedAt": "Frames",
         "videoApprovedAt": "Video",
@@ -4737,19 +5457,34 @@ def _run_morpheus_chat(
     # mode hint + focus + stage context. Do NOT re-state scope rules here —
     # duplication invites contradictions when the charter evolves.
     if mode_normalized == "apply":
+        # "Execute" in the studio UI maps to backend "apply" — and unlike
+        # the older three-mode design, it covers BOTH text edits AND
+        # media regeneration. The studio collapsed apply + regenerate
+        # into a single execute button, so the agent here needs the
+        # union of both skill sets available. Decide per-task which
+        # tools to use based on what the user asked for.
         mode_hint = (
-            "Mode: apply. The user wants edits committed to the project's creative text documents. "
-            "Use edit_skeleton_section / edit_scene_draft (skill wrappers — they auto-stash the prior "
-            "version), then reassemble_creative_output, then mark_text_dirty to trigger graph rehydration."
+            "Mode: execute. The user wants the work actually performed, end-to-end. "
+            "Available tool families: "
+            "(a) text edits — edit_skeleton_section / edit_scene_draft (skill wrappers — they auto-stash "
+            "the prior version), then reassemble_creative_output, then mark_text_dirty to trigger graph "
+            "rehydration. "
+            "(b) media regeneration — regenerate_frame_image / regenerate_video_clip / regenerate_cast_composite / "
+            "generate_image_with_nanobanana / edit_image_with_nanobanana / generate_video_with_grok / "
+            "extend_video_with_grok. "
+            "Pick the right tool family based on the user's ask. If they want a wardrobe change reflected in "
+            "rendered media, do BOTH: edit the cast wardrobe text first, then regenerate the composite."
         )
     elif mode_normalized == "regenerate":
+        # Legacy mode kept for back-compat with any caller still on the
+        # three-mode payload. New UI ships only conversate + execute.
         mode_hint = (
             "Mode: regenerate. The user wants media regeneration for the focused frame(s). "
             "Use regenerate_frame_image / regenerate_video_clip / generate_image_with_nanobanana / "
             "edit_image_with_nanobanana / generate_video_with_grok / extend_video_with_grok as appropriate."
         )
     else:
-        mode_hint = "Mode: suggest. Default to suggestion unless the user explicitly asks you to apply edits."
+        mode_hint = "Mode: conversate. Default to conversation and suggestions; do not modify the project unless the user explicitly switches to execute mode."
     system_prompt = mode_hint
     system_prompt += _focus_summary(focus_target, focus_targets)
     system_prompt += _stage_context_summary()
@@ -4785,6 +5520,34 @@ async def _spawn_pipeline_phase_job(
     started_at = datetime.now(timezone.utc)
     project_id = _current_project_id()
     project_dir = _assert_project(project_id)
+    if target_phase == 5:
+        await _refresh_project_scaffold(project_id, force=True)
+    manifest = load_json(project_dir / "project_manifest.json", {})
+    if target_phase == 5:
+        manifest = _heal_manifest_phase_complete_from_artifacts(
+            project_id,
+            project_dir,
+            manifest,
+            4,
+            5,
+            reason="phase_4_artifact_complete_frame_spawn",
+        )
+    if target_phase == 5 and not _phase_ready_for_downstream(manifest, 4):
+        log(
+            "Pipeline",
+            "Routing phase 5 request through phase 4 because references are not downstream-ready",
+            project_id=project_id,
+            requested_job_name=job_name,
+            requested_target_phase=target_phase,
+        )
+        job_name = "reference_build"
+        phases = [4]
+        target_phase = 4
+        display_name = "Reference Image Populate"
+        running_message = None
+        completion_message = None
+        prelaunch = None
+        prelaunch_message = None
     prelaunch_completed = False
     # Owner attribution captured once at the top of the spawn so every
     # update_pipeline_job call below stamps the same identity. Reads
@@ -5468,6 +6231,165 @@ async def get_workspace(project_id: str):
     return await _workspace_snapshot_async(project_id)
 
 
+@app.get("/api/projects/{project_id}/schema/staleness")
+async def get_schema_staleness(project_id: str):
+    """Compatibility endpoint for older clients; simplified schema has no lift."""
+    project_dir = _assert_project(project_id)
+    return detect_schema_staleness(project_dir)
+
+
+@app.post("/api/projects/{project_id}/schema/refresh")
+async def post_schema_refresh(project_id: str):
+    """Compatibility endpoint for older clients; simplified schema has no lift."""
+    project_dir = _assert_project(project_id)
+    result = refresh_schema(project_dir)
+    if not result.get("applied"):
+        return result
+
+    # Push the patched graph + manifest to Supabase Storage. Failures
+    # propagate so the studio sees an actual error instead of a silent
+    # "applied=true" while storage still has the old bytes.
+    persistence = get_supabase_persistence(http_client)
+    if persistence is not None:
+        for rel in ("graph/narrative_graph.json", "project_manifest.json"):
+            target = (project_dir / rel).resolve()
+            if not target.exists():
+                continue
+            try:
+                await persistence.ensure_asset_synced(
+                    project_dir, rel, local_path=target,
+                )
+            except Exception as exc:
+                log_exception_with_context(
+                    "SchemaRefresh",
+                    "schema_refresh_persist_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_dir.name,
+                    asset_path=rel,
+                )
+                # Fall through to direct upload below.
+                result.setdefault("warnings", []).append(
+                    f"persist_layer_failed:{rel}:{type(exc).__name__}"
+                )
+
+        # Also refresh `screenwire_project_graph_snapshots` so the next
+        # `sync_graph_snapshot_to_local` pass on any other web pod /
+        # worker doesn't silently overwrite our freshly-patched local
+        # graph with a stale snapshot. Without this, the Update click
+        # appears to work but is reverted within seconds the next time a
+        # cold pod hydrates the graph from the snapshot table.
+        try:
+            await persistence.upsert_graph_snapshot(
+                project_dir, reason="schema_refresh_lift",
+            )
+        except Exception as exc:
+            log_exception_with_context(
+                "SchemaRefresh",
+                "schema_refresh_snapshot_upsert_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_dir.name,
+            )
+            result.setdefault("warnings", []).append(
+                f"snapshot_upsert_failed:{type(exc).__name__}"
+            )
+    return result
+
+
+@app.post("/api/projects/{project_id}/cover")
+async def post_project_cover_upload(project_id: str, file: UploadFile = File(...)):
+    """Upload (or replace) a project's cover image.
+
+    Writes to `reports/project_cover.png` — the same path the pipeline
+    uses for generated covers — so the existing /bridge/projects/{id}/cover
+    GET endpoint serves the new file without any other plumbing changes.
+    Operators can drop a custom cover from the projects-page manage menu
+    or via drag-drop directly onto a card.
+    """
+    project_dir = _assert_project(project_id)
+    if file.content_type and not file.content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail=f"Cover must be an image, got {file.content_type}")
+    data = await file.read()
+    target = _save_cover_upload_as_png(project_dir, data)
+    _record_cover_upload_meta(project_dir)
+    asset_row = await _sync_project_asset_if_needed(project_dir, "reports/project_cover.png")
+    await _sync_project_asset_if_needed(project_dir, "reports/project_cover_summary.md")
+    await _sync_project_asset_if_needed(project_dir, "reports/project_cover_meta.json")
+    await _sync_project_asset_if_needed(project_dir, "project_manifest.json")
+    return {
+        "applied": True,
+        "path": "reports/project_cover.png",
+        "imageUrl": _project_file_url(target.relative_to(PROJECT_DIR)),
+        "storageObjectPath": (asset_row or {}).get("storage_object_path"),
+        "bytes": target.stat().st_size,
+    }
+
+
+@app.post("/api/projects/{project_id}/r2v/downsample")
+async def post_r2v_downsample(project_id: str):
+    """Pre-downsample a project's composed frames + cast composites for r2v.
+
+    Legacy projects (and any project where the model wrote frames at full
+    resolution) push reference images that are too big for xai/grok-imagine-r2v,
+    which surfaces as E9243 "unexpected error handling prediction" mid-run.
+    The fresh-run path in handlers/video_clip.py already pre-downsizes — this
+    endpoint applies the same logic retroactively to anything already on disk
+    (and, if the asset is registered with Supabase, syncs the downsampled
+    sibling so r2v gets a small URL on the next pull).
+
+    Outputs land at:
+      • frames/composed_video_input/<frame_id>.jpg  (1280×720 JPEG, no letterbox)
+      • cast/composites_video_input/<cast_id>.jpg   (1280×720 letterboxed)
+
+    Returns a count summary so the studio can render an "N frames prepped"
+    toast.
+    """
+    project_dir = _assert_project(project_id)
+    from media.downsample import downsample_many
+
+    composed = project_dir / "frames" / "composed"
+    cast_composites = project_dir / "cast" / "composites"
+
+    composed_out = project_dir / "frames" / "composed_video_input"
+    cast_out = project_dir / "cast" / "composites_video_input"
+
+    composed_sources = sorted(composed.glob("*.png")) + sorted(composed.glob("*.jpg"))
+    cast_sources = sorted(cast_composites.glob("*.png")) + sorted(cast_composites.glob("*.jpg"))
+
+    # Composed frames: no letterbox (frame is already 16:9 from the renderer).
+    composed_results = downsample_many(composed_sources, composed_out, letterbox=False)
+    # Cast composites: source is 1:1 square — letterbox onto a 16:9 canvas so
+    # r2v gets uniform reference dimensions matching the composed frame.
+    cast_results = downsample_many(cast_sources, cast_out, letterbox=True)
+
+    # Sync each newly-written downsample to Supabase so r2v can pull via URL.
+    applied = 0
+    for r in composed_results + cast_results:
+        if r.applied:
+            applied += 1
+            try:
+                await _sync_project_asset_if_needed(
+                    project_dir,
+                    r.dest.relative_to(project_dir).as_posix(),
+                )
+            except Exception as exc:
+                logging.getLogger("R2VDownsample").warning(
+                    "Sync failed for %s: %s", r.dest, exc,
+                    extra={"event": "r2v_downsample_sync_failed", "project_id": project_id},
+                )
+
+    return {
+        "applied": applied,
+        "composed": [r.to_dict() for r in composed_results],
+        "cast": [r.to_dict() for r in cast_results],
+        "summary": (
+            f"Downsampled {applied} asset"
+            f"{'s' if applied != 1 else ''} for r2v video generation."
+        ),
+    }
+
+
 @app.get("/api/projects/{project_id}/diagnostics")
 async def get_workspace_diagnostics(project_id: str):
     _assert_project(project_id)
@@ -5530,7 +6452,17 @@ async def set_project_concept(project_id: str, payload: dict[str, Any]):
         frame_count = payload.get("frameCount")
         onboarding["frameBudget"] = frame_count if frame_count not in ("", None) else onboarding.get("frameBudget", "auto")
     if payload.get("creativityLevel"):
-        onboarding["creativeFreedom"] = str(payload["creativityLevel"]).strip()
+        creativity = str(payload["creativityLevel"]).strip().lower()
+        if creativity not in {"strict", "balanced", "creative", "unbounded"}:
+            creativity = "balanced"
+        from screenwire_contracts import creative_freedom_contract, default_dialogue_workflow
+
+        freedom = creative_freedom_contract(creativity)
+        onboarding["creativeFreedom"] = creativity
+        onboarding["creativeFreedomPermission"] = freedom["permission"]
+        onboarding["creativeFreedomFailureModes"] = freedom["failure_modes"]
+        onboarding["dialoguePolicy"] = freedom["dialogue_policy"]
+        onboarding["dialogueWorkflow"] = default_dialogue_workflow()
     # Safety net: any concept submission without BOTH fields set is a
     # bug trap — the pipeline's ProjectNode requires media_style_prefix
     # to inject the style into every Replicate prompt, and downstream
@@ -5601,13 +6533,58 @@ async def upload_project_concept_file(project_id: str, file: UploadFile = File(.
     target = source_dir / (file.filename or "upload.bin")
     content = await file.read()
     target.write_bytes(content)
+    rel_path = target.relative_to(PROJECT_DIR)
+    mark_project_file_change(PROJECT_DIR, rel_path, source="ui_concept_upload")
     await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
 
-    extracted_text = ""
-    if target.suffix.lower() in {".md", ".txt", ".json"}:
-        extracted_text = target.read_text(encoding="utf-8", errors="ignore")
+    onboarding_path = source_dir / "onboarding_config.json"
+    onboarding = load_json(onboarding_path, {})
+    if not isinstance(onboarding, dict):
+        onboarding = {}
+    source_files = [
+        str(item)
+        for item in (onboarding.get("sourceFiles") or [])
+        if isinstance(item, str) and item.strip()
+    ]
+    rel_text = str(rel_path)
+    if rel_text not in source_files:
+        onboarding["sourceFiles"] = [*source_files, rel_text]
+        onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
+        mark_project_file_change(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR), source="ui_concept_upload")
+        await _sync_project_asset_if_needed(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR))
 
-    return {"text": extracted_text, "path": str(target.relative_to(PROJECT_DIR))}
+    extracted_text = _read_source_document_text(target)
+
+    return {"text": extracted_text, "path": rel_text}
+
+
+@app.put("/api/projects/{project_id}/context-review/idea")
+async def update_context_review_idea(project_id: str, req: UIContextIdeaRequest):
+    _assert_project(project_id)
+    source_text = str(req.sourceText or "").strip()
+
+    onboarding_path = PROJECT_DIR / "source_files" / "onboarding_config.json"
+    onboarding_path.parent.mkdir(parents=True, exist_ok=True)
+    onboarding = load_json(onboarding_path, {})
+    if not isinstance(onboarding, dict):
+        onboarding = {}
+    onboarding["extraDetails"] = source_text
+    onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
+    mark_project_file_change(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR), source="ui_context_review")
+    await _sync_project_asset_if_needed(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR))
+
+    pitch_path = PROJECT_DIR / "source_files" / "pitch.md"
+    pitch_path.parent.mkdir(parents=True, exist_ok=True)
+    if source_text:
+        pitch_path.write_text(source_text + "\n", encoding="utf-8")
+    elif pitch_path.exists():
+        pitch_path.write_text("", encoding="utf-8")
+    mark_project_file_change(PROJECT_DIR, pitch_path.relative_to(PROJECT_DIR), source="ui_context_review")
+    await _sync_project_asset_if_needed(PROJECT_DIR, pitch_path.relative_to(PROJECT_DIR))
+
+    await _sync_context_review_if_needed()
+    await _ensure_pipeline_catchup(project_id)
+    return await _workspace_snapshot_async(project_id)
 
 
 @app.get("/api/projects/{project_id}/skeleton")
@@ -5645,14 +6622,15 @@ def _assert_skeleton_ready(project_dir: Path) -> None:
         if (project_dir / rel).exists():
             return
     for legacy in ("source_files/story_seed.txt", "source_files/pitch.md"):
-        if (project_dir / legacy).exists():
+        legacy_path = project_dir / legacy
+        if legacy_path.exists() and legacy_path.stat().st_size > 0:
             return
     source_dir = project_dir / "source_files"
     if source_dir.is_dir():
         for entry in source_dir.iterdir():
             if not entry.is_file():
                 continue
-            if entry.name == "onboarding_config.json":
+            if entry.name in {"onboarding_config.json", "scene_map.json", "context_review.md"}:
                 continue
             if entry.stat().st_size == 0:
                 continue
@@ -5829,6 +6807,20 @@ async def get_project_entity(project_id: str, entity_id: str):
     return _project_entity_by_id(project_id, entity_id)
 
 
+async def _sync_context_review_if_needed() -> None:
+    try:
+        path = write_context_review_from_graph(PROJECT_DIR)
+        await _sync_project_asset_if_needed(PROJECT_DIR, path.relative_to(PROJECT_DIR))
+    except Exception as exc:
+        log_exception_with_context(
+            "ContextReview",
+            "context_review_sync_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=PROJECT_DIR.name,
+        )
+
+
 @app.post("/api/projects/{project_id}/entities")
 async def create_project_entity(project_id: str, req: UIEntityCreateRequest):
     _assert_project(project_id)
@@ -5852,6 +6844,7 @@ async def create_project_entity(project_id: str, req: UIEntityCreateRequest):
         or created.get("prop_id")
         or ""
     )
+    await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
     return _project_entity_by_id(project_id, entity_id)
 
@@ -5881,24 +6874,53 @@ async def update_project_entity(project_id: str, entity_id: str, req: UIEntityUp
     if metadata:
         if node_type == "cast":
             identity_updates = {}
-            if "physical_description" in metadata:
-                identity_updates["physical_description"] = metadata.get("physical_description")
-            if "wardrobe_description" in metadata:
-                identity_updates["wardrobe_description"] = metadata.get("wardrobe_description")
+            raw_identity = metadata.get("identity") if isinstance(metadata.get("identity"), dict) else {}
+            for field in (
+                "age_descriptor",
+                "gender",
+                "ethnicity",
+                "head",
+                "eyes",
+                "hair",
+                "face",
+                "skin",
+                "build",
+                "stature",
+                "upperbody",
+                "lowerbody",
+            ):
+                if field in raw_identity:
+                    identity_updates[field] = raw_identity.get(field)
+                elif field in metadata:
+                    identity_updates[field] = metadata.get(field)
+            if "appearance" in metadata and not any(
+                field in identity_updates
+                for field in ("head", "eyes", "hair", "face", "build", "stature", "upperbody", "lowerbody")
+            ):
+                identity_updates["head"] = metadata.get("appearance")
             if identity_updates:
                 updates["identity"] = identity_updates
             if "story_summary" in metadata:
                 updates["story_summary"] = metadata.get("story_summary")
         elif node_type == "location":
-            if "atmosphere" in metadata:
-                updates["atmosphere"] = metadata.get("atmosphere")
-            if "location_type" in metadata:
-                updates["location_type"] = metadata.get("location_type")
+            for field in (
+                "size",
+                "structures",
+                "appearance",
+                "views",
+                "northfacing",
+                "southfacing",
+                "eastfacing",
+                "westfacing",
+            ):
+                if field in metadata:
+                    updates[field] = metadata.get(field)
             if "story_summary" in metadata:
                 updates["story_summary"] = metadata.get("story_summary")
         elif node_type == "prop":
-            if "narrative_significance" in metadata:
-                updates["narrative_significance"] = metadata.get("narrative_significance")
+            for field in ("appearance", "use"):
+                if field in metadata:
+                    updates[field] = metadata.get(field)
             if "story_summary" in metadata:
                 updates["story_summary"] = metadata.get("story_summary")
 
@@ -5908,6 +6930,7 @@ async def update_project_entity(project_id: str, entity_id: str, req: UIEntityUp
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"{node_type}:{entity_id} not found") from exc
+    await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
     return _project_entity_by_id(project_id, entity_id)
 
@@ -5922,6 +6945,7 @@ async def delete_project_entity(project_id: str, entity_id: str):
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"{entity['type']}:{entity_id} not found") from exc
+    await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
     return {"ok": True}
 
@@ -5957,12 +6981,19 @@ async def patch_project_graph_node(project_id: str, node_type: str, node_id: str
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"{node_type}:{node_id} not found") from exc
+    if str(node_type or "").strip().lower().rstrip("s") in {"cast", "location", "prop"}:
+        await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
     return await _workspace_snapshot_async(project_id)
 
 
 @app.post("/api/projects/{project_id}/entities/{entity_id}/upload")
-async def upload_entity_image(project_id: str, entity_id: str, image: UploadFile = File(...)):
+async def upload_entity_image(
+    project_id: str,
+    entity_id: str,
+    image: UploadFile = File(...),
+    label: Optional[str] = Form(None),
+):
     _assert_project(project_id)
     entity = _project_entity_by_id(project_id, entity_id)
 
@@ -5978,22 +7009,13 @@ async def upload_entity_image(project_id: str, entity_id: str, image: UploadFile
     # Force every upload to the canonical .png path so it OVERWRITES
     # any prior generated composite. PIL handles JPEG/WEBP/etc. → PNG
     # transparently. Pure-PNG uploads round-trip with no quality loss.
-    target = entity_upload_path(PROJECT_DIR, entity_id, entity["type"], ".png")
-    target.parent.mkdir(parents=True, exist_ok=True)
     raw_bytes = await image.read()
-    try:
-        from io import BytesIO
-        from PIL import Image as _PILImage
-        with _PILImage.open(BytesIO(raw_bytes)) as _img:
-            if _img.mode not in {"RGB", "RGBA"}:
-                _img = _img.convert("RGBA" if "A" in _img.mode else "RGB")
-            _img.save(target, format="PNG")
-    except Exception:
-        # If PIL can't open it (corrupt / unsupported format) write the
-        # raw bytes anyway so the user at least sees what they uploaded;
-        # the next pipeline phase will surface a friendlier error than
-        # silently swallowing the upload.
-        target.write_bytes(raw_bytes)
+    target, stale_rel_paths = _save_entity_upload_as_png(
+        PROJECT_DIR,
+        entity_id,
+        entity["type"],
+        raw_bytes,
+    )
 
     # Tag the uploaded image with the entity name IN-LINE, before the
     # Supabase sync. The Sentinel watcher is race-prone (watchdog fires
@@ -6013,15 +7035,25 @@ async def upload_entity_image(project_id: str, entity_id: str, image: UploadFile
     # with the card the user sees: rename the card, the next re-upload
     # picks up the new name. `force=True` because re-uploading at the
     # same canonical path would otherwise be skipped by the tag manifest.
-    card_label = (entity.get("name") or entity_id).strip() or entity_id
+    card_label = (str(label or "").strip() or entity.get("name") or entity_id).strip() or entity_id
     try:
         from image_tagger import tag_image
         tag_image(target, card_label, PROJECT_DIR, force=True)
     except Exception as exc:
         log("ImageTagger", f"Inline tag failed for upload {target.name}: {exc}")
 
-    await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
-    attach_entity_image(PROJECT_DIR, entity["type"], entity_id, target, modified_by="ui_upload")
+    asset_row = await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
+    await _delete_stale_project_assets_if_needed(PROJECT_DIR, stale_rel_paths)
+    attach_entity_image(
+        PROJECT_DIR,
+        entity["type"],
+        entity_id,
+        target,
+        modified_by="ui_upload",
+        storage_object_path=str((asset_row or {}).get("storage_object_path") or "") or None,
+        storage_bucket=str((asset_row or {}).get("storage_bucket") or "") or None,
+    )
+    await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
     return {"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))}
 
@@ -6461,6 +7493,52 @@ async def cancel_worker(worker_id: str, request: Request):
         raise HTTPException(status_code=409, detail=f"Worker '{worker_id}' cannot be stopped")
     await _cancel_ui_pipeline_job(job)
     return {"cancelled": worker_id}
+
+
+@app.post("/api/projects/{project_id}/heal-rep-converge")
+async def heal_rep_converge_block(project_id: str):
+    """Operator escape hatch: force-clear a Phase-2 ``rep_did_not_converge``
+    block and wipe the failed `preproduction_build` queue row so the next
+    catch-up tick re-runs Phase 2 under the current REP round cap.
+
+    Bypasses the cap-version-stale predicate and the idempotency tag —
+    useful when an operator wants to retry independent of automatic
+    self-heal (which fires once per cap version per project). The
+    automatic version that runs from `_ensure_pipeline_catchup` is the
+    primary path; this endpoint is the manual override.
+    """
+    _assert_project(project_id)
+    persistence = get_supabase_persistence(http_client)
+    manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+    result = await _maybe_heal_stale_rep_converge_block(
+        project_id, manifest, persistence, force=True
+    )
+    if result is None:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "not_blocked_on_rep_converge",
+                "message": (
+                    "Project is not currently blocked on phase_2 with "
+                    "reason='rep_did_not_converge'."
+                ),
+            },
+        )
+    # Bust the catch-up debounce cache so the next request re-evaluates.
+    _catchup_last_run.pop(project_id, None)
+    return {
+        "projectId": project_id,
+        "healed": True,
+        "fromVersion": result["from_version"],
+        "toVersion": result["to_version"],
+        "priorCap": result["prior_cap"],
+        "clearedJobKeys": result["cleared_job_keys"],
+        "healedAt": result["healed_at"],
+        "nextStep": (
+            "Catch-up will re-queue Phase 2 (preproduction_build) on the "
+            "next workspace poll."
+        ),
+    }
 
 
 @app.post("/api/projects/{project_id}/workers/{worker_id}/clear-failure")

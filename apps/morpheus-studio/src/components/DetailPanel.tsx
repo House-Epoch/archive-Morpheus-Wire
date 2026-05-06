@@ -11,15 +11,14 @@ import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
 import { MediaImage } from './MediaImage';
 import { MediaLightbox, type LightboxItem } from './MediaLightbox';
-import { SceneOutlineCard } from './SceneOutlineCard';
+import { IdeaContextReview } from './IdeaContextReview';
+import { LoadingScreen, type HeadlineItem } from './LoadingScreen';
+import { ShotListView } from './ShotListView';
 // StagingBlockMap import removed with the deleted detail-editor-bar block.
-import { 
-  FileText, 
-  Scroll, 
-  Users, 
-  MapPin, 
-  Package, 
-  LayoutGrid, 
+import {
+  Users,
+  MapPin,
+  Package,
   Play,
   Video,
   ArrowRight,
@@ -39,16 +38,29 @@ import type {
   GraphLocationFrameState,
   StagingBeatData,
 } from '../types';
+import { PROJECT_TABS, isTabPopulated, tabUnlockHint } from '../lib/projectTabs';
 
-const tabs: { id: TabType; label: string; icon: React.ElementType }[] = [
-  { id: 'outline', label: 'Outline', icon: FileText },
-  { id: 'script', label: 'Script', icon: Scroll },
-  { id: 'cast', label: 'Cast', icon: Users },
-  { id: 'locations', label: 'Locations', icon: MapPin },
-  { id: 'props', label: 'Props', icon: Package },
-  { id: 'storyboard', label: 'Storyboard', icon: LayoutGrid },
-  { id: 'video', label: 'Video', icon: Play },
+const TAB_WAIT_TIPS: HeadlineItem[] = [
+  { kind: 'snippet', kicker: 'Shift focus', text: 'Click a story card, then ask Morpheus for that exact change.' },
+  { kind: 'tip', kicker: 'Reference', text: 'Drop your own face, prop, place, or mood image to steer the next pass.' },
+  { kind: 'tip', kicker: 'Tools', text: 'Icons are commands. Hover them when the button looks too mysterious.' },
+  { kind: 'snippet', kicker: 'Script', text: 'Frames appear after the full structure lands.' },
+  { kind: 'tip', kicker: 'Dialogue', text: 'Lines are tracked per frame, not dumped in one dramatic soup bowl.' },
 ];
+
+function TabWaitSurface({ message }: { message: string }) {
+  return (
+    <div className="tab-wait-surface">
+      <LoadingScreen
+        compact
+        message={message}
+        headlineItems={TAB_WAIT_TIPS}
+        totalDurationSeconds={52}
+        bottomNote="Writing the first useful version"
+      />
+    </div>
+  );
+}
 
 interface DragState {
   isDragging: boolean;
@@ -170,11 +182,13 @@ export function DetailPanel() {
     setIsExportWizardOpen,
     skeletonPlan,
     scriptText,
+    dialogueBlocks,
     currentProject,
     hydrateWorkspace,
     toggleItemSelection,
     isItemSelected,
     selectedItems,
+    focusedItem,
     uploadEntityImage,
     injectFocusToChat,
     clearSelection,
@@ -182,6 +196,8 @@ export function DetailPanel() {
   } = useMorpheusStore();
 
   const [dragState, setDragState] = useState<DragState>({ isDragging: false, entityId: null });
+  // Script tab: frame-card view by default, raw prose behind a toggle.
+  const [showRawScript, setShowRawScript] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoPreviewRefs = useRef<Array<HTMLVideoElement | null>>([null, null]);
   const [uploadTargetEntity, setUploadTargetEntity] = useState<string | null>(null);
@@ -773,6 +789,42 @@ export function DetailPanel() {
     setShouldAutoplayQueuedVideo(true);
   };
 
+  const entityMetadataText = (entity: Entity, ...keys: string[]) => {
+    const metadata = entity.metadata && typeof entity.metadata === 'object' ? entity.metadata : {};
+    for (const key of keys) {
+      const value = metadata[key];
+      if (typeof value === 'string' && value.trim()) {
+        return value.trim();
+      }
+    }
+    return '';
+  };
+
+  const entityCardDescription = (entity: Entity) => {
+    if (entity.type === 'cast' || entity.type === 'cast_variant') {
+      return (
+        entityMetadataText(entity, 'story_summary', 'storySummary') ||
+        entity.storySummary?.trim() ||
+        'Cast story summary will land here once the entity pack is enriched.'
+      );
+    }
+    if (entity.type === 'location') {
+      return (
+        entityMetadataText(entity, 'description') ||
+        entity.description?.trim() ||
+        'Location description will land here once the entity pack is enriched.'
+      );
+    }
+    if (entity.type === 'prop') {
+      return (
+        entityMetadataText(entity, 'description') ||
+        entity.description?.trim() ||
+        'Prop description will land here once the entity pack is enriched.'
+      );
+    }
+    return entity.description?.trim() || entity.storySummary?.trim() || '';
+  };
+
   const renderEntityCard = (
     entity: Entity,
     typeLabel: string,
@@ -796,10 +848,7 @@ export function DetailPanel() {
     const entityImageUrl = variantOverride
       ? variantOverride.imageUrl || null
       : entity.thumbnailUrl || entity.imageUrl;
-    const summaryText = variantOverride
-      ? variantOverride.description ||
-        `${entity.name} — ${variantLabel} state variant.`
-      : entity.storySummary || entity.description || 'Story placement summary will land here once the entity pack is enriched.';
+    const summaryText = entityCardDescription(entity);
     const cardKey = variantOverride ? `${entity.id}:${variantOverride.tag}` : entity.id;
     const cardTestId = variantOverride
       ? `entity-card-${entity.id}-${variantOverride.tag}`
@@ -818,7 +867,7 @@ export function DetailPanel() {
     return (
       <div
         key={cardKey}
-        className={`entity-card ${isCastEntity ? 'entity-card-cast' : ''} ${isWideEntity ? 'entity-card-wide' : ''} ${isSelected ? 'is-selected' : ''} ${isDragOver ? 'is-drag-over' : ''} ${variantOverride ? 'entity-card-variant' : ''}`}
+        className={`entity-card ${isCastEntity ? 'entity-card-cast' : ''} ${isWideEntity ? 'entity-card-wide' : ''} ${entityImageUrl ? 'has-image' : ''} ${isSelected ? 'is-selected' : ''} ${isDragOver ? 'is-drag-over' : ''} ${variantOverride ? 'entity-card-variant' : ''}`}
         data-testid={cardTestId}
         data-variant-tag={variantOverride?.tag ?? undefined}
         data-variant-status={variantOverride?.status ?? undefined}
@@ -850,7 +899,7 @@ export function DetailPanel() {
         onDragLeave={(e) => handleDragLeave(e, entity.id)}
         onDrop={(e) => handleDrop(e, entity.id)}
       >
-        <div className={`entity-card-image ${isCastEntity ? 'cast' : ''} ${isWideEntity ? 'wide' : ''}`} style={{ position: 'relative' }}>
+        <div className={`entity-card-image ${isCastEntity ? 'cast' : ''} ${isWideEntity ? 'wide' : ''}`}>
           <button
             type="button"
             className="entity-card-upload-btn"
@@ -940,16 +989,27 @@ export function DetailPanel() {
           )}
 
           {entityImageUrl ? (
-            <div className="entity-card-overlay">
-              <div className="entity-card-overlay-header">
-                <span className="entity-card-name entity-card-name-overlay">{displayName}</span>
-                {getStatusIcon(entity.status)}
+            <>
+              {/* Top-center name pill — always visible on cast + prop
+                  cards (matches the Lin reference screenshot). Locations
+                  keep using the bottom hover-reveal overlay because the
+                  16:9 frame has more bottom canvas to work with. */}
+              {(isCastEntity || entity.type === 'prop') ? (
+                <div className="entity-card-name-pill">
+                  <span>{displayName}</span>
+                </div>
+              ) : null}
+              <div className="entity-card-overlay">
+                <div className="entity-card-overlay-header">
+                  <span className="entity-card-name entity-card-name-overlay">{displayName}</span>
+                  {getStatusIcon(entity.status)}
+                </div>
+                <span className="entity-card-type entity-card-type-overlay">
+                  {variantOverride ? `${typeLabel} • ${variantStatusLabel}` : typeLabel}
+                </span>
+                <p className="entity-card-story-summary entity-card-story-summary-overlay">{summaryText}</p>
               </div>
-              <span className="entity-card-type entity-card-type-overlay">
-                {variantOverride ? `${typeLabel} • ${variantStatusLabel}` : typeLabel}
-              </span>
-              <p className="entity-card-story-summary entity-card-story-summary-overlay">{summaryText}</p>
-            </div>
+            </>
           ) : null}
         </div>
         {!entityImageUrl ? (
@@ -972,87 +1032,29 @@ export function DetailPanel() {
     switch (activeTab) {
       case 'outline':
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div className="skeleton-viewer">
-              {skeletonPlan && skeletonPlan.scenes.length > 0 ? (
-                skeletonPlan.scenes.map((scene) => {
-                  const isSelected = isItemSelected(scene.id);
-                  return (
-                    <SceneOutlineCard
-                      key={scene.id}
-                      scene={scene}
-                      entities={entities}
-                      selected={isSelected}
-                      onClick={(event) => handleItemClick({ type: 'scene', id: scene.id, name: `Scene ${scene.number}` }, event)}
-                    />
-                  );
-                })
-              ) : skeletonPlan?.markdown ? (
-                <pre style={{
-                  whiteSpace: 'pre-wrap',
-                  wordBreak: 'break-word',
-                  fontFamily: 'inherit',
-                  fontSize: '13px',
-                  lineHeight: 1.7,
-                  color: 'var(--text-secondary)',
-                  maxHeight: '600px',
-                  overflow: 'auto',
-                }}>{skeletonPlan.markdown}</pre>
-              ) : (
-                <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>
-                  <p>No outline generated yet.</p>
-                  <p style={{ fontSize: '13px', marginTop: '8px' }}>
-                    The agent will create a scene breakdown based on your concept.
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
+          <IdeaContextReview />
         );
 
-      case 'script':
+      case 'script': {
+        const hasShotListFrames = Boolean(skeletonPlan?.outlineSections?.some((section) =>
+          section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
+        ));
         return (
-          <div style={{ fontFamily: 'IBM Plex Serif, serif', lineHeight: 1.7 }}>
-            <div style={{ 
-              background: 'var(--bg-secondary)', 
-              padding: '20px', 
-              borderRadius: '12px',
-              border: '1px solid var(--border-subtle)'
-            }}>
-              <p style={{ 
-                textAlign: 'center', 
-                textTransform: 'uppercase',
-                letterSpacing: '0.1em',
-                fontSize: '12px',
-                marginBottom: '24px',
-                color: 'var(--text-muted)'
-              }}>
-                SCRIPT
-              </p>
-              {scriptText ? (
-                <pre
-                  style={{
-                    margin: 0,
-                    whiteSpace: 'pre-wrap',
-                    wordBreak: 'break-word',
-                    fontFamily: 'IBM Plex Serif, serif',
-                    fontSize: '13px',
-                    color: 'var(--text-primary)',
-                  }}
-                >
-                  {scriptText}
-                </pre>
-              ) : (
-                <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>
-                  <p>No script text available yet.</p>
-                  <p style={{ fontSize: '13px', marginTop: '8px' }}>
-                    Morpheus will populate this once creative output is generated for the selected project.
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
+          scriptText || hasShotListFrames ? (
+            <ShotListView
+              skeletonPlan={skeletonPlan}
+              scriptText={scriptText}
+              dialogueBlocks={dialogueBlocks}
+              storyboardFrames={storyboardFrames}
+              timelineFrames={timelineFrames}
+              showRaw={showRawScript}
+              onToggleRaw={() => setShowRawScript((v) => !v)}
+            />
+          ) : (
+            <TabWaitSurface message="Building the script..." />
+          )
         );
+      }
 
       case 'cast': {
         // Expand each cast member into one card per (member, state) pair.
@@ -1389,13 +1391,38 @@ export function DetailPanel() {
 
       {/* Just tabs - no header bar */}
       <div className="detail-tabs">
-        {tabs.map((tab) => {
+        {PROJECT_TABS.map((tab) => {
           const Icon = tab.icon;
+          // Mirror LeftPanel's gating: empty tabs render muted AND
+          // disabled. Active still wins so a tab the user has already
+          // navigated into stays bright even if its data momentarily
+          // de-populates (e.g. mid-resync).
+          const populated = isTabPopulated(tab.id, {
+            skeletonPlan,
+            scriptText,
+            cast: entities.filter(
+              (e) => e.type === 'cast' || e.type === 'cast_variant',
+            ),
+            locations: entities.filter((e) => e.type === 'location'),
+            props: entities.filter((e) => e.type === 'prop'),
+            storyboardFrames,
+            timelineFrames,
+            finalExport: reports?.finalExport ?? null,
+          });
+          const isActive = activeTab === tab.id;
+          const interactive = populated || isActive;
           return (
             <button
               key={tab.id}
-              className={`tab ${activeTab === tab.id ? 'active' : ''}`}
-              onClick={() => setActiveTab(tab.id)}
+              type="button"
+              className={`tab ${isActive ? 'active' : ''} ${interactive ? '' : 'is-muted'}`.trim()}
+              onClick={() => {
+                if (interactive) setActiveTab(tab.id);
+              }}
+              disabled={!interactive}
+              aria-disabled={!interactive}
+              data-populated={populated ? 'true' : 'false'}
+              title={interactive ? tab.label : tabUnlockHint(tab.id)}
             >
               <Icon size={12} style={{ marginRight: '4px', display: 'inline' }} />
               {tab.label}

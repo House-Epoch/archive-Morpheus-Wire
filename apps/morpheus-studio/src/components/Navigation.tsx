@@ -1,9 +1,23 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
 import { bridgeService } from '../services';
-import { ChevronLeft, Loader2, LogOut, Plus } from 'lucide-react';
+import {
+  AtSign,
+  BadgeDollarSign,
+  ChevronLeft,
+  CreditCard,
+  HelpCircle,
+  Loader2,
+  LogOut,
+  Newspaper,
+  Plus,
+  Settings,
+  Shield,
+  ToggleLeft,
+  UserCircle,
+} from 'lucide-react';
 import { WorkerNavStrip } from './WorkerActivity';
 import { Wordmark } from './MorpheusLogo';
 import { HelpMenu } from './HelpMenu';
@@ -36,6 +50,7 @@ interface NavigationProps {
   viewer?: AuthViewerState | null;
   onOpenTeamConsole?(): void;
   onOpenLanding?(): void;
+  onOpenNewsMore?(): void;
   /** Boots the studio onboarding tour overlay (TutorialOverlay in App). */
   onStartTour?(): void;
   /** Sign out + return to landing. Wired to App.resetAccessFlow which
@@ -70,7 +85,7 @@ function formatBlockedReason(reason: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onStartTour, onSignOut }: NavigationProps) {
+export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNewsMore, onStartTour, onSignOut }: NavigationProps) {
   const {
     currentView,
     setCurrentView,
@@ -100,6 +115,9 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onStartTo
     return status === 'running' || status === 'queued' || status === 'idle';
   });
   const [isContinuing, setIsContinuing] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [watermarkOff, setWatermarkOff] = useState(false);
+  const profileRef = useRef<HTMLDivElement | null>(null);
   // handleBackToProjects is now synchronous (no awaited backend), so
   // the transitional "Returning…" state is never visible. Keeping the
   // ref here just for the (inevitable) future need to gate a double-click.
@@ -140,6 +158,25 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onStartTo
   const handleStartCreating = () => {
     window.dispatchEvent(new CustomEvent('morpheus:new-project'));
   };
+
+  useEffect(() => {
+    if (!profileOpen) return;
+    const onDocClick = (event: MouseEvent) => {
+      if (event.target instanceof Node && profileRef.current?.contains(event.target)) {
+        return;
+      }
+      setProfileOpen(false);
+    };
+    const onEsc = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setProfileOpen(false);
+    };
+    window.addEventListener('mousedown', onDocClick);
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      window.removeEventListener('mousedown', onDocClick);
+      window.removeEventListener('keydown', onEsc);
+    };
+  }, [profileOpen]);
 
   const handleBackToProjects = () => {
     setContinueError(null);
@@ -221,7 +258,11 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onStartTo
           aria-label="Open Morpheus Wire Access Portal"
           onClick={handleOpenAccessPortal}
         >
-          <Wordmark size={36} tagline="Dream · Prompt · See" />
+          {showProjectChrome ? (
+            <img className="nav-brand-icon-only" src="/morpheus-icon-canonical.svg" alt="" aria-hidden="true" />
+          ) : (
+            <Wordmark size={36} tagline="Dream · Prompt · See" />
+          )}
         </button>
         {showProjectChrome && currentProject ? (
           <div className="nav-project-controls">
@@ -231,10 +272,9 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onStartTo
               onClick={handleBackToProjects}
             >
               <ChevronLeft size={18} />
-              <span className="nav-back-text">Back to builds</span>
+              <span className="nav-back-text">Back</span>
             </button>
             <div className="nav-project-meta">
-              <span className="nav-project-label">Active build</span>
               <span className="nav-project-name">{currentProject.name}</span>
             </div>
           </div>
@@ -257,37 +297,123 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onStartTo
 
       <div className="nav-actions">
         <div className="nav-actions-row">
-          {/* Team Console button intentionally hidden while inside a project.
-              Super-admins reach the console from the projects directory (home
-              view) only — mixing admin affordances into the creative workspace
-              was confusing users. */}
-          {viewer?.canSeeAdminPanel && onOpenTeamConsole && currentView === 'home' && !showProjectChrome ? (
-            <button
-              className="btn-secondary nav-console-btn"
-              type="button"
-              onClick={onOpenTeamConsole}
-            >
-              Team Console
-            </button>
-          ) : null}
-          {/* Sign-out — visible whenever a viewer is authed. Lives next to
-              Team Console / New Build so users have a discoverable way out
-              of an authed session without digging through Help / Team
-              Console. Mirrors the same resetAccessFlow path that the
-              Team Console + Invitation pages already invoke. */}
-          {viewer?.email && onSignOut ? (
-            <button
-              className="btn-secondary nav-signout-btn"
-              type="button"
-              onClick={onSignOut}
-              title={`Sign out ${viewer.email}`}
-              aria-label={`Sign out ${viewer.email}`}
-              data-testid="nav-signout-btn"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-            >
-              <LogOut size={14} />
-              <span>Sign out</span>
-            </button>
+          {viewer?.email && !showProjectChrome ? (
+            <div className="nav-profile-menu" ref={profileRef}>
+              <button
+                className="nav-profile-trigger"
+                type="button"
+                onClick={() => setProfileOpen((open) => !open)}
+                aria-haspopup="menu"
+                aria-expanded={profileOpen}
+                title={viewer.email}
+                data-testid="nav-profile-trigger"
+              >
+                <UserCircle size={20} />
+              </button>
+              {profileOpen ? (
+                <div className="nav-profile-dropdown" role="menu">
+                  <div className="nav-profile-card">
+                    <UserCircle size={28} />
+                    <div>
+                      <strong>{viewer.email}</strong>
+                      <span>{viewer.effectiveRole}</span>
+                    </div>
+                  </div>
+                  <button type="button" className="nav-profile-row" role="menuitem">
+                    <Settings size={14} />
+                    <span>Account Settings</span>
+                  </button>
+                  {onOpenNewsMore && currentView === 'home' ? (
+                    <button
+                      type="button"
+                      className="nav-profile-row"
+                      role="menuitem"
+                      onClick={() => {
+                        setProfileOpen(false);
+                        onOpenNewsMore();
+                      }}
+                    >
+                      <Newspaper size={14} />
+                      <span>News &amp; More</span>
+                    </button>
+                  ) : null}
+                  {viewer?.canSeeAdminPanel && onOpenTeamConsole && currentView === 'home' ? (
+                    <button
+                      type="button"
+                      className="nav-profile-row"
+                      role="menuitem"
+                      onClick={() => {
+                        setProfileOpen(false);
+                        onOpenTeamConsole();
+                      }}
+                    >
+                      <Shield size={14} />
+                      <span>Team Console</span>
+                    </button>
+                  ) : null}
+                  <button type="button" className="nav-profile-row" role="menuitem">
+                    <AtSign size={14} />
+                    <span>Social handle</span>
+                    <em>Watermark</em>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-profile-row"
+                    role="menuitemcheckbox"
+                    aria-checked={watermarkOff}
+                    onClick={() => setWatermarkOff((value) => !value)}
+                  >
+                    <ToggleLeft size={14} />
+                    <span>Watermark off</span>
+                    <em>Premium</em>
+                  </button>
+                  <button type="button" className="nav-profile-row" role="menuitem">
+                    <CreditCard size={14} />
+                    <span>Billing</span>
+                  </button>
+                  <button type="button" className="nav-profile-row is-disabled" role="menuitem" disabled>
+                    <Shield size={14} />
+                    <span>Subscription manage</span>
+                    <em>Coming soon</em>
+                  </button>
+                  <button type="button" className="nav-profile-row is-disabled" role="menuitem" disabled>
+                    <Settings size={14} />
+                    <span>Preferences</span>
+                    <em>Coming soon</em>
+                  </button>
+                  <button type="button" className="nav-profile-row" role="menuitem">
+                    <BadgeDollarSign size={14} />
+                    <span>Balance</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-profile-row"
+                    role="menuitem"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      window.dispatchEvent(new CustomEvent('morpheus:open-help-menu'));
+                    }}
+                  >
+                    <HelpCircle size={14} />
+                    <span>Help and Support</span>
+                  </button>
+                  {onSignOut ? (
+                    <button
+                      type="button"
+                      className="nav-profile-row is-danger"
+                      role="menuitem"
+                      onClick={() => {
+                        setProfileOpen(false);
+                        onSignOut();
+                      }}
+                    >
+                      <LogOut size={14} />
+                      <span>Sign Out</span>
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
           ) : null}
           {showCreateAction ? (
             <button

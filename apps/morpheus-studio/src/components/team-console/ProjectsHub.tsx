@@ -35,6 +35,10 @@ function statusBadge(status: string) {
     timeline_review: { bg: 'rgba(99,102,241,0.12)', fg: '#4338ca' },
     error: { bg: 'rgba(239,68,68,0.12)', fg: '#b91c1c' },
     failed: { bg: 'rgba(239,68,68,0.12)', fg: '#b91c1c' },
+    paused: { bg: 'rgba(234,179,8,0.16)', fg: '#854d0e' },
+    canceled: { bg: 'rgba(234,179,8,0.16)', fg: '#854d0e' },
+    cancelled: { bg: 'rgba(234,179,8,0.16)', fg: '#854d0e' },
+    cancel_requested: { bg: 'rgba(234,179,8,0.16)', fg: '#854d0e' },
     draft: { bg: 'rgba(100,116,139,0.12)', fg: '#475569' },
     archived: { bg: 'rgba(239,68,68,0.12)', fg: '#b91c1c' },
   };
@@ -280,7 +284,15 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
                       style={{
                         height: '100%',
                         width: `${Math.max(0, Math.min(100, project.progress || 0))}%`,
-                        background: project.status === 'error' || project.status === 'failed' ? '#ef4444' : '#10b981',
+                        background:
+                          project.status === 'error' || project.status === 'failed'
+                            ? '#ef4444'
+                            : project.status === 'paused' ||
+                                project.status === 'canceled' ||
+                                project.status === 'cancelled' ||
+                                project.status === 'cancel_requested'
+                              ? '#facc15'
+                              : '#10b981',
                         transition: 'width 0.3s',
                       }}
                     />

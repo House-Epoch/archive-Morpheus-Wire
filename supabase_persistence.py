@@ -49,6 +49,11 @@ SCREENWIRE_PIPELINE_EVENTS_TABLE = "screenwire_pipeline_events"
 SCREENWIRE_GRAPH_SNAPSHOTS_TABLE = "screenwire_project_graph_snapshots"
 SCREENWIRE_GRAPH_OPS_TABLE = "screenwire_project_graph_ops"
 SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_screenwire_pipeline_job"
+
+
+def _lift_world_lock_pre_persist(project_dir: Path) -> None:
+    """Compatibility no-op for the simplified PromptNode schema."""
+    return
 USER_PROJECT_APPROVAL_COLUMNS = {
     "skeletonApprovedAt": "skeleton_approved_at",
     "preAssetsApprovedAt": "pre_assets_approved_at",
@@ -253,6 +258,15 @@ def guess_asset_kind(rel_path: str | Path) -> str:
         return "storyboard_asset"
     if rel.startswith(f"{frame_composed_dir()}/"):
         return "frame_image"
+    # r2v retroactive downsample siblings — bulk media, not scaffold.
+    # See media/downsample.py + POST /api/projects/{id}/r2v/downsample.
+    # Without an explicit kind these would default to `project_file`,
+    # which IS a scaffold kind, and the web pod would re-pull every
+    # downsampled JPEG on each scaffold refresh tick.
+    if rel.startswith("frames/composed_video_input/"):
+        return "frame_image"
+    if rel.startswith("cast/composites_video_input/"):
+        return "cast_asset"
     if rel.startswith("frames/prompts/"):
         return "frame_prompt"
     # Per-frame generation metadata — shot packets + reference pack
@@ -786,6 +800,13 @@ class SupabasePersistence:
         graph_path = project_dir / "graph" / "narrative_graph.json"
         if not graph_path.exists():
             return None
+        # Lift any pending world-lock fields from outline → graph before
+        # we read the bytes that go into the snapshot table. Without
+        # this, every snapshot upsert from any code path (worker
+        # tree-sync, web overlay, schema-refresh, worker-complete) can
+        # propagate an era-less graph and clobber a freshly-patched
+        # snapshot from a different pod.
+        _lift_world_lock_pre_persist(project_dir)
         raw = graph_path.read_text(encoding="utf-8")
         try:
             graph_payload = json.loads(raw)
@@ -843,6 +864,30 @@ class SupabasePersistence:
             },
         )
         return rows[0] if rows else None
+
+    async def delete_asset_by_rel_path(self, project_id: str, rel_path: str) -> dict[str, Any] | None:
+        """Delete a single logical asset-index row.
+
+        Used when an entity upload is normalized from JPG/WebP/etc. to the
+        canonical PNG path. The Storage object may still exist as an orphan,
+        but deleting the index row prevents signed-URL lookup and graph overlay
+        from reviving the stale sibling.
+        """
+        normalized = _normalize_rel_path(rel_path)
+        response = await self._request(
+            "DELETE",
+            f"/rest/v1/{SCREENWIRE_PROJECT_ASSETS_TABLE}",
+            params={
+                "project_id": f"eq.{project_id}",
+                "logical_path": f"eq.{normalized}",
+            },
+            headers=self._headers({"Prefer": "return=representation"}),
+        )
+        try:
+            data = response.json() if response.content else []
+        except Exception:
+            data = []
+        return data[0] if isinstance(data, list) and data else None
 
     async def list_project_assets(
         self,
@@ -1072,6 +1117,9 @@ class SupabasePersistence:
     ) -> dict[str, Any]:
         normalized_rel = _normalize_rel_path(rel_path)
         await self.ensure_project(project_dir)
+        # Compatibility no-op for older graph persistence hooks.
+        if normalized_rel == "graph/narrative_graph.json":
+            _lift_world_lock_pre_persist(project_dir)
         row = await self.get_asset_by_rel_path(project_dir.name, normalized_rel)
         resolved_local = local_path or (project_dir / normalized_rel)
         if not resolved_local.exists():
@@ -1539,6 +1587,23 @@ class SupabasePersistence:
                 return
             node = registry[entity_id]
             if not isinstance(node, dict):
+                return
+            path_field = {
+                "cast_asset": "composite_path",
+                "location_asset": "primary_image_path",
+                "prop_asset": "image_path",
+            }.get(asset_kind)
+            canonical_rel = str(node.get(path_field) or "").strip() if path_field else ""
+            if canonical_rel and _normalize_rel_path(canonical_rel) != _normalize_rel_path(rel):
+                log_event(
+                    LOGGER,
+                    logging.DEBUG,
+                    "patch_entity_storage_path_skip_noncanonical",
+                    asset_kind=asset_kind,
+                    entity_id=entity_id,
+                    rel=rel,
+                    canonical_rel=canonical_rel,
+                )
                 return
             node["storage_object_path"] = storage_object_path
             node["storage_bucket"] = storage_bucket
@@ -2200,7 +2265,6 @@ class SupabasePersistence:
             "message": message,
             "active_phase": active_phase,
             "target_phase": target_phase,
-            "cancel_requested": cancel_requested if cancel_requested is not None else False,
             "payload": payload_out,
             "result": result or {},
             "worker_name": worker_name,
@@ -2208,6 +2272,8 @@ class SupabasePersistence:
             "completed_at": _utc_now() if status in {"complete", "error"} else None,
             "updated_at": _utc_now(),
         }
+        if cancel_requested is not None or status in {"queued", "complete", "error"}:
+            row["cancel_requested"] = bool(cancel_requested) if cancel_requested is not None else False
         if status == "queued":
             # Unbounded-climb fix (origin/main 6079e4e): zero the attempt
             # counter on every queued transition so a fresh user-driven
@@ -2903,6 +2969,22 @@ def schedule_manifest_sync(
                     "fields": {"reason": reason},
                 },
             )
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        try:
+            asyncio.run(_runner())
+        except Exception:
+            logging.getLogger("SupabasePersistence").exception(
+                "manifest_sync_failed",
+                extra={
+                    "event": "manifest_sync_failed",
+                    "project_id": project_dir.name,
+                    "fields": {"reason": reason, "mode": "blocking_sync"},
+                },
+            )
+        return
 
     _fire_and_forget(_runner)
 

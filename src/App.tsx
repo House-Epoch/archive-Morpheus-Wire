@@ -13,15 +13,15 @@ import { LoginScreen } from './components/LoginScreen';
 import { LockedScreen } from './components/LockedScreen';
 import { ProjectDirectory } from './components/ProjectDirectory';
 import { AdminConsole } from './components/AdminConsole';
-import { BetaNewsPanel } from './components/BetaNewsPanel';
 import { FeaturesGuide } from './components/FeaturesGuide';
 import { TrialProjectLaunchCard } from './components/TrialProjectLaunchCard';
 import { LandingSplash } from './components/LandingSplash';
+import { NewsMorePage } from './components/NewsMorePage';
 
 const lastProjectStorageKey = 'morpheuse-wire:last-project-id';
 const landingSplashDurationMs = 3500;
 
-type MainTab = 'directory' | 'beta' | 'admin';
+type MainTab = 'directory' | 'news' | 'admin';
 
 const lockedViewerFallback: BootstrapPayload['viewer'] = {
   email: '',
@@ -88,12 +88,12 @@ function buildGuideSteps(viewer: BootstrapPayload['viewer']) {
     },
   ];
 
-  if (viewer.canAccessBetaNews) {
+  if (viewer.canAccessDirectory || viewer.canAccessBetaNews) {
     steps.push({
-      id: 'beta',
-      target: 'main-tab-beta',
-      title: 'Beta access and news',
-      description: 'This tab explains your current usage policy, beta tier, and where to enroll for future allowance changes.',
+      id: 'news',
+      target: 'main-tab-news',
+      title: 'News and more',
+      description: 'This page collects release notes, access updates, and practical project help.',
     });
   }
 
@@ -291,7 +291,9 @@ export default function App() {
     if (!bootstrap) return [];
     const tabs: Array<{ id: MainTab; label: string }> = [];
     if (bootstrap.viewer.canAccessDirectory) tabs.push({ id: 'directory', label: 'Directory' });
-    if (bootstrap.viewer.canAccessBetaNews) tabs.push({ id: 'beta', label: 'BETA & News' });
+    if (bootstrap.viewer.canAccessDirectory || bootstrap.viewer.canAccessBetaNews) {
+      tabs.push({ id: 'news', label: 'News & More' });
+    }
     return tabs;
   }, [bootstrap]);
 
@@ -431,7 +433,7 @@ export default function App() {
       });
       setBetaStatusMessage('You are now on the beta list. Refreshing your beta_user tier...');
       await Promise.all([refreshBootstrap(), refreshAdminSnapshot()]);
-      setActiveTab('beta');
+      setActiveTab('news');
     } catch (error) {
       setBetaStatusMessage(error instanceof Error ? error.message : 'Unable to join the beta list.');
     } finally {
@@ -633,15 +635,15 @@ export default function App() {
   const shellTitle =
     activeTab === 'admin'
       ? 'Internal team console'
-      : activeTab === 'beta'
-        ? 'Beta access and news'
+      : activeTab === 'news'
+        ? 'News and more'
         : 'Private project directory';
 
   const shellSubtitle =
     activeTab === 'admin'
       ? 'Granted controls for members, projects, requests, and queue operations.'
-      : activeTab === 'beta'
-        ? 'Access policy updates, feedback intake, and the beta enrollment feed.'
+      : activeTab === 'news'
+        ? 'Release notes, access updates, and project help.'
         : 'Featured projects, recent work, and the private selection surface.';
 
   return (
@@ -674,8 +676,8 @@ export default function App() {
               data-guide-id={
                 tab.id === 'directory'
                   ? 'main-tab-directory'
-                  : tab.id === 'beta'
-                    ? 'main-tab-beta'
+                  : tab.id === 'news'
+                    ? 'main-tab-news'
                     : 'main-tab-admin'
               }
               type="button"
@@ -710,6 +712,7 @@ export default function App() {
               supportEmail={bootstrap.app.supportEmail}
               viewer={bootstrap.viewer}
               onOpenAdminConsole={() => setActiveTab('admin')}
+              onOpenNewsMore={() => setActiveTab('news')}
               onSelectProject={(projectId) => {
                 setSelectedProjectId(projectId);
                 window.localStorage.setItem(lastProjectStorageKey, projectId);
@@ -718,11 +721,12 @@ export default function App() {
           </>
         ) : null}
 
-        {activeTab === 'beta' && bootstrap.viewer.canAccessBetaNews ? (
-          <BetaNewsPanel
+        {activeTab === 'news' ? (
+          <NewsMorePage
             busy={busyAction === 'beta'}
             state={betaState}
             statusMessage={betaStatusMessage}
+            supportEmail={bootstrap.app.supportEmail}
             viewer={bootstrap.viewer}
             onChange={(field, value) => setBetaState((current) => ({ ...current, [field]: value }))}
             onSubmit={handleBetaSignupSubmit}

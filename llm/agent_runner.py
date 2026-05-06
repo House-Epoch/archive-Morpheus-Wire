@@ -51,7 +51,7 @@ def _should_enable_project_tools(task_hint: str, system_prompt: str) -> bool:
     lowered_hint = (task_hint or "").lower()
     if lowered_hint.startswith("frame_enricher_worker_"):
         return False
-    if any(token in lowered_hint for token in ("creative_coordinator", "prose_worker", "director")):
+    if any(token in lowered_hint for token in ("manifest_agent", "creative_coordinator", "prose_worker", "director")):
         return True
     lowered_prompt = system_prompt.lower()
     project_runtime_markers = (
@@ -90,7 +90,10 @@ def _run_print_mode(args: argparse.Namespace) -> int:
             repo_root=repo_root,
             skills_dir=skills_dir,
         )
-        tool_model = model if not is_multi_agent_model(model) else _tool_reasoning_model(task_hint)
+        if "manifest_agent" in task_hint.lower():
+            tool_model = model
+        else:
+            tool_model = model if not is_multi_agent_model(model) else _tool_reasoning_model(task_hint)
         tool_task_hint = task_hint if tool_model == model else ""
         content = client.generate_text_with_tools(
             prompt=args.prompt or "",

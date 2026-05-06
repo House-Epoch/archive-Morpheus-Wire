@@ -11,12 +11,53 @@ import {
   Play,
   MessageSquare,
 } from 'lucide-react';
-import type { TabType, Entity, Scene, StoryboardFrame } from '../types';
+import type { TabType, Entity, StoryboardFrame } from '../types';
 import { MediaImage } from './MediaImage';
-import { SceneOutlineCard } from './SceneOutlineCard';
+import { IdeaContextReview } from './IdeaContextReview';
+import { ShotListView } from './ShotListView';
+
+type TabPopCtx = {
+  skeletonPlan: {
+    scenes?: Array<unknown>;
+    markdown?: string | null;
+    outlineSections?: Array<{ kind?: string; items?: Array<Record<string, unknown>> }>;
+  } | null | undefined;
+  scriptText: string | null | undefined;
+  cast: Array<unknown>;
+  locations: Array<unknown>;
+  props: Array<unknown>;
+  storyboardFrames: Array<{ imageUrl?: string | null; thumbnailUrl?: string | null }>;
+  timelineFrames: Array<{ imageUrl?: string | null; videoUrl?: string | null }>;
+  finalExport: string | null | undefined;
+};
+
+function isMobileTabPopulated(tabId: TabType, ctx: TabPopCtx): boolean {
+  switch (tabId) {
+    case 'outline': {
+      return true;
+    }
+    case 'script':
+      return Boolean((ctx.scriptText ?? '').trim()) ||
+        Boolean(ctx.skeletonPlan?.outlineSections?.some((section) =>
+          section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
+        ));
+    case 'cast':
+      return ctx.cast.length > 0;
+    case 'locations':
+      return ctx.locations.length > 0;
+    case 'props':
+      return ctx.props.length > 0;
+    case 'storyboard':
+      return ctx.storyboardFrames.some((f) => f.imageUrl || f.thumbnailUrl);
+    case 'video':
+      return Boolean(ctx.finalExport) || ctx.timelineFrames.some((f) => f.videoUrl);
+    default:
+      return true;
+  }
+}
 
 const tabs: { id: TabType; label: string; icon: React.ElementType }[] = [
-  { id: 'outline', label: 'Outline', icon: FileText },
+  { id: 'outline', label: 'Idea', icon: FileText },
   { id: 'script', label: 'Script', icon: Scroll },
   { id: 'cast', label: 'Cast', icon: Users },
   { id: 'locations', label: 'Locs', icon: MapPin },
@@ -115,40 +156,6 @@ function getFocusBorder(isHighlighted: boolean, isPressing: boolean) {
   return isHighlighted || isPressing
     ? '2px solid var(--success)'
     : '1px solid var(--border-subtle)';
-}
-
-function OutlineSceneCard({
-  scene,
-  entities,
-  isHighlighted,
-  onFocus,
-}: {
-  scene: Scene;
-  entities: Entity[];
-  isHighlighted: boolean;
-  onFocus: (item: FocusTarget) => void;
-}) {
-  const { handlers, isPressing } = useLongPress({
-    onLongPress: () => onFocus({ type: 'scene', id: scene.id, name: `Scene ${scene.number}` }),
-    ms: 600,
-  });
-
-  return (
-    <SceneOutlineCard
-      scene={scene}
-      entities={entities}
-      selected={isHighlighted || isPressing}
-      compact
-      rootProps={{
-        ...handlers,
-        style: {
-          border: getFocusBorder(isHighlighted, isPressing),
-          position: 'relative',
-        },
-      }}
-      overlay={<HoldToFocusOverlay isPressing={isPressing} />}
-    />
-  );
 }
 
 function EntityFocusCard({
@@ -269,12 +276,16 @@ export function MobileDetailView() {
     storyboardFrames,
     skeletonPlan,
     scriptText,
+    dialogueBlocks,
+    timelineFrames,
+    reports,
     setMobileView,
     injectFocusToChat,
     highlightedItem,
   } = useMorpheusStore();
 
   const [activeTabState, setActiveTabState] = useState<TabType>('outline');
+  const [showRawScript, setShowRawScript] = useState(false);
   // See LeftPanel.tsx — cast panel includes per-state-tag variant rows.
   const cast = entities.filter(
     (e): e is Entity & { type: 'cast' | 'cast_variant' } =>
@@ -290,26 +301,13 @@ export function MobileDetailView() {
 
   const renderContent = () => {
     switch (activeTabState) {
-      case 'outline':
+      case 'outline': {
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            {skeletonPlan ? (
-              skeletonPlan.scenes.map((scene) => (
-                <OutlineSceneCard
-                  key={scene.id}
-                  scene={scene}
-                  entities={entities}
-                  isHighlighted={highlightedItem?.id === scene.id}
-                  onFocus={handleLongPress}
-                />
-              ))
-            ) : (
-              <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>
-                <p>The production brief appears here after Morpheus extracts scenes and beats.</p>
-              </div>
-            )}
+            <IdeaContextReview />
           </div>
         );
+      }
 
       case 'cast':
         return (
@@ -366,30 +364,29 @@ export function MobileDetailView() {
           </div>
         );
 
-      case 'script':
+      case 'script': {
+        const hasShotListFrames = Boolean(skeletonPlan?.outlineSections?.some((section) =>
+          section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
+        ));
         return (
           <div
             style={{
-              padding: '14px',
-              background: 'var(--bg-secondary)',
+              padding: scriptText || hasShotListFrames ? 0 : '14px',
+              background: scriptText || hasShotListFrames ? 'transparent' : 'var(--bg-secondary)',
               borderRadius: '10px',
-              border: '1px solid var(--border-subtle)',
+              border: scriptText || hasShotListFrames ? 0 : '1px solid var(--border-subtle)',
             }}
           >
-            {scriptText ? (
-              <pre
-                style={{
-                  margin: 0,
-                  whiteSpace: 'pre-wrap',
-                  wordBreak: 'break-word',
-                  fontFamily: 'IBM Plex Serif, serif',
-                  fontSize: '13px',
-                  lineHeight: 1.6,
-                  color: 'var(--text-primary)',
-                }}
-              >
-                {scriptText}
-              </pre>
+            {scriptText || hasShotListFrames ? (
+              <ShotListView
+                skeletonPlan={skeletonPlan}
+                scriptText={scriptText}
+                dialogueBlocks={dialogueBlocks}
+                storyboardFrames={storyboardFrames}
+                timelineFrames={timelineFrames}
+                showRaw={showRawScript}
+                onToggleRaw={() => setShowRawScript((v) => !v)}
+              />
             ) : (
               <p style={{ fontSize: '13px', color: 'var(--text-secondary)', textAlign: 'center' }}>
                 Upload or paste script material to see the source text here.
@@ -397,6 +394,7 @@ export function MobileDetailView() {
             )}
           </div>
         );
+      }
 
       case 'props':
         return (
@@ -496,10 +494,25 @@ export function MobileDetailView() {
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTabState === tab.id;
+          // Mute tabs whose phase hasn't produced anything yet — same
+          // logic as the desktop LeftPanel, naturally guiding the user
+          // forward instead of into empty surfaces.
+          const populated = isMobileTabPopulated(tab.id, {
+            skeletonPlan,
+            scriptText,
+            cast,
+            locations,
+            props,
+            storyboardFrames,
+            timelineFrames,
+            finalExport: reports?.finalExport ?? null,
+          });
           return (
             <button
               key={tab.id}
               onClick={() => setActiveTabState(tab.id)}
+              data-populated={populated ? 'true' : 'false'}
+              title={populated ? tab.label : `${tab.label} — not populated yet`}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -512,6 +525,7 @@ export function MobileDetailView() {
                 fontSize: '12px',
                 fontWeight: isActive ? 500 : 400,
                 whiteSpace: 'nowrap',
+                opacity: !populated && !isActive ? 0.42 : 1,
               }}
             >
               <Icon size={14} />

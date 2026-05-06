@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
+  BookOpen,
   Bug,
-  HelpCircle,
   Lightbulb,
   MessageSquarePlus,
   PlayCircle,
@@ -62,6 +62,15 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
     };
   }, [open]);
 
+  useEffect(() => {
+    const onOpen = () => {
+      setView('menu');
+      setOpen(true);
+    };
+    window.addEventListener('morpheus:open-help-menu', onOpen);
+    return () => window.removeEventListener('morpheus:open-help-menu', onOpen);
+  }, []);
+
   const handleSubmitNote = async () => {
     const body = noteBody.trim();
     if (!body) {
@@ -107,7 +116,7 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
         title="Help & feedback"
         data-tour="help-button"
       >
-        <HelpCircle size={18} />
+        <span className="help-menu-question-mark" aria-hidden="true">?</span>
       </button>
 
       {open && (
@@ -126,6 +135,24 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
                 <div className="help-menu-row-text">
                   <span className="help-menu-row-title">Tour the studio</span>
                   <span className="help-menu-row-sub">Walk through the workspace</span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className="help-menu-row"
+                onClick={() => {
+                  setOpen(false);
+                  // Custom event bus — keeps the help menu decoupled from
+                  // wherever the HowItWorksModal happens to live (currently
+                  // HomeScreen). Anyone can mount a listener and react.
+                  window.dispatchEvent(new CustomEvent('morpheus:show-how-it-works'));
+                }}
+              >
+                <BookOpen size={14} />
+                <div className="help-menu-row-text">
+                  <span className="help-menu-row-title">How it works</span>
+                  <span className="help-menu-row-sub">Pipeline, phases, what to expect</span>
                 </div>
               </button>
 

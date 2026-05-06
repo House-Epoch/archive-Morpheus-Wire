@@ -50,7 +50,8 @@ Read ALL of these before starting any sub-phase. **Read them in this order** —
    - `frameBudget` — either a numeric frame cap or `auto`
    - `style[]`, `genre[]`, `mood[]` — creative direction tags that should permeate your writing
    - `extraDetails` — user's additional notes, preferences, things to avoid
-4. `logs/director/project_brief.md` — OPTIONAL legacy input. Read it if it exists, but do not block or fail if it is missing. The current web runtime can skip the Director phase and derive the build directly from uploaded project material.
+4. `source_files/context_review.md` — OPTIONAL operator-curated Idea tab context. If present, treat it as high-priority Idea input containing suggested cast, location, prop, embedded state/sublocation records, and image_path hints from uploaded references. Preserve ids, names, and `/:description` summaries when they match the source; reconcile contradictions with the uploaded story instead of silently dropping the operator hint.
+5. `logs/director/project_brief.md` — OPTIONAL legacy input. Read it if it exists, but do not block or fail if it is missing. The current web runtime can skip the Director phase and derive the build directly from uploaded project material.
 
 ---
 
@@ -87,7 +88,7 @@ Read `creativeFreedom`, `creativeFreedomPermission`, `creativeFreedomFailureMode
 | Tier | Core Philosophy | Fidelity | Permitted Freedoms | What Could Go Wrong | Dialogue Policy |
 |---|---|---:|---|---|---|
 | `strict` | Change as little as possible to make it work | 98–100% | Minimal technical fixes only: timing, continuity, shot feasibility. Exact match to source dialogue, blocking, props, and intent. | Drift through “helpful” additions, paraphrase, or invented connective tissue. Prevent this by blocking any new text, new beats, or interpretive rewrite. | Never add or alter dialogue. Word-for-word only. Zero improvisation. |
-| `balanced` | Follow the source closely with room for natural flow | 85–95% | Minor organic moments, natural pauses, slight framing or performance breathing room. | Dialogue starts drifting under the excuse of “making it natural.” Prevent this by allowing only light delivery-level rephrasing that preserves exact meaning and intent. | Minor re-phrasing only for natural delivery. No new lines. No added reaction lines. |
+| `balanced` | Follow the source closely with room for natural flow | 85–95% | Minor organic moments, natural pauses, slight framing or performance breathing room. | Dialogue starts drifting under the excuse of “making it natural.” Prevent this by blocking dialogue creation and preserving exact supplied lines only. | Never add dialogue. Use exact supplied/source dialogue only. No rephrasing and no added reaction lines. |
 | `creative` | Keep the core story while allowing artistic reframes | 70–85% | Alternative angles, artistic lighting/color, visual metaphor, subtext emphasis, short reaction beats. | New dialogue or new entities quietly change tone, voice, or plot direction. Prevent this by limiting additions to short reaction lines and requiring all additions to reinforce existing subtext rather than invent new plot. | Short reaction lines and moderate re-phrasing are allowed only when they preserve meaning, voice, and motivation. No new plot-advancing lines. |
 | `unbounded` | Start from a seed idea and fully expand into a complete story | 40–70% | Freely invent new information, characters, subplots, pacing, and connective tissue. | The story balloons into a different arc or ending. Prevent this by locking the core emotional arc and final outcome even while everything else can expand. | Freely add, alter, or invent dialogue as long as it serves the core emotional arc and ending. |
 
@@ -96,11 +97,11 @@ Detailed dialogue rules:
 | Tier | Can dialogue be added? | Can dialogue be altered / re-phrased? | Can new reaction lines be created? | Must preserve exact meaning & character voice? |
 |---|---|---|---|---|
 | `strict` | No | No | No | Yes — 100% |
-| `balanced` | No | Yes — very lightly | No | Yes — exact meaning must hold |
+| `balanced` | No | No | No | Yes — exact supplied text only |
 | `creative` | Limited | Yes — moderate | Yes — short reactions only | Yes — preserve core meaning and voice |
 | `unbounded` | Yes | Yes | Yes | Preserve the emotional arc and ending |
 
-Respect this boundary throughout all sub-phases. The `creativeFreedomPermission` string in the config is the exact permission sentence — treat it as law. The `creativeFreedomFailureModes` and `dialoguePolicy` fields are not decorative notes; they are explicit guardrails you must obey.
+Respect this boundary throughout all sub-phases. The `creativeFreedomPermission` string in the config is the exact permission sentence — treat it as law. The `creativeFreedomFailureModes` and `dialoguePolicy` fields are not decorative notes; they are explicit guardrails you must obey. Dialogue creation is only allowed in `creative` and `unbounded`. `strict` and `balanced` may only use exact dialogue already supplied by the source or operator.
 
 ### Source-Fidelity Protocol — bind every entity to a source quote
 
@@ -238,6 +239,57 @@ Read all source files. If `logs/director/project_brief.md` exists, use it as sup
 
 **No phantom scenes.** If you claim a scene count, you must emit that many explicit `///SCENE` blocks with full specs. Never write notes such as “remaining scenes continue similarly,” “full scenes exist in the actual file,” or any other summary in place of actual scene sections.
 
+**Renderable outline sections.** The review UI reads the same data the graph parser reads. Use visible `**Summary`, `**Beats`, `**Cast`, `**Location`, `**Props`, and `**Setting` separators where applicable, and keep the canonical `///` tags inside those sections. Do not create a pretty outline that disagrees with the parser tags.
+
+**Outline parse grammar.** Use three marker levels:
+
+- `///` = the main graph tag. It owns a cast, location, prop, scene, or frame record.
+- `//:` = an embedded child record inside the previous main tag. Use it for cast variants, location sublocations, and prop variants only.
+- `/:` = a field on either the main `///` record or an embedded `//:` record.
+
+Canonical `key=value` fields are still allowed, but the readable outline should prefer `/:` fields when expanding a block for review. Example:
+
+```text
+///CAST: id=cast_zane
+/:name=Zane
+/:age=teen
+/:description=Zane is a named cast member whose choices and visible state must stay individually tracked.
+/:appearance=lean teen in source-grounded clothes
+/:hair=short,straight,black
+/:eye=brown
+/:build=lean
+[//:variants
+/:name=transformed
+/:description=Zane in his transformed combat state for frames where the suit is active.
+/:appearance=armored Ranger suit, helmet off, power glow visible
+/:hair=unchanged under helmet
+/:eye=brown
+/:build=lean athletic
+]
+```
+
+The parser treats the `//:` block as embedded data for the preceding `///CAST`. It does not become a separate cast persona.
+
+Every main entity tag and embedded child record must include `/:description`. Keep it brief, natural-language, and story-facing: who/what this is in the project and why it matters visually or narratively. Do not use `/:description` for long lore dumps.
+
+Emit exactly one `///SETTING` tag under `**Setting`. This is the world lock that Phase 4 uses to prevent modern-default locations, costumes, props, signage, and technology. Use slash fields with snake_case keys:
+
+```text
+///SETTING:
+/:world_description=brief description of the story world and social reality
+/:year=period, era, or approximate year
+/:culture=dominant cultural frame that affects dress, architecture, etiquette, and props
+/:technology_level=what technology exists and what must not appear
+/:architecture_style=renderable building/interior style
+/:color_palette=dominant world colors
+/:lighting_style=dominant lighting logic
+[//:principles
+/:description=what exists here that is different, or "realistic human world with no supernatural powers"
+/:visuals=what that principle looks like when visible
+/:capabilities=what it can and cannot do
+]
+```
+
 #### Field-Identification Protocol — read this BEFORE you draft any tags
 
 The single most common Phase 1 failure mode is **under-identification**: the skeleton lists 1–2 cast members when the source has 5; lists 1 location when the source has 4; declares zero `state_tags` and zero sub-area variants on every entity. Every missed entity becomes a Phase 3 graph fault and a Phase 4 missing reference image. The schema already supports the full taxonomy; your job is to fill it.
@@ -246,6 +298,7 @@ Before you write any `///CAST`, `///LOCATION`, or `///PROP` tag, walk the source
 
 **Pass 1 — enumerate all candidate entities.** Read source_files end-to-end and list every:
 - **Character ever named, addressed by name, spoken to, spoken about, or implied to be present.** Includes minor characters, voice-only characters, characters who appear in flashback or dialogue reference, and unnamed characters with a clear role ("the bartender", "the smiling stranger", "the radio announcer"). Each becomes a candidate `///CAST`.
+- **One physical persona = one `///CAST` tag.** Never combine multiple people into one cast entity. If the source has "Reporter 1" and "Reporter 2", emit `cast_reporter_1` and `cast_reporter_2`, not `cast_reporters`. If it names or stages Zane, emit `cast_zane`. If several Rangers, guards, students, or civilians matter individually, split them into individual cast IDs. If a group has no individual action, dialogue, or continuity, keep it as crowd/background description, not as a `///CAST` tag.
 - **Environment ever entered, referenced as the current setting, or framed as a place a character can see/cross to.** Includes interiors, exteriors, vehicles a scene plays inside (a moving train compartment is a location), and named sub-spaces (the kitchen of the house, the rooftop of the observatory, the alley behind the bar). Each becomes a candidate `///LOCATION`.
 - **Object that drives a beat, gets handled, gets exchanged, gets destroyed, or carries narrative significance.** Each becomes a candidate `///PROP`.
 
@@ -253,6 +306,7 @@ Before you write any `///CAST`, `///LOCATION`, or `///PROP` tag, walk the source
 
 For each candidate cast:
 - Decide if they need a `///CAST` tag at all (background extras with no narrative weight can be elided, but anyone who speaks or is named must have one).
+- Reject aggregate cast IDs before drafting. Forbidden parser cast IDs include `cast_reporters`, `cast_students`, `cast_guards`, `cast_rangers`, `cast_team`, `cast_all`, `cast_all_rangers`, `cast_crowd`, `cast_family`, and any other plural/team/cohort label. Use individual IDs for individual people, or non-cast background prose for true crowds.
 - Scan the source ONLY for **wardrobe/clothing changes** ("she changed into the formal robes", "he buttoned a clean shirt over the bandage") and **physical condition / damage** ("rain-soaked", "blood-streaked", "bandaged", "dust-caked", "muddy", "transformed"). Each distinct CLOTHING SWAP or BODILY CONDITION becomes a `state_tag`. Do NOT create variants for emotional state, time-of-day mood, or arc-point feelings — those are expressed per-frame via `cast.<id>.emotion` and `cast.<id>.posture`, not via a separate reference image. The base appearance is always implied as `state_tags=base,...`.
 - Identification cue: if the source ever describes the character looking different from their base appearance in a frame the camera will land on, you owe a state_tag for that visual.
 
@@ -289,7 +343,7 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 
 **Format:**
 ```
-///CAST: id=cast_{slug} | name={Name} | role={NarrativeRole} | gender={gender} | age={age_descriptor} | build={build} | hair={length,style,color} | skin={tone} | clothing={item1,item2,...} | clothing_style={style} | clothing_fabric={fabric} | footwear={footwear} | accessories={acc1,acc2,...} | personality={trait1,trait2,...} | wardrobe={full_wardrobe_description} | arc={start_state -> end_state} | state_tags={base,tag2,tag3,...}
+///CAST: id=cast_{slug} | name={Name} | description={brief_story_summary} | role={NarrativeRole} | gender={gender} | age={age_descriptor} | build={build} | hair={length,style,color} | eye={eye_color} | skin={tone} | clothing={item1,item2,...} | clothing_style={style} | clothing_fabric={fabric} | footwear={footwear} | accessories={acc1,acc2,...} | personality={trait1,trait2,...} | wardrobe={full_wardrobe_description} | arc={start_state -> end_state} | state_tags={base,tag2,tag3,...}
 ```
 
 **Field reference:**
@@ -298,11 +352,13 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 |-------|----------|-------------|
 | `id` | YES | `cast_{slug}` — lowercase, underscores, no special chars. e.g. `cast_mei_lin` |
 | `name` | YES | Display name as used in prose. e.g. `Mei Lin` |
+| `description` | YES | Brief natural-language story/person summary for UI and graph review. Keep it digestible, not a biography. |
 | `role` | YES | One of: `protagonist`, `antagonist`, `mentor`, `ally`, `catalyst`, `supporting`, `background` |
 | `gender` | YES | e.g. `female`, `male`, `non-binary` |
 | `age` | YES | e.g. `30s`, `early 20s`, `50-year-old` |
 | `build` | YES | e.g. `tall`, `slender`, `athletic`, `heavy`, `petite` |
 | `hair` | YES | Comma-separated triple: `length,style,color`. e.g. `long,straight,black` |
+| `eye` | YES | Eye color or source-appropriate visible eye detail. e.g. `brown`, `grey`, `glowing amber` |
 | `skin` | YES | e.g. `pale`, `light`, `medium`, `dark`, `weathered` |
 | `clothing` | YES | Comma-separated garment list. e.g. `lab coat,wire-rimmed glasses,khaki trousers` |
 | `clothing_style` | NO | e.g. `military`, `bohemian`, `academic` |
@@ -351,12 +407,25 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 
 **Default to `state_tags=base`** unless the story explicitly narrates a clothing change or accumulated physical condition. Every additional state_tag costs one Replicate generation in Phase 4 and one continuity surface to maintain across the timeline. The `cast_states` field on each `///SCENE` references which state_tag is active for each character in that scene; characters not listed default to `base`. Mood and emotional arc-points are EXPRESSED per-frame via `cast.<id>.emotion` and `cast.<id>.posture`, not via separate references.
 
+**Embedded cast variant block.** For every non-base `state_tags` entry, add one bracketed embedded `//:variants` block immediately under the owning `///CAST`. The embedded record must carry its own `/:name`, `/:description`, `/:age`, `/:appearance`, `/:hair`, `/:eye`, and `/:build` fields. The `/:name` value must match the state tag or be slug-equivalent to it.
+
 **Example:**
 ```
-///CAST: id=cast_watanabe | name=Dr. Watanabe | role=protagonist | gender=male | age=50s | build=slender | hair=short,cropped,grey | skin=medium | clothing=rumpled lab coat,wire-rimmed glasses,khaki trousers | clothing_style=academic | clothing_fabric=cotton | footwear=scuffed loafers | accessories=pocket watch | personality=obsessive,brilliant,isolated | wardrobe=Rumpled white cotton lab coat over khaki trousers, wire-rimmed glasses perpetually sliding down his nose, scuffed brown loafers, a dull brass pocket watch | arc=isolated obsessive -> connected mentor | state_tags=base,disheveled
+///CAST: id=cast_watanabe | name=Dr. Watanabe | description=Isolated observatory scientist whose physical decline marks the story's pressure. | role=protagonist | gender=male | age=50s | build=slender | hair=short,cropped,grey | eye=dark brown | skin=medium | clothing=rumpled lab coat,wire-rimmed glasses,khaki trousers | clothing_style=academic | clothing_fabric=cotton | footwear=scuffed loafers | accessories=pocket watch | personality=obsessive,brilliant,isolated | wardrobe=Rumpled white cotton lab coat over khaki trousers, wire-rimmed glasses perpetually sliding down his nose, scuffed brown loafers, a dull brass pocket watch | arc=isolated obsessive -> connected mentor | state_tags=base,disheveled
+[//:variants
+/:name=disheveled
+/:description=The same Watanabe after a visible overnight collapse in grooming and wardrobe order.
+/:age=50s
+/:appearance=lab coat rumpled harder, collar askew, glasses slipped low, pocket watch chain exposed
+/:hair=short,mussed,grey
+/:eye=dark brown
+/:build=slender
+]
 ```
 
 **Every character MUST have a `///CAST` tag.** If the source material specifies clothing, use it. If not, infer from era, culture, and role.
+
+**Atomic cast identity rule.** A `///CAST` ID represents exactly one persona with one body, one voice, and one continuity track. Do not use plural, cohort, or team cast IDs. Reporter 1 and Reporter 2 are two cast tags; Zane is a cast tag when present; "the reporters" as a faceless crowd is background action, not a cast entity. Scene `cast=` lists and `cast_states=` entries may only reference individual `///CAST` IDs declared in this roster.
 
 #### C. Location Roster — `///LOCATION` and `///LOCATION_DIR` Tags
 
@@ -371,11 +440,22 @@ The parser sets `LocationNode.parent_location_id` from the `parent` field. Phase
 
 **Declare a sub-area variant ONLY when the story actually frames that sub-space as its own visual beat.** Don't list every nook a character could theoretically walk past — if the parent's base description and four `///LOCATION_DIR` directional views already cover everything the prose will frame, do not emit sub-area variants for that parent. Variants cost one extra Replicate generation each in Phase 4.
 
+**Embedded location sublocation block.** A sublocation is a visually distinct sub-area inside a parent location, not a new independent place. Use `[//:sublocations ...]` under the parent `///LOCATION` when the camera isolates that subspace but it should remain owned by the parent environment. Each embedded sublocation must carry `/:name`, `/:description`, and `/:directional_views`. `/:description` is the short story-facing summary of that subspace, not an exhaustive set-dressing inventory. If the sublocation needs its own reference image or can appear as a frame `location=...`, also emit a canonical child `///LOCATION` with `parent=loc_parent`. The embedded block is still required for UI readability.
+
+```text
+///LOCATION: id=loc_command_center | name=Command Center | type=interior | atmosphere=charged,technical | description=high-tech underground command chamber
+[//:sublocations
+/:name=Viewing Alcove
+/:description=raised console nook with glowing wall display and tighter character blocking
+/:directional_views=north: display wall; south: main floor; east: equipment racks; west: entry stairs
+]
+```
+
 One `///LOCATION` tag per location (root or sub-area), followed by one `///LOCATION_DIR` tag per cardinal direction used inside that location.
 
 **Format:**
 ```
-///LOCATION: id=loc_{slug} | name={Name} | type={interior|exterior} | parent=loc_{parent_slug} | atmosphere={description} | material_palette={mat1,mat2,...} | architecture={kw1,kw2,...} | flora={description} | description={base_description}
+///LOCATION: id=loc_{slug} | name={Name} | type={interior|exterior} | parent=loc_{parent_slug} | atmosphere={description} | material_palette={mat1,mat2,...} | architecture={kw1,kw2,...} | flora={description} | description={brief_story_and_visual_summary}
 ///LOCATION_DIR: id=loc_{slug} | direction={north|south|east|west|exterior} | description={what_is_visible} | features={feature1,feature2,...} | depth={fg_to_bg_layers}
 ```
 
@@ -392,7 +472,7 @@ The `parent` field is OPTIONAL. Omit for root locations; include with the parent
 | `material_palette` | NO | Comma-separated materials. e.g. `warm wood,silk,lacquer` |
 | `architecture` | NO | Comma-separated keywords. e.g. `traditional Japanese,low ceilings,paper screens` |
 | `flora` | NO | Vegetation/plant description if relevant |
-| `description` | YES | Base physical description of the space |
+| `description` | YES | Brief story-facing visual summary of the space. Include the dominant physical read, but keep it digestible. |
 
 **Direction field reference:**
 
@@ -428,7 +508,7 @@ One tag per significant prop.
 
 **Format:**
 ```
-///PROP: id=prop_{slug} | name={Name} | description={physical_description} | significance={narrative_significance} | associated_cast={cast_id1,cast_id2,...} | materials={mat1,mat2,...}
+///PROP: id=prop_{slug} | name={Name} | description={brief_story_and_visual_summary} | significance={narrative_significance} | associated_cast={cast_id1,cast_id2,...} | materials={mat1,mat2,...}
 ```
 
 **Field reference:**
@@ -437,7 +517,7 @@ One tag per significant prop.
 |-------|----------|-------------|
 | `id` | YES | `prop_{slug}`. e.g. `prop_coin_pouch` |
 | `name` | YES | Display name |
-| `description` | YES | Physical description in intact state |
+| `description` | YES | Brief story-facing visual summary in intact state. Include the physical read and why it matters enough to track. |
 | `significance` | YES | Narrative significance — why this prop matters |
 | `associated_cast` | NO | Comma-separated `cast_id` values of associated characters |
 | `materials` | NO | Comma-separated materials. e.g. `aged leather,brass clasp,jade coins` |
@@ -445,7 +525,15 @@ One tag per significant prop.
 **Example:**
 ```
 ///PROP: id=prop_coin_pouch | name=Jade Coin Pouch | description=A worn leather pouch cinched with a brass clasp, containing a dozen jade coins that clink softly when moved | significance=Mei's entire savings and the wager stake in the Go game | associated_cast=cast_mei_lin | materials=aged leather,brass clasp,jade coins
+[//:variants
+/:name=open
+/:description=The pouch in its open continuity state with the wager contents visible.
+/:appearance=pouch loosened with jade coins visible at the lip
+/:operation=coins can be removed or spilled; clasp hangs open
+]
 ```
+
+**Embedded prop variant block.** Use `[//:variants ...]` under a `///PROP` only when the prop has a visually distinct state that matters to continuity: opened/closed, broken/intact, powered/unpowered, transformed, bloodied, burned, assembled/disassembled, held with a visible attachment, etc. Every variant must include `/:name`, `/:description`, `/:appearance`, and `/:operation`. Do not create variants for ordinary position changes; frame-level prop states handle holding, placement, and interaction.
 
 #### E. Per-Scene Construction Specs — `///SCENE`, `///SCENE_STAGING`, `///DLG` Tags
 
@@ -551,25 +639,45 @@ After the `///SCENE` and `///SCENE_STAGING` tags, write free-text entry conditio
 - Emotional state (resolved? anxious? unaware?)
 - Knowledge state (what do they know/not know?)
 
-##### Beats
+Use visible section separators in the skeleton so the UI can render clean blocks:
 
-Numbered action-level sequence with camera direction. Sentence fragments, not prose:
-`1. [camera: south → garden] Mei approaches Min Zhu at stone table, places coin pouch`
-`2. [camera: north → entrance] Mei proposes Go wager — her freedom against his money`
-`3. [camera: south → garden] Min Zhu tests her, probes for bluff — finds nothing`
+```text
+**Summary
+Entry: ...
+Exit: ...
 
-Each beat specifies which direction the camera faces using the location's cardinal views. This drives background variety and spatial awareness across frames.
+**Beats
+///FRAME: ...
+///FRAME: ...
+```
 
-**Beat count = frame estimate.** Each beat becomes roughly 1-2 frames after atomization. Distribute the available frame budget across the whole story, not just the opening scenes. If `frameBudget` is numeric, reduce beat density proportionally across all acts so the ending still lands on-screen. Over-specifying beats produces over-long prose which produces excess frames.
+##### Beats — `///FRAME` Blueprints
 
-##### Dialogue Gists and `///DLG` Excerpt Pointers
+Every beat is now a parser-ready frame blueprint. Do **not** write legacy numbered `[camera: ...]` beat lines. Instead, emit one `///FRAME` tag per intended graph frame:
 
-In the skeleton, include dialogue gists as before:
+```text
+///FRAME: scene=scene_01 | local_frame=1 | camera=south | shot_type_tag=wide | location=loc_tea_house | cast=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board | screen_position=cast_mei_lin=frame_right_third,cast_min_zhu=frame_left_third | looking_at=cast_mei_lin=cast_min_zhu,cast_min_zhu=prop_go_board | facing_towards=cast_mei_lin=profile_left,cast_min_zhu=three_quarter_right | eye_direction=cast_mei_lin=forward,cast_min_zhu=glancing_down | frame_role=cast_mei_lin=subject,cast_min_zhu=object | posture=cast_mei_lin=standing,cast_min_zhu=sitting | emotion=cast_mei_lin=controlled,cast_min_zhu=calculating | emotion_intensity=cast_mei_lin=0.55,cast_min_zhu=0.45 | action=cast_mei_lin=places the coin pouch,cast_min_zhu=studies the Go board | movement=cast_mei_lin=steps to the stone table,cast_min_zhu=holds still | acting_cue=cast_mei_lin=hide nerves under poise,cast_min_zhu=measure her without blinking | voice_quality=cast_mei_lin=silent,cast_min_zhu=silent | background_sound=tea house room tone and distant street | background_action=servants pass in soft focus | ambient_motion=lanterns flicker | has_dialogue=false | dialogue=none | description=Mei approaches Min Zhu at the stone table and places the coin pouch
+///FRAME: scene=scene_01 | local_frame=2 | camera=north | shot_type_tag=medium_two_shot | location=loc_tea_house | cast=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board | screen_position=cast_mei_lin=frame_center,cast_min_zhu=frame_left_third | looking_at=cast_mei_lin=cast_min_zhu,cast_min_zhu=cast_mei_lin | facing_towards=cast_mei_lin=three_quarter_left,cast_min_zhu=profile_right | eye_direction=cast_mei_lin=at_target,cast_min_zhu=at_target | frame_role=cast_mei_lin=subject,cast_min_zhu=object | posture=cast_mei_lin=standing,cast_min_zhu=sitting | emotion=cast_mei_lin=defiant,cast_min_zhu=amused | emotion_intensity=cast_mei_lin=0.72,cast_min_zhu=0.5 | action=cast_mei_lin=makes the wager,cast_min_zhu=listens across the board | movement=cast_mei_lin=leans into the offer,cast_min_zhu=keeps hands still | acting_cue=cast_mei_lin=let the risk show only in the eyes,cast_min_zhu=receive it as entertainment | voice_quality=cast_mei_lin=low and defiant,cast_min_zhu=silent | background_sound=tea house room tone and distant street | background_action=background patrons quiet slightly | ambient_motion=incense drifts | has_dialogue=true | dialogue=Mei proposes a Go wager, her freedom against his money | description=The wager lands as both characters hold their positions across the board
+///DIALOGUE: speaker=Mei Lin | cast_id=cast_mei_lin | line=I'll wager everything I have against your money. | performance_note=defiant, rising
+///FRAME: scene=scene_01 | local_frame=3 | camera=south | shot_type_tag=close_up | location=loc_tea_house | cast=cast_min_zhu:base,cast_mei_lin:base | props=prop_go_board | screen_position=cast_min_zhu=frame_center,cast_mei_lin=frame_right_third | looking_at=cast_min_zhu=cast_mei_lin,cast_mei_lin=prop_coin_pouch | facing_towards=cast_min_zhu=three_quarter_right,cast_mei_lin=profile_left | eye_direction=cast_min_zhu=forward,cast_mei_lin=glancing_down | frame_role=cast_min_zhu=subject,cast_mei_lin=object | posture=cast_min_zhu=sitting,cast_mei_lin=standing | emotion=cast_min_zhu=probing,cast_mei_lin=guarded | emotion_intensity=cast_min_zhu=0.58,cast_mei_lin=0.62 | action=cast_min_zhu=searches for a bluff,cast_mei_lin=keeps the pouch in reach | movement=cast_min_zhu=tilts forward slightly,cast_mei_lin=holds position | acting_cue=cast_min_zhu=let curiosity sharpen into pressure,cast_mei_lin=do not yield | voice_quality=cast_min_zhu=silent,cast_mei_lin=silent | background_sound=tea house room tone and distant street | background_action=the room holds its breath | ambient_motion=steam curls | has_dialogue=false | dialogue=none | description=Min Zhu probes for a bluff and finds nothing
+```
+
+`camera` uses the location's cardinal views (`north`, `south`, `east`, `west`, `above`, `low`). `shot_type_tag` uses `wide`, `medium`, `medium_two_shot`, or `close_up`. `cast=` must list individual canonical cast IDs only; append `:state_tag` when a visual variant is active. Stage 1 owns the first complete frame state: every visible cast id in `cast=` must also have per-frame `screen_position=`, `looking_at=`, `facing_towards=`, `eye_direction=`, `frame_role=`, `posture=`, `emotion=`, `emotion_intensity=`, `action=`, `movement=`, `acting_cue=`, and `voice_quality=` assignments. Use `screen_position` values from `frame_left_third`, `frame_left_quarter`, `frame_center`, `frame_right_quarter`, `frame_right_third`; `facing_towards` values from `forward`, `backward`, `profile_left`, `profile_right`, `three_quarter_left`, `three_quarter_right`; `eye_direction` values from `forward`, `at_camera`, `closed`, `glancing_left`, `glancing_right`, `glancing_up`, `glancing_down`, `at_target`; `frame_role` values from `subject`, `object`, `background`, `partial`, `referenced`; and `posture` values from `standing`, `sitting`, `crouching`, `kneeling`, `lying`, `walking`, `running`, `leaning`, `hunched`, `falling`, `striking`, `lunging`. Add `background_sound=`, `background_action=`, and `ambient_motion=` as frame-level state seeds when knowable. Avoid commas inside assignment values. `description=` is the physical action/blocking seed Stage 2 will enrich, not rewrite.
+
+**Frame dialogue parse contract.** `dialogue=` on `///FRAME` is a short intent/gist for humans and prompt economy. When a frame has spoken dialogue and the full line is already known, write one `///DIALOGUE:` child tag immediately after that `///FRAME` with `speaker`, `cast_id`, `line`, and optional `performance_note`. The `line` value is the full spoken turn that should land on that frame. One frame may have at most one primary speaker turn; if two people speak, split them into adjacent `///FRAME` records with their own `///DIALOGUE:` tags. `///DIALOGUE:` is accepted as the canonical spelling; tolerate no plural/group speakers.
+
+**Creative freedom for frame dialogue.** At `strict` and `balanced`, only emit `///DIALOGUE:` when the line is exact supplied/source dialogue. Do not turn a gist into invented speech. At `creative` and `unbounded`, you may create dialogue, but every created spoken turn must still be written in full in a frame-level `///DIALOGUE:` tag so Stage 2 can bind it directly to graph frame dialogue.
+
+**`///FRAME` count = frame estimate and Stage 2 frame topology.** Stage 2 uses these tags as the exact frame list for the scene, then preserves and enriches the Stage 1 frame-state seeds for background, movement, acting cues, emotion, voice quality, duration, and continuity. Distribute the available frame budget across the whole story, not just the opening scenes. If `frameBudget` is numeric, reduce frame density proportionally across all acts so the ending still lands on-screen. Over-specifying frames produces an over-long project.
+
+##### Frame Dialogue and `///DLG` Excerpt Pointers
+
+In the skeleton, include frame dialogue intent and full spoken turns when allowed:
 `MEI: (defiant) I'll wager everything I have against your money.`
 
-**At `creative` / `unbounded`, be generous with dialogue gists.** Every scene with meaningful character interaction should have multiple dialogue gists. At `balanced`, keep only the dialogue the source materially supports. At `strict`, do not add dialogue gists beyond what is already explicit in the source.
+**At `creative` / `unbounded`, be generous with full frame dialogue.** Every scene with meaningful character interaction should have multiple `///DIALOGUE:` child tags when characters speak. At `balanced`, keep only the dialogue the source materially supports. At `strict`, do not add dialogue beyond what is already explicit in the source.
 
-**At `strict` / `balanced`, dialogue gists are mandatory for every source-supported spoken exchange that survives into the scene.** Do not summarize multiple lines into one vague gist if the source has distinct exchanges. Preserve speaker turns and argumentative progression. The skeleton is allowed to compress atmosphere and staging, but not to erase dialogue structure.
+**At `strict` / `balanced`, preserve every source-supported spoken exchange that survives into the scene, but full frame dialogue must use exact supplied text only.** Do not summarize multiple lines into one vague exchange if the source has distinct turns. Preserve speaker turns and argumentative progression. The skeleton is allowed to compress atmosphere and staging, but not to erase dialogue structure.
 
 After Phase 2 assembly produces the final `creative_output.md`, the pipeline adds or verifies `///DLG` excerpt pointer tags in the skeleton for each dialogue block. These tags reference the verbatim dialogue text by line number in `creative_output.md`. **Do NOT copy dialogue text into the skeleton — point to it.**
 
@@ -607,7 +715,7 @@ After Phase 2 assembly produces the final `creative_output.md`, the pipeline add
 | perf=amused,condescending | env=indoor,close,quiet
 ```
 
-**When to write `///DLG` tags:** After Phase 2 assembly produces the final `creative_output.md` with known line numbers. During Phase 1 skeleton drafting, use dialogue gists only. After assembly, scan the final output and add `///DLG` tags to the skeleton referencing the exact `src_lines` in the assembled file.
+**When to write `///DLG` tags:** After Phase 2 assembly produces the final `creative_output.md` with known line numbers. During Phase 1 skeleton drafting, use `dialogue=` on `///FRAME` as a short intent label and write full known/allowed spoken turns as immediate `///DIALOGUE:` child tags. After assembly, scan the final output and add `///DLG` tags to the skeleton referencing the exact `src_lines` in the assembled file.
 
 **Dialogue-to-frame contract (read before writing `///DLG` tags):**
 
@@ -678,7 +786,7 @@ At these tiers you MAY introduce new entities, but every new character or locati
 
 Example:
 ```
-///CAST: id=cast_kira_tanaka | name=Kira Tanaka | role=antagonist | gender=female | age=28 | build=athletic | hair=medium,sleek,black | skin=light | clothing=charcoal business suit,red silk scarf,patent heels | clothing_style=corporate | clothing_fabric=wool blend | footwear=patent heels | accessories=red silk scarf | personality=cunning,resourceful,proud | wardrobe=Charcoal wool-blend business suit with sharp lapels, red silk scarf knotted at the throat, patent leather heels | arc=hidden ally -> revealed traitor | state_tags=base
+///CAST: id=cast_kira_tanaka | name=Kira Tanaka | description=Polished corporate antagonist whose controlled presentation masks her turn in the plot. | role=antagonist | gender=female | age=28 | build=athletic | hair=medium,sleek,black | eye=dark brown | skin=light | clothing=charcoal business suit,red silk scarf,patent heels | clothing_style=corporate | clothing_fabric=wool blend | footwear=patent heels | accessories=red silk scarf | personality=cunning,resourceful,proud | wardrobe=Charcoal wool-blend business suit with sharp lapels, red silk scarf knotted at the throat, patent leather heels | arc=hidden ally -> revealed traitor | state_tags=base
 ///ADDITION_JUSTIFICATION: Tier=creative. Kira Tanaka serves as the antagonist foil to the protagonist's arc. Location anchors: scenes 2, 4, 6. Continuity tracking: active. Risk control: preserves the protagonist's existing downfall-and-reckoning arc.
 ```
 
@@ -891,14 +999,18 @@ Before writing final state and exiting, you MUST evaluate your own output. This 
 ### Agent-Specific Checks
 
 **Tag validation checks (NEW — run these first):**
-- Does every character in the skeleton have a `///CAST` tag with all REQUIRED fields (`id`, `name`, `role`, `gender`, `age`, `build`, `hair`, `skin`, `clothing`, `personality`, `wardrobe`)?
+- Does every character in the skeleton have a `///CAST` tag with all REQUIRED fields (`id`, `name`, `description`, `role`, `gender`, `age`, `build`, `hair`, `eye`, `skin`, `clothing`, `personality`, `wardrobe`)?
+- Does every named, addressed, speaking, or staged individual have their own `///CAST` tag? Named characters such as Zane must not appear only in `///SCENE` or `///SCENE_STAGING`; they need a roster entry.
+- Are all `///CAST`, scene `cast=`, and `cast_states=` references atomic individuals? Fail and rewrite any aggregate/plural cast ID such as `cast_reporters`, `cast_team`, `cast_all`, `cast_all_rangers`, `cast_crowd`, `cast_students`, or `cast_guards`.
 - Does every location have a `///LOCATION` tag with all REQUIRED fields (`id`, `name`, `type`, `atmosphere`, `description`)?
+- Does every embedded `//:variants` and `//:sublocations` record have its own `/:description` field?
 - Does every location have at least one `///LOCATION_DIR` tag? Does every direction referenced in a beat have a `///LOCATION_DIR` tag?
 - Does every scene have a `///SCENE` tag with all REQUIRED fields, especially `time_of_day`?
 - Does every scene have a `///SCENE_STAGING` tag with start/mid/end beats for every cast member?
 - Does every cast-visible `///` frame marker include `looking_at:{...}`, `facing_towards:{...}`, and `eye_direction:{...}` fields? Frames without these fields generate with no character blocking guidance. This is a CRITICAL quality failure.
 - Do all `///DLG` tags have valid `src_lines` that reference real line numbers in `creative_output.md`?
 - Do all entity IDs cross-reference correctly? (e.g. `cast` field in `///SCENE` references IDs from `///CAST` tags, `location` references a `///LOCATION` id)
+- Do any scene or staging fields reference a cast ID not declared by a `///CAST` tag? If yes, either add the missing individual cast declaration or remove the reference as background-only. Never solve this by replacing a missing person with a group ID.
 
 **Prose and structural checks:**
 - Does `creative_output.md` cover ALL scenes defined in the skeleton? Every scene in `outline_skeleton.md` must have a corresponding fully-written scene in the final assembly.
@@ -982,10 +1094,11 @@ Your `creative_output.md` is the single authoritative creative work. Everything 
 
 **Your `///` frame markers are the frame manifest.** A deterministic Python parser reads your tags — the `///` count is the frame count. The cast lists, camera directions, dialogue flags, and cast state overrides you embed are pre-populated into the narrative graph. Downstream enrichment fills in composition, lighting, directing, and spatial detail — not decomposition.
 
-**Your `///TAG` blocks in the skeleton are the entity manifest.** The parser extracts `///CAST`, `///LOCATION`, `///LOCATION_DIR`, `///PROP`, `///SCENE`, `///SCENE_STAGING`, and `///DLG` tags to build the complete entity graph. Any missing or malformed tag means a missing entity downstream.
+**Your `///TAG` blocks in the skeleton are the entity manifest.** The parser extracts `///CAST`, `///LOCATION`, `///LOCATION_DIR`, `///PROP`, `///SCENE`, `///SCENE_STAGING`, `///FRAME`, and `///DLG` tags to build the complete entity graph. Any missing or malformed tag means a missing entity downstream.
 
 **For this to work, your output must:**
 - Have a `///CAST` tag for every character with all required fields
+- Keep every cast ID atomic: one persona per ID, no plural/team/crowd cast IDs, and no missing named characters referenced only in scenes
 - Have a `///LOCATION` tag for every location with `///LOCATION_DIR` tags for every direction used
 - Have a `///PROP` tag for every significant prop
 - Have a `///SCENE` tag at the start of every scene in both skeleton and `creative_output.md`

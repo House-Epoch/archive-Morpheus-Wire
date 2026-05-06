@@ -52,6 +52,7 @@ export function SceneOutlineCard({
   const hasExpandedData = Boolean(
     scene.moodKeywords?.length ||
     scene.pacing ||
+    scene.frames?.length ||
     scene.propsPresent?.length ||
     scene.entryConditions ||
     scene.exitConditions ||
@@ -60,6 +61,7 @@ export function SceneOutlineCard({
     scene.stagingPlan,
   );
   const isExpanded = expanded && hasExpandedData;
+  const frameCountLabel = scene.frames?.length ? `${scene.frames.length} frames` : `~${scene.estimatedFrames} frames`;
   const rootClassName = [
     'skeleton-scene',
     'scene-outline-card',
@@ -94,7 +96,7 @@ export function SceneOutlineCard({
               <Focus size={14} />
             </button>
           )}
-          <span className="scene-card-frame-count">~{scene.estimatedFrames} frames</span>
+          <span className="scene-card-frame-count">{frameCountLabel}</span>
           {hasExpandedData && !compact && (
             <button
               type="button"
@@ -165,6 +167,38 @@ export function SceneOutlineCard({
               <span>{scene.exitConditions}</span>
             </div>
           )}
+          {scene.frames?.length && !compact ? (
+            <div className="scene-card-field scene-card-frame-field">
+              <span className="scene-card-label">Frames</span>
+              <div className="scene-card-frame-list">
+                {scene.frames.map((frame) => {
+                  const castList = frame.cast?.map((castId) => {
+                    const variant = frame.castVariants?.[castId];
+                    return `${displayName(castId, names)}${variant ? ` / ${variant}` : ''}`;
+                  }).join(', ');
+                  const propList = frame.props?.map((propId) => displayName(propId, names)).join(', ');
+                  return (
+                    <div key={`${scene.id}-${frame.localFrame}`} className="scene-card-frame-blueprint">
+                      <div className="scene-card-frame-blueprint-top">
+                        <span>Frame {frame.localFrame}</span>
+                        {frame.camera && <span>{frame.camera}</span>}
+                        {frame.shotTypeTag && <span>{frame.shotTypeTag}</span>}
+                        {frame.hasDialogue && <span>dialogue</span>}
+                      </div>
+                      {frame.description && <p>{frame.description}</p>}
+                      {(castList || propList || frame.locationId) && (
+                        <div className="scene-card-frame-blueprint-meta">
+                          {castList && <span>{castList}</span>}
+                          {propList && <span>{propList}</span>}
+                          {frame.locationId && <span>{displayName(frame.locationId, names)}</span>}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
           {scene.continuityNotes && !compact && (
             <div className="scene-card-field">
               <span className="scene-card-label">Continuity</span>

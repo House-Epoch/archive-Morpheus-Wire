@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,6 +29,7 @@ REQUIRED_FRAME_CONTRACT_KEYS = {
     "environment.atmosphere.ambient_motion",
     "background.visible_description",
     "background.background_action",
+    "background.background_sound",
     "background.depth_layers",
     "directing.dramatic_purpose",
     "directing.beat_turn",
@@ -44,8 +46,14 @@ REQUIRED_CAST_CONTRACT_KEYS = {
     "looking_at",
     "facing_direction",
     "eye_direction",
+    "frame_role",
     "emotion",
+    "emotion_intensity",
     "posture",
+    "action",
+    "movement",
+    "acting_cue",
+    "voice_quality",
 }
 
 REQUIRED_PROP_CONTRACT_KEYS = {"condition", "screen_position", "frame_role"}
@@ -79,7 +87,12 @@ CONTROLLED_VALUES: dict[str, set[str]] = {
     "dialogue.coverage": {"none", "primary", "reaction", "listener", "under_dialogue"},
 }
 
-POSTURE_VALUES = {"standing", "sitting", "crouching", "kneeling", "lying", "walking", "running", "leaning", "hunched"}
+POSTURE_VALUES = {
+    "standing", "sitting", "crouching", "kneeling", "lying",
+    "walking", "running", "leaning", "hunched",
+    # Action-oriented postures (mirrors graph.schema.Posture enum).
+    "falling", "striking", "lunging",
+}
 CAST_FRAME_ROLE_VALUES = {"subject", "object", "background", "partial", "referenced"}
 PROP_FRAME_ROLE_VALUES = {"active_held", "active_focal", "passive_present", "transferred", "introduced"}
 DIALOGUE_COVERAGE_TARGET_RATIO = 0.45
@@ -324,6 +337,13 @@ def _is_high_tension_scene(fields: dict[str, str]) -> bool:
     )
 
 
+def _enforce_high_tension_pose_variation() -> bool:
+    # Deprecated: Stage 1 now owns per-frame blocking/facing as canonical
+    # authored state. Phase 2 may fill blanks, but it must not reject repeated
+    # occupied pose/facing signatures and force continuity-breaking rewrites.
+    return False
+
+
 def _primary_pose_signature_for_block(block: _FrameContractBlock, aliases: dict[str, str]) -> str:
     visible_cast_ids, _unknown = _visible_cast_ids_ordered_from_marker(block.frame_marker, aliases)
     if not visible_cast_ids:
@@ -348,7 +368,9 @@ def _primary_pose_signature_for_block(block: _FrameContractBlock, aliases: dict[
         return "no_subject"
     posture = (block.key_values.get(f"cast.{primary}.posture") or "unset_posture").strip()
     facing = (block.key_values.get(f"cast.{primary}.facing_direction") or "unset_facing").strip()
-    return f"{posture}|{facing}"
+    if posture == "unset_posture" and facing == "unset_facing":
+        return "unset_posture|unset_facing"
+    return f"{primary}|{posture}|{facing}"
 
 
 def _resolve_dialogue_anchor_index(
@@ -864,6 +886,47 @@ def collect_phase2_schema_counter_signals(project_dir: str | Path) -> list[Graph
             elif parts[0] == "location":
                 location_fields.setdefault(parts[1], set()).add(".".join(parts[2:]))
 
+        # Bare-name coercion (added 2026-05-03 power-rangers audit run):
+        # the prose REP repeatedly emitted `cast.marvin_crane.posture`
+        # instead of the canonical `cast.cast_marvin_crane.posture`,
+        # creating a convergence-killer where the validator flagged
+        # unknown_cast_id, the LLM "fixed" it but re-emitted the same
+        # bare-prefix pattern, and the issue set never changed →
+        # rep_did_not_converge after 2 unchanged rounds. Resolving
+        # bare names deterministically against the canonical roster
+        # closes the loop: if `marvin_crane` is the unique suffix
+        # match for `cast_marvin_crane`, we re-key to canonical and
+        # the validator no longer raises unknown_cast_id.
+        def _coerce_bare_keys(
+            fields_map: dict[str, set[str]],
+            roster: set[str],
+            prefix: str,
+        ) -> None:
+            if not roster:
+                return
+            # roster ids look like "cast_marvin_crane"; build a
+            # bare→canonical lookup keyed by the suffix-after-prefix.
+            bare_to_canon: dict[str, str] = {}
+            for canon in roster:
+                if canon.startswith(prefix):
+                    bare = canon[len(prefix):]
+                    if bare:
+                        bare_to_canon[bare] = canon
+            for raw_id in list(fields_map.keys()):
+                if raw_id in roster:
+                    continue
+                canon = bare_to_canon.get(raw_id)
+                if canon is None:
+                    continue
+                # Merge into canonical bucket (in case both shapes exist).
+                fields_map.setdefault(canon, set()).update(fields_map.pop(raw_id))
+
+        _coerce_bare_keys(cast_fields, set(cast_ids or set()), "cast_")
+        if prop_ids:
+            _coerce_bare_keys(prop_fields, set(prop_ids), "prop_")
+        if location_ids:
+            _coerce_bare_keys(location_fields, set(location_ids), "loc_")
+
         visible_cast_ids, unknown_marker_cast = _visible_cast_ids_from_marker(block.frame_marker, cast_aliases)
         if len(visible_cast_ids) >= 2 and not block.key_values.get("directing.power_dynamic", "").strip():
             signals.append(
@@ -1053,46 +1116,47 @@ def collect_phase2_schema_counter_signals(project_dir: str | Path) -> list[Graph
     scene_frame_blocks: dict[int, list[_FrameContractBlock]] = {}
     for block in blocks:
         scene_frame_blocks.setdefault(block.scene_number, []).append(block)
-    for scene_number, scene_scene_blocks in sorted(scene_frame_blocks.items()):
-        if not scene_number or len(scene_scene_blocks) < 2:
-            continue
-        scene_id = f"scene_{scene_number:02d}"
-        if not _is_high_tension_scene(scene_metadata.get(scene_id, {})):
-            continue
-        pose_counts: dict[str, int] = {}
-        pose_frames: dict[str, list[int]] = {}
-        for block in scene_scene_blocks:
-            signature = _primary_pose_signature_for_block(block, cast_aliases)
-            if signature in {"no_subject", "unset_posture|unset_facing"}:
+    if _enforce_high_tension_pose_variation():
+        for scene_number, scene_scene_blocks in sorted(scene_frame_blocks.items()):
+            if not scene_number or len(scene_scene_blocks) < 2:
                 continue
-            pose_counts[signature] = pose_counts.get(signature, 0) + 1
-            pose_frames.setdefault(signature, []).append(block.local_frame or 0)
-        if not pose_counts:
-            continue
-        dominant_pose, dominant_count = max(pose_counts.items(), key=lambda item: item[1])
-        pose_ratio = dominant_count / len(scene_scene_blocks)
-        if pose_ratio > HIGH_TENSION_MAX_POSE_RATIO:
-            signals.append(
-                GraphCounterSignal(
-                    scene_number=scene_number,
-                    scene_id=scene_id,
-                    local_frame=None,
-                    severity="hard",
-                    issue_type="high_tension_pose_repetition",
-                    schema_path="cast.*.posture/cast.*.facing_direction",
-                    current_value=(
-                        f"{dominant_pose} reused in {dominant_count}/{len(scene_scene_blocks)} "
-                        f"frames ({pose_ratio:.0%}); local_frames={pose_frames.get(dominant_pose, [])}"
-                    ),
-                    required_value_hint=f"dominant primary pose ratio <= {HIGH_TENSION_MAX_POSE_RATIO:.0%}",
-                    repair_instruction=(
-                        "For this high-tension scene, vary the primary visible cast posture/facing signature "
-                        "across at least one repeated frame before Phase 3. Change the authored frame marker "
-                        "and matching cast.*.posture or cast.*.facing_direction contract field; if the pose "
-                        "must stay physically similar, vary composition.angle or composition.movement too."
-                    ),
+            scene_id = f"scene_{scene_number:02d}"
+            if not _is_high_tension_scene(scene_metadata.get(scene_id, {})):
+                continue
+            pose_counts: dict[str, int] = {}
+            pose_frames: dict[str, list[int]] = {}
+            for block in scene_scene_blocks:
+                signature = _primary_pose_signature_for_block(block, cast_aliases)
+                if signature in {"no_subject", "unset_posture|unset_facing"}:
+                    continue
+                pose_counts[signature] = pose_counts.get(signature, 0) + 1
+                pose_frames.setdefault(signature, []).append(block.local_frame or 0)
+            if not pose_counts:
+                continue
+            dominant_pose, dominant_count = max(pose_counts.items(), key=lambda item: item[1])
+            pose_ratio = dominant_count / len(scene_scene_blocks)
+            if dominant_count > 1 and pose_ratio > HIGH_TENSION_MAX_POSE_RATIO:
+                signals.append(
+                    GraphCounterSignal(
+                        scene_number=scene_number,
+                        scene_id=scene_id,
+                        local_frame=None,
+                        severity="hard",
+                        issue_type="high_tension_pose_repetition",
+                        schema_path="cast.*.posture/cast.*.facing_direction",
+                        current_value=(
+                            f"{dominant_pose} reused in {dominant_count}/{len(scene_scene_blocks)} "
+                            f"frames ({pose_ratio:.0%}); local_frames={pose_frames.get(dominant_pose, [])}"
+                        ),
+                        required_value_hint=f"dominant primary pose ratio <= {HIGH_TENSION_MAX_POSE_RATIO:.0%}",
+                        repair_instruction=(
+                            "For this high-tension scene, vary the primary visible cast posture/facing signature "
+                            "across at least one repeated frame before Phase 3. Change the authored frame marker "
+                            "and matching cast.*.posture or cast.*.facing_direction contract field; if the pose "
+                            "must stay physically similar, vary composition.angle or composition.movement too."
+                        ),
+                    )
                 )
-            )
 
     scene_contract_blocks = _parse_scene_contract_blocks(creative_text)
     story_has_dialogue = (
@@ -1437,12 +1501,16 @@ def build_schema_template_context_by_scene(
             "- Multi-character frames require directing.power_dynamic.",
             "- Non-static composition.movement requires directing.movement_path.",
             "- visual_flow_element=reaction requires directing.reaction_target.",
-            "- Every frame needs authored background action/life through background.background_action, directing.background_life, or environment.atmosphere.ambient_motion.",
+            "- Every frame needs authored background action/life through background.background_action, directing.background_life, or environment.atmosphere.ambient_motion, plus a concrete background.background_sound bed.",
             "- | dlg frames require dialogue.coverage=primary or under_dialogue and suggested_duration long enough for spoken text, capped at 10s.",
             "- Each | dlg parser frame may contain only one primary screenplay speaker turn. If two speakers talk, split them into adjacent | dlg frames, one ///FRAME_CONTRACT per turn.",
             "- reaction/listener/under_dialogue coverage inherits the anchored dialogue node; either set suggested_duration long enough for that dialogue or set coverage=none.",
             "- If a single spoken line estimates above 10s, split it into shorter dialogue turns before graphing.",
-            f"- In high-tension scenes, keep dominant primary pose signatures at or below {HIGH_TENSION_MAX_POSE_RATIO:.0%}; vary posture/facing plus angle/movement where needed.",
+            *(
+                [f"- In high-tension scenes, keep dominant primary pose signatures at or below {HIGH_TENSION_MAX_POSE_RATIO:.0%}; vary posture/facing plus angle/movement where needed."]
+                if _enforce_high_tension_pose_variation()
+                else []
+            ),
             "- If scene entry_state differs from previous scene exit_state for shared cast, add continuity_bridge_from_previous to ///CONTRACT.",
         ]
         contexts[int(scene_number)] = "\n".join(lines)

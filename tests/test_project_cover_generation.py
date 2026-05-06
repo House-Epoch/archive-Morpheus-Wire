@@ -1,0 +1,332 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import asyncio
+from pathlib import Path
+
+from PIL import Image
+
+import run_pipeline
+import server
+import web_gateway
+import workspace_api
+
+
+def _cover_summary() -> dict:
+    return {
+        "projectName": "Power Rangers Rise Of",
+        "tagline": "A city under pressure answers the signal.",
+        "summary": (
+            "Teen heroes discover a threat moving through their city and have "
+            "to align their identities before the first battle breaks open."
+        ),
+        "topEntities": [
+            {"name": "Zane", "entityType": "cast", "frameCount": 8, "description": "red ranger lead"},
+            {"name": "Reporter 1", "entityType": "cast", "frameCount": 2, "description": "newsroom witness"},
+        ],
+    }
+
+
+def test_project_cover_failure_writes_fallback_png_and_meta(tmp_path: Path, monkeypatch) -> None:
+    def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        assert "--size" in cmd
+        assert cmd[cmd.index("--size") + 1] == "portrait_3_4"
+        assert timeout == 900
+        return subprocess.CompletedProcess(cmd, returncode=1, stdout="server unavailable", stderr="")
+
+    monkeypatch.setattr(run_pipeline, "_build_project_cover_summary", lambda project_dir: _cover_summary())
+    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fake_stream_subprocess)
+
+    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False)
+
+    cover_path = tmp_path / "reports" / "project_cover.png"
+    meta_path = tmp_path / "reports" / "project_cover_meta.json"
+
+    assert cover_path.exists()
+    assert cover_path.stat().st_size >= run_pipeline.MIN_VALID_SIZE
+    with Image.open(cover_path) as image:
+        assert image.format == "PNG"
+        assert image.size == (1536, 2048)
+
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    assert meta["imagePath"] == "reports/project_cover.png"
+    assert meta["generationStatus"] == "fallback"
+    assert meta["model"] == "local/fallback-poster"
+    assert "server unavailable" in meta["generationError"]
+
+
+def test_project_cover_timeout_writes_fallback_instead_of_bubbling(tmp_path: Path, monkeypatch) -> None:
+    def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        raise subprocess.TimeoutExpired(cmd, timeout)
+
+    monkeypatch.setattr(run_pipeline, "_build_project_cover_summary", lambda project_dir: _cover_summary())
+    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fake_stream_subprocess)
+
+    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False)
+
+    meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    assert (tmp_path / meta["imagePath"]).exists()
+    assert meta["generationStatus"] == "fallback"
+    assert "timed out" in meta["generationError"]
+
+
+def test_project_cover_meta_stamps_manifest_for_cloud_scaffold(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "project_manifest.json").write_text(json.dumps({"projectName": "Cloud Cover"}), encoding="utf-8")
+
+    def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        return subprocess.CompletedProcess(cmd, returncode=1, stdout="server unavailable", stderr="")
+
+    monkeypatch.setattr(run_pipeline, "_build_project_cover_summary", lambda project_dir: _cover_summary())
+    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fake_stream_subprocess)
+
+    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False)
+
+    manifest = json.loads((tmp_path / "project_manifest.json").read_text(encoding="utf-8"))
+    cover = manifest["project"]["cover"]
+    assert cover["imagePath"] == "reports/project_cover.png"
+    assert cover["summaryPath"] == "reports/project_cover_summary.md"
+    assert cover["metaPath"] == "reports/project_cover_meta.json"
+    assert manifest["project"]["coverImagePath"] == "reports/project_cover.png"
+
+
+def test_phase_three_cover_heal_skips_existing_cover(tmp_path: Path, monkeypatch) -> None:
+    cover_path = tmp_path / "reports" / "project_cover.png"
+    cover_path.parent.mkdir(parents=True)
+    cover_path.write_bytes(b"x" * (run_pipeline.MIN_VALID_SIZE + 1))
+
+    def fail_generate(project_dir: Path, *, dry_run: bool):
+        raise AssertionError("existing cover should not be regenerated")
+
+    monkeypatch.setattr(run_pipeline, "_generate_project_cover_art", fail_generate)
+
+    run_pipeline._ensure_project_cover_art(tmp_path, dry_run=False, reason="test")
+
+    assert cover_path.read_bytes() == b"x" * (run_pipeline.MIN_VALID_SIZE + 1)
+
+
+def test_phase_four_cover_generation_refreshes_existing_generated_cover_with_references(tmp_path: Path, monkeypatch) -> None:
+    cover_path = tmp_path / "reports" / "project_cover.png"
+    cover_path.parent.mkdir(parents=True)
+    cover_path.write_bytes(b"x" * (run_pipeline.MIN_VALID_SIZE + 1))
+    (tmp_path / "reports" / "project_cover_meta.json").write_text(
+        json.dumps({"generationStatus": "fallback", "model": "local/fallback-poster"}),
+        encoding="utf-8",
+    )
+    ref_path = tmp_path / "cast" / "composites" / "cast_mei_composite.png"
+    ref_path.parent.mkdir(parents=True)
+    ref_path.write_bytes(b"reference image")
+
+    def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        assert "--ref-images" in cmd
+        ref_arg = cmd[cmd.index("--ref-images") + 1]
+        assert str(ref_path) in ref_arg
+        out_path = Path(cmd[cmd.index("--out") + 1])
+        Image.new("RGB", (1536, 2048), (20, 30, 40)).save(out_path, format="PNG")
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout="ok", stderr="")
+
+    payload = _cover_summary()
+    payload["topEntities"][0]["imagePath"] = "cast/composites/cast_mei_composite.png"
+    monkeypatch.setattr(run_pipeline, "_build_project_cover_summary", lambda project_dir: payload)
+    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fake_stream_subprocess)
+
+    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False, force_reference_refresh=True)
+
+    meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    assert meta["generationStatus"] == "generated"
+    assert meta["referenceImagePaths"] == ["cast/composites/cast_mei_composite.png"]
+    assert cover_path.stat().st_size >= run_pipeline.MIN_VALID_SIZE
+
+
+def test_project_cover_generation_preserves_user_uploaded_cover(tmp_path: Path, monkeypatch) -> None:
+    cover_path = tmp_path / "reports" / "project_cover.png"
+    cover_path.parent.mkdir(parents=True)
+    original = b"u" * (run_pipeline.MIN_VALID_SIZE + 1)
+    cover_path.write_bytes(original)
+    (tmp_path / "reports" / "project_cover_meta.json").write_text(
+        json.dumps({"generationStatus": "uploaded", "model": "user-upload"}),
+        encoding="utf-8",
+    )
+
+    def fail_generate(*args, **kwargs):
+        raise AssertionError("uploaded cover should not be regenerated")
+
+    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fail_generate)
+
+    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False, force_reference_refresh=True)
+
+    assert cover_path.read_bytes() == original
+
+
+def test_bridge_cover_heal_waits_for_reference_phase(tmp_path: Path, monkeypatch) -> None:
+    project_dir = tmp_path / "owner" / "cover_heal_project"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps({"projectName": "Cover Heal", "phases": {"phase_3": {"status": "complete"}}}),
+        encoding="utf-8",
+    )
+
+    async def noop_touch(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(web_gateway, "get_supabase_persistence", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(web_gateway, "touch_user_project_row", noop_touch)
+
+    healed = asyncio.run(
+        web_gateway._ensure_bridge_project_cover(
+            "cover_heal_project",
+            "owner",
+            project_dir,
+        )
+    )
+
+    assert healed is False
+    assert not (project_dir / "reports" / "project_cover.png").exists()
+
+
+def test_bridge_cover_heal_writes_valid_cover_after_reference_phase(tmp_path: Path, monkeypatch) -> None:
+    project_dir = tmp_path / "owner" / "cover_heal_project"
+    project_dir.mkdir(parents=True)
+    (project_dir / "creative_output").mkdir()
+    (project_dir / "creative_output" / "creative_output.md").write_text(
+        "A neon city faces a coordinated attack while Mei keeps the last signal alive. " * 20,
+        encoding="utf-8",
+    )
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps({"projectName": "Cover Heal", "phases": {"phase_4": {"status": "complete"}}}),
+        encoding="utf-8",
+    )
+    (project_dir / "graph").mkdir()
+    (project_dir / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frames": {"f_001": {"cinematic_tag": {"tag": "wide"}}},
+                "cast": {"cast_mei": {"display_name": "Mei", "description": "poised lead"}},
+                "cast_frame_states": {"cast_mei@f_001": {"cast_id": "cast_mei", "frame_id": "f_001"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    async def noop_touch(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(web_gateway, "get_supabase_persistence", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(web_gateway, "touch_user_project_row", noop_touch)
+
+    healed = asyncio.run(
+        web_gateway._ensure_bridge_project_cover(
+            "cover_heal_project",
+            "owner",
+            project_dir,
+        )
+    )
+
+    cover_path = project_dir / "reports" / "project_cover.png"
+    meta = json.loads((project_dir / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+
+    assert healed is True
+    assert meta["generationStatus"] == "healed_fallback"
+    with Image.open(cover_path) as image:
+        assert image.format == "PNG"
+        assert image.size == (1536, 2048)
+
+
+def test_cover_upload_records_uploaded_meta_and_manifest(tmp_path: Path) -> None:
+    (tmp_path / "project_manifest.json").write_text(json.dumps({"projectName": "Uploaded Cover"}), encoding="utf-8")
+
+    server._record_cover_upload_meta(tmp_path)
+
+    meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    manifest = json.loads((tmp_path / "project_manifest.json").read_text(encoding="utf-8"))
+
+    assert meta["generationStatus"] == "uploaded"
+    assert meta["imagePath"] == "reports/project_cover.png"
+    assert manifest["project"]["cover"]["generationStatus"] == "uploaded"
+    assert manifest["project"]["coverImagePath"] == "reports/project_cover.png"
+
+
+def test_workspace_exposes_cloud_cover_url_after_reference_phase(tmp_path: Path) -> None:
+    project_dir = tmp_path / "cloud_cover_project"
+    project_dir.mkdir()
+    manifest = {
+        "projectName": "Cloud Cover Project",
+        "phases": {
+            "phase_0": {"completedAt": "2026-05-05T00:00:00+00:00"},
+            "phase_4": {"status": "complete"},
+        },
+    }
+
+    summary = workspace_api._build_project_summary(
+        project_dir.name,
+        project_dir,
+        manifest,
+        {},
+        completion_state={4: True},
+    )
+    stats = workspace_api._artifact_stats(project_dir, {}, manifest)
+
+    assert summary["coverImageUrl"] == f"/api/projects/{project_dir.name}/file/reports/project_cover.png"
+    assert stats["projectCoverPresent"] is True
+
+
+def test_bridge_project_summary_prefers_world_description(tmp_path: Path) -> None:
+    project_dir = tmp_path / "bridge_world_summary"
+    (project_dir / "source_files").mkdir(parents=True)
+    (project_dir / "reports").mkdir()
+    (project_dir / "graph").mkdir()
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Bridge World Summary",
+                "phases": {"phase_0": {"completedAt": "2026-05-05T00:00:00+00:00"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (project_dir / "source_files" / "onboarding_config.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Bridge World Summary",
+                "extraDetails": "Uploaded source text should not fill the project selection summary.",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (project_dir / "reports" / "project_cover_meta.json").write_text(
+        json.dumps({"summary": "Cover summary should be a fallback only."}),
+        encoding="utf-8",
+    )
+    (project_dir / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "world": {
+                    "world_description": "A lantern city drama about freedom earned through wit and patience.",
+                    "culture": "Courtesan houses, formal Go wagers, and flower tending shape the story.",
+                    "era": "ancient china",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    summary = web_gateway._build_project_summary_from_dir(project_dir.name, project_dir)
+
+    assert summary["description"].startswith("A lantern city drama")
+    assert "Uploaded source text" not in summary["description"]
+    assert "Cover summary" not in summary["description"]
+
+
+def test_workspace_counts_cloud_prompt_artifacts_after_phase_three(tmp_path: Path) -> None:
+    project_dir = tmp_path / "cloud_prompt_project"
+    project_dir.mkdir()
+    manifest = {
+        "phases": {"phase_3": {"status": "complete"}},
+        "frames": [{"frameId": "f_001"}, {"frameId": "f_002"}],
+    }
+
+    stats = workspace_api._artifact_stats(project_dir, {}, manifest)
+
+    assert stats["frameCount"] == 2
+    assert stats["imagePromptCount"] == 2
+    assert stats["videoPromptCount"] == 2

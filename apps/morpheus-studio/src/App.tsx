@@ -10,6 +10,7 @@ import { AuthActionPage } from './components/AuthActionPage';
 import { InvitationPage } from './components/InvitationPage';
 import { LoadingScreen } from './components/LoadingScreen';
 import { TutorialOverlay } from './components/TutorialOverlay';
+import { NewsMorePage } from './components/NewsMorePage';
 
 // Surfaces a typical authed home view doesn't need at first paint
 // are split into async chunks so the home cold-start ships ~200-300 KB
@@ -56,7 +57,7 @@ import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthView
 import './App.css';
 
 type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password' | 'invite';
-type AppSurface = 'studio' | 'team_console' | 'landing';
+type AppSurface = 'studio' | 'team_console' | 'landing' | 'news_more';
 
 function formatAuthRedirectError() {
   const location = readAuthLocationState();
@@ -153,6 +154,9 @@ function readSurfaceFromLocation(): AppSurface {
   if (surface === 'landing') {
     return 'landing';
   }
+  if (surface === 'news-more') {
+    return 'news_more';
+  }
   return 'studio';
 }
 
@@ -165,6 +169,8 @@ function writeSurfaceToLocation(surface: AppSurface, replace = false) {
     url.searchParams.set('surface', 'team-console');
   } else if (surface === 'landing') {
     url.searchParams.set('surface', 'landing');
+  } else if (surface === 'news_more') {
+    url.searchParams.set('surface', 'news-more');
   } else {
     url.searchParams.delete('surface');
   }
@@ -188,11 +194,13 @@ function StudioRuntime({
   viewer,
   onOpenTeamConsole,
   onOpenLanding,
+  onOpenNewsMore,
   onSignOut,
 }: {
   viewer: AuthViewerState;
   onOpenTeamConsole(): void;
   onOpenLanding(): void;
+  onOpenNewsMore(): void;
   onSignOut(): void;
 }) {
   const {
@@ -232,14 +240,23 @@ function StudioRuntime({
         }
 
         const bridgeProjects = projectPage.items;
-        setProjects(bridgeProjects);
+        const isTransientOnboardingProject =
+          Boolean(currentProjectId && currentProject && currentView === 'onboarding') &&
+          ['onboarding', 'draft'].includes(String(currentProjectStatus || '').toLowerCase());
+        const reconciledProjects =
+          isTransientOnboardingProject &&
+          currentProject &&
+          !bridgeProjects.some((project) => project.id === currentProjectId)
+            ? [currentProject, ...bridgeProjects]
+            : bridgeProjects;
+        setProjects(reconciledProjects);
 
         const persistedStillValid = currentProjectId
-          ? bridgeProjects.some((project) => project.id === currentProjectId)
+          ? reconciledProjects.some((project) => project.id === currentProjectId)
           : false;
 
         const persistedProject = currentProjectId
-          ? bridgeProjects.find((project) => project.id === currentProjectId) || null
+          ? reconciledProjects.find((project) => project.id === currentProjectId) || null
           : null;
 
         if (persistedProject && persistedStillValid) {
@@ -358,6 +375,7 @@ function StudioRuntime({
           viewer={viewer}
           onOpenTeamConsole={onOpenTeamConsole}
           onOpenLanding={onOpenLanding}
+          onOpenNewsMore={onOpenNewsMore}
           onStartTour={handleStartTour}
           onSignOut={onSignOut}
         />
@@ -369,7 +387,7 @@ function StudioRuntime({
       />
 
       <main className={`main-content ${showNavigation ? '' : 'without-navigation'}`.trim()}>
-        {currentView === 'home' && <HomeScreen />}
+        {currentView === 'home' && <HomeScreen onOpenNewsMore={onOpenNewsMore} />}
         {currentView === 'onboarding' && <OnboardingWizard />}
         {currentView === 'project' && (
           <Suspense fallback={<LoadingScreen message="Loading workspace…" />}>
@@ -699,7 +717,7 @@ function App() {
   const moveToSurface = (nextSurface: AppSurface, replace = false) => {
     setSurface(nextSurface);
     writeSurfaceToLocation(nextSurface, replace);
-    if (nextSurface === 'landing' && typeof window !== 'undefined') {
+    if ((nextSurface === 'landing' || nextSurface === 'news_more') && typeof window !== 'undefined') {
       window.requestAnimationFrame(() => {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
@@ -1089,6 +1107,17 @@ function App() {
       );
     }
 
+    if (surface === 'news_more') {
+      return (
+        <NewsMorePage
+          viewer={bootstrap.viewer}
+          supportEmail={supportEmail}
+          onBack={() => moveToSurface('studio')}
+          onOpenLanding={() => moveToSurface('landing')}
+        />
+      );
+    }
+
     if (surface === 'team_console' && bootstrap.viewer.canSeeAdminPanel) {
       return (
         <Suspense fallback={<LoadingScreen message="Loading Team Console…" />}>
@@ -1111,6 +1140,7 @@ function App() {
         viewer={bootstrap.viewer}
         onOpenTeamConsole={() => moveToSurface('team_console')}
         onOpenLanding={() => moveToSurface('landing')}
+        onOpenNewsMore={() => moveToSurface('news_more')}
         onSignOut={() => {
           void resetAccessFlow();
         }}

@@ -8,6 +8,7 @@ interface ProjectDirectoryProps {
   supportEmail: string;
   selectedProjectId: string | null;
   onSelectProject(projectId: string): void;
+  onOpenNewsMore(): void;
   onOpenAdminConsole?(): void;
 }
 
@@ -40,6 +41,7 @@ export function ProjectDirectory({
   supportEmail,
   selectedProjectId,
   onSelectProject,
+  onOpenNewsMore,
   onOpenAdminConsole,
 }: ProjectDirectoryProps) {
   const [showAll, setShowAll] = useState(false);
@@ -75,6 +77,14 @@ export function ProjectDirectory({
           </p>
         </div>
         <div className="project-directory-actions">
+          <button
+            className="secondary-button project-directory-action"
+            data-guide-id="directory-news-more"
+            type="button"
+            onClick={onOpenNewsMore}
+          >
+            News &amp; More
+          </button>
           {viewer.canSeeAdminPanel && onOpenAdminConsole ? (
             <button
               className="secondary-button project-directory-action"
@@ -153,6 +163,10 @@ export function ProjectDirectory({
               Support channel:
               <a href={`mailto:${supportEmail}`}>{supportEmail}</a>
             </div>
+            <button className="directory-news-link" type="button" onClick={onOpenNewsMore}>
+              <span>News &amp; More</span>
+              <strong>Release notes, access updates, and project help</strong>
+            </button>
           </aside>
         </div>
       ) : (

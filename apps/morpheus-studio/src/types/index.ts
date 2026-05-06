@@ -64,6 +64,16 @@ export interface CreativeConcept {
   synopsis: string;
   tone: string;
   genre: string;
+  sourceText?: string;
+  sourceDocuments?: SourceDocument[];
+}
+
+export interface SourceDocument {
+  name: string;
+  path: string;
+  size: number;
+  text: string;
+  truncated?: boolean;
 }
 
 export interface CreativeOutlineSummary {
@@ -106,9 +116,41 @@ export interface SkeletonPlan {
   totalScenes: number;
   estimatedDuration: number;
   markdown?: string;
+  outlineSections?: OutlineSection[];
   summary?: CreativeOutlineSummary;
   bible?: CreativeOutlineBible;
   scenePacks?: ScenePack[];
+}
+
+export interface OutlineFrame {
+  localFrame: number;
+  frameId?: string;
+  description?: string;
+  camera?: string;
+  shotTypeTag?: string;
+  shotDescription?: string;
+  backgroundVisualDescription?: string;
+  sfxDescription?: string;
+  atmosphericSoundDescription?: string;
+  lighting?: string;
+  emotion?: string;
+  locationId?: string;
+  cast?: string[];
+  castVisible?: Record<string, unknown>[];
+  castVariants?: Record<string, string>;
+  props?: string[];
+  propVisible?: Record<string, unknown>[];
+  hasDialogue?: boolean;
+  dialogue?: string;
+  dialogueLines?: Record<string, unknown>[];
+  blocking?: string;
+  source?: string;
+}
+
+export interface OutlineSection {
+  title: string;
+  kind: 'summary' | 'beats' | 'cast' | 'locations' | 'props' | 'setting' | string;
+  items: Record<string, unknown>[];
 }
 
 export interface StagingBeatData {
@@ -141,6 +183,7 @@ export interface Scene {
   tensionScore?: number | null;
   stagingPlan?: Record<string, StagingBeatData> | null;
   scenePack?: ScenePack | null;
+  frames?: OutlineFrame[];
 }
 
 export interface CastStateVariant {
@@ -275,9 +318,21 @@ export interface SceneGraphNode {
 
 export interface FrameGraphNode {
   scene_id?: string | null;
+  parent_beat_id?: string | null;
   narrative_beat?: string | null;
   source_text?: string | null;
   action_summary?: string | null;
+  cast_visible?: Record<string, unknown>[] | null;
+  cast_ids?: string[] | null;
+  prop_visible?: Record<string, unknown>[] | null;
+  prop_ids?: string[] | null;
+  dialogue?: Record<string, unknown>[] | null;
+  background_visual_description?: string | null;
+  sfx_description?: string | null;
+  atmospheric_sound_description?: string | null;
+  shot_description?: string | null;
+  lighting?: string | null;
+  emotion?: string | null;
   background?: ({ camera_facing?: string | null } & Record<string, unknown>) | null;
   composition?: ({
     shot?: string | null;
@@ -334,6 +389,15 @@ export interface SelectedItem {
   name: string;
 }
 
+export interface AgentFocusItem {
+  type: string;
+  id: string;
+  name: string;
+  context?: string;
+  editSectionType?: string;
+  editEntityId?: string;
+}
+
 export interface TimelineSegment {
   id: string;
   frames: TimelineFrame[];
@@ -354,11 +418,7 @@ export interface AgentMessage {
     resolved?: boolean;
     projectId?: string;
   };
-  focusTarget?: {
-    type: 'entity' | 'scene' | 'frame' | 'storyboard' | 'cast' | 'location' | 'prop';
-    id: string;
-    name: string;
-  };
+  focusTarget?: AgentFocusItem;
   attachments?: AgentMessageAttachment[];
 }
 
@@ -413,6 +473,7 @@ export interface WorkerSubProgress {
     | 'frames_composed'
     | 'clips_rendered'
     | 'failure'
+    | 'paused'
     | 'stalled'
     | string; // future-proof — allow unknown kinds to forward-compat
   done?: number;
@@ -420,6 +481,8 @@ export interface WorkerSubProgress {
   // Failure sentinel fields (kind === 'failure').
   retryable?: boolean;
   lastFailureMessage?: string;
+  // Paused sentinel field (kind === 'paused') — user-cancel last message.
+  lastMessage?: string;
   // Stalled sentinel field (kind === 'stalled').
   stalledForSeconds?: number;
 }
@@ -431,7 +494,10 @@ export interface WorkerStatus {
   // worker hasn't claimed it yet. UI renders a "Waiting in queue"
   // placeholder (with queue position) instead of a progress bar, so a
   // queued job doesn't mislead the user into thinking work is happening.
-  status: 'queued' | 'idle' | 'running' | 'complete' | 'error';
+  // 'paused' = user-initiated stop (cancel_requested). Distinct from
+  // 'error' which is a real failure. The UI renders paused in yellow
+  // with a Resume CTA; error is red with Retry.
+  status: 'queued' | 'idle' | 'running' | 'complete' | 'error' | 'paused';
   progress: number;
   message: string;
   targetPhase?: number;
@@ -534,6 +600,18 @@ export interface PipelineBlockedRecord {
   source?: 'manifest' | 'inferred_from_artifacts';
 }
 
+// AUDIT-2 follow-up: surfaces stale-schema state so the studio can render
+// an Update notification when era + cultural_grounding (or future schema
+// additions) exist in outline_skeleton.md but haven't been lifted onto the
+// structured graph nodes. The user has no shell access — the Update button
+// hits POST /api/projects/{id}/schema/refresh to apply server-side.
+export interface SchemaUpdateRecord {
+  stale: boolean;
+  kinds?: string[];
+  counts?: { cast?: number; locations?: number; props?: number };
+  summary?: string;
+}
+
 export interface WorkspaceSnapshot {
   project: Project;
   creativeConcept: CreativeConcept;
@@ -547,6 +625,7 @@ export interface WorkspaceSnapshot {
   messages: AgentMessage[];
   workflow?: WorkflowState;
   pipelineBlocked?: PipelineBlockedRecord | null;
+  schemaUpdate?: SchemaUpdateRecord | null;
   reports?: WorkspaceReports;
 }
 

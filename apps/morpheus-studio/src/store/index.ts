@@ -17,6 +17,7 @@ import type {
   TabType,
   VideoExport,
   SelectedItem,
+  AgentFocusItem,
   WorkflowState,
 } from '../types';
 
@@ -96,8 +97,8 @@ interface MorpheusState {
   addMessage: (message: Omit<AgentMessage, 'id' | 'timestamp'>) => void;
   updateMessage: (id: string, updater: (message: AgentMessage) => AgentMessage) => void;
   resolveCheckpoint: (messageId: string) => void;
-  focusedItem: { type: string; id: string; name: string } | null;
-  setFocusedItem: (item: { type: string; id: string; name: string } | null) => void;
+  focusedItem: AgentFocusItem | null;
+  setFocusedItem: (item: AgentFocusItem | null) => void;
 
   // Conversations (multi-thread chat per project, LLM-standard pattern).
   conversations: import('../services/api').ChatConversationSummary[];
@@ -129,6 +130,10 @@ interface MorpheusState {
   // Mirrors the backend's WorkspaceSnapshot.pipelineBlocked field — see
   // workspace_api.derive_pipeline_blocked. Null when the pipeline isn't blocked.
   pipelineBlocked: import('../types').PipelineBlockedRecord | null;
+  // Mirrors WorkspaceSnapshot.schemaUpdate. Null/{stale:false} when the
+  // graph is on-spec; carries counts + summary when fields exist in the
+  // outline but haven't been lifted onto the structured nodes (AUDIT-2).
+  schemaUpdate: import('../types').SchemaUpdateRecord | null;
   hydrateWorkspace: (snapshot: {
     project: Project;
     creativeConcept: CreativeConcept;
@@ -142,6 +147,7 @@ interface MorpheusState {
     messages?: AgentMessage[];
     workflow?: WorkflowState;
     pipelineBlocked?: import('../types').PipelineBlockedRecord | null;
+    schemaUpdate?: import('../types').SchemaUpdateRecord | null;
     reports?: {
       projectReport?: string | null;
       videoPromptProjection?: string | null;
@@ -174,9 +180,9 @@ interface MorpheusState {
   setMobileView: (view: 'chat' | 'details') => void;
   isTimelineTrayOpen: boolean;
   setIsTimelineTrayOpen: (open: boolean) => void;
-  highlightedItem: { type: string; id: string; name: string } | null;
-  setHighlightedItem: (item: { type: string; id: string; name: string } | null) => void;
-  injectFocusToChat: (item: { type: string; id: string; name: string }) => void;
+  highlightedItem: AgentFocusItem | null;
+  setHighlightedItem: (item: AgentFocusItem | null) => void;
+  injectFocusToChat: (item: AgentFocusItem) => void;
   
   // Multi-select State (Shift+Click)
   selectedItems: SelectedItem[];
@@ -459,6 +465,7 @@ export const useMorpheusStore = create<MorpheusState>()(
       workflow: { approvals: {}, changeRequests: [] },
       setWorkflow: (workflow) => set({ workflow }),
       pipelineBlocked: null,
+      schemaUpdate: null,
       reports: {},
       hydrateWorkspace: (snapshot) => {
         set((state) => ({
@@ -504,6 +511,10 @@ export const useMorpheusStore = create<MorpheusState>()(
             snapshot.pipelineBlocked === undefined
               ? state.pipelineBlocked
               : snapshot.pipelineBlocked,
+          schemaUpdate:
+            snapshot.schemaUpdate === undefined
+              ? state.schemaUpdate
+              : snapshot.schemaUpdate,
           reports: snapshot.reports || {},
         }));
         // Fire a background preload pass for every entity/storyboard/timeline

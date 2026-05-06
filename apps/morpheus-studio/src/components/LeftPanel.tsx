@@ -1,37 +1,28 @@
 import { useMorpheusStore } from '../store';
-import { 
-  FileText, 
-  Scroll, 
-  Users, 
-  MapPin, 
-  Package, 
-  LayoutGrid, 
+import {
+  Users,
+  MapPin,
+  Package,
+  LayoutGrid,
   Play,
   Check,
   Clock,
-  AlertCircle
+  AlertCircle,
 } from 'lucide-react';
-import type { TabType, Entity } from '../types';
-import { SceneOutlineCard } from './SceneOutlineCard';
-
-const tabs: { id: TabType; label: string; icon: React.ElementType }[] = [
-  { id: 'outline', label: 'Outline', icon: FileText },
-  { id: 'script', label: 'Script', icon: Scroll },
-  { id: 'cast', label: 'Cast', icon: Users },
-  { id: 'locations', label: 'Locations', icon: MapPin },
-  { id: 'props', label: 'Props', icon: Package },
-  { id: 'storyboard', label: 'Storyboard', icon: LayoutGrid },
-  { id: 'video', label: 'Video', icon: Play },
-];
+import type { Entity } from '../types';
+import { PROJECT_TABS, isTabPopulated, tabUnlockHint } from '../lib/projectTabs';
 
 export function LeftPanel() {
-  const { 
-    activeTab, 
-    setActiveTab, 
-    entities, 
+  const {
+    activeTab,
+    setActiveTab,
+    entities,
     storyboardFrames,
+    timelineFrames,
+    scriptText,
     currentProject,
     skeletonPlan,
+    reports,
   } = useMorpheusStore();
 
   // Cast panel includes both base cast members and their per-state-tag
@@ -61,25 +52,18 @@ export function LeftPanel() {
 
   const renderContent = () => {
     switch (activeTab) {
-      case 'outline':
+      case 'outline': {
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div className="skeleton-viewer">
-              {skeletonPlan ? (
-                skeletonPlan.scenes.map((scene) => (
-                  <SceneOutlineCard key={scene.id} scene={scene} entities={entities} compact />
-                ))
-              ) : (
-                <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>
-                  <p>No outline generated yet.</p>
-                  <p style={{ fontSize: '13px', marginTop: '8px' }}>
-                    The agent will create a scene breakdown based on your concept.
-                  </p>
-                </div>
-              )}
+          <div className="left-idea-summary">
+            <p>{currentProject?.description || 'Project idea will appear here.'}</p>
+            <div>
+              <span>{cast.length} cast</span>
+              <span>{locations.length} locations</span>
+              <span>{props.length} props</span>
             </div>
           </div>
         );
+      }
 
       case 'script':
         return (
@@ -455,13 +439,39 @@ export function LeftPanel() {
       </div>
       
       <div className="tabs-container">
-        {tabs.map((tab) => {
+        {PROJECT_TABS.map((tab) => {
           const Icon = tab.icon;
+          // Tabs whose upstream phase hasn't produced content yet
+          // render muted AND disabled, so the user can see the
+          // upcoming step in the bar but cannot click into an empty
+          // surface. The active tab keeps its bright treatment even
+          // if it momentarily de-populates (e.g. mid-resync) so the
+          // current view doesn't visually flicker.
+          const populated = isTabPopulated(tab.id, {
+            skeletonPlan,
+            scriptText,
+            cast,
+            locations,
+            props,
+            storyboardFrames,
+            timelineFrames,
+            finalExport: reports?.finalExport ?? null,
+          });
+          const isActive = activeTab === tab.id;
+          const interactive = populated || isActive;
+          const className = `tab${isActive ? ' active' : ''}${interactive ? '' : ' is-muted'}`;
           return (
             <button
               key={tab.id}
-              className={`tab ${activeTab === tab.id ? 'active' : ''}`}
-              onClick={() => setActiveTab(tab.id)}
+              type="button"
+              className={className}
+              onClick={() => {
+                if (interactive) setActiveTab(tab.id);
+              }}
+              disabled={!interactive}
+              aria-disabled={!interactive}
+              data-populated={populated ? 'true' : 'false'}
+              title={interactive ? tab.label : tabUnlockHint(tab.id)}
             >
               <Icon size={12} style={{ marginRight: '4px', display: 'inline' }} />
               {tab.label}

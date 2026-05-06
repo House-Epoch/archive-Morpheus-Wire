@@ -53,11 +53,24 @@ TAGGED_DIRS = {
 # Directories that must NEVER be tagged (scene frames, storyboards, etc.)
 NEVER_TAG_DIRS = {
     frame_composed_dir(),
+    f"{cast_composites_dir()}/group_refs",
     "frames/storyboards",
     "frames/prompts",
     "video/prompts",
     "video/rendered",
 }
+
+
+def _is_never_tag_path(project_dir: Path, image_path: Path) -> bool:
+    try:
+        rel = image_path.relative_to(project_dir).as_posix()
+    except ValueError:
+        return False
+    for blocked in NEVER_TAG_DIRS:
+        blocked_norm = str(blocked).strip("/")
+        if rel == blocked_norm or rel.startswith(f"{blocked_norm}/"):
+            return True
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -334,12 +347,8 @@ def tag_all_project_images(project_dir: Path) -> tuple[int, set[str]]:
             continue
         for img_path in sorted(dir_path.glob("*.png")) + sorted(dir_path.glob("*.jpg")):
             # Safety: verify path is not in a forbidden directory
-            try:
-                rel = img_path.relative_to(project_dir)
-                if any(str(rel).startswith(blocked) for blocked in NEVER_TAG_DIRS):
-                    continue
-            except ValueError:
-                pass
+            if _is_never_tag_path(project_dir, img_path):
+                continue
             label = resolve_label(img_path, entity_type, project_dir)
             if tag_image(img_path, label, project_dir=project_dir):
                 tagged_paths.add(str(img_path))
@@ -432,10 +441,8 @@ def start_tag_watcher(project_dir: Path) -> "Observer | None":
             if path.suffix.lower() not in (".png", ".jpg", ".jpeg"):
                 return False
             try:
-                rel = path.relative_to(self.proj_dir)
-                for blocked in NEVER_TAG_DIRS:
-                    if str(rel).startswith(blocked):
-                        return False
+                if _is_never_tag_path(self.proj_dir, path):
+                    return False
             except ValueError:
                 pass
             return True

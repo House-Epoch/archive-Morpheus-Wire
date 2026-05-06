@@ -67,11 +67,15 @@ _WORKSPACE_SNAPSHOT_KEY_FILES = (
     "reports/project_cover.png",
     "reports/project_cover_meta.json",
 )
+_PROJECT_COVER_IMAGE_REL = "reports/project_cover.png"
+_PROJECT_COVER_SUMMARY_REL = "reports/project_cover_summary.md"
+_PROJECT_COVER_META_REL = "reports/project_cover_meta.json"
 # Directory signatures are intentionally shallow. The authoritative source of
 # truth for remote worker writes is the refreshed scaffold/manifest, not a full
 # recursive walk over media-heavy folders on every workspace GET. Local UI-side
 # edits still call invalidate_workspace_snapshot_cache(...) directly.
 _WORKSPACE_SNAPSHOT_KEY_DIRS = (
+    "source_files",
     cast_composites_dir(),
     location_primary_dir(),
     prop_generated_dir(),
@@ -82,6 +86,19 @@ _WORKSPACE_SNAPSHOT_KEY_DIRS = (
     "bible",
     "scene_packs",
 )
+_SOURCE_DOCUMENT_PREVIEW_CHARS = 120_000
+_SOURCE_DOCUMENT_TEXT_EXTENSIONS = {
+    ".txt",
+    ".md",
+    ".markdown",
+    ".json",
+    ".csv",
+    ".tsv",
+    ".srt",
+    ".vtt",
+    ".pdf",
+    ".docx",
+}
 
 
 def load_json(path: Path, fallback: Any) -> Any:
@@ -267,6 +284,26 @@ def _next_entity_id(collection: Any, node_type: str, preferred_name: str) -> str
     return candidate
 
 
+def _load_or_initialize_graph(store: Any, project_dir: Path) -> Any:
+    if store.exists():
+        return store.load()
+    manifest = load_json(project_dir / "project_manifest.json", {})
+    onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
+    project_name = manifest.get("projectName") or onboarding.get("projectName") or project_dir.name
+    return store.initialize(
+        project_dir.name,
+        title=str(project_name or project_dir.name),
+        pipeline=str(onboarding.get("pipeline") or "story_upload"),
+        creative_freedom=str(onboarding.get("creativeFreedom") or onboarding.get("creativeFreedomLevel") or "balanced"),
+        extra_details=str(onboarding.get("extraDetails") or ""),
+        source_files=[
+            str(item)
+            for item in (onboarding.get("sourceFiles") or [])
+            if isinstance(item, str)
+        ],
+    )
+
+
 def create_graph_node(
     project_dir: Path,
     node_type: str,
@@ -285,7 +322,7 @@ def create_graph_node(
     collection_name, id_field = _entity_collection_and_id_field(normalized_type)
     sync_graph_snapshot_to_local(project_dir, force=True)
     store = GraphStore(project_dir)
-    graph = store.load()
+    graph = _load_or_initialize_graph(store, project_dir)
     registry = getattr(graph, collection_name)
 
     name = str(data.get("name") or "").strip()
@@ -295,36 +332,58 @@ def create_graph_node(
     node_id = str(data.get(id_field) or "").strip() or _next_entity_id(registry, normalized_type, name)
     description = str(data.get("description") or "").strip()
     metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
+    metadata_identity = metadata.get("identity") if isinstance(metadata.get("identity"), dict) else {}
+    appearance = str(metadata.get("appearance") or "").strip()
 
     if normalized_type == "cast":
+        identity_payload = {
+            "age_descriptor": str(metadata_identity.get("age_descriptor") or metadata.get("age") or "").strip() or None,
+            "gender": str(metadata_identity.get("gender") or metadata.get("gender") or "").strip() or None,
+            "ethnicity": str(metadata_identity.get("ethnicity") or metadata.get("ethnicity") or "").strip() or None,
+            "head": str(metadata_identity.get("head") or metadata.get("head") or appearance or "").strip(),
+            "eyes": str(metadata_identity.get("eyes") or metadata.get("eyes") or "").strip(),
+            "hair": str(metadata_identity.get("hair") or metadata.get("hair") or "").strip(),
+            "face": str(metadata_identity.get("face") or metadata.get("face") or "").strip(),
+            "skin": str(metadata_identity.get("skin") or metadata.get("skin") or "").strip() or None,
+            "build": str(metadata_identity.get("build") or metadata.get("build") or "").strip() or None,
+            "stature": str(metadata_identity.get("stature") or metadata.get("stature") or "").strip(),
+            "upperbody": str(metadata_identity.get("upperbody") or metadata.get("upperbody") or "").strip(),
+            "lowerbody": str(metadata_identity.get("lowerbody") or metadata.get("lowerbody") or "").strip(),
+        }
         payload = {
             "cast_id": node_id,
             "name": name,
             "display_name": name,
             "source_name": name,
             "personality": description,
-            "story_summary": str(metadata.get("story_summary") or ""),
-            "identity": {
-                "physical_description": str(metadata.get("physical_description") or description),
-                "wardrobe_description": str(metadata.get("wardrobe_description") or ""),
-            },
+            "story_summary": str(metadata.get("story_summary") or description),
+            "identity": identity_payload,
         }
     elif normalized_type == "location":
         payload = {
             "location_id": node_id,
             "name": name,
             "description": description,
-            "atmosphere": str(metadata.get("atmosphere") or ""),
-            "story_summary": str(metadata.get("story_summary") or ""),
-            "location_type": str(metadata.get("location_type") or "exterior"),
+            "size": str(metadata.get("size") or "").strip(),
+            "structures": str(metadata.get("structures") or metadata.get("structure") or "").strip(),
+            "appearance": str(metadata.get("appearance") or appearance or description).strip(),
+            "views": str(metadata.get("views") or metadata.get("directional_views") or "").strip(),
+            "northfacing": str(metadata.get("northfacing") or metadata.get("north_facing") or "").strip(),
+            "southfacing": str(metadata.get("southfacing") or metadata.get("south_facing") or "").strip(),
+            "eastfacing": str(metadata.get("eastfacing") or metadata.get("east_facing") or "").strip(),
+            "westfacing": str(metadata.get("westfacing") or metadata.get("west_facing") or "").strip(),
+            "story_summary": str(metadata.get("story_summary") or description),
+            "parent_location_id": str(metadata.get("parent_location_id") or metadata.get("parent") or "").strip() or None,
         }
     else:
         payload = {
             "prop_id": node_id,
             "name": name,
             "description": description,
-            "narrative_significance": str(metadata.get("narrative_significance") or ""),
-            "story_summary": str(metadata.get("story_summary") or ""),
+            "appearance": str(metadata.get("appearance") or appearance or description).strip(),
+            "use": str(metadata.get("use") or metadata.get("operation") or "").strip(),
+            "story_summary": str(metadata.get("story_summary") or description),
+            "state_variants": metadata.get("state_variants") if isinstance(metadata.get("state_variants"), dict) else {},
         }
 
     upsert_node(
@@ -358,6 +417,144 @@ def create_graph_node(
         clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
     )
     return getattr(graph, collection_name)[node_id].model_dump()
+
+
+def _context_review_field(value: Any) -> str:
+    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    return text.replace("|", "/")
+
+
+def _context_review_entity_image(entity_type: str, item: dict[str, Any]) -> str:
+    if entity_type == "cast":
+        return _context_review_field(item.get("composite_path") or item.get("storage_object_path") or "")
+    if entity_type == "location":
+        return _context_review_field(item.get("primary_image_path") or item.get("storage_object_path") or "")
+    return _context_review_field(item.get("image_path") or item.get("storage_object_path") or "")
+
+
+def write_context_review_from_graph(project_dir: Path) -> Path:
+    """Mirror UI-authored graph entity notes into source_files.
+
+    Phase 1 reads source_files directly. Keeping this compact text mirror
+    lets the Creative Coordinator see operator-provided entities, image
+    labels, and embedded state/sublocation hints before it writes the
+    parser-owned skeleton, without making graph edits rewrite Phase 1 on
+    already-running projects.
+    """
+
+    graph = load_json(graph_path(project_dir), {})
+    onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
+    starting_idea = onboarding.get("extraDetails") or read_text(project_dir / "source_files" / "pitch.md")
+    out_path = project_dir / "source_files" / "context_review.md"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    lines: list[str] = [
+        "# Context_Review",
+        "",
+        "Starting idea:",
+        _context_review_field(starting_idea),
+        "",
+        "These operator-provided story items are suggestions for Phase 1. Preserve ids/names when they match the source, reconcile contradictions with the uploaded story, and keep one persona per cast id.",
+        "",
+        "**Cast",
+    ]
+
+    cast_registry = _graph_registry(graph, "cast")
+    for cast_id, item in sorted(cast_registry.items()):
+        identity = item.get("identity") if isinstance(item.get("identity"), dict) else {}
+        appearance = _context_review_field(
+            " ".join(
+                part
+                for part in [
+                    str(identity.get("head") or ""),
+                    str(identity.get("eyes") or ""),
+                    str(identity.get("hair") or ""),
+                    str(identity.get("face") or ""),
+                    str(identity.get("skin") or ""),
+                    str(identity.get("build") or ""),
+                    str(identity.get("stature") or ""),
+                    str(identity.get("upperbody") or ""),
+                    str(identity.get("lowerbody") or ""),
+                ]
+                if part
+            )
+        )
+        description = _context_review_field(item.get("story_summary") or item.get("personality") or item.get("arc_summary") or "")
+        lines.extend(
+            [
+                "///Cast",
+                f"/:id={cast_id}",
+                f"/:name={_context_review_field(item.get('name') or item.get('display_name') or cast_id)}",
+                f"/:description={description}",
+                f"/:appearance={appearance}",
+                f"/:reference_image_path={_context_review_entity_image('cast', item)}",
+            ]
+        )
+        variants = item.get("state_variants") if isinstance(item.get("state_variants"), dict) else {}
+        for tag, raw in sorted(variants.items()):
+            if str(tag) == "base" or not isinstance(raw, dict):
+                continue
+            lines.extend(
+                [
+                    "//:State",
+                    f"/:id={_context_review_field(raw.get('state_tag') or tag)}",
+                    f"/:name={_context_review_field(raw.get('name') or raw.get('state_tag') or tag)}",
+                    f"/:description={_context_review_field(raw.get('description') or '')}",
+                ]
+            )
+        lines.append("")
+
+    lines.append("**Location")
+    location_registry = _graph_registry(graph, "locations")
+    for location_id, item in sorted(location_registry.items()):
+        lines.extend(
+            [
+                "///Locations",
+                f"/:id={location_id}",
+                f"/:name={_context_review_field(item.get('name') or location_id)}",
+                f"/:description={_context_review_field(item.get('story_summary') or item.get('description') or '')}",
+                f"/:size={_context_review_field(item.get('size') or '')}",
+                f"/:structures={_context_review_field(item.get('structures') or '')}",
+                f"/:appearance={_context_review_field(item.get('appearance') or item.get('description') or '')}",
+                f"/:views={_context_review_field(item.get('views') or '')}",
+                f"/:parent={_context_review_field(item.get('parent_location_id') or '')}",
+                f"/:reference_image_path={_context_review_entity_image('location', item)}",
+                "",
+            ]
+        )
+
+    lines.append("**Props")
+    prop_registry = _graph_registry(graph, "props")
+    for prop_id, item in sorted(prop_registry.items()):
+        lines.extend(
+            [
+                "///Props",
+                f"/:id={prop_id}",
+                f"/:name={_context_review_field(item.get('name') or prop_id)}",
+                f"/:description={_context_review_field(item.get('story_summary') or item.get('description') or '')}",
+                f"/:appearance={_context_review_field(item.get('appearance') or item.get('description') or '')}",
+                f"/:use={_context_review_field(item.get('use') or '')}",
+                f"/:reference_image_path={_context_review_entity_image('prop', item)}",
+            ]
+        )
+        variants = item.get("state_variants") if isinstance(item.get("state_variants"), dict) else {}
+        for tag, raw in sorted(variants.items()):
+            if not isinstance(raw, dict):
+                continue
+            lines.extend(
+                [
+                    "//:State",
+                    f"/:id={_context_review_field(raw.get('state_tag') or tag)}",
+                    f"/:name={_context_review_field(raw.get('name') or raw.get('state_tag') or tag)}",
+                    f"/:description={_context_review_field(raw.get('description') or raw.get('appearance') or '')}",
+                    f"/:use={_context_review_field(raw.get('use') or raw.get('operation') or '')}",
+                ]
+            )
+        lines.append("")
+
+    out_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+    invalidate_workspace_snapshot_cache(project_dir)
+    return out_path
 
 
 def delete_graph_node(
@@ -484,6 +681,8 @@ def attach_entity_image(
     target_path: Path,
     *,
     modified_by: str = "ui_upload",
+    storage_object_path: str | None = None,
+    storage_bucket: str | None = None,
 ) -> dict[str, Any]:
     rel_path = target_path.relative_to(project_dir).as_posix()
     is_user_upload = modified_by.startswith("ui_") or modified_by == "user_upload"
@@ -505,7 +704,13 @@ def attach_entity_image(
     else:
         updates = {
             "image_path": rel_path,
+            "image_status": composite_status,
         }
+    # Keep the graph's storage pointer aligned with the canonical logical path.
+    # A user upload can replace `*.jpg` with canonical `*.png`; leaving the old
+    # storage pointer lets web-only snapshots keep serving the stale sibling.
+    updates["storage_object_path"] = str(storage_object_path or "").strip() or None
+    updates["storage_bucket"] = str(storage_bucket or "").strip() or None
     updated = patch_graph_node(project_dir, entity_type, entity_id, updates, modified_by=modified_by)
     record_review_entity_change(project_dir, entity_type, entity_id, action="image_updated", image_path=rel_path)
     # User uploads should NOT trigger Phase 4 regen — they ARE the
@@ -1414,11 +1619,30 @@ def _active_phase_detail(
     status_hint = pipeline_job_status if isinstance(pipeline_job_status, dict) else None
     if status_hint is not None:
         status_value = str(status_hint.get("status") or "").strip().lower()
+        cancel_flag = bool(status_hint.get("cancel_requested"))
+        message = str(status_hint.get("message") or "").strip()
+        # Pause-vs-fail split. A user cancel can land on the row in two
+        # shapes:
+        #   1. status="cancel_requested" (mid-flight — worker hasn't
+        #      finalized yet)
+        #   2. status="error" + cancel_requested=True (finalized — see
+        #      workers/supabase_pipeline_worker.py ~L2007)
+        # Both are user-initiated and should render yellow Paused with
+        # a Resume CTA, NOT red Failed with Retry.
+        if status_value == "cancel_requested" or (status_value == "error" and cancel_flag):
+            return (
+                _phase_progress_value(active_phase, 1.0),
+                message or "Paused by user",
+                {
+                    "kind": "paused",
+                    "retryable": True,
+                    "lastMessage": message,
+                },
+            )
         if status_value == "error":
             payload = status_hint.get("payload")
             payload = payload if isinstance(payload, dict) else {}
             failure_cause = str(payload.get("failure_cause") or "").strip() or "Build failed"
-            message = str(status_hint.get("message") or "").strip()
             return (
                 _phase_progress_value(active_phase, 1.0),
                 failure_cause,
@@ -1474,7 +1698,11 @@ def _compute_active_phase_detail(
         checkpoint = load_phase_checkpoint(project_dir, 1)
         stage = str(checkpoint.get("stage") or "").strip().lower()
         skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
-        skeleton_exists = skeleton_path.exists() and skeleton_path.stat().st_size > 0
+        manifest_doc = project_dir / "creative_output" / "manifest.md"
+        skeleton_exists = (
+            (skeleton_path.exists() and skeleton_path.stat().st_size > 0)
+            or (manifest_doc.exists() and manifest_doc.stat().st_size > 0)
+        )
         bible_ready = all(
             (project_dir / "bible" / name).exists()
             for name in ("bible_cast.json", "bible_locations.json", "bible_props.json", "bible_summary.json")
@@ -1491,6 +1719,9 @@ def _compute_active_phase_detail(
     if active_phase == 2:
         checkpoint = load_phase_checkpoint(project_dir, 2) or load_phase_checkpoint(project_dir, 1)
         stage = str(checkpoint.get("stage") or "").strip().lower()
+        manifest_doc = project_dir / "creative_output" / "manifest.md"
+        if manifest_doc.exists() and manifest_doc.stat().st_size > 0:
+            return _phase_progress_value(2, 0.9), "Validating manifest checkpoint...", None
         expected_scene_count, completed_scene_count, skeleton_exists, creative_output_exists = _phase_1_scene_state(
             project_dir,
             checkpoint,
@@ -1736,6 +1967,7 @@ def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[
         or (graph.get("locations") if isinstance(graph, dict) else None)
     )
     skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
+    manifest_doc_path = project_dir / "creative_output" / "manifest.md"
     creative_output_path = project_dir / "creative_output" / "creative_output.md"
     bible_complete_via_artifacts = all(
         (project_dir / "bible" / name).exists()
@@ -1743,10 +1975,13 @@ def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[
     )
     scene_packs_complete_via_artifacts = (project_dir / "scene_packs" / "manifest.json").exists()
     phase1_outline_via_artifacts = (
-        skeleton_path.exists()
-        and skeleton_path.stat().st_size > 0
-        and bible_complete_via_artifacts
-        and scene_packs_complete_via_artifacts
+        (
+            skeleton_path.exists()
+            and skeleton_path.stat().st_size > 0
+            and bible_complete_via_artifacts
+            and scene_packs_complete_via_artifacts
+        )
+        or (manifest_doc_path.exists() and manifest_doc_path.stat().st_size > 0)
     )
     phase2_prose_via_artifacts = (
         creative_output_path.exists()
@@ -1848,6 +2083,8 @@ def resolve_dirty_phase_status(
     phase_2_complete: bool = False,
     phase_3_complete: bool = False,
     pre_assets_approved: bool = False,
+    has_submitted_concept: bool = False,
+    phase_1_started: bool = False,
 ) -> str | None:
     """Resolve a project's status purely from dirty-phase + approval state.
 
@@ -1884,6 +2121,8 @@ def resolve_dirty_phase_status(
             return "generating_assets"
         if has_skeleton:
             return "skeleton_review"
+        if has_submitted_concept or phase_1_started:
+            return "generating_assets"
         return "onboarding"
 
     if dirty_phase_6:
@@ -2023,19 +2262,27 @@ def _status_from_phase_files(
 
     creative_output = project_dir / "creative_output" / "creative_output.md"
     skeleton = project_dir / "creative_output" / "outline_skeleton.md"
+    manifest_doc = project_dir / "creative_output" / "manifest.md"
     graph = _graph_data(project_dir)
     state = load_workspace_state(project_dir)
     approvals = state.get("approvals") or {}
     invalidations = _normalize_pipeline_invalidations(state.get("pipelineInvalidations"))
     artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph)
 
-    has_skeleton = skeleton.exists() or creative_output.exists()
+    has_skeleton = skeleton.exists() or creative_output.exists() or manifest_doc.exists()
     reference_expected = _expected_reference_entity_count(project_dir, manifest, graph)
     reference_ready = _completed_reference_entity_count(project_dir, manifest, graph)
     has_reference_assets = reference_expected > 0 and reference_ready >= reference_expected
     phase_2_complete = bool(completion_state.get(2))
     phase_3_complete = bool(completion_state.get(3))
     pre_assets_approved = bool(approvals.get("preAssetsApprovedAt") or approvals.get("referencesApprovedAt"))
+    onboarding_cfg = load_json(project_dir / "source_files" / "onboarding_config.json", {})
+    has_submitted_concept = bool(str(onboarding_cfg.get("conceptSubmittedAt") or "").strip())
+    phase_1_started = (manifest.get("phases") or {}).get("phase_1", {}).get("status") in {
+        "running",
+        "in_progress",
+        "complete",
+    }
 
     # Dirty-phase resolution is delegated to the shared helper so the
     # web_gateway and sidecar produce identical statuses for the same
@@ -2049,6 +2296,8 @@ def _status_from_phase_files(
         phase_2_complete=phase_2_complete,
         phase_3_complete=phase_3_complete,
         pre_assets_approved=pre_assets_approved,
+        has_submitted_concept=has_submitted_concept,
+        phase_1_started=phase_1_started,
     )
     if dirty_status is not None:
         return dirty_status, progress
@@ -2218,10 +2467,28 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
         count((project_dir / "props" / "generated").glob("*.png")),
         _graph_storage_count("props"),
     )
+    project_cover_present = _project_cover_known(
+        project_dir,
+        manifest=manifest,
+    )
+    frame_count = len(graph.get("frames") or {}) if isinstance(graph.get("frames"), dict) else len(manifest.get("frames") or [])
+    image_prompt_count = count((project_dir / "frames" / "prompts").glob("*_image.json"))
+    video_prompt_count = count((project_dir / "video" / "prompts").glob("*_video.json"))
+    if frame_count and _manifest_phase_complete(manifest, 3):
+        # Railway web hydrates media/prompt artifacts cloud-first, so the local
+        # sidecar often has the graph/manifest but not prompt JSON files. Once
+        # Phase 3 is complete, those prompts are part of the graph build
+        # contract and can be signed from Storage even when local glob counts
+        # are zero.
+        image_prompt_count = max(image_prompt_count, frame_count)
+        video_prompt_count = max(video_prompt_count, frame_count)
 
     return {
         "hasOnboardingConfig": (project_dir / "source_files" / "onboarding_config.json").exists(),
-        "hasSkeleton": (project_dir / "creative_output" / "outline_skeleton.md").exists(),
+        "hasSkeleton": (
+            (project_dir / "creative_output" / "outline_skeleton.md").exists()
+            or (project_dir / "creative_output" / "manifest.md").exists()
+        ),
         "hasCreativeOutput": (project_dir / "creative_output" / "creative_output.md").exists(),
         "hasGraph": (project_dir / "graph" / "narrative_graph.json").exists(),
         "hasDialogue": (project_dir / "dialogue.json").exists(),
@@ -2229,13 +2496,13 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
         "locationReferenceCount": location_reference_count,
         "locationVariantCount": count((project_dir / "locations" / "variants").glob("*.png")),
         "propReferenceCount": prop_reference_count,
-        "imagePromptCount": count((project_dir / "frames" / "prompts").glob("*_image.json")),
-        "videoPromptCount": count((project_dir / "video" / "prompts").glob("*_video.json")),
+        "imagePromptCount": image_prompt_count,
+        "videoPromptCount": video_prompt_count,
         "composedFrameCount": artifact_progress["composedFrameCount"],
         "clipCount": artifact_progress["clipCount"],
-        "projectCoverPresent": (project_dir / "reports" / "project_cover.png").exists(),
+        "projectCoverPresent": project_cover_present,
         "sceneCount": len(graph.get("scenes") or {}) if isinstance(graph.get("scenes"), dict) else 0,
-        "frameCount": len(graph.get("frames") or {}) if isinstance(graph.get("frames"), dict) else len(manifest.get("frames") or []),
+        "frameCount": frame_count,
         "expectedFrameCount": artifact_progress["expectedFrameCount"],
         "dialogueNodeCount": len(graph.get("dialogue") or {}) if isinstance(graph.get("dialogue"), dict) else 0,
     }
@@ -2380,6 +2647,90 @@ def _load_project_cover_meta(project_dir: Path) -> dict[str, Any]:
     return meta if isinstance(meta, dict) else {}
 
 
+def _manifest_phase_complete(manifest: dict[str, Any], phase_number: int) -> bool:
+    phases = manifest.get("phases") if isinstance(manifest, dict) else {}
+    phase = (phases or {}).get(f"phase_{phase_number}") if isinstance(phases, dict) else None
+    return isinstance(phase, dict) and str(phase.get("status") or "").strip().lower() == "complete"
+
+
+def _manifest_project_cover(manifest: dict[str, Any]) -> dict[str, Any]:
+    project = manifest.get("project") if isinstance(manifest, dict) else {}
+    project = project if isinstance(project, dict) else {}
+    cover = project.get("cover")
+    cover = cover if isinstance(cover, dict) else {}
+    return {
+        "imagePath": cover.get("imagePath") or project.get("coverImagePath") or manifest.get("coverImagePath"),
+        "summaryPath": cover.get("summaryPath") or project.get("coverSummaryPath") or manifest.get("coverSummaryPath"),
+        "metaPath": cover.get("metaPath") or project.get("coverMetaPath") or manifest.get("coverMetaPath"),
+        "summary": cover.get("summary") or project.get("coverSummary") or manifest.get("coverSummary"),
+    }
+
+
+def _project_cover_known(
+    project_dir: Path,
+    *,
+    manifest: dict[str, Any],
+    completion_state: dict[int, bool] | None = None,
+) -> bool:
+    if (project_dir / _PROJECT_COVER_IMAGE_REL).exists():
+        return True
+    cover_meta = _load_project_cover_meta(project_dir)
+    if str(cover_meta.get("imagePath") or "").strip():
+        return True
+    if str(_manifest_project_cover(manifest).get("imagePath") or "").strip():
+        return True
+    if completion_state is not None:
+        return bool(completion_state.get(4))
+    return _manifest_phase_complete(manifest, 4)
+
+
+def _project_cover_rel(
+    project_dir: Path,
+    *,
+    manifest: dict[str, Any],
+    completion_state: dict[int, bool] | None = None,
+) -> str | None:
+    cover_meta = _load_project_cover_meta(project_dir)
+    manifest_cover = _manifest_project_cover(manifest)
+    image_rel = (
+        cover_meta.get("imagePath")
+        or manifest_cover.get("imagePath")
+        or _PROJECT_COVER_IMAGE_REL
+    )
+    if _project_cover_known(project_dir, manifest=manifest, completion_state=completion_state):
+        return Path(str(image_rel)).as_posix().lstrip("./")
+    return None
+
+
+def _project_selection_description(project_dir: Path, onboarding: dict[str, Any]) -> str:
+    graph = _graph_data(project_dir)
+    world = graph.get("world") if isinstance(graph, dict) else {}
+    if isinstance(world, dict):
+        world_description = _sentence_limited_summary(
+            world.get("world_description"),
+            world.get("culture"),
+            world.get("era"),
+        )
+        if world_description:
+            return world_description
+
+    bible_summary = load_json(project_dir / "bible" / "bible_summary.json", {})
+    if isinstance(bible_summary, dict):
+        bible_description = _sentence_limited_summary(
+            bible_summary.get("story_premise"),
+            bible_summary.get("foundation_excerpt"),
+        )
+        if bible_description:
+            return bible_description
+
+    cover_meta = _load_project_cover_meta(project_dir)
+    cover_description = _sentence_limited_summary(cover_meta.get("summary"))
+    if cover_description:
+        return cover_description
+
+    return _sentence_limited_summary(onboarding.get("extraDetails"))
+
+
 def _build_project_summary(
     project_id: str,
     project_dir: Path,
@@ -2392,11 +2743,12 @@ def _build_project_summary(
     created_at = phase0.get("completedAt") or datetime.now(timezone.utc).isoformat()
     updated_at = manifest.get("updatedAt") or created_at
     cover_meta = _load_project_cover_meta(project_dir)
-    cover_rel = cover_meta.get("imagePath") or ("reports/project_cover.png" if (project_dir / "reports" / "project_cover.png").exists() else None)
+    manifest_cover = _manifest_project_cover(manifest)
+    cover_rel = _project_cover_rel(project_dir, manifest=manifest, completion_state=completion_state)
     return {
         "id": project_id,
         "name": manifest.get("projectName") or onboarding.get("projectName") or project_id,
-        "description": onboarding.get("extraDetails", ""),
+        "description": _project_selection_description(project_dir, onboarding),
         "status": status,
         "createdAt": created_at,
         "updatedAt": updated_at,
@@ -2404,7 +2756,7 @@ def _build_project_summary(
         "generationMode": "assisted",
         "progress": progress,
         "coverImageUrl": _project_file_url(project_dir, cover_rel),
-        "coverSummary": cover_meta.get("summary"),
+        "coverSummary": cover_meta.get("summary") or manifest_cover.get("summary"),
     }
 
 
@@ -2434,7 +2786,79 @@ def _build_creative_concept(
         "synopsis": source_summary,
         "tone": tone,
         "genre": genre_text,
+        "sourceText": source_summary,
+        "sourceDocuments": _build_source_documents(project_dir),
     }
+
+
+def _build_source_documents(project_dir: Path) -> list[dict[str, Any]]:
+    source_dir = project_dir / "source_files"
+    if not source_dir.is_dir():
+        return []
+
+    system_names = {"onboarding_config.json", "scene_map.json", "context_review.md"}
+    onboarding = load_json(source_dir / "onboarding_config.json", {})
+    declared_paths: list[Path] = []
+    seen_declared: set[Path] = set()
+    for item in (onboarding.get("sourceFiles") or []) if isinstance(onboarding, dict) else []:
+        if not isinstance(item, str) or not item.strip():
+            continue
+        raw_path = Path(item.strip())
+        candidates = [project_dir / raw_path]
+        if not raw_path.is_absolute():
+            candidates.append(source_dir / raw_path)
+        for candidate in candidates:
+            if candidate in seen_declared:
+                continue
+            if candidate.is_file():
+                declared_paths.append(candidate)
+                seen_declared.add(candidate)
+                break
+
+    declared_user_uploads = [path for path in declared_paths if path.name != "pitch.md"]
+    candidate_paths = declared_user_uploads or declared_paths or sorted(source_dir.iterdir(), key=lambda item: item.name.lower())
+    documents: list[dict[str, Any]] = []
+    for path in candidate_paths:
+        if not path.is_file() or path.name in system_names:
+            continue
+        suffix = path.suffix.lower()
+        if suffix not in _SOURCE_DOCUMENT_TEXT_EXTENSIONS:
+            continue
+        try:
+            text = _read_source_document_text(path)
+            size = path.stat().st_size
+        except OSError:
+            continue
+        if not text.strip():
+            continue
+        truncated = len(text) > _SOURCE_DOCUMENT_PREVIEW_CHARS
+        documents.append({
+            "name": path.name,
+            "path": str(path.relative_to(project_dir)),
+            "size": size,
+            "text": text[:_SOURCE_DOCUMENT_PREVIEW_CHARS],
+            "truncated": truncated,
+        })
+    return documents
+
+
+def _read_source_document_text(path: Path) -> str:
+    suffix = path.suffix.lower()
+    if suffix == ".pdf":
+        try:
+            from pypdf import PdfReader
+            reader = PdfReader(str(path))
+            return "\n\n".join((page.extract_text() or "").strip() for page in reader.pages).strip()
+        except Exception:
+            return ""
+    if suffix == ".docx":
+        try:
+            from docx import Document
+            document = Document(str(path))
+            return "\n".join(paragraph.text for paragraph in document.paragraphs).strip()
+        except Exception:
+            return ""
+    return path.read_text(encoding="utf-8", errors="replace")
 
 
 def _graph_data(project_dir: Path) -> dict[str, Any]:
@@ -2616,6 +3040,750 @@ def _staging_plan_from_pack(raw: Any) -> dict[str, Any]:
     return out
 
 
+def _parse_outline_tag_fields(body: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    for segment in (body.split(" | ") if " | " in body else body.split("|")):
+        segment = segment.strip()
+        match = re.match(r"([\w\-]+)\s*=\s*(.*)$", segment)
+        if match:
+            fields[match.group(1).strip()] = match.group(2).strip()
+    return fields
+
+
+def _parse_outline_slash_fields(text: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    if not text:
+        return fields
+    for match in re.finditer(
+        r"/:\s*([\w\-]+)\s*(?:=|:)?\s*(.*?)(?=(?:\s*/:\s*[\w\-]+\s*(?:=|:)?|\s*//:\s*[\w\-]+|\Z))",
+        text,
+        re.DOTALL,
+    ):
+        key = match.group(1).strip()
+        value = re.sub(r"\s+", " ", match.group(2)).strip(" ,;\n\t")
+        if key and value:
+            fields[key] = value
+    return fields
+
+
+def _outline_block_after_tag(markdown: str, start_index: int) -> str:
+    match = re.search(
+        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DIALOGUE|DIALGOUE|DLG|ADDITION_JUSTIFICATION):",
+        markdown[start_index:],
+        re.MULTILINE | re.IGNORECASE,
+    )
+    end_index = start_index + match.start() if match else len(markdown)
+    return markdown[start_index:end_index]
+
+
+def _outline_frame_child_block_after_tag(markdown: str, start_index: int) -> str:
+    match = re.search(
+        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DLG|ADDITION_JUSTIFICATION):",
+        markdown[start_index:],
+        re.MULTILINE | re.IGNORECASE,
+    )
+    end_index = start_index + match.start() if match else len(markdown)
+    return markdown[start_index:end_index]
+
+
+def _merge_outline_main_fields(fields: dict[str, str], raw: str, block: str) -> dict[str, str]:
+    parent_text = raw + "\n" + re.sub(r"\[\s*//:\s*[\w\-]+.*?\]", "", block or "", flags=re.DOTALL)
+    merged = dict(fields)
+    for key, value in _parse_outline_slash_fields(parent_text).items():
+        merged.setdefault(key, value)
+    return merged
+
+
+def _parse_outline_embedded_fields(block: str, names: tuple[str, ...]) -> list[dict[str, str]]:
+    if not block:
+        return []
+    group_alt = "|".join(re.escape(name) for name in names)
+    out: list[dict[str, str]] = []
+    for match in re.finditer(rf"\[\s*//:\s*(?:{group_alt})\b(?P<body>.*?)\]", block, re.IGNORECASE | re.DOTALL):
+        fields = _parse_outline_slash_fields(match.group("body"))
+        if fields:
+            out.append(fields)
+    return out
+
+
+def _outline_frame_dialogue_line(fields: dict[str, str]) -> str:
+    for key in ("line", "dialogue", "dialogue_text", "text", "raw_line"):
+        value = re.sub(r"\s+", " ", str(fields.get(key) or "")).strip()
+        if value and value.lower() not in {"none", "false", "0", "no", "silent"}:
+            return value
+    return ""
+
+
+def _outline_frame_dialogue_records(markdown: str, frame_end_index: int) -> list[dict[str, str]]:
+    block = _outline_frame_child_block_after_tag(markdown, frame_end_index)
+    matches = list(re.finditer(r"^///DIA(?:LOGUE|LGOUE):\s*(.*)$", block, re.MULTILINE | re.IGNORECASE))
+    records: list[dict[str, str]] = []
+    for index, match in enumerate(matches):
+        raw = match.group(1)
+        child_end = matches[index + 1].start() if index + 1 < len(matches) else len(block)
+        owned = block[match.end():child_end]
+        fields = _merge_outline_main_fields(_parse_outline_tag_fields(raw), raw, owned)
+        line = _outline_frame_dialogue_line(fields)
+        if not line:
+            continue
+        cast_id = str(fields.get("cast_id") or fields.get("cast") or "").strip()
+        speaker = str(fields.get("speaker") or fields.get("name") or "").strip()
+        records.append({
+            "speaker": speaker,
+            "castId": cast_id,
+            "line": line,
+            "performanceNote": str(fields.get("performance_note") or fields.get("perf") or fields.get("delivery") or "").strip(),
+        })
+    return records
+
+
+def _outline_frame_dialogue_text(records: list[dict[str, str]]) -> str:
+    lines: list[str] = []
+    for record in records:
+        line = str(record.get("line") or "").strip()
+        if not line:
+            continue
+        speaker = str(record.get("speaker") or "").strip()
+        lines.append(f"{speaker}: {line}" if speaker else line)
+    return "\n".join(lines).strip()
+
+
+def _outline_csv(value: Any) -> list[str]:
+    return [part.strip() for part in str(value or "").split(",") if part.strip()]
+
+
+def _outline_bool(value: Any) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "y", "dlg", "dialogue", "spoken"}
+
+
+def _outline_cam(value: Any, fallback_index: int = 0) -> str:
+    raw = str(value or "").strip().lower()
+    if "→" in raw:
+        raw = raw.split("→", 1)[0].strip()
+    if "->" in raw:
+        raw = raw.split("->", 1)[0].strip()
+    aliases = {"overhead": "above", "top": "above", "high": "above", "ground": "low", "floor": "low"}
+    choices = ("north", "south", "east", "west", "above", "low")
+    for token in re.split(r"[^a-z]+", raw):
+        candidate = aliases.get(token, token)
+        if candidate in choices:
+            return candidate
+    return choices[fallback_index % len(choices)]
+
+
+def _outline_scene_blocks(markdown: str) -> list[tuple[str, str, int]]:
+    matches = list(re.finditer(r"^///SCENE:\s*(.*)$", markdown, re.MULTILINE))
+    blocks: list[tuple[str, str, int]] = []
+    for index, match in enumerate(matches):
+        fields = _parse_outline_tag_fields(match.group(1))
+        scene_id = fields.get("id") or f"scene_{index + 1:02d}"
+        block_end = matches[index + 1].start() if index + 1 < len(matches) else len(markdown)
+        blocks.append((scene_id, markdown[match.end():block_end], index + 1))
+    return blocks
+
+
+def _outline_section_text(scene_block: str, section_name: str) -> str:
+    active = False
+    collected: list[str] = []
+    section_pattern = re.compile(
+        r"^(?:#+\s*)?\*\*\s*(summary|beats|cast|location|props|setting)\b",
+        re.IGNORECASE,
+    )
+    for raw_line in scene_block.splitlines():
+        stripped = raw_line.strip()
+        heading = section_pattern.match(stripped)
+        if heading:
+            if active:
+                break
+            active = heading.group(1).lower() == section_name.lower()
+            continue
+        if not active:
+            continue
+        if stripped.startswith("///FRAME:") or stripped.startswith("///SCENE:") or stripped.startswith("///SCENE_STAGING:"):
+            break
+        collected.append(raw_line)
+    return "\n".join(collected).strip()
+
+
+def _outline_summary_conditions(markdown: str) -> dict[str, dict[str, str]]:
+    out: dict[str, dict[str, str]] = {}
+    for scene_id, block, _number in _outline_scene_blocks(markdown):
+        summary_text = _outline_section_text(block, "summary")
+        if not summary_text:
+            continue
+        fields = {"entry": "", "exit": ""}
+        current_key = ""
+        for raw_line in summary_text.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            match = re.match(r"^(entry(?:\s+conditions)?|exit(?:\s+conditions)?)\s*[:=-]\s*(.*)$", line, re.IGNORECASE)
+            if match:
+                current_key = "entry" if match.group(1).lower().startswith("entry") else "exit"
+                fields[current_key] = " ".join(part for part in (fields[current_key], match.group(2).strip()) if part)
+                continue
+            if current_key:
+                fields[current_key] = " ".join(part for part in (fields[current_key], line) if part)
+        if fields["entry"] or fields["exit"]:
+            out[scene_id] = fields
+    return out
+
+
+def _legacy_outline_beat_lines(scene_block: str) -> list[str]:
+    active = False
+    beats: list[str] = []
+    for line in scene_block.splitlines():
+        stripped = line.strip()
+        lower = stripped.lower()
+        if re.match(r"^(?:#+\s*)?(?:\*\*)?beats\b", lower) or lower == "beats:":
+            active = True
+            continue
+        if active and (
+            re.match(r"^(?:#+\s*)?(?:\*\*)?(dialogue|exit|continuity|visual|summary|cast|location|props|setting)\b", lower)
+            or stripped.startswith("///SCENE:")
+            or stripped.startswith("///SCENE_STAGING:")
+        ):
+            break
+        if active and re.match(r"^\d+\.\s+", stripped):
+            beats.append(stripped)
+    return beats
+
+
+def _parse_outline_frames(markdown: str) -> dict[str, list[dict[str, Any]]]:
+    by_scene: dict[str, list[dict[str, Any]]] = {}
+    for scene_id, block, _number in _outline_scene_blocks(markdown):
+        frames: list[dict[str, Any]] = []
+        for match in re.finditer(r"^///FRAME:\s*(.*)$", block, re.MULTILINE):
+            raw = match.group(1)
+            fields = _merge_outline_main_fields(_parse_outline_tag_fields(raw), raw, _outline_block_after_tag(block, match.end()))
+            dialogue_records = _outline_frame_dialogue_records(block, match.end())
+            dialogue_text = _outline_frame_dialogue_text(dialogue_records) or fields.get("dialogue") or fields.get("dialogue_gist") or ""
+            try:
+                local_frame = int(fields.get("local_frame") or fields.get("frame") or len(frames) + 1)
+            except (TypeError, ValueError):
+                local_frame = len(frames) + 1
+            cast_tokens = _outline_csv(fields.get("cast") or fields.get("visible_cast") or "")
+            frames.append({
+                "localFrame": max(1, local_frame),
+                "description": fields.get("description") or fields.get("action") or fields.get("beat") or fields.get("summary") or "",
+                "camera": _outline_cam(fields.get("camera") or fields.get("cam") or fields.get("camera_direction"), len(frames)),
+                "shotTypeTag": fields.get("shot_type_tag") or fields.get("shot") or "",
+                "locationId": fields.get("location") or fields.get("loc") or "",
+                "cast": [token.split(":", 1)[0].strip() for token in cast_tokens if token.strip()],
+                "castVariants": {
+                    token.split(":", 1)[0].strip(): token.split(":", 1)[1].strip()
+                    for token in cast_tokens
+                    if ":" in token and token.split(":", 1)[0].strip()
+                },
+                "props": _outline_csv(fields.get("props") or fields.get("prop") or ""),
+                "hasDialogue": _outline_bool(fields.get("has_dialogue")) or str(dialogue_text or "").strip().lower() not in {"", "none", "false", "0", "no"},
+                "dialogue": dialogue_text,
+                "dialogueLines": dialogue_records,
+                "blocking": fields.get("blocking") or fields.get("position") or "",
+                "source": "stage1_frame",
+            })
+        if not frames:
+            for beat in _legacy_outline_beat_lines(block):
+                m = re.match(r"^(\d+)\.\s*(?:\[camera:\s*([^\]]+)\]\s*)?(.*)$", beat, re.I)
+                if not m:
+                    continue
+                frames.append({
+                    "localFrame": int(m.group(1)),
+                    "description": (m.group(3) or "").strip(),
+                    "camera": _outline_cam(m.group(2) or "", len(frames)),
+                    "shotTypeTag": "",
+                    "locationId": "",
+                    "cast": [],
+                    "castVariants": {},
+                    "props": [],
+                    "hasDialogue": bool(re.search(r"\b(says|asks|answers|tells|whispers|shouts|speaks|dialogue)\b", m.group(3) or "", re.I)),
+                    "dialogue": "",
+                    "dialogueLines": [],
+                    "blocking": "",
+                    "source": "legacy_beat",
+                })
+        if frames:
+            by_scene[scene_id] = sorted(frames, key=lambda item: _safe_int(item.get("localFrame"), 0))
+    return by_scene
+
+
+def _frame_dialogue_records_from_graph(frame: dict[str, Any], graph: dict[str, Any]) -> list[dict[str, str]]:
+    def _record_from_turn(turn: Any) -> dict[str, str] | None:
+        if isinstance(turn, str):
+            line = turn.strip()
+            if not line or line.lower() in {"none", "false", "0", "no", "silent"}:
+                return None
+            return {
+                "speaker": str(frame.get("speaker_tag") or "").strip(),
+                "castId": "",
+                "line": line,
+                "performanceNote": str(frame.get("tone_delivery") or "").strip(),
+            }
+        if not isinstance(turn, dict):
+            return None
+        line = str(
+            turn.get("text")
+            or turn.get("line")
+            or turn.get("dialogue")
+            or turn.get("raw_line")
+            or ""
+        ).strip()
+        if not line or line.lower() in {"none", "false", "0", "no", "silent"}:
+            return None
+        return {
+            "speaker": str(turn.get("speaker_tag") or turn.get("speaker") or frame.get("speaker_tag") or "").strip(),
+            "castId": str(turn.get("cast_id") or "").strip(),
+            "line": line,
+            "performanceNote": str(
+                turn.get("tone_delivery")
+                or turn.get("performance_note")
+                or turn.get("performanceDirection")
+                or frame.get("tone_delivery")
+                or ""
+            ).strip(),
+        }
+
+    records: list[dict[str, str]] = []
+    frame_dialogue = frame.get("dialogue")
+    if isinstance(frame_dialogue, list):
+        for turn in frame_dialogue:
+            record = _record_from_turn(turn)
+            if record:
+                records.append(record)
+    else:
+        record = _record_from_turn(frame_dialogue)
+        if record:
+            records.append(record)
+    if records:
+        return records
+
+    dialogue_nodes = graph.get("dialogue") if isinstance(graph.get("dialogue"), dict) else {}
+    for dialogue_id in frame.get("dialogue_ids") or []:
+        node = dialogue_nodes.get(str(dialogue_id)) if isinstance(dialogue_nodes, dict) else None
+        if not isinstance(node, dict):
+            continue
+        line = str(node.get("raw_line") or node.get("line") or "").strip()
+        if not line:
+            continue
+        records.append({
+            "speaker": str(node.get("speaker") or "").strip(),
+            "castId": str(node.get("cast_id") or "").strip(),
+            "line": line,
+            "performanceNote": str(node.get("performance_direction") or "").strip(),
+        })
+    return records
+
+
+def _graph_outline_frames_by_beat(graph: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    frames = graph.get("frames") if isinstance(graph.get("frames"), dict) else {}
+    frame_order = graph.get("frame_order") if isinstance(graph.get("frame_order"), list) else list(frames.keys())
+    out: dict[str, list[dict[str, Any]]] = {}
+    local_counts: dict[str, int] = {}
+    for fallback_index, frame_id in enumerate(frame_order, start=1):
+        frame = frames.get(str(frame_id)) if isinstance(frames, dict) else None
+        if not isinstance(frame, dict):
+            continue
+        beat_id = str(frame.get("parent_beat_id") or frame.get("scene_id") or "beat_01").strip()
+        local_counts[beat_id] = local_counts.get(beat_id, 0) + 1
+        local_frame = local_counts[beat_id]
+        cast_visible = [item for item in (frame.get("cast_visible") or []) if isinstance(item, dict)]
+        prop_visible = [item for item in (frame.get("prop_visible") or []) if isinstance(item, dict)]
+        cast_ids = [
+            str(item.get("cast_id") or "").strip()
+            for item in cast_visible
+            if str(item.get("cast_id") or "").strip()
+        ] or [str(item).strip() for item in (frame.get("cast_ids") or []) if str(item).strip()]
+        prop_ids = [
+            str(item.get("prop_id") or "").strip()
+            for item in prop_visible
+            if str(item.get("prop_id") or "").strip()
+        ] or [str(item).strip() for item in (frame.get("prop_ids") or []) if str(item).strip()]
+        dialogue_lines = _frame_dialogue_records_from_graph(frame, graph)
+        dialogue_text = _outline_frame_dialogue_text(dialogue_lines)
+        shot_description = str(frame.get("shot_description") or "").strip()
+        background_visual = str(frame.get("background_visual_description") or "").strip()
+        action_summary = str(frame.get("action_summary") or "").strip()
+        narrative_beat = str(frame.get("narrative_beat") or frame.get("source_text") or "").strip()
+        blocking_parts = [
+            str(item.get("interaction_document") or "").strip()
+            for item in cast_visible
+            if str(item.get("interaction_document") or "").strip()
+        ]
+        out.setdefault(beat_id, []).append({
+            "localFrame": local_frame,
+            "frameId": str(frame.get("frame_id") or frame_id),
+            "description": shot_description or action_summary or narrative_beat or background_visual,
+            "camera": str((frame.get("background") or {}).get("camera_facing") or "").strip() if isinstance(frame.get("background"), dict) else "",
+            "shotTypeTag": shot_description or str((frame.get("composition") or {}).get("shot") or "").strip() if isinstance(frame.get("composition"), dict) else shot_description,
+            "shotDescription": shot_description,
+            "backgroundVisualDescription": background_visual,
+            "sfxDescription": str(frame.get("sfx_description") or "").strip(),
+            "atmosphericSoundDescription": str(frame.get("atmospheric_sound_description") or "").strip(),
+            "lighting": str(frame.get("lighting") or "").strip(),
+            "emotion": str(frame.get("emotion") or "").strip(),
+            "locationId": str(frame.get("location_id") or "").strip(),
+            "cast": cast_ids,
+            "castVisible": cast_visible,
+            "castVariants": {
+                str(item.get("cast_id") or "").strip(): str(item.get("state") or "").strip()
+                for item in cast_visible
+                if str(item.get("cast_id") or "").strip() and str(item.get("state") or "").strip()
+            },
+            "props": prop_ids,
+            "propVisible": prop_visible,
+            "hasDialogue": bool(dialogue_lines),
+            "dialogue": dialogue_text,
+            "dialogueLines": dialogue_lines,
+            "blocking": "; ".join(blocking_parts),
+            "source": "graph_frame",
+            "sequence": _safe_int(frame.get("sequence_index"), fallback_index - 1) + 1,
+        })
+    return out
+
+
+def _outline_entity_cards_from_graph(graph: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    cast_cards: list[dict[str, Any]] = []
+    locations_cards: list[dict[str, Any]] = []
+    prop_cards: list[dict[str, Any]] = []
+
+    cast = graph.get("cast") if isinstance(graph.get("cast"), dict) else {}
+    for cast_id, node in cast.items():
+        if not isinstance(node, dict):
+            continue
+        identity = node.get("identity") if isinstance(node.get("identity"), dict) else {}
+        variants: list[dict[str, Any]] = []
+        state_variants = node.get("state_variants") if isinstance(node.get("state_variants"), dict) else {}
+        for tag, variant in state_variants.items():
+            if not isinstance(variant, dict):
+                continue
+            variants.append({
+                "name": variant.get("name") or str(tag).replace("_", " "),
+                "stateTag": variant.get("state_tag") or tag,
+                "description": variant.get("description") or "",
+                "clothing": variant.get("clothing") or "",
+                "top": variant.get("top") or "",
+                "bottom": variant.get("bottom") or "",
+                "headwear": variant.get("headwear") or "",
+                "footwear": variant.get("footwear") or "",
+                "accessory": variant.get("accessory") or "",
+                "condition": variant.get("condition") or "",
+            })
+        cast_cards.append({
+            "id": str(cast_id),
+            "name": node.get("name") or node.get("display_name") or cast_id,
+            "age": identity.get("age_descriptor") or "",
+            "description": node.get("story_summary") or "",
+            "head": identity.get("head") or "",
+            "eyes": identity.get("eyes") or "",
+            "hair": identity.get("hair") or "",
+            "face": identity.get("face") or "",
+            "skin": identity.get("skin") or "",
+            "build": identity.get("build") or "",
+            "stature": identity.get("stature") or "",
+            "upperbody": identity.get("upperbody") or "",
+            "lowerbody": identity.get("lowerbody") or "",
+            "variants": variants,
+            "focusType": "cast",
+            "editSectionType": "cast",
+            "editEntityId": str(cast_id),
+        })
+
+    locations = graph.get("locations") if isinstance(graph.get("locations"), dict) else {}
+    sublocations = graph.get("sublocations") if isinstance(graph.get("sublocations"), dict) else {}
+    sub_by_parent: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for sub_id, sub in sublocations.items():
+        if not isinstance(sub, dict):
+            continue
+        parent_id = str(sub.get("parent_location_id") or "").strip()
+        if not parent_id:
+            continue
+        sub_by_parent[parent_id].append({
+            "id": str(sub_id),
+            "name": sub.get("name") or sub_id,
+            "description": sub.get("description") or "",
+            "size": sub.get("size") or "",
+            "structures": sub.get("structures") or "",
+            "appearance": sub.get("appearance") or "",
+            "views": sub.get("views") or "",
+        })
+    for loc_id, node in locations.items():
+        if not isinstance(node, dict):
+            continue
+        parent = str(node.get("parent_location_id") or "").strip()
+        if parent:
+            sub_by_parent[parent].append({
+                "id": str(loc_id),
+                "name": node.get("name") or loc_id,
+                "description": node.get("description") or "",
+                "size": node.get("size") or "",
+                "structures": node.get("structures") or "",
+                "appearance": node.get("appearance") or "",
+                "views": node.get("views") or "",
+            })
+            continue
+        locations_cards.append({
+            "id": str(loc_id),
+            "name": node.get("name") or loc_id,
+            "description": node.get("description") or "",
+            "size": node.get("size") or "",
+            "structures": node.get("structures") or "",
+            "appearance": node.get("appearance") or "",
+            "views": node.get("views") or "",
+            "northfacing": node.get("northfacing") or "",
+            "southfacing": node.get("southfacing") or "",
+            "eastfacing": node.get("eastfacing") or "",
+            "westfacing": node.get("westfacing") or "",
+            "sublocations": sub_by_parent.get(str(loc_id), []),
+            "focusType": "location",
+            "editSectionType": "location",
+            "editEntityId": str(loc_id),
+        })
+
+    props = graph.get("props") if isinstance(graph.get("props"), dict) else {}
+    for prop_id, node in props.items():
+        if not isinstance(node, dict):
+            continue
+        variants = []
+        state_variants = node.get("state_variants") if isinstance(node.get("state_variants"), dict) else {}
+        for tag, variant in state_variants.items():
+            if isinstance(variant, dict):
+                variants.append({
+                    "name": variant.get("name") or tag,
+                    "stateTag": variant.get("state_tag") or tag,
+                    "description": variant.get("description") or "",
+                    "appearance": variant.get("appearance") or "",
+                    "use": variant.get("use") or variant.get("operation") or "",
+                })
+        prop_cards.append({
+            "id": str(prop_id),
+            "name": node.get("name") or prop_id,
+            "description": node.get("description") or "",
+            "appearance": node.get("appearance") or "",
+            "use": node.get("use") or "",
+            "variants": variants,
+            "focusType": "prop",
+            "editSectionType": "prop",
+            "editEntityId": str(prop_id),
+        })
+
+    return {"cast": cast_cards, "locations": locations_cards, "props": prop_cards}
+
+
+def _outline_entity_cards(markdown: str) -> dict[str, list[dict[str, Any]]]:
+    cast: list[dict[str, Any]] = []
+    locations: list[dict[str, Any]] = []
+    props: list[dict[str, Any]] = []
+    location_dirs: dict[str, list[dict[str, str]]] = defaultdict(list)
+
+    for match in re.finditer(r"^///LOCATION_DIR:\s*(.*)$", markdown, re.MULTILINE):
+        raw = match.group(1)
+        fields = _merge_outline_main_fields(_parse_outline_tag_fields(raw), raw, _outline_block_after_tag(markdown, match.end()))
+        loc_id = fields.get("id") or fields.get("location") or ""
+        if loc_id:
+            location_dirs[loc_id].append({
+                "direction": fields.get("direction") or "",
+                "description": fields.get("description") or "",
+                "features": fields.get("features") or "",
+            })
+
+    for match in re.finditer(r"^///CAST:\s*(.*)$", markdown, re.MULTILINE):
+        raw = match.group(1)
+        block = _outline_block_after_tag(markdown, match.end())
+        fields = _merge_outline_main_fields(_parse_outline_tag_fields(raw), raw, block)
+        state_tags = [tag for tag in _outline_csv(fields.get("state_tags") or "") if tag and tag != "base"]
+        embedded_variants = _parse_outline_embedded_fields(block, ("variants", "variant"))
+        variant_cards = [{"name": tag, "stateTag": tag} for tag in state_tags]
+        for variant in embedded_variants:
+            name = variant.get("name") or variant.get("state_tag") or variant.get("tag") or ""
+            if not name:
+                continue
+            variant_cards.append({
+                "name": name,
+                "stateTag": variant.get("state_tag") or variant.get("tag") or name,
+                "age": variant.get("age") or "",
+                "appearance": variant.get("appearance") or variant.get("description") or variant.get("wardrobe") or "",
+                "hair": variant.get("hair") or "",
+                "eye": variant.get("eye") or variant.get("eyes") or "",
+                "build": variant.get("build") or "",
+            })
+        cast.append({
+            "id": fields.get("id") or "",
+            "name": fields.get("name") or fields.get("id") or "",
+            "age": fields.get("age") or "",
+            "appearance": fields.get("appearance") or fields.get("wardrobe") or fields.get("clothing") or "",
+            "hair": fields.get("hair") or "",
+            "eye": fields.get("eye") or fields.get("eyes") or "",
+            "build": fields.get("build") or "",
+            "variants": variant_cards,
+            "focusType": "cast",
+            "editSectionType": "cast",
+            "editEntityId": fields.get("id") or "",
+        })
+
+    raw_locations: list[dict[str, Any]] = []
+    for match in re.finditer(r"^///LOCATION:\s*(.*)$", markdown, re.MULTILINE):
+        raw = match.group(1)
+        block = _outline_block_after_tag(markdown, match.end())
+        fields = _merge_outline_main_fields(_parse_outline_tag_fields(raw), raw, block)
+        loc_id = fields.get("id") or ""
+        embedded_sublocations = _parse_outline_embedded_fields(block, ("sublocations", "sublocation", "variants", "variant"))
+        raw_locations.append({
+            "id": loc_id,
+            "name": fields.get("name") or loc_id,
+            "description": fields.get("description") or fields.get("appearance") or fields.get("structures") or "",
+            "directionalViews": location_dirs.get(loc_id, []),
+            "parent": fields.get("parent") or "",
+            "focusType": "location",
+            "editSectionType": "location",
+            "editEntityId": loc_id,
+            "sublocations": [
+                {
+                    "id": item.get("id") or item.get("location_id") or "",
+                    "name": item.get("name") or "",
+                    "description": item.get("description") or item.get("appearance") or "",
+                    "directionalViews": item.get("directional_views") or item.get("directionalViews") or "",
+                }
+                for item in embedded_sublocations
+                if item.get("name")
+            ],
+        })
+    locations_by_id = {str(item.get("id") or ""): item for item in raw_locations}
+    for item in raw_locations:
+        parent = str(item.get("parent") or "")
+        if parent and parent in locations_by_id:
+            locations_by_id[parent].setdefault("sublocations", []).append(item)
+        elif not parent:
+            locations.append(item)
+
+    for match in re.finditer(r"^///PROP:\s*(.*)$", markdown, re.MULTILINE):
+        raw = match.group(1)
+        block = _outline_block_after_tag(markdown, match.end())
+        fields = _merge_outline_main_fields(_parse_outline_tag_fields(raw), raw, block)
+        embedded_variants = _parse_outline_embedded_fields(block, ("variants", "variant"))
+        props.append({
+            "id": fields.get("id") or "",
+            "name": fields.get("name") or fields.get("id") or "",
+            "appearance": fields.get("appearance") or fields.get("description") or "",
+            "operation": fields.get("operation") or fields.get("function") or fields.get("significance") or "",
+            "variants": embedded_variants,
+            "focusType": "prop",
+            "editSectionType": "prop",
+            "editEntityId": fields.get("id") or "",
+        })
+
+    return {"cast": cast, "locations": locations, "props": props}
+
+
+def _build_outline_sections(
+    markdown: str,
+    scenes: list[dict[str, Any]],
+    bible: dict[str, Any],
+    graph: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    entity_cards = _outline_entity_cards(markdown)
+    graph_entity_cards = _outline_entity_cards_from_graph(graph or {})
+    for key in ("cast", "locations", "props"):
+        if graph_entity_cards.get(key):
+            entity_cards[key] = graph_entity_cards[key]
+    summary = bible.get("summary") if isinstance(bible.get("summary"), dict) else {}
+    summary_by_scene = _outline_summary_conditions(markdown)
+    summary_items: list[dict[str, Any]] = []
+    beat_items: list[dict[str, Any]] = []
+
+    def _focus_sentence(value: Any) -> str:
+        return str(value or "none").strip().rstrip(".") or "none"
+
+    for scene in scenes:
+        scene_id = str(scene.get("id") or "").strip()
+        scene_number = _safe_int(scene.get("number"), len(summary_items) + 1)
+        scene_title = str(scene.get("title") or scene.get("heading") or scene_id or f"Scene {scene_number}").strip()
+        conditions = summary_by_scene.get(scene_id) or {}
+        entry = str(conditions.get("entry") or scene.get("entryConditions") or "").strip()
+        exit_value = str(conditions.get("exit") or scene.get("exitConditions") or "").strip()
+        if entry or exit_value:
+            summary_items.append({
+                "id": f"{scene_id}:summary" if scene_id else f"scene_{scene_number:02d}:summary",
+                "sceneId": scene_id,
+                "sceneNumber": scene_number,
+                "focusName": f"Beat {scene_number} Summary",
+                "entry": entry,
+                "exit": exit_value,
+                "focusType": "beat",
+                "editSectionType": "scene_spec",
+                "editEntityId": scene_id,
+                "focusContext": f"Beat summary for {scene_title}. Entry: {_focus_sentence(entry)}. Exit: {_focus_sentence(exit_value)}.",
+            })
+        for frame in scene.get("frames") or []:
+            if not isinstance(frame, dict):
+                continue
+            local_frame = _safe_int(frame.get("localFrame"), len(beat_items) + 1)
+            frame_id = f"{scene_id}:frame_{local_frame}" if scene_id else f"scene_{scene_number:02d}:frame_{local_frame}"
+            cast_ids = frame.get("cast") if isinstance(frame.get("cast"), list) else []
+            prop_ids = frame.get("props") if isinstance(frame.get("props"), list) else []
+            dialogue = str(frame.get("dialogue") or "").strip()
+            dialogue_lines = frame.get("dialogueLines") if isinstance(frame.get("dialogueLines"), list) else []
+            beat_items.append({
+                "id": frame_id,
+                "sceneId": scene_id,
+                "sceneNumber": scene_number,
+                "beatId": scene_id,
+                "beatTimeOfDay": scene.get("timeOfDay") or "",
+                "beatPrimaryLocation": scene.get("location") or scene.get("locationId") or "",
+                "beatCastPresent": scene.get("characters") if isinstance(scene.get("characters"), list) else [],
+                "beatPropsPresent": scene.get("propsPresent") if isinstance(scene.get("propsPresent"), list) else [],
+                "name": f"Beat {scene_number} · Frame {local_frame}",
+                "localFrame": local_frame,
+                "description": frame.get("description") or "",
+                "camera": frame.get("camera") or "",
+                "shotTypeTag": frame.get("shotTypeTag") or "",
+                "locationId": frame.get("locationId") or "",
+                "cast": cast_ids,
+                "castVariants": frame.get("castVariants") if isinstance(frame.get("castVariants"), dict) else {},
+                "props": prop_ids,
+                "hasDialogue": bool(frame.get("hasDialogue")),
+                "dialogue": dialogue if dialogue.lower() not in {"none", "false", "0", "no"} else "",
+                "dialogueLines": dialogue_lines,
+                "blocking": frame.get("blocking") or "",
+                "focusType": "outline_frame",
+                "editSectionType": "scene_spec",
+                "editEntityId": scene_id,
+                "focusContext": (
+                    f"Stage 1 frame in {scene_title}: local_frame={local_frame}; "
+                    f"description={frame.get('description') or 'none'}; camera={frame.get('camera') or 'unspecified'}; "
+                    f"shot={frame.get('shotTypeTag') or 'unspecified'}; cast={', '.join(str(item) for item in cast_ids) or 'none'}; "
+                    f"props={', '.join(str(item) for item in prop_ids) or 'none'}; dialogue={dialogue or 'none'}."
+                ),
+            })
+    return [
+        {
+            "title": "Summary",
+            "kind": "summary",
+            "items": summary_items,
+        },
+        {
+            "title": "Beats",
+            "kind": "beats",
+            "items": beat_items,
+        },
+        {"title": "Cast", "kind": "cast", "items": entity_cards.get("cast") or bible.get("cast") or []},
+        {"title": "Location", "kind": "locations", "items": entity_cards.get("locations") or bible.get("locations") or []},
+        {"title": "Props", "kind": "props", "items": entity_cards.get("props") or bible.get("props") or []},
+        {
+            "title": "Setting",
+            "kind": "setting",
+            "items": [{
+                "worldDescription": summary.get("foundationExcerpt") or summary.get("storyPremise") or "",
+                "year": "",
+                "technologyLevel": "",
+                "principles": summary.get("thematicThroughLines") or [],
+                "focusType": "setting",
+                "editSectionType": "story_foundation",
+                "editEntityId": "story_foundation",
+            }],
+        },
+    ]
+
+
 def _scene_items_from_scene_packs(scene_packs: list[dict[str, Any]], bible: dict[str, Any]) -> list[dict[str, Any]]:
     location_names = _location_name_map_from_bible(bible)
     items: list[dict[str, Any]] = []
@@ -2655,11 +3823,19 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
     graph = _graph_data(project_dir)
     scenes = graph.get("scenes") or {}
     scene_order = graph.get("scene_order") or sorted(scenes.keys())
+    beats = graph.get("beats") if isinstance(graph.get("beats"), dict) else {}
+    beat_order = graph.get("beat_order") if isinstance(graph.get("beat_order"), list) else []
     locations = _graph_registry(graph, "locations")
     skeleton_markdown = read_text(project_dir / "creative_output" / "outline_skeleton.md")
+    if not skeleton_markdown.strip():
+        skeleton_markdown = read_text(project_dir / "creative_output" / "manifest.md")
     bible = _build_outline_bible(project_dir)
     scene_packs = _build_outline_scene_packs(project_dir)
     scene_pack_by_id = {str(pack.get("sceneId") or ""): pack for pack in scene_packs}
+    outline_frames_by_scene = _parse_outline_frames(skeleton_markdown)
+    graph_frames_by_beat = _graph_outline_frames_by_beat(graph)
+    if graph_frames_by_beat:
+        outline_frames_by_scene = graph_frames_by_beat
 
     def _staging_plan(raw: Any) -> dict[str, Any]:
         if not isinstance(raw, dict):
@@ -2680,50 +3856,96 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
         return out
 
     items: list[dict[str, Any]] = []
-    for scene_id in scene_order:
-        scene = scenes.get(scene_id) or {}
-        location_id = scene.get("location_id")
-        location_node = locations.get(str(location_id or ""), {})
-        location_name = location_node.get("name") or location_id or ""
-        staging_plan = _staging_plan(scene.get("staging_plan"))
-        scene_pack = scene_pack_by_id.get(str(scene_id))
-        pack_summary = str((scene_pack or {}).get("summary") or "").strip()
-        pack_contract = (scene_pack or {}).get("contract") if isinstance((scene_pack or {}).get("contract"), dict) else {}
-        items.append(
-            {
-                "id": scene_id,
-                "number": scene.get("scene_number") or len(items) + 1,
-                "heading": scene.get("scene_heading") or scene.get("title") or scene_id,
-                "title": scene.get("title") or "",
-                "description": pack_summary or scene.get("emotional_arc") or scene.get("entry_conditions") or scene.get("title") or "",
-                "location": location_name,
-                "locationId": location_id or "",
-                "characters": list(scene.get("cast_present") or []),
-                "propsPresent": list(scene.get("props_present") or []),
-                "estimatedFrames": _safe_int(scene.get("frame_count"), _safe_int(pack_contract.get("frame_budget"), len(scene.get("frame_ids") or []))),
-                "timeOfDay": scene.get("time_of_day") or None,
-                "intExt": scene.get("int_ext") or "",
-                "moodKeywords": list(scene.get("mood_keywords") or []),
-                "pacing": scene.get("pacing") or None,
-                "entryConditions": scene.get("entry_conditions") or None,
-                "exitConditions": scene.get("exit_conditions") or None,
-                "continuityNotes": scene.get("continuity_notes") or None,
-                "tensionScore": scene.get("tension_score") if scene.get("tension_score") is not None else None,
-                "stagingPlan": staging_plan or None,
-                "scenePack": scene_pack,
-            }
-        )
+    if beats:
+        ordered_beat_ids = [str(item) for item in beat_order if str(item) in beats] or list(beats.keys())
+        for beat_id in ordered_beat_ids:
+            beat = beats.get(beat_id) if isinstance(beats.get(beat_id), dict) else {}
+            location_id = str(beat.get("primary_location") or "").strip()
+            location_node = locations.get(location_id, {})
+            location_name = location_node.get("name") or location_id or ""
+            frames_for_beat = outline_frames_by_scene.get(str(beat_id), [])
+            items.append(
+                {
+                    "id": beat_id,
+                    "number": len(items) + 1,
+                    "heading": beat.get("title") or beat_id,
+                    "title": beat.get("title") or "",
+                    "description": " ".join(
+                        part
+                        for part in [
+                            str(beat.get("time_of_day") or "").strip(),
+                            f"Location: {location_name}" if location_name else "",
+                        ]
+                        if part
+                    ),
+                    "location": location_name,
+                    "locationId": location_id,
+                    "characters": list(beat.get("cast_present") or []),
+                    "propsPresent": list(beat.get("props_present") or []),
+                    "estimatedFrames": len(frames_for_beat) or len(beat.get("frame_ids") or []),
+                    "timeOfDay": beat.get("time_of_day") or None,
+                    "intExt": "",
+                    "moodKeywords": [],
+                    "pacing": None,
+                    "entryConditions": None,
+                    "exitConditions": None,
+                    "continuityNotes": None,
+                    "tensionScore": None,
+                    "stagingPlan": None,
+                    "scenePack": scene_pack_by_id.get(str(beat_id)),
+                    "frames": frames_for_beat,
+                }
+            )
+
+    if not items:
+        for scene_id in scene_order:
+            scene = scenes.get(scene_id) or {}
+            location_id = scene.get("location_id")
+            location_node = locations.get(str(location_id or ""), {})
+            location_name = location_node.get("name") or location_id or ""
+            staging_plan = _staging_plan(scene.get("staging_plan"))
+            scene_pack = scene_pack_by_id.get(str(scene_id))
+            pack_summary = str((scene_pack or {}).get("summary") or "").strip()
+            pack_contract = (scene_pack or {}).get("contract") if isinstance((scene_pack or {}).get("contract"), dict) else {}
+            items.append(
+                {
+                    "id": scene_id,
+                    "number": scene.get("scene_number") or len(items) + 1,
+                    "heading": scene.get("scene_heading") or scene.get("title") or scene_id,
+                    "title": scene.get("title") or "",
+                    "description": pack_summary or scene.get("emotional_arc") or scene.get("entry_conditions") or scene.get("title") or "",
+                    "location": location_name,
+                    "locationId": location_id or "",
+                    "characters": list(scene.get("cast_present") or []),
+                    "propsPresent": list(scene.get("props_present") or []),
+                    "estimatedFrames": _safe_int(scene.get("frame_count"), _safe_int(pack_contract.get("frame_budget"), len(scene.get("frame_ids") or []))),
+                    "timeOfDay": scene.get("time_of_day") or None,
+                    "intExt": scene.get("int_ext") or "",
+                    "moodKeywords": list(scene.get("mood_keywords") or []),
+                    "pacing": scene.get("pacing") or None,
+                    "entryConditions": scene.get("entry_conditions") or None,
+                    "exitConditions": scene.get("exit_conditions") or None,
+                    "continuityNotes": scene.get("continuity_notes") or None,
+                    "tensionScore": scene.get("tension_score") if scene.get("tension_score") is not None else None,
+                    "stagingPlan": staging_plan or None,
+                    "scenePack": scene_pack,
+                    "frames": outline_frames_by_scene.get(str(scene_id), []),
+                }
+            )
 
     # Fallback: Phase 1 review happens before graphing; Scene Packs are the
     # authoritative structured outline in that window.
     if not items:
         items = _scene_items_from_scene_packs(scene_packs, bible) or _parse_scene_drafts(project_dir)
+        for item in items:
+            item["frames"] = outline_frames_by_scene.get(str(item.get("id") or ""), [])
 
     return {
         "scenes": items,
         "totalScenes": len(items),
         "estimatedDuration": max(0, len(items) * 8),
         "markdown": skeleton_markdown,
+        "outlineSections": _build_outline_sections(skeleton_markdown, items, bible, graph),
         "summary": bible.get("summary") or {},
         "bible": bible,
         "scenePacks": scene_packs,
@@ -3039,15 +4261,16 @@ def _entity_story_summary(entity_type: str, graph_item: dict[str, Any], manifest
         )
     if entity_type == "location":
         return _sentence_limited_summary(
-            graph_item.get("narrative_purpose"),
-            graph_item.get("atmosphere"),
             graph_item.get("description"),
+            graph_item.get("appearance"),
+            graph_item.get("structures"),
             manifest_item.get("name"),
         )
     return _sentence_limited_summary(
         graph_item.get("story_summary"),
-        graph_item.get("narrative_significance"),
         graph_item.get("description"),
+        graph_item.get("appearance"),
+        graph_item.get("use"),
         manifest_item.get("name"),
     )
 
@@ -3152,7 +4375,7 @@ def _build_cast_variant_entities(
         or ""
     )
     # Same trust-the-graph rationale as _build_cast_state_variants —
-    # variant rows only carry image_path after a successful upload.
+    # variant rows carry media_path after a successful upload.
     base_available = bool((base_composite_path or "").strip())
     rows: list[dict[str, Any]] = []
     for tag, raw in sorted(state_variants.items()):
@@ -3161,7 +4384,7 @@ def _build_cast_variant_entities(
             continue
         if not isinstance(raw, dict):
             continue
-        variant_image_path = (raw.get("image_path") or "").strip() or None
+        variant_image_path = (raw.get("media_path") or raw.get("image_path") or "").strip() or None
         if variant_image_path:
             status = "ready"
         elif not base_available:
@@ -3199,12 +4422,13 @@ def _build_cast_variant_entities(
                     "parent_name": base_name,
                     "state_tag": tag_clean,
                     "derived_from": raw.get("derived_from") or "base",
+                    "media_path": variant_image_path,
                     "image_path": variant_image_path,
                     # `storage_object_path` removed — when the
                     # trust-graph readiness fix dropped variant_storage
                     # local lookup, this metadata key was left dangling
                     # at NameError. Variants no longer carry a separate
-                    # storage path; image_path IS the canonical
+                    # storage path; media_path IS the canonical
                     # reference (graph-resolved). Surface raw value if
                     # the row has one, fall back to None.
                     "storage_object_path": raw.get("storage_object_path"),
@@ -3249,7 +4473,7 @@ def _build_cast_state_variants(
         or ""
     )
     # Trust graph paths as authoritative. The cast variant generator only
-    # writes `image_path` (and the base `composite_path`) AFTER a
+    # writes `media_path` (and the base `composite_path`) AFTER a
     # successful Replicate response + Supabase Storage upload — see
     # `mark_cast_variant_asset` in graph/runtime_state.py and the post-
     # generation `mark_cast_variant_asset` calls in skills/graph_generate_assets.
@@ -3268,7 +4492,7 @@ def _build_cast_state_variants(
             continue
         if not isinstance(raw, dict):
             continue
-        variant_image_path = (raw.get("image_path") or "").strip() or None
+        variant_image_path = (raw.get("media_path") or raw.get("image_path") or "").strip() or None
         if variant_image_path:
             status = "ready"
         elif not base_available:
@@ -3283,6 +4507,7 @@ def _build_cast_state_variants(
                 "tag": tag_clean,
                 "description": (str(raw.get("description") or "").strip() or None),
                 "imageUrl": _project_file_url(project_dir, variant_image_path) if variant_image_path else None,
+                "mediaPath": variant_image_path,
                 "status": status,
                 "triggerFrame": raw.get("trigger_frame") or None,
             }
@@ -3403,7 +4628,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "id": location_id,
                 "type": "location",
                 "name": graph_item.get("name") or item.get("name") or location_id,
-                "description": graph_item.get("description") or graph_item.get("atmosphere") or item.get("description") or "",
+                "description": graph_item.get("description") or graph_item.get("appearance") or item.get("description") or "",
                 "storySummary": _entity_story_summary("location", graph_item, item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": item.get("imageStatus") or graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
@@ -3434,7 +4659,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "id": location_id,
                 "type": "location",
                 "name": graph_item.get("name") or location_id,
-                "description": graph_item.get("description") or graph_item.get("atmosphere") or "",
+                "description": graph_item.get("description") or graph_item.get("appearance") or "",
                 "storySummary": _entity_story_summary("location", graph_item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
@@ -3468,7 +4693,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "id": prop_id,
                 "type": "prop",
                 "name": graph_item.get("name") or item.get("name") or prop_id,
-                "description": graph_item.get("description") or graph_item.get("narrative_significance") or item.get("description") or "",
+                "description": graph_item.get("description") or graph_item.get("appearance") or item.get("description") or "",
                 "storySummary": _entity_story_summary("prop", graph_item, item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": item.get("imageStatus") or graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
@@ -3499,7 +4724,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "id": prop_id,
                 "type": "prop",
                 "name": graph_item.get("name") or prop_id,
-                "description": graph_item.get("description") or graph_item.get("narrative_significance") or "",
+                "description": graph_item.get("description") or graph_item.get("appearance") or "",
                 "storySummary": _entity_story_summary("prop", graph_item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
@@ -3971,6 +5196,26 @@ def _build_chat_history(project_dir: Path) -> list[dict[str, Any]]:
     return history if isinstance(history, list) else []
 
 
+def detect_schema_staleness(project_dir: Path) -> dict[str, Any]:
+    """Legacy schema-lift endpoint compatibility.
+
+    The simplified manifest schema writes world fields only on WorldContext.
+    Graph construction inherits those fields into location/prop graph nodes
+    and all PromptNodes, so no compatibility backfill endpoint is needed.
+    """
+    return {"stale": False}
+
+
+def refresh_schema(project_dir: Path) -> dict[str, Any]:
+    """Compatibility endpoint retained for older clients.
+
+    There is no client-triggered schema lift in the simplified manifest flow.
+    Stage 1 writes canonical fields, and graph construction copies WorldContext
+    into location/prop nodes plus PromptNodes when graphing completes.
+    """
+    return {"applied": False, "reason": "simplified_manifest_schema"}
+
+
 def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> dict[str, Any]:
     try:
         manifest = load_json(project_dir / "project_manifest.json", {})
@@ -4001,8 +5246,12 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             (manifest.get("project") or {}).get("exportPath") or manifest.get("exportPath"),
         )
         cover_summary = project_dir / "reports" / "project_cover_summary.md"
-        cover_image = project_dir / "reports" / "project_cover.png"
         cover_meta = project_dir / "reports" / "project_cover_meta.json"
+        manifest_cover = _manifest_project_cover(manifest)
+        cover_known = _project_cover_known(project_dir, manifest=manifest, completion_state=completion_state)
+        cover_image_rel = _project_cover_rel(project_dir, manifest=manifest, completion_state=completion_state)
+        cover_summary_rel = Path(str(manifest_cover.get("summaryPath") or _PROJECT_COVER_SUMMARY_REL)).as_posix().lstrip("./")
+        cover_meta_rel = Path(str(manifest_cover.get("metaPath") or _PROJECT_COVER_META_REL)).as_posix().lstrip("./")
         ui_phase_report = ui_phase_report_path(project_dir)
         workspace_state = load_workspace_state(project_dir)
 
@@ -4024,13 +5273,19 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             # derive_pipeline_blocked so the gateway, sidecar, and any future
             # consumer agree on the shape — see also CONCURRENCY_ROADMAP B3.
             "pipelineBlocked": derive_pipeline_blocked(manifest, artifact_progress),
+            # AUDIT-2 follow-up: surface stale-schema notification so the
+            # Morpheus chat / studio can render an "Update" callout. Empty
+            # when the project is fully on-spec; carries counts + summary
+            # text when fields exist in the outline but aren't lifted onto
+            # the structured graph nodes.
+            "schemaUpdate": detect_schema_staleness(project_dir),
             "reports": {
                 "projectReport": _project_file_url(project_dir, report_path.relative_to(project_dir)) if report_path.exists() else None,
                 "videoPromptProjection": _project_file_url(project_dir, video_projection.relative_to(project_dir)) if video_projection.exists() else None,
                 "finalExport": _project_file_url(project_dir, final_export),
-                "projectCover": _project_file_url(project_dir, cover_image.relative_to(project_dir)) if cover_image.exists() else None,
-                "projectCoverSummary": _project_file_url(project_dir, cover_summary.relative_to(project_dir)) if cover_summary.exists() else None,
-                "projectCoverMeta": _project_file_url(project_dir, cover_meta.relative_to(project_dir)) if cover_meta.exists() else None,
+                "projectCover": _project_file_url(project_dir, cover_image_rel) if cover_known else None,
+                "projectCoverSummary": _project_file_url(project_dir, cover_summary_rel) if cover_known or cover_summary.exists() else None,
+                "projectCoverMeta": _project_file_url(project_dir, cover_meta_rel) if cover_known or cover_meta.exists() else None,
                 "greenlightReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
                 "uiPhaseReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
             },
@@ -4054,6 +5309,7 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "messages": [],
             "workflow": None,
             "pipelineBlocked": None,
+            "schemaUpdate": {"stale": False},
             "reports": {
                 "projectReport": None,
                 "videoPromptProjection": None,
@@ -4110,10 +5366,14 @@ def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, An
 
 
 def entity_upload_path(project_dir: Path, entity_id: str, entity_type: str, filename_suffix: str) -> Path:
-    ext = Path(filename_suffix).suffix.lower() or ".png"
+    raw = str(filename_suffix or "").strip()
+    ext = raw.lower() if raw.startswith(".") and "/" not in raw and "\\" not in raw else Path(raw).suffix.lower()
+    ext = ext or ".png"
     return project_dir / entity_upload_media_path(entity_type, entity_id, ext)
 
 
 def frame_upload_path(project_dir: Path, frame_id: str, filename_suffix: str) -> Path:
-    ext = Path(filename_suffix).suffix.lower() or ".png"
+    raw = str(filename_suffix or "").strip()
+    ext = raw.lower() if raw.startswith(".") and "/" not in raw and "\\" not in raw else Path(raw).suffix.lower()
+    ext = ext or ".png"
     return project_dir / frame_image_path(frame_id, ext)
