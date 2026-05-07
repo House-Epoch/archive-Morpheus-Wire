@@ -59,8 +59,10 @@ def test_project_worker_payload_filters_foreign_origin_rows(monkeypatch) -> None
                 },
             ]
 
-        async def select_rows(self, table, *, filters):
-            assert table == server.SCREENWIRE_PIPELINE_JOBS_TABLE
+        async def select_rows(self, table, *, filters, columns="*"):
+            assert table in {server.SCREENWIRE_PIPELINE_JOBS_TABLE, server.WORKER_HEALTH_TABLE}
+            if table == server.WORKER_HEALTH_TABLE:
+                return []
             if filters.get("status") == "eq.running":
                 return [
                     {"id": "deploy-row", "created_at": "2026-05-06T00:00:00+00:00", "payload": {"worker_origin": "deploy-hermetic-v2"}},
@@ -76,3 +78,91 @@ def test_project_worker_payload_filters_foreign_origin_rows(monkeypatch) -> None
 
     assert [worker["id"] for worker in workers] == ["frame_generation"]
     assert workers[0]["queuePosition"] is None
+
+
+def test_queue_positions_respect_parallel_worker_capacity() -> None:
+    running_rows = [
+        {"id": "running-1", "payload": {"worker_origin": "deploy-hermetic-v2"}},
+    ]
+    queued_rows = [
+        {"id": "queued-1", "payload": {"worker_origin": "deploy-hermetic-v2"}},
+        {"id": "queued-2", "payload": {"worker_origin": "deploy-hermetic-v2"}},
+        {"id": "queued-3", "payload": {"worker_origin": "deploy-hermetic-v2"}},
+        {"id": "queued-4", "payload": {"worker_origin": "deploy-hermetic-v2"}},
+    ]
+
+    positions = server._compute_queue_positions(
+        running_rows,
+        queued_rows,
+        worker_capacity=3,
+    )
+
+    assert positions == {
+        "queued-1": 0,
+        "queued-2": 0,
+        "queued-3": 1,
+        "queued-4": 2,
+    }
+
+
+def test_queued_worker_payload_uses_slot_available_copy() -> None:
+    worker = server._supabase_job_to_worker_payload(
+        {
+            "id": "job-row-1",
+            "project_id": "project_1",
+            "job_key": "preproduction_build",
+            "status": "queued",
+            "target_phase": 2,
+            "active_phase": 1,
+            "progress": 75,
+            "payload": {"worker_origin": "deploy-hermetic-v2", "subStage": {"label": "stale"}},
+        },
+        queue_position=0,
+    )
+
+    assert worker["status"] == "queued"
+    assert worker["progress"] == 0
+    assert worker["queuePosition"] == 0
+    assert "worker slot is available" in worker["message"]
+    assert worker["subStage"] is None
+
+
+def test_project_worker_payload_marks_claimable_queued_rows(monkeypatch) -> None:
+    monkeypatch.delenv("SCREENWIRE_WORKER_ORIGIN", raising=False)
+    monkeypatch.delenv("SCREENWIRE_LOCAL_DEV", raising=False)
+    monkeypatch.setenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS", "4")
+    monkeypatch.setattr(server, "_local_project_workers_payload", lambda: [])
+
+    class FakePersistence:
+        async def list_pipeline_jobs(self, project_id, *, include_terminal=True):
+            return [
+                {
+                    "id": "target-queued-row",
+                    "project_id": project_id,
+                    "job_key": "frame_generation",
+                    "status": "queued",
+                    "target_phase": 5,
+                    "active_phase": 5,
+                    "progress": 25,
+                    "payload": {"worker_origin": "deploy-hermetic-v2"},
+                },
+            ]
+
+        async def select_rows(self, table, *, filters, columns="*"):
+            assert table in {server.SCREENWIRE_PIPELINE_JOBS_TABLE, server.WORKER_HEALTH_TABLE}
+            if table == server.WORKER_HEALTH_TABLE:
+                return []
+            if filters.get("status") == "eq.running":
+                return [
+                    {"id": "running-row", "created_at": "2026-05-06T00:00:00+00:00", "payload": {"worker_origin": "deploy-hermetic-v2"}},
+                ]
+            return [
+                {"id": "target-queued-row", "created_at": "2026-05-06T00:00:01+00:00", "payload": {"worker_origin": "deploy-hermetic-v2"}},
+            ]
+
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda _client: FakePersistence())
+
+    workers = asyncio.run(server._project_workers_payload_async("project_1"))
+
+    assert workers[0]["queuePosition"] == 0
+    assert "worker slot is available" in workers[0]["message"]

@@ -43,6 +43,7 @@ from graph.api import (  # noqa: E402
 from workspace_api import clear_pipeline_invalidations  # noqa: E402
 from circuit_breaker import get_breaker  # noqa: E402
 from rep_health_coordinator import (  # noqa: E402
+    WORKER_HEALTH_TABLE,
     aggregate_health_signals,
     modulate_local_breaker,
     publish_health_signal,
@@ -118,6 +119,18 @@ MAX_COMPLETED_ITEMS = int(os.getenv("SCREENWIRE_WORKER_CHECKPOINT_HISTORY") or "
 # 429s. Each in-flight job spawns a run_pipeline.py subprocess so RAM
 # and CPU scale linearly.
 MAX_CONCURRENT_JOBS = max(1, int(os.getenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS") or "4"))
+STALE_RUNNING_REQUEUE_SECONDS = max(
+    0.0,
+    float(os.getenv("SCREENWIRE_WORKER_STALE_RUNNING_REQUEUE_SECONDS") or "1200"),
+)
+STALE_RUNNING_REPAIR_INTERVAL_SECONDS = max(
+    10.0,
+    float(os.getenv("SCREENWIRE_WORKER_STALE_RUNNING_REPAIR_INTERVAL_SECONDS") or "60"),
+)
+STALE_RUNNING_REPAIR_LIMIT = max(
+    1,
+    int(os.getenv("SCREENWIRE_WORKER_STALE_RUNNING_REPAIR_LIMIT") or "3"),
+)
 WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{os.getpid()}"
 REP_HEALTH_ENABLED = os.getenv("MORPHEUSWIRE_REP_HEALTH_ENABLE", "1").strip().lower() not in {"0", "false", "no", "off"}
 REP_HEALTH_PUBLISH_INTERVAL_SECONDS = float(os.getenv("MORPHEUSWIRE_REP_HEALTH_PUBLISH_INTERVAL_S", "5"))
@@ -145,7 +158,11 @@ LOGGER = configure_logging("screenwire-worker")
 # ContextVar passes through unchanged). See AGENT_READ_HERE_FIRST/OBSERVABILITY.md §1.3.
 install_correlation_log_filter(logging.getLogger())
 
-from supabase_persistence import get_supabase_persistence, install_pipeline_event_sink
+from supabase_persistence import (
+    SCREENWIRE_PIPELINE_JOBS_TABLE,
+    get_supabase_persistence,
+    install_pipeline_event_sink,
+)
 
 
 def _require_env(name: str) -> None:
@@ -169,6 +186,203 @@ def _local_queue_claims_blocked() -> bool:
     local-dev claims queue rows.
     """
     return _env_flag("SCREENWIRE_LOCAL_DEV") and not _env_flag("SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS")
+
+
+DEPLOY_WORKER_ORIGIN_ALIASES = {"deploy", "deploy-hermetic-v2"}
+
+
+def _parse_utc_datetime(value: Any) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _job_worker_origin(job: dict[str, Any]) -> str:
+    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    origin = str(payload.get("worker_origin") or payload.get("workerOrigin") or "").strip()
+    return origin or "deploy-hermetic-v2"
+
+
+def _job_matches_worker_origin(job: dict[str, Any]) -> bool:
+    if WORKER_ORIGIN in DEPLOY_WORKER_ORIGIN_ALIASES:
+        return _job_worker_origin(job) in DEPLOY_WORKER_ORIGIN_ALIASES
+    return _job_worker_origin(job) == WORKER_ORIGIN
+
+
+async def _fresh_worker_names(persistence, *, stale_seconds: float) -> set[str]:
+    cutoff = datetime.fromtimestamp(
+        datetime.now(timezone.utc).timestamp() - max(stale_seconds, 1.0),
+        timezone.utc,
+    ).isoformat()
+    try:
+        rows = await persistence.select_rows(
+            WORKER_HEALTH_TABLE,
+            columns="worker_name,updated_at",
+            filters={
+                "service_name": "eq.worker",
+                "updated_at": f"gte.{cutoff}",
+                "limit": "200",
+            },
+        )
+    except Exception as exc:  # pragma: no cover - best-effort repair guard
+        log_exception(
+            LOGGER,
+            "stale_running_fresh_worker_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            worker_name=WORKER_NAME,
+        )
+        return set()
+    return {str(row.get("worker_name") or "").strip() for row in rows if row.get("worker_name")}
+
+
+async def repair_stale_running_jobs(persistence) -> int:
+    """Requeue orphaned running rows whose claiming worker stopped heartbeating.
+
+    This is a checkpoint repair path, not a phase timeout. A long-running job
+    can keep running indefinitely as long as its worker process continues to
+    publish heartbeats and update the job row. Rows are requeued only when the
+    job heartbeat is stale and the worker that claimed it is no longer fresh.
+    The next claim hydrates the project tree and resumes from existing
+    checkpointed assets instead of looping on a dead `running` row.
+    """
+    if STALE_RUNNING_REQUEUE_SECONDS <= 0:
+        return 0
+    now = datetime.now(timezone.utc)
+    cutoff = datetime.fromtimestamp(
+        now.timestamp() - STALE_RUNNING_REQUEUE_SECONDS,
+        timezone.utc,
+    ).isoformat()
+    try:
+        rows = await persistence.select_rows(
+            SCREENWIRE_PIPELINE_JOBS_TABLE,
+            columns=(
+                "project_id,job_key,status,progress,message,active_phase,target_phase,"
+                "payload,updated_at,attempt_count,worker_name,claimed_by,cancel_requested,"
+                "owner_user_id,owner_email"
+            ),
+            filters={
+                "status": "eq.running",
+                "updated_at": f"lt.{cutoff}",
+                "order": "updated_at.asc",
+                "limit": str(max(STALE_RUNNING_REPAIR_LIMIT * 3, STALE_RUNNING_REPAIR_LIMIT)),
+            },
+        )
+    except Exception as exc:  # pragma: no cover - best-effort queue hygiene
+        log_exception(
+            LOGGER,
+            "stale_running_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            worker_name=WORKER_NAME,
+        )
+        return 0
+
+    rows = [row for row in rows if _job_matches_worker_origin(row)]
+    if not rows:
+        return 0
+    fresh_names = await _fresh_worker_names(
+        persistence,
+        stale_seconds=max(90.0, STALE_RUNNING_REQUEUE_SECONDS / 2),
+    )
+    repaired = 0
+    now_iso = now.isoformat()
+    for row in rows:
+        if repaired >= STALE_RUNNING_REPAIR_LIMIT:
+            break
+        payload = dict(row.get("payload") or {}) if isinstance(row.get("payload"), dict) else {}
+        if payload.get("dead_lettered"):
+            continue
+        if bool(row.get("cancel_requested")):
+            continue
+        project_id = str(row.get("project_id") or "").strip()
+        job_key = str(row.get("job_key") or "").strip()
+        if not project_id or not job_key:
+            continue
+        prior_worker = (
+            str(row.get("worker_name") or "").strip()
+            or str(row.get("claimed_by") or "").strip()
+            or str(payload.get("last_worker_host") or "").strip()
+            or str(payload.get("workerName") or "").strip()
+        )
+        if prior_worker and prior_worker in fresh_names:
+            continue
+        updated_at = _parse_utc_datetime(row.get("updated_at"))
+        stale_age_seconds = int((now - updated_at).total_seconds()) if updated_at else None
+        repair_payload = dict(payload)
+        repair_payload.update(
+            {
+                "worker_origin": (
+                    repair_payload.get("worker_origin")
+                    or repair_payload.get("workerOrigin")
+                    or WORKER_ORIGIN
+                ),
+                "stale_requeued_at": now_iso,
+                "stale_requeued_by": WORKER_NAME,
+                "stale_prior_worker_name": prior_worker or None,
+                "stale_prior_updated_at": row.get("updated_at"),
+                "stale_age_seconds": stale_age_seconds,
+                "stale_requeue_reason": "running_without_worker_heartbeat",
+                "rehydrate_hint": "Next claim will rehydrate saved project state and resume missing checkpoint work.",
+            }
+        )
+        try:
+            await persistence.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_key,
+                status="queued",
+                progress=int(row.get("progress") or 0),
+                message="Recovered stale worker claim; queued to hydrate checkpoints and resume.",
+                active_phase=int(row.get("active_phase") or row.get("target_phase") or 0) or None,
+                target_phase=int(row.get("target_phase") or 0) or None,
+                payload=repair_payload,
+                worker_name=None,
+                owner_user_id=str(row.get("owner_user_id") or "").strip() or None,
+                owner_email=str(row.get("owner_email") or "").strip() or None,
+            )
+            with suppress(Exception):
+                await persistence.append_pipeline_event(
+                    project_id=project_id,
+                    event="worker_job_stale_requeued",
+                    level="warning",
+                    job_key=job_key,
+                    message="Recovered stale running queue row after worker heartbeat went missing.",
+                    details={
+                        "prior_worker_name": prior_worker or None,
+                        "prior_updated_at": row.get("updated_at"),
+                        "stale_age_seconds": stale_age_seconds,
+                        "worker_origin": repair_payload.get("worker_origin"),
+                    },
+                )
+            repaired += 1
+            log_event(
+                LOGGER,
+                logging.WARNING,
+                "worker_job_stale_requeued",
+                project_id=project_id,
+                job_key=job_key,
+                prior_worker_name=prior_worker or None,
+                stale_age_seconds=stale_age_seconds,
+                worker_name=WORKER_NAME,
+            )
+        except Exception as exc:  # pragma: no cover - best-effort repair
+            log_exception(
+                LOGGER,
+                "stale_running_requeue_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_id,
+                job_key=job_key,
+                worker_name=WORKER_NAME,
+            )
+    return repaired
 
 
 from usage_tracking import (
@@ -2861,6 +3075,7 @@ async def main() -> None:
 
     last_rep_health_publish = 0.0
     last_worker_heartbeat = 0.0
+    last_stale_running_repair = 0.0
 
     async def _publish_rep_health_if_due() -> None:
         nonlocal last_rep_health_publish
@@ -3066,6 +3281,10 @@ async def main() -> None:
             if not replicate_token or not xai_key:
                 await asyncio.sleep(max(POLL_INTERVAL_SECONDS, 5.0))
                 continue
+            now = time.monotonic()
+            if now - last_stale_running_repair >= STALE_RUNNING_REPAIR_INTERVAL_SECONDS:
+                last_stale_running_repair = now
+                await repair_stale_running_jobs(persistence)
             await slot_sem.acquire()
             try:
                 # Pass WORKER_ORIGIN to the claim RPC so the filter added in

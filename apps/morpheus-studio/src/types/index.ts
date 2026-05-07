@@ -524,7 +524,8 @@ export interface WorkerStatus {
   // rows; terminal complete/error rows can be historical without
   // meaning the live progress feed is stalled.
   statusAsOf?: string | null;
-  // 1-based position in the global worker queue. 1 means "next up".
+  // Position in the global worker queue. 0 means a worker slot is open
+  // and the row is waiting for the next claim poll; 1 means "next up".
   // Populated only when status === 'queued'; null / undefined otherwise.
   queuePosition?: number | null;
   // Deployment comparison fields. Local parity workers are named local-...

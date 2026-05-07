@@ -1,10 +1,10 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-07T00:36:43.292948+00:00`
+- Generated at: `2026-05-07T02:23:53.867982+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `121`
-- Internal dependency edges: `291`
-- Standard-library modules referenced: `50`
+- Python modules indexed: `123`
+- Internal dependency edges: `293`
+- Standard-library modules referenced: `51`
 - Third-party packages referenced: `21`
 
 ## Mermaid Graph
@@ -17,21 +17,21 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `server` -> `20` internal imports
 - `web_gateway` -> `13` internal imports
 - `handlers.base` -> `9` internal imports
-- `workers.supabase_pipeline_worker` -> `8` internal imports
 - `tests.test_entity_media_canonicalization` -> `8` internal imports
-- `graph.frame_enricher` -> `7` internal imports
-- `graph.cc_parser` -> `7` internal imports
+- `workers.supabase_pipeline_worker` -> `8` internal imports
 - `tests.test_pipeline_smoke_e2e` -> `7` internal imports
 - `tests.test_manifest_language_parser` -> `7` internal imports
-- `graph.prompt_assembler` -> `7` internal imports
 - `handlers` -> `7` internal imports
+- `graph.frame_enricher` -> `7` internal imports
+- `graph.cc_parser` -> `7` internal imports
+- `graph.prompt_assembler` -> `7` internal imports
+- `llm.project_tools` -> `6` internal imports
 - `graph.continuity_validator` -> `6` internal imports
 - `graph.reference_collector` -> `6` internal imports
-- `llm.project_tools` -> `6` internal imports
-- `workspace_api` -> `5` internal imports
 - `handlers.frame` -> `5` internal imports
 - `graph.runtime_state` -> `5` internal imports
-- `graph.materializer` -> `4` internal imports
+- `workspace_api` -> `5` internal imports
+- `handlers.video_clip` -> `4` internal imports
 - `tests.test_project_cover_generation` -> `4` internal imports
 
 ## Highest Fan-In Modules
@@ -47,27 +47,27 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `workspace_api` <- `9` internal dependents
 - `graph.prompt_assembler` <- `9` internal dependents
 - `screenwire_contracts` <- `8` internal dependents
-- `graph.cc_parser` <- `7` internal dependents
 - `handlers.models` <- `7` internal dependents
+- `graph.cc_parser` <- `7` internal dependents
 - `telemetry` <- `7` internal dependents
 - `handlers.base` <- `6` internal dependents
-- `runtime_logging` <- `5` internal dependents
 - `graph.reference_collector` <- `5` internal dependents
+- `server` <- `5` internal dependents
 - `graph.runtime_state` <- `5` internal dependents
 - `graph.field_provenance` <- `5` internal dependents
-- `graph.materializer` <- `4` internal dependents
+- `runtime_logging` <- `5` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `98` time(s)
+- `__future__` referenced `100` time(s)
 - `pathlib` referenced `82` time(s)
 - `typing` referenced `71` time(s)
 - `json` referenced `60` time(s)
 - `os` referenced `54` time(s)
 - `logging` referenced `50` time(s)
 - `re` referenced `46` time(s)
-- `asyncio` referenced `43` time(s)
-- `datetime` referenced `40` time(s)
+- `asyncio` referenced `45` time(s)
+- `datetime` referenced `41` time(s)
 - `time` referenced `31` time(s)
 - `sys` referenced `31` time(s)
 - `argparse` referenced `25` time(s)
@@ -108,7 +108,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `watchdog` referenced `8` time(s)
 - `dotenv` referenced `7` time(s)
 - `pydantic` referenced `7` time(s)
-- `starlette` referenced `5` time(s)
+- `starlette` referenced `6` time(s)
 - `observability` referenced `5` time(s)
 - `fpdf` referenced `3` time(s)
 - `tenacity` referenced `2` time(s)
@@ -234,6 +234,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_run_pipeline_prerequisites` -> `tests/test_run_pipeline_prerequisites.py`
 - `tests.test_server_phase_gate_routing` -> `tests/test_server_phase_gate_routing.py`
 - `tests.test_slash_outline_parser` -> `tests/test_slash_outline_parser.py`
+- `tests.test_stale_running_repair` -> `tests/test_stale_running_repair.py`
+- `tests.test_storyboard_export` -> `tests/test_storyboard_export.py`
 - `tests.test_supabase_pipeline_jobs` -> `tests/test_supabase_pipeline_jobs.py`
 - `tests.test_worker_pipeline_command` -> `tests/test_worker_pipeline_command.py`
 - `tests.test_xai_client_json_parse` -> `tests/test_xai_client_json_parse.py`
@@ -505,6 +507,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_server_phase_gate_routing` -> `supabase_persistence`
 - `tests.test_slash_outline_parser` -> `graph.cc_parser`
 - `tests.test_slash_outline_parser` -> `graph.schema`
+- `tests.test_stale_running_repair` -> `workers.supabase_pipeline_worker`
+- `tests.test_storyboard_export` -> `server`
 - `tests.test_supabase_pipeline_jobs` -> `supabase_persistence`
 - `tests.test_worker_pipeline_command` -> `workers.supabase_pipeline_worker`
 - `tests.test_xai_client_json_parse` -> `llm.xai_client`
