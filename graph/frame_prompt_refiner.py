@@ -1,6 +1,6 @@
 """
-Frame Prompt Refiner — Grok Vision per-frame video prompt grounding
-====================================================================
+Frame Prompt Refiner — phase-6 video prompt grounding
+======================================================
 
 Takes a rendered frame image + the deterministic video prompt assembled
 from graph data and sends both to Grok's vision model (xAI API) to
@@ -14,8 +14,10 @@ and tightening camera/motion cues to match the actual composition.
 
 Flow:
   1. assemble_video_prompt() builds the graph-derived prompt (unchanged)
-  2. refine_video_prompt() sends frame image + graph prompt to Grok vision
-  3. The refined prompt replaces the original in the video JSON on disk
+  2. refine_video_prompt() can ground the legacy prompt in the frame image
+  3. refine_rep_video_prompt() runs a phase-6-only REP wave over manifest
+     context + neighboring images and writes rep_video_prompt without changing
+     stage 1-3 graph construction
 """
 
 from __future__ import annotations
@@ -39,8 +41,17 @@ from llm.xai_client import XAIClient, build_prompt_cache_key
 XAI_API_KEY = os.getenv("XAI_API_KEY", "")
 GROK_VISION_MODEL = "grok-4-1-fast-reasoning"
 
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, str(default)))
+    except (TypeError, ValueError):
+        return default
+
 # Max tokens for the refined prompt response body.
 MAX_REFINE_TOKENS = 1200
+MAX_REP_VIDEO_PROMPT_TOKENS = 1600
+DEFAULT_MANIFEST_CONTEXT_CHARS = _env_int("MORPHEUSWIRE_REP_VIDEO_MANIFEST_CONTEXT_CHARS", 60000)
 
 
 def _log(tag: str, msg: str):
@@ -57,6 +68,38 @@ def _image_to_data_url(path: Path) -> str:
     mime = mimetypes.guess_type(str(path))[0] or "image/png"
     data = base64.b64encode(path.read_bytes()).decode()
     return f"data:{mime};base64,{data}"
+
+
+def _resolve_project_path(project_dir: Path, value: str | Path | None) -> Path | None:
+    """Resolve a stored relative/absolute project media path."""
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    path = Path(raw)
+    if not path.is_absolute():
+        path = project_dir / path
+    return path
+
+
+def _clip_text(value: str, max_chars: int) -> str:
+    text = (value or "").strip()
+    if max_chars <= 0 or len(text) <= max_chars:
+        return text
+    omitted = len(text) - max_chars
+    return text[:max_chars].rstrip() + f"\n...[truncated {omitted} chars for phase-6 prompt context]"
+
+
+def _load_manifest_context(project_dir: Path, max_chars: int = DEFAULT_MANIFEST_CONTEXT_CHARS) -> str:
+    """Load the full project manifest as bounded context for phase-6 REP video prompting."""
+    manifest_path = project_dir / "project_manifest.json"
+    if not manifest_path.exists():
+        return ""
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        text = json.dumps(manifest, ensure_ascii=False, separators=(",", ":"))
+    except Exception:
+        text = manifest_path.read_text(encoding="utf-8", errors="replace")
+    return _clip_text(text, max_chars)
 
 
 def _cast_bible_context(video_prompt: dict[str, Any]) -> str:
@@ -127,6 +170,42 @@ Rules:
 REFINER_CACHE_KEY = build_prompt_cache_key("frame-prompt-refiner", REFINER_SYSTEM_PROMPT)
 
 
+REP_VIDEO_SYSTEM_PROMPT = """\
+You are the Phase 6 REP video-prompt agent for a cinematic generation
+pipeline. This is an exclusive video-generation wave. Do not rewrite,
+repair, summarize, or mutate stage 1, stage 2, stage 3, the graph, the
+manifest, image prompts, asset prompts, storyboard prompts, or final-frame
+image outputs.
+
+You receive the full project manifest context, one frame's parsed fields,
+the deterministic graph video prompt, the current frame image, and sometimes
+the previous/next frame images. Apply REP internally:
+- Decision: write the single best rep_video_prompt for this frame.
+- Sensitivities: notice how the decision should change if visual anchoring,
+  dialogue timing, speaker identity, tone_delivery, sfx_description, emotion,
+  or neighbor continuity would shift.
+- Aggregation: fold those sensitivities into one stable final prompt.
+
+Output only one unstructured plain-text prompt. Do not output JSON, markdown,
+field names, section headers, labels, bullets, analysis, or sensitivity notes.
+
+Rules for the prompt:
+- Treat the current frame image as the visual anchor for composition, identity,
+  pose, wardrobe, props, lighting, and location.
+- Use previous and next images as continuity anchors when provided, preserving
+  spatial logic and visual flow between frames.
+- Preserve the story intent from the manifest and deterministic prompt.
+- Preserve spoken dialogue exactly when provided. Include speaker identity and
+  tone_delivery as natural prose, not as a formatted field.
+- Include sfx_description and emotion as natural prose when present.
+- Never add subtitles, captions, visible text, UI overlays, labels, watermarks,
+  posters, or typography unless the frame image and manifest require them.
+- Keep the prompt under 3500 characters.
+"""
+
+REP_VIDEO_CACHE_KEY = build_prompt_cache_key("rep-video-prompt-refiner", REP_VIDEO_SYSTEM_PROMPT)
+
+
 # ---------------------------------------------------------------------------
 # Core API call
 # ---------------------------------------------------------------------------
@@ -187,6 +266,80 @@ async def _call_grok_vision(
         temperature=0.3,
         max_tokens=MAX_REFINE_TOKENS,
         cache_key=REFINER_CACHE_KEY,
+    )
+
+
+def _rep_video_context_text(video_prompt: dict[str, Any], manifest_context: str) -> str:
+    frame_id = str(video_prompt.get("frame_id") or "").strip()
+    lines = [
+        "Phase 6 REP video prompt input.",
+        f"frame_id: {frame_id}",
+        f"sequence_index: {video_prompt.get('sequence_index', '')}",
+        f"shot_type: {video_prompt.get('shot_type', '')}",
+        f"camera_motion: {video_prompt.get('camera_motion', '')}",
+        f"dialogue: {video_prompt.get('dialogue') or video_prompt.get('dialogue_line') or ''}",
+        f"speaker_tag: {video_prompt.get('speaker_tag') or ''}",
+        f"tone_delivery: {video_prompt.get('tone_delivery') or video_prompt.get('voice_delivery') or ''}",
+        f"sfx_description: {video_prompt.get('sfx_description') or ''}",
+        f"emotion: {video_prompt.get('emotion') or ''}",
+        "",
+        "Deterministic graph video prompt:",
+        str(video_prompt.get("prompt") or ""),
+    ]
+    prompt_sheet = str(video_prompt.get("prompt_sheet_video_text") or "").strip()
+    if prompt_sheet:
+        lines.extend(["", "Prompt-sheet video context:", _clip_text(prompt_sheet, 16000)])
+    if manifest_context:
+        lines.extend(["", "Full project manifest context:", manifest_context])
+    lines.append("")
+    lines.append("Return only the final unstructured rep_video_prompt text.")
+    return "\n".join(str(line) for line in lines)
+
+
+async def _call_rep_video_prompt_agent(
+    *,
+    current_image_path: Path,
+    previous_image_path: Path | None = None,
+    next_image_path: Path | None = None,
+    context_text: str,
+    api_key: str = "",
+) -> str:
+    """Send neighboring visual anchors + manifest context to the REP video agent."""
+    key = api_key or XAI_API_KEY
+    if not key:
+        raise RuntimeError("XAI_API_KEY not set — required for REP video prompt generation")
+
+    content: list[dict[str, Any]] = []
+    image_order: list[str] = []
+    for label, image_path in (
+        ("previous frame image", previous_image_path),
+        ("current frame image", current_image_path),
+        ("next frame image", next_image_path),
+    ):
+        if image_path and image_path.exists():
+            image_order.append(label)
+            content.append({"type": "image_url", "image_url": {"url": _image_to_data_url(image_path)}})
+    content.append({
+        "type": "text",
+        "text": (
+            "Images are provided in this order: "
+            + (", ".join(image_order) if image_order else "current frame image only")
+            + ". The current frame image is the primary visual truth.\n\n"
+            + context_text
+        ),
+    })
+
+    client = XAIClient(api_key=key)
+    return await client.generate_text(
+        messages=[
+            {"role": "system", "content": REP_VIDEO_SYSTEM_PROMPT},
+            {"role": "user", "content": content},
+        ],
+        model=GROK_VISION_MODEL,
+        task_hint="rep_video_prompt_generation",
+        temperature=0.35,
+        max_tokens=MAX_REP_VIDEO_PROMPT_TOKENS,
+        cache_key=REP_VIDEO_CACHE_KEY,
     )
 
 
@@ -265,6 +418,80 @@ async def refine_video_prompt(
     video_prompt["refine_elapsed_s"] = elapsed
 
     _log(frame_id, f"Refined: {len(graph_prompt)} → {len(refined_text)} chars ({elapsed}s)")
+    return video_prompt
+
+
+async def refine_rep_video_prompt(
+    video_prompt: dict[str, Any],
+    project_dir: Path,
+    *,
+    manifest_context: str = "",
+    previous_image_path: str | Path | None = None,
+    next_image_path: str | Path | None = None,
+    api_key: str = "",
+) -> dict[str, Any]:
+    """Generate a phase-6-only plain-text REP video prompt for one frame.
+
+    This pass writes only `rep_video_prompt` and related phase-6 metadata.
+    It intentionally leaves `prompt`, manifest/graph fields, and stage 1-3
+    outputs untouched.
+    """
+    frame_id = str(video_prompt.get("frame_id") or "unknown")
+    image_path = _resolve_project_path(project_dir, video_prompt.get("input_image_path"))
+
+    if not image_path or not image_path.exists():
+        _log(frame_id, f"Frame image not found at {image_path}, skipping REP video prompt")
+        video_prompt["refined_by"] = "skipped:no_image"
+        video_prompt["rep_video_prompt_status"] = "skipped:no_image"
+        return video_prompt
+
+    if not (api_key or XAI_API_KEY):
+        _log(frame_id, "XAI_API_KEY missing, skipping REP video prompt")
+        video_prompt["refined_by"] = "skipped:no_api_key"
+        video_prompt["rep_video_prompt_status"] = "skipped:no_api_key"
+        return video_prompt
+
+    previous_path = _resolve_project_path(project_dir, previous_image_path)
+    next_path = _resolve_project_path(project_dir, next_image_path)
+    if not manifest_context:
+        manifest_context = _load_manifest_context(project_dir)
+
+    context_text = _rep_video_context_text(video_prompt, manifest_context)
+    _log(
+        frame_id,
+        "Generating REP video prompt via "
+        f"{GROK_VISION_MODEL} ({len(context_text)} context chars)",
+    )
+
+    t0 = time.monotonic()
+    try:
+        rep_prompt = await _call_rep_video_prompt_agent(
+            current_image_path=image_path,
+            previous_image_path=previous_path if previous_path and previous_path.exists() else None,
+            next_image_path=next_path if next_path and next_path.exists() else None,
+            context_text=context_text,
+            api_key=api_key,
+        )
+    except Exception as e:
+        _log(frame_id, f"REP video prompt failed: {e}")
+        video_prompt["refined_by"] = f"failed:{type(e).__name__}"
+        video_prompt["rep_video_prompt_status"] = f"failed:{type(e).__name__}"
+        return video_prompt
+
+    elapsed = round(time.monotonic() - t0, 1)
+    rep_text = (rep_prompt or "").strip()
+    if len(rep_text) < 80:
+        _log(frame_id, f"REP video prompt returned only {len(rep_text)} chars — keeping graph prompt")
+        video_prompt["refined_by"] = "skipped:rep_prompt_too_short"
+        video_prompt["rep_video_prompt_status"] = "skipped:rep_prompt_too_short"
+        return video_prompt
+
+    video_prompt["rep_video_prompt"] = rep_text
+    video_prompt["rep_video_prompt_model"] = GROK_VISION_MODEL
+    video_prompt["rep_video_prompt_elapsed_s"] = elapsed
+    video_prompt["rep_video_prompt_status"] = "complete"
+    video_prompt["refined_by"] = "rep-video"
+    _log(frame_id, f"REP video prompt: {len(rep_text)} chars ({elapsed}s)")
     return video_prompt
 
 

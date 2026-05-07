@@ -2322,6 +2322,132 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
+def _prompt_path_to_project_relative(project_dir: str | Path | None, path_value: str | Path | None) -> str:
+    raw = str(path_value or "").strip()
+    if not raw:
+        return ""
+    path = Path(raw)
+    if not project_dir:
+        return path.as_posix()
+    project_path = Path(project_dir)
+    if path.is_absolute():
+        try:
+            return path.relative_to(project_path).as_posix()
+        except ValueError:
+            return path.as_posix()
+    return path.as_posix()
+
+
+def _dedupe_prompt_paths(paths: list[str]) -> list[str]:
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for path in paths:
+        value = str(path or "").strip()
+        if not value or value in seen:
+            continue
+        seen.add(value)
+        ordered.append(value)
+    return ordered
+
+
+def _first_media_candidate(project_dir: str | Path | None, candidates: list[str]) -> str:
+    normalized = _dedupe_prompt_paths([
+        _prompt_path_to_project_relative(project_dir, candidate)
+        for candidate in candidates
+    ])
+    if not normalized:
+        return ""
+    if not project_dir:
+        return normalized[0]
+    project_path = Path(project_dir)
+    for rel in normalized:
+        candidate_path = Path(rel)
+        if not candidate_path.is_absolute():
+            candidate_path = project_path / candidate_path
+        if candidate_path.exists():
+            return rel
+    return normalized[0]
+
+
+def _frame_cast_visible_records(
+    graph: NarrativeGraph,
+    frame: dict | FrameNode,
+    frame_id: str,
+    visible_cast_ids: list[str],
+    *,
+    project_dir: str | Path | None,
+) -> tuple[list[dict], dict[str, str]]:
+    frame_prompt_node = (
+        getattr(graph, "frame_prompt_nodes", {}).get(frame_id)
+        if getattr(graph, "frame_prompt_nodes", None)
+        else None
+    )
+    raw_visible = (
+        frame.get("cast_visible", [])
+        if isinstance(frame, dict)
+        else getattr(frame, "cast_visible", [])
+    ) or []
+    visible_by_id: dict[str, object] = {}
+    for item in raw_visible:
+        cast_id = str(item.get("cast_id") if isinstance(item, dict) else getattr(item, "cast_id", "")).strip()
+        if cast_id and cast_id not in visible_by_id:
+            visible_by_id[cast_id] = item
+
+    ordered_cast_ids = _dedupe_prompt_paths(
+        list(visible_cast_ids or [])
+        + [
+            str(item.get("cast_id") if isinstance(item, dict) else getattr(item, "cast_id", "")).strip()
+            for item in raw_visible
+        ]
+    )
+    records: list[dict] = []
+    media_paths: dict[str, str] = {}
+    for cast_id in ordered_cast_ids:
+        cast_node = graph.cast.get(cast_id)
+        item = visible_by_id.get(cast_id)
+
+        def item_value(key: str) -> str:
+            if item is None:
+                return ""
+            if isinstance(item, dict):
+                return str(item.get(key, "") or "").strip()
+            return str(getattr(item, key, "") or "").strip()
+
+        state_tag = item_value("state") or "base"
+        cast_prompt = graph.cast_prompt_nodes.get(cast_id) if getattr(graph, "cast_prompt_nodes", None) else None
+        prompt_node_media = ""
+        if frame_prompt_node and getattr(frame_prompt_node, "cast_media_paths", None):
+            prompt_node_media = str(frame_prompt_node.cast_media_paths.get(cast_id, "") or "")
+        state_media = ""
+        if cast_prompt and state_tag:
+            state_media = str(cast_prompt.state_media_paths.get(state_tag, "") or "")
+        media_path = _first_media_candidate(
+            project_dir,
+            [
+                item_value("media_path"),
+                prompt_node_media,
+                state_media,
+                *((cast_prompt.media_paths or []) if cast_prompt else []),
+                str(getattr(cast_node, "composite_path", "") or "") if cast_node else "",
+                cast_composite_path(cast_id),
+            ],
+        )
+        if media_path:
+            media_paths[cast_id] = media_path
+        records.append({
+            "cast_id": cast_id,
+            "name": str(getattr(cast_node, "name", "") or cast_id) if cast_node else cast_id,
+            "state": state_tag,
+            "position": item_value("position"),
+            "depth": item_value("depth"),
+            "head_facing": item_value("head_facing"),
+            "body_facing": item_value("body_facing"),
+            "interaction_document": item_value("interaction_document"),
+            "media_path": media_path,
+        })
+    return records, media_paths
+
+
 def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
                           project_dir: str | Path | None = None,
                           refs: dict | None = None) -> dict:
@@ -2413,10 +2539,14 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
 
     dialogue_turn_lines: list[str] = []
     dialogue_line_all: list[str] = []
+    speaker_tags: list[str] = []
+    tone_delivery_values: list[str] = []
     primary_voice_tempo = ""
     dialogue_delivery = ""
     for turn in packet.audio.turns:
         speaker_name = _get_cast_name(ctx["cast"], turn.cast_id) or turn.speaker or turn.cast_id or "Character"
+        if speaker_name and speaker_name not in speaker_tags:
+            speaker_tags.append(speaker_name)
         speaker_voice = _get_cast_voice_profile(ctx["cast"], turn.cast_id)
         delivery, tempo = _build_dialogue_delivery({
             "performance_direction": turn.performance_direction,
@@ -2429,6 +2559,8 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
             primary_voice_tempo = tempo
         if not dialogue_delivery:
             dialogue_delivery = delivery
+        if delivery and delivery not in tone_delivery_values:
+            tone_delivery_values.append(delivery)
         if turn.line:
             dialogue_line_all.append(turn.line)
             detail = f'{speaker_name}: "{turn.line}"'
@@ -2530,12 +2662,24 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     ]
     sections = [s for s in sections if s]
     full_prompt = _serialize_video_prompt_sections(sections)
+    frame_scalar = (
+        (lambda key: str(frame.get(key, "") or "").strip())
+        if isinstance(frame, dict)
+        else (lambda key: str(getattr(frame, key, "") or "").strip())
+    )
+    dialogue_text = " ".join(dialogue_line_all) if dialogue_line_all else ""
+    sfx_text = frame_scalar("sfx_description")
+    if not sfx_text:
+        sfx_text = "; ".join(_normalize_ws(layer) for layer in packet.audio.ambient_layers if _normalize_ws(layer))
+    tone_delivery_text = frame_scalar("tone_delivery") or "; ".join(tone_delivery_values) or dialogue_delivery
+    speaker_tag_text = frame_scalar("speaker_tag") or ", ".join(speaker_tags)
 
     return {
         "frame_id": frame_id,
         "scene_id": frame.get("scene_id", "") if isinstance(frame, dict) else getattr(frame, "scene_id", ""),
         "sequence_index": frame.get("sequence_index", 0) if isinstance(frame, dict) else getattr(frame, "sequence_index", 0),
         "prompt": full_prompt,
+        "rep_video_prompt": frame_scalar("rep_video_prompt"),
         "prompt_sheet_video_text": prompt_sheet_video_text,
         "reference_images": reference_images,
         "duration": actual_duration,
@@ -2546,7 +2690,12 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "dialogue_extension_plans": dialogue_extension_plans,
         "target_api": "grok-r2v",
         "input_image_path": (frame.get("composed_image_path") if isinstance(frame, dict) else getattr(frame, "composed_image_path", None)) or frame_image_path(frame_id),
-        "dialogue_line": " ".join(dialogue_line_all) if dialogue_line_all else None,
+        "dialogue": dialogue_text or None,
+        "dialogue_line": dialogue_text or None,
+        "speaker_tag": speaker_tag_text,
+        "tone_delivery": tone_delivery_text,
+        "sfx_description": sfx_text,
+        "emotion": frame_scalar("emotion"),
         "voice_delivery": dialogue_delivery,
         "dialogue_pacing": dialogue_pacing,
         "voice_tempo": primary_voice_tempo,

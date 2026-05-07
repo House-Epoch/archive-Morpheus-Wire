@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-07T02:23:53.833463+00:00`
+- Generated at: `2026-05-07T03:30:54.621445+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `521`
-- Text files embedded: `487`
+- Included files: `522`
+- Text files embedded: `488`
 - Binary files summarized: `34`
-- Total bytes scanned: `11210160`
+- Total bytes scanned: `11231759`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -67770,6 +67770,13 @@ export function continueButtonLabelForGate(gate: WorkflowGate): string {
 // for the user to do meaningful work in the tab. Unpopulated tabs
 // render muted *and* disabled — the user can see the upcoming step
 // in the bar without being able to click into an empty surface.
+//
+// Entity tabs are driven by graph content, not by the persisted project
+// status row. Production projects can briefly or permanently report
+// backend phase labels such as "ready" while the graph already contains
+// cast/location/prop nodes and generated assets. Gating those tabs on
+// status makes valid projects look empty; the entity arrays are the
+// authoritative signal that the reference-upload surface is usable.
 
 import {
   FileText,
@@ -67839,11 +67846,11 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
           section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
         ));
     case 'cast':
-      return ctx.cast.length > 0 && isReferenceUploadReady(ctx.projectStatus);
+      return ctx.cast.length > 0;
     case 'locations':
-      return ctx.locations.length > 0 && isReferenceUploadReady(ctx.projectStatus);
+      return ctx.locations.length > 0;
     case 'props':
-      return ctx.props.length > 0 && isReferenceUploadReady(ctx.projectStatus);
+      return ctx.props.length > 0;
     case 'storyboard':
       return ctx.storyboardFrames.some((f) => f.imageUrl || f.thumbnailUrl);
     case 'video':
@@ -96294,8 +96301,8 @@ __all__ = [
 
 ```python
 """
-Frame Prompt Refiner — Grok Vision per-frame video prompt grounding
-====================================================================
+Frame Prompt Refiner — phase-6 video prompt grounding
+======================================================
 
 Takes a rendered frame image + the deterministic video prompt assembled
 from graph data and sends both to Grok's vision model (xAI API) to
@@ -96309,8 +96316,10 @@ and tightening camera/motion cues to match the actual composition.
 
 Flow:
   1. assemble_video_prompt() builds the graph-derived prompt (unchanged)
-  2. refine_video_prompt() sends frame image + graph prompt to Grok vision
-  3. The refined prompt replaces the original in the video JSON on disk
+  2. refine_video_prompt() can ground the legacy prompt in the frame image
+  3. refine_rep_video_prompt() runs a phase-6-only REP wave over manifest
+     context + neighboring images and writes rep_video_prompt without changing
+     stage 1-3 graph construction
 """
 
 from __future__ import annotations
@@ -96334,8 +96343,17 @@ from llm.xai_client import XAIClient, build_prompt_cache_key
 XAI_API_KEY = [REDACTED]
 GROK_VISION_MODEL = "grok-4-1-fast-reasoning"
 
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, str(default)))
+    except (TypeError, ValueError):
+        return default
+
 # Max tokens for the refined prompt response body.
 MAX_REFINE_TOKENS = [REDACTED]
+MAX_REP_VIDEO_PROMPT_TOKENS = [REDACTED]
+DEFAULT_MANIFEST_CONTEXT_CHARS = _env_int("MORPHEUSWIRE_REP_VIDEO_MANIFEST_CONTEXT_CHARS", 60000)
 
 
 def _log(tag: str, msg: str):
@@ -96352,6 +96370,38 @@ def _image_to_data_url(path: Path) -> str:
     mime = mimetypes.guess_type(str(path))[0] or "image/png"
     data = base64.b64encode(path.read_bytes()).decode()
     return f"data:{mime};base64,{data}"
+
+
+def _resolve_project_path(project_dir: Path, value: str | Path | None) -> Path | None:
+    """Resolve a stored relative/absolute project media path."""
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    path = Path(raw)
+    if not path.is_absolute():
+        path = project_dir / path
+    return path
+
+
+def _clip_text(value: str, max_chars: int) -> str:
+    text = (value or "").strip()
+    if max_chars <= 0 or len(text) <= max_chars:
+        return text
+    omitted = len(text) - max_chars
+    return text[:max_chars].rstrip() + f"\n...[truncated {omitted} chars for phase-6 prompt context]"
+
+
+def _load_manifest_context(project_dir: Path, max_chars: int = DEFAULT_MANIFEST_CONTEXT_CHARS) -> str:
+    """Load the full project manifest as bounded context for phase-6 REP video prompting."""
+    manifest_path = project_dir / "project_manifest.json"
+    if not manifest_path.exists():
+        return ""
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        text = json.dumps(manifest, ensure_ascii=False, separators=(",", ":"))
+    except Exception:
+        text = manifest_path.read_text(encoding="utf-8", errors="replace")
+    return _clip_text(text, max_chars)
 
 
 def _cast_bible_context(video_prompt: dict[str, Any]) -> str:
@@ -96422,6 +96472,42 @@ Rules:
 REFINER_CACHE_KEY = [REDACTED]
 
 
+REP_VIDEO_SYSTEM_PROMPT = """\
+You are the Phase 6 REP video-prompt agent for a cinematic generation
+pipeline. This is an exclusive video-generation wave. Do not rewrite,
+repair, summarize, or mutate stage 1, stage 2, stage 3, the graph, the
+manifest, image prompts, asset prompts, storyboard prompts, or final-frame
+image outputs.
+
+You receive the full project manifest context, one frame's parsed fields,
+the deterministic graph video prompt, the current frame image, and sometimes
+the previous/next frame images. Apply REP internally:
+- Decision: write the single best rep_video_prompt for this frame.
+- Sensitivities: notice how the decision should change if visual anchoring,
+  dialogue timing, speaker identity, tone_delivery, sfx_description, emotion,
+  or neighbor continuity would shift.
+- Aggregation: fold those sensitivities into one stable final prompt.
+
+Output only one unstructured plain-text prompt. Do not output JSON, markdown,
+field names, section headers, labels, bullets, analysis, or sensitivity notes.
+
+Rules for the prompt:
+- Treat the current frame image as the visual anchor for composition, identity,
+  pose, wardrobe, props, lighting, and location.
+- Use previous and next images as continuity anchors when provided, preserving
+  spatial logic and visual flow between frames.
+- Preserve the story intent from the manifest and deterministic prompt.
+- Preserve spoken dialogue exactly when provided. Include speaker identity and
+  tone_delivery as natural prose, not as a formatted field.
+- Include sfx_description and emotion as natural prose when present.
+- Never add subtitles, captions, visible text, UI overlays, labels, watermarks,
+  posters, or typography unless the frame image and manifest require them.
+- Keep the prompt under 3500 characters.
+"""
+
+REP_VIDEO_CACHE_KEY = [REDACTED]
+
+
 # ---------------------------------------------------------------------------
 # Core API call
 # ---------------------------------------------------------------------------
@@ -96482,6 +96568,80 @@ async def _call_grok_vision(
         temperature=0.3,
         max_tokens=MAX_REFINE_TOKENS,
         cache_key=REFINER_CACHE_KEY,
+    )
+
+
+def _rep_video_context_text(video_prompt: dict[str, Any], manifest_context: str) -> str:
+    frame_id = str(video_prompt.get("frame_id") or "").strip()
+    lines = [
+        "Phase 6 REP video prompt input.",
+        f"frame_id: {frame_id}",
+        f"sequence_index: {video_prompt.get('sequence_index', '')}",
+        f"shot_type: {video_prompt.get('shot_type', '')}",
+        f"camera_motion: {video_prompt.get('camera_motion', '')}",
+        f"dialogue: {video_prompt.get('dialogue') or video_prompt.get('dialogue_line') or ''}",
+        f"speaker_tag: {video_prompt.get('speaker_tag') or ''}",
+        f"tone_delivery: {video_prompt.get('tone_delivery') or video_prompt.get('voice_delivery') or ''}",
+        f"sfx_description: {video_prompt.get('sfx_description') or ''}",
+        f"emotion: {video_prompt.get('emotion') or ''}",
+        "",
+        "Deterministic graph video prompt:",
+        str(video_prompt.get("prompt") or ""),
+    ]
+    prompt_sheet = str(video_prompt.get("prompt_sheet_video_text") or "").strip()
+    if prompt_sheet:
+        lines.extend(["", "Prompt-sheet video context:", _clip_text(prompt_sheet, 16000)])
+    if manifest_context:
+        lines.extend(["", "Full project manifest context:", manifest_context])
+    lines.append("")
+    lines.append("Return only the final unstructured rep_video_prompt text.")
+    return "\n".join(str(line) for line in lines)
+
+
+async def _call_rep_video_prompt_agent(
+    *,
+    current_image_path: Path,
+    previous_image_path: Path | None = None,
+    next_image_path: Path | None = None,
+    context_text: str,
+    api_key: str = "",
+) -> str:
+    """Send neighboring visual anchors + manifest context to the REP video agent."""
+    key = api_key or XAI_API_KEY
+    if not key:
+        raise RuntimeError("XAI_API_KEY not set — required for REP video prompt generation")
+
+    content: list[dict[str, Any]] = []
+    image_order: list[str] = []
+    for label, image_path in (
+        ("previous frame image", previous_image_path),
+        ("current frame image", current_image_path),
+        ("next frame image", next_image_path),
+    ):
+        if image_path and image_path.exists():
+            image_order.append(label)
+            content.append({"type": "image_url", "image_url": {"url": _image_to_data_url(image_path)}})
+    content.append({
+        "type": "text",
+        "text": (
+            "Images are provided in this order: "
+            + (", ".join(image_order) if image_order else "current frame image only")
+            + ". The current frame image is the primary visual truth.\n\n"
+            + context_text
+        ),
+    })
+
+    client = XAIClient(api_key=key)
+    return await client.generate_text(
+        messages=[
+            {"role": "system", "content": REP_VIDEO_SYSTEM_PROMPT},
+            {"role": "user", "content": content},
+        ],
+        model=GROK_VISION_MODEL,
+        task_hint="rep_video_prompt_generation",
+        temperature=0.35,
+        max_tokens=MAX_REP_VIDEO_PROMPT_TOKENS,
+        cache_key=REP_VIDEO_CACHE_KEY,
     )
 
 
@@ -96560,6 +96720,80 @@ async def refine_video_prompt(
     video_prompt["refine_elapsed_s"] = elapsed
 
     _log(frame_id, f"Refined: {len(graph_prompt)} → {len(refined_text)} chars ({elapsed}s)")
+    return video_prompt
+
+
+async def refine_rep_video_prompt(
+    video_prompt: dict[str, Any],
+    project_dir: Path,
+    *,
+    manifest_context: str = "",
+    previous_image_path: str | Path | None = None,
+    next_image_path: str | Path | None = None,
+    api_key: str = "",
+) -> dict[str, Any]:
+    """Generate a phase-6-only plain-text REP video prompt for one frame.
+
+    This pass writes only `rep_video_prompt` and related phase-6 metadata.
+    It intentionally leaves `prompt`, manifest/graph fields, and stage 1-3
+    outputs untouched.
+    """
+    frame_id = str(video_prompt.get("frame_id") or "unknown")
+    image_path = _resolve_project_path(project_dir, video_prompt.get("input_image_path"))
+
+    if not image_path or not image_path.exists():
+        _log(frame_id, f"Frame image not found at {image_path}, skipping REP video prompt")
+        video_prompt["refined_by"] = "skipped:no_image"
+        video_prompt["rep_video_prompt_status"] = "skipped:no_image"
+        return video_prompt
+
+    if not (api_key or XAI_API_KEY):
+        _log(frame_id, "XAI_API_KEY missing, skipping REP video prompt")
+        video_prompt["refined_by"] = "skipped:no_api_key"
+        video_prompt["rep_video_prompt_status"] = "skipped:no_api_key"
+        return video_prompt
+
+    previous_path = _resolve_project_path(project_dir, previous_image_path)
+    next_path = _resolve_project_path(project_dir, next_image_path)
+    if not manifest_context:
+        manifest_context = _load_manifest_context(project_dir)
+
+    context_text = _rep_video_context_text(video_prompt, manifest_context)
+    _log(
+        frame_id,
+        "Generating REP video prompt via "
+        f"{GROK_VISION_MODEL} ({len(context_text)} context chars)",
+    )
+
+    t0 = time.monotonic()
+    try:
+        rep_prompt = await _call_rep_video_prompt_agent(
+            current_image_path=image_path,
+            previous_image_path=previous_path if previous_path and previous_path.exists() else None,
+            next_image_path=next_path if next_path and next_path.exists() else None,
+            context_text=context_text,
+            api_key=api_key,
+        )
+    except Exception as e:
+        _log(frame_id, f"REP video prompt failed: {e}")
+        video_prompt["refined_by"] = f"failed:{type(e).__name__}"
+        video_prompt["rep_video_prompt_status"] = f"failed:{type(e).__name__}"
+        return video_prompt
+
+    elapsed = round(time.monotonic() - t0, 1)
+    rep_text = (rep_prompt or "").strip()
+    if len(rep_text) < 80:
+        _log(frame_id, f"REP video prompt returned only {len(rep_text)} chars — keeping graph prompt")
+        video_prompt["refined_by"] = "skipped:rep_prompt_too_short"
+        video_prompt["rep_video_prompt_status"] = "skipped:rep_prompt_too_short"
+        return video_prompt
+
+    video_prompt["rep_video_prompt"] = rep_text
+    video_prompt["rep_video_prompt_model"] = GROK_VISION_MODEL
+    video_prompt["rep_video_prompt_elapsed_s"] = elapsed
+    video_prompt["rep_video_prompt_status"] = "complete"
+    video_prompt["refined_by"] = "rep-video"
+    _log(frame_id, f"REP video prompt: {len(rep_text)} chars ({elapsed}s)")
     return video_prompt
 
 
@@ -97794,6 +98028,7 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
             "shotDescription": frame.shot_description,
             "lighting": frame.lighting,
             "emotion": frame.emotion,
+            "repVideoPrompt": frame.rep_video_prompt,
             "promptNode": frame_prompt.model_dump(exclude={"frame"}) if frame_prompt else None,
             "castBibleSnapshot": cast_bible_snapshot_for_frame(
                 cast_bible,
@@ -104431,6 +104666,132 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
+def _prompt_path_to_project_relative(project_dir: str | Path | None, path_value: str | Path | None) -> str:
+    raw = str(path_value or "").strip()
+    if not raw:
+        return ""
+    path = Path(raw)
+    if not project_dir:
+        return path.as_posix()
+    project_path = Path(project_dir)
+    if path.is_absolute():
+        try:
+            return path.relative_to(project_path).as_posix()
+        except ValueError:
+            return path.as_posix()
+    return path.as_posix()
+
+
+def _dedupe_prompt_paths(paths: list[str]) -> list[str]:
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for path in paths:
+        value = str(path or "").strip()
+        if not value or value in seen:
+            continue
+        seen.add(value)
+        ordered.append(value)
+    return ordered
+
+
+def _first_media_candidate(project_dir: str | Path | None, candidates: list[str]) -> str:
+    normalized = _dedupe_prompt_paths([
+        _prompt_path_to_project_relative(project_dir, candidate)
+        for candidate in candidates
+    ])
+    if not normalized:
+        return ""
+    if not project_dir:
+        return normalized[0]
+    project_path = Path(project_dir)
+    for rel in normalized:
+        candidate_path = Path(rel)
+        if not candidate_path.is_absolute():
+            candidate_path = project_path / candidate_path
+        if candidate_path.exists():
+            return rel
+    return normalized[0]
+
+
+def _frame_cast_visible_records(
+    graph: NarrativeGraph,
+    frame: dict | FrameNode,
+    frame_id: str,
+    visible_cast_ids: list[str],
+    *,
+    project_dir: str | Path | None,
+) -> tuple[list[dict], dict[str, str]]:
+    frame_prompt_node = (
+        getattr(graph, "frame_prompt_nodes", {}).get(frame_id)
+        if getattr(graph, "frame_prompt_nodes", None)
+        else None
+    )
+    raw_visible = (
+        frame.get("cast_visible", [])
+        if isinstance(frame, dict)
+        else getattr(frame, "cast_visible", [])
+    ) or []
+    visible_by_id: dict[str, object] = {}
+    for item in raw_visible:
+        cast_id = str(item.get("cast_id") if isinstance(item, dict) else getattr(item, "cast_id", "")).strip()
+        if cast_id and cast_id not in visible_by_id:
+            visible_by_id[cast_id] = item
+
+    ordered_cast_ids = _dedupe_prompt_paths(
+        list(visible_cast_ids or [])
+        + [
+            str(item.get("cast_id") if isinstance(item, dict) else getattr(item, "cast_id", "")).strip()
+            for item in raw_visible
+        ]
+    )
+    records: list[dict] = []
+    media_paths: dict[str, str] = {}
+    for cast_id in ordered_cast_ids:
+        cast_node = graph.cast.get(cast_id)
+        item = visible_by_id.get(cast_id)
+
+        def item_value(key: str) -> str:
+            if item is None:
+                return ""
+            if isinstance(item, dict):
+                return str(item.get(key, "") or "").strip()
+            return str(getattr(item, key, "") or "").strip()
+
+        state_tag = item_value("state") or "base"
+        cast_prompt = graph.cast_prompt_nodes.get(cast_id) if getattr(graph, "cast_prompt_nodes", None) else None
+        prompt_node_media = ""
+        if frame_prompt_node and getattr(frame_prompt_node, "cast_media_paths", None):
+            prompt_node_media = str(frame_prompt_node.cast_media_paths.get(cast_id, "") or "")
+        state_media = ""
+        if cast_prompt and state_tag:
+            state_media = str(cast_prompt.state_media_paths.get(state_tag, "") or "")
+        media_path = _first_media_candidate(
+            project_dir,
+            [
+                item_value("media_path"),
+                prompt_node_media,
+                state_media,
+                *((cast_prompt.media_paths or []) if cast_prompt else []),
+                str(getattr(cast_node, "composite_path", "") or "") if cast_node else "",
+                cast_composite_path(cast_id),
+            ],
+        )
+        if media_path:
+            media_paths[cast_id] = media_path
+        records.append({
+            "cast_id": cast_id,
+            "name": str(getattr(cast_node, "name", "") or cast_id) if cast_node else cast_id,
+            "state": state_tag,
+            "position": item_value("position"),
+            "depth": item_value("depth"),
+            "head_facing": item_value("head_facing"),
+            "body_facing": item_value("body_facing"),
+            "interaction_document": item_value("interaction_document"),
+            "media_path": media_path,
+        })
+    return records, media_paths
+
+
 def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
                           project_dir: str | Path | None = None,
                           refs: dict | None = None) -> dict:
@@ -104522,10 +104883,14 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
 
     dialogue_turn_lines: list[str] = []
     dialogue_line_all: list[str] = []
+    speaker_tags: list[str] = []
+    tone_delivery_values: list[str] = []
     primary_voice_tempo = ""
     dialogue_delivery = ""
     for turn in packet.audio.turns:
         speaker_name = _get_cast_name(ctx["cast"], turn.cast_id) or turn.speaker or turn.cast_id or "Character"
+        if speaker_name and speaker_name not in speaker_tags:
+            speaker_tags.append(speaker_name)
         speaker_voice = _get_cast_voice_profile(ctx["cast"], turn.cast_id)
         delivery, tempo = _build_dialogue_delivery({
             "performance_direction": turn.performance_direction,
@@ -104538,6 +104903,8 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
             primary_voice_tempo = tempo
         if not dialogue_delivery:
             dialogue_delivery = delivery
+        if delivery and delivery not in tone_delivery_values:
+            tone_delivery_values.append(delivery)
         if turn.line:
             dialogue_line_all.append(turn.line)
             detail = f'{speaker_name}: "{turn.line}"'
@@ -104639,12 +105006,24 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     ]
     sections = [s for s in sections if s]
     full_prompt = _serialize_video_prompt_sections(sections)
+    frame_scalar = (
+        (lambda key: str(frame.get(key, "") or "").strip())
+        if isinstance(frame, dict)
+        else (lambda key: str(getattr(frame, key, "") or "").strip())
+    )
+    dialogue_text = " ".join(dialogue_line_all) if dialogue_line_all else ""
+    sfx_text = frame_scalar("sfx_description")
+    if not sfx_text:
+        sfx_text = "; ".join(_normalize_ws(layer) for layer in packet.audio.ambient_layers if _normalize_ws(layer))
+    tone_delivery_text = frame_scalar("tone_delivery") or "; ".join(tone_delivery_values) or dialogue_delivery
+    speaker_tag_text = frame_scalar("speaker_tag") or ", ".join(speaker_tags)
 
     return {
         "frame_id": frame_id,
         "scene_id": frame.get("scene_id", "") if isinstance(frame, dict) else getattr(frame, "scene_id", ""),
         "sequence_index": frame.get("sequence_index", 0) if isinstance(frame, dict) else getattr(frame, "sequence_index", 0),
         "prompt": full_prompt,
+        "rep_video_prompt": frame_scalar("rep_video_prompt"),
         "prompt_sheet_video_text": prompt_sheet_video_text,
         "reference_images": reference_images,
         "duration": actual_duration,
@@ -104655,7 +105034,12 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "dialogue_extension_plans": dialogue_extension_plans,
         "target_api": "grok-r2v",
         "input_image_path": (frame.get("composed_image_path") if isinstance(frame, dict) else getattr(frame, "composed_image_path", None)) or frame_image_path(frame_id),
-        "dialogue_line": " ".join(dialogue_line_all) if dialogue_line_all else None,
+        "dialogue": dialogue_text or None,
+        "dialogue_line": dialogue_text or None,
+        "speaker_tag": speaker_tag_text,
+        "tone_delivery": tone_delivery_text,
+        "sfx_description": sfx_text,
+        "emotion": frame_scalar("emotion"),
         "voice_delivery": dialogue_delivery,
         "dialogue_pacing": dialogue_pacing,
         "voice_tempo": primary_voice_tempo,
@@ -113331,6 +113715,7 @@ class FrameNode(BaseModel):
     suggested_duration: Optional[int] = None
     action_summary: str = ""
     video_optimized_prompt_block: str = ""
+    rep_video_prompt: str = ""
 
     # Continuity
     continuity_chain: bool = False
@@ -131173,7 +131558,7 @@ def _resolve_regen_image_size(prompt_data: dict, *, prompt_file: Path) -> str:
 def _refine_status_kind(refined_by: str) -> str:
     """Normalize refiner status strings to success/skipped/failed buckets."""
     value = (refined_by or "").strip().lower()
-    if value == "grok-vision":
+    if value in {"grok-vision", "rep-video"}:
         return "refined"
     if value.startswith("skipped:"):
         return "skipped"
@@ -141857,12 +142242,12 @@ def _first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, An
 
 
 def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 6 -- Pipelined video generation: Grok vision refine -> generate per frame.
+    """Phase 6 -- Pipelined video generation: REP prompt -> generate per frame.
 
-    Each frame's video prompt is refined by Grok vision, then immediately
-    queued for clip generation — no waiting for all frames to refine first.
+    Each frame gets a phase-6-only REP video prompt from manifest context and
+    neighboring frame images, then is immediately queued for clip generation.
     """
-    log_header("PHASE 6 -- Video Generation (Pipelined Refine -> Generate)")
+    log_header("PHASE 6 -- Video Generation (Pipelined REP Prompt -> Generate)")
     emit_substage(phase=6, stage="6", label="Generating video clips")
     timer = Timer()
     phase_timers["phase_6"] = timer
@@ -141870,9 +142255,9 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
 
     refine_enabled = not dry_run and bool(os.getenv("XAI_API_KEY"))
     if not dry_run and not refine_enabled:
-        log_warn("XAI_API_KEY not set — skipping Grok vision refinement and using graph prompts as-is")
+        log_warn("XAI_API_KEY not set — skipping REP video prompt wave and using graph prompts as-is")
 
-    from graph.frame_prompt_refiner import refine_video_prompt
+    from graph.frame_prompt_refiner import refine_rep_video_prompt
     from graph.prompt_assembler import assemble_video_prompt
     from graph.runtime_state import mark_frame_video, project_relative_path, save_graph_projection
     from graph.store import GraphStore
@@ -141899,17 +142284,39 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
         video_prompt_dir.mkdir(parents=True, exist_ok=True)
 
     total = len(frame_ids)
-    log(f"Pipelining {total} frames: refine → generate (as each completes)")
+    log(f"Pipelining {total} frames: REP video prompt → generate (as each completes)")
+
+    rep_manifest_context = ""
+    if MANIFEST_PATH and MANIFEST_PATH.exists():
+        try:
+            rep_manifest_context = MANIFEST_PATH.read_text(encoding="utf-8", errors="replace")
+        except Exception as exc:
+            log_warn(f"Phase 6 REP manifest context unavailable: {exc}")
+        max_context_chars = _safe_int(os.getenv("MORPHEUSWIRE_REP_VIDEO_MANIFEST_CONTEXT_CHARS"), 60000)
+        if max_context_chars > 0 and len(rep_manifest_context) > max_context_chars:
+            omitted = len(rep_manifest_context) - max_context_chars
+            rep_manifest_context = (
+                rep_manifest_context[:max_context_chars].rstrip()
+                + f"\n...[truncated {omitted} chars for phase-6 REP video prompt context]"
+            )
 
     # ── Build frame work list
     frame_items = []
+    image_paths_by_fid: dict[str, Path] = {}
     missing = 0
     existing_clip_skips = 0
     video_updates: dict[str, str] = {}
+    rep_prompt_updates: dict[str, str] = {}
     for i, fid in enumerate(frame_ids, 1):
         video_prompt_file = video_prompt_dir / f"{fid}_video.json"
+        existing_prompt_data: dict[str, Any] = {}
         if graph is not None:
             prompt_data = assemble_video_prompt(graph, fid, project_dir=base)
+            if video_prompt_file.exists():
+                try:
+                    existing_prompt_data = json.loads(video_prompt_file.read_text(encoding="utf-8"))
+                except Exception as exc:
+                    log_warn(f"  [{i}/{total}] {fid}: existing video prompt checkpoint unreadable — {exc}")
         else:
             if not video_prompt_file.exists():
                 raise RuntimeError(
@@ -141924,6 +142331,12 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
             log_warn(f"  [{i}/{total}] {fid}: composed frame missing — skipping")
             missing += 1
             continue
+        image_paths_by_fid[fid] = image_path
+        existing_rep_prompt = str(existing_prompt_data.get("rep_video_prompt") or "").strip()
+        if existing_rep_prompt and video_prompt_file.stat().st_mtime >= image_path.stat().st_mtime:
+            prompt_data["rep_video_prompt"] = existing_rep_prompt
+            prompt_data["rep_video_prompt_status"] = str(existing_prompt_data.get("rep_video_prompt_status") or "checkpoint_reused")
+            prompt_data["_rep_video_prompt_checkpoint_current"] = True
         out_path = clips_dir / f"{fid}.mp4"
         extension_plan = _first_dialogue_extension_plan(prompt_data)
         extended_out_path = clips_dir / f"{fid}_extended.mp4"
@@ -141952,28 +142365,52 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     stats_lock = threading.Lock()
     refine_started_at = time.time()
     gen_started_at = time.time()
+    frame_positions = {fid: pos for pos, fid in enumerate(frame_ids)}
+
+    def _neighbor_frame_image(fid: str, offset: int) -> Path | None:
+        pos = frame_positions.get(fid)
+        if pos is None:
+            return None
+        neighbor_pos = pos + offset
+        if neighbor_pos < 0 or neighbor_pos >= len(frame_ids):
+            return None
+        return image_paths_by_fid.get(frame_ids[neighbor_pos])
 
     def _refine_and_enqueue(item):
         """Refine one frame's video prompt, then put it on the gen queue."""
         idx, fid, image_path, prompt_data, video_prompt_file, out_path = item
         prompt_state = dict(prompt_data)
         prompt_state["refined_by"] = ""
+        checkpoint_current = bool(prompt_state.pop("_rep_video_prompt_checkpoint_current", False))
 
         if dry_run:
             prompt_state["refined_by"] = "skipped:dry_run"
             with stats_lock:
                 stats["refine_skipped"] += 1
+        elif checkpoint_current and str(prompt_state.get("rep_video_prompt") or "").strip():
+            prompt_state["refined_by"] = "skipped:rep_video_prompt_checkpoint"
+            prompt_state["rep_video_prompt_status"] = str(prompt_state.get("rep_video_prompt_status") or "checkpoint_reused")
+            with stats_lock:
+                stats["refine_skipped"] += 1
+            log(f"  [{idx}/{total}] {fid}: REP video prompt checkpoint current — reusing")
         elif not refine_enabled:
             prompt_state["refined_by"] = "skipped:no_api_key"
             with stats_lock:
                 stats["refine_skipped"] += 1
-            log_warn(f"  [{idx}/{total}] {fid}: vision refinement skipped (no_api_key) — using graph prompt")
+            log_warn(f"  [{idx}/{total}] {fid}: REP video prompt skipped (no_api_key) — using graph prompt")
         else:
             try:
-                prompt_state = _aio.run(refine_video_prompt(prompt_state, base))
+                prompt_state = _aio.run(refine_rep_video_prompt(
+                    prompt_state,
+                    base,
+                    manifest_context=rep_manifest_context,
+                    previous_image_path=_neighbor_frame_image(fid, -1),
+                    next_image_path=_neighbor_frame_image(fid, 1),
+                ))
             except Exception as e:
                 prompt_state["refined_by"] = f"failed:{type(e).__name__}"
-                log_warn(f"  [{idx}/{total}] {fid}: refinement raised {type(e).__name__} — using graph prompt")
+                prompt_state["rep_video_prompt_status"] = f"failed:{type(e).__name__}"
+                log_warn(f"  [{idx}/{total}] {fid}: REP video prompt raised {type(e).__name__} — using graph prompt")
 
             refined_by = str(prompt_state.get("refined_by", ""))
             status_kind = _refine_status_kind(refined_by)
@@ -141987,14 +142424,18 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
 
             if status_kind == "skipped":
                 reason = refined_by.split(":", 1)[1] if ":" in refined_by else refined_by or "unknown"
-                log_warn(f"  [{idx}/{total}] {fid}: vision refinement skipped ({reason}) — using graph prompt")
+                log_warn(f"  [{idx}/{total}] {fid}: REP video prompt skipped ({reason}) — using graph prompt")
             elif status_kind == "failed":
                 reason = refined_by.split(":", 1)[1] if ":" in refined_by else refined_by or "unknown"
-                log_warn(f"  [{idx}/{total}] {fid}: vision refinement failed ({reason}) — using graph prompt")
+                log_warn(f"  [{idx}/{total}] {fid}: REP video prompt failed ({reason}) — using graph prompt")
 
         projected_payload = build_video_request_projection(prompt_state)
         video_prompt = projected_payload.get("motion_prompt", "") or prompt_state.get("prompt", "")
         dialogue_text = projected_payload.get("dialogue_text", "")
+        rep_prompt_text = str(prompt_state.get("rep_video_prompt") or "").strip()
+        if rep_prompt_text:
+            with stats_lock:
+                rep_prompt_updates[fid] = rep_prompt_text
         dur = max(2, min(10, math.ceil(float(prompt_state.get("duration", 5)))))
         prompt_state["duration"] = dur
         if not dry_run:
@@ -142152,7 +142593,7 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
                 total=len(frame_items),
             )
             live_log(
-                f"  [Refine {done}/{len(frame_items)}] "
+                f"  [REP Prompt {done}/{len(frame_items)}] "
                 f"({refined_ok} refined, {refined_skipped} skipped, "
                 f"{refined_failed} failed{eta_suffix})"
             )
@@ -142166,7 +142607,7 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     for t in gen_workers:
         t.join()
 
-    log_ok(f"Refine: {stats['refined']} refined, {stats['refine_skipped']} skipped, "
+    log_ok(f"REP video prompt: {stats['refined']} refined, {stats['refine_skipped']} skipped, "
            f"{stats['refine_failed']} failed")
     total_gen_skipped = existing_clip_skips + stats["gen_skipped"]
     log_ok(f"Generate: {stats['generated']} generated, {total_gen_skipped} skipped, "
@@ -142174,7 +142615,11 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     if stats["extended"] or stats["extension_failed"]:
         log_ok(f"Extend: {stats['extended']} extended, {stats['extension_failed']} failed")
 
-    if not dry_run and graph is not None and store is not None and video_updates:
+    if not dry_run and graph is not None and store is not None and (video_updates or rep_prompt_updates):
+        for fid, rep_prompt_text in rep_prompt_updates.items():
+            frame = graph.frames.get(fid)
+            if frame is not None:
+                frame.rep_video_prompt = rep_prompt_text
         for fid, rel_path in video_updates.items():
             mark_frame_video(
                 graph,
@@ -183568,6 +184013,64 @@ def test_project_worker_payload_marks_claimable_queued_rows(monkeypatch) -> None
     assert "worker slot is available" in workers[0]["message"]
 ```
 
+## `tests/test_rep_video_prompt.py`
+
+```python
+import asyncio
+
+from graph import frame_prompt_refiner
+from graph.frame_prompt_refiner import refine_rep_video_prompt
+from video_prompt_projection import build_video_request_projection
+
+
+def test_video_projection_prefers_rep_video_prompt():
+    payload = build_video_request_projection({
+        "frame_id": "f_001",
+        "prompt": "GRAPH PROMPT:\nMove from the old deterministic prompt.",
+        "rep_video_prompt": "Mei holds still in the current frame while rain taps softly outside.",
+        "dialogue_line": "",
+        "duration": 5,
+    })
+
+    assert payload["prompt_source"] == "rep_video_prompt"
+    assert payload["motion_prompt"] == "Mei holds still in the current frame while rain taps softly outside."
+
+
+def test_rep_video_prompt_skip_missing_image(tmp_path, monkeypatch):
+    monkeypatch.setattr(frame_prompt_refiner, "XAI_API_KEY", "")
+    result = asyncio.run(refine_rep_video_prompt(
+        {
+            "frame_id": "f_001",
+            "input_image_path": "frames/composed/f_001.png",
+            "prompt": "Generate a cinematic motion clip.",
+        },
+        tmp_path,
+    ))
+
+    assert result["refined_by"] == "skipped:no_image"
+    assert result["rep_video_prompt_status"] == "skipped:no_image"
+    assert "rep_video_prompt" not in result
+
+
+def test_rep_video_prompt_skip_missing_api_key_with_image(tmp_path, monkeypatch):
+    monkeypatch.setattr(frame_prompt_refiner, "XAI_API_KEY", "")
+    image_path = tmp_path / "frames" / "composed" / "f_001.png"
+    image_path.parent.mkdir(parents=True)
+    image_path.write_bytes(b"not a real png but enough for the preflight path check")
+
+    result = asyncio.run(refine_rep_video_prompt(
+        {
+            "frame_id": "f_001",
+            "input_image_path": "frames/composed/f_001.png",
+            "prompt": "Generate a cinematic motion clip.",
+        },
+        tmp_path,
+    ))
+
+    assert result["refined_by"] == "skipped:no_api_key"
+    assert result["rep_video_prompt_status"] == "skipped:no_api_key"
+```
+
 ## `tests/test_run_pipeline_prerequisites.py`
 
 ```python
@@ -187212,7 +187715,8 @@ def _extract_pose_signal(character: dict[str, Any], prefix: str) -> str:
 
 def build_video_request_projection(prompt_data: dict[str, Any]) -> dict[str, Any]:
     dialogue_text = (prompt_data.get("dialogue_line") or "").strip()
-    original_prompt = str(prompt_data.get("prompt") or "")
+    prompt_source = "rep_video_prompt" if str(prompt_data.get("rep_video_prompt") or "").strip() else "prompt"
+    original_prompt = str(prompt_data.get(prompt_source) or "")
     motion_prompt = _strip_audio_dialogue_lines(original_prompt, dialogue_text)
     full_prompt = (
         f"{dialogue_text}\n\n{motion_prompt}".strip()
@@ -187261,6 +187765,9 @@ def build_video_request_projection(prompt_data: dict[str, Any]) -> dict[str, Any
         "dialogue_extension_required": bool(prompt_data.get("dialogue_extension_required")),
         "dialogue_extension_plans": prompt_data.get("dialogue_extension_plans") or [],
         "dialogue_text": dialogue_text,
+        "prompt_source": prompt_source,
+        "rep_video_prompt": prompt_data.get("rep_video_prompt") or "",
+        "rep_video_prompt_status": prompt_data.get("rep_video_prompt_status") or "",
         "motion_prompt": motion_prompt,
         "full_prompt": full_prompt,
         "prompt_sheet_video_text": prompt_data.get("prompt_sheet_video_text") or "",
@@ -187334,6 +187841,7 @@ def _render_projection_markdown(project_dir: Path, payloads: list[dict[str, Any]
         lines.append(f"- Duration: `{payload.get('duration')}`")
         lines.append(f"- Shot type: `{payload.get('shot_type')}`")
         lines.append(f"- Camera motion: `{payload.get('camera_motion')}`")
+        lines.append(f"- Prompt source: `{payload.get('prompt_source')}`")
         lines.append(f"- Dialogue present: `{payload.get('dialogue_present')}`")
         lines.append(f"- Dialogue turns: `{payload.get('dialogue_turn_count')}`")
         lines.append(f"- Dialogue fit: `{payload.get('dialogue_fit_status')}`")

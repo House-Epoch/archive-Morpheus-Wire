@@ -82,7 +82,8 @@ def _extract_pose_signal(character: dict[str, Any], prefix: str) -> str:
 
 def build_video_request_projection(prompt_data: dict[str, Any]) -> dict[str, Any]:
     dialogue_text = (prompt_data.get("dialogue_line") or "").strip()
-    original_prompt = str(prompt_data.get("prompt") or "")
+    prompt_source = "rep_video_prompt" if str(prompt_data.get("rep_video_prompt") or "").strip() else "prompt"
+    original_prompt = str(prompt_data.get(prompt_source) or "")
     motion_prompt = _strip_audio_dialogue_lines(original_prompt, dialogue_text)
     full_prompt = (
         f"{dialogue_text}\n\n{motion_prompt}".strip()
@@ -131,6 +132,9 @@ def build_video_request_projection(prompt_data: dict[str, Any]) -> dict[str, Any
         "dialogue_extension_required": bool(prompt_data.get("dialogue_extension_required")),
         "dialogue_extension_plans": prompt_data.get("dialogue_extension_plans") or [],
         "dialogue_text": dialogue_text,
+        "prompt_source": prompt_source,
+        "rep_video_prompt": prompt_data.get("rep_video_prompt") or "",
+        "rep_video_prompt_status": prompt_data.get("rep_video_prompt_status") or "",
         "motion_prompt": motion_prompt,
         "full_prompt": full_prompt,
         "prompt_sheet_video_text": prompt_data.get("prompt_sheet_video_text") or "",
@@ -204,6 +208,7 @@ def _render_projection_markdown(project_dir: Path, payloads: list[dict[str, Any]
         lines.append(f"- Duration: `{payload.get('duration')}`")
         lines.append(f"- Shot type: `{payload.get('shot_type')}`")
         lines.append(f"- Camera motion: `{payload.get('camera_motion')}`")
+        lines.append(f"- Prompt source: `{payload.get('prompt_source')}`")
         lines.append(f"- Dialogue present: `{payload.get('dialogue_present')}`")
         lines.append(f"- Dialogue turns: `{payload.get('dialogue_turn_count')}`")
         lines.append(f"- Dialogue fit: `{payload.get('dialogue_fit_status')}`")
