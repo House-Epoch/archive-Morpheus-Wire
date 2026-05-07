@@ -566,6 +566,26 @@ def _resolve_worker_origin() -> str:
     return "deploy-hermetic-v2"
 
 
+DEPLOY_WORKER_ORIGIN_ALIASES = {"deploy", "deploy-hermetic-v2"}
+
+
+def _queue_job_worker_origin(job: dict[str, Any]) -> str:
+    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    origin = str(payload.get("worker_origin") or payload.get("workerOrigin") or "").strip()
+    # Untagged historical production rows predate the origin filter. Treat
+    # them as the current deploy origin so stale running rows can be reclaimed
+    # instead of blocking catch-up forever.
+    return origin or "deploy-hermetic-v2"
+
+
+def _queue_job_matches_current_worker_origin(job: dict[str, Any]) -> bool:
+    current = _resolve_worker_origin()
+    job_origin = _queue_job_worker_origin(job)
+    if current in DEPLOY_WORKER_ORIGIN_ALIASES:
+        return job_origin in DEPLOY_WORKER_ORIGIN_ALIASES
+    return job_origin == current
+
+
 def _parse_asset_event(path: Path) -> dict[str, Any] | None:
     try:
         rel_path = path.relative_to(PROJECT_DIR).as_posix()
@@ -2848,6 +2868,7 @@ async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]
             status_code=503,
             detail="Pipeline queue status is temporarily unavailable.",
         ) from exc
+    rows = [row for row in rows if _queue_job_matches_current_worker_origin(row)]
 
     # Queue-position lookup. The worker claim RPC orders by created_at ASC
     # and claims one job at a time, so a job's position is:
@@ -2860,7 +2881,7 @@ async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]
             SCREENWIRE_PIPELINE_JOBS_TABLE,
             filters={
                 "status": "eq.running",
-                "select": "id,created_at",
+                "select": "id,created_at,payload",
                 "order": "created_at.asc",
                 "limit": "200",
             },
@@ -2869,7 +2890,7 @@ async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]
             SCREENWIRE_PIPELINE_JOBS_TABLE,
             filters={
                 "status": "eq.queued",
-                "select": "id,created_at",
+                "select": "id,created_at,payload",
                 "order": "created_at.asc",
                 "limit": "500",
             },
@@ -2885,6 +2906,8 @@ async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]
         running_rows = []
         queued_rows = []
 
+    running_rows = [row for row in running_rows if _queue_job_matches_current_worker_origin(row)]
+    queued_rows = [row for row in queued_rows if _queue_job_matches_current_worker_origin(row)]
     running_count = len(running_rows)
     for idx, queued_row in enumerate(queued_rows):
         # Position = running jobs already claimed + queued jobs ahead + 1
@@ -3545,7 +3568,8 @@ async def _active_queue_jobs(project_id: str) -> list[dict[str, Any]] | None:
     if persistence is None:
         return None
     try:
-        return await persistence.list_pipeline_jobs(project_id, include_terminal=False)
+        rows = await persistence.list_pipeline_jobs(project_id, include_terminal=False)
+        return [row for row in rows if _queue_job_matches_current_worker_origin(row)]
     except Exception as exc:
         log_exception_with_context(
             "SupabasePersistence",
