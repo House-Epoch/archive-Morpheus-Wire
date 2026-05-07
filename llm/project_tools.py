@@ -18,7 +18,14 @@ from graph.api import get_frame_context, query_graph
 from graph.prompt_assembler import assemble_image_prompt, assemble_video_prompt
 from graph.store import GraphStore
 from media_paths import cast_composite_path, frame_image_path, frame_video_path
-from workspace_api import create_graph_node, delete_graph_node, get_graph_node, mark_project_file_change, patch_graph_node
+from workspace_api import (
+    create_graph_node,
+    delete_graph_node,
+    get_graph_node,
+    mark_project_file_change,
+    patch_graph_node,
+    write_context_review_from_graph,
+)
 from video_prompt_projection import build_video_request_projection
 
 
@@ -147,6 +154,102 @@ def build_project_tools(*, allow_raw_writes: bool = False) -> list[dict[str, Any
                     "node_id": {"type": "string"},
                 },
                 "required": ["node_type", "node_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "update_graph_node",
+            "description": (
+                "Patch one canonical graph node with nested field updates. This is the current-schema "
+                "edit path for manifest/frame/entity details. It refreshes the project_manifest.json "
+                "projection and marks the right downstream phase dirty so generated media can rehydrate."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "node_type": {
+                        "type": "string",
+                        "description": "Graph node class: cast, location, prop, frame, dialogue, scene, cast_frame_state, prop_frame_state, or location_frame_state.",
+                    },
+                    "node_id": {"type": "string"},
+                    "updates": {
+                        "type": "object",
+                        "description": "Nested JSON object to merge into the node, e.g. {\"shot_description\":\"...\"} or {\"identity\":{\"hair\":\"...\"}}.",
+                    },
+                },
+                "required": ["node_type", "node_id", "updates"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "create_graph_node",
+            "description": (
+                "Create a new cast, location, or prop node from operator-provided details. "
+                "Use only when the user explicitly asks to add a missing entity."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "node_type": {"type": "string", "enum": ["cast", "location", "prop"]},
+                    "data": {
+                        "type": "object",
+                        "description": "Entity payload with at least name and optional description/metadata.",
+                    },
+                },
+                "required": ["node_type", "data"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "delete_graph_node",
+            "description": (
+                "Delete a cast, location, or prop node when the user explicitly asks for removal. "
+                "This refuses if existing frame/dialogue references would become invalid."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "node_type": {"type": "string", "enum": ["cast", "location", "prop"]},
+                    "node_id": {"type": "string"},
+                },
+                "required": ["node_type", "node_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "refresh_manifest_projection",
+            "description": (
+                "Reload the canonical graph, save it, and refresh project_manifest.json plus flat projections. "
+                "Use after graph edits when the user asks to rehydrate or when UI cards look stale."
+            ),
+            "parameters": {"type": "object", "properties": {}},
+        },
+        {
+            "type": "function",
+            "name": "sync_context_review_from_graph",
+            "description": (
+                "Write source_files/context_review.md from the current graph entity notes. "
+                "Use when user-provided entity edits should be carried into a future script rebuild."
+            ),
+            "parameters": {"type": "object", "properties": {}},
+        },
+        {
+            "type": "function",
+            "name": "audit_storyboard_continuity",
+            "description": (
+                "Inspect ordered storyboard/frame graph data for continuity risks: missing images, missing "
+                "entity references, invalid cast states, frame prompt drift, and abrupt adjacent-frame "
+                "position/facing/state jumps. Run this before deciding what to regenerate or patch."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "scene_id": {
+                        "type": "string",
+                        "description": "Optional scene id to limit the audit, e.g. scene_01.",
+                    },
+                    "max_issues": {"type": "integer", "minimum": 1},
+                },
             },
         },
         {
@@ -437,8 +540,8 @@ def build_project_tools(*, allow_raw_writes: bool = False) -> list[dict[str, Any
             "name": "regenerate_cast_composite",
             "description": (
                 "Rebuild a cast member's composite portrait (the canonical reference image used by every "
-                "frame). Pulls the current wardrobe + era + cultural_grounding from the graph, runs the "
-                "composite prompt assembler (with Greek-letter softening + era anchor), generates the "
+                "frame). Pulls the current identity, state variants, media style, and world-era fields "
+                "from the graph, runs the composite prompt assembler, generates the "
                 "image, and writes the new path back onto the cast graph node. Use this after edits to "
                 "the cast wardrobe text so the visual matches the new description without waiting for a "
                 "full Phase 4 rerun."
@@ -450,6 +553,39 @@ def build_project_tools(*, allow_raw_writes: bool = False) -> list[dict[str, Any
                     "force": {"type": "boolean"},
                 },
                 "required": ["cast_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "regenerate_location_reference",
+            "description": (
+                "Rebuild a location's canonical reference image from its LocationPromptNode/current graph "
+                "description, world-era fields, media style, and directional-view logic. Writes the new path "
+                "back onto the location node."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "location_id": {"type": "string"},
+                    "force": {"type": "boolean"},
+                },
+                "required": ["location_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "regenerate_prop_reference",
+            "description": (
+                "Rebuild a prop's canonical reference image from its PropPromptNode/current graph description, "
+                "world-era fields, media style, and state/use fields. Writes the new path back onto the prop node."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "prop_id": {"type": "string"},
+                    "force": {"type": "boolean"},
+                },
+                "required": ["prop_id"],
             },
         },
     ]
@@ -641,6 +777,287 @@ def make_project_tool_executor(
             mark_project_file_change(project_root, video_rel, source="morpheus_regenerate_video")
         if updates:
             patch_graph_node(project_root, "frame", frame_id, updates, modified_by="morpheus_apply_mode")
+
+    def _refresh_manifest_projection() -> str:
+        from graph.materializer import materialize_all
+        from graph.runtime_state import save_graph_projection
+
+        graph = _load_graph_store()
+        save_graph_projection(graph, project_root)
+        counts = materialize_all(graph, project_root)
+        return json.dumps(
+            {
+                "ok": True,
+                "graph": "graph/narrative_graph.json",
+                "manifest": "project_manifest.json",
+                "counts": counts,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _sync_context_review_from_graph() -> str:
+        path = write_context_review_from_graph(project_root)
+        return json.dumps(
+            {
+                "ok": True,
+                "path": path.relative_to(project_root).as_posix(),
+                "note": "Context review synced for future Phase 1/script rebuilds.",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _storyboard_media_status(rel_path: str | None, storage_object_path: str | None = None) -> str:
+        value = str(rel_path or "").strip()
+        storage_value = str(storage_object_path or "").strip()
+        if not value and not storage_value:
+            return "missing"
+        if storage_value:
+            return "storage"
+        try:
+            resolved = _resolve_read_path(value)
+        except Exception:
+            return "unresolved"
+        return "local" if resolved.exists() else "missing_local"
+
+    def _cast_state_known(cast_node: Any, state_tag: str) -> bool:
+        tag = str(state_tag or "").strip()
+        if not tag or tag == "base":
+            return True
+        variants = getattr(cast_node, "state_variants", None) or {}
+        return tag in variants
+
+    def _frame_cast_map(graph: Any, frame: Any) -> dict[str, dict[str, str]]:
+        out: dict[str, dict[str, str]] = {}
+        for item in getattr(frame, "cast_visible", None) or []:
+            cast_id = str(getattr(item, "cast_id", "") or "").strip()
+            if not cast_id:
+                continue
+            out[cast_id] = {
+                "position": str(getattr(item, "position", "") or ""),
+                "depth": str(getattr(item, "depth", "") or ""),
+                "head_facing": str(getattr(item, "head_facing", "") or ""),
+                "body_facing": str(getattr(item, "body_facing", "") or ""),
+                "state": str(getattr(item, "state", "") or "base"),
+                "interaction_document": str(getattr(item, "interaction_document", "") or ""),
+                "media_path": str(getattr(item, "media_path", "") or ""),
+            }
+        if out:
+            return out
+        frame_id = str(getattr(frame, "frame_id", "") or "")
+        for state_id, state in (getattr(graph, "cast_frame_states", None) or {}).items():
+            if str(getattr(state, "frame_id", "") or "") != frame_id:
+                continue
+            cast_id = str(getattr(state, "cast_id", "") or "").strip()
+            if not cast_id:
+                continue
+            out[cast_id] = {
+                "position": str(getattr(state, "screen_position", "") or getattr(state, "spatial_position", "") or ""),
+                "depth": "",
+                "head_facing": str(getattr(state, "eye_direction", "") or ""),
+                "body_facing": str(getattr(state, "facing_direction", "") or ""),
+                "state": str(getattr(state, "active_state_tag", "") or "base"),
+                "interaction_document": " ".join(
+                    part
+                    for part in [
+                        str(getattr(state, "action", "") or ""),
+                        str(getattr(state, "movement", "") or ""),
+                        str(getattr(state, "acting_cue", "") or ""),
+                    ]
+                    if part
+                ),
+                "media_path": "",
+            }
+        return out
+
+    def _audit_storyboard_continuity(scene_id: str | None = None, max_issues: int | None = None) -> str:
+        graph = _load_graph_store()
+        max_count = max(1, int(max_issues or 20))
+        issues: list[dict[str, Any]] = []
+
+        def _add(issue: dict[str, Any]) -> None:
+            if len(issues) < max_count:
+                issues.append(issue)
+
+        order = list(getattr(graph, "frame_order", None) or [])
+        if not order:
+            order = [
+                fid
+                for fid, _frame in sorted(
+                    (getattr(graph, "frames", None) or {}).items(),
+                    key=lambda item: int(getattr(item[1], "sequence_index", 0) or 0),
+                )
+            ]
+        checked_ids: list[str] = []
+        previous_frame: Any | None = None
+        previous_cast_map: dict[str, dict[str, str]] = {}
+        movement_words = re.compile(
+            r"\b(move|moves|moving|step|steps|turn|turns|cross|crosses|shift|shifts|pan|push|track|cut|reaction|reframe|whip|tilt)\b",
+            re.IGNORECASE,
+        )
+
+        for frame_id in order:
+            frame = (getattr(graph, "frames", None) or {}).get(frame_id)
+            if frame is None:
+                continue
+            if scene_id and str(getattr(frame, "scene_id", "") or "") != str(scene_id):
+                continue
+            checked_ids.append(frame_id)
+
+            image_status = _storyboard_media_status(
+                getattr(frame, "composed_image_path", None),
+                getattr(frame, "storage_object_path", None),
+            )
+            if image_status in {"missing", "unresolved", "missing_local"}:
+                _add(
+                    {
+                        "severity": "hard" if image_status == "missing" else "warn",
+                        "frame_id": frame_id,
+                        "type": "frame_image_missing_or_unresolved",
+                        "detail": f"Frame image status is {image_status}; regenerate_frame_image can rebuild this panel.",
+                    }
+                )
+
+            if not str(getattr(frame, "shot_description", "") or "").strip():
+                _add(
+                    {
+                        "severity": "warn",
+                        "frame_id": frame_id,
+                        "type": "missing_shot_description",
+                        "detail": "Frame has no shot_description, so storyboard/video prompt intent may be underspecified.",
+                    }
+                )
+
+            location_id = str(getattr(frame, "location_id", "") or "").strip()
+            if location_id and location_id not in (getattr(graph, "locations", None) or {}):
+                _add(
+                    {
+                        "severity": "hard",
+                        "frame_id": frame_id,
+                        "type": "unknown_location",
+                        "detail": f"Frame references missing location_id {location_id}.",
+                    }
+                )
+
+            frame_prompt = (getattr(graph, "frame_prompt_nodes", None) or {}).get(frame_id)
+            prompt_cast_ids = set(getattr(frame_prompt, "visible_cast_ids", None) or []) if frame_prompt else set()
+            frame_cast_ids = set(getattr(frame, "cast_ids", None) or [])
+            cast_map = _frame_cast_map(graph, frame)
+            if cast_map:
+                frame_cast_ids.update(cast_map.keys())
+            if prompt_cast_ids and frame_cast_ids and prompt_cast_ids != frame_cast_ids:
+                _add(
+                    {
+                        "severity": "warn",
+                        "frame_id": frame_id,
+                        "type": "frame_prompt_cast_drift",
+                        "detail": f"Frame prompt visible_cast_ids {sorted(prompt_cast_ids)} differs from frame cast ids {sorted(frame_cast_ids)}.",
+                    }
+                )
+
+            for cast_id, cast_state in cast_map.items():
+                cast_node = (getattr(graph, "cast", None) or {}).get(cast_id)
+                if cast_node is None:
+                    _add(
+                        {
+                            "severity": "hard",
+                            "frame_id": frame_id,
+                            "type": "unknown_cast",
+                            "detail": f"Frame references missing cast_id {cast_id}.",
+                        }
+                    )
+                    continue
+                state_tag = cast_state.get("state") or "base"
+                if not _cast_state_known(cast_node, state_tag):
+                    _add(
+                        {
+                            "severity": "warn",
+                            "frame_id": frame_id,
+                            "type": "unknown_cast_state",
+                            "detail": f"{cast_id} uses state {state_tag!r}, but the cast node has no matching state variant.",
+                        }
+                    )
+                media_path = cast_state.get("media_path") or getattr(cast_node, "composite_path", None)
+                media_status = _storyboard_media_status(media_path, getattr(cast_node, "storage_object_path", None))
+                if media_status == "missing":
+                    _add(
+                        {
+                            "severity": "warn",
+                            "frame_id": frame_id,
+                            "type": "cast_reference_missing",
+                            "detail": f"{cast_id} has no usable reference image path for this frame.",
+                        }
+                    )
+
+            if previous_frame is not None:
+                current_location = str(getattr(frame, "location_id", "") or "")
+                previous_location = str(getattr(previous_frame, "location_id", "") or "")
+                if current_location == previous_location:
+                    common_cast = sorted(set(previous_cast_map).intersection(cast_map))
+                    for cast_id in common_cast:
+                        prev = previous_cast_map[cast_id]
+                        curr = cast_map[cast_id]
+                        changed = [
+                            field
+                            for field in ("position", "head_facing", "body_facing", "state")
+                            if str(prev.get(field) or "") and str(curr.get(field) or "") and prev.get(field) != curr.get(field)
+                        ]
+                        motion_context = " ".join(
+                            [
+                                curr.get("interaction_document", ""),
+                                str(getattr(frame, "shot_description", "") or ""),
+                                str(getattr(frame, "source_text", "") or ""),
+                            ]
+                        )
+                        if len(changed) >= 2 and not movement_words.search(motion_context):
+                            _add(
+                                {
+                                    "severity": "warn",
+                                    "frame_id": frame_id,
+                                    "previous_frame_id": getattr(previous_frame, "frame_id", ""),
+                                    "type": "adjacent_cast_continuity_jump",
+                                    "detail": f"{cast_id} changes {', '.join(changed)} without an obvious movement/reframe cue.",
+                                }
+                            )
+                elif current_location and previous_location:
+                    shot_text = str(getattr(frame, "shot_description", "") or "")
+                    if not movement_words.search(shot_text):
+                        _add(
+                            {
+                                "severity": "info",
+                                "frame_id": frame_id,
+                                "previous_frame_id": getattr(previous_frame, "frame_id", ""),
+                                "type": "location_change_without_transition_cue",
+                                "detail": f"Location changes {previous_location} -> {current_location}; confirm this is an intended cut.",
+                            }
+                        )
+
+            previous_frame = frame
+            previous_cast_map = cast_map
+
+        repair_hints = []
+        issue_types = {issue.get("type") for issue in issues}
+        if "frame_image_missing_or_unresolved" in issue_types:
+            repair_hints.append("Use regenerate_frame_image on the affected frame ids.")
+        if "adjacent_cast_continuity_jump" in issue_types:
+            repair_hints.append("Patch the affected frame shot_description/cast_visible interaction text, then regenerate the frame image.")
+        if "unknown_cast_state" in issue_types:
+            repair_hints.append("Patch the cast state_variants or update the frame cast_visible state to an existing tag.")
+        if "frame_prompt_cast_drift" in issue_types:
+            repair_hints.append("Refresh the manifest projection after patching the canonical frame fields.")
+
+        return json.dumps(
+            {
+                "checked_frames": len(checked_ids),
+                "scene_id": scene_id or "",
+                "issue_count": len(issues),
+                "issues": issues,
+                "repair_hints": repair_hints,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
 
     def _list_directory(path: str = ".") -> str:
         target = _resolve_cwd(path)
@@ -1263,8 +1680,8 @@ def make_project_tool_executor(
     def _regenerate_cast_composite(cast_id: str, force: bool = False) -> str:
         """Rebuild a cast composite portrait from the current graph-assembled
         prompt. Mirrors `_regenerate_frame_image` but pipes through the
-        composite-prompt assembler (which carries the era + cultural_grounding
-        + Greek-letter softener fixes from 365bda5). Persists the new image
+        composite-prompt assembler (which carries the current identity,
+        state variants, media style, and world-era anchor). Persists the new image
         path back onto the cast graph node so downstream phases reference it.
 
         Added so the agent's execute mode can finish wardrobe-edit punch
@@ -1309,6 +1726,88 @@ def make_project_tool_executor(
         response["graph_image_path"] = rel_output
         response["prompt_path"] = _project_relative(prompt_path)
         response["cast_id"] = cast_id
+        return json.dumps(response, ensure_ascii=False, indent=2)
+
+    def _regenerate_location_reference(location_id: str, force: bool = False) -> str:
+        from graph.prompt_assembler import assemble_location_prompt
+
+        graph = _load_graph_store()
+        prompt_payload = assemble_location_prompt(graph, location_id)
+        output_rel = str(prompt_payload.get("out_path") or f"locations/primary/{location_id}.png")
+        output_abs = _resolve_write_path(output_rel)
+        prompt_path = project_root / "locations" / "prompts" / f"{location_id}_location.json"
+        _save_prompt_json(prompt_path, prompt_payload)
+
+        if force and output_abs.exists():
+            output_abs.unlink()
+
+        response = json.loads(
+            _post_internal_api(
+                "/internal/generate-frame",
+                {
+                    "prompt": prompt_payload.get("prompt") or "",
+                    "size": prompt_payload.get("size") or "landscape_16_9",
+                    "output_path": str(output_abs),
+                    "output_format": output_abs.suffix.lstrip(".") or "png",
+                    "reference_images": [],
+                    "frame_id": f"location_{location_id}",
+                },
+                timeout=1800.0,
+            )
+        )
+        rel_output = _project_relative(output_abs)
+        patch_graph_node(
+            project_root,
+            "location",
+            location_id,
+            {"primary_image_path": rel_output, "image_status": "agent_locked"},
+            modified_by="morpheus_apply_mode",
+        )
+        mark_project_file_change(project_root, rel_output, source="morpheus_regenerate_location")
+        response["graph_image_path"] = rel_output
+        response["prompt_path"] = _project_relative(prompt_path)
+        response["location_id"] = location_id
+        return json.dumps(response, ensure_ascii=False, indent=2)
+
+    def _regenerate_prop_reference(prop_id: str, force: bool = False) -> str:
+        from graph.prompt_assembler import assemble_prop_prompt
+
+        graph = _load_graph_store()
+        prompt_payload = assemble_prop_prompt(graph, prop_id)
+        output_rel = str(prompt_payload.get("out_path") or f"props/generated/{prop_id}.png")
+        output_abs = _resolve_write_path(output_rel)
+        prompt_path = project_root / "props" / "prompts" / f"{prop_id}_prop.json"
+        _save_prompt_json(prompt_path, prompt_payload)
+
+        if force and output_abs.exists():
+            output_abs.unlink()
+
+        response = json.loads(
+            _post_internal_api(
+                "/internal/generate-frame",
+                {
+                    "prompt": prompt_payload.get("prompt") or "",
+                    "size": prompt_payload.get("size") or "portrait_9_16",
+                    "output_path": str(output_abs),
+                    "output_format": output_abs.suffix.lstrip(".") or "png",
+                    "reference_images": [],
+                    "frame_id": f"prop_{prop_id}",
+                },
+                timeout=1800.0,
+            )
+        )
+        rel_output = _project_relative(output_abs)
+        patch_graph_node(
+            project_root,
+            "prop",
+            prop_id,
+            {"image_path": rel_output, "image_status": "agent_locked"},
+            modified_by="morpheus_apply_mode",
+        )
+        mark_project_file_change(project_root, rel_output, source="morpheus_regenerate_prop")
+        response["graph_image_path"] = rel_output
+        response["prompt_path"] = _project_relative(prompt_path)
+        response["prop_id"] = prop_id
         return json.dumps(response, ensure_ascii=False, indent=2)
 
     def _regenerate_video_clip(frame_id: str, duration: int | None = None, force: bool = False) -> str:
@@ -1386,6 +1885,25 @@ def make_project_tool_executor(
             max_results=kwargs.get("max_results"),
         ),
         "get_graph_node": lambda **kwargs: _get_graph_node(kwargs["node_type"], kwargs["node_id"]),
+        "update_graph_node": lambda **kwargs: _update_graph_node(
+            kwargs["node_type"],
+            kwargs["node_id"],
+            kwargs["updates"],
+        ),
+        "create_graph_node": lambda **kwargs: _create_graph_node(
+            kwargs["node_type"],
+            kwargs["data"],
+        ),
+        "delete_graph_node": lambda **kwargs: _delete_graph_node(
+            kwargs["node_type"],
+            kwargs["node_id"],
+        ),
+        "refresh_manifest_projection": lambda **kwargs: _refresh_manifest_projection(),
+        "sync_context_review_from_graph": lambda **kwargs: _sync_context_review_from_graph(),
+        "audit_storyboard_continuity": lambda **kwargs: _audit_storyboard_continuity(
+            scene_id=kwargs.get("scene_id"),
+            max_issues=kwargs.get("max_issues"),
+        ),
         "list_directory": lambda **kwargs: _list_directory(kwargs.get("path", ".")),
         "read_project_file": lambda **kwargs: _read_text_file(
             kwargs["path"],
@@ -1475,6 +1993,14 @@ def make_project_tool_executor(
         ),
         "regenerate_cast_composite": lambda **kwargs: _regenerate_cast_composite(
             kwargs["cast_id"],
+            force=bool(kwargs.get("force", False)),
+        ),
+        "regenerate_location_reference": lambda **kwargs: _regenerate_location_reference(
+            kwargs["location_id"],
+            force=bool(kwargs.get("force", False)),
+        ),
+        "regenerate_prop_reference": lambda **kwargs: _regenerate_prop_reference(
+            kwargs["prop_id"],
             force=bool(kwargs.get("force", False)),
         ),
     }

@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-07T04:09:09.647661+00:00`
+- Generated at: `2026-05-07T18:00:09.094759+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
-- Python modules indexed: `136`
-- Internal dependency edges: `306`
+- Python modules indexed: `137`
+- Internal dependency edges: `314`
 - Standard-library modules referenced: `51`
 - Third-party packages referenced: `21`
 
@@ -19,50 +19,50 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `workers.supabase_pipeline_worker` -> `10` internal imports
 - `handlers.base` -> `9` internal imports
 - `tests.test_entity_media_canonicalization` -> `8` internal imports
+- `llm.project_tools` -> `8` internal imports
 - `tests.test_manifest_language_parser` -> `7` internal imports
 - `handlers` -> `7` internal imports
-- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
-- `graph.frame_enricher` -> `7` internal imports
 - `graph.cc_parser` -> `7` internal imports
 - `graph.prompt_assembler` -> `7` internal imports
-- `llm.project_tools` -> `6` internal imports
+- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
+- `graph.frame_enricher` -> `7` internal imports
+- `workspace_api` -> `6` internal imports
 - `graph.reference_collector` -> `6` internal imports
 - `graph.continuity_validator` -> `6` internal imports
-- `workspace_api` -> `6` internal imports
-- `tests.test_rep_video_prompt` -> `5` internal imports
+- `tests.test_morpheus_agent_tools` -> `6` internal imports
 - `handlers.frame` -> `5` internal imports
+- `tests.test_rep_video_prompt` -> `5` internal imports
 - `graph.runtime_state` -> `5` internal imports
-- `handlers.video_clip` -> `4` internal imports
 
 ## Highest Fan-In Modules
 
 - `graph.schema` <- `18` internal dependents
 - `media_paths` <- `17` internal dependents
-- `graph.store` <- `16` internal dependents
-- `supabase_persistence` <- `15` internal dependents
+- `graph.store` <- `17` internal dependents
+- `supabase_persistence` <- `16` internal dependents
 - `graph.api` <- `15` internal dependents
-- `run_pipeline` <- `13` internal dependents
 - `llm.xai_client` <- `13` internal dependents
-- `workspace_api` <- `9` internal dependents
+- `run_pipeline` <- `13` internal dependents
+- `workspace_api` <- `10` internal dependents
 - `graph.prompt_assembler` <- `9` internal dependents
 - `usage_tracking` <- `9` internal dependents
 - `screenwire_contracts` <- `8` internal dependents
 - `handlers.models` <- `7` internal dependents
 - `graph.cc_parser` <- `7` internal dependents
 - `telemetry` <- `7` internal dependents
+- `graph.materializer` <- `6` internal dependents
 - `handlers.base` <- `6` internal dependents
-- `server` <- `5` internal dependents
+- `graph.runtime_state` <- `6` internal dependents
 - `runtime_logging` <- `5` internal dependents
+- `server` <- `5` internal dependents
 - `graph.reference_collector` <- `5` internal dependents
-- `graph.materializer` <- `5` internal dependents
-- `graph.field_provenance` <- `5` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `107` time(s)
-- `pathlib` referenced `87` time(s)
+- `__future__` referenced `108` time(s)
+- `pathlib` referenced `88` time(s)
 - `typing` referenced `74` time(s)
-- `json` referenced `64` time(s)
+- `json` referenced `65` time(s)
 - `os` referenced `54` time(s)
 - `logging` referenced `50` time(s)
 - `asyncio` referenced `49` time(s)
@@ -228,6 +228,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_graph_validate_video_direction` -> `tests/test_graph_validate_video_direction.py`
 - `tests.test_image_tagger_paths` -> `tests/test_image_tagger_paths.py`
 - `tests.test_manifest_language_parser` -> `tests/test_manifest_language_parser.py`
+- `tests.test_morpheus_agent_tools` -> `tests/test_morpheus_agent_tools.py`
 - `tests.test_outline_sections` -> `tests/test_outline_sections.py`
 - `tests.test_phase1_frame_blueprint_normalization` -> `tests/test_phase1_frame_blueprint_normalization.py`
 - `tests.test_phase2_graph_healer` -> `tests/test_phase2_graph_healer.py`
@@ -393,7 +394,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `llm.morpheus_agent` -> `llm.xai_client`
 - `llm.morpheus_agent` -> `usage_tracking`
 - `llm.project_tools` -> `graph.api`
+- `llm.project_tools` -> `graph.materializer`
 - `llm.project_tools` -> `graph.prompt_assembler`
+- `llm.project_tools` -> `graph.runtime_state`
 - `llm.project_tools` -> `graph.store`
 - `llm.project_tools` -> `media_paths`
 - `llm.project_tools` -> `video_prompt_projection`
@@ -494,6 +497,12 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_manifest_language_parser` -> `graph.store`
 - `tests.test_manifest_language_parser` -> `run_pipeline`
 - `tests.test_manifest_language_parser` -> `workspace_api`
+- `tests.test_morpheus_agent_tools` -> `graph.store`
+- `tests.test_morpheus_agent_tools` -> `llm.morpheus_agent`
+- `tests.test_morpheus_agent_tools` -> `llm.project_tools`
+- `tests.test_morpheus_agent_tools` -> `supabase_persistence`
+- `tests.test_morpheus_agent_tools` -> `tests.test_pipeline_smoke_e2e`
+- `tests.test_morpheus_agent_tools` -> `workspace_api`
 - `tests.test_outline_sections` -> `workspace_api`
 - `tests.test_phase1_frame_blueprint_normalization` -> `run_pipeline`
 - `tests.test_phase2_graph_healer` -> `graph.prose_schema_counterwave`

@@ -1,12 +1,12 @@
 # Architecture Summary
 
-- Generated at: `2026-05-07T04:09:09.650037+00:00`
+- Generated at: `2026-05-07T18:00:09.098310+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
-- Files scanned: `481`
-- Python modules indexed: `136`
-- Internal dependency edges: `306`
+- Files scanned: `482`
+- Python modules indexed: `137`
+- Internal dependency edges: `314`
 - Repo snapshot parts: `1`
 - Repo snapshot max part size: `26214400` bytes
 
@@ -14,19 +14,19 @@
 
 - `apps`: `136` files, `4764121` bytes
 - `supabase`: `50` files, `225637` bytes
-- `.`: `47` files, `2113385` bytes
+- `.`: `47` files, `2113922` bytes
 - `graph`: `34` files, `1484691` bytes
+- `tests`: `32` files, `244013` bytes
 - `skills`: `31` files, `188495` bytes
-- `tests`: `31` files, `237315` bytes
 - `agent_prompts`: `27` files, `315511` bytes
-- `.test-artifacts`: `26` files, `1880958` bytes
-- `AGENT_READ_HERE_FIRST`: `18` files, `293667` bytes
+- `.test-artifacts`: `26` files, `1881352` bytes
+- `AGENT_READ_HERE_FIRST`: `18` files, `294383` bytes
 - `src`: `16` files, `116954` bytes
 - `scripts`: `11` files, `143861` bytes
 - `handlers`: `10` files, `135494` bytes
 - `build_specs`: `7` files, `82741` bytes
 - `templates`: `7` files, `19846` bytes
-- `llm`: `5` files, `121900` bytes
+- `llm`: `5` files, `147402` bytes
 - `public`: `5` files, `361706` bytes
 - `pipeline`: `4` files, `7934` bytes
 - `.agents`: `3` files, `17264` bytes
@@ -37,13 +37,13 @@
 - `.claude`: `1` files, `357` bytes
 - `PROJECT_STATUS`: `1` files, `20888` bytes
 - `runtime`: `1` files, `3464` bytes
-- `workers`: `1` files, `141659` bytes
+- `workers`: `1` files, `151233` bytes
 
 ## Largest Files
 
 - `run_pipeline.py`: `638458` bytes
 - `.test-artifacts/pr50-before-stop.png`: `584333` bytes
-- `server.py`: `413945` bytes
+- `server.py`: `414482` bytes
 - `.test-artifacts/pr50-rerun-after-stop.png`: `413669` bytes
 - `.test-artifacts/pr50-rerun-before-stop.png`: `413392` bytes
 - `.test-artifacts/pr50-after-stop.png`: `412601` bytes
@@ -64,11 +64,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260507T040907Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260507T040907Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260507T040907Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260507T040907Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260507T040907Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260507T180002Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260507T180002Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260507T180002Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260507T180002Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260507T180002Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 
