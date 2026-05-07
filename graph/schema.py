@@ -1306,6 +1306,7 @@ class FrameNode(BaseModel):
     suggested_duration: Optional[int] = None
     action_summary: str = ""
     video_optimized_prompt_block: str = ""
+    rep_video_prompt: str = ""
 
     # Continuity
     continuity_chain: bool = False

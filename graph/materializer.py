@@ -497,6 +497,7 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
             "shotDescription": frame.shot_description,
             "lighting": frame.lighting,
             "emotion": frame.emotion,
+            "repVideoPrompt": frame.rep_video_prompt,
             "promptNode": frame_prompt.model_dump(exclude={"frame"}) if frame_prompt else None,
             "castBibleSnapshot": cast_bible_snapshot_for_frame(
                 cast_bible,
