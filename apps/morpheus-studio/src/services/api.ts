@@ -923,6 +923,32 @@ async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<Workspac
   };
 }
 
+type WorkspaceMutationResponse<T = unknown> = WorkspaceSnapshot & {
+  result?: T;
+  results?: T[];
+  cancelledJobs?: string[];
+};
+
+type EntityMutationResponse = WorkspaceMutationResponse<Entity>;
+type EntityUploadResponse = WorkspaceMutationResponse<{ imageUrl: string }>;
+type StoryboardListMutationResponse = WorkspaceMutationResponse<StoryboardFrame>;
+type StoryboardUploadResponse = WorkspaceMutationResponse<{ imageUrl: string }>;
+type TimelineMutationResponse = WorkspaceMutationResponse<TimelineFrame>;
+type TimelineListMutationResponse = WorkspaceMutationResponse<TimelineFrame>;
+type DialogueMutationResponse = WorkspaceMutationResponse<DialogueBlock>;
+type OkMutationResponse = WorkspaceMutationResponse<{ ok: boolean }>;
+
+async function normalizeWorkspaceMutation<T = unknown>(
+  response: Promise<WorkspaceMutationResponse<T>>,
+): Promise<WorkspaceMutationResponse<T>> {
+  const payload = await response;
+  const normalized = await normalizeWorkspace(payload);
+  return {
+    ...payload,
+    ...normalized,
+  };
+}
+
 // ============================================================================
 // Projects API
 // ============================================================================
@@ -969,15 +995,6 @@ export const WorkspaceAPI = {
     fetchApi(`/api/projects/${projectId}/diagnostics`),
   greenlight: (projectId: string): Promise<Record<string, unknown>> =>
     fetchApi(`/api/projects/${projectId}/greenlight`),
-  // Compatibility endpoint. The simplified manifest schema writes canonical
-  // fields directly in Stage 1, so the old schema lift is now a no-op.
-  refreshSchema: (projectId: string): Promise<{
-    applied: boolean;
-    counts?: { cast?: number; locations?: number; props?: number };
-    total?: number;
-    reason?: string;
-  }> =>
-    fetchApi(`/api/projects/${projectId}/schema/refresh`, { method: 'POST' }),
 };
 
 // ============================================================================
@@ -1096,35 +1113,42 @@ export const EntitiesAPI = {
     normalizeEntityAsync(await fetchApi<Entity>(`/api/projects/${projectId}/entities/${entityId}`)),
 
   // POST /api/projects/:id/entities - Create entity
-  create: (projectId: string, data: Omit<Entity, 'id' | 'status'>): Promise<Entity> =>
-    fetchApi<Entity>(`/api/projects/${projectId}/entities`, {
+  create: (projectId: string, data: Omit<Entity, 'id' | 'status'>): Promise<EntityMutationResponse> =>
+    normalizeWorkspaceMutation<Entity>(fetchApi<EntityMutationResponse>(`/api/projects/${projectId}/entities`, {
       method: 'POST',
       body: JSON.stringify(data),
-    }).then(normalizeEntityAsync),
+    })),
 
   // PUT /api/projects/:id/entities/:entityId - Update entity
-  update: (projectId: string, entityId: string, data: Partial<Entity>): Promise<Entity> =>
-    fetchApi<Entity>(`/api/projects/${projectId}/entities/${entityId}`, {
+  update: (projectId: string, entityId: string, data: Partial<Entity>): Promise<EntityMutationResponse> =>
+    normalizeWorkspaceMutation<Entity>(fetchApi<EntityMutationResponse>(`/api/projects/${projectId}/entities/${entityId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
-    }).then(normalizeEntityAsync),
+    })),
 
   // DELETE /api/projects/:id/entities/:entityId - Delete entity
-  delete: (projectId: string, entityId: string): Promise<void> =>
-    fetchApi(`/api/projects/${projectId}/entities/${entityId}`, { method: 'DELETE' }),
+  delete: (projectId: string, entityId: string): Promise<OkMutationResponse> =>
+    normalizeWorkspaceMutation<{ ok: boolean }>(
+      fetchApi<OkMutationResponse>(`/api/projects/${projectId}/entities/${entityId}`, { method: 'DELETE' }),
+    ),
 
   // POST /api/projects/:id/entities/:entityId/upload - Upload entity image
-  uploadImage: (projectId: string, entityId: string, file: File, label?: string): Promise<{ imageUrl: string }> => {
+  uploadImage: (projectId: string, entityId: string, file: File, label?: string): Promise<EntityUploadResponse> => {
     const formData = new FormData();
     formData.append('image', file);
     if (label?.trim()) {
       formData.append('label', label.trim());
     }
-    return fetchApi<{ imageUrl: string }>(`/api/projects/${projectId}/entities/${entityId}/upload`, {
+    return normalizeWorkspaceMutation<{ imageUrl: string }>(fetchApi<EntityUploadResponse>(`/api/projects/${projectId}/entities/${entityId}/upload`, {
       method: 'POST',
       body: formData,
       headers: {},
-    }).then((result) => ({ imageUrl: normalizeAssetUrl(result.imageUrl) || result.imageUrl }));
+    })).then((snapshot) => ({
+      ...snapshot,
+      result: snapshot.result
+        ? { ...snapshot.result, imageUrl: normalizeAssetUrl(snapshot.result.imageUrl) || snapshot.result.imageUrl }
+        : snapshot.result,
+    }));
   },
 
   // POST /api/projects/:id/entities/:entityId/generate - Generate AI image
@@ -1164,13 +1188,16 @@ export const StoryboardAPI = {
     Promise.all((await fetchApi<StoryboardFrame[]>(`/api/projects/${projectId}/storyboard`)).map(normalizeStoryboardFrameAsync)),
 
   // POST /api/projects/:id/storyboard/generate - Generate storyboard from skeleton
-  generate: (projectId: string): Promise<StoryboardFrame[]> =>
-    fetchApi<StoryboardFrame[]>(`/api/projects/${projectId}/storyboard/generate`, { method: 'POST' })
-      .then((frames) => Promise.all(frames.map(normalizeStoryboardFrameAsync))),
+  generate: (projectId: string): Promise<StoryboardListMutationResponse> =>
+    normalizeWorkspaceMutation<StoryboardFrame>(
+      fetchApi<StoryboardListMutationResponse>(`/api/projects/${projectId}/storyboard/generate`, { method: 'POST' }),
+    ),
 
   // POST /api/projects/:id/storyboard/approve - Approve storyboard
-  approve: (projectId: string): Promise<void> =>
-    fetchApi(`/api/projects/${projectId}/storyboard/approve`, { method: 'POST' }),
+  approve: (projectId: string): Promise<StoryboardListMutationResponse> =>
+    normalizeWorkspaceMutation<StoryboardFrame>(
+      fetchApi<StoryboardListMutationResponse>(`/api/projects/${projectId}/storyboard/approve`, { method: 'POST' }),
+    ),
 
   // PUT /api/projects/:id/storyboard/:frameId - Update frame
   updateFrame: (projectId: string, frameId: string, data: {
@@ -1187,14 +1214,19 @@ export const StoryboardAPI = {
     fetchApi<StoryboardFrame>(`/api/projects/${projectId}/storyboard/${frameId}/regenerate`, { method: 'POST' }).then(normalizeStoryboardFrameAsync),
 
   // POST /api/projects/:id/storyboard/:frameId/upload - Upload custom storyboard
-  uploadFrame: (projectId: string, frameId: string, file: File): Promise<{ imageUrl: string }> => {
+  uploadFrame: (projectId: string, frameId: string, file: File): Promise<StoryboardUploadResponse> => {
     const formData = new FormData();
     formData.append('image', file);
-    return fetchApi<{ imageUrl: string }>(`/api/projects/${projectId}/storyboard/${frameId}/upload`, {
+    return normalizeWorkspaceMutation<{ imageUrl: string }>(fetchApi<StoryboardUploadResponse>(`/api/projects/${projectId}/storyboard/${frameId}/upload`, {
       method: 'POST',
       body: formData,
       headers: {},
-    }).then((result) => ({ imageUrl: normalizeAssetUrl(result.imageUrl) || result.imageUrl }));
+    })).then((snapshot) => ({
+      ...snapshot,
+      result: snapshot.result
+        ? { ...snapshot.result, imageUrl: normalizeAssetUrl(snapshot.result.imageUrl) || snapshot.result.imageUrl }
+        : snapshot.result,
+    }));
   },
 };
 
@@ -1218,13 +1250,16 @@ export const TimelineAPI = {
     fetchApi(`/api/projects/${projectId}/timeline/dialogue`),
 
   // POST /api/projects/:id/timeline/generate - Generate frames from storyboard
-  generate: (projectId: string): Promise<TimelineFrame[]> =>
-    fetchApi<TimelineFrame[]>(`/api/projects/${projectId}/timeline/generate`, { method: 'POST' })
-      .then((frames) => Promise.all(frames.map(normalizeTimelineFrameAsync))),
+  generate: (projectId: string): Promise<TimelineListMutationResponse> =>
+    normalizeWorkspaceMutation<TimelineFrame>(
+      fetchApi<TimelineListMutationResponse>(`/api/projects/${projectId}/timeline/generate`, { method: 'POST' }),
+    ),
 
   // POST /api/projects/:id/timeline/approve - Approve timeline
-  approve: (projectId: string): Promise<void> =>
-    fetchApi(`/api/projects/${projectId}/timeline/approve`, { method: 'POST' }),
+  approve: (projectId: string): Promise<TimelineListMutationResponse> =>
+    normalizeWorkspaceMutation<TimelineFrame>(
+      fetchApi<TimelineListMutationResponse>(`/api/projects/${projectId}/timeline/approve`, { method: 'POST' }),
+    ),
 
   // PUT /api/projects/:id/timeline/:frameId - Update frame
   updateFrame: (projectId: string, frameId: string, data: {
@@ -1233,43 +1268,52 @@ export const TimelineAPI = {
     dialogueId?: string;
     trimStart?: number;
     trimEnd?: number;
-  }): Promise<TimelineFrame> =>
-    fetchApi<TimelineFrame>(`/api/projects/${projectId}/timeline/${frameId}`, {
+  }): Promise<TimelineMutationResponse> =>
+    normalizeWorkspaceMutation<TimelineFrame>(fetchApi<TimelineMutationResponse>(`/api/projects/${projectId}/timeline/${frameId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
-    }).then(normalizeTimelineFrameAsync),
+    })),
 
   // POST /api/projects/:id/timeline/:frameId/upload - Upload custom frame image
-  uploadFrame: (projectId: string, frameId: string, file: File): Promise<{ imageUrl: string }> => {
+  uploadFrame: (projectId: string, frameId: string, file: File): Promise<WorkspaceMutationResponse<{ imageUrl: string }>> => {
     const formData = new FormData();
     formData.append('image', file);
-    return fetchApi<{ imageUrl: string }>(`/api/projects/${projectId}/timeline/${frameId}/upload`, {
+    return normalizeWorkspaceMutation<{ imageUrl: string }>(fetchApi<WorkspaceMutationResponse<{ imageUrl: string }>>(`/api/projects/${projectId}/timeline/${frameId}/upload`, {
       method: 'POST',
       body: formData,
-    }).then((result) => ({ imageUrl: normalizeAssetUrl(result.imageUrl) || result.imageUrl }));
+    })).then((snapshot) => ({
+      ...snapshot,
+      result: snapshot.result
+        ? { ...snapshot.result, imageUrl: normalizeAssetUrl(snapshot.result.imageUrl) || snapshot.result.imageUrl }
+        : snapshot.result,
+    }));
   },
 
   // POST /api/projects/:id/timeline/:frameId/regenerate - Regenerate frame
-  regenerateFrame: (projectId: string, frameId: string): Promise<TimelineFrame> =>
-    fetchApi<TimelineFrame>(`/api/projects/${projectId}/timeline/${frameId}/regenerate`, { method: 'POST' }).then(normalizeTimelineFrameAsync),
+  regenerateFrame: (projectId: string, frameId: string): Promise<TimelineMutationResponse> =>
+    normalizeWorkspaceMutation<TimelineFrame>(
+      fetchApi<TimelineMutationResponse>(`/api/projects/${projectId}/timeline/${frameId}/regenerate`, { method: 'POST' }),
+    ),
 
   // POST /api/projects/:id/timeline/:frameId/edit - Edit frame image via nano-banana
-  editFrame: (projectId: string, frameId: string, prompt: string): Promise<TimelineFrame> =>
-    fetchApi<TimelineFrame>(`/api/projects/${projectId}/timeline/${frameId}/edit`, {
+  editFrame: (projectId: string, frameId: string, prompt: string): Promise<TimelineMutationResponse> =>
+    normalizeWorkspaceMutation<TimelineFrame>(fetchApi<TimelineMutationResponse>(`/api/projects/${projectId}/timeline/${frameId}/edit`, {
       method: 'POST',
       body: JSON.stringify({ prompt }),
-    }).then(normalizeTimelineFrameAsync),
+    })),
 
   // DELETE /api/projects/:id/timeline/:frameId - Remove frame
-  removeFrame: (projectId: string, frameId: string): Promise<void> =>
-    fetchApi(`/api/projects/${projectId}/timeline/${frameId}`, { method: 'DELETE' }),
+  removeFrame: (projectId: string, frameId: string): Promise<OkMutationResponse> =>
+    normalizeWorkspaceMutation<{ ok: boolean }>(
+      fetchApi<OkMutationResponse>(`/api/projects/${projectId}/timeline/${frameId}`, { method: 'DELETE' }),
+    ),
 
   // POST /api/projects/:id/timeline/:frameId/expand - Expand frame
-  expandFrame: (projectId: string, frameId: string, direction: 'before' | 'after'): Promise<TimelineFrame[]> =>
-    fetchApi<TimelineFrame[]>(`/api/projects/${projectId}/timeline/${frameId}/expand`, {
+  expandFrame: (projectId: string, frameId: string, direction: 'before' | 'after'): Promise<TimelineListMutationResponse> =>
+    normalizeWorkspaceMutation<TimelineFrame>(fetchApi<TimelineListMutationResponse>(`/api/projects/${projectId}/timeline/${frameId}/expand`, {
       method: 'POST',
       body: JSON.stringify({ direction }),
-    }).then((frames) => Promise.all(frames.map(normalizeTimelineFrameAsync))),
+    })),
 
   // PUT /api/projects/:id/timeline/dialogue/:dialogueId - Update dialogue
   updateDialogue: (projectId: string, dialogueId: string, data: {
@@ -1278,11 +1322,11 @@ export const TimelineAPI = {
     startFrame?: number;
     endFrame?: number;
     duration?: number;
-  }): Promise<DialogueBlock> =>
-    fetchApi(`/api/projects/${projectId}/timeline/dialogue/${dialogueId}`, {
+  }): Promise<DialogueMutationResponse> =>
+    normalizeWorkspaceMutation<DialogueBlock>(fetchApi<DialogueMutationResponse>(`/api/projects/${projectId}/timeline/dialogue/${dialogueId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
-    }),
+    })),
 };
 
 // ============================================================================

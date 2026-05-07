@@ -600,18 +600,6 @@ export interface PipelineBlockedRecord {
   source?: 'manifest' | 'inferred_from_artifacts';
 }
 
-// AUDIT-2 follow-up: surfaces stale-schema state so the studio can render
-// an Update notification when era + cultural_grounding (or future schema
-// additions) exist in outline_skeleton.md but haven't been lifted onto the
-// structured graph nodes. The user has no shell access — the Update button
-// hits POST /api/projects/{id}/schema/refresh to apply server-side.
-export interface SchemaUpdateRecord {
-  stale: boolean;
-  kinds?: string[];
-  counts?: { cast?: number; locations?: number; props?: number };
-  summary?: string;
-}
-
 export interface WorkspaceSnapshot {
   project: Project;
   creativeConcept: CreativeConcept;
@@ -625,7 +613,6 @@ export interface WorkspaceSnapshot {
   messages: AgentMessage[];
   workflow?: WorkflowState;
   pipelineBlocked?: PipelineBlockedRecord | null;
-  schemaUpdate?: SchemaUpdateRecord | null;
   reports?: WorkspaceReports;
 }
 

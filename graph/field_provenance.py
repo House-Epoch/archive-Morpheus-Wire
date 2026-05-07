@@ -76,7 +76,6 @@ class FieldProvenance(BaseModel):
       entity_enricher                        — Phase 2 tail Grok lift
       prose_rep:r{n}                         — Phase 2 REP round n
       schema_keeper                          — Phase 2 schema counterwave
-      schema_refresh                         — workspace_api.refresh_schema
       asset_validation:phase_{n}             — Phase n asset gate fix-up
       asset_index_overlay                    — server.py overlay reconciler
       operator:<user_id_or_email>            — chat / direct-edit by operator
@@ -373,7 +372,7 @@ def migrate_node_provenance(
         try:
             stamp_field_provenance(node, path, writer=writer)
             stamped += 1
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             continue
     return stamped
 

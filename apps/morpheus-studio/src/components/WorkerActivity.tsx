@@ -20,6 +20,7 @@ import type { WorkerStatus } from '../types';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import { GENERATING_PROJECT_STATUSES } from '../lib/pipelineDisplay';
+import { useWorkspaceRefresh } from '../hooks/useWorkspaceRefresh';
 
 function getWorkerIcon(worker: WorkerStatus, size = 14) {
   // Running → always show a spinner so the nav strip reads as "work in
@@ -63,7 +64,8 @@ function getWorkerIcon(worker: WorkerStatus, size = 14) {
 }
 
 export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
-  const { currentProject, workers, hydrateWorkspace, setWorkers } = useMorpheusStore();
+  const { currentProject, workers, setWorkers } = useMorpheusStore();
+  const refreshWorkspace = useWorkspaceRefresh(currentProject?.id || null);
   const [isStopping, setIsStopping] = useState(false);
 
   const canStop =
@@ -102,11 +104,8 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
       }
     }
     try {
-      const [snapshot, workerState] = await Promise.all([
-        API.workspace.get(projectId),
-        API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error)),
-      ]);
-      hydrateWorkspace({ ...snapshot, workers: workerState });
+      const workerState = await API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error));
+      await refreshWorkspace({ ...(await API.workspace.get(projectId)), workers: workerState });
       setWorkers(workerState);
     } catch (error) {
       console.warn('Workspace hydrate after cancel failed:', error, '(primary=', primaryError, ')');
@@ -377,7 +376,8 @@ function WorkerResumeButton({
   workerId: string | null;
   pausedMessage: string | null;
 }) {
-  const { currentProject, hydrateWorkspace, setWorkers } = useMorpheusStore();
+  const { currentProject, setWorkers } = useMorpheusStore();
+  const refreshWorkspace = useWorkspaceRefresh(currentProject?.id || null);
   const [isResuming, setIsResuming] = useState(false);
 
   if (!currentProject || !workerId) {
@@ -393,11 +393,8 @@ function WorkerResumeButton({
       console.error('Worker resume failed:', error);
     } finally {
       try {
-        const [snapshot, workerState] = await Promise.all([
-          API.workspace.get(projectId),
-          API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error)),
-        ]);
-        hydrateWorkspace({ ...snapshot, workers: workerState });
+        const workerState = await API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error));
+        await refreshWorkspace({ ...(await API.workspace.get(projectId)), workers: workerState });
         setWorkers(workerState);
       } catch (refreshError) {
         console.error('Post-resume workspace refresh failed:', refreshError);
@@ -437,7 +434,8 @@ function WorkerRetryButton({
   workerId: string | null;
   failureMessage: string | null;
 }) {
-  const { currentProject, hydrateWorkspace, setWorkers } = useMorpheusStore();
+  const { currentProject, setWorkers } = useMorpheusStore();
+  const refreshWorkspace = useWorkspaceRefresh(currentProject?.id || null);
   const [isRetrying, setIsRetrying] = useState(false);
 
   if (!currentProject || !workerId) {
@@ -453,11 +451,8 @@ function WorkerRetryButton({
       console.error('Worker retry failed:', error);
     } finally {
       try {
-        const [snapshot, workerState] = await Promise.all([
-          API.workspace.get(projectId),
-          API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error)),
-        ]);
-        hydrateWorkspace({ ...snapshot, workers: workerState });
+        const workerState = await API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error));
+        await refreshWorkspace({ ...(await API.workspace.get(projectId)), workers: workerState });
         setWorkers(workerState);
       } catch (refreshError) {
         console.error('Post-retry workspace refresh failed:', refreshError);

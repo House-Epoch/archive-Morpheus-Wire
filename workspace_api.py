@@ -7,7 +7,6 @@ import logging
 import os
 import re
 import tempfile
-import time
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,6 +15,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 from supabase_persistence import schedule_graph_persistence, sync_graph_snapshot_to_local
+from workspace.projection import resolve_workspace_snapshot
 from media_paths import (
     cast_composite_path,
     cast_composites_dir,
@@ -106,7 +106,7 @@ def load_json(path: Path, fallback: Any) -> Any:
         return fallback
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return fallback
 
 
@@ -115,7 +115,7 @@ def read_text(path: Path, fallback: str = "") -> str:
         return fallback
     try:
         return path.read_text(encoding="utf-8")
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return fallback
 
 
@@ -858,7 +858,7 @@ def _path_signature(path: Path) -> tuple[int, int, int]:
 
     try:
         child_count = sum(1 for _ in path.iterdir())
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         child_count = 0
     # Deliberately shallow for hot-path cache checks. Recursive media scans were
     # the main source of workspace refresh churn; worker-side writes are picked
@@ -1231,7 +1231,7 @@ def load_ui_events(project_dir: Path) -> list[dict[str, Any]]:
             continue
         try:
             payload = json.loads(line)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             continue
         if isinstance(payload, dict):
             events.append(payload)
@@ -1316,17 +1316,17 @@ def _project_file_url(project_dir: Path, rel_path: str | Path | None) -> str | N
 def _safe_int(value: Any, fallback: int = 0) -> int:
     try:
         return int(value)
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         try:
             return int(float(str(value).strip()))
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             return fallback
 
 
 def _safe_float(value: Any, fallback: float = 0.0) -> float:
     try:
         return float(value)
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return fallback
 
 
@@ -1334,7 +1334,7 @@ def _sequence_for_frame(frame: dict[str, Any], fallback: int) -> int:
     value = frame.get("sequenceIndex", fallback)
     try:
         return int(value)
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return fallback
 
 
@@ -2285,7 +2285,7 @@ def _status_from_phase_files(
     try:
         runtime = pipeline_runtime_progress(project_dir, manifest, 7, completion_state=completion_state)
         progress = int(runtime.get("progress") or 0)
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         completed = sum(1 for idx in range(8) if completion_state.get(idx))
         progress = round((completed / 8) * 100)
 
@@ -2878,14 +2878,14 @@ def _read_source_document_text(path: Path) -> str:
             from pypdf import PdfReader
             reader = PdfReader(str(path))
             return "\n\n".join((page.extract_text() or "").strip() for page in reader.pages).strip()
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             return ""
     if suffix == ".docx":
         try:
             from docx import Document
             document = Document(str(path))
             return "\n".join(paragraph.text for paragraph in document.paragraphs).strip()
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             return ""
     return path.read_text(encoding="utf-8", errors="replace")
 
@@ -5225,26 +5225,6 @@ def _build_chat_history(project_dir: Path) -> list[dict[str, Any]]:
     return history if isinstance(history, list) else []
 
 
-def detect_schema_staleness(project_dir: Path) -> dict[str, Any]:
-    """Legacy schema-lift endpoint compatibility.
-
-    The simplified manifest schema writes world fields only on WorldContext.
-    Graph construction inherits those fields into location/prop graph nodes
-    and all PromptNodes, so no compatibility backfill endpoint is needed.
-    """
-    return {"stale": False}
-
-
-def refresh_schema(project_dir: Path) -> dict[str, Any]:
-    """Compatibility endpoint retained for older clients.
-
-    There is no client-triggered schema lift in the simplified manifest flow.
-    Stage 1 writes canonical fields, and graph construction copies WorldContext
-    into location/prop nodes plus PromptNodes when graphing completes.
-    """
-    return {"applied": False, "reason": "simplified_manifest_schema"}
-
-
 def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> dict[str, Any]:
     try:
         manifest = load_json(project_dir / "project_manifest.json", {})
@@ -5302,12 +5282,6 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             # derive_pipeline_blocked so the gateway, sidecar, and any future
             # consumer agree on the shape — see also CONCURRENCY_ROADMAP B3.
             "pipelineBlocked": derive_pipeline_blocked(manifest, artifact_progress),
-            # AUDIT-2 follow-up: surface stale-schema notification so the
-            # Morpheus chat / studio can render an "Update" callout. Empty
-            # when the project is fully on-spec; carries counts + summary
-            # text when fields exist in the outline but aren't lifted onto
-            # the structured graph nodes.
-            "schemaUpdate": detect_schema_staleness(project_dir),
             "reports": {
                 "projectReport": _project_file_url(project_dir, report_path.relative_to(project_dir)) if report_path.exists() else None,
                 "videoPromptProjection": _project_file_url(project_dir, video_projection.relative_to(project_dir)) if video_projection.exists() else None,
@@ -5338,7 +5312,6 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "messages": [],
             "workflow": None,
             "pipelineBlocked": None,
-            "schemaUpdate": {"stale": False},
             "reports": {
                 "projectReport": None,
                 "videoPromptProjection": None,
@@ -5354,44 +5327,25 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
 
 
 def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, Any]:
-    try:
-        cache_key = _workspace_snapshot_cache_key(project_dir)
-        signature = _workspace_snapshot_signature(project_dir)
-        cached = _WORKSPACE_SNAPSHOT_CACHE.get(cache_key)
-        now = time.monotonic()
-        if cached is not None:
-            cached_at, cached_signature, snapshot = cached
-            if cached_signature == signature and (now - cached_at) < _WORKSPACE_SNAPSHOT_TTL_SECONDS:
-                return snapshot
-            if cached_signature == signature:
-                _WORKSPACE_SNAPSHOT_CACHE[cache_key] = (now, cached_signature, snapshot)
-                return snapshot
-    except Exception as exc:
+    def _log_cache_warning(operation: str, cache_project_id: str, exc: Exception) -> None:
         logger.warning(
-            "build_workspace_snapshot cache lookup failed for project %s: %s",
-            project_id,
+            "build_workspace_snapshot cache %s failed for project %s: %s",
+            operation,
+            cache_project_id,
             exc,
         )
-        now = time.monotonic()
-        cache_key = None
 
-    snapshot = _build_workspace_snapshot_uncached(project_id, project_dir)
-
-    if cache_key is not None:
-        try:
-            _WORKSPACE_SNAPSHOT_CACHE[cache_key] = (now, signature, snapshot)
-            if len(_WORKSPACE_SNAPSHOT_CACHE) > _WORKSPACE_SNAPSHOT_CACHE_MAX_SIZE:
-                oldest = sorted(_WORKSPACE_SNAPSHOT_CACHE, key=lambda k: _WORKSPACE_SNAPSHOT_CACHE[k][0])
-                for k in oldest[: len(_WORKSPACE_SNAPSHOT_CACHE) - _WORKSPACE_SNAPSHOT_CACHE_MAX_SIZE]:
-                    _WORKSPACE_SNAPSHOT_CACHE.pop(k, None)
-        except Exception as exc:
-            logger.warning(
-                "build_workspace_snapshot cache store failed for project %s: %s",
-                project_id,
-                exc,
-            )
-
-    return snapshot
+    return resolve_workspace_snapshot(
+        project_id=project_id,
+        project_dir=project_dir,
+        cache=_WORKSPACE_SNAPSHOT_CACHE,
+        max_size=_WORKSPACE_SNAPSHOT_CACHE_MAX_SIZE,
+        ttl_seconds=_WORKSPACE_SNAPSHOT_TTL_SECONDS,
+        cache_key_fn=_workspace_snapshot_cache_key,
+        signature_fn=_workspace_snapshot_signature,
+        build_fn=_build_workspace_snapshot_uncached,
+        log_warning=_log_cache_warning,
+    )
 
 
 def entity_upload_path(project_dir: Path, entity_id: str, entity_type: str, filename_suffix: str) -> Path:

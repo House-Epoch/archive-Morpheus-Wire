@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T22:24:49.429542+00:00`
-- Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
+- Generated at: `2026-05-07T00:28:13.768477+00:00`
+- Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `516`
-- Text files embedded: `482`
+- Included files: `452`
+- Text files embedded: `418`
 - Binary files summarized: `34`
-- Total bytes scanned: `11169173`
+- Total bytes scanned: `11188451`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -354,18 +354,6 @@ python -m pytest tests/ -q
 }
 ```
 
-## `.devin/config.local.json`
-
-```json
-{
-  "permissions": {
-    "allow": [
-      "Exec(/home/nikoles16/.local/bin/railway version)"
-    ]
-  }
-}
-```
-
 ## `.dockerignore`
 
 ```
@@ -550,6 +538,119 @@ repos:
             \.venv/.*|
             venv/.*
           )$
+```
+
+## `.test-artifacts-detail-eslint.json`
+
+```json
+[{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/DetailPanel.tsx","messages":[{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'selectedEntity' is assigned a value but never used.","line":162,"column":9,"nodeType":null,"messageId":"unusedVar","endLine":162,"endColumn":23},{"ruleId":"react-hooks/set-state-in-effect","severity":2,"message":"Error: Calling setState synchronously within an effect can trigger cascading renders\n\nEffects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:\n* Update external systems with the latest state from React.\n* Subscribe for updates from some external system, calling setState in a callback function when external state changes.\n\nCalling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).\n\n/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/DetailPanel.tsx:291:5\n  289 |\n  290 |   useEffect(() => {\n> 291 |     setIsVideoPreviewPlaying(false);\n      |     ^^^^^^^^^^^^^^^^^^^^^^^^ Avoid calling setState() directly within an effect\n  292 |   }, [previewVideoUrl]);\n  293 |\n  294 |   useEffect(() => {","line":291,"column":5,"nodeType":null,"endLine":291,"endColumn":29},{"ruleId":"react-hooks/set-state-in-effect","severity":2,"message":"Error: Calling setState synchronously within an effect can trigger cascading renders\n\nEffects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:\n* Update external systems with the latest state from React.\n* Subscribe for updates from some external system, calling setState in a callback function when external state changes.\n\nCalling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).\n\n/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/DetailPanel.tsx:308:5\n  306 |       : { ...EMPTY_VIDEO_PLAYER_SLOT };\n  307 |\n> 308 |     setVideoPlayerSlots((previous) => {\n      |     ^^^^^^^^^^^^^^^^^^^ Avoid calling setState() directly within an effect\n  309 |       const nextSlots: [VideoPlayerSlot, VideoPlayerSlot] = [...previous] as [VideoPlayerSlot, VideoPlayerSlot];\n  310 |       const activeChanged =\n  311 |         previous[activeVideoSlot].src !== currentSlot.src ||","line":308,"column":5,"nodeType":null,"endLine":308,"endColumn":24}],"suppressedMessages":[],"errorCount":3,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"source":"import { useCallback, useEffect, useRef, useState } from 'react';\nimport { toast } from 'sonner';\nimport { useMorpheusStore } from '../store';\nimport API, { preloadMediaWindow } from '../services/api';\nimport { MediaImage } from './MediaImage';\nimport { MediaLightbox, type LightboxItem } from './MediaLightbox';\nimport { IdeaContextReview } from './IdeaContextReview';\nimport { LoadingScreen, type HeadlineItem } from './LoadingScreen';\nimport { ShotListView } from './ShotListView';\nimport {\n  Users,\n  MapPin,\n  Package,\n  Play,\n  Video,\n  ArrowRight,\n  Download,\n  Check,\n  Clock,\n  AlertCircle,\n  Upload,\n} from 'lucide-react';\nimport type {\n  Entity,\n  SelectedItem,\n} from '../types';\nimport { PROJECT_TABS, isTabPopulated, tabUnlockHint } from '../lib/projectTabs';\n\nconst TAB_WAIT_TIPS: HeadlineItem[] = [\n  { kind: 'snippet', kicker: 'Shift focus', text: 'Click a story card, then ask Morpheus for that exact change.' },\n  { kind: 'tip', kicker: 'Reference', text: 'Drop your own face, prop, place, or mood image to steer the next pass.' },\n  { kind: 'tip', kicker: 'Tools', text: 'Icons are commands. Hover them when the button looks too mysterious.' },\n  { kind: 'snippet', kicker: 'Script', text: 'Frames appear after the full structure lands.' },\n  { kind: 'tip', kicker: 'Dialogue', text: 'Lines are tracked per frame, not dumped in one dramatic soup bowl.' },\n];\n\nfunction TabWaitSurface({ message }: { message: string }) {\n  return (\n    <div className=\"tab-wait-surface\">\n      <LoadingScreen\n        compact\n        message={message}\n        headlineItems={TAB_WAIT_TIPS}\n        totalDurationSeconds={52}\n        bottomNote=\"Writing the first useful version\"\n      />\n    </div>\n  );\n}\n\ninterface DragState {\n  isDragging: boolean;\n  entityId: string | null;\n}\n\nconst CARD_PRELOAD_LIMIT = 25;\nconst CARD_MEDIA_ROOT_MARGIN = '900px 0px';\n\nfunction OverflowMediaImage({\n  src,\n  alt,\n  className,\n  eager = false,\n}: {\n  src?: string | null;\n  alt: string;\n  className?: string;\n  eager?: boolean;\n}) {\n  const ref = useRef<HTMLDivElement>(null);\n  const canObserve = typeof window !== 'undefined' && 'IntersectionObserver' in window;\n  const [isVisible, setIsVisible] = useState(() => eager || !canObserve);\n  const shouldMount = eager || !canObserve || isVisible;\n\n  useEffect(() => {\n    if (eager || !canObserve) {\n      return;\n    }\n    const node = ref.current;\n    if (!node) {\n      return;\n    }\n    const observer = new IntersectionObserver(\n      ([entry]) => setIsVisible(entry.isIntersecting),\n      { root: null, rootMargin: CARD_MEDIA_ROOT_MARGIN, threshold: 0 },\n    );\n    observer.observe(node);\n    return () => observer.disconnect();\n  }, [canObserve, eager]);\n\n  return (\n    <div ref={ref} className=\"overflow-media-slot\">\n      {src && shouldMount ? (\n        <MediaImage\n          src={src}\n          alt={alt}\n          className={className}\n          eager={eager}\n          loading={eager ? 'eager' : 'lazy'}\n        />\n      ) : (\n        <div className=\"overflow-media-placeholder\">\n          <span>{src ? 'Ready on scroll' : 'Image pending'}</span>\n        </div>\n      )}\n    </div>\n  );\n}\n\ninterface VideoPlayerSlot {\n  src: string | null;\n  poster: string | null;\n}\n\nconst EMPTY_VIDEO_PLAYER_SLOT: VideoPlayerSlot = {\n  src: null,\n  poster: null,\n};\n\nexport function DetailPanel() {\n  const { \n    activeTab, \n    setActiveTab, \n    entities, \n    storyboardFrames,\n    timelineFrames,\n    selectedFrameId,\n    setSelectedFrameId,\n    setIsExportWizardOpen,\n    skeletonPlan,\n    scriptText,\n    dialogueBlocks,\n    currentProject,\n    hydrateWorkspace,\n    toggleItemSelection,\n    isItemSelected,\n    selectedItems,\n    uploadEntityImage,\n    injectFocusToChat,\n    clearSelection,\n    reports,\n  } = useMorpheusStore();\n\n  const [dragState, setDragState] = useState<DragState>({ isDragging: false, entityId: null });\n  // Script tab: frame-card view by default, raw prose behind a toggle.\n  const [showRawScript, setShowRawScript] = useState(false);\n  const fileInputRef = useRef<HTMLInputElement>(null);\n  const videoPreviewRefs = useRef<Array<HTMLVideoElement | null>>([null, null]);\n  const [uploadTargetEntity, setUploadTargetEntity] = useState<string | null>(null);\n  const [isVideoPreviewPlaying, setIsVideoPreviewPlaying] = useState(false);\n  const [videoPlaybackMode, setVideoPlaybackMode] = useState<'isolate' | 'playthrough'>('isolate');\n  const [shouldAutoplayQueuedVideo, setShouldAutoplayQueuedVideo] = useState(false);\n  const [activeVideoSlot, setActiveVideoSlot] = useState<0 | 1>(0);\n  const [videoPlayerSlots, setVideoPlayerSlots] = useState<[VideoPlayerSlot, VideoPlayerSlot]>([\n    { ...EMPTY_VIDEO_PLAYER_SLOT },\n    { ...EMPTY_VIDEO_PLAYER_SLOT },\n  ]);\n  const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');\n  const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');\n  const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');\n  const selectedItem = selectedItems.length === 1 ? selectedItems[0] : null;\n  const selectedEntity = selectedItem && ['cast', 'location', 'prop'].includes(selectedItem.type)\n    ? entities.find((entity) => entity.id === selectedItem.id) ?? null\n    : null;\n  const selectedTimelineFrame = selectedFrameId\n    ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null\n    : null;\n  const previewVideoFrame =\n    (selectedTimelineFrame?.videoUrl ? selectedTimelineFrame : null) ??\n    timelineFrames.find((frame) => frame.videoUrl) ??\n    null;\n  const useFinalExportForPreview = videoPlaybackMode === 'playthrough' && Boolean(reports.finalExport);\n  const previewVideoUrl = useFinalExportForPreview\n    ? reports.finalExport || null\n    : previewVideoFrame?.videoUrl || reports.finalExport || null;\n  const previewPosterUrl = previewVideoFrame?.thumbnailUrl || previewVideoFrame?.imageUrl;\n  const previewVideoLabel = useFinalExportForPreview\n    ? 'Final Export'\n    : previewVideoFrame\n      ? 'Timeline Clip'\n      : reports.finalExport\n        ? 'Final Export'\n        : 'Video Preview';\n  const previewVideoTitle = useFinalExportForPreview\n    ? currentProject?.name || 'Final export'\n    : previewVideoFrame\n      ? `Frame ${previewVideoFrame.sequence}`\n      : reports.finalExport\n        ? currentProject?.name || 'Final export'\n        : 'Render output pending';\n  const playableTimelineFrames = timelineFrames.filter((frame) => Boolean(frame.videoUrl));\n  // framePositionBlockTokens retired alongside the deleted detail-editor-bar.\n  const selectedFrameIds = new Set(\n    selectedItems\n      .filter((item) => item.type === 'frame' || item.type === 'storyboard')\n      .map((item) => item.id),\n  );\n  const isolatedPlayableFrames = playableTimelineFrames.filter((frame) => selectedFrameIds.has(frame.id));\n  const playbackQueue = videoPlaybackMode === 'playthrough'\n    ? playableTimelineFrames\n    : isolatedPlayableFrames.length > 0\n      ? isolatedPlayableFrames\n      : previewVideoFrame?.videoUrl\n        ? [previewVideoFrame]\n        : [];\n  const currentPlaybackQueueIndex = previewVideoFrame\n    ? playbackQueue.findIndex((frame) => frame.id === previewVideoFrame.id)\n    : -1;\n  const inactiveVideoSlot = activeVideoSlot === 0 ? 1 : 0;\n  const queuedPlaybackFrame =\n    !useFinalExportForPreview &&\n    currentPlaybackQueueIndex >= 0 &&\n    currentPlaybackQueueIndex < playbackQueue.length - 1\n      ? playbackQueue[currentPlaybackQueueIndex + 1]\n      : null;\n\n  const getVideoPlayer = (slot: 0 | 1) => videoPreviewRefs.current[slot];\n\n  useEffect(() => {\n    // First-paint warm-up: cover the visible tile in each tab so the user can\n    // switch from cast -> locations -> props without a thumbnail flash.\n    preloadMediaWindow([\n      ...cast.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({\n        imageUrl: entity.thumbnailUrl || entity.imageUrl,\n      })),\n      ...locations.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({\n        imageUrl: entity.thumbnailUrl || entity.imageUrl,\n      })),\n      ...props.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({\n        imageUrl: entity.thumbnailUrl || entity.imageUrl,\n      })),\n      ...storyboardFrames.slice(0, CARD_PRELOAD_LIMIT).map((frame) => ({\n        imageUrl: frame.thumbnailUrl || frame.imageUrl,\n      })),\n    ]);\n  }, [cast, locations, props, storyboardFrames]);\n\n  // Cross-tab background warm-up: once the active tab has rendered, schedule\n  // an idle pass that covers the OTHER tabs' content (deeper pages, frames,\n  // first video poster). The signed-URL cache + the in-flight dedup in api.ts\n  // means subsequent tab switches reuse the warmed entries instead of paying\n  // for a fresh signed-URL round trip.\n  useEffect(() => {\n    if (typeof window === 'undefined') {\n      return;\n    }\n    const win = window as Window & {\n      requestIdleCallback?: (callback: IdleRequestCallback) => number;\n      cancelIdleCallback?: (handle: number) => void;\n    };\n    let idleHandle: number | null = null;\n    let timeoutHandle: number | null = null;\n    const run = () => {\n      const fullWindow = [\n        ...cast.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({\n          imageUrl: entity.thumbnailUrl || entity.imageUrl,\n        })),\n        ...locations.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({\n          imageUrl: entity.thumbnailUrl || entity.imageUrl,\n        })),\n        ...props.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({\n          imageUrl: entity.thumbnailUrl || entity.imageUrl,\n        })),\n        ...storyboardFrames.slice(0, CARD_PRELOAD_LIMIT).map((frame) => ({\n          imageUrl: frame.thumbnailUrl || frame.imageUrl,\n        })),\n        ...timelineFrames.slice(0, 12).map((frame) => ({\n          imageUrl: frame.thumbnailUrl || frame.imageUrl,\n          posterUrl: frame.thumbnailUrl || frame.imageUrl,\n          videoUrl: frame.videoUrl,\n        })),\n      ];\n      preloadMediaWindow(fullWindow);\n    };\n    if (typeof win.requestIdleCallback === 'function') {\n      idleHandle = win.requestIdleCallback(() => run(), { timeout: 2500 });\n    } else {\n      timeoutHandle = window.setTimeout(run, 1200);\n    }\n    return () => {\n      if (idleHandle !== null && typeof win.cancelIdleCallback === 'function') {\n        win.cancelIdleCallback(idleHandle);\n      }\n      if (timeoutHandle !== null) {\n        window.clearTimeout(timeoutHandle);\n      }\n    };\n  }, [activeTab, cast, locations, props, storyboardFrames, timelineFrames]);\n\n  useEffect(() => {\n    setIsVideoPreviewPlaying(false);\n  }, [previewVideoUrl]);\n\n  useEffect(() => {\n    const currentSlot: VideoPlayerSlot = previewVideoUrl\n      ? {\n          src: previewVideoUrl,\n          poster: previewPosterUrl || null,\n        }\n      : { ...EMPTY_VIDEO_PLAYER_SLOT };\n    const queuedSlot: VideoPlayerSlot = queuedPlaybackFrame?.videoUrl\n      ? {\n          src: queuedPlaybackFrame.videoUrl,\n          poster: queuedPlaybackFrame.thumbnailUrl || queuedPlaybackFrame.imageUrl || null,\n        }\n      : { ...EMPTY_VIDEO_PLAYER_SLOT };\n\n    setVideoPlayerSlots((previous) => {\n      const nextSlots: [VideoPlayerSlot, VideoPlayerSlot] = [...previous] as [VideoPlayerSlot, VideoPlayerSlot];\n      const activeChanged =\n        previous[activeVideoSlot].src !== currentSlot.src ||\n        previous[activeVideoSlot].poster !== currentSlot.poster;\n      const inactiveChanged =\n        previous[inactiveVideoSlot].src !== queuedSlot.src ||\n        previous[inactiveVideoSlot].poster !== queuedSlot.poster;\n\n      if (!activeChanged && !inactiveChanged) {\n        return previous;\n      }\n\n      nextSlots[activeVideoSlot] = currentSlot;\n      nextSlots[inactiveVideoSlot] = queuedSlot;\n      return nextSlots;\n    });\n  }, [\n    activeVideoSlot,\n    inactiveVideoSlot,\n    previewPosterUrl,\n    previewVideoUrl,\n    queuedPlaybackFrame?.id,\n    queuedPlaybackFrame?.imageUrl,\n    queuedPlaybackFrame?.thumbnailUrl,\n    queuedPlaybackFrame?.videoUrl,\n  ]);\n\n  useEffect(() => {\n    const queuedPlayer = getVideoPlayer(inactiveVideoSlot);\n    const queuedSource = videoPlayerSlots[inactiveVideoSlot];\n    if (!queuedPlayer || !queuedSource.src) {\n      return;\n    }\n    queuedPlayer.pause();\n    queuedPlayer.currentTime = 0;\n    queuedPlayer.load();\n  }, [inactiveVideoSlot, videoPlayerSlots]);\n\n  useEffect(() => {\n    if (videoPlaybackMode !== 'isolate' || isolatedPlayableFrames.length === 0) {\n      return;\n    }\n    if (!previewVideoFrame || !isolatedPlayableFrames.some((frame) => frame.id === previewVideoFrame.id)) {\n      setSelectedFrameId(isolatedPlayableFrames[0].id);\n    }\n  }, [isolatedPlayableFrames, previewVideoFrame, setSelectedFrameId, videoPlaybackMode]);\n\n  useEffect(() => {\n    if (!shouldAutoplayQueuedVideo || !videoPlayerSlots[activeVideoSlot].src) {\n      return;\n    }\n    const timeoutId = window.setTimeout(() => {\n      const player = getVideoPlayer(activeVideoSlot);\n      if (!player) {\n        return;\n      }\n      if (player.readyState === 0) {\n        player.load();\n      }\n      if (Number.isFinite(player.duration) && player.duration > 0 && player.currentTime >= player.duration - 0.05) {\n        player.currentTime = 0;\n      }\n      void player.play().catch((error) => {\n        console.error('Failed to autoplay queued video preview:', error);\n      });\n      setShouldAutoplayQueuedVideo(false);\n    }, 80);\n    return () => window.clearTimeout(timeoutId);\n  }, [activeVideoSlot, shouldAutoplayQueuedVideo, videoPlayerSlots]);\n\n  useEffect(() => {\n    if (activeTab === 'cast') {\n      preloadMediaWindow(\n        cast.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({\n          imageUrl: entity.thumbnailUrl || entity.imageUrl,\n        })),\n      );\n      return;\n    }\n    if (activeTab === 'locations') {\n      preloadMediaWindow(\n        locations\n          .slice(0, CARD_PRELOAD_LIMIT)\n          .map((entity) => ({\n            imageUrl: entity.thumbnailUrl || entity.imageUrl,\n          })),\n      );\n      return;\n    }\n    if (activeTab === 'props') {\n      preloadMediaWindow(\n        props.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({\n          imageUrl: entity.thumbnailUrl || entity.imageUrl,\n        })),\n      );\n      return;\n    }\n    if (activeTab === 'storyboard') {\n      preloadMediaWindow(\n        storyboardFrames\n          .slice(0, CARD_PRELOAD_LIMIT)\n          .map((frame) => ({\n            imageUrl: frame.thumbnailUrl || frame.imageUrl,\n          })),\n      );\n      return;\n    }\n    if (activeTab === 'video') {\n      const anchorIndex = previewVideoFrame\n        ? timelineFrames.findIndex((frame) => frame.id === previewVideoFrame.id)\n        : timelineFrames.findIndex((frame) => frame.videoUrl);\n      const windowStart = Math.max(0, anchorIndex >= 0 ? anchorIndex - 2 : 0);\n      const mediaWindow = timelineFrames\n        .slice(windowStart, windowStart + 8)\n        .map((frame) => ({\n          imageUrl: frame.thumbnailUrl || frame.imageUrl,\n          posterUrl: frame.thumbnailUrl || frame.imageUrl,\n          videoUrl: frame.videoUrl,\n        }));\n      if (reports.finalExport) {\n        mediaWindow.unshift({\n          imageUrl: previewPosterUrl,\n          posterUrl: previewPosterUrl,\n          videoUrl: reports.finalExport,\n        });\n      }\n      preloadMediaWindow(mediaWindow);\n    }\n  }, [\n    activeTab,\n    cast,\n    locations,\n    props,\n    previewPosterUrl,\n    previewVideoFrame,\n    reports.finalExport,\n    storyboardFrames,\n    timelineFrames,\n  ]);\n\n  const getStatusIcon = (status: string) => {\n    switch (status) {\n      case 'complete':\n      case 'approved':\n        return <Check size={12} style={{ color: 'var(--success)' }} />;\n      case 'generating':\n        return <Clock size={12} style={{ color: 'var(--accent)' }} />;\n      case 'error':\n        return <AlertCircle size={12} style={{ color: 'var(--error)' }} />;\n      default:\n        return null;\n    }\n  };\n\n  // Lightbox state — opened by regular click on a media card (cast,\n  // location, prop, storyboard). Hosts a list of items + the active\n  // index so chevron / arrow / swipe nav can step through siblings\n  // in the same tab.\n  const [lightboxItems, setLightboxItems] = useState<LightboxItem[]>([]);\n  const [lightboxIndex, setLightboxIndex] = useState(0);\n  const [lightboxOpen, setLightboxOpen] = useState(false);\n\n  const openLightbox = useCallback((items: LightboxItem[], index: number) => {\n    if (!items.length) return;\n    setLightboxItems(items);\n    setLightboxIndex(Math.max(0, Math.min(index, items.length - 1)));\n    setLightboxOpen(true);\n  }, []);\n\n  // Click semantics:\n  //   - Regular click → open the media lightbox (handled at the call\n  //     site so each tab can pass its own item list). NO selection\n  //     state change, NO inline editor popup.\n  //   - Shift + RIGHT-click (contextmenu with shiftKey) → toggle the\n  //     highlight selection that primes the chat agent. Multi-select\n  //     supported via successive Shift+right-clicks. No modal, just a\n  //     visible highlight on the card border.\n  // Shift+left-click → toggle highlight + prime the chat agent.\n  // Multi-select via successive Shift+left-clicks. Bare left-click\n  // remains the lightbox-open gesture (handled inline at each card's\n  // onClick site).\n  const handleHighlightClick = useCallback(\n    (item: SelectedItem, e: React.MouseEvent) => {\n      if (!e.shiftKey) return;\n      e.preventDefault();\n      e.stopPropagation();\n      toggleItemSelection(item, true);\n      injectFocusToChat(item);\n    },\n    [toggleItemSelection, injectFocusToChat],\n  );\n\n  const handleDragOver = (e: React.DragEvent, entityId: string) => {\n    // preventDefault is REQUIRED so the browser allows a drop here, and\n    // it must run on every dragover. Skipping it kills drop entirely.\n    e.preventDefault();\n    e.stopPropagation();\n    // setState ONLY when the highlighted entity actually changes. The\n    // browser fires dragover at ~60Hz while the cursor sits over a card;\n    // unconditionally calling setDragState was forcing a full DetailPanel\n    // re-render on every tick, which surfaced as the heavy drag lag the\n    // user reported. Functional updater form avoids the stale-closure\n    // trap that a direct dragState.entityId compare would have.\n    setDragState((prev) =>\n      prev.isDragging && prev.entityId === entityId\n        ? prev\n        : { isDragging: true, entityId },\n    );\n  };\n\n  const handleDragLeave = (e: React.DragEvent, entityId: string) => {\n    e.preventDefault();\n    const nextTarget = e.relatedTarget;\n    if (nextTarget instanceof Node && e.currentTarget.contains(nextTarget)) {\n      return;\n    }\n    setDragState((prev) =>\n      prev.isDragging && prev.entityId === entityId\n        ? { isDragging: false, entityId: null }\n        : prev,\n    );\n  };\n\n  const handleDrop = (e: React.DragEvent, entityId: string) => {\n    e.preventDefault();\n    e.stopPropagation();\n    setDragState({ isDragging: false, entityId: null });\n\n    const files = e.dataTransfer.files;\n    if (files.length > 0 && files[0].type.startsWith('image/')) {\n      void handleImageUpload(entityId, files[0]);\n    }\n  };\n\n  const handleImageUpload = async (entityId: string, file: File) => {\n    if (!currentProject) {\n      uploadEntityImage(entityId, URL.createObjectURL(file));\n      return;\n    }\n    try {\n      const snapshot = await API.entities.uploadImage(currentProject.id, entityId, file);\n      hydrateWorkspace(snapshot);\n      if (snapshot.result) {\n        uploadEntityImage(entityId, snapshot.result.imageUrl);\n      }\n    } catch (error) {\n      console.error('Failed to upload entity image:', error);\n      toast.error('Entity image upload failed', {\n        description:\n          error instanceof Error\n            ? `${error.message} — using a local preview until you retry.`\n            : 'Using a local preview until you retry.',\n      });\n      uploadEntityImage(entityId, URL.createObjectURL(file));\n    }\n  };\n\n  const handleFileSelect = (entityId: string) => {\n    setUploadTargetEntity(entityId);\n    fileInputRef.current?.click();\n  };\n\n  const handlePlayVideoPreview = () => {\n    const player = getVideoPlayer(activeVideoSlot);\n    if (!player) {\n      return;\n    }\n    if (player.readyState === 0) {\n      player.load();\n    }\n    if (Number.isFinite(player.duration) && player.duration > 0 && player.currentTime >= player.duration - 0.05) {\n      player.currentTime = 0;\n    }\n    void player.play().catch((error) => {\n      console.error('Failed to start video preview:', error);\n    });\n  };\n\n  const handleVideoPreviewEnded = () => {\n    setIsVideoPreviewPlaying(false);\n    if (useFinalExportForPreview || currentPlaybackQueueIndex < 0 || currentPlaybackQueueIndex >= playbackQueue.length - 1) {\n      return;\n    }\n    const nextFrame = playbackQueue[currentPlaybackQueueIndex + 1];\n    const nextSlot = activeVideoSlot === 0 ? 1 : 0;\n    setSelectedFrameId(nextFrame.id);\n    setActiveVideoSlot(nextSlot);\n    setShouldAutoplayQueuedVideo(true);\n  };\n\n  const entityMetadataText = (entity: Entity, ...keys: string[]) => {\n    const metadata = entity.metadata && typeof entity.metadata === 'object' ? entity.metadata : {};\n    for (const key of keys) {\n      const value = metadata[key];\n      if (typeof value === 'string' && value.trim()) {\n        return value.trim();\n      }\n    }\n    return '';\n  };\n\n  const entityCardDescription = (entity: Entity) => {\n    if (entity.type === 'cast' || entity.type === 'cast_variant') {\n      return (\n        entityMetadataText(entity, 'story_summary', 'storySummary') ||\n        entity.storySummary?.trim() ||\n        'Cast story summary will land here once the entity pack is enriched.'\n      );\n    }\n    if (entity.type === 'location') {\n      return (\n        entityMetadataText(entity, 'description') ||\n        entity.description?.trim() ||\n        'Location description will land here once the entity pack is enriched.'\n      );\n    }\n    if (entity.type === 'prop') {\n      return (\n        entityMetadataText(entity, 'description') ||\n        entity.description?.trim() ||\n        'Prop description will land here once the entity pack is enriched.'\n      );\n    }\n    return entity.description?.trim() || entity.storySummary?.trim() || '';\n  };\n\n  const renderEntityCard = (\n    entity: Entity,\n    typeLabel: string,\n    index = 0,\n    variantOverride: { tag: string; status: 'ready' | 'pending' | 'skipped'; imageUrl?: string | null; description?: string | null } | null = null,\n    cardClickItems: LightboxItem[] | null = null,\n    cardClickIndex = 0,\n  ) => {\n    const isSelected = isItemSelected(entity.id);\n    const isDragOver = dragState.isDragging && dragState.entityId === entity.id;\n    const isCastEntity = entity.type === 'cast';\n    const isWideEntity = entity.type === 'location';\n    const variantLabel = variantOverride\n      ? variantOverride.tag.replace(/_/g, ' ')\n      : null;\n    // Per-state cast cards (variantOverride !== null) use the variant's\n    // own imageUrl so each tag stands on its own. The base card keeps the\n    // cast composite. The cast tab renders one card per (cast, state) pair\n    // — see castStateCards below — so the inline state-variants strip on\n    // the base card is suppressed (variants now have their own cards).\n    const entityImageUrl = variantOverride\n      ? variantOverride.imageUrl || null\n      : entity.thumbnailUrl || entity.imageUrl;\n    const summaryText = entityCardDescription(entity);\n    const cardKey = variantOverride ? `${entity.id}:${variantOverride.tag}` : entity.id;\n    const cardTestId = variantOverride\n      ? `entity-card-${entity.id}-${variantOverride.tag}`\n      : `entity-card-${entity.id}`;\n    const displayName = variantOverride\n      ? `${entity.name} — ${variantLabel}`\n      : entity.name;\n    const variantStatusLabel = variantOverride\n      ? variantOverride.status === 'ready'\n        ? 'Ready'\n        : variantOverride.status === 'skipped'\n          ? 'Skipped'\n          : 'Pending'\n      : null;\n\n    return (\n      <div\n        key={cardKey}\n        className={`entity-card ${isCastEntity ? 'entity-card-cast' : ''} ${isWideEntity ? 'entity-card-wide' : ''} ${entityImageUrl ? 'has-image' : ''} ${isSelected ? 'is-selected' : ''} ${isDragOver ? 'is-drag-over' : ''} ${variantOverride ? 'entity-card-variant' : ''}`}\n        data-testid={cardTestId}\n        data-variant-tag={variantOverride?.tag ?? undefined}\n        data-variant-status={variantOverride?.status ?? undefined}\n        onClick={(e) => {\n          const item: SelectedItem = {\n            type: entity.type === 'cast_variant' ? 'cast' : entity.type,\n            id: entity.id,\n            name: entity.name,\n          };\n          // Shift+left-click → toggle highlight + prime chat agent.\n          // No modal — just the green border on the card.\n          if (e.shiftKey) {\n            handleHighlightClick(item, e);\n            return;\n          }\n          // Bare left-click → open the media lightbox at this card's\n          // position in the current tab.\n          if (cardClickItems && cardClickItems.length > 0) {\n            openLightbox(cardClickItems, cardClickIndex);\n          }\n        }}\n        style={{\n          border: isSelected ? '2px solid var(--success)' : isDragOver ? '2px dashed var(--accent)' : '1px solid var(--border-subtle)',\n          boxShadow: isSelected ? '0 0 12px rgba(16, 185, 129, 0.4)' : undefined,\n          cursor: 'pointer',\n          position: 'relative',\n        }}\n        onDragOver={(e) => handleDragOver(e, entity.id)}\n        onDragLeave={(e) => handleDragLeave(e, entity.id)}\n        onDrop={(e) => handleDrop(e, entity.id)}\n      >\n        <div className={`entity-card-image ${isCastEntity ? 'cast' : ''} ${isWideEntity ? 'wide' : ''}`}>\n          <button\n            type=\"button\"\n            className=\"entity-card-upload-btn\"\n            data-testid={`entity-dropzone-${entity.id}`}\n            aria-label={`Upload reference image for ${entity.name}`}\n            onClick={(e) => {\n              e.stopPropagation();\n              handleFileSelect(entity.id);\n            }}\n          >\n            <Upload size={15} />\n          </button>\n          {entityImageUrl ? (\n            <OverflowMediaImage\n              src={entityImageUrl}\n              alt={entity.name}\n              className={isCastEntity ? 'entity-card-img-cast' : undefined}\n              eager={index < CARD_PRELOAD_LIMIT}\n            />\n          ) : (\n            <div \n              className={`entity-card-empty-state ${isDragOver ? 'is-active' : ''}`}\n              style={{ \n                display: 'flex', \n                flexDirection: 'column',\n                alignItems: 'center', \n                justifyContent: 'center',\n                height: '100%',\n                background: isDragOver ? 'var(--accent-dim)' : 'var(--bg-tertiary)',\n                gap: '8px',\n              }}\n              onClick={(e) => {\n                e.stopPropagation();\n                handleFileSelect(entity.id);\n              }}\n            >\n              {entity.type === 'cast' && <Users size={30} style={{ color: 'var(--text-muted)' }} />}\n              {entity.type === 'location' && <MapPin size={30} style={{ color: 'var(--text-muted)' }} />}\n              {entity.type === 'prop' && <Package size={30} style={{ color: 'var(--text-muted)' }} />}\n              <p className=\"entity-card-empty-copy\">\n                Drag and drop reference image or let the system decide in the next step\n              </p>\n            </div>\n          )}\n\n          {isDragOver ? (\n            <div\n              data-testid={`entity-drop-overlay-${entity.id}`}\n              style={{\n                position: 'absolute',\n                inset: 0,\n                background: 'linear-gradient(180deg, rgba(59, 212, 160, 0.14), rgba(59, 212, 160, 0.28))',\n                border: '2px dashed var(--accent)',\n                display: 'flex',\n                alignItems: 'center',\n                justifyContent: 'center',\n                padding: '14px',\n                textAlign: 'center',\n                fontSize: '12px',\n                fontWeight: 600,\n                color: 'var(--text-primary)',\n                pointerEvents: 'none',\n              }}\n            >\n              Drop reference image\n            </div>\n          ) : null}\n          \n          {/* Selection indicator */}\n          {isSelected && (\n            <div\n              style={{\n                position: 'absolute',\n                top: '8px',\n                right: '8px',\n                width: '20px',\n                height: '20px',\n                borderRadius: '50%',\n                background: 'var(--success)',\n                display: 'flex',\n                alignItems: 'center',\n                justifyContent: 'center',\n              }}\n            >\n              <Check size={12} style={{ color: 'var(--bg-primary)' }} />\n            </div>\n          )}\n\n          {entityImageUrl ? (\n            <>\n              {/* Top-center name pill — always visible on cast + prop\n                  cards (matches the Lin reference screenshot). Locations\n                  keep using the bottom hover-reveal overlay because the\n                  16:9 frame has more bottom canvas to work with. */}\n              {(isCastEntity || entity.type === 'prop') ? (\n                <div className=\"entity-card-name-pill\">\n                  <span>{displayName}</span>\n                </div>\n              ) : null}\n              <div className=\"entity-card-overlay\">\n                <div className=\"entity-card-overlay-header\">\n                  <span className=\"entity-card-name entity-card-name-overlay\">{displayName}</span>\n                  {getStatusIcon(entity.status)}\n                </div>\n                <span className=\"entity-card-type entity-card-type-overlay\">\n                  {variantOverride ? `${typeLabel} • ${variantStatusLabel}` : typeLabel}\n                </span>\n                <p className=\"entity-card-story-summary entity-card-story-summary-overlay\">{summaryText}</p>\n              </div>\n            </>\n          ) : null}\n        </div>\n        {!entityImageUrl ? (\n          <div className=\"entity-card-info\">\n            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>\n              <span className=\"entity-card-name\">{displayName}</span>\n              {getStatusIcon(entity.status)}\n            </div>\n            <span className=\"entity-card-type\">\n              {variantOverride ? `${typeLabel} • ${variantStatusLabel}` : typeLabel}\n            </span>\n            <p className=\"entity-card-story-summary\">{summaryText}</p>\n          </div>\n        ) : null}\n      </div>\n    );\n  };\n\n  const renderContent = () => {\n    switch (activeTab) {\n      case 'outline':\n        return (\n          <IdeaContextReview />\n        );\n\n      case 'script': {\n        const hasShotListFrames = Boolean(skeletonPlan?.outlineSections?.some((section) =>\n          section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,\n        ));\n        return (\n          scriptText || hasShotListFrames ? (\n            <ShotListView\n              skeletonPlan={skeletonPlan}\n              scriptText={scriptText}\n              dialogueBlocks={dialogueBlocks}\n              storyboardFrames={storyboardFrames}\n              timelineFrames={timelineFrames}\n              showRaw={showRawScript}\n              onToggleRaw={() => setShowRawScript((v) => !v)}\n            />\n          ) : (\n            <TabWaitSurface message=\"Building the script...\" />\n          )\n        );\n      }\n\n      case 'cast': {\n        // Expand each cast member into one card per (member, state) pair.\n        // The base composite is always card #1 for the member; declared\n        // state variants follow in their own cards. This replaces the\n        // older nested-chip-strip layout so each variant gets full\n        // thumbnail real estate and an independent regenerate / upload\n        // affordance via the existing card chrome.\n        const castStateCards: Array<{\n          member: typeof cast[number];\n          variant: { tag: string; status: 'ready' | 'pending' | 'skipped'; imageUrl?: string | null; description?: string | null } | null;\n        }> = [];\n        cast.forEach((member) => {\n          castStateCards.push({ member, variant: null });\n          (member.stateVariants || []).forEach((variant) => {\n            if (!variant.tag || variant.tag === 'base') return;\n            castStateCards.push({\n              member,\n              variant: {\n                tag: variant.tag,\n                status: variant.status,\n                imageUrl: variant.imageUrl,\n                description: variant.description,\n              },\n            });\n          });\n        });\n        // Build the lightbox item list for the cast tab — one entry\n        // per (member, variant). Click-card → openLightbox at this\n        // index. Skipped/pending variants without an image still\n        // appear in the list so the user can step over them and\n        // see the \"no image yet\" placeholder rather than silently\n        // re-indexing around them.\n        const castLightboxItems: LightboxItem[] = castStateCards.map(({ member, variant }) => {\n          const variantTag = variant ? variant.tag.replace(/_/g, ' ') : null;\n          return {\n            id: variant ? `${member.id}:${variant.tag}` : member.id,\n            name: variant ? `${member.name} — ${variantTag}` : member.name,\n            imageUrl: variant ? variant.imageUrl : member.thumbnailUrl || member.imageUrl,\n            subtitle: variant ? `Cast variant · ${variantTag}` : 'Cast',\n          };\n        });\n        return (\n          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>\n            <div className=\"entity-grid entity-grid-cast\">\n              {castStateCards.map(({ member, variant }, index) =>\n                renderEntityCard(member, 'Cast', index, variant, castLightboxItems, index),\n              )}\n            </div>\n          </div>\n        );\n      }\n\n      case 'locations': {\n        const locLightboxItems: LightboxItem[] = locations.map((location) => ({\n          id: location.id,\n          name: location.name,\n          imageUrl: location.thumbnailUrl || location.imageUrl,\n          subtitle: 'Location',\n        }));\n        return (\n          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>\n            <div className=\"entity-grid entity-grid-wide\">\n              {locations.map((location, index) =>\n                renderEntityCard(location, 'Location', index, null, locLightboxItems, index),\n              )}\n            </div>\n          </div>\n        );\n      }\n\n      case 'props': {\n        const propLightboxItems: LightboxItem[] = props.map((p) => ({\n          id: p.id,\n          name: p.name,\n          imageUrl: p.thumbnailUrl || p.imageUrl,\n          subtitle: 'Prop',\n        }));\n        return (\n          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>\n            <div className=\"entity-grid\">\n              {props.length > 0 ? (\n                props.map((prop, index) =>\n                  renderEntityCard(prop, 'Prop', index, null, propLightboxItems, index),\n                )\n              ) : (\n                <div style={{ \n                  gridColumn: '1 / -1',\n                  textAlign: 'center', \n                  padding: '40px 20px', \n                  color: 'var(--text-secondary)',\n                  background: 'var(--bg-secondary)',\n                  borderRadius: '12px',\n                  border: '1px dashed var(--border-subtle)'\n                }}>\n                  <Package size={28} style={{ margin: '0 auto 12px', opacity: 0.5 }} />\n                  <p>No props generated yet.</p>\n                </div>\n              )}\n            </div>\n          </div>\n        );\n      }\n\n      case 'storyboard': {\n        const storyboardLightboxItems: LightboxItem[] = storyboardFrames.map((frame) => ({\n          id: frame.id,\n          name: `Storyboard ${frame.sequence}`,\n          imageUrl: frame.thumbnailUrl || frame.imageUrl,\n          subtitle: frame.shotType ? `Shot · ${frame.shotType.replace(/_/g, ' ')}` : 'Storyboard',\n        }));\n        return (\n          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>\n            <div className=\"storyboard-grid\">\n              {storyboardFrames.map((frame, index) => {\n                const isSelected = isItemSelected(frame.id);\n                const frameImageUrl = frame.thumbnailUrl || frame.imageUrl;\n                const shotLabel = frame.shotType.replace(/_/g, ' ');\n                return (\n                  <div\n                    key={frame.id}\n                    className={`storyboard-panel ${frameImageUrl ? 'has-image' : 'no-image'} ${isSelected ? 'is-selected' : ''}`.trim()}\n                    onClick={(e) => {\n                      const item: SelectedItem = {\n                        type: 'storyboard',\n                        id: frame.id,\n                        name: `Storyboard ${frame.sequence}`,\n                      };\n                      if (e.shiftKey) {\n                        handleHighlightClick(item, e);\n                        return;\n                      }\n                      openLightbox(storyboardLightboxItems, index);\n                    }}\n                    style={{ cursor: 'pointer', position: 'relative' }}\n                  >\n                    {frameImageUrl ? (\n                      <OverflowMediaImage\n                        src={frameImageUrl}\n                        alt={frame.description}\n                        eager={index < CARD_PRELOAD_LIMIT}\n                      />\n                    ) : (\n                      <div className=\"storyboard-panel-text\">\n                        <div className=\"storyboard-panel-meta\">\n                          <span className=\"storyboard-panel-sequence\">#{frame.sequence}</span>\n                          <span className=\"storyboard-panel-shot\">{shotLabel}</span>\n                        </div>\n                        <p className=\"storyboard-panel-copy\">{frame.description}</p>\n                      </div>\n                    )}\n                    {frameImageUrl && (\n                      <div className=\"storyboard-panel-overlay\">\n                        <div className=\"storyboard-panel-overlay-meta\">\n                          <span className=\"storyboard-panel-sequence\">#{frame.sequence}</span>\n                          <span className=\"storyboard-panel-shot\">{shotLabel}</span>\n                        </div>\n                        <p className=\"storyboard-panel-overlay-copy\">{frame.description}</p>\n                      </div>\n                    )}\n                    {isSelected && (\n                      <div className=\"storyboard-panel-selected-mark\" aria-hidden=\"true\">\n                        <Check size={14} style={{ color: 'var(--bg-primary)' }} />\n                      </div>\n                    )}\n                  </div>\n                );\n              })}\n            </div>\n          </div>\n        );\n      }\n\n      case 'video':\n        return (\n          <div className=\"video-panel-shell\">\n            <div className={`video-panel-stage ${previewVideoUrl ? 'has-video' : 'is-empty'}`.trim()}>\n              {previewVideoUrl ? (\n                <div className=\"video-panel-player-stack\">\n                  {videoPlayerSlots.map((slot, slotIndex) => {\n                    const isActiveSlot = slotIndex === activeVideoSlot;\n                    return (\n                      <video\n                        key={`video-slot-${slotIndex}`}\n                        ref={(node) => {\n                          videoPreviewRefs.current[slotIndex] = node;\n                        }}\n                        className={`video-panel-player ${isActiveSlot ? 'is-active' : 'is-preloaded'}`.trim()}\n                        src={slot.src || undefined}\n                        poster={slot.poster || undefined}\n                        preload=\"auto\"\n                        controls={isActiveSlot}\n                        playsInline\n                        aria-hidden={!isActiveSlot}\n                        tabIndex={isActiveSlot ? 0 : -1}\n                        onPlay={() => {\n                          if (isActiveSlot) {\n                            setIsVideoPreviewPlaying(true);\n                          }\n                        }}\n                        onPause={() => {\n                          if (isActiveSlot) {\n                            setIsVideoPreviewPlaying(false);\n                          }\n                        }}\n                        onEnded={() => {\n                          if (isActiveSlot) {\n                            handleVideoPreviewEnded();\n                          }\n                        }}\n                      />\n                    );\n                  })}\n                </div>\n              ) : (\n                <div className=\"video-panel-empty-state\">\n                  <div className=\"video-panel-empty-icon\">\n                    <Play size={30} />\n                  </div>\n                  <div className=\"video-panel-empty-copy\">\n                    <h3>Waiting for generated clips</h3>\n                    <p>The panel will auto-populate as soon as clips are generated.</p>\n                  </div>\n                </div>\n              )}\n\n              {previewVideoUrl ? (\n                <>\n                  <div className=\"video-panel-overlay\">\n                    <div className=\"video-panel-copy\">\n                      <span className=\"video-panel-kicker\">{previewVideoLabel}</span>\n                      <strong className=\"video-panel-title\">{previewVideoTitle}</strong>\n                    </div>\n                  <div className=\"video-panel-actions\">\n                    <button\n                      type=\"button\"\n                      className={`video-panel-mode-toggle ${videoPlaybackMode === 'playthrough' ? 'is-playthrough' : 'is-isolate'}`.trim()}\n                      aria-label={\n                        videoPlaybackMode === 'playthrough'\n                          ? 'Switch video preview to isolate mode'\n                          : 'Switch video preview to play-through mode'\n                      }\n                      title={\n                        videoPlaybackMode === 'playthrough'\n                          ? 'Play through the full clip queue'\n                          : 'Isolate playback to the selected clips'\n                      }\n                      onClick={() => setVideoPlaybackMode((mode) => (mode === 'playthrough' ? 'isolate' : 'playthrough'))}\n                    >\n                      <span className=\"video-panel-mode-track\" aria-hidden=\"true\">\n                        <span className=\"video-panel-mode-slot video-panel-mode-slot-left\">\n                          <Video size={14} />\n                        </span>\n                        <span className=\"video-panel-mode-slot video-panel-mode-slot-center\">\n                          <span className=\"video-panel-mode-center-primary\">\n                            <Video size={14} />\n                          </span>\n                          <span className=\"video-panel-mode-center-secondary\">\n                            <ArrowRight size={14} />\n                          </span>\n                        </span>\n                        <span className=\"video-panel-mode-slot video-panel-mode-slot-right\">\n                          <Video size={14} />\n                        </span>\n                      </span>\n                    </button>\n                    <button\n                      type=\"button\"\n                      className=\"video-panel-action is-secondary\"\n                      onClick={() => setIsExportWizardOpen(true)}\n                    >\n                      <Download size={15} />\n                      Export\n                    </button>\n                    </div>\n                  </div>\n                  {!isVideoPreviewPlaying ? (\n                    <button\n                      type=\"button\"\n                      className=\"video-panel-playhead\"\n                      aria-label=\"Play video preview\"\n                      title=\"Play video preview\"\n                      onClick={handlePlayVideoPreview}\n                    >\n                      <Play size={24} />\n                    </button>\n                  ) : null}\n                </>\n              ) : null}\n\n            </div>\n          </div>\n        );\n\n      default:\n        return null;\n    }\n  };\n\n\n  return (\n    <div className=\"detail-panel\" data-testid=\"detail-panel\" data-tour=\"detail-panel\">\n      {/* Hidden file input for uploads */}\n      <input\n        ref={fileInputRef}\n        type=\"file\"\n        accept=\"image/*\"\n        style={{ display: 'none' }}\n        onChange={(e) => {\n          const file = e.target.files?.[0];\n          if (file && uploadTargetEntity) {\n            void handleImageUpload(uploadTargetEntity, file);\n          }\n          setUploadTargetEntity(null);\n        }}\n      />\n\n      {/* Selection info bar */}\n      {selectedItems.length > 0 && (\n        <div className=\"detail-selection-bar\">\n          <span className=\"detail-selection-copy\">\n            {selectedItems.length} item{selectedItems.length > 1 ? 's' : ''} selected\n          </span>\n          <button\n            type=\"button\"\n            onClick={clearSelection}\n            className=\"detail-selection-clear\"\n          >\n            Clear\n          </button>\n        </div>\n      )}\n\n\n      {/* Just tabs - no header bar */}\n      <div className=\"detail-tabs\">\n        {PROJECT_TABS.map((tab) => {\n          const Icon = tab.icon;\n          // Mirror LeftPanel's gating: empty tabs render muted AND\n          // disabled. Active still wins so a tab the user has already\n          // navigated into stays bright even if its data momentarily\n          // de-populates (e.g. mid-resync).\n          const populated = isTabPopulated(tab.id, {\n            skeletonPlan,\n            scriptText,\n            cast: entities.filter(\n              (e) => e.type === 'cast' || e.type === 'cast_variant',\n            ),\n            locations: entities.filter((e) => e.type === 'location'),\n            props: entities.filter((e) => e.type === 'prop'),\n            storyboardFrames,\n            timelineFrames,\n            finalExport: reports?.finalExport ?? null,\n          });\n          const isActive = activeTab === tab.id;\n          const interactive = populated || isActive;\n          return (\n            <button\n              key={tab.id}\n              type=\"button\"\n              className={`tab ${isActive ? 'active' : ''} ${interactive ? '' : 'is-muted'}`.trim()}\n              onClick={() => {\n                if (interactive) setActiveTab(tab.id);\n              }}\n              disabled={!interactive}\n              aria-disabled={!interactive}\n              data-populated={populated ? 'true' : 'false'}\n              title={interactive ? tab.label : tabUnlockHint(tab.id)}\n            >\n              <Icon size={12} style={{ marginRight: '4px', display: 'inline' }} />\n              {tab.label}\n            </button>\n          );\n        })}\n      </div>\n\n      <div className={`detail-content ${activeTab === 'video' ? 'detail-content-video' : ''}`.trim()}>\n        {renderContent()}\n      </div>\n\n      {/* Full-screen media viewer — opens on regular click of any\n          image card (cast / location / prop / storyboard). Chevrons,\n          arrow keys, and swipe step through siblings in the same tab. */}\n      <MediaLightbox\n        items={lightboxItems}\n        startIndex={lightboxIndex}\n        isOpen={lightboxOpen}\n        onClose={() => setLightboxOpen(false)}\n      />\n    </div>\n  );\n}\n","usedDeprecatedRules":[]}]
+```
+
+## `.test-artifacts-eslint.json`
+
+```json
+[{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/eslint.config.js","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/postcss.config.js","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/scripts/build-favicon.cjs","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/App.tsx","messages":[{"ruleId":"react-hooks/exhaustive-deps","severity":1,"message":"React Hook useEffect has missing dependencies: 'currentProject' and 'currentProjectStatus'. Either include them or remove the dependency array.","line":317,"column":6,"nodeType":"ArrayExpression","endLine":326,"endColumn":4,"suggestions":[{"desc":"Update the dependencies array to be: [currentProject, currentProjectId, currentProjectStatus, currentView, selectProject, setCurrentView, setProjects, userDismissedAutoSelect, viewer.allowed, viewer.email]","fix":{"range":[10565,10732],"text":"[currentProject, currentProjectId, currentProjectStatus, currentView, selectProject, setCurrentView, setProjects, userDismissedAutoSelect, viewer.allowed, viewer.email]"}}]}],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":1,"fixableErrorCount":0,"fixableWarningCount":0,"source":"import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';\nimport type { EmailOtpType, Session, SupabaseClient } from '@supabase/supabase-js';\nimport { useMorpheusStore } from './store';\nimport { Navigation } from './components/Navigation';\nimport { HomeScreen } from './components/HomeScreen';\nimport { OnboardingWizard } from './components/OnboardingWizard';\nimport { GrainOverlay } from './components/GrainOverlay';\nimport { AccessPortal } from './components/AccessPortal';\nimport { AuthActionPage } from './components/AuthActionPage';\nimport { InvitationPage } from './components/InvitationPage';\nimport { LoadingScreen } from './components/LoadingScreen';\nimport { TutorialOverlay } from './components/TutorialOverlay';\nimport { NewsMorePage } from './components/NewsMorePage';\n\n// Surfaces a typical authed home view doesn't need at first paint\n// are split into async chunks so the home cold-start ships ~200-300 KB\n// less. React.lazy needs a default export, but our components are all\n// named exports — wrap with `then(m => ({ default: m.X }))` to keep\n// the named exports intact for tests / storybook.\nconst ProjectWorkspace = lazy(() =>\n  import('./components/ProjectWorkspace').then((m) => ({ default: m.ProjectWorkspace })),\n);\nconst TeamConsoleWorkspace = lazy(() =>\n  import('./components/TeamConsoleWorkspace').then((m) => ({ default: m.TeamConsoleWorkspace })),\n);\nconst VideoExportWizard = lazy(() =>\n  import('./components/VideoExportWizard').then((m) => ({ default: m.VideoExportWizard })),\n);\nimport { bridgeService, setApiAccessToken, setAuthRefreshHandler, setBridgeAccessToken } from './services';\nimport {\n  AUTH_ACTION_PATH,\n  AUTH_CONFIRM_PATH,\n  AUTH_RESET_PATH,\n  buildAppRedirect,\n  readAuthLocationState,\n  replaceBrowserPath,\n} from './lib/authRoutes';\nimport {\n  createBrowserSupabaseClient,\n  fetchAuthBootstrap,\n  fetchAuthConfig,\n  isPasswordRecoveryEvent,\n  lookupWhitelistAccess,\n  requestBetaAccess,\n  reportAuthTelemetry,\n} from './lib/auth';\nimport {\n  clearAuthFailures,\n  clearRecoveryLocation,\n  getAuthProtectionState,\n  getPasswordPolicyIssues,\n  isPasswordRecoveryLocation,\n  registerAuthFailure,\n} from './lib/authSecurity';\nimport { emitTabEvent, onTabEvent } from './lib/tabSync';\nimport type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthViewerState } from './types/auth';\nimport './App.css';\n\ntype AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password' | 'invite';\ntype AppSurface = 'studio' | 'team_console' | 'landing' | 'news_more';\n\nfunction formatAuthRedirectError() {\n  const location = readAuthLocationState();\n  const message = location.errorDescription || location.error;\n  if (!message) {\n    return null;\n  }\n  if (message.toLowerCase().includes('expired') || message.toLowerCase().includes('invalid')) {\n    return 'This authentication link is invalid or has expired. Request a fresh email and use the newest link only.';\n  }\n  return message;\n}\n\nfunction mapEmailActionType(\n  action: string | null,\n): 'signup' | 'recovery' | 'invite' | 'email_change' | 'magiclink' | 'reauthentication' | 'unknown' {\n  if (action === 'signup') {\n    return 'signup';\n  }\n  if (action === 'email') {\n    return 'signup';\n  }\n  if (action === 'recovery') {\n    return 'recovery';\n  }\n  if (action === 'invite') {\n    return 'invite';\n  }\n  if (action === 'email_change') {\n    return 'email_change';\n  }\n  if (action === 'magiclink' || action === 'magic_link') {\n    return 'magiclink';\n  }\n  if (action === 'reauthentication') {\n    return 'reauthentication';\n  }\n  return 'unknown';\n}\n\nfunction isTrustedConfirmationUrl(confirmationUrl: string | null, supabaseUrl: string | null) {\n  if (!confirmationUrl || !supabaseUrl) {\n    return false;\n  }\n\n  try {\n    const candidate = new URL(confirmationUrl);\n    const expected = new URL(supabaseUrl);\n    return (\n      (candidate.protocol === 'https:' || candidate.protocol === 'http:') &&\n      candidate.origin === expected.origin &&\n      candidate.pathname.startsWith('/auth/v1/verify')\n    );\n  } catch {\n    return false;\n  }\n}\n\nfunction buildAuthActionContinueUrl(\n  location: ReturnType<typeof readAuthLocationState>,\n  supabaseUrl: string | null,\n) {\n  if (location.tokenHash && location.type) {\n    return buildAppRedirect(AUTH_CONFIRM_PATH, {\n      token_hash: location.tokenHash,\n      type: location.type,\n      next: location.nextPath,\n    });\n  }\n\n  if (location.code) {\n    return buildAppRedirect(AUTH_CONFIRM_PATH, {\n      code: location.code,\n      next: location.nextPath,\n    });\n  }\n\n  if (isTrustedConfirmationUrl(location.confirmationUrl, supabaseUrl)) {\n    return location.confirmationUrl;\n  }\n\n  return null;\n}\n\nfunction readSurfaceFromLocation(): AppSurface {\n  if (typeof window === 'undefined') {\n    return 'studio';\n  }\n  const url = new URL(window.location.href);\n  const surface = url.searchParams.get('surface');\n  if (surface === 'team-console') {\n    return 'team_console';\n  }\n  if (surface === 'landing') {\n    return 'landing';\n  }\n  if (surface === 'news-more') {\n    return 'news_more';\n  }\n  return 'studio';\n}\n\nfunction writeSurfaceToLocation(surface: AppSurface, replace = false) {\n  if (typeof window === 'undefined') {\n    return;\n  }\n  const url = new URL(window.location.href);\n  if (surface === 'team_console') {\n    url.searchParams.set('surface', 'team-console');\n  } else if (surface === 'landing') {\n    url.searchParams.set('surface', 'landing');\n  } else if (surface === 'news_more') {\n    url.searchParams.set('surface', 'news-more');\n  } else {\n    url.searchParams.delete('surface');\n  }\n  const next = `${url.pathname}${url.search}${url.hash}`;\n  if (replace) {\n    window.history.replaceState({}, document.title, next);\n  } else {\n    window.history.pushState({}, document.title, next);\n  }\n}\n\nfunction AccessLoadingScreen({ message }: { message: string }) {\n  // The boot splash is the LoadingScreen from ./components/LoadingScreen —\n  // a full-bleed toroidal-ribbon canvas with a rotating headline. We pass\n  // the auth state text in as the first headline so the user sees what's\n  // being verified before the default \"Warming the wire…\" cycle takes over.\n  return <LoadingScreen message={message} />;\n}\n\nfunction StudioRuntime({\n  viewer,\n  onOpenTeamConsole,\n  onOpenLanding,\n  onOpenNewsMore,\n  onSignOut,\n}: {\n  viewer: AuthViewerState;\n  onOpenTeamConsole(): void;\n  onOpenLanding(): void;\n  onOpenNewsMore(): void;\n  onSignOut(): void;\n}) {\n  const {\n    currentView,\n    setCurrentView,\n    currentProject,\n    selectProject,\n    setProjects,\n    userDismissedAutoSelect,\n  } = useMorpheusStore();\n  const currentProjectId = currentProject?.id ?? null;\n  const currentProjectStatus = currentProject?.status ?? null;\n  // Init from the persisted \"user wants home\" flag so a fresh tab after the\n  // user explicitly went home doesn't re-trigger the auto-select branch on\n  // mount. Without this, the bridge reconciliation snaps the user back\n  // into the project they just left because returnToProjects() is async and\n  // the backend may still report the project as currentProjectId.\n  const autoSelectedBackendRef = useRef(userDismissedAutoSelect);\n  const showNavigation = true;\n\n  useEffect(() => {\n    if (!bridgeService.isAvailable()) {\n      return;\n    }\n    let cancelled = false;\n\n    async function reconcileBridgeState() {\n      try {\n        const [backendState, projectPage] = await Promise.all([\n          bridgeService.getBackendState().catch(() => null),\n          bridgeService\n            .listProjects()\n            .catch(() => ({ items: [], total: 0, limit: 20, offset: 0, nextOffset: null })),\n        ]);\n        if (cancelled) {\n          return;\n        }\n\n        const bridgeProjects = projectPage.items;\n        const isTransientOnboardingProject =\n          Boolean(currentProjectId && currentProject && currentView === 'onboarding') &&\n          ['onboarding', 'draft'].includes(String(currentProjectStatus || '').toLowerCase());\n        const reconciledProjects =\n          isTransientOnboardingProject &&\n          currentProject &&\n          !bridgeProjects.some((project) => project.id === currentProjectId)\n            ? [currentProject, ...bridgeProjects]\n            : bridgeProjects;\n        setProjects(reconciledProjects);\n\n        const persistedStillValid = currentProjectId\n          ? reconciledProjects.some((project) => project.id === currentProjectId)\n          : false;\n\n        const persistedProject = currentProjectId\n          ? reconciledProjects.find((project) => project.id === currentProjectId) || null\n          : null;\n\n        if (persistedProject && persistedStillValid) {\n          const activeProjectId = backendState?.currentProjectId || null;\n          if (activeProjectId !== persistedProject.id) {\n            const rebound = await bridgeService.selectProject(persistedProject.id).catch(() => null);\n            if (cancelled) {\n              return;\n            }\n            if (rebound) {\n              selectProject(persistedProject);\n              return;\n            }\n          }\n        }\n\n        // Only auto-select the active backend once per app boot, and only\n        // while the user is still on the home surface. This still lets the\n        // app recover after auth/bootstrap finishes, but avoids snapping the\n        // user back into a project after they intentionally returned home.\n        // userDismissedAutoSelect is the persisted version of that intent so\n        // the recovery doesn't trigger across page reloads either.\n        if (\n          !autoSelectedBackendRef.current\n          && !userDismissedAutoSelect\n          && !currentProjectId\n          && currentView === 'home'\n        ) {\n          const activeProjectId = backendState?.currentProjectId || null;\n          const activeProject = activeProjectId\n            ? bridgeProjects.find((project) => project.id === activeProjectId) || null\n            : null;\n          if (activeProject) {\n            autoSelectedBackendRef.current = true;\n            selectProject(activeProject);\n            return;\n          }\n        }\n\n        if (currentProjectId && !persistedStillValid) {\n          selectProject(null);\n          setCurrentView('home');\n          return;\n        }\n\n        if (!currentProjectId && currentView !== 'home') {\n          setCurrentView('home');\n        }\n      } catch {\n        // Leave current UI state alone if bridge reconciliation fails.\n      }\n    }\n\n    void reconcileBridgeState();\n    return () => {\n      cancelled = true;\n    };\n  }, [\n    currentProjectId,\n    currentView,\n    selectProject,\n    setCurrentView,\n    setProjects,\n    userDismissedAutoSelect,\n    viewer.allowed,\n    viewer.email,\n  ]);\n\n  useEffect(() => {\n    if (!currentProjectId || !currentProject) {\n      return;\n    }\n    if (currentView === 'project') {\n      return;\n    }\n    // The store persists currentProject so the user's last project is\n    // remembered across reloads. But we should NOT auto-jump back into the\n    // workspace if the user explicitly went home — they may have hit reload\n    // from the projects list intentionally. Treat the dismissed flag as\n    // \"user wants the home surface\" and clear the stale currentProject.\n    if (userDismissedAutoSelect) {\n      selectProject(null);\n      return;\n    }\n    // Auto-resume only ACTIVE projects. Drafts and onboarding state\n    // are too easy to leave half-finished, and ambushing the user\n    // back into a months-old wizard step on a routine `/` visit\n    // hides the home / Team Console / New Build affordances. Stay on\n    // home in those cases so the user picks the card they want.\n    if (currentProjectStatus === 'onboarding' || currentProjectStatus === 'draft') {\n      return;\n    }\n    setCurrentView('project');\n  }, [currentProject, currentProjectId, currentProjectStatus, currentView, setCurrentView, selectProject, userDismissedAutoSelect]);\n\n  // Studio onboarding tour, react-joyride@3 (React 19 compatible).\n  // The Help menu's \"Tour the studio\" button calls handleStartTour\n  // which sets tourRunning=true; TutorialOverlay clears it from its\n  // finish callback. Surface ('home' vs 'project') decides which\n  // step set runs.\n  //\n  // Auto-run on first home visit was tried in commit ecb65f2 and\n  // pulled back: the Joyride backdrop swallowed the next click on\n  // Help / Team Console / project cards (live audit reproduced it\n  // every time), giving operators what looked like a hung studio.\n  // Tour now opens only via explicit Help → Tour the studio click.\n  const [tourRunning, setTourRunning] = useState(false);\n  const handleStartTour = () => setTourRunning(true);\n  const handleTourFinish = () => setTourRunning(false);\n\n  return (\n    <div className=\"app\">\n      <GrainOverlay />\n      {showNavigation ? (\n        <Navigation\n          viewer={viewer}\n          onOpenTeamConsole={onOpenTeamConsole}\n          onOpenLanding={onOpenLanding}\n          onOpenNewsMore={onOpenNewsMore}\n          onStartTour={handleStartTour}\n          onSignOut={onSignOut}\n        />\n      ) : null}\n      <TutorialOverlay\n        surface={currentView === 'project' ? 'project' : 'home'}\n        run={tourRunning}\n        onFinish={handleTourFinish}\n      />\n\n      <main className={`main-content ${showNavigation ? '' : 'without-navigation'}`.trim()}>\n        {currentView === 'home' && <HomeScreen onOpenNewsMore={onOpenNewsMore} />}\n        {currentView === 'onboarding' && <OnboardingWizard />}\n        {currentView === 'project' && (\n          <Suspense fallback={<LoadingScreen message=\"Loading workspace…\" />}>\n            <ProjectWorkspace />\n          </Suspense>\n        )}\n      </main>\n      <Suspense fallback={null}>\n        <VideoExportWizard />\n      </Suspense>\n      {/* CONCURRENCY_ROADMAP E3 — minimal build-version footer.\n          Reads the commit sha vite stamped at build time so \"what's\n          live?\" is a one-glance check during incident triage.\n          Hidden from view via tiny + low-contrast styles; kept in\n          the DOM with data-app-commit so QA / Chrome MCP scripts can\n          read it programmatically. */}\n      <div\n        data-app-commit={__APP_COMMIT__}\n        aria-hidden=\"true\"\n        style={{\n          position: 'fixed',\n          right: 6,\n          bottom: 4,\n          fontSize: 9,\n          fontFamily: 'ui-monospace, monospace',\n          color: 'rgba(255,255,255,0.18)',\n          pointerEvents: 'none',\n          letterSpacing: '0.04em',\n          zIndex: 1,\n        }}\n      >\n        v {__APP_COMMIT__}\n      </div>\n    </div>\n  );\n}\n\nfunction App() {\n  const [surface, setSurface] = useState<AppSurface>(() => readSurfaceFromLocation());\n  const [authConfig, setAuthConfig] = useState<AuthRuntimeConfig | null>(null);\n  const [supabaseClient, setSupabaseClient] = useState<SupabaseClient | null>(null);\n  const [session, setSession] = useState<Session | null>(null);\n\n  // Forward every Supabase session change to both bridge and runtime clients so\n  // the gateway can authenticate /bridge/* and /runtime/* requests consistently.\n  // Depend on the access token only — a TOKEN_REFRESHED event yields a fresh\n  // Session object each time, but if the token string is identical React skips\n  // the redundant forwarding (setBridgeAccessToken is idempotent either way).\n  useEffect(() => {\n    const accessToken = session?.access_token ?? null;\n    setBridgeAccessToken(accessToken);\n    setApiAccessToken(accessToken);\n  }, [session?.access_token]);\n\n  // Install a token-refresh bridge for the HTTP clients. When fetchApi /\n  // bridgeFetch see a 401 they invoke this to pull a fresh session from\n  // Supabase and retry the request once — without it, a tab that races\n  // past token expiry polls /bridge/* forever returning 401 (the 95%\n  // failure rate observed on 2026‑04‑23). refreshSession() also reseeds\n  // the cached session in the Supabase client, which in turn fires\n  // onAuthStateChange → setSession → setApiAccessToken propagation.\n  useEffect(() => {\n    if (!supabaseClient) {\n      setAuthRefreshHandler(null);\n      return;\n    }\n    setAuthRefreshHandler(async () => {\n      try {\n        const { data, error } = await supabaseClient.auth.refreshSession();\n        if (error) {\n          return null;\n        }\n        return data.session?.access_token ?? null;\n      } catch {\n        return null;\n      }\n    });\n    return () => {\n      setAuthRefreshHandler(null);\n    };\n  }, [supabaseClient]);\n  const [bootstrap, setBootstrap] = useState<AuthBootstrapPayload | null>(null);\n  const [email, setEmail] = useState('');\n  const [lookup, setLookup] = useState<AuthEmailLookup | null>(null);\n  const [accessMode, setAccessMode] = useState<AccessMode>('lookup');\n  const [loadingConfig, setLoadingConfig] = useState(true);\n  const [loadingBootstrap, setLoadingBootstrap] = useState(false);\n  const [busy, setBusy] = useState(false);\n  const [statusMessage, setStatusMessage] = useState<string | null>(null);\n\n  useEffect(() => {\n    const handleSurfaceChange = () => {\n      setSurface(readSurfaceFromLocation());\n    };\n\n    window.addEventListener('popstate', handleSurfaceChange);\n    return () => {\n      window.removeEventListener('popstate', handleSurfaceChange);\n    };\n  }, []);\n\n  // Cross-tab coordination. If the user signs out in another tab (via\n  // resetAccessFlow), we mirror that here without re-broadcasting so the\n  // session clears instantly in every open tab instead of waiting for\n  // the next token-refresh or bootstrap refetch to notice.\n  useEffect(() => {\n    const off = onTabEvent((event) => {\n      if (event.type === 'auth:signed_out') {\n        if (supabaseClient) {\n          void supabaseClient.auth.signOut().catch(() => undefined);\n        }\n        setSession(null);\n        setBootstrap(null);\n        setLookup(null);\n        setEmail('');\n        setStatusMessage(null);\n        setAccessMode('lookup');\n        clearRecoveryLocation();\n        setSurface('studio');\n        writeSurfaceToLocation('studio', true);\n      }\n    });\n    return off;\n  }, [supabaseClient]);\n\n  useEffect(() => {\n    let cancelled = false;\n    let subscription: { unsubscribe(): void } | null = null;\n\n    async function initializeAuth() {\n      try {\n        const config = await fetchAuthConfig();\n        if (cancelled) {\n          return;\n        }\n        setAuthConfig(config);\n\n        if (!config.authEnabled) {\n          setAccessMode('invite');\n          setStatusMessage(`Authentication is not configured. Please contact ${config.supportEmail}.`);\n          return;\n        }\n\n        const client = createBrowserSupabaseClient(config);\n        setSupabaseClient(client);\n\n        const location = readAuthLocationState();\n        let resolvedStatusMessage = formatAuthRedirectError();\n        const { data } = await client.auth.getSession();\n        let resolvedSession = data.session;\n\n        if (!resolvedSession && !resolvedStatusMessage && location.isConfirmPath) {\n          if (location.tokenHash && location.type) {\n            const { data: verificationData, error } = await client.auth.verifyOtp({\n              token_hash: location.tokenHash,\n              type: location.type as EmailOtpType,\n            });\n            if (error) {\n              resolvedStatusMessage = error.message;\n              reportAuthTelemetry({\n                event: 'verify_otp_failed',\n                errorMessage: error.message,\n                context: { type: location.type },\n              });\n            } else {\n              resolvedSession = verificationData.session;\n            }\n          } else if (location.code) {\n            const { data: exchangeData, error } = await client.auth.exchangeCodeForSession(location.code);\n            if (error) {\n              resolvedStatusMessage = error.message;\n              reportAuthTelemetry({\n                event: 'exchange_code_failed',\n                errorMessage: error.message,\n              });\n            } else {\n              resolvedSession = exchangeData.session;\n            }\n          } else {\n            resolvedStatusMessage = 'This authentication link is missing verification data. Request a fresh email.';\n            reportAuthTelemetry({\n              event: 'confirm_missing_params',\n              context: { hasType: !!location.type, hasTokenHash: !!location.tokenHash, hasCode: !!location.code },\n            });\n          }\n        }\n\n        if (cancelled) {\n          return;\n        }\n\n        const recoveryFlow = location.type === 'recovery' || location.isResetPath;\n        setSession(resolvedSession);\n        if (resolvedSession?.user?.email) {\n          setEmail(resolvedSession.user.email.trim().toLowerCase());\n        }\n\n        if (recoveryFlow && resolvedSession) {\n          replaceBrowserPath(AUTH_RESET_PATH);\n          setAccessMode('reset_password');\n        } else if (location.isConfirmPath && resolvedSession) {\n          replaceBrowserPath(location.nextPath);\n        } else if (location.isResetPath && !resolvedSession) {\n          resolvedStatusMessage = resolvedStatusMessage || 'This password reset session is no longer active. Request a fresh reset email.';\n          replaceBrowserPath('/');\n          setAccessMode('lookup');\n        } else if (location.isConfirmPath && resolvedStatusMessage) {\n          replaceBrowserPath('/');\n          setAccessMode('lookup');\n        } else if (isPasswordRecoveryLocation()) {\n          setAccessMode('reset_password');\n        }\n\n        if (resolvedStatusMessage) {\n          setStatusMessage(\n            resolvedStatusMessage.toLowerCase().includes('expired') ||\n              resolvedStatusMessage.toLowerCase().includes('invalid')\n              ? 'This authentication link is invalid or has expired. Request a fresh email and use the newest link only.'\n              : resolvedStatusMessage,\n          );\n        }\n\n        const listener = client.auth.onAuthStateChange((event, nextSession) => {\n          setSession(nextSession);\n          if (nextSession?.user?.email) {\n            setEmail(nextSession.user.email.trim().toLowerCase());\n          }\n          if (event === 'SIGNED_OUT') {\n            setBootstrap(null);\n            setLookup(null);\n            setAccessMode('lookup');\n            return;\n          }\n          if (isPasswordRecoveryEvent(event)) {\n            replaceBrowserPath(AUTH_RESET_PATH);\n            setAccessMode('reset_password');\n          }\n        });\n        subscription = listener.data.subscription;\n      } catch (error) {\n        if (!cancelled) {\n          setStatusMessage(error instanceof Error ? error.message : 'Unable to initialize access control.');\n          setAccessMode('invite');\n        }\n      } finally {\n        if (!cancelled) {\n          setLoadingConfig(false);\n        }\n      }\n    }\n\n    void initializeAuth();\n    return () => {\n      cancelled = true;\n      subscription?.unsubscribe();\n    };\n  }, []);\n\n  // Track which user we've already hydrated the bootstrap payload for.\n  // Supabase emits a fresh Session object on TOKEN_REFRESHED and (in newer\n  // versions) on tab visibility change — every one of those used to cascade\n  // through here, flip loadingBootstrap on, and re-fetch /bridge/auth/bootstrap.\n  // The result: AccessLoadingScreen flashed every time the user switched\n  // tabs, and a transient network blip during that refetch kicked them to\n  // the invite page. Guard against it by only re-hydrating when the signed-in\n  // user identity actually changes.\n  const bootstrappedUserIdRef = useRef<string | null>(null);\n\n  useEffect(() => {\n    if (!authConfig?.authEnabled) {\n      return;\n    }\n\n    const userId = session?.user?.id ?? null;\n    const accessToken = session?.access_token;\n\n    if (!userId || typeof accessToken !== 'string' || accessToken.length === 0) {\n      bootstrappedUserIdRef.current = null;\n      setBootstrap(null);\n      return;\n    }\n\n    if (bootstrappedUserIdRef.current === userId) {\n      // Same user, token was just rotated — nothing to re-fetch.\n      return;\n    }\n\n    const resolvedAccessToken: string = accessToken;\n    const resolvedUserId: string = userId;\n\n    let cancelled = false;\n    setLoadingBootstrap(true);\n\n    async function hydrateViewer() {\n      try {\n        const payload = await fetchAuthBootstrap(resolvedAccessToken);\n        if (cancelled) {\n          return;\n        }\n        bootstrappedUserIdRef.current = resolvedUserId;\n        setBootstrap(payload);\n        if (!payload.viewer.allowed) {\n          setAccessMode('invite');\n        }\n      } catch (error) {\n        if (!cancelled) {\n          setStatusMessage(error instanceof Error ? error.message : 'Unable to verify whitelist access.');\n          setAccessMode('invite');\n        }\n      } finally {\n        if (!cancelled) {\n          setLoadingBootstrap(false);\n        }\n      }\n    }\n\n    void hydrateViewer();\n    return () => {\n      cancelled = true;\n    };\n  }, [authConfig?.authEnabled, session?.user?.id, session?.access_token]);\n\n  const supportEmail = bootstrap?.supportEmail || authConfig?.supportEmail || 'info@morpheuswire.io';\n  const authLocation = readAuthLocationState();\n  const protectionMessage = getAuthProtectionState(email).message;\n\n  const moveToSurface = (nextSurface: AppSurface, replace = false) => {\n    setSurface(nextSurface);\n    writeSurfaceToLocation(nextSurface, replace);\n    if ((nextSurface === 'landing' || nextSurface === 'news_more') && typeof window !== 'undefined') {\n      window.requestAnimationFrame(() => {\n        window.scrollTo({ top: 0, behavior: 'smooth' });\n      });\n    }\n  };\n\n  // Internal reset — does not broadcast to other tabs. Used both when\n  // the user triggers sign-out here and when we receive a sign-out\n  // broadcast from a peer tab. Keeping `broadcast` behind a flag avoids\n  // the echo loop where tab A broadcasts, tab B signs out locally, and\n  // then B broadcasts back to A.\n  const resetAccessFlowLocal = async (broadcast: boolean) => {\n    if (supabaseClient) {\n      await supabaseClient.auth.signOut().catch(() => undefined);\n    }\n    setSession(null);\n    setBootstrap(null);\n    setLookup(null);\n    setEmail('');\n    setStatusMessage(null);\n    setAccessMode('lookup');\n    clearRecoveryLocation();\n    moveToSurface('studio', true);\n    if (broadcast) {\n      emitTabEvent({ type: 'auth:signed_out' });\n    }\n  };\n\n  const resetAccessFlow = () => resetAccessFlowLocal(true);\n\n  const validatePasswordPayload = (password: string, confirmPassword?: string) => {\n    if (confirmPassword !== undefined && password !== confirmPassword) {\n      return 'Passwords do not match.';\n    }\n    const issues = getPasswordPolicyIssues(password, email);\n    return issues[0] ?? null;\n  };\n\n  const handleLookupSubmit = async (event: FormEvent<HTMLFormElement>) => {\n    event.preventDefault();\n    const normalized = email.trim().toLowerCase();\n    if (!normalized || !authConfig?.authEnabled) {\n      return;\n    }\n\n    setBusy(true);\n    setStatusMessage(null);\n    try {\n      const payload = await lookupWhitelistAccess(normalized);\n      setLookup(payload);\n      setEmail(payload.email);\n      if (payload.recommendedFlow === 'invite_only') {\n        // Non-whitelisted email: capture the request into beta_signups\n        // so an operator can review + invite. The previous behavior\n        // routed to InvitationPage with a \"see the demo\" walkthrough\n        // and a mailto link — no row was ever written, so legitimate\n        // requests vanished. Fire-and-forget; if persistence fails the\n        // mailto fallback in InvitationPage still points at support.\n        try {\n          await requestBetaAccess({ email: normalized });\n          setStatusMessage(\n            \"Thanks — we’ve logged your request. Invitations usually go out within a week.\",\n          );\n        } catch {\n          // Don't block the user-facing flow on a persistence error;\n          // the InvitationPage demo + mailto still cover the case.\n        }\n        setAccessMode('invite');\n      } else {\n        setAccessMode('credentials');\n        // Whitelisted but never signed up: nudge the portal to open\n        // directly on the sign-up tab with a clarifying status line.\n        // This replaces the previous \"hit forgot-password, wait, get\n        // nothing\" dead-end flow for new members.\n        if (!payload.hasAccount) {\n          setStatusMessage(\n            'Your email is approved. Create a password below to activate your account.',\n          );\n        }\n      }\n    } catch (error) {\n      setStatusMessage(error instanceof Error ? error.message : 'Unable to check whitelist access.');\n    } finally {\n      setBusy(false);\n    }\n  };\n\n  const handleSignIn = async (password: string) => {\n    const normalized = email.trim().toLowerCase();\n    if (!supabaseClient || !authConfig?.authEnabled || !normalized) {\n      setStatusMessage(`Authentication is not configured. Please contact ${supportEmail}.`);\n      return;\n    }\n\n    const protection = getAuthProtectionState(normalized);\n    if (protection.isLocked) {\n      setStatusMessage(protection.message);\n      return;\n    }\n\n    setBusy(true);\n    setStatusMessage(null);\n    try {\n      const { error } = await supabaseClient.auth.signInWithPassword({\n        email: normalized,\n        password,\n      });\n      if (error) {\n        throw error;\n      }\n      clearAuthFailures(normalized);\n    } catch (error) {\n      const raw = error instanceof Error ? error.message : '';\n      const lowerMessage = raw.toLowerCase();\n      const looksLikeCredentialMismatch =\n        lowerMessage.includes('invalid login credentials')\n        || lowerMessage.includes('invalid credentials')\n        || lowerMessage.includes('bad request');\n\n      // If Supabase rejects credentials AND we know this email is\n      // whitelisted but has no auth.users row yet, route them to\n      // sign-up instead of burning lockout attempts. This is the same\n      // case handleForgotPassword already handles — a whitelisted user\n      // who has never completed signup can't sign in (no row to match\n      // the password against) and can't reset (no row to recover).\n      // The only viable action is to create the account.\n      if (looksLikeCredentialMismatch) {\n        try {\n          const fresh = await lookupWhitelistAccess(normalized);\n          setLookup(fresh);\n          if (fresh.hasGrant && !fresh.hasAccount) {\n            setAccessMode('credentials');\n            setStatusMessage(\n              'No account exists for this email yet. Create a password below to activate your approved access.',\n            );\n            reportAuthTelemetry({\n              event: 'signin_redirected_to_signup',\n              email: normalized,\n              context: { reason: 'no_auth_user_row' },\n            });\n            clearAuthFailures(normalized);\n            return;\n          }\n        } catch {\n          // Lookup failure is non-fatal — fall through to the normal\n          // credential-failure path below so lockout logic still runs.\n        }\n      }\n\n      const updatedProtection = registerAuthFailure(normalized);\n      setStatusMessage(updatedProtection.message || 'Unable to sign in with those credentials.');\n      reportAuthTelemetry({\n        event: 'signin_failed',\n        email: normalized,\n        errorMessage: raw,\n        context: { failedAttempts: updatedProtection.failedAttempts, locked: updatedProtection.isLocked },\n      });\n    } finally {\n      setBusy(false);\n    }\n  };\n\n  const handleSignUp = async (password: string, confirmPassword: string) => {\n    const normalized = email.trim().toLowerCase();\n    if (!supabaseClient || !authConfig?.authEnabled || !normalized) {\n      setStatusMessage(`Authentication is not configured. Please contact ${supportEmail}.`);\n      return;\n    }\n\n    const validationError = validatePasswordPayload(password, confirmPassword);\n    if (validationError) {\n      setStatusMessage(validationError);\n      return;\n    }\n\n    setBusy(true);\n    setStatusMessage(null);\n    try {\n      const { data, error } = await supabaseClient.auth.signUp({\n        email: normalized,\n        password,\n        options: {\n          emailRedirectTo: buildAppRedirect(AUTH_ACTION_PATH, {\n            next: '/',\n          }),\n        },\n      });\n      if (error) {\n        throw error;\n      }\n      clearAuthFailures(normalized);\n      setStatusMessage(\n        data.session\n          ? 'Account created. Restoring your studio session.'\n          : `Account created for ${normalized}. Check your email to confirm the account, then sign in.`,\n      );\n    } catch (error) {\n      const raw = error instanceof Error ? error.message : '';\n      const message = raw.toLowerCase();\n      if (message.includes('already') || message.includes('registered')) {\n        setStatusMessage('An account already exists for that email. Sign in or use forgot password.');\n      } else {\n        setStatusMessage('Unable to create the account with that email.');\n      }\n      reportAuthTelemetry({\n        event: 'signup_failed',\n        email: normalized,\n        errorMessage: raw,\n      });\n    } finally {\n      setBusy(false);\n    }\n  };\n\n  const handleForgotPassword = async () => {\n    const normalized = email.trim().toLowerCase();\n    if (!supabaseClient || !authConfig?.authEnabled || !normalized) {\n      setStatusMessage(`Authentication is not configured. Please contact ${supportEmail}.`);\n      return;\n    }\n\n    setBusy(true);\n    setStatusMessage(null);\n    try {\n      // Re-check the whitelist + auth.users status before firing the\n      // reset. Supabase's resetPasswordForEmail is a silent no-op when\n      // the email has no auth.users row (anti-enumeration) — that path\n      // used to look like \"email sent\" but never actually delivered.\n      // Route those users to sign-up instead.\n      let currentLookup = lookup;\n      try {\n        currentLookup = await lookupWhitelistAccess(normalized);\n        setLookup(currentLookup);\n      } catch {\n        // Lookup failure is non-fatal — fall through to the reset call\n        // so behavior degrades to the old flow instead of blocking.\n      }\n      if (currentLookup && currentLookup.hasGrant && !currentLookup.hasAccount) {\n        setAccessMode('credentials');\n        setStatusMessage(\n          'No account exists for this email yet. Create a password below to activate your approved access.',\n        );\n        reportAuthTelemetry({\n          event: 'reset_redirected_to_signup',\n          email: normalized,\n          context: { reason: 'no_auth_user_row' },\n        });\n        return;\n      }\n\n      const { error } = await supabaseClient.auth.resetPasswordForEmail(normalized, {\n        redirectTo: buildAppRedirect(AUTH_ACTION_PATH, {\n          next: AUTH_RESET_PATH,\n        }),\n      });\n      if (error) {\n        throw error;\n      }\n      setStatusMessage(`Password reset instructions sent to ${normalized}.`);\n    } catch (error) {\n      const raw = error instanceof Error ? error.message : '';\n      setStatusMessage('Unable to send password reset instructions right now.');\n      reportAuthTelemetry({\n        event: 'reset_email_failed',\n        email: normalized,\n        errorMessage: raw,\n      });\n    } finally {\n      setBusy(false);\n    }\n  };\n\n  const handleResetPassword = async (password: string, confirmPassword: string) => {\n    const normalized = email.trim().toLowerCase();\n    if (!supabaseClient || !authConfig?.authEnabled) {\n      setStatusMessage(`Authentication is not configured. Please contact ${supportEmail}.`);\n      return;\n    }\n\n    const validationError = validatePasswordPayload(password, confirmPassword);\n    if (validationError) {\n      setStatusMessage(validationError);\n      return;\n    }\n\n    setBusy(true);\n    setStatusMessage(null);\n    try {\n      const { error } = await supabaseClient.auth.updateUser({ password });\n      if (error) {\n        throw error;\n      }\n      clearRecoveryLocation();\n      clearAuthFailures(normalized);\n      setAccessMode('credentials');\n      setStatusMessage('Password updated. Returning to the studio.');\n    } catch (error) {\n      const raw = error instanceof Error ? error.message : '';\n      const lower = raw.toLowerCase();\n      const errorCode =\n        typeof error === 'object' && error !== null && 'code' in error\n          ? String((error as { code?: unknown }).code ?? '')\n          : null;\n      const status =\n        typeof error === 'object' && error !== null && 'status' in error\n          ? Number((error as { status?: unknown }).status) || null\n          : null;\n      let friendly = 'Unable to update the password for this recovery session.';\n      if (lower.includes('different from the old') || lower.includes('same_password')) {\n        friendly = 'New password must be different from your previous password.';\n      } else if (lower.includes('weak') || lower.includes('should be at least') || lower.includes('password should')) {\n        friendly = raw || 'That password does not meet the strength requirements.';\n      } else if (lower.includes('auth session missing') || lower.includes('invalid') || lower.includes('expired')) {\n        friendly = 'This recovery session is no longer active. Request a fresh reset email.';\n      } else if (raw) {\n        friendly = raw;\n      }\n      reportAuthTelemetry({\n        event: 'password_update_failed',\n        email: normalized,\n        errorMessage: raw,\n        errorCode,\n        status,\n      });\n      setStatusMessage(friendly);\n    } finally {\n      setBusy(false);\n    }\n  };\n\n  if (loadingConfig) {\n    return <AccessLoadingScreen message=\"Checking authentication settings and whitelist configuration.\" />;\n  }\n\n  if (session?.access_token && loadingBootstrap) {\n    return <AccessLoadingScreen message=\"Verifying whitelist access and restoring your studio session.\" />;\n  }\n\n  const authActionContinueUrl = authLocation.isActionPath\n    ? buildAuthActionContinueUrl(authLocation, authConfig?.supabaseUrl || null)\n    : null;\n\n  if (authLocation.isActionPath) {\n    return (\n      <AuthActionPage\n        action={mapEmailActionType(authLocation.type)}\n        continueUrl={authActionContinueUrl}\n        supportEmail={supportEmail}\n      />\n    );\n  }\n\n  if (session?.access_token && bootstrap?.viewer.allowed && accessMode !== 'reset_password') {\n    if (surface === 'landing') {\n      return (\n        <AccessPortal\n          mode=\"lookup\"\n          email={email}\n          busy={false}\n          authEnabled={Boolean(authConfig?.authEnabled)}\n          supportEmail={supportEmail}\n          statusMessage={null}\n          protectionMessage={null}\n          authenticatedEmail={bootstrap.viewer.email || session.user.email || email}\n          onEnterStudio={() => moveToSurface('studio')}\n          onEmailChange={setEmail}\n          onLookupSubmit={handleLookupSubmit}\n          onCredentialModeChange={(mode) => setAccessMode(mode)}\n          onReset={() => {\n            setLookup(null);\n            setStatusMessage(null);\n            setAccessMode('lookup');\n          }}\n          onSignIn={(password) => {\n            void handleSignIn(password);\n          }}\n          onSignUp={(password, confirmPassword) => {\n            void handleSignUp(password, confirmPassword);\n          }}\n          onForgotPassword={() => {\n            void handleForgotPassword();\n          }}\n          onResetPassword={(password, confirmPassword) => {\n            void handleResetPassword(password, confirmPassword);\n          }}\n        />\n      );\n    }\n\n    if (surface === 'news_more') {\n      return (\n        <NewsMorePage\n          viewer={bootstrap.viewer}\n          supportEmail={supportEmail}\n          onBack={() => moveToSurface('studio')}\n          onOpenLanding={() => moveToSurface('landing')}\n        />\n      );\n    }\n\n    if (surface === 'team_console' && bootstrap.viewer.canSeeAdminPanel) {\n      return (\n        <Suspense fallback={<LoadingScreen message=\"Loading Team Console…\" />}>\n          <TeamConsoleWorkspace\n            viewer={bootstrap.viewer}\n            supportEmail={supportEmail}\n            accessToken={session.access_token}\n            onBack={() => moveToSurface('studio')}\n            onOpenLanding={() => moveToSurface('landing')}\n            onSignOut={() => {\n              void resetAccessFlow();\n            }}\n          />\n        </Suspense>\n      );\n    }\n\n    return (\n      <StudioRuntime\n        viewer={bootstrap.viewer}\n        onOpenTeamConsole={() => moveToSurface('team_console')}\n        onOpenLanding={() => moveToSurface('landing')}\n        onOpenNewsMore={() => moveToSurface('news_more')}\n        onSignOut={() => {\n          void resetAccessFlow();\n        }}\n      />\n    );\n  }\n\n  if (accessMode === 'invite' || (session?.access_token && bootstrap && !bootstrap.viewer.allowed)) {\n    return (\n      <InvitationPage\n        email={email || bootstrap?.viewer.email || lookup?.email || ''}\n        supportEmail={supportEmail}\n        onBack={() => {\n          void resetAccessFlow();\n        }}\n      />\n    );\n  }\n\n  return (\n    <AccessPortal\n      mode={accessMode}\n      email={email}\n      busy={busy}\n      authEnabled={Boolean(authConfig?.authEnabled)}\n      supportEmail={supportEmail}\n      statusMessage={statusMessage}\n      protectionMessage={protectionMessage}\n      recommendedCredentialTab={\n        lookup && lookup.hasGrant && !lookup.hasAccount ? 'sign_up' : 'sign_in'\n      }\n      onEmailChange={setEmail}\n      onLookupSubmit={handleLookupSubmit}\n      onCredentialModeChange={(mode) => setAccessMode(mode)}\n      onReset={() => {\n        setLookup(null);\n        setStatusMessage(null);\n        setAccessMode('lookup');\n      }}\n      onSignIn={(password) => {\n        void handleSignIn(password);\n      }}\n      onSignUp={(password, confirmPassword) => {\n        void handleSignUp(password, confirmPassword);\n      }}\n      onForgotPassword={() => {\n        void handleForgotPassword();\n      }}\n      onResetPassword={(password, confirmPassword) => {\n        void handleResetPassword(password, confirmPassword);\n      }}\n    />\n  );\n}\n\nexport default App;\n","usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/app-globals.d.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/AccessPortal.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/AgentChat.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/AuthActionPage.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/BrandBackdrop.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/ChatVisualAttachments.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/CustomCursor.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/DetailPanel.tsx","messages":[{"ruleId":"@typescript-eslint/ban-ts-comment","severity":2,"message":"Do not use \"@ts-nocheck\" because it alters compilation errors.","line":7,"column":1,"nodeType":"Line","messageId":"tsDirectiveComment","endLine":7,"endColumn":15},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'CSSProperties' is defined but never used.","line":8,"column":57,"nodeType":null,"messageId":"unusedVar","endLine":8,"endColumn":70},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'Dispatch' is defined but never used.","line":8,"column":77,"nodeType":null,"messageId":"unusedVar","endLine":8,"endColumn":85},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'SetStateAction' is defined but never used.","line":8,"column":92,"nodeType":null,"messageId":"unusedVar","endLine":8,"endColumn":106},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'TabType' is defined but never used.","line":32,"column":3,"nodeType":null,"messageId":"unusedVar","endLine":32,"endColumn":10},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'StagingBeatData' is defined but never used.","line":39,"column":3,"nodeType":null,"messageId":"unusedVar","endLine":39,"endColumn":18},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'parseJsonMapSafe' is defined but never used.","line":101,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":101,"endColumn":26},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'focusedItem' is assigned a value but never used.","line":191,"column":5,"nodeType":null,"messageId":"unusedVar","endLine":191,"endColumn":16},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'editorTitle' is assigned a value but never used.","line":204,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":204,"endColumn":21},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'editorDescription' is assigned a value but never used.","line":205,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":205,"endColumn":27},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'editorLocation' is assigned a value but never used.","line":206,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":206,"endColumn":24},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'editorCharacters' is assigned a value but never used.","line":207,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":207,"endColumn":26},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'frameContext' is assigned a value but never used.","line":209,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":209,"endColumn":22},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'frameNarrativeBeat' is assigned a value but never used.","line":210,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":210,"endColumn":28},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'frameActionSummary' is assigned a value but never used.","line":211,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":211,"endColumn":28},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'frameCameraFacing' is assigned a value but never used.","line":212,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":212,"endColumn":27},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'frameShot' is assigned a value but never used.","line":213,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":213,"endColumn":19},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'frameAngle' is assigned a value but never used.","line":214,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":214,"endColumn":20},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'frameBlocking' is assigned a value but never used.","line":215,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":215,"endColumn":23},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'frameMovementPath' is assigned a value but never used.","line":216,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":216,"endColumn":27},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'frameReactionTarget' is assigned a value but never used.","line":217,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":217,"endColumn":29},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'frameCastStates' is assigned a value but never used.","line":218,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":218,"endColumn":25},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'framePropStates' is assigned a value but never used.","line":219,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":219,"endColumn":25},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'frameLocationStates' is assigned a value but never used.","line":220,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":220,"endColumn":29},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'sceneStartPositions' is assigned a value but never used.","line":229,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":229,"endColumn":29},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'sceneStartLooking' is assigned a value but never used.","line":230,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":230,"endColumn":27},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'sceneStartFacing' is assigned a value but never used.","line":231,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":231,"endColumn":26},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'sceneStartEyes' is assigned a value but never used.","line":232,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":232,"endColumn":24},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'sceneMidPositions' is assigned a value but never used.","line":233,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":233,"endColumn":27},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'sceneMidLooking' is assigned a value but never used.","line":234,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":234,"endColumn":25},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'sceneMidFacing' is assigned a value but never used.","line":235,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":235,"endColumn":24},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'sceneMidEyes' is assigned a value but never used.","line":236,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":236,"endColumn":22},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'sceneEndPositions' is assigned a value but never used.","line":237,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":237,"endColumn":27},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'sceneEndLooking' is assigned a value but never used.","line":238,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":238,"endColumn":25},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'sceneEndFacing' is assigned a value but never used.","line":239,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":239,"endColumn":24},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'sceneEndEyes' is assigned a value but never used.","line":240,"column":10,"nodeType":null,"messageId":"unusedVar","endLine":240,"endColumn":22},{"ruleId":"react-hooks/set-state-in-effect","severity":2,"message":"Error: Calling setState synchronously within an effect can trigger cascading renders\n\nEffects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:\n* Update external systems with the latest state from React.\n* Subscribe for updates from some external system, calling setState in a callback function when external state changes.\n\nCalling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).\n\n/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/DetailPanel.tsx:380:5\n  378 |\n  379 |   useEffect(() => {\n> 380 |     setIsVideoPreviewPlaying(false);\n      |     ^^^^^^^^^^^^^^^^^^^^^^^^ Avoid calling setState() directly within an effect\n  381 |   }, [previewVideoUrl]);\n  382 |\n  383 |   useEffect(() => {","line":380,"column":5,"nodeType":null,"endLine":380,"endColumn":29},{"ruleId":"react-hooks/set-state-in-effect","severity":2,"message":"Error: Calling setState synchronously within an effect can trigger cascading renders\n\nEffects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:\n* Update external systems with the latest state from React.\n* Subscribe for updates from some external system, calling setState in a callback function when external state changes.\n\nCalling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).\n\n/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/DetailPanel.tsx:397:5\n  395 |       : { ...EMPTY_VIDEO_PLAYER_SLOT };\n  396 |\n> 397 |     setVideoPlayerSlots((previous) => {\n      |     ^^^^^^^^^^^^^^^^^^^ Avoid calling setState() directly within an effect\n  398 |       const nextSlots: [VideoPlayerSlot, VideoPlayerSlot] = [...previous] as [VideoPlayerSlot, VideoPlayerSlot];\n  399 |       const activeChanged =\n  400 |         previous[activeVideoSlot].src !== currentSlot.src ||","line":397,"column":5,"nodeType":null,"endLine":397,"endColumn":24},{"ruleId":"react-hooks/set-state-in-effect","severity":2,"message":"Error: Calling setState synchronously within an effect can trigger cascading renders\n\nEffects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:\n* Update external systems with the latest state from React.\n* Subscribe for updates from some external system, calling setState in a callback function when external state changes.\n\nCalling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).\n\n/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/DetailPanel.tsx:554:7\n  552 |   useEffect(() => {\n  553 |     if (selectedEntity) {\n> 554 |       setEditorTitle(selectedEntity.name || '');\n      |       ^^^^^^^^^^^^^^ Avoid calling setState() directly within an effect\n  555 |       setEditorDescription(selectedEntity.description || '');\n  556 |       setEditorLocation('');\n  557 |       setEditorCharacters('');","line":554,"column":7,"nodeType":null,"endLine":554,"endColumn":21},{"ruleId":"react-hooks/set-state-in-effect","severity":2,"message":"Error: Calling setState synchronously within an effect can trigger cascading renders\n\nEffects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:\n* Update external systems with the latest state from React.\n* Subscribe for updates from some external system, calling setState in a callback function when external state changes.\n\nCalling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).\n\n/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/DetailPanel.tsx:606:7\n  604 |     let cancelled = false;\n  605 |     if (!currentProject || !selectedFrame) {\n> 606 |       setFrameContext(null);\n      |       ^^^^^^^^^^^^^^^ Avoid calling setState() directly within an effect\n  607 |       setFrameNarrativeBeat('');\n  608 |       setFrameActionSummary('');\n  609 |       setFrameCameraFacing('');","line":606,"column":7,"nodeType":null,"endLine":606,"endColumn":22},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'handleItemClick' is assigned a value but never used.","line":676,"column":9,"nodeType":null,"messageId":"unusedVar","endLine":676,"endColumn":24},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'_item' is defined but never used.","line":676,"column":28,"nodeType":null,"messageId":"unusedVar","endLine":676,"endColumn":33},{"ruleId":"@typescript-eslint/no-unused-vars","severity":2,"message":"'_e' is defined but never used.","line":676,"column":49,"nodeType":null,"messageId":"unusedVar","endLine":676,"endColumn":51}],"suppressedMessages":[],"errorCount":43,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"source":"// TODO(detail-panel-cleanup): the deleted detail-editor-bar block left\n// behind a constellation of `useState` slots, fetch-context effects,\n// and helper closures that were only consumed by that block. Until\n// they're swept, TS strict noUnusedLocals lights up like a tree.\n// `@ts-nocheck` is a temporary anaesthetic — track the cleanup as a\n// follow-up. Runtime is unaffected; the vars are harmless dead state.\n// @ts-nocheck\nimport { useCallback, useEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';\nimport { toast } from 'sonner';\nimport { useMorpheusStore } from '../store';\nimport API, { preloadMediaWindow } from '../services/api';\nimport { MediaImage } from './MediaImage';\nimport { MediaLightbox, type LightboxItem } from './MediaLightbox';\nimport { IdeaContextReview } from './IdeaContextReview';\nimport { LoadingScreen, type HeadlineItem } from './LoadingScreen';\nimport { ShotListView } from './ShotListView';\n// StagingBlockMap import removed with the deleted detail-editor-bar block.\nimport {\n  Users,\n  MapPin,\n  Package,\n  Play,\n  Video,\n  ArrowRight,\n  Download,\n  Check,\n  Clock,\n  AlertCircle,\n  Upload,\n} from 'lucide-react';\nimport type {\n  TabType,\n  Entity,\n  SelectedItem,\n  FrameContext,\n  GraphCastFrameState,\n  GraphPropFrameState,\n  GraphLocationFrameState,\n  StagingBeatData,\n} from '../types';\nimport { PROJECT_TABS, isTabPopulated, tabUnlockHint } from '../lib/projectTabs';\n\nconst TAB_WAIT_TIPS: HeadlineItem[] = [\n  { kind: 'snippet', kicker: 'Shift focus', text: 'Click a story card, then ask Morpheus for that exact change.' },\n  { kind: 'tip', kicker: 'Reference', text: 'Drop your own face, prop, place, or mood image to steer the next pass.' },\n  { kind: 'tip', kicker: 'Tools', text: 'Icons are commands. Hover them when the button looks too mysterious.' },\n  { kind: 'snippet', kicker: 'Script', text: 'Frames appear after the full structure lands.' },\n  { kind: 'tip', kicker: 'Dialogue', text: 'Lines are tracked per frame, not dumped in one dramatic soup bowl.' },\n];\n\nfunction TabWaitSurface({ message }: { message: string }) {\n  return (\n    <div className=\"tab-wait-surface\">\n      <LoadingScreen\n        compact\n        message={message}\n        headlineItems={TAB_WAIT_TIPS}\n        totalDurationSeconds={52}\n        bottomNote=\"Writing the first useful version\"\n      />\n    </div>\n  );\n}\n\ninterface DragState {\n  isDragging: boolean;\n  entityId: string | null;\n}\n\ninterface SceneStagingPhase {\n  cast_positions?: unknown;\n  cast_looking_at?: unknown;\n  cast_facing?: unknown;\n  cast_eye_direction?: unknown;\n  prop_positions?: unknown;\n  prop_cast_relations?: unknown;\n}\n\ninterface SceneStagingPlan {\n  start?: SceneStagingPhase;\n  mid?: SceneStagingPhase;\n  end?: SceneStagingPhase;\n}\n\nfunction formatJsonMap(value: unknown): string {\n  try {\n    return JSON.stringify(value || {}, null, 2);\n  } catch {\n    return '{}';\n  }\n}\n\nfunction parseJsonMap(value: string): Record<string, string> {\n  if (!value.trim()) {\n    return {};\n  }\n  const parsed = JSON.parse(value);\n  return typeof parsed === 'object' && parsed !== null ? parsed as Record<string, string> : {};\n}\n\nfunction parseJsonMapSafe(value: string): Record<string, string> {\n  try {\n    return parseJsonMap(value);\n  } catch {\n    return {};\n  }\n}\n\nconst CARD_PRELOAD_LIMIT = 25;\nconst CARD_MEDIA_ROOT_MARGIN = '900px 0px';\n\nfunction OverflowMediaImage({\n  src,\n  alt,\n  className,\n  eager = false,\n}: {\n  src?: string | null;\n  alt: string;\n  className?: string;\n  eager?: boolean;\n}) {\n  const ref = useRef<HTMLDivElement>(null);\n  const canObserve = typeof window !== 'undefined' && 'IntersectionObserver' in window;\n  const [isVisible, setIsVisible] = useState(() => eager || !canObserve);\n  const shouldMount = eager || !canObserve || isVisible;\n\n  useEffect(() => {\n    if (eager || !canObserve) {\n      return;\n    }\n    const node = ref.current;\n    if (!node) {\n      return;\n    }\n    const observer = new IntersectionObserver(\n      ([entry]) => setIsVisible(entry.isIntersecting),\n      { root: null, rootMargin: CARD_MEDIA_ROOT_MARGIN, threshold: 0 },\n    );\n    observer.observe(node);\n    return () => observer.disconnect();\n  }, [canObserve, eager]);\n\n  return (\n    <div ref={ref} className=\"overflow-media-slot\">\n      {src && shouldMount ? (\n        <MediaImage\n          src={src}\n          alt={alt}\n          className={className}\n          eager={eager}\n          loading={eager ? 'eager' : 'lazy'}\n        />\n      ) : (\n        <div className=\"overflow-media-placeholder\">\n          <span>{src ? 'Ready on scroll' : 'Image pending'}</span>\n        </div>\n      )}\n    </div>\n  );\n}\n\ninterface VideoPlayerSlot {\n  src: string | null;\n  poster: string | null;\n}\n\nconst EMPTY_VIDEO_PLAYER_SLOT: VideoPlayerSlot = {\n  src: null,\n  poster: null,\n};\n\nexport function DetailPanel() {\n  const { \n    activeTab, \n    setActiveTab, \n    entities, \n    storyboardFrames,\n    timelineFrames,\n    selectedFrameId,\n    setSelectedFrameId,\n    setIsExportWizardOpen,\n    skeletonPlan,\n    scriptText,\n    dialogueBlocks,\n    currentProject,\n    hydrateWorkspace,\n    toggleItemSelection,\n    isItemSelected,\n    selectedItems,\n    focusedItem,\n    uploadEntityImage,\n    injectFocusToChat,\n    clearSelection,\n    reports,\n  } = useMorpheusStore();\n\n  const [dragState, setDragState] = useState<DragState>({ isDragging: false, entityId: null });\n  // Script tab: frame-card view by default, raw prose behind a toggle.\n  const [showRawScript, setShowRawScript] = useState(false);\n  const fileInputRef = useRef<HTMLInputElement>(null);\n  const videoPreviewRefs = useRef<Array<HTMLVideoElement | null>>([null, null]);\n  const [uploadTargetEntity, setUploadTargetEntity] = useState<string | null>(null);\n  const [editorTitle, setEditorTitle] = useState('');\n  const [editorDescription, setEditorDescription] = useState('');\n  const [editorLocation, setEditorLocation] = useState('');\n  const [editorCharacters, setEditorCharacters] = useState('');\n  // isSavingSelection retired alongside the deleted detail-editor-bar.\n  const [frameContext, setFrameContext] = useState<FrameContext | null>(null);\n  const [frameNarrativeBeat, setFrameNarrativeBeat] = useState('');\n  const [frameActionSummary, setFrameActionSummary] = useState('');\n  const [frameCameraFacing, setFrameCameraFacing] = useState('');\n  const [frameShot, setFrameShot] = useState('');\n  const [frameAngle, setFrameAngle] = useState('');\n  const [frameBlocking, setFrameBlocking] = useState('');\n  const [frameMovementPath, setFrameMovementPath] = useState('');\n  const [frameReactionTarget, setFrameReactionTarget] = useState('');\n  const [frameCastStates, setFrameCastStates] = useState<GraphCastFrameState[]>([]);\n  const [framePropStates, setFramePropStates] = useState<GraphPropFrameState[]>([]);\n  const [frameLocationStates, setFrameLocationStates] = useState<GraphLocationFrameState[]>([]);\n  const [isVideoPreviewPlaying, setIsVideoPreviewPlaying] = useState(false);\n  const [videoPlaybackMode, setVideoPlaybackMode] = useState<'isolate' | 'playthrough'>('isolate');\n  const [shouldAutoplayQueuedVideo, setShouldAutoplayQueuedVideo] = useState(false);\n  const [activeVideoSlot, setActiveVideoSlot] = useState<0 | 1>(0);\n  const [videoPlayerSlots, setVideoPlayerSlots] = useState<[VideoPlayerSlot, VideoPlayerSlot]>([\n    { ...EMPTY_VIDEO_PLAYER_SLOT },\n    { ...EMPTY_VIDEO_PLAYER_SLOT },\n  ]);\n  const [sceneStartPositions, setSceneStartPositions] = useState('{}');\n  const [sceneStartLooking, setSceneStartLooking] = useState('{}');\n  const [sceneStartFacing, setSceneStartFacing] = useState('{}');\n  const [sceneStartEyes, setSceneStartEyes] = useState('{}');\n  const [sceneMidPositions, setSceneMidPositions] = useState('{}');\n  const [sceneMidLooking, setSceneMidLooking] = useState('{}');\n  const [sceneMidFacing, setSceneMidFacing] = useState('{}');\n  const [sceneMidEyes, setSceneMidEyes] = useState('{}');\n  const [sceneEndPositions, setSceneEndPositions] = useState('{}');\n  const [sceneEndLooking, setSceneEndLooking] = useState('{}');\n  const [sceneEndFacing, setSceneEndFacing] = useState('{}');\n  const [sceneEndEyes, setSceneEndEyes] = useState('{}');\n  const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');\n  const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');\n  const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');\n  const selectedItem = selectedItems.length === 1 ? selectedItems[0] : null;\n  const selectedScene = selectedItem?.type === 'scene'\n    ? skeletonPlan?.scenes.find((scene) => scene.id === selectedItem.id) ?? null\n    : null;\n  const selectedFrame = selectedItem && ['frame', 'storyboard'].includes(selectedItem.type)\n    ? selectedItem\n    : null;\n  const selectedEntity = selectedItem && ['cast', 'location', 'prop'].includes(selectedItem.type)\n    ? entities.find((entity) => entity.id === selectedItem.id) ?? null\n    : null;\n  const selectedTimelineFrame = selectedFrameId\n    ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null\n    : null;\n  const previewVideoFrame =\n    (selectedTimelineFrame?.videoUrl ? selectedTimelineFrame : null) ??\n    timelineFrames.find((frame) => frame.videoUrl) ??\n    null;\n  const useFinalExportForPreview = videoPlaybackMode === 'playthrough' && Boolean(reports.finalExport);\n  const previewVideoUrl = useFinalExportForPreview\n    ? reports.finalExport || null\n    : previewVideoFrame?.videoUrl || reports.finalExport || null;\n  const previewPosterUrl = previewVideoFrame?.thumbnailUrl || previewVideoFrame?.imageUrl;\n  const previewVideoLabel = useFinalExportForPreview\n    ? 'Final Export'\n    : previewVideoFrame\n      ? 'Timeline Clip'\n      : reports.finalExport\n        ? 'Final Export'\n        : 'Video Preview';\n  const previewVideoTitle = useFinalExportForPreview\n    ? currentProject?.name || 'Final export'\n    : previewVideoFrame\n      ? `Frame ${previewVideoFrame.sequence}`\n      : reports.finalExport\n        ? currentProject?.name || 'Final export'\n        : 'Render output pending';\n  const playableTimelineFrames = timelineFrames.filter((frame) => Boolean(frame.videoUrl));\n  // framePositionBlockTokens retired alongside the deleted detail-editor-bar.\n  const selectedFrameIds = new Set(\n    selectedItems\n      .filter((item) => item.type === 'frame' || item.type === 'storyboard')\n      .map((item) => item.id),\n  );\n  const isolatedPlayableFrames = playableTimelineFrames.filter((frame) => selectedFrameIds.has(frame.id));\n  const playbackQueue = videoPlaybackMode === 'playthrough'\n    ? playableTimelineFrames\n    : isolatedPlayableFrames.length > 0\n      ? isolatedPlayableFrames\n      : previewVideoFrame?.videoUrl\n        ? [previewVideoFrame]\n        : [];\n  const currentPlaybackQueueIndex = previewVideoFrame\n    ? playbackQueue.findIndex((frame) => frame.id === previewVideoFrame.id)\n    : -1;\n  const inactiveVideoSlot = activeVideoSlot === 0 ? 1 : 0;\n  const queuedPlaybackFrame =\n    !useFinalExportForPreview &&\n    currentPlaybackQueueIndex >= 0 &&\n    currentPlaybackQueueIndex < playbackQueue.length - 1\n      ? playbackQueue[currentPlaybackQueueIndex + 1]\n      : null;\n\n  const getVideoPlayer = (slot: 0 | 1) => videoPreviewRefs.current[slot];\n\n  useEffect(() => {\n    // First-paint warm-up: cover the visible tile in each tab so the user can\n    // switch from cast -> locations -> props without a thumbnail flash.\n    preloadMediaWindow([\n      ...cast.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({\n        imageUrl: entity.thumbnailUrl || entity.imageUrl,\n      })),\n      ...locations.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({\n        imageUrl: entity.thumbnailUrl || entity.imageUrl,\n      })),\n      ...props.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({\n        imageUrl: entity.thumbnailUrl || entity.imageUrl,\n      })),\n      ...storyboardFrames.slice(0, CARD_PRELOAD_LIMIT).map((frame) => ({\n        imageUrl: frame.thumbnailUrl || frame.imageUrl,\n      })),\n    ]);\n  }, [cast, locations, props, storyboardFrames]);\n\n  // Cross-tab background warm-up: once the active tab has rendered, schedule\n  // an idle pass that covers the OTHER tabs' content (deeper pages, frames,\n  // first video poster). The signed-URL cache + the in-flight dedup in api.ts\n  // means subsequent tab switches reuse the warmed entries instead of paying\n  // for a fresh signed-URL round trip.\n  useEffect(() => {\n    if (typeof window === 'undefined') {\n      return;\n    }\n    const win = window as Window & {\n      requestIdleCallback?: (callback: IdleRequestCallback) => number;\n      cancelIdleCallback?: (handle: number) => void;\n    };\n    let idleHandle: number | null = null;\n    let timeoutHandle: number | null = null;\n    const run = () => {\n      const fullWindow = [\n        ...cast.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({\n          imageUrl: entity.thumbnailUrl || entity.imageUrl,\n        })),\n        ...locations.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({\n          imageUrl: entity.thumbnailUrl || entity.imageUrl,\n        })),\n        ...props.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({\n          imageUrl: entity.thumbnailUrl || entity.imageUrl,\n        })),\n        ...storyboardFrames.slice(0, CARD_PRELOAD_LIMIT).map((frame) => ({\n          imageUrl: frame.thumbnailUrl || frame.imageUrl,\n        })),\n        ...timelineFrames.slice(0, 12).map((frame) => ({\n          imageUrl: frame.thumbnailUrl || frame.imageUrl,\n          posterUrl: frame.thumbnailUrl || frame.imageUrl,\n          videoUrl: frame.videoUrl,\n        })),\n      ];\n      preloadMediaWindow(fullWindow);\n    };\n    if (typeof win.requestIdleCallback === 'function') {\n      idleHandle = win.requestIdleCallback(() => run(), { timeout: 2500 });\n    } else {\n      timeoutHandle = window.setTimeout(run, 1200);\n    }\n    return () => {\n      if (idleHandle !== null && typeof win.cancelIdleCallback === 'function') {\n        win.cancelIdleCallback(idleHandle);\n      }\n      if (timeoutHandle !== null) {\n        window.clearTimeout(timeoutHandle);\n      }\n    };\n  }, [activeTab, cast, locations, props, storyboardFrames, timelineFrames]);\n\n  useEffect(() => {\n    setIsVideoPreviewPlaying(false);\n  }, [previewVideoUrl]);\n\n  useEffect(() => {\n    const currentSlot: VideoPlayerSlot = previewVideoUrl\n      ? {\n          src: previewVideoUrl,\n          poster: previewPosterUrl || null,\n        }\n      : { ...EMPTY_VIDEO_PLAYER_SLOT };\n    const queuedSlot: VideoPlayerSlot = queuedPlaybackFrame?.videoUrl\n      ? {\n          src: queuedPlaybackFrame.videoUrl,\n          poster: queuedPlaybackFrame.thumbnailUrl || queuedPlaybackFrame.imageUrl || null,\n        }\n      : { ...EMPTY_VIDEO_PLAYER_SLOT };\n\n    setVideoPlayerSlots((previous) => {\n      const nextSlots: [VideoPlayerSlot, VideoPlayerSlot] = [...previous] as [VideoPlayerSlot, VideoPlayerSlot];\n      const activeChanged =\n        previous[activeVideoSlot].src !== currentSlot.src ||\n        previous[activeVideoSlot].poster !== currentSlot.poster;\n      const inactiveChanged =\n        previous[inactiveVideoSlot].src !== queuedSlot.src ||\n        previous[inactiveVideoSlot].poster !== queuedSlot.poster;\n\n      if (!activeChanged && !inactiveChanged) {\n        return previous;\n      }\n\n      nextSlots[activeVideoSlot] = currentSlot;\n      nextSlots[inactiveVideoSlot] = queuedSlot;\n      return nextSlots;\n    });\n  }, [\n    activeVideoSlot,\n    inactiveVideoSlot,\n    previewPosterUrl,\n    previewVideoUrl,\n    queuedPlaybackFrame?.id,\n    queuedPlaybackFrame?.imageUrl,\n    queuedPlaybackFrame?.thumbnailUrl,\n    queuedPlaybackFrame?.videoUrl,\n  ]);\n\n  useEffect(() => {\n    const queuedPlayer = getVideoPlayer(inactiveVideoSlot);\n    const queuedSource = videoPlayerSlots[inactiveVideoSlot];\n    if (!queuedPlayer || !queuedSource.src) {\n      return;\n    }\n    queuedPlayer.pause();\n    queuedPlayer.currentTime = 0;\n    queuedPlayer.load();\n  }, [inactiveVideoSlot, videoPlayerSlots]);\n\n  useEffect(() => {\n    if (videoPlaybackMode !== 'isolate' || isolatedPlayableFrames.length === 0) {\n      return;\n    }\n    if (!previewVideoFrame || !isolatedPlayableFrames.some((frame) => frame.id === previewVideoFrame.id)) {\n      setSelectedFrameId(isolatedPlayableFrames[0].id);\n    }\n  }, [isolatedPlayableFrames, previewVideoFrame, setSelectedFrameId, videoPlaybackMode]);\n\n  useEffect(() => {\n    if (!shouldAutoplayQueuedVideo || !videoPlayerSlots[activeVideoSlot].src) {\n      return;\n    }\n    const timeoutId = window.setTimeout(() => {\n      const player = getVideoPlayer(activeVideoSlot);\n      if (!player) {\n        return;\n      }\n      if (player.readyState === 0) {\n        player.load();\n      }\n      if (Number.isFinite(player.duration) && player.duration > 0 && player.currentTime >= player.duration - 0.05) {\n        player.currentTime = 0;\n      }\n      void player.play().catch((error) => {\n        console.error('Failed to autoplay queued video preview:', error);\n      });\n      setShouldAutoplayQueuedVideo(false);\n    }, 80);\n    return () => window.clearTimeout(timeoutId);\n  }, [activeVideoSlot, shouldAutoplayQueuedVideo, videoPlayerSlots]);\n\n  useEffect(() => {\n    if (activeTab === 'cast') {\n      preloadMediaWindow(\n        cast.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({\n          imageUrl: entity.thumbnailUrl || entity.imageUrl,\n        })),\n      );\n      return;\n    }\n    if (activeTab === 'locations') {\n      preloadMediaWindow(\n        locations\n          .slice(0, CARD_PRELOAD_LIMIT)\n          .map((entity) => ({\n            imageUrl: entity.thumbnailUrl || entity.imageUrl,\n          })),\n      );\n      return;\n    }\n    if (activeTab === 'props') {\n      preloadMediaWindow(\n        props.slice(0, CARD_PRELOAD_LIMIT).map((entity) => ({\n          imageUrl: entity.thumbnailUrl || entity.imageUrl,\n        })),\n      );\n      return;\n    }\n    if (activeTab === 'storyboard') {\n      preloadMediaWindow(\n        storyboardFrames\n          .slice(0, CARD_PRELOAD_LIMIT)\n          .map((frame) => ({\n            imageUrl: frame.thumbnailUrl || frame.imageUrl,\n          })),\n      );\n      return;\n    }\n    if (activeTab === 'video') {\n      const anchorIndex = previewVideoFrame\n        ? timelineFrames.findIndex((frame) => frame.id === previewVideoFrame.id)\n        : timelineFrames.findIndex((frame) => frame.videoUrl);\n      const windowStart = Math.max(0, anchorIndex >= 0 ? anchorIndex - 2 : 0);\n      const mediaWindow = timelineFrames\n        .slice(windowStart, windowStart + 8)\n        .map((frame) => ({\n          imageUrl: frame.thumbnailUrl || frame.imageUrl,\n          posterUrl: frame.thumbnailUrl || frame.imageUrl,\n          videoUrl: frame.videoUrl,\n        }));\n      if (reports.finalExport) {\n        mediaWindow.unshift({\n          imageUrl: previewPosterUrl,\n          posterUrl: previewPosterUrl,\n          videoUrl: reports.finalExport,\n        });\n      }\n      preloadMediaWindow(mediaWindow);\n    }\n  }, [\n    activeTab,\n    cast,\n    locations,\n    props,\n    previewPosterUrl,\n    previewVideoFrame,\n    reports.finalExport,\n    storyboardFrames,\n    timelineFrames,\n  ]);\n\n  const getStatusIcon = (status: string) => {\n    switch (status) {\n      case 'complete':\n      case 'approved':\n        return <Check size={12} style={{ color: 'var(--success)' }} />;\n      case 'generating':\n        return <Clock size={12} style={{ color: 'var(--accent)' }} />;\n      case 'error':\n        return <AlertCircle size={12} style={{ color: 'var(--error)' }} />;\n      default:\n        return null;\n    }\n  };\n\n  useEffect(() => {\n    if (selectedEntity) {\n      setEditorTitle(selectedEntity.name || '');\n      setEditorDescription(selectedEntity.description || '');\n      setEditorLocation('');\n      setEditorCharacters('');\n      return;\n    }\n    setEditorTitle('');\n    setEditorDescription('');\n    setEditorLocation('');\n    setEditorCharacters('');\n  }, [selectedEntity, selectedScene?.id]);\n\n  useEffect(() => {\n    let cancelled = false;\n    if (!currentProject || !selectedScene) {\n      return;\n    }\n    void API.graph\n      .getNode(currentProject.id, 'scene', selectedScene.id)\n      .then((node) => {\n        if (cancelled) {\n          return;\n        }\n        setEditorTitle(String(node.scene_heading || node.title || selectedScene.heading || ''));\n        setEditorDescription(String(node.emotional_arc || selectedScene.description || ''));\n        setEditorLocation(String(node.location_id || selectedScene.location || ''));\n        setEditorCharacters(((node.cast_present as string[] | undefined) || selectedScene.characters || []).join(', '));\n        const staging = (node.staging_plan || {}) as SceneStagingPlan;\n        setSceneStartPositions(formatJsonMap(staging.start?.cast_positions));\n        setSceneStartLooking(formatJsonMap(staging.start?.cast_looking_at));\n        setSceneStartFacing(formatJsonMap(staging.start?.cast_facing));\n        setSceneStartEyes(formatJsonMap(staging.start?.cast_eye_direction));\n        setSceneMidPositions(formatJsonMap(staging.mid?.cast_positions));\n        setSceneMidLooking(formatJsonMap(staging.mid?.cast_looking_at));\n        setSceneMidFacing(formatJsonMap(staging.mid?.cast_facing));\n        setSceneMidEyes(formatJsonMap(staging.mid?.cast_eye_direction));\n        setSceneEndPositions(formatJsonMap(staging.end?.cast_positions));\n        setSceneEndLooking(formatJsonMap(staging.end?.cast_looking_at));\n        setSceneEndFacing(formatJsonMap(staging.end?.cast_facing));\n        setSceneEndEyes(formatJsonMap(staging.end?.cast_eye_direction));\n      })\n      .catch((error) => {\n        console.error('Failed to load scene graph node:', error);\n      });\n    return () => {\n      cancelled = true;\n    };\n  }, [currentProject, selectedScene]);\n\n  useEffect(() => {\n    let cancelled = false;\n    if (!currentProject || !selectedFrame) {\n      setFrameContext(null);\n      setFrameNarrativeBeat('');\n      setFrameActionSummary('');\n      setFrameCameraFacing('');\n      setFrameShot('');\n      setFrameAngle('');\n      setFrameBlocking('');\n      setFrameMovementPath('');\n      setFrameReactionTarget('');\n      setFrameCastStates([]);\n      setFramePropStates([]);\n      setFrameLocationStates([]);\n      return;\n    }\n    void API.graph\n      .getFrameContext(currentProject.id, selectedFrame.id)\n      .then((context) => {\n        if (cancelled) {\n          return;\n        }\n        setFrameContext(context);\n        setFrameNarrativeBeat(String(context.frame.narrative_beat || context.frame.source_text || ''));\n        setFrameActionSummary(String(context.frame.action_summary || ''));\n        setFrameCameraFacing(String(context.frame.background?.camera_facing || ''));\n        setFrameShot(String(context.frame.composition?.shot || ''));\n        setFrameAngle(String(context.frame.composition?.angle || ''));\n        setFrameBlocking(String(context.frame.composition?.blocking || ''));\n        setFrameMovementPath(String(context.frame.directing?.movement_path || ''));\n        setFrameReactionTarget(String(context.frame.directing?.reaction_target || ''));\n        setFrameCastStates((context.castStates || []).map((state) => ({ ...state })));\n        setFramePropStates((context.propStates || []).map((state) => ({ ...state })));\n        setFrameLocationStates((context.locationStates || []).map((state) => ({ ...state })));\n      })\n      .catch((error) => {\n        console.error('Failed to load frame context:', error);\n        if (!cancelled) {\n          setFrameContext(null);\n        }\n      });\n    return () => {\n      cancelled = true;\n    };\n  }, [currentProject, selectedFrame]);\n\n  // Lightbox state — opened by regular click on a media card (cast,\n  // location, prop, storyboard). Hosts a list of items + the active\n  // index so chevron / arrow / swipe nav can step through siblings\n  // in the same tab.\n  const [lightboxItems, setLightboxItems] = useState<LightboxItem[]>([]);\n  const [lightboxIndex, setLightboxIndex] = useState(0);\n  const [lightboxOpen, setLightboxOpen] = useState(false);\n\n  const openLightbox = useCallback((items: LightboxItem[], index: number) => {\n    if (!items.length) return;\n    setLightboxItems(items);\n    setLightboxIndex(Math.max(0, Math.min(index, items.length - 1)));\n    setLightboxOpen(true);\n  }, []);\n\n  // Click semantics:\n  //   - Regular click → open the media lightbox (handled at the call\n  //     site so each tab can pass its own item list). NO selection\n  //     state change, NO inline editor popup.\n  //   - Shift + RIGHT-click (contextmenu with shiftKey) → toggle the\n  //     highlight selection that primes the chat agent. Multi-select\n  //     supported via successive Shift+right-clicks. No modal, just a\n  //     visible highlight on the card border.\n  // The previous \"regular click → toggle selection + render\n  // detail-editor-bar\" behavior was the lock-in screen the user\n  // reported as distracting; it's been removed.\n  const handleItemClick = (_item: SelectedItem, _e: React.MouseEvent) => {\n    // No-op kept for back-compat with call sites that still pass\n    // through it. Each tab now wires its own onClick that calls\n    // openLightbox directly.\n  };\n\n  // Shift+left-click → toggle highlight + prime the chat agent.\n  // Multi-select via successive Shift+left-clicks. Bare left-click\n  // remains the lightbox-open gesture (handled inline at each card's\n  // onClick site).\n  const handleHighlightClick = useCallback(\n    (item: SelectedItem, e: React.MouseEvent) => {\n      if (!e.shiftKey) return;\n      e.preventDefault();\n      e.stopPropagation();\n      toggleItemSelection(item, true);\n      injectFocusToChat(item);\n    },\n    [toggleItemSelection, injectFocusToChat],\n  );\n\n  const handleDragOver = (e: React.DragEvent, entityId: string) => {\n    // preventDefault is REQUIRED so the browser allows a drop here, and\n    // it must run on every dragover. Skipping it kills drop entirely.\n    e.preventDefault();\n    e.stopPropagation();\n    // setState ONLY when the highlighted entity actually changes. The\n    // browser fires dragover at ~60Hz while the cursor sits over a card;\n    // unconditionally calling setDragState was forcing a full DetailPanel\n    // re-render on every tick, which surfaced as the heavy drag lag the\n    // user reported. Functional updater form avoids the stale-closure\n    // trap that a direct dragState.entityId compare would have.\n    setDragState((prev) =>\n      prev.isDragging && prev.entityId === entityId\n        ? prev\n        : { isDragging: true, entityId },\n    );\n  };\n\n  const handleDragLeave = (e: React.DragEvent, entityId: string) => {\n    e.preventDefault();\n    const nextTarget = e.relatedTarget;\n    if (nextTarget instanceof Node && e.currentTarget.contains(nextTarget)) {\n      return;\n    }\n    setDragState((prev) =>\n      prev.isDragging && prev.entityId === entityId\n        ? { isDragging: false, entityId: null }\n        : prev,\n    );\n  };\n\n  const handleDrop = (e: React.DragEvent, entityId: string) => {\n    e.preventDefault();\n    e.stopPropagation();\n    setDragState({ isDragging: false, entityId: null });\n\n    const files = e.dataTransfer.files;\n    if (files.length > 0 && files[0].type.startsWith('image/')) {\n      void handleImageUpload(entityId, files[0]);\n    }\n  };\n\n  const handleImageUpload = async (entityId: string, file: File) => {\n    if (!currentProject) {\n      uploadEntityImage(entityId, URL.createObjectURL(file));\n      return;\n    }\n    try {\n      const snapshot = await API.entities.uploadImage(currentProject.id, entityId, file);\n      hydrateWorkspace(snapshot);\n      if (snapshot.result) {\n        uploadEntityImage(entityId, snapshot.result.imageUrl);\n      }\n    } catch (error) {\n      console.error('Failed to upload entity image:', error);\n      toast.error('Entity image upload failed', {\n        description:\n          error instanceof Error\n            ? `${error.message} — using a local preview until you retry.`\n            : 'Using a local preview until you retry.',\n      });\n      uploadEntityImage(entityId, URL.createObjectURL(file));\n    }\n  };\n\n  const handleFileSelect = (entityId: string) => {\n    setUploadTargetEntity(entityId);\n    fileInputRef.current?.click();\n  };\n\n  const handlePlayVideoPreview = () => {\n    const player = getVideoPlayer(activeVideoSlot);\n    if (!player) {\n      return;\n    }\n    if (player.readyState === 0) {\n      player.load();\n    }\n    if (Number.isFinite(player.duration) && player.duration > 0 && player.currentTime >= player.duration - 0.05) {\n      player.currentTime = 0;\n    }\n    void player.play().catch((error) => {\n      console.error('Failed to start video preview:', error);\n    });\n  };\n\n  const handleVideoPreviewEnded = () => {\n    setIsVideoPreviewPlaying(false);\n    if (useFinalExportForPreview || currentPlaybackQueueIndex < 0 || currentPlaybackQueueIndex >= playbackQueue.length - 1) {\n      return;\n    }\n    const nextFrame = playbackQueue[currentPlaybackQueueIndex + 1];\n    const nextSlot = activeVideoSlot === 0 ? 1 : 0;\n    setSelectedFrameId(nextFrame.id);\n    setActiveVideoSlot(nextSlot);\n    setShouldAutoplayQueuedVideo(true);\n  };\n\n  const entityMetadataText = (entity: Entity, ...keys: string[]) => {\n    const metadata = entity.metadata && typeof entity.metadata === 'object' ? entity.metadata : {};\n    for (const key of keys) {\n      const value = metadata[key];\n      if (typeof value === 'string' && value.trim()) {\n        return value.trim();\n      }\n    }\n    return '';\n  };\n\n  const entityCardDescription = (entity: Entity) => {\n    if (entity.type === 'cast' || entity.type === 'cast_variant') {\n      return (\n        entityMetadataText(entity, 'story_summary', 'storySummary') ||\n        entity.storySummary?.trim() ||\n        'Cast story summary will land here once the entity pack is enriched.'\n      );\n    }\n    if (entity.type === 'location') {\n      return (\n        entityMetadataText(entity, 'description') ||\n        entity.description?.trim() ||\n        'Location description will land here once the entity pack is enriched.'\n      );\n    }\n    if (entity.type === 'prop') {\n      return (\n        entityMetadataText(entity, 'description') ||\n        entity.description?.trim() ||\n        'Prop description will land here once the entity pack is enriched.'\n      );\n    }\n    return entity.description?.trim() || entity.storySummary?.trim() || '';\n  };\n\n  const renderEntityCard = (\n    entity: Entity,\n    typeLabel: string,\n    index = 0,\n    variantOverride: { tag: string; status: 'ready' | 'pending' | 'skipped'; imageUrl?: string | null; description?: string | null } | null = null,\n    cardClickItems: LightboxItem[] | null = null,\n    cardClickIndex = 0,\n  ) => {\n    const isSelected = isItemSelected(entity.id);\n    const isDragOver = dragState.isDragging && dragState.entityId === entity.id;\n    const isCastEntity = entity.type === 'cast';\n    const isWideEntity = entity.type === 'location';\n    const variantLabel = variantOverride\n      ? variantOverride.tag.replace(/_/g, ' ')\n      : null;\n    // Per-state cast cards (variantOverride !== null) use the variant's\n    // own imageUrl so each tag stands on its own. The base card keeps the\n    // cast composite. The cast tab renders one card per (cast, state) pair\n    // — see castStateCards below — so the inline state-variants strip on\n    // the base card is suppressed (variants now have their own cards).\n    const entityImageUrl = variantOverride\n      ? variantOverride.imageUrl || null\n      : entity.thumbnailUrl || entity.imageUrl;\n    const summaryText = entityCardDescription(entity);\n    const cardKey = variantOverride ? `${entity.id}:${variantOverride.tag}` : entity.id;\n    const cardTestId = variantOverride\n      ? `entity-card-${entity.id}-${variantOverride.tag}`\n      : `entity-card-${entity.id}`;\n    const displayName = variantOverride\n      ? `${entity.name} — ${variantLabel}`\n      : entity.name;\n    const variantStatusLabel = variantOverride\n      ? variantOverride.status === 'ready'\n        ? 'Ready'\n        : variantOverride.status === 'skipped'\n          ? 'Skipped'\n          : 'Pending'\n      : null;\n\n    return (\n      <div\n        key={cardKey}\n        className={`entity-card ${isCastEntity ? 'entity-card-cast' : ''} ${isWideEntity ? 'entity-card-wide' : ''} ${entityImageUrl ? 'has-image' : ''} ${isSelected ? 'is-selected' : ''} ${isDragOver ? 'is-drag-over' : ''} ${variantOverride ? 'entity-card-variant' : ''}`}\n        data-testid={cardTestId}\n        data-variant-tag={variantOverride?.tag ?? undefined}\n        data-variant-status={variantOverride?.status ?? undefined}\n        onClick={(e) => {\n          const item: SelectedItem = {\n            type: entity.type === 'cast_variant' ? 'cast' : entity.type,\n            id: entity.id,\n            name: entity.name,\n          };\n          // Shift+left-click → toggle highlight + prime chat agent.\n          // No modal — just the green border on the card.\n          if (e.shiftKey) {\n            handleHighlightClick(item, e);\n            return;\n          }\n          // Bare left-click → open the media lightbox at this card's\n          // position in the current tab.\n          if (cardClickItems && cardClickItems.length > 0) {\n            openLightbox(cardClickItems, cardClickIndex);\n          }\n        }}\n        style={{\n          border: isSelected ? '2px solid var(--success)' : isDragOver ? '2px dashed var(--accent)' : '1px solid var(--border-subtle)',\n          boxShadow: isSelected ? '0 0 12px rgba(16, 185, 129, 0.4)' : undefined,\n          cursor: 'pointer',\n          position: 'relative',\n        }}\n        onDragOver={(e) => handleDragOver(e, entity.id)}\n        onDragLeave={(e) => handleDragLeave(e, entity.id)}\n        onDrop={(e) => handleDrop(e, entity.id)}\n      >\n        <div className={`entity-card-image ${isCastEntity ? 'cast' : ''} ${isWideEntity ? 'wide' : ''}`}>\n          <button\n            type=\"button\"\n            className=\"entity-card-upload-btn\"\n            data-testid={`entity-dropzone-${entity.id}`}\n            aria-label={`Upload reference image for ${entity.name}`}\n            onClick={(e) => {\n              e.stopPropagation();\n              handleFileSelect(entity.id);\n            }}\n          >\n            <Upload size={15} />\n          </button>\n          {entityImageUrl ? (\n            <OverflowMediaImage\n              src={entityImageUrl}\n              alt={entity.name}\n              className={isCastEntity ? 'entity-card-img-cast' : undefined}\n              eager={index < CARD_PRELOAD_LIMIT}\n            />\n          ) : (\n            <div \n              className={`entity-card-empty-state ${isDragOver ? 'is-active' : ''}`}\n              style={{ \n                display: 'flex', \n                flexDirection: 'column',\n                alignItems: 'center', \n                justifyContent: 'center',\n                height: '100%',\n                background: isDragOver ? 'var(--accent-dim)' : 'var(--bg-tertiary)',\n                gap: '8px',\n              }}\n              onClick={(e) => {\n                e.stopPropagation();\n                handleFileSelect(entity.id);\n              }}\n            >\n              {entity.type === 'cast' && <Users size={30} style={{ color: 'var(--text-muted)' }} />}\n              {entity.type === 'location' && <MapPin size={30} style={{ color: 'var(--text-muted)' }} />}\n              {entity.type === 'prop' && <Package size={30} style={{ color: 'var(--text-muted)' }} />}\n              <p className=\"entity-card-empty-copy\">\n                Drag and drop reference image or let the system decide in the next step\n              </p>\n            </div>\n          )}\n\n          {isDragOver ? (\n            <div\n              data-testid={`entity-drop-overlay-${entity.id}`}\n              style={{\n                position: 'absolute',\n                inset: 0,\n                background: 'linear-gradient(180deg, rgba(59, 212, 160, 0.14), rgba(59, 212, 160, 0.28))',\n                border: '2px dashed var(--accent)',\n                display: 'flex',\n                alignItems: 'center',\n                justifyContent: 'center',\n                padding: '14px',\n                textAlign: 'center',\n                fontSize: '12px',\n                fontWeight: 600,\n                color: 'var(--text-primary)',\n                pointerEvents: 'none',\n              }}\n            >\n              Drop reference image\n            </div>\n          ) : null}\n          \n          {/* Selection indicator */}\n          {isSelected && (\n            <div\n              style={{\n                position: 'absolute',\n                top: '8px',\n                right: '8px',\n                width: '20px',\n                height: '20px',\n                borderRadius: '50%',\n                background: 'var(--success)',\n                display: 'flex',\n                alignItems: 'center',\n                justifyContent: 'center',\n              }}\n            >\n              <Check size={12} style={{ color: 'var(--bg-primary)' }} />\n            </div>\n          )}\n\n          {entityImageUrl ? (\n            <>\n              {/* Top-center name pill — always visible on cast + prop\n                  cards (matches the Lin reference screenshot). Locations\n                  keep using the bottom hover-reveal overlay because the\n                  16:9 frame has more bottom canvas to work with. */}\n              {(isCastEntity || entity.type === 'prop') ? (\n                <div className=\"entity-card-name-pill\">\n                  <span>{displayName}</span>\n                </div>\n              ) : null}\n              <div className=\"entity-card-overlay\">\n                <div className=\"entity-card-overlay-header\">\n                  <span className=\"entity-card-name entity-card-name-overlay\">{displayName}</span>\n                  {getStatusIcon(entity.status)}\n                </div>\n                <span className=\"entity-card-type entity-card-type-overlay\">\n                  {variantOverride ? `${typeLabel} • ${variantStatusLabel}` : typeLabel}\n                </span>\n                <p className=\"entity-card-story-summary entity-card-story-summary-overlay\">{summaryText}</p>\n              </div>\n            </>\n          ) : null}\n        </div>\n        {!entityImageUrl ? (\n          <div className=\"entity-card-info\">\n            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>\n              <span className=\"entity-card-name\">{displayName}</span>\n              {getStatusIcon(entity.status)}\n            </div>\n            <span className=\"entity-card-type\">\n              {variantOverride ? `${typeLabel} • ${variantStatusLabel}` : typeLabel}\n            </span>\n            <p className=\"entity-card-story-summary\">{summaryText}</p>\n          </div>\n        ) : null}\n      </div>\n    );\n  };\n\n  const renderContent = () => {\n    switch (activeTab) {\n      case 'outline':\n        return (\n          <IdeaContextReview />\n        );\n\n      case 'script': {\n        const hasShotListFrames = Boolean(skeletonPlan?.outlineSections?.some((section) =>\n          section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,\n        ));\n        return (\n          scriptText || hasShotListFrames ? (\n            <ShotListView\n              skeletonPlan={skeletonPlan}\n              scriptText={scriptText}\n              dialogueBlocks={dialogueBlocks}\n              storyboardFrames={storyboardFrames}\n              timelineFrames={timelineFrames}\n              showRaw={showRawScript}\n              onToggleRaw={() => setShowRawScript((v) => !v)}\n            />\n          ) : (\n            <TabWaitSurface message=\"Building the script...\" />\n          )\n        );\n      }\n\n      case 'cast': {\n        // Expand each cast member into one card per (member, state) pair.\n        // The base composite is always card #1 for the member; declared\n        // state variants follow in their own cards. This replaces the\n        // older nested-chip-strip layout so each variant gets full\n        // thumbnail real estate and an independent regenerate / upload\n        // affordance via the existing card chrome.\n        const castStateCards: Array<{\n          member: typeof cast[number];\n          variant: { tag: string; status: 'ready' | 'pending' | 'skipped'; imageUrl?: string | null; description?: string | null } | null;\n        }> = [];\n        cast.forEach((member) => {\n          castStateCards.push({ member, variant: null });\n          (member.stateVariants || []).forEach((variant) => {\n            if (!variant.tag || variant.tag === 'base') return;\n            castStateCards.push({\n              member,\n              variant: {\n                tag: variant.tag,\n                status: variant.status,\n                imageUrl: variant.imageUrl,\n                description: variant.description,\n              },\n            });\n          });\n        });\n        // Build the lightbox item list for the cast tab — one entry\n        // per (member, variant). Click-card → openLightbox at this\n        // index. Skipped/pending variants without an image still\n        // appear in the list so the user can step over them and\n        // see the \"no image yet\" placeholder rather than silently\n        // re-indexing around them.\n        const castLightboxItems: LightboxItem[] = castStateCards.map(({ member, variant }) => {\n          const variantTag = variant ? variant.tag.replace(/_/g, ' ') : null;\n          return {\n            id: variant ? `${member.id}:${variant.tag}` : member.id,\n            name: variant ? `${member.name} — ${variantTag}` : member.name,\n            imageUrl: variant ? variant.imageUrl : member.thumbnailUrl || member.imageUrl,\n            subtitle: variant ? `Cast variant · ${variantTag}` : 'Cast',\n          };\n        });\n        return (\n          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>\n            <div className=\"entity-grid entity-grid-cast\">\n              {castStateCards.map(({ member, variant }, index) =>\n                renderEntityCard(member, 'Cast', index, variant, castLightboxItems, index),\n              )}\n            </div>\n          </div>\n        );\n      }\n\n      case 'locations': {\n        const locLightboxItems: LightboxItem[] = locations.map((location) => ({\n          id: location.id,\n          name: location.name,\n          imageUrl: location.thumbnailUrl || location.imageUrl,\n          subtitle: 'Location',\n        }));\n        return (\n          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>\n            <div className=\"entity-grid entity-grid-wide\">\n              {locations.map((location, index) =>\n                renderEntityCard(location, 'Location', index, null, locLightboxItems, index),\n              )}\n            </div>\n          </div>\n        );\n      }\n\n      case 'props': {\n        const propLightboxItems: LightboxItem[] = props.map((p) => ({\n          id: p.id,\n          name: p.name,\n          imageUrl: p.thumbnailUrl || p.imageUrl,\n          subtitle: 'Prop',\n        }));\n        return (\n          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>\n            <div className=\"entity-grid\">\n              {props.length > 0 ? (\n                props.map((prop, index) =>\n                  renderEntityCard(prop, 'Prop', index, null, propLightboxItems, index),\n                )\n              ) : (\n                <div style={{ \n                  gridColumn: '1 / -1',\n                  textAlign: 'center', \n                  padding: '40px 20px', \n                  color: 'var(--text-secondary)',\n                  background: 'var(--bg-secondary)',\n                  borderRadius: '12px',\n                  border: '1px dashed var(--border-subtle)'\n                }}>\n                  <Package size={28} style={{ margin: '0 auto 12px', opacity: 0.5 }} />\n                  <p>No props generated yet.</p>\n                </div>\n              )}\n            </div>\n          </div>\n        );\n      }\n\n      case 'storyboard': {\n        const storyboardLightboxItems: LightboxItem[] = storyboardFrames.map((frame) => ({\n          id: frame.id,\n          name: `Storyboard ${frame.sequence}`,\n          imageUrl: frame.thumbnailUrl || frame.imageUrl,\n          subtitle: frame.shotType ? `Shot · ${frame.shotType.replace(/_/g, ' ')}` : 'Storyboard',\n        }));\n        return (\n          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>\n            <div className=\"storyboard-grid\">\n              {storyboardFrames.map((frame, index) => {\n                const isSelected = isItemSelected(frame.id);\n                const frameImageUrl = frame.thumbnailUrl || frame.imageUrl;\n                const shotLabel = frame.shotType.replace(/_/g, ' ');\n                return (\n                  <div\n                    key={frame.id}\n                    className={`storyboard-panel ${frameImageUrl ? 'has-image' : 'no-image'} ${isSelected ? 'is-selected' : ''}`.trim()}\n                    onClick={(e) => {\n                      const item: SelectedItem = {\n                        type: 'storyboard',\n                        id: frame.id,\n                        name: `Storyboard ${frame.sequence}`,\n                      };\n                      if (e.shiftKey) {\n                        handleHighlightClick(item, e);\n                        return;\n                      }\n                      openLightbox(storyboardLightboxItems, index);\n                    }}\n                    style={{ cursor: 'pointer', position: 'relative' }}\n                  >\n                    {frameImageUrl ? (\n                      <OverflowMediaImage\n                        src={frameImageUrl}\n                        alt={frame.description}\n                        eager={index < CARD_PRELOAD_LIMIT}\n                      />\n                    ) : (\n                      <div className=\"storyboard-panel-text\">\n                        <div className=\"storyboard-panel-meta\">\n                          <span className=\"storyboard-panel-sequence\">#{frame.sequence}</span>\n                          <span className=\"storyboard-panel-shot\">{shotLabel}</span>\n                        </div>\n                        <p className=\"storyboard-panel-copy\">{frame.description}</p>\n                      </div>\n                    )}\n                    {frameImageUrl && (\n                      <div className=\"storyboard-panel-overlay\">\n                        <div className=\"storyboard-panel-overlay-meta\">\n                          <span className=\"storyboard-panel-sequence\">#{frame.sequence}</span>\n                          <span className=\"storyboard-panel-shot\">{shotLabel}</span>\n                        </div>\n                        <p className=\"storyboard-panel-overlay-copy\">{frame.description}</p>\n                      </div>\n                    )}\n                    {isSelected && (\n                      <div className=\"storyboard-panel-selected-mark\" aria-hidden=\"true\">\n                        <Check size={14} style={{ color: 'var(--bg-primary)' }} />\n                      </div>\n                    )}\n                  </div>\n                );\n              })}\n            </div>\n          </div>\n        );\n      }\n\n      case 'video':\n        return (\n          <div className=\"video-panel-shell\">\n            <div className={`video-panel-stage ${previewVideoUrl ? 'has-video' : 'is-empty'}`.trim()}>\n              {previewVideoUrl ? (\n                <div className=\"video-panel-player-stack\">\n                  {videoPlayerSlots.map((slot, slotIndex) => {\n                    const isActiveSlot = slotIndex === activeVideoSlot;\n                    return (\n                      <video\n                        key={`video-slot-${slotIndex}`}\n                        ref={(node) => {\n                          videoPreviewRefs.current[slotIndex] = node;\n                        }}\n                        className={`video-panel-player ${isActiveSlot ? 'is-active' : 'is-preloaded'}`.trim()}\n                        src={slot.src || undefined}\n                        poster={slot.poster || undefined}\n                        preload=\"auto\"\n                        controls={isActiveSlot}\n                        playsInline\n                        aria-hidden={!isActiveSlot}\n                        tabIndex={isActiveSlot ? 0 : -1}\n                        onPlay={() => {\n                          if (isActiveSlot) {\n                            setIsVideoPreviewPlaying(true);\n                          }\n                        }}\n                        onPause={() => {\n                          if (isActiveSlot) {\n                            setIsVideoPreviewPlaying(false);\n                          }\n                        }}\n                        onEnded={() => {\n                          if (isActiveSlot) {\n                            handleVideoPreviewEnded();\n                          }\n                        }}\n                      />\n                    );\n                  })}\n                </div>\n              ) : (\n                <div className=\"video-panel-empty-state\">\n                  <div className=\"video-panel-empty-icon\">\n                    <Play size={30} />\n                  </div>\n                  <div className=\"video-panel-empty-copy\">\n                    <h3>Waiting for generated clips</h3>\n                    <p>The panel will auto-populate as soon as clips are generated.</p>\n                  </div>\n                </div>\n              )}\n\n              {previewVideoUrl ? (\n                <>\n                  <div className=\"video-panel-overlay\">\n                    <div className=\"video-panel-copy\">\n                      <span className=\"video-panel-kicker\">{previewVideoLabel}</span>\n                      <strong className=\"video-panel-title\">{previewVideoTitle}</strong>\n                    </div>\n                  <div className=\"video-panel-actions\">\n                    <button\n                      type=\"button\"\n                      className={`video-panel-mode-toggle ${videoPlaybackMode === 'playthrough' ? 'is-playthrough' : 'is-isolate'}`.trim()}\n                      aria-label={\n                        videoPlaybackMode === 'playthrough'\n                          ? 'Switch video preview to isolate mode'\n                          : 'Switch video preview to play-through mode'\n                      }\n                      title={\n                        videoPlaybackMode === 'playthrough'\n                          ? 'Play through the full clip queue'\n                          : 'Isolate playback to the selected clips'\n                      }\n                      onClick={() => setVideoPlaybackMode((mode) => (mode === 'playthrough' ? 'isolate' : 'playthrough'))}\n                    >\n                      <span className=\"video-panel-mode-track\" aria-hidden=\"true\">\n                        <span className=\"video-panel-mode-slot video-panel-mode-slot-left\">\n                          <Video size={14} />\n                        </span>\n                        <span className=\"video-panel-mode-slot video-panel-mode-slot-center\">\n                          <span className=\"video-panel-mode-center-primary\">\n                            <Video size={14} />\n                          </span>\n                          <span className=\"video-panel-mode-center-secondary\">\n                            <ArrowRight size={14} />\n                          </span>\n                        </span>\n                        <span className=\"video-panel-mode-slot video-panel-mode-slot-right\">\n                          <Video size={14} />\n                        </span>\n                      </span>\n                    </button>\n                    <button\n                      type=\"button\"\n                      className=\"video-panel-action is-secondary\"\n                      onClick={() => setIsExportWizardOpen(true)}\n                    >\n                      <Download size={15} />\n                      Export\n                    </button>\n                    </div>\n                  </div>\n                  {!isVideoPreviewPlaying ? (\n                    <button\n                      type=\"button\"\n                      className=\"video-panel-playhead\"\n                      aria-label=\"Play video preview\"\n                      title=\"Play video preview\"\n                      onClick={handlePlayVideoPreview}\n                    >\n                      <Play size={24} />\n                    </button>\n                  ) : null}\n                </>\n              ) : null}\n\n            </div>\n          </div>\n        );\n\n      default:\n        return null;\n    }\n  };\n\n\n  return (\n    <div className=\"detail-panel\" data-testid=\"detail-panel\" data-tour=\"detail-panel\">\n      {/* Hidden file input for uploads */}\n      <input\n        ref={fileInputRef}\n        type=\"file\"\n        accept=\"image/*\"\n        style={{ display: 'none' }}\n        onChange={(e) => {\n          const file = e.target.files?.[0];\n          if (file && uploadTargetEntity) {\n            void handleImageUpload(uploadTargetEntity, file);\n          }\n          setUploadTargetEntity(null);\n        }}\n      />\n\n      {/* Selection info bar */}\n      {selectedItems.length > 0 && (\n        <div className=\"detail-selection-bar\">\n          <span className=\"detail-selection-copy\">\n            {selectedItems.length} item{selectedItems.length > 1 ? 's' : ''} selected\n          </span>\n          <button\n            type=\"button\"\n            onClick={clearSelection}\n            className=\"detail-selection-clear\"\n          >\n            Clear\n          </button>\n        </div>\n      )}\n\n\n      {/* Just tabs - no header bar */}\n      <div className=\"detail-tabs\">\n        {PROJECT_TABS.map((tab) => {\n          const Icon = tab.icon;\n          // Mirror LeftPanel's gating: empty tabs render muted AND\n          // disabled. Active still wins so a tab the user has already\n          // navigated into stays bright even if its data momentarily\n          // de-populates (e.g. mid-resync).\n          const populated = isTabPopulated(tab.id, {\n            skeletonPlan,\n            scriptText,\n            cast: entities.filter(\n              (e) => e.type === 'cast' || e.type === 'cast_variant',\n            ),\n            locations: entities.filter((e) => e.type === 'location'),\n            props: entities.filter((e) => e.type === 'prop'),\n            storyboardFrames,\n            timelineFrames,\n            finalExport: reports?.finalExport ?? null,\n          });\n          const isActive = activeTab === tab.id;\n          const interactive = populated || isActive;\n          return (\n            <button\n              key={tab.id}\n              type=\"button\"\n              className={`tab ${isActive ? 'active' : ''} ${interactive ? '' : 'is-muted'}`.trim()}\n              onClick={() => {\n                if (interactive) setActiveTab(tab.id);\n              }}\n              disabled={!interactive}\n              aria-disabled={!interactive}\n              data-populated={populated ? 'true' : 'false'}\n              title={interactive ? tab.label : tabUnlockHint(tab.id)}\n            >\n              <Icon size={12} style={{ marginRight: '4px', display: 'inline' }} />\n              {tab.label}\n            </button>\n          );\n        })}\n      </div>\n\n      <div className={`detail-content ${activeTab === 'video' ? 'detail-content-video' : ''}`.trim()}>\n        {renderContent()}\n      </div>\n\n      {/* Full-screen media viewer — opens on regular click of any\n          image card (cast / location / prop / storyboard). Chevrons,\n          arrow keys, and swipe step through siblings in the same tab. */}\n      <MediaLightbox\n        items={lightboxItems}\n        startIndex={lightboxIndex}\n        isOpen={lightboxOpen}\n        onClose={() => setLightboxOpen(false)}\n      />\n    </div>\n  );\n}\n","usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/ErrorBoundary.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/GrainOverlay.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/HelpMenu.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/HomeScreen.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/HowItWorksModal.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/IdeaContextReview.tsx","messages":[{"ruleId":"prefer-const","severity":2,"message":"'snapshot' is never reassigned. Use 'const' instead.","line":334,"column":11,"nodeType":"Identifier","messageId":"useConst","endLine":334,"endColumn":19,"fix":{"range":[10126,10156],"text":"const snapshot = createSnapshot;"}}],"suppressedMessages":[],"errorCount":1,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":1,"fixableWarningCount":0,"source":"import { useEffect, useMemo, useState, type DragEvent } from 'react';\nimport { toast } from 'sonner';\nimport { ChevronDown, MessageSquare, Plus, Upload } from 'lucide-react';\nimport API from '../services/api';\nimport { useMorpheusStore } from '../store';\nimport type { Entity, EntityType, SourceDocument } from '../types';\n\ntype EditableEntityType = Exclude<EntityType, 'cast_variant'>;\n\ninterface EntityForm {\n  name: string;\n  appearance: string;\n  description: string;\n}\n\ninterface DraftEntityForm extends EntityForm {\n  type: EditableEntityType;\n  imageFile: File | null;\n  imagePreview: string;\n}\n\ninterface StateDraft {\n  name: string;\n  description: string;\n}\n\ninterface StateChip {\n  tag: string;\n  label: string;\n  description: string;\n}\n\nconst EMPTY_FORM: EntityForm = {\n  name: '',\n  appearance: '',\n  description: '',\n};\n\nfunction recordValue(value: unknown): Record<string, unknown> {\n  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};\n}\n\nfunction stringValue(value: unknown): string {\n  if (typeof value === 'string') return value;\n  if (typeof value === 'number') return String(value);\n  if (Array.isArray(value)) return value.map((item) => String(item)).filter(Boolean).join(', ');\n  return '';\n}\n\nfunction slugValue(value: string): string {\n  const slug = value\n    .trim()\n    .toLowerCase()\n    .replace(/[^a-z0-9]+/g, '_')\n    .replace(/^_+|_+$/g, '');\n  return slug || `state_${Date.now()}`;\n}\n\nfunction entityMetadata(entity: Entity): Record<string, unknown> {\n  return recordValue(entity.metadata);\n}\n\nfunction entityAppearance(entity: Entity): string {\n  const metadata = entityMetadata(entity);\n  if (entity.type === 'cast') {\n    const identity = recordValue(metadata.identity);\n    return [\n      identity.head,\n      identity.eyes,\n      identity.hair,\n      identity.face,\n      identity.skin,\n      identity.build,\n      identity.stature,\n      identity.upperbody,\n      identity.lowerbody,\n    ].map(stringValue).filter(Boolean).join(' ');\n  }\n  if (entity.type === 'location') {\n    return [\n      metadata.size,\n      metadata.structures,\n      metadata.appearance,\n      metadata.views,\n    ].map(stringValue).filter(Boolean).join(' ');\n  }\n  return [\n    metadata.appearance,\n    metadata.use,\n    entity.description,\n  ].map(stringValue).filter(Boolean).join(' ');\n}\n\nfunction entityDescription(entity: Entity): string {\n  return entity.storySummary || entity.description || '';\n}\n\nfunction formForEntity(entity: Entity): EntityForm {\n  return {\n    name: entity.name || '',\n    appearance: entityAppearance(entity),\n    description: entityDescription(entity),\n  };\n}\n\nfunction entityTypeLabel(type: EditableEntityType): string {\n  if (type === 'cast') return 'Character';\n  if (type === 'location') return 'Location';\n  return 'Prop';\n}\n\nfunction metadataForForm(type: EditableEntityType, form: EntityForm): Record<string, unknown> {\n  if (type === 'cast') {\n    return {\n      appearance: form.appearance.trim(),\n      identity: {\n        head: form.appearance.trim(),\n      },\n      story_summary: form.description.trim(),\n    };\n  }\n  if (type === 'location') {\n    return {\n      appearance: form.appearance.trim(),\n      story_summary: form.description.trim(),\n    };\n  }\n  return {\n    appearance: form.appearance.trim(),\n    use: form.description.trim(),\n    story_summary: form.description.trim(),\n  };\n}\n\nfunction stateChipsForEntity(entity: Entity, allEntities: Entity[]): StateChip[] {\n  if (entity.type === 'cast') {\n    return (entity.stateVariants || []).map((variant) => ({\n      tag: variant.tag,\n      label: variant.tag.replace(/_/g, ' '),\n      description: variant.description || '',\n    }));\n  }\n  if (entity.type === 'location') {\n    return allEntities\n      .filter((candidate) => candidate.type === 'location' && stringValue(entityMetadata(candidate).parent_location_id) === entity.id)\n      .map((candidate) => ({\n        tag: candidate.id,\n        label: candidate.name,\n        description: entityDescription(candidate),\n      }));\n  }\n  const variants = recordValue(entityMetadata(entity).state_variants);\n  return Object.entries(variants).map(([tag, raw]) => {\n    const data = recordValue(raw);\n    return {\n      tag,\n      label: stringValue(data.name || data.state_tag || tag).replace(/_/g, ' '),\n      description: stringValue(data.description || data.appearance),\n    };\n  });\n}\n\nfunction applyImageFile(file: File | null, onApply: (file: File, preview: string) => void): void {\n  if (!file || !file.type.startsWith('image/')) return;\n  onApply(file, URL.createObjectURL(file));\n}\n\nfunction sourceDocumentLabel(document: SourceDocument): string {\n  const kb = document.size ? Math.max(1, Math.round(document.size / 1024)) : 0;\n  return kb ? `${document.name} · ${kb} KB` : document.name;\n}\n\nexport function IdeaContextReview() {\n  const {\n    currentProject,\n    creativeConcept,\n    entities,\n    hydrateWorkspace,\n    uploadEntityImage,\n    injectFocusToChat,\n  } = useMorpheusStore();\n  const [forms, setForms] = useState<Record<string, EntityForm>>({});\n  const [drafts, setDrafts] = useState<DraftEntityForm[]>([]);\n  const [isAddMenuOpen, setIsAddMenuOpen] = useState(false);\n  const [savingId, setSavingId] = useState<string | null>(null);\n  const [stateDrafts, setStateDrafts] = useState<Record<string, StateDraft | null>>({});\n  const [ideaDraft, setIdeaDraft] = useState('');\n\n  const baseEntities = useMemo(\n    () => entities.filter((entity) =>\n      entity.type !== 'cast_variant' &&\n      !stringValue(entityMetadata(entity).parent_location_id),\n    ) as Array<Entity & { type: EditableEntityType }>,\n    [entities],\n  );\n\n  useEffect(() => {\n    setForms((current) => {\n      let changed = false;\n      const next: Record<string, EntityForm> = {};\n      for (const entity of baseEntities) {\n        next[entity.id] = current[entity.id] || formForEntity(entity);\n        if (!current[entity.id]) changed = true;\n      }\n      if (Object.keys(current).length !== Object.keys(next).length) changed = true;\n      return changed ? next : current;\n    });\n  }, [baseEntities]);\n\n  const startingIdea = (creativeConcept?.synopsis || currentProject?.description || '').trim();\n  const sourceDocuments = creativeConcept?.sourceDocuments || [];\n\n  useEffect(() => {\n    setIdeaDraft(startingIdea);\n  }, [currentProject?.id, startingIdea]);\n\n  const updateForm = (entityId: string, key: keyof EntityForm, value: string) => {\n    setForms((current) => ({\n      ...current,\n      [entityId]: {\n        ...(current[entityId] || EMPTY_FORM),\n        [key]: value,\n      },\n    }));\n  };\n\n  const saveIdea = async () => {\n    if (!currentProject) return;\n    setSavingId('idea');\n    try {\n      const snapshot = await API.contextReview.saveIdea(currentProject.id, ideaDraft);\n      hydrateWorkspace(snapshot);\n    } catch (error) {\n      console.error('Context Review idea save failed:', error);\n      toast.error('Idea save failed');\n    } finally {\n      setSavingId(null);\n    }\n  };\n\n  const addDraft = (type: EditableEntityType) => {\n    setDrafts((current) => [\n      ...current,\n      {\n        type,\n        name: '',\n        appearance: '',\n        description: '',\n        imageFile: null,\n        imagePreview: '',\n      },\n    ]);\n    setIsAddMenuOpen(false);\n  };\n\n  const updateDraft = (index: number, key: keyof EntityForm, value: string) => {\n    setDrafts((current) => current.map((draft, draftIndex) =>\n      draftIndex === index ? { ...draft, [key]: value } : draft,\n    ));\n  };\n\n  const setDraftImage = (index: number, file: File, preview: string) => {\n    setDrafts((current) => current.map((draft, draftIndex) =>\n      draftIndex === index ? { ...draft, imageFile: file, imagePreview: preview } : draft,\n    ));\n  };\n\n  const handleExistingDrop = (event: DragEvent<HTMLLabelElement>, entity: Entity, label: string) => {\n    event.preventDefault();\n    const file = event.dataTransfer.files[0];\n    if (file) void uploadEntityReference(entity, file, label);\n  };\n\n  const handleDraftDrop = (event: DragEvent<HTMLLabelElement>, index: number) => {\n    event.preventDefault();\n    const file = event.dataTransfer.files[0];\n    applyImageFile(file, (imageFile, preview) => setDraftImage(index, imageFile, preview));\n  };\n\n  const uploadEntityReference = async (entity: Entity, file: File, label: string) => {\n    if (!currentProject) return;\n    setSavingId(`upload:${entity.id}`);\n    try {\n      const snapshot = await API.entities.uploadImage(currentProject.id, entity.id, file, label.trim() || entity.name);\n      if (snapshot.result) {\n        uploadEntityImage(entity.id, snapshot.result.imageUrl);\n      }\n      hydrateWorkspace(snapshot);\n    } catch (error) {\n      console.error('Context Review image upload failed:', error);\n      toast.error('Reference upload failed');\n    } finally {\n      setSavingId(null);\n    }\n  };\n\n  const saveEntity = async (entity: Entity & { type: EditableEntityType }) => {\n    if (!currentProject) return;\n    const form = forms[entity.id] || formForEntity(entity);\n    if (!form.name.trim()) {\n      toast.error('Name is required');\n      return;\n    }\n    setSavingId(`entity:${entity.id}`);\n    try {\n      const snapshot = await API.entities.update(currentProject.id, entity.id, {\n        name: form.name.trim(),\n        description: form.description.trim(),\n        metadata: metadataForForm(entity.type, form),\n      });\n      hydrateWorkspace(snapshot);\n    } catch (error) {\n      console.error('Context Review entity save failed:', error);\n      toast.error('Entity save failed');\n    } finally {\n      setSavingId(null);\n    }\n  };\n\n  const saveDraft = async (draft: DraftEntityForm, index: number) => {\n    if (!currentProject) return;\n    if (!draft.name.trim()) {\n      toast.error('Name is required');\n      return;\n    }\n    setSavingId(`draft:${index}`);\n    try {\n      const createSnapshot = await API.entities.create(currentProject.id, {\n        type: draft.type,\n        name: draft.name.trim(),\n        description: draft.description.trim(),\n        metadata: metadataForForm(draft.type, draft),\n      });\n      let snapshot = createSnapshot;\n      const created = createSnapshot.result;\n      if (draft.imageFile && created) {\n        const uploadSnapshot = await API.entities.uploadImage(currentProject.id, created.id, draft.imageFile, draft.name.trim());\n        if (uploadSnapshot.result) {\n          uploadEntityImage(created.id, uploadSnapshot.result.imageUrl);\n        }\n        hydrateWorkspace(uploadSnapshot);\n      } else {\n        hydrateWorkspace(snapshot);\n      }\n      setDrafts((current) => current.filter((_, draftIndex) => draftIndex !== index));\n    } catch (error) {\n      console.error('Context Review draft save failed:', error);\n      toast.error('Entity create failed');\n    } finally {\n      setSavingId(null);\n    }\n  };\n\n  const saveState = async (entity: Entity & { type: EditableEntityType }) => {\n    if (!currentProject) return;\n    const draft = stateDrafts[entity.id];\n    if (!draft?.name.trim()) {\n      toast.error('State name is required');\n      return;\n    }\n    const tag = slugValue(draft.name);\n    setSavingId(`state:${entity.id}`);\n    try {\n      if (entity.type === 'cast') {\n        const currentVariants = recordValue(entityMetadata(entity).state_variants);\n        const snapshot = await API.graph.updateNode(currentProject.id, 'cast', entity.id, {\n          state_variants: {\n            ...currentVariants,\n            [tag]: {\n              state_tag: tag,\n              description: draft.description.trim(),\n              derived_from: 'base',\n            },\n          },\n        });\n        hydrateWorkspace(snapshot);\n      } else if (entity.type === 'location') {\n        const snapshot = await API.entities.create(currentProject.id, {\n          type: 'location',\n          name: draft.name.trim(),\n          description: draft.description.trim(),\n          metadata: {\n            parent_location_id: entity.id,\n            story_summary: draft.description.trim(),\n            appearance: draft.description.trim(),\n          },\n        });\n        hydrateWorkspace(snapshot);\n      } else {\n        const currentVariants = recordValue(entityMetadata(entity).state_variants);\n        const snapshot = await API.graph.updateNode(currentProject.id, 'prop', entity.id, {\n          state_variants: {\n            ...currentVariants,\n            [tag]: {\n              state_tag: tag,\n              name: draft.name.trim(),\n              description: draft.description.trim(),\n              appearance: draft.description.trim(),\n              operation: '',\n            },\n          },\n        });\n        hydrateWorkspace(snapshot);\n      }\n      setStateDrafts((current) => ({ ...current, [entity.id]: null }));\n    } catch (error) {\n      console.error('Context Review state save failed:', error);\n      toast.error('State save failed');\n    } finally {\n      setSavingId(null);\n    }\n  };\n\n  const focusEntity = (entity: Entity) => {\n    injectFocusToChat({\n      type: entity.type,\n      id: entity.id,\n      name: entity.name,\n      context: `Idea item: ${entityDescription(entity)}`,\n      editSectionType: 'entity',\n      editEntityId: entity.id,\n    });\n  };\n\n  return (\n    <div className=\"idea-context-review\">\n      <section className=\"idea-context-summary\" aria-label=\"Idea\">\n        <div>\n          <span className=\"idea-context-kicker\">Source</span>\n          <h2>Idea</h2>\n        </div>\n        <div className=\"idea-context-input\">\n          <textarea\n            value={ideaDraft}\n            onChange={(event) => setIdeaDraft(event.target.value)}\n            placeholder=\"Starting idea or source notes\"\n            rows={4}\n          />\n          <button type=\"button\" onClick={() => void saveIdea()} disabled={savingId === 'idea'}>\n            Save idea\n          </button>\n        </div>\n        {sourceDocuments.length > 0 ? (\n          <div className=\"idea-source-documents\">\n            <div className=\"idea-source-documents-head\">\n              <span>Uploaded text</span>\n              <span>{sourceDocuments.length} file{sourceDocuments.length === 1 ? '' : 's'}</span>\n            </div>\n            <div className=\"idea-source-scroll\" tabIndex={0}>\n              {sourceDocuments.map((document) => (\n                <section key={document.path || document.name} className=\"idea-source-document\">\n                  <div className=\"idea-source-document-title\">{sourceDocumentLabel(document)}</div>\n                  <pre>{document.text}{document.truncated ? '\\n\\n[Preview truncated]' : ''}</pre>\n                </section>\n              ))}\n            </div>\n          </div>\n        ) : null}\n      </section>\n\n      <div className=\"idea-context-toolbar\">\n        <span>{baseEntities.length} story item{baseEntities.length === 1 ? '' : 's'}</span>\n        <div className=\"idea-add-menu\">\n          <button type=\"button\" className=\"idea-add-button\" onClick={() => setIsAddMenuOpen((open) => !open)}>\n            <Plus size={14} />\n            Add\n            <ChevronDown size={14} />\n          </button>\n          {isAddMenuOpen ? (\n            <div className=\"idea-add-menu-popover\">\n              <button type=\"button\" onClick={() => addDraft('cast')}>Character</button>\n              <button type=\"button\" onClick={() => addDraft('location')}>Location</button>\n              <button type=\"button\" onClick={() => addDraft('prop')}>Prop</button>\n            </div>\n          ) : null}\n        </div>\n      </div>\n\n      <div className=\"idea-entity-grid\">\n        {baseEntities.map((entity) => {\n          const form = forms[entity.id] || formForEntity(entity);\n          const states = stateChipsForEntity(entity, entities);\n          const stateDraft = stateDrafts[entity.id];\n          const imageUrl = entity.thumbnailUrl || entity.imageUrl || '';\n          return (\n            <article key={entity.id} className=\"idea-entity-card\">\n              <label\n                className={`idea-image-drop ${imageUrl ? 'has-image' : ''}`}\n                onDragOver={(event) => event.preventDefault()}\n                onDrop={(event) => handleExistingDrop(event, entity, form.name)}\n              >\n                {imageUrl ? <img src={imageUrl} alt={form.name || entity.name} /> : <Upload size={20} />}\n                <input\n                  type=\"file\"\n                  accept=\"image/png,image/jpeg,image/webp,image/*\"\n                  onChange={(event) => {\n                    const file = event.currentTarget.files?.[0];\n                    if (file) void uploadEntityReference(entity, file, form.name);\n                    event.currentTarget.value = '';\n                  }}\n                />\n              </label>\n              <div className=\"idea-entity-fields\">\n                <div className=\"idea-entity-card-head\">\n                  <span>{entityTypeLabel(entity.type)}</span>\n                  <button type=\"button\" title=\"Focus Morpheus on this entity\" onClick={() => focusEntity(entity)}>\n                    <MessageSquare size={14} />\n                  </button>\n                </div>\n                <input\n                  value={form.name}\n                  onChange={(event) => updateForm(entity.id, 'name', event.target.value)}\n                  placeholder=\"Name\"\n                />\n                <textarea\n                  value={form.appearance}\n                  onChange={(event) => updateForm(entity.id, 'appearance', event.target.value)}\n                  placeholder=\"Appearance\"\n                  rows={3}\n                />\n                <textarea\n                  value={form.description}\n                  onChange={(event) => updateForm(entity.id, 'description', event.target.value)}\n                  placeholder=\"Description\"\n                  rows={3}\n                />\n                <div className=\"idea-state-row\">\n                  {states.map((state) => (\n                    <span key={state.tag} title={state.description}>{state.label}</span>\n                  ))}\n                  <button\n                    type=\"button\"\n                    onClick={() => setStateDrafts((current) => ({\n                      ...current,\n                      [entity.id]: current[entity.id] ? null : { name: '', description: '' },\n                    }))}\n                  >\n                    <Plus size={12} />\n                    state\n                  </button>\n                </div>\n                {stateDraft ? (\n                  <div className=\"idea-state-editor\">\n                    <input\n                      value={stateDraft.name}\n                      onChange={(event) => setStateDrafts((current) => ({\n                        ...current,\n                        [entity.id]: { ...(current[entity.id] || { name: '', description: '' }), name: event.target.value },\n                      }))}\n                      placeholder=\"State name\"\n                    />\n                    <input\n                      value={stateDraft.description}\n                      onChange={(event) => setStateDrafts((current) => ({\n                        ...current,\n                        [entity.id]: { ...(current[entity.id] || { name: '', description: '' }), description: event.target.value },\n                      }))}\n                      placeholder=\"State description\"\n                    />\n                    <button type=\"button\" onClick={() => void saveState(entity)} disabled={savingId === `state:${entity.id}`}>\n                      Save\n                    </button>\n                  </div>\n                ) : null}\n                <button type=\"button\" className=\"idea-save-button\" onClick={() => void saveEntity(entity)} disabled={savingId === `entity:${entity.id}`}>\n                  Save\n                </button>\n              </div>\n            </article>\n          );\n        })}\n\n        {drafts.map((draft, index) => (\n          <article key={`draft-${index}`} className=\"idea-entity-card is-draft\">\n            <label\n              className={`idea-image-drop ${draft.imagePreview ? 'has-image' : ''}`}\n              onDragOver={(event) => event.preventDefault()}\n              onDrop={(event) => handleDraftDrop(event, index)}\n            >\n              {draft.imagePreview ? <img src={draft.imagePreview} alt={draft.name || 'Draft entity'} /> : <Upload size={20} />}\n              <input\n                type=\"file\"\n                accept=\"image/png,image/jpeg,image/webp,image/*\"\n                onChange={(event) => {\n                  const file = event.currentTarget.files?.[0] || null;\n                  applyImageFile(file, (imageFile, preview) => setDraftImage(index, imageFile, preview));\n                  event.currentTarget.value = '';\n                }}\n              />\n            </label>\n            <div className=\"idea-entity-fields\">\n              <div className=\"idea-entity-card-head\">\n                <span>{entityTypeLabel(draft.type)}</span>\n              </div>\n              <input value={draft.name} onChange={(event) => updateDraft(index, 'name', event.target.value)} placeholder=\"Name\" />\n              <textarea value={draft.appearance} onChange={(event) => updateDraft(index, 'appearance', event.target.value)} placeholder=\"Appearance\" rows={3} />\n              <textarea value={draft.description} onChange={(event) => updateDraft(index, 'description', event.target.value)} placeholder=\"Description\" rows={3} />\n              <button type=\"button\" className=\"idea-save-button\" onClick={() => void saveDraft(draft, index)} disabled={savingId === `draft:${index}`}>\n                Save\n              </button>\n            </div>\n          </article>\n        ))}\n      </div>\n    </div>\n  );\n}\n","usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/InvitationPage.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/LeftPanel.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/LoadingScreen.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/MainStage.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/MediaImage.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/MediaLightbox.tsx","messages":[{"ruleId":"react-hooks/set-state-in-effect","severity":2,"message":"Error: Calling setState synchronously within an effect can trigger cascading renders\n\nEffects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:\n* Update external systems with the latest state from React.\n* Subscribe for updates from some external system, calling setState in a callback function when external state changes.\n\nCalling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).\n\n/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/MediaLightbox.tsx:40:7\n  38 |   useEffect(() => {\n  39 |     if (isOpen) {\n> 40 |       setIndex(Math.max(0, Math.min(startIndex, items.length - 1)));\n     |       ^^^^^^^^ Avoid calling setState() directly within an effect\n  41 |     }\n  42 |   }, [isOpen, startIndex, items.length]);\n  43 |","line":40,"column":7,"nodeType":null,"endLine":40,"endColumn":15}],"suppressedMessages":[],"errorCount":1,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"source":"import { useCallback, useEffect, useRef, useState } from 'react';\nimport { ChevronLeft, ChevronRight, X } from 'lucide-react';\n\n/**\n * Full-screen media viewer modal — used by Storyboard, Cast, Location,\n * and Props tabs.\n *\n * Behavior:\n *  - Click any image card → opens here at the right index\n *  - Chevron L/R buttons OR Arrow Left/Right keys OR swipe to navigate\n *  - Esc or backdrop click closes\n *  - The grid background stays visible behind the dim backdrop so the\n *    user remembers which view they came from.\n */\n\nexport interface LightboxItem {\n  id: string;\n  name: string;\n  imageUrl?: string | null;\n  /** Optional subtitle line (e.g. \"Cast — Mei (hair_untied)\"). */\n  subtitle?: string;\n}\n\ninterface MediaLightboxProps {\n  items: LightboxItem[];\n  startIndex: number;\n  isOpen: boolean;\n  onClose(): void;\n}\n\nconst SWIPE_THRESHOLD_PX = 50;\n\nexport function MediaLightbox({ items, startIndex, isOpen, onClose }: MediaLightboxProps) {\n  const [index, setIndex] = useState(startIndex);\n  const touchStartRef = useRef<{ x: number; y: number } | null>(null);\n\n  // Reset index when the caller opens with a different start.\n  useEffect(() => {\n    if (isOpen) {\n      setIndex(Math.max(0, Math.min(startIndex, items.length - 1)));\n    }\n  }, [isOpen, startIndex, items.length]);\n\n  const goPrev = useCallback(() => {\n    setIndex((i) => (i <= 0 ? items.length - 1 : i - 1));\n  }, [items.length]);\n\n  const goNext = useCallback(() => {\n    setIndex((i) => (i >= items.length - 1 ? 0 : i + 1));\n  }, [items.length]);\n\n  // Keyboard nav — arrow keys + Esc. Bound only while open so it\n  // doesn't fight the rest of the studio's hotkeys.\n  useEffect(() => {\n    if (!isOpen) return;\n    const handler = (e: KeyboardEvent) => {\n      if (e.key === 'Escape') {\n        e.preventDefault();\n        onClose();\n      } else if (e.key === 'ArrowLeft') {\n        e.preventDefault();\n        goPrev();\n      } else if (e.key === 'ArrowRight') {\n        e.preventDefault();\n        goNext();\n      }\n    };\n    window.addEventListener('keydown', handler);\n    return () => window.removeEventListener('keydown', handler);\n  }, [isOpen, goPrev, goNext, onClose]);\n\n  if (!isOpen || items.length === 0) return null;\n  const item = items[Math.max(0, Math.min(index, items.length - 1))];\n\n  return (\n    <div\n      role=\"dialog\"\n      aria-modal=\"true\"\n      aria-label={`Media viewer — ${item.name}`}\n      onClick={onClose}\n      onTouchStart={(e) => {\n        const t = e.touches[0];\n        touchStartRef.current = { x: t.clientX, y: t.clientY };\n      }}\n      onTouchEnd={(e) => {\n        const start = touchStartRef.current;\n        touchStartRef.current = null;\n        if (!start) return;\n        const t = e.changedTouches[0];\n        const dx = t.clientX - start.x;\n        const dy = t.clientY - start.y;\n        // Horizontal swipe wins only when it dominates vertical motion.\n        if (Math.abs(dx) > SWIPE_THRESHOLD_PX && Math.abs(dx) > Math.abs(dy)) {\n          if (dx > 0) {\n            goPrev();\n          } else {\n            goNext();\n          }\n        }\n      }}\n      style={{\n        position: 'fixed',\n        inset: 0,\n        zIndex: 9000,\n        background: 'rgba(0, 0, 0, 0.85)',\n        backdropFilter: 'blur(2px)',\n        display: 'flex',\n        alignItems: 'center',\n        justifyContent: 'center',\n      }}\n    >\n      {/* Close (X) — top-right */}\n      <button\n        type=\"button\"\n        aria-label=\"Close media viewer\"\n        onClick={(e) => {\n          e.stopPropagation();\n          onClose();\n        }}\n        style={{\n          position: 'absolute',\n          top: 16,\n          right: 16,\n          width: 40,\n          height: 40,\n          borderRadius: 20,\n          border: 'none',\n          background: 'rgba(255,255,255,0.08)',\n          color: '#fff',\n          cursor: 'pointer',\n          display: 'flex',\n          alignItems: 'center',\n          justifyContent: 'center',\n        }}\n      >\n        <X size={18} />\n      </button>\n\n      {/* Prev chevron */}\n      {items.length > 1 ? (\n        <button\n          type=\"button\"\n          aria-label=\"Previous\"\n          onClick={(e) => {\n            e.stopPropagation();\n            goPrev();\n          }}\n          style={{\n            position: 'absolute',\n            left: 16,\n            top: '50%',\n            transform: 'translateY(-50%)',\n            width: 48,\n            height: 48,\n            borderRadius: 24,\n            border: 'none',\n            background: 'rgba(255,255,255,0.1)',\n            color: '#fff',\n            cursor: 'pointer',\n            display: 'flex',\n            alignItems: 'center',\n            justifyContent: 'center',\n          }}\n        >\n          <ChevronLeft size={24} />\n        </button>\n      ) : null}\n\n      {/* Image area — clicks here don't propagate to the backdrop close */}\n      <div\n        onClick={(e) => e.stopPropagation()}\n        style={{\n          maxWidth: '92vw',\n          maxHeight: '88vh',\n          display: 'flex',\n          flexDirection: 'column',\n          alignItems: 'center',\n          gap: 12,\n        }}\n      >\n        {item.imageUrl ? (\n          <img\n            src={item.imageUrl}\n            alt={item.name}\n            draggable={false}\n            style={{\n              maxWidth: '92vw',\n              maxHeight: '78vh',\n              objectFit: 'contain',\n              borderRadius: 4,\n              boxShadow: '0 12px 36px rgba(0,0,0,0.6)',\n            }}\n          />\n        ) : (\n          <div\n            style={{\n              width: '60vw',\n              height: '40vh',\n              display: 'flex',\n              alignItems: 'center',\n              justifyContent: 'center',\n              color: 'rgba(255,255,255,0.45)',\n              fontSize: 14,\n              border: '1px dashed rgba(255,255,255,0.15)',\n              borderRadius: 6,\n            }}\n          >\n            No image yet\n          </div>\n        )}\n        <div\n          style={{\n            color: 'rgba(255,255,255,0.85)',\n            fontSize: 13,\n            textAlign: 'center',\n            display: 'flex',\n            flexDirection: 'column',\n            gap: 2,\n          }}\n        >\n          <strong style={{ fontSize: 14, fontWeight: 600 }}>{item.name}</strong>\n          {item.subtitle ? <span style={{ opacity: 0.65 }}>{item.subtitle}</span> : null}\n          <span style={{ opacity: 0.55, fontSize: 11, marginTop: 4 }}>\n            {index + 1} of {items.length} · ← / → to navigate · Esc to close\n          </span>\n        </div>\n      </div>\n\n      {/* Next chevron */}\n      {items.length > 1 ? (\n        <button\n          type=\"button\"\n          aria-label=\"Next\"\n          onClick={(e) => {\n            e.stopPropagation();\n            goNext();\n          }}\n          style={{\n            position: 'absolute',\n            right: 16,\n            top: '50%',\n            transform: 'translateY(-50%)',\n            width: 48,\n            height: 48,\n            borderRadius: 24,\n            border: 'none',\n            background: 'rgba(255,255,255,0.1)',\n            color: '#fff',\n            cursor: 'pointer',\n            display: 'flex',\n            alignItems: 'center',\n            justifyContent: 'center',\n          }}\n        >\n          <ChevronRight size={24} />\n        </button>\n      ) : null}\n    </div>\n  );\n}\n","usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/MobileAgentChat.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/MobileDetailView.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/MobileTimelineTray.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/MorpheusLogo.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/Navigation.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/NewsMorePage.tsx","messages":[{"ruleId":"react-hooks/set-state-in-effect","severity":2,"message":"Error: Calling setState synchronously within an effect can trigger cascading renders\n\nEffects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:\n* Update external systems with the latest state from React.\n* Subscribe for updates from some external system, calling setState in a callback function when external state changes.\n\nCalling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).\n\n/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/NewsMorePage.tsx:164:5\n  162 |     const controller = new AbortController();\n  163 |     let active = true;\n> 164 |     setLoading(true);\n      |     ^^^^^^^^^^ Avoid calling setState() directly within an effect\n  165 |     fetchPublishedNewsMorePosts(controller.signal)\n  166 |       .then((nextPosts) => {\n  167 |         if (active) setPosts(nextPosts);","line":164,"column":5,"nodeType":null,"endLine":164,"endColumn":15}],"suppressedMessages":[],"errorCount":1,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"source":"import { useEffect, useMemo, useState } from 'react';\nimport { ArrowLeft, ExternalLink, Mail, Sparkles } from 'lucide-react';\nimport {\n  fetchPublishedNewsMorePosts,\n  formatNewsPostDate,\n  sanitizeEmbeddedHtml,\n  type NewsMorePost,\n} from '../lib/newsMore';\nimport { formatRoleLabel } from '../lib/permissions';\nimport type { AuthViewerState } from '../types/auth';\n\ninterface NewsMorePageProps {\n  viewer: AuthViewerState;\n  supportEmail: string;\n  onBack(): void;\n  onOpenLanding(): void;\n}\n\nconst FALLBACK_POSTS: NewsMorePost[] = [\n  {\n    id: 'pipeline-notes',\n    title: 'Pipeline notes are moving into cleaner manifest checkpoints.',\n    eyebrow: 'Pipeline',\n    summary:\n      'Recent work centers on parser-tolerant graph creation, smoother recovery, and fewer interrupted gates between script and media.',\n    body_html:\n      '<div class=\"news-mini-orbit\"><span></span><span></span><span></span><strong>Graph checks stay visible while output keeps moving.</strong></div>',\n    code_block: '',\n    code_language: 'html',\n    status: 'published',\n    featured: true,\n    sort_order: 10,\n    published_at: null,\n    created_at: null,\n    updated_at: null,\n  },\n  {\n    id: 'reference-images',\n    title: 'Reference image handling is being tightened across cast, locations, and props.',\n    eyebrow: 'Creative tools',\n    summary:\n      'Uploaded references, generated references, covers, and frame outputs are being tuned to stay easier to audit.',\n    body_html: '',\n    code_block: '',\n    code_language: 'html',\n    status: 'published',\n    featured: false,\n    sort_order: 20,\n    published_at: null,\n    created_at: null,\n    updated_at: null,\n  },\n];\n\ninterface DigestItem {\n  label: string;\n  text: string;\n}\n\nfunction plainTextFromHtml(html: string): string {\n  const source = String(html || '');\n  if (!source.trim()) return '';\n  if (typeof DOMParser !== 'undefined') {\n    const doc = new DOMParser().parseFromString(source, 'text/html');\n    return (doc.body.textContent || '').replace(/\\s+/g, ' ').trim();\n  }\n  return source.replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();\n}\n\nfunction classifyDigestItem(text: string): string {\n  const lower = text.toLowerCase();\n  if (lower.includes('news') || lower.includes('page') || lower.includes('surface')) return 'Surface';\n  if (lower.includes('setup') || lower.includes('review') || lower.includes('screen') || lower.includes('ui')) return 'Interface';\n  if (lower.includes('script') || lower.includes('dialogue') || lower.includes('shot')) return 'Script';\n  if (lower.includes('pipeline') || lower.includes('stage') || lower.includes('parser') || lower.includes('graph')) return 'Pipeline';\n  if (lower.includes('prompt') || lower.includes('cast') || lower.includes('reference')) return 'References';\n  if (lower.includes('cover') || lower.includes('media') || lower.includes('image')) return 'Media';\n  if (lower.includes('console') || lower.includes('report') || lower.includes('migration')) return 'Team console';\n  return 'Update';\n}\n\nfunction compactDigestText(text: string): string {\n  const clean = text.replace(/\\s+/g, ' ').trim();\n  if (clean.length <= 168) return clean;\n  return `${clean.slice(0, 165).trim()}...`;\n}\n\nfunction extractDigestItems(html: string): DigestItem[] {\n  const source = String(html || '').trim();\n  if (!source) return [];\n\n  const items: string[] = [];\n  if (typeof DOMParser !== 'undefined') {\n    const doc = new DOMParser().parseFromString(source, 'text/html');\n    doc.querySelectorAll('li').forEach((node) => {\n      const text = (node.textContent || '').replace(/\\s+/g, ' ').trim();\n      if (text) items.push(text);\n    });\n  } else {\n    const matches = source.matchAll(/<li[^>]*>(.*?)<\\/li>/gis);\n    for (const match of matches) {\n      const text = plainTextFromHtml(match[1]);\n      if (text) items.push(text);\n    }\n  }\n\n  return items.slice(0, 8).map((text) => ({\n    label: classifyDigestItem(text),\n    text: compactDigestText(text),\n  }));\n}\n\nfunction EmbeddedPostBlock({ post, featured = false }: { post: NewsMorePost; featured?: boolean }) {\n  const safeBody = sanitizeEmbeddedHtml(post.body_html);\n  const safeCode = sanitizeEmbeddedHtml(post.code_block);\n  const isLiveCode = ['html', 'svg'].includes((post.code_language || '').toLowerCase());\n  const digestItems = extractDigestItems(safeBody);\n  const showBodyArtifact = safeBody && digestItems.length === 0;\n\n  return (\n    <>\n      {digestItems.length > 0 ? (\n        <div className={`news-more-change-list ${featured ? 'is-featured' : ''}`}>\n          {digestItems.map((item, index) => (\n            <div className=\"news-more-change-item\" key={`${item.label}-${index}`}>\n              <span>{item.label}</span>\n              <p>{item.text}</p>\n            </div>\n          ))}\n        </div>\n      ) : null}\n      {showBodyArtifact ? (\n        <div\n          className=\"news-more-post-html\"\n          dangerouslySetInnerHTML={{ __html: safeBody }}\n        />\n      ) : null}\n      {post.code_block ? (\n        isLiveCode ? (\n          <div\n            className=\"news-more-post-code-live\"\n            dangerouslySetInnerHTML={{ __html: safeCode }}\n          />\n        ) : (\n          <details className=\"news-more-tech-note\">\n            <summary>Technical note</summary>\n            <pre className=\"news-more-post-code\">\n              <code>{post.code_block}</code>\n            </pre>\n          </details>\n        )\n      ) : null}\n    </>\n  );\n}\n\nexport function NewsMorePage({ viewer, supportEmail, onBack, onOpenLanding }: NewsMorePageProps) {\n  const [posts, setPosts] = useState<NewsMorePost[]>([]);\n  const [loading, setLoading] = useState(true);\n\n  useEffect(() => {\n    const controller = new AbortController();\n    let active = true;\n    setLoading(true);\n    fetchPublishedNewsMorePosts(controller.signal)\n      .then((nextPosts) => {\n        if (active) setPosts(nextPosts);\n      })\n      .catch(() => {\n        if (active) setPosts([]);\n      })\n      .finally(() => {\n        if (active) setLoading(false);\n      });\n    return () => {\n      active = false;\n      controller.abort();\n    };\n  }, []);\n\n  const renderedPosts = useMemo(\n    () => (posts.length > 0 ? posts : FALLBACK_POSTS),\n    [posts],\n  );\n  const featured = renderedPosts.find((post) => post.featured) ?? renderedPosts[0] ?? null;\n\n  return (\n    <main className=\"news-more-shell\">\n      <section className=\"news-more-hero\">\n        <img src=\"/timeline-02.jpg\" alt=\"\" aria-hidden=\"true\" />\n        <div className=\"news-more-hero-shade\" />\n        <nav className=\"news-more-nav\" aria-label=\"News and More navigation\">\n          <button type=\"button\" className=\"news-more-nav-btn\" onClick={onBack}>\n            <ArrowLeft size={16} />\n            Project selection\n          </button>\n          <button type=\"button\" className=\"news-more-nav-btn\" onClick={onOpenLanding}>\n            <ExternalLink size={16} />\n            Landing\n          </button>\n        </nav>\n        <div className=\"news-more-hero-copy\">\n          <span className=\"news-more-kicker\">News & More</span>\n          <h1>What changed, what to look for.</h1>\n          <p>\n            Short release notes for features touched, behavior changes, and practical updates\n            that affect your next project pass.\n          </p>\n          <div className=\"news-more-hero-actions\">\n            <span className=\"news-more-role\">\n              <Sparkles size={14} />\n              {formatRoleLabel(viewer.role)}\n            </span>\n            <a className=\"news-more-support\" href={`mailto:${supportEmail}`}>\n              <Mail size={14} />\n              Contact support\n            </a>\n          </div>\n        </div>\n      </section>\n\n      <section className=\"news-more-content\">\n        {featured ? (\n          <article className=\"news-more-featured\">\n            <div>\n              <span className=\"news-more-kicker\">{featured.eyebrow}</span>\n              <h2>{featured.title}</h2>\n              <p>{featured.summary}</p>\n              <span className=\"news-more-date\">{formatNewsPostDate(featured)}</span>\n            </div>\n            <EmbeddedPostBlock post={featured} featured />\n          </article>\n        ) : null}\n\n        <div className=\"news-more-grid\">\n          {renderedPosts.map((post) => (\n            <article className=\"news-more-post-card\" key={post.id}>\n              <div className=\"news-more-post-card-head\">\n                <span>{post.eyebrow}</span>\n                <em>{formatNewsPostDate(post)}</em>\n              </div>\n              <h3>{post.title}</h3>\n              <p>{post.summary}</p>\n              <EmbeddedPostBlock post={post} />\n            </article>\n          ))}\n        </div>\n\n        {loading ? <p className=\"news-more-loading\">Loading latest posts…</p> : null}\n      </section>\n    </main>\n  );\n}\n","usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/OnboardingWizard.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/OutlineSectionBlocks.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/PageLoader.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/ParticleField.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/ProjectWorkspace.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/SceneOutlineCard.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/ShotListView.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/StagingBlockMap.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/TeamConsoleWorkspace.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/TimelineBar.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/TimelinePanel.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/TutorialOverlay.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/VideoExportWizard.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/WorkerActivity.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/WorkerOverlay.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/team-console/MembersHub.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/team-console/NewsMoreHub.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/team-console/OperationsHub.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/team-console/ProjectsHub.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/team-console/ReportsHub.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/team-console/RequestsHub.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/team-console/SystemHealthHub.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/team-console/TrialsHub.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/team-console/UsageHub.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/ui/sonner.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/components/workerActivityState.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/config.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/hooks/index.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/hooks/useAdaptivePolling.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/hooks/useBackend.ts","messages":[{"ruleId":"react-hooks/exhaustive-deps","severity":1,"message":"React Hook useCallback has a missing dependency: 'hydrateWorkspace'. Either include it or remove the dependency array.","line":297,"column":6,"nodeType":"ArrayExpression","endLine":297,"endColumn":17,"suggestions":[{"desc":"Update the dependencies array to be: [hydrateWorkspace, projectId]","fix":{"range":[8572,8583],"text":"[hydrateWorkspace, projectId]"}}]},{"ruleId":"react-hooks/exhaustive-deps","severity":1,"message":"React Hook useCallback has a missing dependency: 'hydrateWorkspace'. Either include it or remove the dependency array.","line":315,"column":6,"nodeType":"ArrayExpression","endLine":315,"endColumn":17,"suggestions":[{"desc":"Update the dependencies array to be: [hydrateWorkspace, projectId]","fix":{"range":[9201,9212],"text":"[hydrateWorkspace, projectId]"}}]},{"ruleId":"react-hooks/exhaustive-deps","severity":1,"message":"React Hook useCallback has a missing dependency: 'hydrateWorkspace'. Either include it or remove the dependency array.","line":330,"column":6,"nodeType":"ArrayExpression","endLine":330,"endColumn":17,"suggestions":[{"desc":"Update the dependencies array to be: [hydrateWorkspace, projectId]","fix":{"range":[9687,9698],"text":"[hydrateWorkspace, projectId]"}}]},{"ruleId":"react-hooks/exhaustive-deps","severity":1,"message":"React Hook useCallback has an unnecessary dependency: 'hydrateWorkspace'. Either exclude it or remove the dependency array.","line":371,"column":6,"nodeType":"ArrayExpression","endLine":371,"endColumn":35,"suggestions":[{"desc":"Update the dependencies array to be: [projectId]","fix":{"range":[10974,11003],"text":"[projectId]"}}]},{"ruleId":"react-hooks/exhaustive-deps","severity":1,"message":"React Hook useCallback has an unnecessary dependency: 'hydrateWorkspace'. Either exclude it or remove the dependency array.","line":384,"column":6,"nodeType":"ArrayExpression","endLine":384,"endColumn":35,"suggestions":[{"desc":"Update the dependencies array to be: [projectId]","fix":{"range":[11345,11374],"text":"[projectId]"}}]}],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":5,"fixableErrorCount":0,"fixableWarningCount":0,"source":"// Backend Integration Hooks for Morpheus\n// Provides React hooks for all backend operations\n\nimport { useState, useEffect, useCallback } from 'react';\nimport { useMorpheusStore } from '../store';\nimport API, { wsService } from '../services/api';\nimport type {\n  Project,\n  CreativeConcept,\n  SkeletonPlan,\n  Entity,\n  StoryboardFrame,\n  TimelineFrame,\n  DialogueBlock,\n  WorkerStatus,\n  VideoExport,\n  AgentMessage,\n} from '../types';\n\n// ============================================================================\n// useProjects - Project management hook\n// ============================================================================\n\nexport function useProjects() {\n  const [projects, setProjects] = useState<Project[]>([]);\n  const [isLoading, setIsLoading] = useState(false);\n  const [error, setError] = useState<string | null>(null);\n\n  const fetchProjects = useCallback(async () => {\n    setIsLoading(true);\n    setError(null);\n    try {\n      const data = await API.projects.list();\n      setProjects(data);\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to fetch projects');\n    } finally {\n      setIsLoading(false);\n    }\n  }, []);\n\n  const createProject = useCallback(async (name: string, description: string) => {\n    setIsLoading(true);\n    try {\n      const project = await API.projects.create({ name, description });\n      setProjects((prev) => [project, ...prev]);\n      return project;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to create project');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, []);\n\n  const deleteProject = useCallback(async (id: string) => {\n    setIsLoading(true);\n    try {\n      await API.projects.delete(id);\n      setProjects((prev) => prev.filter((p) => p.id !== id));\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to delete project');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, []);\n\n  const duplicateProject = useCallback(async (id: string) => {\n    setIsLoading(true);\n    try {\n      const project = await API.projects.duplicate(id);\n      setProjects((prev) => [project, ...prev]);\n      return project;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to duplicate project');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, []);\n\n  useEffect(() => {\n    fetchProjects();\n  }, [fetchProjects]);\n\n  return {\n    projects,\n    isLoading,\n    error,\n    fetchProjects,\n    createProject,\n    deleteProject,\n    duplicateProject,\n  };\n}\n\n// ============================================================================\n// useCreativeConcept - Creative concept management\n// ============================================================================\n\nexport function useCreativeConcept(projectId: string | null) {\n  const [concept, setConcept] = useState<CreativeConcept | null>(null);\n  const [isLoading, setIsLoading] = useState(false);\n  const [error, setError] = useState<string | null>(null);\n\n  const fetchConcept = useCallback(async () => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const data = await API.concept.get(projectId);\n      setConcept(data);\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to fetch concept');\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  const setCreativeConcept = useCallback(async (data: Parameters<typeof API.concept.set>[1]) => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const result = await API.concept.set(projectId, data);\n      setConcept(result);\n      return result;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to set concept');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  const uploadSourceFile = useCallback(async (file: File) => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const result = await API.concept.uploadFile(projectId, file);\n      return result;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to upload file');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  useEffect(() => {\n    fetchConcept();\n  }, [fetchConcept]);\n\n  return {\n    concept,\n    isLoading,\n    error,\n    fetchConcept,\n    setCreativeConcept,\n    uploadSourceFile,\n  };\n}\n\n// ============================================================================\n// useSkeleton - Skeleton plan management\n// ============================================================================\n\nexport function useSkeleton(projectId: string | null) {\n  const [skeleton, setSkeleton] = useState<SkeletonPlan | null>(null);\n  const [isLoading, setIsLoading] = useState(false);\n  const [error, setError] = useState<string | null>(null);\n\n  const fetchSkeleton = useCallback(async () => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const data = await API.skeleton.get(projectId);\n      setSkeleton(data);\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to fetch skeleton');\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  const generateSkeleton = useCallback(async () => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const job = await API.skeleton.generate(projectId);\n      return job;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to generate skeleton');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  const approveSkeleton = useCallback(async () => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      await API.skeleton.approve(projectId);\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to approve skeleton');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  const requestEdit = useCallback(async (feedback: string) => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const data = await API.skeleton.requestEdit(projectId, feedback);\n      setSkeleton(data);\n      return data;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to request edit');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  const updateScene = useCallback(async (sceneId: string, updates: Parameters<typeof API.skeleton.updateScene>[2]) => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const data = await API.skeleton.updateScene(projectId, sceneId, updates);\n      setSkeleton(data);\n      return data;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to update scene');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  useEffect(() => {\n    fetchSkeleton();\n  }, [fetchSkeleton]);\n\n  return {\n    skeleton,\n    isLoading,\n    error,\n    fetchSkeleton,\n    generateSkeleton,\n    approveSkeleton,\n    requestEdit,\n    updateScene,\n  };\n}\n\n// ============================================================================\n// useEntities - Entity management (Cast, Locations, Props)\n// ============================================================================\n\nexport function useEntities(projectId: string | null) {\n  const hydrateWorkspace = useMorpheusStore((state) => state.hydrateWorkspace);\n  const [entities, setEntities] = useState<Entity[]>([]);\n  const [isLoading, setIsLoading] = useState(false);\n  const [error, setError] = useState<string | null>(null);\n\n  const fetchEntities = useCallback(async () => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const data = await API.entities.list(projectId);\n      setEntities(data);\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to fetch entities');\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  const createEntity = useCallback(async (data: Omit<Entity, 'id' | 'status'>) => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const snapshot = await API.entities.create(projectId, data);\n      hydrateWorkspace(snapshot);\n      const entity = snapshot.result;\n      if (!entity) return undefined;\n      setEntities((prev) => [...prev, entity]);\n      return entity;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to create entity');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  const updateEntity = useCallback(async (entityId: string, updates: Partial<Entity>) => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const snapshot = await API.entities.update(projectId, entityId, updates);\n      hydrateWorkspace(snapshot);\n      const entity = snapshot.result;\n      if (!entity) return undefined;\n      setEntities((prev) => prev.map((e) => (e.id === entityId ? entity : e)));\n      return entity;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to update entity');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  const deleteEntity = useCallback(async (entityId: string) => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const snapshot = await API.entities.delete(projectId, entityId);\n      hydrateWorkspace(snapshot);\n      setEntities((prev) => prev.filter((e) => e.id !== entityId));\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to delete entity');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  const uploadImage = useCallback(async (entityId: string, file: File) => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const snapshot = await API.entities.uploadImage(projectId, entityId, file);\n      hydrateWorkspace(snapshot);\n      const result = snapshot.result;\n      if (!result) return undefined;\n      setEntities((prev) =>\n        prev.map((e) =>\n          e.id === entityId ? { ...e, imageUrl: result.imageUrl, status: 'complete' } : e\n        )\n      );\n      return result;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to upload image');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [hydrateWorkspace, projectId]);\n\n  const generateImage = useCallback(async (entityId: string) => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const result = await API.entities.generateImage(projectId, entityId);\n      setEntities((prev) =>\n        prev.map((e) =>\n          e.id === entityId ? { ...e, imageUrl: result.imageUrl, status: 'complete' } : e\n        )\n      );\n      return result;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to generate image');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [hydrateWorkspace, projectId]);\n\n  const generateAllImages = useCallback(async () => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      await API.entities.generateAll(projectId);\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to generate images');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [hydrateWorkspace, projectId]);\n\n  useEffect(() => {\n    fetchEntities();\n  }, [fetchEntities]);\n\n  return {\n    entities,\n    isLoading,\n    error,\n    fetchEntities,\n    createEntity,\n    updateEntity,\n    deleteEntity,\n    uploadImage,\n    generateImage,\n    generateAllImages,\n  };\n}\n\n// ============================================================================\n// useStoryboard - Storyboard management\n// ============================================================================\n\nexport function useStoryboard(projectId: string | null) {\n  const hydrateWorkspace = useMorpheusStore((state) => state.hydrateWorkspace);\n  const [frames, setFrames] = useState<StoryboardFrame[]>([]);\n  const [isLoading, setIsLoading] = useState(false);\n  const [error, setError] = useState<string | null>(null);\n\n  const fetchStoryboard = useCallback(async () => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const data = await API.storyboard.get(projectId);\n      setFrames(data);\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to fetch storyboard');\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  const generateStoryboard = useCallback(async () => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const snapshot = await API.storyboard.generate(projectId);\n      hydrateWorkspace(snapshot);\n      const data = snapshot.results || snapshot.storyboardFrames;\n      setFrames(data);\n      return data;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to generate storyboard');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [hydrateWorkspace, projectId]);\n\n  const approveStoryboard = useCallback(async () => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const snapshot = await API.storyboard.approve(projectId);\n      hydrateWorkspace(snapshot);\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to approve storyboard');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [hydrateWorkspace, projectId]);\n\n  const updateFrame = useCallback(async (frameId: string, updates: Parameters<typeof API.storyboard.updateFrame>[2]) => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const frame = await API.storyboard.updateFrame(projectId, frameId, updates);\n      setFrames((prev) => prev.map((f) => (f.id === frameId ? frame : f)));\n      return frame;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to update frame');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  const regenerateFrame = useCallback(async (frameId: string) => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const frame = await API.storyboard.regenerateFrame(projectId, frameId);\n      setFrames((prev) => prev.map((f) => (f.id === frameId ? frame : f)));\n      return frame;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to regenerate frame');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  const uploadFrame = useCallback(async (frameId: string, file: File) => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const snapshot = await API.storyboard.uploadFrame(projectId, frameId, file);\n      hydrateWorkspace(snapshot);\n      const result = snapshot.result;\n      if (!result) return undefined;\n      setFrames((prev) =>\n        prev.map((f) =>\n          f.id === frameId ? { ...f, imageUrl: result.imageUrl } : f\n        )\n      );\n      return result;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to upload frame');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [hydrateWorkspace, projectId]);\n\n  useEffect(() => {\n    fetchStoryboard();\n  }, [fetchStoryboard]);\n\n  return {\n    frames,\n    isLoading,\n    error,\n    fetchStoryboard,\n    generateStoryboard,\n    approveStoryboard,\n    updateFrame,\n    regenerateFrame,\n    uploadFrame,\n  };\n}\n\n// ============================================================================\n// useTimeline - Timeline management\n// ============================================================================\n\nexport function useTimeline(projectId: string | null) {\n  const hydrateWorkspace = useMorpheusStore((state) => state.hydrateWorkspace);\n  const [frames, setFrames] = useState<TimelineFrame[]>([]);\n  const [dialogue, setDialogue] = useState<DialogueBlock[]>([]);\n  const [isLoading, setIsLoading] = useState(false);\n  const [error, setError] = useState<string | null>(null);\n\n  const fetchTimeline = useCallback(async () => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const [framesData, dialogueData] = await Promise.all([\n        API.timeline.getFrames(projectId),\n        API.timeline.getDialogue(projectId),\n      ]);\n      setFrames(framesData);\n      setDialogue(dialogueData);\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to fetch timeline');\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  const generateFrames = useCallback(async () => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const snapshot = await API.timeline.generate(projectId);\n      hydrateWorkspace(snapshot);\n      const data = snapshot.results || snapshot.timelineFrames;\n      setFrames(data);\n      return data;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to generate frames');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [hydrateWorkspace, projectId]);\n\n  const approveTimeline = useCallback(async () => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const snapshot = await API.timeline.approve(projectId);\n      hydrateWorkspace(snapshot);\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to approve timeline');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [hydrateWorkspace, projectId]);\n\n  const updateFrame = useCallback(async (frameId: string, updates: Parameters<typeof API.timeline.updateFrame>[2]) => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const snapshot = await API.timeline.updateFrame(projectId, frameId, updates);\n      hydrateWorkspace(snapshot);\n      const frame = snapshot.result;\n      if (!frame) return undefined;\n      setFrames((prev) => prev.map((f) => (f.id === frameId ? frame : f)));\n      return frame;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to update frame');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [hydrateWorkspace, projectId]);\n\n  const regenerateFrame = useCallback(async (frameId: string) => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const snapshot = await API.timeline.regenerateFrame(projectId, frameId);\n      hydrateWorkspace(snapshot);\n      const frame = snapshot.result;\n      if (!frame) return undefined;\n      setFrames((prev) => prev.map((f) => (f.id === frameId ? frame : f)));\n      return frame;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to regenerate frame');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [hydrateWorkspace, projectId]);\n\n  const removeFrame = useCallback(async (frameId: string) => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const snapshot = await API.timeline.removeFrame(projectId, frameId);\n      hydrateWorkspace(snapshot);\n      setFrames((prev) => prev.filter((f) => f.id !== frameId));\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to remove frame');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [hydrateWorkspace, projectId]);\n\n  const expandFrame = useCallback(async (frameId: string, direction: 'before' | 'after') => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const snapshot = await API.timeline.expandFrame(projectId, frameId, direction);\n      hydrateWorkspace(snapshot);\n      const newFrames = snapshot.results || [];\n      setFrames((prev) => [...prev, ...newFrames]);\n      return newFrames;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to expand frame');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [hydrateWorkspace, projectId]);\n\n  const updateDialogue = useCallback(async (dialogueId: string, updates: Parameters<typeof API.timeline.updateDialogue>[2]) => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const snapshot = await API.timeline.updateDialogue(projectId, dialogueId, updates);\n      hydrateWorkspace(snapshot);\n      const block = snapshot.result;\n      if (!block) return undefined;\n      setDialogue((prev) => prev.map((d) => (d.id === dialogueId ? block : d)));\n      return block;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to update dialogue');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [hydrateWorkspace, projectId]);\n\n  useEffect(() => {\n    fetchTimeline();\n  }, [fetchTimeline]);\n\n  return {\n    frames,\n    dialogue,\n    isLoading,\n    error,\n    fetchTimeline,\n    generateFrames,\n    approveTimeline,\n    updateFrame,\n    regenerateFrame,\n    removeFrame,\n    expandFrame,\n    updateDialogue,\n  };\n}\n\n// ============================================================================\n// useVideo - Video generation\n// ============================================================================\n\nexport function useVideo(projectId: string | null) {\n  const [exports, setExports] = useState<VideoExport[]>([]);\n  const [activeJob, setActiveJob] = useState<string | null>(null);\n  const [jobProgress, setJobProgress] = useState(0);\n  const [isLoading, setIsLoading] = useState(false);\n  const [error, setError] = useState<string | null>(null);\n\n  const fetchExports = useCallback(async () => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const data = await API.video.getExports(projectId);\n      setExports(data);\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to fetch exports');\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  const generateVideo = useCallback(async (options: Parameters<typeof API.video.generate>[1] = {}) => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const { jobId } = await API.video.generate(projectId, options);\n      setActiveJob(jobId);\n      setJobProgress(0);\n      return jobId;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to start generation');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  const checkJobStatus = useCallback(async (jobId: string) => {\n    try {\n      const status = await API.video.getJobStatus(jobId);\n      setJobProgress(status.progress);\n      if (status.status === 'completed') {\n        setActiveJob(null);\n        fetchExports();\n      }\n      return status;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to check status');\n      throw err;\n    }\n  }, [fetchExports]);\n\n  const deleteExport = useCallback(async (exportId: string) => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      await API.video.deleteExport(projectId, exportId);\n      setExports((prev) => prev.filter((e) => e.id !== exportId));\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to delete export');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  useEffect(() => {\n    fetchExports();\n  }, [fetchExports]);\n\n  return {\n    exports,\n    activeJob,\n    jobProgress,\n    isLoading,\n    error,\n    fetchExports,\n    generateVideo,\n    checkJobStatus,\n    deleteExport,\n  };\n}\n\n// ============================================================================\n// useAgentChat - Agent chat integration\n// ============================================================================\n\nexport function useAgentChat(projectId: string | null) {\n  const [messages, setMessages] = useState<AgentMessage[]>([]);\n  const [isTyping, setIsTyping] = useState(false);\n  const [isLoading, setIsLoading] = useState(false);\n  const [error, setError] = useState<string | null>(null);\n\n  const fetchHistory = useCallback(async () => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const { messages } = await API.chat.getHistory(projectId);\n      setMessages(messages);\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to fetch history');\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  const sendMessage = useCallback(async (\n    content: string,\n    focusTarget?: { type: string; id: string; name: string; context?: string; editSectionType?: string; editEntityId?: string }\n  ) => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const { response } = await API.chat.sendMessage(projectId, { content, focusTarget });\n      setMessages((prev) => [...prev, response]);\n      return response;\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to send message');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  const setFocus = useCallback(async (focus: { type: string; id: string; name: string; context?: string; editSectionType?: string; editEntityId?: string } | null) => {\n    if (!projectId) return;\n    try {\n      await API.chat.setFocus(projectId, focus);\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to set focus');\n    }\n  }, [projectId]);\n\n  const clearChat = useCallback(async () => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      await API.chat.clear(projectId);\n      setMessages([]);\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to clear chat');\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  useEffect(() => {\n    fetchHistory();\n  }, [fetchHistory]);\n\n  return {\n    messages,\n    isTyping,\n    isLoading,\n    error,\n    fetchHistory,\n    sendMessage,\n    setFocus,\n    clearChat,\n    setIsTyping,\n  };\n}\n\n// ============================================================================\n// useWorkers - Worker status monitoring\n// ============================================================================\n\nexport function useWorkers(projectId: string | null) {\n  const [workers, setWorkers] = useState<WorkerStatus[]>([]);\n  const [isLoading, setIsLoading] = useState(false);\n  const [error, setError] = useState<string | null>(null);\n\n  const fetchWorkers = useCallback(async () => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      const data = await API.workers.getStatus(projectId);\n      setWorkers(data);\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to fetch workers');\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  const cancelWorker = useCallback(async (workerId: string) => {\n    setIsLoading(true);\n    try {\n      await API.workers.cancel(workerId);\n      setWorkers((prev) => prev.filter((w) => w.id !== workerId));\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to cancel worker');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, []);\n\n  const cancelAllWorkers = useCallback(async () => {\n    if (!projectId) return;\n    setIsLoading(true);\n    try {\n      await API.workers.cancelAll(projectId);\n      setWorkers([]);\n    } catch (err) {\n      setError(err instanceof Error ? err.message : 'Failed to cancel workers');\n      throw err;\n    } finally {\n      setIsLoading(false);\n    }\n  }, [projectId]);\n\n  useEffect(() => {\n    fetchWorkers();\n  }, [fetchWorkers]);\n\n  return {\n    workers,\n    isLoading,\n    error,\n    fetchWorkers,\n    cancelWorker,\n    cancelAllWorkers,\n    setWorkers,\n  };\n}\n\n// ============================================================================\n// useWebSocket - Real-time WebSocket connection\n// ============================================================================\n\nexport function useWebSocket(projectId: string | null) {\n  const [socketConnected, setSocketConnected] = useState(false);\n  const [workers, setWorkers] = useState<WorkerStatus[]>([]);\n  const [videoProgress, setVideoProgress] = useState<{ jobId: string; progress: number } | null>(null);\n\n  useEffect(() => {\n    if (!projectId) {\n      wsService.disconnect();\n      return;\n    }\n\n    wsService.connect(projectId);\n\n    const unsubConnected = wsService.on('connected', () => setSocketConnected(true));\n    const unsubDisconnected = wsService.on('disconnected', () => setSocketConnected(false));\n\n    const unsubWorkerUpdate = wsService.on<WorkerStatus>('worker_update', (worker) => {\n      setWorkers((prev) => {\n        const index = prev.findIndex((w) => w.id === worker.id);\n        if (index >= 0) {\n          const updated = [...prev];\n          updated[index] = worker;\n          return updated;\n        }\n        return [...prev, worker];\n      });\n    });\n\n    const unsubWorkerComplete = wsService.on<{ workerId: string }>('worker_complete', ({ workerId }) => {\n      setWorkers((prev) => prev.filter((w) => w.id !== workerId));\n    });\n\n    const unsubVideoProgress = wsService.on<{ jobId: string; progress: number }>('video_progress', (data) => {\n      setVideoProgress(data);\n    });\n\n    const unsubVideoComplete = wsService.on<{ jobId: string }>('video_complete', ({ jobId }) => {\n      if (videoProgress?.jobId === jobId) {\n        setVideoProgress(null);\n      }\n    });\n\n    const unsubAgentTyping = wsService.on<{ isTyping: boolean }>('agent_typing', (_data) => {\n      void _data; // Can be used to show typing indicator\n    });\n\n    const unsubAgentMessage = wsService.on<AgentMessage>('agent_message', (_msg) => {\n      void _msg; // Handle incoming agent messages\n    });\n\n    return () => {\n      unsubConnected();\n      unsubDisconnected();\n      unsubWorkerUpdate();\n      unsubWorkerComplete();\n      unsubVideoProgress();\n      unsubVideoComplete();\n      unsubAgentTyping();\n      unsubAgentMessage();\n    };\n  }, [projectId, videoProgress?.jobId]);\n\n  return {\n    isConnected: Boolean(projectId) && socketConnected,\n    workers,\n    videoProgress,\n  };\n}\n\n// ============================================================================\n// useProjectSync - Full project synchronization with backend\n// ============================================================================\n\nexport function useProjectSync(projectId: string | null) {\n  const store = useMorpheusStore();\n  const { isConnected, workers: wsWorkers } = useWebSocket(projectId);\n\n  const projects = useProjects();\n  const concept = useCreativeConcept(projectId);\n  const skeleton = useSkeleton(projectId);\n  const entities = useEntities(projectId);\n  const storyboard = useStoryboard(projectId);\n  const timeline = useTimeline(projectId);\n  const video = useVideo(projectId);\n  const chat = useAgentChat(projectId);\n  const workers = useWorkers(projectId);\n\n  // Sync WebSocket workers with hook workers\n  useEffect(() => {\n    if (wsWorkers.length > 0) {\n      workers.setWorkers(wsWorkers);\n    }\n  }, [wsWorkers, workers]);\n\n  // Update store when data changes\n  useEffect(() => {\n    if (concept.concept) {\n      store.setCreativeConcept(concept.concept);\n    }\n  }, [concept.concept, store]);\n\n  useEffect(() => {\n    if (skeleton.skeleton) {\n      store.setSkeletonPlan(skeleton.skeleton);\n    }\n  }, [skeleton.skeleton, store]);\n\n  useEffect(() => {\n    if (entities.entities.length > 0) {\n      // Sync entities to store\n    }\n  }, [entities.entities]);\n\n  useEffect(() => {\n    if (storyboard.frames.length > 0) {\n      store.setStoryboardFrames(storyboard.frames);\n    }\n  }, [storyboard.frames, store]);\n\n  useEffect(() => {\n    if (timeline.frames.length > 0) {\n      // Sync timeline to store\n    }\n  }, [timeline.frames]);\n\n  return {\n    isConnected,\n    projects,\n    concept,\n    skeleton,\n    entities,\n    storyboard,\n    timeline,\n    video,\n    chat,\n    workers,\n  };\n}\n","usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/hooks/useCheckpointActions.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/hooks/useInViewport.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/hooks/useLongPress.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/hooks/useTime.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/hooks/useWindowSize.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/hooks/useWorkspaceRefresh.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/lib/auth.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/lib/authRoutes.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/lib/authSecurity.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/lib/dialogueDisplay.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/lib/imageBlobCache.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/lib/newsMore.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/lib/permissions.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/lib/pipelineDisplay.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/lib/projectTabs.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/lib/scriptFormatter.ts","messages":[{"ruleId":"prefer-const","severity":2,"message":"'cleaned' is never reassigned. Use 'const' instead.","line":73,"column":9,"nodeType":"Identifier","messageId":"useConst","endLine":73,"endColumn":16,"fix":{"range":[3048,3154],"text":"const cleaned = rawLine.replace(beatCameraRe, (m) =>\n      m.replace(/\\[camera:\\s*[^\\]]+\\]\\s*/i, ''),\n    );"}}],"suppressedMessages":[],"errorCount":1,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":1,"fixableWarningCount":0,"source":"import type { DialogueBlock, StoryboardFrame } from '../types';\n\n// Denoises creative_output.md into a readable, traditional-script\n// surface for the studio's Script tab.\n//\n// What the raw file carries (and we strip):\n//   • ///CAST: / ///LOCATION: / ///LOCATION_DIR: / ///PROP: / ///SCENE: /\n//     ///SCENE_STAGING: / ///FRAME_CONTRACT: / ///FRAME: tag-prefixed\n//     metadata lines that the cc_parser consumes.\n//   • Per-frame `/// cast:... | cam:... | looking_at:...` strip headers\n//     that prefix each prose paragraph.\n//   • Long pipe-prefixed field lists (composition.shot, environment.lighting,\n//     directing.dramatic_purpose, cast.<id>.emotion, etc.) — the FRAME_CONTRACT\n//     continuation rows. Anything starting with `|` and carrying a `key: value`\n//     or `key=value` shape.\n//   • Audit / construction-spec section headers (\"Identified Entities\",\n//     \"Per-Scene Construction Specs\", \"Source anchors\") and their bodies\n//     up to the next ## header.\n//\n// What we keep:\n//   • Story premise / Arc summary / Thematic through-lines headers + prose\n//   • Beat narration (\"1. [camera: north] Dolly walks in easy and warm...\")\n//   • Free-running prose paragraphs between the tag blocks\n//\n// Dialogue blocks (when present in the workspace snapshot) get spliced in\n// after the matching scene heading in standard centered-script format:\n//\n//     CHARACTER NAME\n//     What they say.\n//\nexport function denoiseScript(\n  raw: string | null | undefined,\n  dialogueBlocks: DialogueBlock[] = [],\n  storyboardFrames: StoryboardFrame[] = [],\n): string {\n  if (!raw) return '';\n\n  const lines = raw.split('\\n');\n  const out: string[] = [];\n  let lastWasBlank = true;\n  // Skip-block stack for noisy section headers — true while we're inside\n  // a \"## Identified Entities\" / \"## Per-Scene Construction Specs\" / etc.\n  // block. Cleared when a new ## header arrives.\n  let skipSection = false;\n\n  const sectionSkipRe =\n    /^##\\s+(?:[A-Z]\\.\\s+)?(Identified Entities|Per-Scene Construction|Source anchors|Audit trail|Character Roster|Location Roster|Prop Roster)/i;\n  const tagLineRe = /^\\s*\\/\\/\\//; // ///CAST: / ///FRAME_CONTRACT: / etc.\n  const fieldRowRe = /^\\s*\\|\\s*[\\w.]+\\s*[:=]/; // continuation field rows\n  const beatCameraRe = /^\\s*\\d+\\.\\s*\\[camera:\\s*[^\\]]+\\]\\s*/i;\n\n  for (const rawLine of lines) {\n    const trimmed = rawLine.trim();\n\n    // New section header — reset the skip flag, then decide whether to\n    // skip THIS section.\n    if (/^##\\s+/.test(trimmed)) {\n      skipSection = sectionSkipRe.test(trimmed);\n      if (skipSection) continue;\n      // Keep the section heading itself for prose-friendly sections\n      // (Story Foundation, etc.) — push and move on.\n      out.push(rawLine);\n      lastWasBlank = false;\n      continue;\n    }\n\n    if (skipSection) continue;\n    if (tagLineRe.test(trimmed)) continue;\n    if (fieldRowRe.test(trimmed)) continue;\n\n    // Beats often start with \"1. [camera: north] \" — drop the camera\n    // bracket so the line reads like a beat (\"1. Dolly walks in easy...\").\n    let cleaned = rawLine.replace(beatCameraRe, (m) =>\n      m.replace(/\\[camera:\\s*[^\\]]+\\]\\s*/i, ''),\n    );\n\n    // Drop the warning-bell density header — it's an internal audit note,\n    // not script content.\n    if (/^⚠\\s*source-density-warning/i.test(trimmed)) continue;\n\n    if (!cleaned.trim()) {\n      if (!lastWasBlank) out.push('');\n      lastWasBlank = true;\n      continue;\n    }\n    lastWasBlank = false;\n    out.push(cleaned);\n  }\n\n  let prose = out.join('\\n').trim();\n\n  // Splice dialogue blocks in after the matching scene heading. Match\n  // dialogue.startFrame against scene-heading regex; when no scene\n  // heading is found, append at the end.\n  if (dialogueBlocks.length > 0) {\n    const dialogueByScene = groupDialogueByScene(dialogueBlocks);\n    prose = injectDialogue(prose, dialogueByScene);\n  }\n\n  // Mirror the storyboard tab: every frame's sequence + shot type +\n  // description belongs in the script too. The user reads this surface\n  // as the canonical \"what does this scene look like\" — withholding\n  // the per-frame beats here would force them to flip tabs to follow\n  // the action.\n  if (storyboardFrames.length > 0) {\n    prose = injectStoryboard(prose, storyboardFrames);\n  }\n\n  return prose;\n}\n\nfunction groupDialogueByScene(\n  blocks: DialogueBlock[],\n): Map<string, DialogueBlock[]> {\n  const byScene = new Map<string, DialogueBlock[]>();\n  for (const block of blocks) {\n    // Dialogue blocks don't carry an explicit scene id; fall back to a\n    // synthetic key by ordered startFrame so we can append in chronological\n    // order if no scene mapping exists.\n    const key = `__order__`;\n    const list = byScene.get(key) || [];\n    list.push(block);\n    byScene.set(key, list);\n  }\n  // Sort by startFrame so dialogue lands in the same chronological order\n  // as the timeline.\n  for (const list of byScene.values()) {\n    list.sort((a, b) => a.startFrame - b.startFrame);\n  }\n  return byScene;\n}\n\nfunction formatDialogueLine(block: DialogueBlock): string {\n  const character = (block.character || 'CHARACTER').toUpperCase();\n  const text = (block.text || '').trim();\n  if (!text) return '';\n  return `\\n    ${character}\\n${text}\\n`;\n}\n\nfunction injectDialogue(\n  prose: string,\n  dialogueByScene: Map<string, DialogueBlock[]>,\n): string {\n  // Without a per-scene mapping (current backend), append the full\n  // dialogue track at the end under a clearly labelled section so it\n  // still reads as a script extension rather than vanishing.\n  const all = dialogueByScene.get('__order__') || [];\n  if (all.length === 0) return prose;\n\n  const dialogueText = all.map(formatDialogueLine).filter(Boolean).join('\\n');\n  if (!dialogueText.trim()) return prose;\n  return `${prose}\\n\\n## Dialogue\\n${dialogueText}`;\n}\n\nfunction injectStoryboard(prose: string, frames: StoryboardFrame[]): string {\n  // Group frames by scene id so the script reads scene-by-scene the\n  // same way the storyboard tab presents them. Within each scene the\n  // frames are ordered by sequence number — same ordering the\n  // storyboard grid uses.\n  const byScene = new Map<string, StoryboardFrame[]>();\n  for (const frame of frames) {\n    const key = frame.sceneId || '__unsorted__';\n    const list = byScene.get(key) || [];\n    list.push(frame);\n    byScene.set(key, list);\n  }\n\n  const sceneIds = Array.from(byScene.keys()).sort((a, b) => {\n    if (a === '__unsorted__') return 1;\n    if (b === '__unsorted__') return -1;\n    return a.localeCompare(b, undefined, { numeric: true });\n  });\n\n  const sceneBlocks: string[] = [];\n  for (const sceneId of sceneIds) {\n    const list = (byScene.get(sceneId) || []).slice().sort(\n      (a, b) => a.sequence - b.sequence,\n    );\n    if (list.length === 0) continue;\n    const sceneHeading =\n      sceneId === '__unsorted__'\n        ? 'Storyboard frames'\n        : `Scene ${sceneId.replace(/^scene_?/i, '').replace(/_/g, ' ')}`;\n    const frameLines = list.map((frame) => {\n      const shot = (frame.shotType || '').replace(/_/g, ' ').trim();\n      const seq = `Frame ${frame.sequence}`;\n      const head = shot ? `${seq} · ${shot}` : seq;\n      const body = (frame.description || '').trim();\n      return body ? `**${head}**\\n${body}` : `**${head}**`;\n    });\n    sceneBlocks.push(`### ${sceneHeading}\\n\\n${frameLines.join('\\n\\n')}`);\n  }\n\n  if (sceneBlocks.length === 0) return prose;\n  return `${prose}\\n\\n## Storyboard\\n\\n${sceneBlocks.join('\\n\\n')}`;\n}\n","usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/lib/tabSync.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/lib/teamConsoleApi.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/main.tsx","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/services/api.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/services/bridge.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/services/index.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/store/index.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/types/auth.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/types/bridge.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/src/types/index.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/tailwind.config.js","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]},{"filePath":"/home/ubuntu/repos/morpheuse-wire/apps/morpheus-studio/vite.config.ts","messages":[],"suppressedMessages":[],"errorCount":0,"fatalErrorCount":0,"warningCount":0,"fixableErrorCount":0,"fixableWarningCount":0,"usedDeprecatedRules":[]}]
+```
+
+## `.test-logs/screenwire-runtime.log`
+
+```
+{"ts": "2026-05-07T00:27:30.530211+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "gateway", "message": "otel_configure_failed error=No module named 'observability'"}
+{"ts": "2026-05-07T00:27:30.720466+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "py.warnings", "message": "/home/ubuntu/repos/morpheuse-wire/web_gateway.py:2397: DeprecationWarning: \n        on_event is deprecated, use lifespan event handlers instead.\n\n        Read more about it in the\n        [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).\n        \n  @app.on_event(\"startup\")\n"}
+{"ts": "2026-05-07T00:27:30.721812+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "py.warnings", "message": "/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/fastapi/applications.py:4495: DeprecationWarning: \n        on_event is deprecated, use lifespan event handlers instead.\n\n        Read more about it in the\n        [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).\n        \n  return self.router.on_event(event_type)\n"}
+{"ts": "2026-05-07T00:27:30.722174+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "py.warnings", "message": "/home/ubuntu/repos/morpheuse-wire/web_gateway.py:2506: DeprecationWarning: \n        on_event is deprecated, use lifespan event handlers instead.\n\n        Read more about it in the\n        [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).\n        \n  @app.on_event(\"shutdown\")\n"}
+{"ts": "2026-05-07T00:27:30.722641+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "py.warnings", "message": "/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/fastapi/applications.py:4495: DeprecationWarning: \n        on_event is deprecated, use lifespan event handlers instead.\n\n        Read more about it in the\n        [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).\n        \n  return self.router.on_event(event_type)\n"}
+{"ts": "2026-05-07T00:27:30.980306+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "graph.cc_parser", "message": "cc_parser: 2 cast | 2 locations | 1 props | 1 scenes | 1 frames | 1 dialogue | 7 edges | 0 errors | 0 warnings"}
+{"ts": "2026-05-07T00:27:30.992499+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "graph.cc_parser", "message": "cc_parser: 2 cast | 1 locations | 1 props | 1 scenes | 1 frames | 0 dialogue | 5 edges | 0 errors | 0 warnings"}
+{"ts": "2026-05-07T00:27:31.016319+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "graph.cc_parser", "message": "cc_parser: 1 cast | 1 locations | 0 props | 1 scenes | 1 frames | 0 dialogue | 3 edges | 0 errors | 0 warnings"}
+{"ts": "2026-05-07T00:27:31.025822+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "graph.cc_parser", "message": "cc_parser: 1 cast | 1 locations | 1 props | 1 scenes | 1 frames | 0 dialogue | 4 edges | 0 errors | 0 warnings"}
+{"ts": "2026-05-07T00:27:31.099359+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "graph.phase2_node_rep", "message": "phase2_node_rep test_tier checkpoint wave 1: 2 missing / 0 completed (0 reused from disk)"}
+{"ts": "2026-05-07T00:27:31.100266+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "graph.phase2_node_rep", "message": "phase2_node_rep test_tier checkpoint repush: 1 nodes still missing"}
+{"ts": "2026-05-07T00:27:31.100753+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "graph.phase2_node_rep", "message": "phase2_node_rep test_tier checkpoint wave 2: 1 missing / 1 completed (0 reused from disk)"}
+{"ts": "2026-05-07T00:27:31.121645+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "graph.cc_parser", "message": "cc_parser: 2 cast | 1 locations | 1 props | 1 scenes | 2 frames | 1 dialogue | 12 edges | 0 errors | 0 warnings"}
+{"ts": "2026-05-07T00:27:31.138141+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "graph.phase2_node_rep", "message": "phase2_node_rep repaired missing individual cast declaration(s): cast_zane"}
+{"ts": "2026-05-07T00:27:31.138771+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "graph.phase2_node_rep", "message": "phase2_node_rep ignored aggregate cast reference(s): cast_all, cast_reporters"}
+{"ts": "2026-05-07T00:27:31.261538+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind \"HTTP/1.1 409 Conflict\""}
+{"ts": "2026-05-07T00:27:31.264292+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "screenwire-runtime", "message": "Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409", "event": "supabase_request_failed", "fields": {"method": "POST", "path": "/rest/v1/screenwire_project_graph_snapshots", "status_code": 409, "attempts": 1, "response_preview": "{\"code\":\"23503\",\"details\":\"Key (project_id)=(test_asset_validation_does_not0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}", "params": {"on_conflict": "project_id,snapshot_kind"}, "json_keys": ["graph", "graph_checksum", "metadata", "project_id", "snapshot_kind", "updated_at"]}, "project_id": "test_asset_validation_does_not0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409"}
+{"ts": "2026-05-07T00:27:31.266350+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "SupabasePersistence", "message": "graph_snapshot_sync_failed", "event": "graph_snapshot_sync_failed", "fields": {"reason": "graph_store_save"}, "project_id": "test_asset_validation_does_not0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 2900, in _runner\n    await persistence.upsert_graph_snapshot(project_dir, reason=reason)\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 817, in upsert_graph_snapshot\n    rows = await self.upsert_rows(SCREENWIRE_GRAPH_SNAPSHOTS_TABLE, payload, on_conflict=\"project_id,snapshot_kind\")\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 641, in upsert_rows\n    response = await self._request(\n               ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 601, in _request\n    raise RuntimeError(\nRuntimeError: Supabase request failed: POST /rest/v1/screenwire_project_graph_snapshots -> 409 {\"code\":\"23503\",\"details\":\"Key (project_id)=(test_asset_validation_does_not0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}"}
+{"ts": "2026-05-07T00:27:31.268447+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind \"HTTP/1.1 409 Conflict\""}
+{"ts": "2026-05-07T00:27:31.269894+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "screenwire-runtime", "message": "Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409", "event": "supabase_request_failed", "fields": {"method": "POST", "path": "/rest/v1/screenwire_project_graph_snapshots", "status_code": 409, "attempts": 1, "response_preview": "{\"code\":\"23503\",\"details\":\"Key (project_id)=(test_attach_entity_image_marks0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}", "params": {"on_conflict": "project_id,snapshot_kind"}, "json_keys": ["graph", "graph_checksum", "metadata", "project_id", "snapshot_kind", "updated_at"]}, "project_id": "test_attach_entity_image_marks0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409"}
+{"ts": "2026-05-07T00:27:31.271918+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "SupabasePersistence", "message": "graph_snapshot_sync_failed", "event": "graph_snapshot_sync_failed", "fields": {"reason": "graph_store_save"}, "project_id": "test_attach_entity_image_marks0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 2900, in _runner\n    await persistence.upsert_graph_snapshot(project_dir, reason=reason)\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 817, in upsert_graph_snapshot\n    rows = await self.upsert_rows(SCREENWIRE_GRAPH_SNAPSHOTS_TABLE, payload, on_conflict=\"project_id,snapshot_kind\")\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 641, in upsert_rows\n    response = await self._request(\n               ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 601, in _request\n    raise RuntimeError(\nRuntimeError: Supabase request failed: POST /rest/v1/screenwire_project_graph_snapshots -> 409 {\"code\":\"23503\",\"details\":\"Key (project_id)=(test_attach_entity_image_marks0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}"}
+{"ts": "2026-05-07T00:27:31.273860+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind \"HTTP/1.1 409 Conflict\""}
+{"ts": "2026-05-07T00:27:31.275414+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "screenwire-runtime", "message": "Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409", "event": "supabase_request_failed", "fields": {"method": "POST", "path": "/rest/v1/screenwire_project_graph_snapshots", "status_code": 409, "attempts": 1, "response_preview": "{\"code\":\"23503\",\"details\":\"Key (project_id)=(test_asset_validation_does_not0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}", "params": {"on_conflict": "project_id,snapshot_kind"}, "json_keys": ["graph", "graph_checksum", "metadata", "project_id", "snapshot_kind", "updated_at"]}, "project_id": "test_asset_validation_does_not0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409"}
+{"ts": "2026-05-07T00:27:31.277387+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "SupabasePersistence", "message": "graph_snapshot_sync_failed", "event": "graph_snapshot_sync_failed", "fields": {"reason": "graph_store_save"}, "project_id": "test_asset_validation_does_not0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 2900, in _runner\n    await persistence.upsert_graph_snapshot(project_dir, reason=reason)\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 817, in upsert_graph_snapshot\n    rows = await self.upsert_rows(SCREENWIRE_GRAPH_SNAPSHOTS_TABLE, payload, on_conflict=\"project_id,snapshot_kind\")\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 641, in upsert_rows\n    response = await self._request(\n               ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 601, in _request\n    raise RuntimeError(\nRuntimeError: Supabase request failed: POST /rest/v1/screenwire_project_graph_snapshots -> 409 {\"code\":\"23503\",\"details\":\"Key (project_id)=(test_asset_validation_does_not0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}"}
+{"ts": "2026-05-07T00:27:31.343596+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind \"HTTP/1.1 409 Conflict\""}
+{"ts": "2026-05-07T00:27:31.344975+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "screenwire-runtime", "message": "Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409", "event": "supabase_request_failed", "fields": {"method": "POST", "path": "/rest/v1/screenwire_project_graph_snapshots", "status_code": 409, "attempts": 1, "response_preview": "{\"code\":\"23503\",\"details\":\"Key (project_id)=(test_prompt_nodes_drive_refere0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}", "params": {"on_conflict": "project_id,snapshot_kind"}, "json_keys": ["graph", "graph_checksum", "metadata", "project_id", "snapshot_kind", "updated_at"]}, "project_id": "test_prompt_nodes_drive_refere0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409"}
+{"ts": "2026-05-07T00:27:31.346920+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "SupabasePersistence", "message": "graph_snapshot_sync_failed", "event": "graph_snapshot_sync_failed", "fields": {"reason": "graph_store_save"}, "project_id": "test_prompt_nodes_drive_refere0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 2900, in _runner\n    await persistence.upsert_graph_snapshot(project_dir, reason=reason)\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 817, in upsert_graph_snapshot\n    rows = await self.upsert_rows(SCREENWIRE_GRAPH_SNAPSHOTS_TABLE, payload, on_conflict=\"project_id,snapshot_kind\")\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 641, in upsert_rows\n    response = await self._request(\n               ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 601, in _request\n    raise RuntimeError(\nRuntimeError: Supabase request failed: POST /rest/v1/screenwire_project_graph_snapshots -> 409 {\"code\":\"23503\",\"details\":\"Key (project_id)=(test_prompt_nodes_drive_refere0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}"}
+{"ts": "2026-05-07T00:27:31.399313+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind \"HTTP/1.1 409 Conflict\""}
+{"ts": "2026-05-07T00:27:31.401633+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "screenwire-runtime", "message": "Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409", "event": "supabase_request_failed", "fields": {"method": "POST", "path": "/rest/v1/screenwire_project_graph_snapshots", "status_code": 409, "attempts": 1, "response_preview": "{\"code\":\"23503\",\"details\":\"Key (project_id)=(test_attach_entity_image_marks0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}", "params": {"on_conflict": "project_id,snapshot_kind"}, "json_keys": ["graph", "graph_checksum", "metadata", "project_id", "snapshot_kind", "updated_at"]}, "project_id": "test_attach_entity_image_marks0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409"}
+{"ts": "2026-05-07T00:27:31.404076+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "SupabasePersistence", "message": "graph_snapshot_sync_failed", "event": "graph_snapshot_sync_failed", "fields": {"reason": "graph_store_save"}, "project_id": "test_attach_entity_image_marks0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 2900, in _runner\n    await persistence.upsert_graph_snapshot(project_dir, reason=reason)\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 817, in upsert_graph_snapshot\n    rows = await self.upsert_rows(SCREENWIRE_GRAPH_SNAPSHOTS_TABLE, payload, on_conflict=\"project_id,snapshot_kind\")\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 641, in upsert_rows\n    response = await self._request(\n               ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 601, in _request\n    raise RuntimeError(\nRuntimeError: Supabase request failed: POST /rest/v1/screenwire_project_graph_snapshots -> 409 {\"code\":\"23503\",\"details\":\"Key (project_id)=(test_attach_entity_image_marks0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}"}
+{"ts": "2026-05-07T00:27:31.522161+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind \"HTTP/1.1 409 Conflict\""}
+{"ts": "2026-05-07T00:27:31.523794+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "screenwire-runtime", "message": "Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409", "event": "supabase_request_failed", "fields": {"method": "POST", "path": "/rest/v1/screenwire_project_graph_snapshots", "status_code": 409, "attempts": 1, "response_preview": "{\"code\":\"23503\",\"details\":\"Key (project_id)=(test_phase4_locked_result_refr0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}", "params": {"on_conflict": "project_id,snapshot_kind"}, "json_keys": ["graph", "graph_checksum", "metadata", "project_id", "snapshot_kind", "updated_at"]}, "project_id": "test_phase4_locked_result_refr0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409"}
+{"ts": "2026-05-07T00:27:31.526056+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "SupabasePersistence", "message": "graph_snapshot_sync_failed", "event": "graph_snapshot_sync_failed", "fields": {"reason": "graph_store_save"}, "project_id": "test_phase4_locked_result_refr0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 2900, in _runner\n    await persistence.upsert_graph_snapshot(project_dir, reason=reason)\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 817, in upsert_graph_snapshot\n    rows = await self.upsert_rows(SCREENWIRE_GRAPH_SNAPSHOTS_TABLE, payload, on_conflict=\"project_id,snapshot_kind\")\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 641, in upsert_rows\n    response = await self._request(\n               ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 601, in _request\n    raise RuntimeError(\nRuntimeError: Supabase request failed: POST /rest/v1/screenwire_project_graph_snapshots -> 409 {\"code\":\"23503\",\"details\":\"Key (project_id)=(test_phase4_locked_result_refr0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}"}
+{"ts": "2026-05-07T00:27:32.160111+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "screenwire-gateway", "message": "bridge_cover_auto_healed", "event": "bridge_cover_auto_healed", "fields": {"cover_path": "/tmp/pytest-of-ubuntu/pytest-0/test_bridge_cover_heal_writes_0/owner/cover_heal_project/reports/project_cover.png"}, "project_id": "cover_heal_project"}
+{"ts": "2026-05-07T00:27:32.182472+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "SupabasePersistence", "message": "manifest_sync_failed", "event": "manifest_sync_failed", "fields": {"reason": "phase_5_prerequisite_heal"}, "project_id": "test_phase_5_prerequisites_hea0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 2947, in _runner\n    await persistence.ensure_asset_synced(\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 1109, in ensure_asset_synced\n    await self.ensure_project(project_dir)\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 674, in ensure_project\n    existing = await self.fetch_project(payload[\"id\"])\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 707, in fetch_project\n    rows = await self.select_rows(\n           ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 654, in select_rows\n    response = await self._request(\n               ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 498, in _request\n    response = await self.client.request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1585, in request\n    return await self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1674, in send\n    response = await self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1702, in _send_handling_auth\n    response = await self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1739, in _send_handling_redirects\n    response = await self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1776, in _send_single_request\n    response = await transport.handle_async_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 377, in handle_async_request\n    resp = await self._pool.handle_async_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/connection_pool.py\", line 256, in handle_async_request\n    raise exc from None\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/connection_pool.py\", line 236, in handle_async_request\n    response = await connection.handle_async_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/connection.py\", line 103, in handle_async_request\n    return await self._connection.handle_async_request(request)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 136, in handle_async_request\n    raise exc\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 106, in handle_async_request\n    ) = await self._receive_response_headers(**kwargs)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 177, in _receive_response_headers\n    event = await self._receive_event(timeout=timeout)\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 217, in _receive_event\n    data = await self._network_stream.read(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_backends/anyio.py\", line 35, in read\n    return await self._stream.receive(max_bytes=max_bytes)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/anyio/streams/tls.py\", line 239, in receive\n    data = await self._call_sslobject_method(self._ssl_object.read, max_bytes)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/anyio/streams/tls.py\", line 182, in _call_sslobject_method\n    data = await self.transport_stream.receive()\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/anyio/_backends/_asyncio.py\", line 1284, in receive\n    await self._protocol.read_event.wait()\n  File \"/home/ubuntu/.pyenv/versions/3.12.8/lib/python3.12/asyncio/locks.py\", line 209, in wait\n    fut = self._get_loop().create_future()\n          ^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/.pyenv/versions/3.12.8/lib/python3.12/asyncio/mixins.py\", line 20, in _get_loop\n    raise RuntimeError(f'{self!r} is bound to a different event loop')\nRuntimeError: <asyncio.locks.Event object at 0x7f07d6017a70 [unset]> is bound to a different event loop"}
+{"ts": "2026-05-07T00:27:32.191024+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "SupabasePersistence", "message": "manifest_sync_failed", "event": "manifest_sync_failed", "fields": {"reason": "phase_5_prerequisite_heal"}, "project_id": "test_phase_5_prerequisites_hea1", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 2947, in _runner\n    await persistence.ensure_asset_synced(\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 1109, in ensure_asset_synced\n    await self.ensure_project(project_dir)\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 674, in ensure_project\n    existing = await self.fetch_project(payload[\"id\"])\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 707, in fetch_project\n    rows = await self.select_rows(\n           ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 654, in select_rows\n    response = await self._request(\n               ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 498, in _request\n    response = await self.client.request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1585, in request\n    return await self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1674, in send\n    response = await self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1702, in _send_handling_auth\n    response = await self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1739, in _send_handling_redirects\n    response = await self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1776, in _send_single_request\n    response = await transport.handle_async_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 377, in handle_async_request\n    resp = await self._pool.handle_async_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/connection_pool.py\", line 256, in handle_async_request\n    raise exc from None\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/connection_pool.py\", line 236, in handle_async_request\n    response = await connection.handle_async_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/connection.py\", line 103, in handle_async_request\n    return await self._connection.handle_async_request(request)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 136, in handle_async_request\n    raise exc\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 106, in handle_async_request\n    ) = await self._receive_response_headers(**kwargs)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 177, in _receive_response_headers\n    event = await self._receive_event(timeout=timeout)\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 217, in _receive_event\n    data = await self._network_stream.read(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_backends/anyio.py\", line 35, in read\n    return await self._stream.receive(max_bytes=max_bytes)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/anyio/streams/tls.py\", line 239, in receive\n    data = await self._call_sslobject_method(self._ssl_object.read, max_bytes)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/anyio/streams/tls.py\", line 182, in _call_sslobject_method\n    data = await self.transport_stream.receive()\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/anyio/_backends/_asyncio.py\", line 1284, in receive\n    await self._protocol.read_event.wait()\n  File \"/home/ubuntu/.pyenv/versions/3.12.8/lib/python3.12/asyncio/locks.py\", line 209, in wait\n    fut = self._get_loop().create_future()\n          ^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/.pyenv/versions/3.12.8/lib/python3.12/asyncio/mixins.py\", line 20, in _get_loop\n    raise RuntimeError(f'{self!r} is bound to a different event loop')\nRuntimeError: <asyncio.locks.Event object at 0x7f07d6017cb0 [unset]> is bound to a different event loop"}
+{"ts": "2026-05-07T00:27:32.499233+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_projects?select=%2A&id=eq.test_phase_4_prerequisites_hea0&limit=1 \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-07T00:27:32.627125+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_projects?on_conflict=id \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-07T00:27:32.730876+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.test_phase_4_prerequisites_hea0&logical_path=eq.project_manifest.json&limit=1 \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-07T00:27:33.033865+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: PUT https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/project-assets/test_phase_4_prerequisites_hea0/project_manifest.json \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-07T00:27:33.180780+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/info/project-assets/test_phase_4_prerequisites_hea0/project_manifest.json \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-07T00:27:33.181692+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "screenwire-runtime", "message": "cdn_cache_control_mismatch bucket=project-assets path=test_phase_4_prerequisites_hea0/project_manifest.json expected='3600' actual=''"}
+{"ts": "2026-05-07T00:27:33.291965+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?on_conflict=project_id%2Clogical_path \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-07T00:27:33.301752+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "SupabasePersistence", "message": "manifest_sync_failed", "event": "manifest_sync_failed", "fields": {"reason": "phase_3_prerequisite_heal"}, "project_id": "test_phase_3_prerequisites_hea0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 2947, in _runner\n    await persistence.ensure_asset_synced(\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 1109, in ensure_asset_synced\n    await self.ensure_project(project_dir)\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 674, in ensure_project\n    existing = await self.fetch_project(payload[\"id\"])\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 707, in fetch_project\n    rows = await self.select_rows(\n           ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 654, in select_rows\n    response = await self._request(\n               ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 498, in _request\n    response = await self.client.request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1585, in request\n    return await self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1674, in send\n    response = await self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1702, in _send_handling_auth\n    response = await self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1739, in _send_handling_redirects\n    response = await self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1776, in _send_single_request\n    response = await transport.handle_async_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 377, in handle_async_request\n    resp = await self._pool.handle_async_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/connection_pool.py\", line 256, in handle_async_request\n    raise exc from None\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/connection_pool.py\", line 236, in handle_async_request\n    response = await connection.handle_async_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/connection.py\", line 103, in handle_async_request\n    return await self._connection.handle_async_request(request)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 135, in handle_async_request\n    await self._response_closed()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 250, in _response_closed\n    await self.aclose()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 258, in aclose\n    await self._network_stream.aclose()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_backends/anyio.py\", line 53, in aclose\n    await self._stream.aclose()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/anyio/streams/tls.py\", line 236, in aclose\n    await self.transport_stream.aclose()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/anyio/_backends/_asyncio.py\", line 1344, in aclose\n    self._transport.close()\n  File \"/home/ubuntu/.pyenv/versions/3.12.8/lib/python3.12/asyncio/selector_events.py\", line 1210, in close\n    super().close()\n  File \"/home/ubuntu/.pyenv/versions/3.12.8/lib/python3.12/asyncio/selector_events.py\", line 875, in close\n    self._loop.call_soon(self._call_connection_lost, None)\n  File \"/home/ubuntu/.pyenv/versions/3.12.8/lib/python3.12/asyncio/base_events.py\", line 794, in call_soon\n    self._check_closed()\n  File \"/home/ubuntu/.pyenv/versions/3.12.8/lib/python3.12/asyncio/base_events.py\", line 540, in _check_closed\n    raise RuntimeError('Event loop is closed')\nRuntimeError: Event loop is closed"}
+{"ts": "2026-05-07T00:27:34.396262+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "PipelineGate", "message": "artifact_complete_manifest_healed", "event": "artifact_complete_manifest_healed", "fields": {"phase_number": 4, "next_phase_number": 5, "reason": "test", "timestamp_utc": "2026-05-07T00:27:34.395463+00:00", "service_origin": "web"}, "project_id": "project-test"}
+{"ts": "2026-05-07T00:27:34.404644+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "graph.cc_parser", "message": "cc_parser: 1 cast | 2 locations | 1 props | 1 scenes | 1 frames | 0 dialogue | 3 edges | 0 errors | 0 warnings"}
+{"ts": "2026-05-07T00:27:34.428112+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "llm.xai_client", "message": "Recovered JSON object from 14-char preamble (unit); preview='reasoning text'"}
+{"ts": "2026-05-07T00:27:34.429615+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "llm.xai_client", "message": "Failed to parse model JSON (scene_map) (len=103, head='{\"source_line_count\":10,\"scene_count\":1,\"arc_notes\":\"x\",\"scenes\":[{\"scene_number\":1,\"title\":\"Opening\"}]'): Expecting ',' delimiter: line 1 column 104 (char 103)"}
+{"ts": "2026-05-07T00:28:04.491457+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "gateway", "message": "otel_configure_failed error=No module named 'observability'"}
+{"ts": "2026-05-07T00:28:04.624391+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "py.warnings", "message": "/home/ubuntu/repos/morpheuse-wire/web_gateway.py:2397: DeprecationWarning: \n        on_event is deprecated, use lifespan event handlers instead.\n\n        Read more about it in the\n        [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).\n        \n  @app.on_event(\"startup\")\n"}
+{"ts": "2026-05-07T00:28:04.625347+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "py.warnings", "message": "/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/fastapi/applications.py:4495: DeprecationWarning: \n        on_event is deprecated, use lifespan event handlers instead.\n\n        Read more about it in the\n        [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).\n        \n  return self.router.on_event(event_type)\n"}
+{"ts": "2026-05-07T00:28:04.625686+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "py.warnings", "message": "/home/ubuntu/repos/morpheuse-wire/web_gateway.py:2506: DeprecationWarning: \n        on_event is deprecated, use lifespan event handlers instead.\n\n        Read more about it in the\n        [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).\n        \n  @app.on_event(\"shutdown\")\n"}
+{"ts": "2026-05-07T00:28:04.626038+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "py.warnings", "message": "/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/fastapi/applications.py:4495: DeprecationWarning: \n        on_event is deprecated, use lifespan event handlers instead.\n\n        Read more about it in the\n        [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).\n        \n  return self.router.on_event(event_type)\n"}
+{"ts": "2026-05-07T00:28:04.878311+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "graph.cc_parser", "message": "cc_parser: 2 cast | 2 locations | 1 props | 1 scenes | 1 frames | 1 dialogue | 7 edges | 0 errors | 0 warnings"}
+{"ts": "2026-05-07T00:28:04.891507+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "graph.cc_parser", "message": "cc_parser: 2 cast | 1 locations | 1 props | 1 scenes | 1 frames | 0 dialogue | 5 edges | 0 errors | 0 warnings"}
+{"ts": "2026-05-07T00:28:04.916389+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "graph.cc_parser", "message": "cc_parser: 1 cast | 1 locations | 0 props | 1 scenes | 1 frames | 0 dialogue | 3 edges | 0 errors | 0 warnings"}
+{"ts": "2026-05-07T00:28:04.926235+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "graph.cc_parser", "message": "cc_parser: 1 cast | 1 locations | 1 props | 1 scenes | 1 frames | 0 dialogue | 4 edges | 0 errors | 0 warnings"}
+{"ts": "2026-05-07T00:28:04.961596+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind \"HTTP/1.1 409 Conflict\""}
+{"ts": "2026-05-07T00:28:04.968768+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "screenwire-runtime", "message": "Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409", "event": "supabase_request_failed", "fields": {"method": "POST", "path": "/rest/v1/screenwire_project_graph_snapshots", "status_code": 409, "attempts": 1, "response_preview": "{\"code\":\"23503\",\"details\":\"Key (project_id)=(test_asset_validation_does_not0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}", "params": {"on_conflict": "project_id,snapshot_kind"}, "json_keys": ["graph", "graph_checksum", "metadata", "project_id", "snapshot_kind", "updated_at"]}, "project_id": "test_asset_validation_does_not0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409"}
+{"ts": "2026-05-07T00:28:04.973178+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "SupabasePersistence", "message": "graph_snapshot_sync_failed", "event": "graph_snapshot_sync_failed", "fields": {"reason": "graph_store_save"}, "project_id": "test_asset_validation_does_not0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 2900, in _runner\n    await persistence.upsert_graph_snapshot(project_dir, reason=reason)\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 817, in upsert_graph_snapshot\n    rows = await self.upsert_rows(SCREENWIRE_GRAPH_SNAPSHOTS_TABLE, payload, on_conflict=\"project_id,snapshot_kind\")\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 641, in upsert_rows\n    response = await self._request(\n               ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 601, in _request\n    raise RuntimeError(\nRuntimeError: Supabase request failed: POST /rest/v1/screenwire_project_graph_snapshots -> 409 {\"code\":\"23503\",\"details\":\"Key (project_id)=(test_asset_validation_does_not0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}"}
+{"ts": "2026-05-07T00:28:04.977819+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind \"HTTP/1.1 409 Conflict\""}
+{"ts": "2026-05-07T00:28:04.981455+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind \"HTTP/1.1 409 Conflict\""}
+{"ts": "2026-05-07T00:28:04.985555+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "screenwire-runtime", "message": "Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409", "event": "supabase_request_failed", "fields": {"method": "POST", "path": "/rest/v1/screenwire_project_graph_snapshots", "status_code": 409, "attempts": 1, "response_preview": "{\"code\":\"23503\",\"details\":\"Key (project_id)=(test_attach_entity_image_marks0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}", "params": {"on_conflict": "project_id,snapshot_kind"}, "json_keys": ["graph", "graph_checksum", "metadata", "project_id", "snapshot_kind", "updated_at"]}, "project_id": "test_attach_entity_image_marks0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409"}
+{"ts": "2026-05-07T00:28:04.991424+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "SupabasePersistence", "message": "graph_snapshot_sync_failed", "event": "graph_snapshot_sync_failed", "fields": {"reason": "graph_store_save"}, "project_id": "test_attach_entity_image_marks0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 2900, in _runner\n    await persistence.upsert_graph_snapshot(project_dir, reason=reason)\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 817, in upsert_graph_snapshot\n    rows = await self.upsert_rows(SCREENWIRE_GRAPH_SNAPSHOTS_TABLE, payload, on_conflict=\"project_id,snapshot_kind\")\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 641, in upsert_rows\n    response = await self._request(\n               ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 601, in _request\n    raise RuntimeError(\nRuntimeError: Supabase request failed: POST /rest/v1/screenwire_project_graph_snapshots -> 409 {\"code\":\"23503\",\"details\":\"Key (project_id)=(test_attach_entity_image_marks0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}"}
+{"ts": "2026-05-07T00:28:04.995397+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "screenwire-runtime", "message": "Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409", "event": "supabase_request_failed", "fields": {"method": "POST", "path": "/rest/v1/screenwire_project_graph_snapshots", "status_code": 409, "attempts": 1, "response_preview": "{\"code\":\"23503\",\"details\":\"Key (project_id)=(test_phase4_locked_result_refr0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}", "params": {"on_conflict": "project_id,snapshot_kind"}, "json_keys": ["graph", "graph_checksum", "metadata", "project_id", "snapshot_kind", "updated_at"]}, "project_id": "test_phase4_locked_result_refr0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409"}
+{"ts": "2026-05-07T00:28:04.999268+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "SupabasePersistence", "message": "graph_snapshot_sync_failed", "event": "graph_snapshot_sync_failed", "fields": {"reason": "graph_store_save"}, "project_id": "test_phase4_locked_result_refr0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 2900, in _runner\n    await persistence.upsert_graph_snapshot(project_dir, reason=reason)\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 817, in upsert_graph_snapshot\n    rows = await self.upsert_rows(SCREENWIRE_GRAPH_SNAPSHOTS_TABLE, payload, on_conflict=\"project_id,snapshot_kind\")\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 641, in upsert_rows\n    response = await self._request(\n               ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 601, in _request\n    raise RuntimeError(\nRuntimeError: Supabase request failed: POST /rest/v1/screenwire_project_graph_snapshots -> 409 {\"code\":\"23503\",\"details\":\"Key (project_id)=(test_phase4_locked_result_refr0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}"}
+{"ts": "2026-05-07T00:28:05.002975+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind \"HTTP/1.1 409 Conflict\""}
+{"ts": "2026-05-07T00:28:05.006955+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "screenwire-runtime", "message": "Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409", "event": "supabase_request_failed", "fields": {"method": "POST", "path": "/rest/v1/screenwire_project_graph_snapshots", "status_code": 409, "attempts": 1, "response_preview": "{\"code\":\"23503\",\"details\":\"Key (project_id)=(test_attach_entity_image_marks0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}", "params": {"on_conflict": "project_id,snapshot_kind"}, "json_keys": ["graph", "graph_checksum", "metadata", "project_id", "snapshot_kind", "updated_at"]}, "project_id": "test_attach_entity_image_marks0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409"}
+{"ts": "2026-05-07T00:28:05.009383+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "SupabasePersistence", "message": "graph_snapshot_sync_failed", "event": "graph_snapshot_sync_failed", "fields": {"reason": "graph_store_save"}, "project_id": "test_attach_entity_image_marks0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 2900, in _runner\n    await persistence.upsert_graph_snapshot(project_dir, reason=reason)\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 817, in upsert_graph_snapshot\n    rows = await self.upsert_rows(SCREENWIRE_GRAPH_SNAPSHOTS_TABLE, payload, on_conflict=\"project_id,snapshot_kind\")\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 641, in upsert_rows\n    response = await self._request(\n               ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 601, in _request\n    raise RuntimeError(\nRuntimeError: Supabase request failed: POST /rest/v1/screenwire_project_graph_snapshots -> 409 {\"code\":\"23503\",\"details\":\"Key (project_id)=(test_attach_entity_image_marks0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}"}
+{"ts": "2026-05-07T00:28:05.049305+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "graph.phase2_node_rep", "message": "phase2_node_rep test_tier checkpoint wave 1: 2 missing / 0 completed (0 reused from disk)"}
+{"ts": "2026-05-07T00:28:05.050176+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "graph.phase2_node_rep", "message": "phase2_node_rep test_tier checkpoint repush: 1 nodes still missing"}
+{"ts": "2026-05-07T00:28:05.050741+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "graph.phase2_node_rep", "message": "phase2_node_rep test_tier checkpoint wave 2: 1 missing / 1 completed (0 reused from disk)"}
+{"ts": "2026-05-07T00:28:05.066783+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "graph.cc_parser", "message": "cc_parser: 2 cast | 1 locations | 1 props | 1 scenes | 2 frames | 1 dialogue | 12 edges | 0 errors | 0 warnings"}
+{"ts": "2026-05-07T00:28:05.082011+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "graph.phase2_node_rep", "message": "phase2_node_rep repaired missing individual cast declaration(s): cast_zane"}
+{"ts": "2026-05-07T00:28:05.082589+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "graph.phase2_node_rep", "message": "phase2_node_rep ignored aggregate cast reference(s): cast_all, cast_reporters"}
+{"ts": "2026-05-07T00:28:05.128480+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind \"HTTP/1.1 409 Conflict\""}
+{"ts": "2026-05-07T00:28:05.130187+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "screenwire-runtime", "message": "Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409", "event": "supabase_request_failed", "fields": {"method": "POST", "path": "/rest/v1/screenwire_project_graph_snapshots", "status_code": 409, "attempts": 1, "response_preview": "{\"code\":\"23503\",\"details\":\"Key (project_id)=(test_asset_validation_does_not0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}", "params": {"on_conflict": "project_id,snapshot_kind"}, "json_keys": ["graph", "graph_checksum", "metadata", "project_id", "snapshot_kind", "updated_at"]}, "project_id": "test_asset_validation_does_not0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409"}
+{"ts": "2026-05-07T00:28:05.141561+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "SupabasePersistence", "message": "graph_snapshot_sync_failed", "event": "graph_snapshot_sync_failed", "fields": {"reason": "graph_store_save"}, "project_id": "test_asset_validation_does_not0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 2900, in _runner\n    await persistence.upsert_graph_snapshot(project_dir, reason=reason)\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 817, in upsert_graph_snapshot\n    rows = await self.upsert_rows(SCREENWIRE_GRAPH_SNAPSHOTS_TABLE, payload, on_conflict=\"project_id,snapshot_kind\")\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 641, in upsert_rows\n    response = await self._request(\n               ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 601, in _request\n    raise RuntimeError(\nRuntimeError: Supabase request failed: POST /rest/v1/screenwire_project_graph_snapshots -> 409 {\"code\":\"23503\",\"details\":\"Key (project_id)=(test_asset_validation_does_not0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}"}
+{"ts": "2026-05-07T00:28:05.390758+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind \"HTTP/1.1 409 Conflict\""}
+{"ts": "2026-05-07T00:28:05.392500+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "screenwire-runtime", "message": "Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409", "event": "supabase_request_failed", "fields": {"method": "POST", "path": "/rest/v1/screenwire_project_graph_snapshots", "status_code": 409, "attempts": 1, "response_preview": "{\"code\":\"23503\",\"details\":\"Key (project_id)=(test_prompt_nodes_drive_refere0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}", "params": {"on_conflict": "project_id,snapshot_kind"}, "json_keys": ["graph", "graph_checksum", "metadata", "project_id", "snapshot_kind", "updated_at"]}, "project_id": "test_prompt_nodes_drive_refere0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409"}
+{"ts": "2026-05-07T00:28:05.394763+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "SupabasePersistence", "message": "graph_snapshot_sync_failed", "event": "graph_snapshot_sync_failed", "fields": {"reason": "graph_store_save"}, "project_id": "test_prompt_nodes_drive_refere0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 585, in _request\n    response.raise_for_status()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_models.py\", line 763, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '409 Conflict' for url 'https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_graph_snapshots?on_conflict=project_id%2Csnapshot_kind'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 2900, in _runner\n    await persistence.upsert_graph_snapshot(project_dir, reason=reason)\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 817, in upsert_graph_snapshot\n    rows = await self.upsert_rows(SCREENWIRE_GRAPH_SNAPSHOTS_TABLE, payload, on_conflict=\"project_id,snapshot_kind\")\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 641, in upsert_rows\n    response = await self._request(\n               ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 601, in _request\n    raise RuntimeError(\nRuntimeError: Supabase request failed: POST /rest/v1/screenwire_project_graph_snapshots -> 409 {\"code\":\"23503\",\"details\":\"Key (project_id)=(test_prompt_nodes_drive_refere0) is not present in table \\\"screenwire_projects\\\".\",\"hint\":null,\"message\":\"insert or update on table \\\"screenwire_project_graph_snapshots\\\" violates foreign key constraint \\\"screenwire_project_graph_snapshots_project_id_fkey\\\"\"}"}
+{"ts": "2026-05-07T00:28:06.119894+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "screenwire-gateway", "message": "bridge_cover_auto_healed", "event": "bridge_cover_auto_healed", "fields": {"cover_path": "/tmp/pytest-of-ubuntu/pytest-1/test_bridge_cover_heal_writes_0/owner/cover_heal_project/reports/project_cover.png"}, "project_id": "cover_heal_project"}
+{"ts": "2026-05-07T00:28:06.140525+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "SupabasePersistence", "message": "manifest_sync_failed", "event": "manifest_sync_failed", "fields": {"reason": "phase_5_prerequisite_heal"}, "project_id": "test_phase_5_prerequisites_hea0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 2947, in _runner\n    await persistence.ensure_asset_synced(\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 1109, in ensure_asset_synced\n    await self.ensure_project(project_dir)\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 674, in ensure_project\n    existing = await self.fetch_project(payload[\"id\"])\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 707, in fetch_project\n    rows = await self.select_rows(\n           ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 654, in select_rows\n    response = await self._request(\n               ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 498, in _request\n    response = await self.client.request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1585, in request\n    return await self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1674, in send\n    response = await self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1702, in _send_handling_auth\n    response = await self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1739, in _send_handling_redirects\n    response = await self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1776, in _send_single_request\n    response = await transport.handle_async_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 377, in handle_async_request\n    resp = await self._pool.handle_async_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/connection_pool.py\", line 256, in handle_async_request\n    raise exc from None\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/connection_pool.py\", line 236, in handle_async_request\n    response = await connection.handle_async_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/connection.py\", line 103, in handle_async_request\n    return await self._connection.handle_async_request(request)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 136, in handle_async_request\n    raise exc\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 106, in handle_async_request\n    ) = await self._receive_response_headers(**kwargs)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 177, in _receive_response_headers\n    event = await self._receive_event(timeout=timeout)\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 217, in _receive_event\n    data = await self._network_stream.read(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_backends/anyio.py\", line 35, in read\n    return await self._stream.receive(max_bytes=max_bytes)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/anyio/streams/tls.py\", line 239, in receive\n    data = await self._call_sslobject_method(self._ssl_object.read, max_bytes)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/anyio/streams/tls.py\", line 182, in _call_sslobject_method\n    data = await self.transport_stream.receive()\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/anyio/_backends/_asyncio.py\", line 1284, in receive\n    await self._protocol.read_event.wait()\n  File \"/home/ubuntu/.pyenv/versions/3.12.8/lib/python3.12/asyncio/locks.py\", line 209, in wait\n    fut = self._get_loop().create_future()\n          ^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/.pyenv/versions/3.12.8/lib/python3.12/asyncio/mixins.py\", line 20, in _get_loop\n    raise RuntimeError(f'{self!r} is bound to a different event loop')\nRuntimeError: <asyncio.locks.Event object at 0x7f38aaa3c6e0 [unset]> is bound to a different event loop"}
+{"ts": "2026-05-07T00:28:06.149511+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "SupabasePersistence", "message": "manifest_sync_failed", "event": "manifest_sync_failed", "fields": {"reason": "phase_5_prerequisite_heal"}, "project_id": "test_phase_5_prerequisites_hea1", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 2947, in _runner\n    await persistence.ensure_asset_synced(\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 1109, in ensure_asset_synced\n    await self.ensure_project(project_dir)\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 674, in ensure_project\n    existing = await self.fetch_project(payload[\"id\"])\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 707, in fetch_project\n    rows = await self.select_rows(\n           ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 654, in select_rows\n    response = await self._request(\n               ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 498, in _request\n    response = await self.client.request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1585, in request\n    return await self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1674, in send\n    response = await self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1702, in _send_handling_auth\n    response = await self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1739, in _send_handling_redirects\n    response = await self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1776, in _send_single_request\n    response = await transport.handle_async_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 377, in handle_async_request\n    resp = await self._pool.handle_async_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/connection_pool.py\", line 256, in handle_async_request\n    raise exc from None\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/connection_pool.py\", line 236, in handle_async_request\n    response = await connection.handle_async_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/connection.py\", line 103, in handle_async_request\n    return await self._connection.handle_async_request(request)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 136, in handle_async_request\n    raise exc\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 106, in handle_async_request\n    ) = await self._receive_response_headers(**kwargs)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 177, in _receive_response_headers\n    event = await self._receive_event(timeout=timeout)\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 217, in _receive_event\n    data = await self._network_stream.read(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_backends/anyio.py\", line 35, in read\n    return await self._stream.receive(max_bytes=max_bytes)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/anyio/streams/tls.py\", line 239, in receive\n    data = await self._call_sslobject_method(self._ssl_object.read, max_bytes)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/anyio/streams/tls.py\", line 182, in _call_sslobject_method\n    data = await self.transport_stream.receive()\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/anyio/_backends/_asyncio.py\", line 1284, in receive\n    await self._protocol.read_event.wait()\n  File \"/home/ubuntu/.pyenv/versions/3.12.8/lib/python3.12/asyncio/locks.py\", line 209, in wait\n    fut = self._get_loop().create_future()\n          ^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/.pyenv/versions/3.12.8/lib/python3.12/asyncio/mixins.py\", line 20, in _get_loop\n    raise RuntimeError(f'{self!r} is bound to a different event loop')\nRuntimeError: <asyncio.locks.Event object at 0x7f38a8875dc0 [unset]> is bound to a different event loop"}
+{"ts": "2026-05-07T00:28:06.266834+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_projects?select=%2A&id=eq.test_phase_4_prerequisites_hea0&limit=1 \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-07T00:28:06.378774+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_projects?on_conflict=id \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-07T00:28:06.480289+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.test_phase_4_prerequisites_hea0&logical_path=eq.project_manifest.json&limit=1 \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-07T00:28:06.666122+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: PUT https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/project-assets/test_phase_4_prerequisites_hea0/project_manifest.json \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-07T00:28:06.924525+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/info/project-assets/test_phase_4_prerequisites_hea0/project_manifest.json \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-07T00:28:06.925481+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "screenwire-runtime", "message": "cdn_cache_control_mismatch bucket=project-assets path=test_phase_4_prerequisites_hea0/project_manifest.json expected='3600' actual=''"}
+{"ts": "2026-05-07T00:28:07.018930+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?on_conflict=project_id%2Clogical_path \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-07T00:28:07.027258+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "SupabasePersistence", "message": "manifest_sync_failed", "event": "manifest_sync_failed", "fields": {"reason": "phase_3_prerequisite_heal"}, "project_id": "test_phase_3_prerequisites_hea0", "exception": "Traceback (most recent call last):\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 2947, in _runner\n    await persistence.ensure_asset_synced(\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 1109, in ensure_asset_synced\n    await self.ensure_project(project_dir)\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 674, in ensure_project\n    existing = await self.fetch_project(payload[\"id\"])\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 707, in fetch_project\n    rows = await self.select_rows(\n           ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 654, in select_rows\n    response = await self._request(\n               ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/supabase_persistence.py\", line 498, in _request\n    response = await self.client.request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1585, in request\n    return await self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1674, in send\n    response = await self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1702, in _send_handling_auth\n    response = await self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1739, in _send_handling_redirects\n    response = await self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_client.py\", line 1776, in _send_single_request\n    response = await transport.handle_async_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 377, in handle_async_request\n    resp = await self._pool.handle_async_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/connection_pool.py\", line 256, in handle_async_request\n    raise exc from None\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/connection_pool.py\", line 236, in handle_async_request\n    response = await connection.handle_async_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/connection.py\", line 103, in handle_async_request\n    return await self._connection.handle_async_request(request)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 135, in handle_async_request\n    await self._response_closed()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 250, in _response_closed\n    await self.aclose()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_async/http11.py\", line 258, in aclose\n    await self._network_stream.aclose()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/httpcore/_backends/anyio.py\", line 53, in aclose\n    await self._stream.aclose()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/anyio/streams/tls.py\", line 236, in aclose\n    await self.transport_stream.aclose()\n  File \"/home/ubuntu/repos/morpheuse-wire/venv/lib/python3.12/site-packages/anyio/_backends/_asyncio.py\", line 1344, in aclose\n    self._transport.close()\n  File \"/home/ubuntu/.pyenv/versions/3.12.8/lib/python3.12/asyncio/selector_events.py\", line 1210, in close\n    super().close()\n  File \"/home/ubuntu/.pyenv/versions/3.12.8/lib/python3.12/asyncio/selector_events.py\", line 875, in close\n    self._loop.call_soon(self._call_connection_lost, None)\n  File \"/home/ubuntu/.pyenv/versions/3.12.8/lib/python3.12/asyncio/base_events.py\", line 794, in call_soon\n    self._check_closed()\n  File \"/home/ubuntu/.pyenv/versions/3.12.8/lib/python3.12/asyncio/base_events.py\", line 540, in _check_closed\n    raise RuntimeError('Event loop is closed')\nRuntimeError: Event loop is closed"}
+{"ts": "2026-05-07T00:28:07.041046+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "PipelineGate", "message": "artifact_complete_manifest_healed", "event": "artifact_complete_manifest_healed", "fields": {"phase_number": 4, "next_phase_number": 5, "reason": "test", "timestamp_utc": "2026-05-07T00:28:07.040350+00:00", "service_origin": "web"}, "project_id": "project-test"}
+{"ts": "2026-05-07T00:28:07.049382+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "graph.cc_parser", "message": "cc_parser: 1 cast | 2 locations | 1 props | 1 scenes | 1 frames | 0 dialogue | 3 edges | 0 errors | 0 warnings"}
+{"ts": "2026-05-07T00:28:07.071590+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "llm.xai_client", "message": "Recovered JSON object from 14-char preamble (unit); preview='reasoning text'"}
+{"ts": "2026-05-07T00:28:07.073041+00:00", "level": "ERROR", "service": "screenwire-runtime", "logger": "llm.xai_client", "message": "Failed to parse model JSON (scene_map) (len=103, head='{\"source_line_count\":10,\"scene_count\":1,\"arc_notes\":\"x\",\"scenes\":[{\"scene_number\":1,\"title\":\"Opening\"}]'): Expecting ',' delimiter: line 1 column 104 (char 103)"}
 ```
 
 ## `AGENTS.md`
@@ -13342,15 +13443,6 @@ Place in `public/` directory:
 - The `language` field in siteConfig should be set to match the content language (e.g., "en", "zh-CN", "ja")
 ```
 
-## `apps/morpheus-studio/output/playwright/.last-run.json`
-
-```json
-{
-  "status": "passed",
-  "failedTests": []
-}
-```
-
 ## `apps/morpheus-studio/package-lock.json`
 
 ```json
@@ -13364,58 +13456,13 @@ Place in `public/` directory:
       "name": "morpheus-studio",
       "version": "0.4.13",
       "dependencies": {
-        "@gsap/react": "^2.1.2",
-        "@hookform/resolvers": "^5.2.2",
-        "@radix-ui/react-accordion": "^1.2.12",
-        "@radix-ui/react-alert-dialog": "^1.1.15",
-        "@radix-ui/react-aspect-ratio": "^1.1.8",
-        "@radix-ui/react-avatar": "^1.1.11",
-        "@radix-ui/react-checkbox": "^1.3.3",
-        "@radix-ui/react-collapsible": "^1.1.12",
-        "@radix-ui/react-context-menu": "^2.2.16",
-        "@radix-ui/react-dialog": "^1.1.15",
-        "@radix-ui/react-dropdown-menu": "^2.1.16",
-        "@radix-ui/react-hover-card": "^1.1.15",
-        "@radix-ui/react-label": "^2.1.8",
-        "@radix-ui/react-menubar": "^1.1.16",
-        "@radix-ui/react-navigation-menu": "^1.2.14",
-        "@radix-ui/react-popover": "^1.1.15",
-        "@radix-ui/react-progress": "^1.1.8",
-        "@radix-ui/react-radio-group": "^1.3.8",
-        "@radix-ui/react-scroll-area": "^1.2.10",
-        "@radix-ui/react-select": "^2.2.6",
-        "@radix-ui/react-separator": "^1.1.8",
-        "@radix-ui/react-slider": "^1.3.6",
-        "@radix-ui/react-slot": "^1.2.4",
-        "@radix-ui/react-switch": "^1.2.6",
-        "@radix-ui/react-tabs": "^1.1.13",
-        "@radix-ui/react-toggle": "^1.1.10",
-        "@radix-ui/react-toggle-group": "^1.1.11",
-        "@radix-ui/react-tooltip": "^1.2.8",
-        "@react-three/drei": "^10.7.7",
-        "@react-three/fiber": "^9.5.0",
         "@supabase/supabase-js": "^2.57.4",
-        "class-variance-authority": "^0.7.1",
-        "clsx": "^2.1.1",
-        "cmdk": "^1.1.1",
-        "date-fns": "^4.1.0",
-        "embla-carousel-react": "^8.6.0",
-        "gsap": "^3.14.2",
-        "input-otp": "^1.4.2",
         "lucide-react": "^0.562.0",
-        "next-themes": "^0.4.6",
         "react": "^19.2.0",
-        "react-day-picker": "^9.13.0",
         "react-dom": "^19.2.0",
-        "react-hook-form": "^7.70.0",
         "react-joyride": "^3.1.0",
-        "react-resizable-panels": "^4.2.2",
         "recharts": "^2.15.4",
         "sonner": "^2.0.7",
-        "tailwind-merge": "^3.4.0",
-        "three": "^0.182.0",
-        "vaul": "^1.1.2",
-        "zod": "^4.3.5",
         "zustand": "^5.0.12"
       },
       "devDependencies": {
@@ -15203,18 +15250,6 @@ Place in `public/` directory:
         "node": ">=6.9.0"
       }
     },
-    "node_modules/@date-fns/tz": {
-      "version": "1.4.1",
-      "resolved": "https://registry.npmjs.org/@date-fns/tz/-/tz-1.4.1.tgz",
-      "integrity": "sha512-P5LUNhtbj6YfI3iJjw5EL9eUAG6OitD0W3fWQcpQjDRc/QIsL0tRNuO1PcDvPccWL1fSTXXdE1ds+l95DV/OFA==",
-      "license": "MIT"
-    },
-    "node_modules/@dimforge/rapier3d-compat": {
-      "version": "0.12.0",
-      "resolved": "https://registry.npmjs.org/@dimforge/rapier3d-compat/-/rapier3d-compat-0.12.0.tgz",
-      "integrity": "sha512-uekIGetywIgopfD97oDL5PfeezkFpNhwlzlaEYNOA0N6ghdsOvh/HYjSMek5Q2O1PYvRSDFcqFVJl4r4ZBwOow==",
-      "license": "Apache-2.0"
-    },
     "node_modules/@esbuild/aix-ppc64": {
       "version": "0.27.2",
       "resolved": "https://registry.npmjs.org/@esbuild/aix-ppc64/-/aix-ppc64-0.27.2.tgz",
@@ -15895,28 +15930,6 @@ Place in `public/` directory:
         "type-fest": "^4.1.0"
       }
     },
-    "node_modules/@gsap/react": {
-      "version": "2.1.2",
-      "resolved": "https://registry.npmjs.org/@gsap/react/-/react-2.1.2.tgz",
-      "integrity": "sha512-JqliybO1837UcgH2hVOM4VO+38APk3ECNrsuSM4MuXp+rbf+/2IG2K1YJiqfTcXQHH7XlA0m3ykniFYstfq0Iw==",
-      "license": "SEE LICENSE AT https://gsap.com/standard-license",
-      "peerDependencies": {
-        "gsap": "^3.12.5",
-        "react": ">=17"
-      }
-    },
-    "node_modules/@hookform/resolvers": {
-      "version": "5.2.2",
-      "resolved": "https://registry.npmjs.org/@hookform/resolvers/-/resolvers-5.2.2.tgz",
-      "integrity": "sha512-A/IxlMLShx3KjV/HeTcTfaMxdwy690+L/ZADoeaTltLx+CVuzkeVIPuybK3jrRfw7YZnmdKsVVHAlEPIAEUNlA==",
-      "license": "MIT",
-      "dependencies": {
-        "@standard-schema/utils": "^0.3.0"
-      },
-      "peerDependencies": {
-        "react-hook-form": "^7.55.0"
-      }
-    },
     "node_modules/@humanfs/core": {
       "version": "0.19.1",
       "resolved": "https://registry.npmjs.org/@humanfs/core/-/core-0.19.1.tgz",
@@ -16019,24 +16032,6 @@ Place in `public/` directory:
         "@jridgewell/sourcemap-codec": "^1.4.14"
       }
     },
-    "node_modules/@mediapipe/tasks-vision": {
-      "version": "0.10.17",
-      "resolved": "https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-0.10.17.tgz",
-      "integrity": "sha512-CZWV/q6TTe8ta61cZXjfnnHsfWIdFhms03M9T7Cnd5y2mdpylJM0rF1qRq+wsQVRMLz1OYPVEBU9ph2Bx8cxrg==",
-      "license": "Apache-2.0"
-    },
-    "node_modules/@monogrid/gainmap-js": {
-      "version": "3.4.0",
-      "resolved": "https://registry.npmjs.org/@monogrid/gainmap-js/-/gainmap-js-3.4.0.tgz",
-      "integrity": "sha512-2Z0FATFHaoYJ8b+Y4y4Hgfn3FRFwuU5zRrk+9dFWp4uGAdHGqVEdP7HP+gLA3X469KXHmfupJaUbKo1b/aDKIg==",
-      "license": "MIT",
-      "dependencies": {
-        "promise-worker-transferable": "^1.0.4"
-      },
-      "peerDependencies": {
-        "three": ">= 0.159.0"
-      }
-    },
     "node_modules/@nodelib/fs.scandir": {
       "version": "2.1.5",
       "resolved": "https://registry.npmjs.org/@nodelib/fs.scandir/-/fs.scandir-2.1.5.tgz",
@@ -16073,1703 +16068,6 @@ Place in `public/` directory:
       },
       "engines": {
         "node": ">= 8"
-      }
-    },
-    "node_modules/@radix-ui/number": {
-      "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/@radix-ui/number/-/number-1.1.1.tgz",
-      "integrity": "sha512-MkKCwxlXTgz6CFoJx3pCwn07GKp36+aZyu/u2Ln2VrA5DcdyCZkASEDBTd8x5whTQQL5CiYf4prXKLcgQdv29g==",
-      "license": "MIT"
-    },
-    "node_modules/@radix-ui/primitive": {
-      "version": "1.1.3",
-      "resolved": "https://registry.npmjs.org/@radix-ui/primitive/-/primitive-1.1.3.tgz",
-      "integrity": "sha512-JTF99U/6XIjCBo0wqkU5sK10glYe27MRRsfwoiq5zzOEZLHU3A3KCMa5X/azekYRCJ0HlwI0crAXS/5dEHTzDg==",
-      "license": "MIT"
-    },
-    "node_modules/@radix-ui/react-accordion": {
-      "version": "1.2.12",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-accordion/-/react-accordion-1.2.12.tgz",
-      "integrity": "sha512-T4nygeh9YE9dLRPhAHSeOZi7HBXo+0kYIPJXayZfvWOWA0+n3dESrZbjfDPUABkUNym6Hd+f2IR113To8D2GPA==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-collapsible": "1.1.12",
-        "@radix-ui/react-collection": "1.1.7",
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-direction": "1.1.1",
-        "@radix-ui/react-id": "1.1.1",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-use-controllable-state": "1.2.2"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-alert-dialog": {
-      "version": "1.1.15",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-alert-dialog/-/react-alert-dialog-1.1.15.tgz",
-      "integrity": "sha512-oTVLkEw5GpdRe29BqJ0LSDFWI3qu0vR1M0mUkOQWDIUnY/QIkLpgDMWuKxP94c2NAC2LGcgVhG1ImF3jkZ5wXw==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-dialog": "1.1.15",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-slot": "1.2.3"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-alert-dialog/node_modules/@radix-ui/react-slot": {
-      "version": "1.2.3",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-slot/-/react-slot-1.2.3.tgz",
-      "integrity": "sha512-aeNmHnBxbi2St0au6VBVC7JXFlhLlOnvIIlePNniyUNAClzmtAUEY8/pBiK3iHjufOlwA+c20/8jngo7xcrg8A==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-compose-refs": "1.1.2"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-arrow": {
-      "version": "1.1.7",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-arrow/-/react-arrow-1.1.7.tgz",
-      "integrity": "sha512-F+M1tLhO+mlQaOWspE8Wstg+z6PwxwRd8oQ8IXceWz92kfAmalTRf0EjrouQeo7QssEPfCn05B4Ihs1K9WQ/7w==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-primitive": "2.1.3"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-aspect-ratio": {
-      "version": "1.1.8",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-aspect-ratio/-/react-aspect-ratio-1.1.8.tgz",
-      "integrity": "sha512-5nZrJTF7gH+e0nZS7/QxFz6tJV4VimhQb1avEgtsJxvvIp5JilL+c58HICsKzPxghdwaDt48hEfPM1au4zGy+w==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-primitive": "2.1.4"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-aspect-ratio/node_modules/@radix-ui/react-primitive": {
-      "version": "2.1.4",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-primitive/-/react-primitive-2.1.4.tgz",
-      "integrity": "sha512-9hQc4+GNVtJAIEPEqlYqW5RiYdrr8ea5XQ0ZOnD6fgru+83kqT15mq2OCcbe8KnjRZl5vF3ks69AKz3kh1jrhg==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-slot": "1.2.4"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-avatar": {
-      "version": "1.1.11",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-avatar/-/react-avatar-1.1.11.tgz",
-      "integrity": "sha512-0Qk603AHGV28BOBO34p7IgD5m+V5Sg/YovfayABkoDDBM5d3NCx0Mp4gGrjzLGes1jV5eNOE1r3itqOR33VC6Q==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-context": "1.1.3",
-        "@radix-ui/react-primitive": "2.1.4",
-        "@radix-ui/react-use-callback-ref": "1.1.1",
-        "@radix-ui/react-use-is-hydrated": "0.1.0",
-        "@radix-ui/react-use-layout-effect": "1.1.1"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-avatar/node_modules/@radix-ui/react-context": {
-      "version": "1.1.3",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-context/-/react-context-1.1.3.tgz",
-      "integrity": "sha512-ieIFACdMpYfMEjF0rEf5KLvfVyIkOz6PDGyNnP+u+4xQ6jny3VCgA4OgXOwNx2aUkxn8zx9fiVcM8CfFYv9Lxw==",
-      "license": "MIT",
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-avatar/node_modules/@radix-ui/react-primitive": {
-      "version": "2.1.4",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-primitive/-/react-primitive-2.1.4.tgz",
-      "integrity": "sha512-9hQc4+GNVtJAIEPEqlYqW5RiYdrr8ea5XQ0ZOnD6fgru+83kqT15mq2OCcbe8KnjRZl5vF3ks69AKz3kh1jrhg==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-slot": "1.2.4"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-checkbox": {
-      "version": "1.3.3",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-checkbox/-/react-checkbox-1.3.3.tgz",
-      "integrity": "sha512-wBbpv+NQftHDdG86Qc0pIyXk5IR3tM8Vd0nWLKDcX8nNn4nXFOFwsKuqw2okA/1D/mpaAkmuyndrPJTYDNZtFw==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-presence": "1.1.5",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-use-controllable-state": "1.2.2",
-        "@radix-ui/react-use-previous": "1.1.1",
-        "@radix-ui/react-use-size": "1.1.1"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-collapsible": {
-      "version": "1.1.12",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-collapsible/-/react-collapsible-1.1.12.tgz",
-      "integrity": "sha512-Uu+mSh4agx2ib1uIGPP4/CKNULyajb3p92LsVXmH2EHVMTfZWpll88XJ0j4W0z3f8NK1eYl1+Mf/szHPmcHzyA==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-id": "1.1.1",
-        "@radix-ui/react-presence": "1.1.5",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-use-controllable-state": "1.2.2",
-        "@radix-ui/react-use-layout-effect": "1.1.1"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-collection": {
-      "version": "1.1.7",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-collection/-/react-collection-1.1.7.tgz",
-      "integrity": "sha512-Fh9rGN0MoI4ZFUNyfFVNU4y9LUz93u9/0K+yLgA2bwRojxM8JU1DyvvMBabnZPBgMWREAJvU2jjVzq+LrFUglw==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-slot": "1.2.3"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-collection/node_modules/@radix-ui/react-slot": {
-      "version": "1.2.3",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-slot/-/react-slot-1.2.3.tgz",
-      "integrity": "sha512-aeNmHnBxbi2St0au6VBVC7JXFlhLlOnvIIlePNniyUNAClzmtAUEY8/pBiK3iHjufOlwA+c20/8jngo7xcrg8A==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-compose-refs": "1.1.2"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-compose-refs": {
-      "version": "1.1.2",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-compose-refs/-/react-compose-refs-1.1.2.tgz",
-      "integrity": "sha512-z4eqJvfiNnFMHIIvXP3CY57y2WJs5g2v3X0zm9mEJkrkNv4rDxu+sg9Jh8EkXyeqBkB7SOcboo9dMVqhyrACIg==",
-      "license": "MIT",
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-context": {
-      "version": "1.1.2",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-context/-/react-context-1.1.2.tgz",
-      "integrity": "sha512-jCi/QKUM2r1Ju5a3J64TH2A5SpKAgh0LpknyqdQ4m6DCV0xJ2HG1xARRwNGPQfi1SLdLWZ1OJz6F4OMBBNiGJA==",
-      "license": "MIT",
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-context-menu": {
-      "version": "2.2.16",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-context-menu/-/react-context-menu-2.2.16.tgz",
-      "integrity": "sha512-O8morBEW+HsVG28gYDZPTrT9UUovQUlJue5YO836tiTJhuIWBm/zQHc7j388sHWtdH/xUZurK9olD2+pcqx5ww==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-menu": "2.1.16",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-use-callback-ref": "1.1.1",
-        "@radix-ui/react-use-controllable-state": "1.2.2"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-dialog": {
-      "version": "1.1.15",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-dialog/-/react-dialog-1.1.15.tgz",
-      "integrity": "sha512-TCglVRtzlffRNxRMEyR36DGBLJpeusFcgMVD9PZEzAKnUs1lKCgX5u9BmC2Yg+LL9MgZDugFFs1Vl+Jp4t/PGw==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-dismissable-layer": "1.1.11",
-        "@radix-ui/react-focus-guards": "1.1.3",
-        "@radix-ui/react-focus-scope": "1.1.7",
-        "@radix-ui/react-id": "1.1.1",
-        "@radix-ui/react-portal": "1.1.9",
-        "@radix-ui/react-presence": "1.1.5",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-slot": "1.2.3",
-        "@radix-ui/react-use-controllable-state": "1.2.2",
-        "aria-hidden": "^1.2.4",
-        "react-remove-scroll": "^2.6.3"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-dialog/node_modules/@radix-ui/react-slot": {
-      "version": "1.2.3",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-slot/-/react-slot-1.2.3.tgz",
-      "integrity": "sha512-aeNmHnBxbi2St0au6VBVC7JXFlhLlOnvIIlePNniyUNAClzmtAUEY8/pBiK3iHjufOlwA+c20/8jngo7xcrg8A==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-compose-refs": "1.1.2"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-direction": {
-      "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-direction/-/react-direction-1.1.1.tgz",
-      "integrity": "sha512-1UEWRX6jnOA2y4H5WczZ44gOOjTEmlqv1uNW4GAJEO5+bauCBhv8snY65Iw5/VOS/ghKN9gr2KjnLKxrsvoMVw==",
-      "license": "MIT",
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-dismissable-layer": {
-      "version": "1.1.11",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-dismissable-layer/-/react-dismissable-layer-1.1.11.tgz",
-      "integrity": "sha512-Nqcp+t5cTB8BinFkZgXiMJniQH0PsUt2k51FUhbdfeKvc4ACcG2uQniY/8+h1Yv6Kza4Q7lD7PQV0z0oicE0Mg==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-use-callback-ref": "1.1.1",
-        "@radix-ui/react-use-escape-keydown": "1.1.1"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-dropdown-menu": {
-      "version": "2.1.16",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-dropdown-menu/-/react-dropdown-menu-2.1.16.tgz",
-      "integrity": "sha512-1PLGQEynI/3OX/ftV54COn+3Sud/Mn8vALg2rWnBLnRaGtJDduNW/22XjlGgPdpcIbiQxjKtb7BkcjP00nqfJw==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-id": "1.1.1",
-        "@radix-ui/react-menu": "2.1.16",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-use-controllable-state": "1.2.2"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-focus-guards": {
-      "version": "1.1.3",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-focus-guards/-/react-focus-guards-1.1.3.tgz",
-      "integrity": "sha512-0rFg/Rj2Q62NCm62jZw0QX7a3sz6QCQU0LpZdNrJX8byRGaGVTqbrW9jAoIAHyMQqsNpeZ81YgSizOt5WXq0Pw==",
-      "license": "MIT",
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-focus-scope": {
-      "version": "1.1.7",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-focus-scope/-/react-focus-scope-1.1.7.tgz",
-      "integrity": "sha512-t2ODlkXBQyn7jkl6TNaw/MtVEVvIGelJDCG41Okq/KwUsJBwQ4XVZsHAVUkK4mBv3ewiAS3PGuUWuY2BoK4ZUw==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-use-callback-ref": "1.1.1"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-hover-card": {
-      "version": "1.1.15",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-hover-card/-/react-hover-card-1.1.15.tgz",
-      "integrity": "sha512-qgTkjNT1CfKMoP0rcasmlH2r1DAiYicWsDsufxl940sT2wHNEWWv6FMWIQXWhVdmC1d/HYfbhQx60KYyAtKxjg==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-dismissable-layer": "1.1.11",
-        "@radix-ui/react-popper": "1.2.8",
-        "@radix-ui/react-portal": "1.1.9",
-        "@radix-ui/react-presence": "1.1.5",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-use-controllable-state": "1.2.2"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-id": {
-      "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-id/-/react-id-1.1.1.tgz",
-      "integrity": "sha512-kGkGegYIdQsOb4XjsfM97rXsiHaBwco+hFI66oO4s9LU+PLAC5oJ7khdOVFxkhsmlbpUqDAvXw11CluXP+jkHg==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-use-layout-effect": "1.1.1"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-label": {
-      "version": "2.1.8",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-label/-/react-label-2.1.8.tgz",
-      "integrity": "sha512-FmXs37I6hSBVDlO4y764TNz1rLgKwjJMQ0EGte6F3Cb3f4bIuHB/iLa/8I9VKkmOy+gNHq8rql3j686ACVV21A==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-primitive": "2.1.4"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-label/node_modules/@radix-ui/react-primitive": {
-      "version": "2.1.4",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-primitive/-/react-primitive-2.1.4.tgz",
-      "integrity": "sha512-9hQc4+GNVtJAIEPEqlYqW5RiYdrr8ea5XQ0ZOnD6fgru+83kqT15mq2OCcbe8KnjRZl5vF3ks69AKz3kh1jrhg==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-slot": "1.2.4"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-menu": {
-      "version": "2.1.16",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-menu/-/react-menu-2.1.16.tgz",
-      "integrity": "sha512-72F2T+PLlphrqLcAotYPp0uJMr5SjP5SL01wfEspJbru5Zs5vQaSHb4VB3ZMJPimgHHCHG7gMOeOB9H3Hdmtxg==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-collection": "1.1.7",
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-direction": "1.1.1",
-        "@radix-ui/react-dismissable-layer": "1.1.11",
-        "@radix-ui/react-focus-guards": "1.1.3",
-        "@radix-ui/react-focus-scope": "1.1.7",
-        "@radix-ui/react-id": "1.1.1",
-        "@radix-ui/react-popper": "1.2.8",
-        "@radix-ui/react-portal": "1.1.9",
-        "@radix-ui/react-presence": "1.1.5",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-roving-focus": "1.1.11",
-        "@radix-ui/react-slot": "1.2.3",
-        "@radix-ui/react-use-callback-ref": "1.1.1",
-        "aria-hidden": "^1.2.4",
-        "react-remove-scroll": "^2.6.3"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-menu/node_modules/@radix-ui/react-slot": {
-      "version": "1.2.3",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-slot/-/react-slot-1.2.3.tgz",
-      "integrity": "sha512-aeNmHnBxbi2St0au6VBVC7JXFlhLlOnvIIlePNniyUNAClzmtAUEY8/pBiK3iHjufOlwA+c20/8jngo7xcrg8A==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-compose-refs": "1.1.2"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-menubar": {
-      "version": "1.1.16",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-menubar/-/react-menubar-1.1.16.tgz",
-      "integrity": "sha512-EB1FktTz5xRRi2Er974AUQZWg2yVBb1yjip38/lgwtCVRd3a+maUoGHN/xs9Yv8SY8QwbSEb+YrxGadVWbEutA==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-collection": "1.1.7",
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-direction": "1.1.1",
-        "@radix-ui/react-id": "1.1.1",
-        "@radix-ui/react-menu": "2.1.16",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-roving-focus": "1.1.11",
-        "@radix-ui/react-use-controllable-state": "1.2.2"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-navigation-menu": {
-      "version": "1.2.14",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-navigation-menu/-/react-navigation-menu-1.2.14.tgz",
-      "integrity": "sha512-YB9mTFQvCOAQMHU+C/jVl96WmuWeltyUEpRJJky51huhds5W2FQr1J8D/16sQlf0ozxkPK8uF3niQMdUwZPv5w==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-collection": "1.1.7",
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-direction": "1.1.1",
-        "@radix-ui/react-dismissable-layer": "1.1.11",
-        "@radix-ui/react-id": "1.1.1",
-        "@radix-ui/react-presence": "1.1.5",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-use-callback-ref": "1.1.1",
-        "@radix-ui/react-use-controllable-state": "1.2.2",
-        "@radix-ui/react-use-layout-effect": "1.1.1",
-        "@radix-ui/react-use-previous": "1.1.1",
-        "@radix-ui/react-visually-hidden": "1.2.3"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-popover": {
-      "version": "1.1.15",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-popover/-/react-popover-1.1.15.tgz",
-      "integrity": "sha512-kr0X2+6Yy/vJzLYJUPCZEc8SfQcf+1COFoAqauJm74umQhta9M7lNJHP7QQS3vkvcGLQUbWpMzwrXYwrYztHKA==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-dismissable-layer": "1.1.11",
-        "@radix-ui/react-focus-guards": "1.1.3",
-        "@radix-ui/react-focus-scope": "1.1.7",
-        "@radix-ui/react-id": "1.1.1",
-        "@radix-ui/react-popper": "1.2.8",
-        "@radix-ui/react-portal": "1.1.9",
-        "@radix-ui/react-presence": "1.1.5",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-slot": "1.2.3",
-        "@radix-ui/react-use-controllable-state": "1.2.2",
-        "aria-hidden": "^1.2.4",
-        "react-remove-scroll": "^2.6.3"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-popover/node_modules/@radix-ui/react-slot": {
-      "version": "1.2.3",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-slot/-/react-slot-1.2.3.tgz",
-      "integrity": "sha512-aeNmHnBxbi2St0au6VBVC7JXFlhLlOnvIIlePNniyUNAClzmtAUEY8/pBiK3iHjufOlwA+c20/8jngo7xcrg8A==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-compose-refs": "1.1.2"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-popper": {
-      "version": "1.2.8",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-popper/-/react-popper-1.2.8.tgz",
-      "integrity": "sha512-0NJQ4LFFUuWkE7Oxf0htBKS6zLkkjBH+hM1uk7Ng705ReR8m/uelduy1DBo0PyBXPKVnBA6YBlU94MBGXrSBCw==",
-      "license": "MIT",
-      "dependencies": {
-        "@floating-ui/react-dom": "^2.0.0",
-        "@radix-ui/react-arrow": "1.1.7",
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-use-callback-ref": "1.1.1",
-        "@radix-ui/react-use-layout-effect": "1.1.1",
-        "@radix-ui/react-use-rect": "1.1.1",
-        "@radix-ui/react-use-size": "1.1.1",
-        "@radix-ui/rect": "1.1.1"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-portal": {
-      "version": "1.1.9",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-portal/-/react-portal-1.1.9.tgz",
-      "integrity": "sha512-bpIxvq03if6UNwXZ+HTK71JLh4APvnXntDc6XOX8UVq4XQOVl7lwok0AvIl+b8zgCw3fSaVTZMpAPPagXbKmHQ==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-use-layout-effect": "1.1.1"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-presence": {
-      "version": "1.1.5",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-presence/-/react-presence-1.1.5.tgz",
-      "integrity": "sha512-/jfEwNDdQVBCNvjkGit4h6pMOzq8bHkopq458dPt2lMjx+eBQUohZNG9A7DtO/O5ukSbxuaNGXMjHicgwy6rQQ==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-use-layout-effect": "1.1.1"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-primitive": {
-      "version": "2.1.3",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-primitive/-/react-primitive-2.1.3.tgz",
-      "integrity": "sha512-m9gTwRkhy2lvCPe6QJp4d3G1TYEUHn/FzJUtq9MjH46an1wJU+GdoGC5VLof8RX8Ft/DlpshApkhswDLZzHIcQ==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-slot": "1.2.3"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-primitive/node_modules/@radix-ui/react-slot": {
-      "version": "1.2.3",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-slot/-/react-slot-1.2.3.tgz",
-      "integrity": "sha512-aeNmHnBxbi2St0au6VBVC7JXFlhLlOnvIIlePNniyUNAClzmtAUEY8/pBiK3iHjufOlwA+c20/8jngo7xcrg8A==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-compose-refs": "1.1.2"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-progress": {
-      "version": "1.1.8",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-progress/-/react-progress-1.1.8.tgz",
-      "integrity": "sha512-+gISHcSPUJ7ktBy9RnTqbdKW78bcGke3t6taawyZ71pio1JewwGSJizycs7rLhGTvMJYCQB1DBK4KQsxs7U8dA==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-context": "1.1.3",
-        "@radix-ui/react-primitive": "2.1.4"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-progress/node_modules/@radix-ui/react-context": {
-      "version": "1.1.3",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-context/-/react-context-1.1.3.tgz",
-      "integrity": "sha512-ieIFACdMpYfMEjF0rEf5KLvfVyIkOz6PDGyNnP+u+4xQ6jny3VCgA4OgXOwNx2aUkxn8zx9fiVcM8CfFYv9Lxw==",
-      "license": "MIT",
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-progress/node_modules/@radix-ui/react-primitive": {
-      "version": "2.1.4",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-primitive/-/react-primitive-2.1.4.tgz",
-      "integrity": "sha512-9hQc4+GNVtJAIEPEqlYqW5RiYdrr8ea5XQ0ZOnD6fgru+83kqT15mq2OCcbe8KnjRZl5vF3ks69AKz3kh1jrhg==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-slot": "1.2.4"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-radio-group": {
-      "version": "1.3.8",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-radio-group/-/react-radio-group-1.3.8.tgz",
-      "integrity": "sha512-VBKYIYImA5zsxACdisNQ3BjCBfmbGH3kQlnFVqlWU4tXwjy7cGX8ta80BcrO+WJXIn5iBylEH3K6ZTlee//lgQ==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-direction": "1.1.1",
-        "@radix-ui/react-presence": "1.1.5",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-roving-focus": "1.1.11",
-        "@radix-ui/react-use-controllable-state": "1.2.2",
-        "@radix-ui/react-use-previous": "1.1.1",
-        "@radix-ui/react-use-size": "1.1.1"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-roving-focus": {
-      "version": "1.1.11",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-roving-focus/-/react-roving-focus-1.1.11.tgz",
-      "integrity": "sha512-7A6S9jSgm/S+7MdtNDSb+IU859vQqJ/QAtcYQcfFC6W8RS4IxIZDldLR0xqCFZ6DCyrQLjLPsxtTNch5jVA4lA==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-collection": "1.1.7",
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-direction": "1.1.1",
-        "@radix-ui/react-id": "1.1.1",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-use-callback-ref": "1.1.1",
-        "@radix-ui/react-use-controllable-state": "1.2.2"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-scroll-area": {
-      "version": "1.2.10",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-scroll-area/-/react-scroll-area-1.2.10.tgz",
-      "integrity": "sha512-tAXIa1g3sM5CGpVT0uIbUx/U3Gs5N8T52IICuCtObaos1S8fzsrPXG5WObkQN3S6NVl6wKgPhAIiBGbWnvc97A==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/number": "1.1.1",
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-direction": "1.1.1",
-        "@radix-ui/react-presence": "1.1.5",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-use-callback-ref": "1.1.1",
-        "@radix-ui/react-use-layout-effect": "1.1.1"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-select": {
-      "version": "2.2.6",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-select/-/react-select-2.2.6.tgz",
-      "integrity": "sha512-I30RydO+bnn2PQztvo25tswPH+wFBjehVGtmagkU78yMdwTwVf12wnAOF+AeP8S2N8xD+5UPbGhkUfPyvT+mwQ==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/number": "1.1.1",
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-collection": "1.1.7",
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-direction": "1.1.1",
-        "@radix-ui/react-dismissable-layer": "1.1.11",
-        "@radix-ui/react-focus-guards": "1.1.3",
-        "@radix-ui/react-focus-scope": "1.1.7",
-        "@radix-ui/react-id": "1.1.1",
-        "@radix-ui/react-popper": "1.2.8",
-        "@radix-ui/react-portal": "1.1.9",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-slot": "1.2.3",
-        "@radix-ui/react-use-callback-ref": "1.1.1",
-        "@radix-ui/react-use-controllable-state": "1.2.2",
-        "@radix-ui/react-use-layout-effect": "1.1.1",
-        "@radix-ui/react-use-previous": "1.1.1",
-        "@radix-ui/react-visually-hidden": "1.2.3",
-        "aria-hidden": "^1.2.4",
-        "react-remove-scroll": "^2.6.3"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-select/node_modules/@radix-ui/react-slot": {
-      "version": "1.2.3",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-slot/-/react-slot-1.2.3.tgz",
-      "integrity": "sha512-aeNmHnBxbi2St0au6VBVC7JXFlhLlOnvIIlePNniyUNAClzmtAUEY8/pBiK3iHjufOlwA+c20/8jngo7xcrg8A==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-compose-refs": "1.1.2"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-separator": {
-      "version": "1.1.8",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-separator/-/react-separator-1.1.8.tgz",
-      "integrity": "sha512-sDvqVY4itsKwwSMEe0jtKgfTh+72Sy3gPmQpjqcQneqQ4PFmr/1I0YA+2/puilhggCe2gJcx5EBAYFkWkdpa5g==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-primitive": "2.1.4"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-separator/node_modules/@radix-ui/react-primitive": {
-      "version": "2.1.4",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-primitive/-/react-primitive-2.1.4.tgz",
-      "integrity": "sha512-9hQc4+GNVtJAIEPEqlYqW5RiYdrr8ea5XQ0ZOnD6fgru+83kqT15mq2OCcbe8KnjRZl5vF3ks69AKz3kh1jrhg==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-slot": "1.2.4"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-slider": {
-      "version": "1.3.6",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-slider/-/react-slider-1.3.6.tgz",
-      "integrity": "sha512-JPYb1GuM1bxfjMRlNLE+BcmBC8onfCi60Blk7OBqi2MLTFdS+8401U4uFjnwkOr49BLmXxLC6JHkvAsx5OJvHw==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/number": "1.1.1",
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-collection": "1.1.7",
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-direction": "1.1.1",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-use-controllable-state": "1.2.2",
-        "@radix-ui/react-use-layout-effect": "1.1.1",
-        "@radix-ui/react-use-previous": "1.1.1",
-        "@radix-ui/react-use-size": "1.1.1"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-slot": {
-      "version": "1.2.4",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-slot/-/react-slot-1.2.4.tgz",
-      "integrity": "sha512-Jl+bCv8HxKnlTLVrcDE8zTMJ09R9/ukw4qBs/oZClOfoQk/cOTbDn+NceXfV7j09YPVQUryJPHurafcSg6EVKA==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-compose-refs": "1.1.2"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-switch": {
-      "version": "1.2.6",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-switch/-/react-switch-1.2.6.tgz",
-      "integrity": "sha512-bByzr1+ep1zk4VubeEVViV592vu2lHE2BZY5OnzehZqOOgogN80+mNtCqPkhn2gklJqOpxWgPoYTSnhBCqpOXQ==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-use-controllable-state": "1.2.2",
-        "@radix-ui/react-use-previous": "1.1.1",
-        "@radix-ui/react-use-size": "1.1.1"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-tabs": {
-      "version": "1.1.13",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-tabs/-/react-tabs-1.1.13.tgz",
-      "integrity": "sha512-7xdcatg7/U+7+Udyoj2zodtI9H/IIopqo+YOIcZOq1nJwXWBZ9p8xiu5llXlekDbZkca79a/fozEYQXIA4sW6A==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-direction": "1.1.1",
-        "@radix-ui/react-id": "1.1.1",
-        "@radix-ui/react-presence": "1.1.5",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-roving-focus": "1.1.11",
-        "@radix-ui/react-use-controllable-state": "1.2.2"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-toggle": {
-      "version": "1.1.10",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-toggle/-/react-toggle-1.1.10.tgz",
-      "integrity": "sha512-lS1odchhFTeZv3xwHH31YPObmJn8gOg7Lq12inrr0+BH/l3Tsq32VfjqH1oh80ARM3mlkfMic15n0kg4sD1poQ==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-use-controllable-state": "1.2.2"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-toggle-group": {
-      "version": "1.1.11",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-toggle-group/-/react-toggle-group-1.1.11.tgz",
-      "integrity": "sha512-5umnS0T8JQzQT6HbPyO7Hh9dgd82NmS36DQr+X/YJ9ctFNCiiQd6IJAYYZ33LUwm8M+taCz5t2ui29fHZc4Y6Q==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-direction": "1.1.1",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-roving-focus": "1.1.11",
-        "@radix-ui/react-toggle": "1.1.10",
-        "@radix-ui/react-use-controllable-state": "1.2.2"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-tooltip": {
-      "version": "1.2.8",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-tooltip/-/react-tooltip-1.2.8.tgz",
-      "integrity": "sha512-tY7sVt1yL9ozIxvmbtN5qtmH2krXcBCfjEiCgKGLqunJHvgvZG2Pcl2oQ3kbcZARb1BGEHdkLzcYGO8ynVlieg==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/primitive": "1.1.3",
-        "@radix-ui/react-compose-refs": "1.1.2",
-        "@radix-ui/react-context": "1.1.2",
-        "@radix-ui/react-dismissable-layer": "1.1.11",
-        "@radix-ui/react-id": "1.1.1",
-        "@radix-ui/react-popper": "1.2.8",
-        "@radix-ui/react-portal": "1.1.9",
-        "@radix-ui/react-presence": "1.1.5",
-        "@radix-ui/react-primitive": "2.1.3",
-        "@radix-ui/react-slot": "1.2.3",
-        "@radix-ui/react-use-controllable-state": "1.2.2",
-        "@radix-ui/react-visually-hidden": "1.2.3"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-slot": {
-      "version": "1.2.3",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-slot/-/react-slot-1.2.3.tgz",
-      "integrity": "sha512-aeNmHnBxbi2St0au6VBVC7JXFlhLlOnvIIlePNniyUNAClzmtAUEY8/pBiK3iHjufOlwA+c20/8jngo7xcrg8A==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-compose-refs": "1.1.2"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-use-callback-ref": {
-      "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-use-callback-ref/-/react-use-callback-ref-1.1.1.tgz",
-      "integrity": "sha512-FkBMwD+qbGQeMu1cOHnuGB6x4yzPjho8ap5WtbEJ26umhgqVXbhekKUQO+hZEL1vU92a3wHwdp0HAcqAUF5iDg==",
-      "license": "MIT",
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-use-controllable-state": {
-      "version": "1.2.2",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-use-controllable-state/-/react-use-controllable-state-1.2.2.tgz",
-      "integrity": "sha512-BjasUjixPFdS+NKkypcyyN5Pmg83Olst0+c6vGov0diwTEo6mgdqVR6hxcEgFuh4QrAs7Rc+9KuGJ9TVCj0Zzg==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-use-effect-event": "0.0.2",
-        "@radix-ui/react-use-layout-effect": "1.1.1"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-use-effect-event": {
-      "version": "0.0.2",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-use-effect-event/-/react-use-effect-event-0.0.2.tgz",
-      "integrity": "sha512-Qp8WbZOBe+blgpuUT+lw2xheLP8q0oatc9UpmiemEICxGvFLYmHm9QowVZGHtJlGbS6A6yJ3iViad/2cVjnOiA==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-use-layout-effect": "1.1.1"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-use-escape-keydown": {
-      "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-use-escape-keydown/-/react-use-escape-keydown-1.1.1.tgz",
-      "integrity": "sha512-Il0+boE7w/XebUHyBjroE+DbByORGR9KKmITzbR7MyQ4akpORYP/ZmbhAr0DG7RmmBqoOnZdy2QlvajJ2QA59g==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-use-callback-ref": "1.1.1"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-use-is-hydrated": {
-      "version": "0.1.0",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-use-is-hydrated/-/react-use-is-hydrated-0.1.0.tgz",
-      "integrity": "sha512-U+UORVEq+cTnRIaostJv9AGdV3G6Y+zbVd+12e18jQ5A3c0xL03IhnHuiU4UV69wolOQp5GfR58NW/EgdQhwOA==",
-      "license": "MIT",
-      "dependencies": {
-        "use-sync-external-store": "^1.5.0"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-use-layout-effect": {
-      "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-use-layout-effect/-/react-use-layout-effect-1.1.1.tgz",
-      "integrity": "sha512-RbJRS4UWQFkzHTTwVymMTUv8EqYhOp8dOOviLj2ugtTiXRaRQS7GLGxZTLL1jWhMeoSCf5zmcZkqTl9IiYfXcQ==",
-      "license": "MIT",
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-use-previous": {
-      "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-use-previous/-/react-use-previous-1.1.1.tgz",
-      "integrity": "sha512-2dHfToCj/pzca2Ck724OZ5L0EVrr3eHRNsG/b3xQJLA2hZpVCS99bLAX+hm1IHXDEnzU6by5z/5MIY794/a8NQ==",
-      "license": "MIT",
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-use-rect": {
-      "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-use-rect/-/react-use-rect-1.1.1.tgz",
-      "integrity": "sha512-QTYuDesS0VtuHNNvMh+CjlKJ4LJickCMUAqjlE3+j8w+RlRpwyX3apEQKGFzbZGdo7XNG1tXa+bQqIE7HIXT2w==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/rect": "1.1.1"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-use-size": {
-      "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-use-size/-/react-use-size-1.1.1.tgz",
-      "integrity": "sha512-ewrXRDTAqAXlkl6t/fkXWNAhFX9I+CkKlw6zjEwk86RSPKwZr3xpBRso655aqYafwtnbpHLj6toFzmd6xdVptQ==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-use-layout-effect": "1.1.1"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/react-visually-hidden": {
-      "version": "1.2.3",
-      "resolved": "https://registry.npmjs.org/@radix-ui/react-visually-hidden/-/react-visually-hidden-1.2.3.tgz",
-      "integrity": "sha512-pzJq12tEaaIhqjbzpCuv/OypJY/BPavOofm+dbab+MHLajy277+1lLm6JFcGgF5eskJ6mquGirhXY2GD/8u8Ug==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-primitive": "2.1.3"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "@types/react-dom": "*",
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "@types/react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@radix-ui/rect": {
-      "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/@radix-ui/rect/-/rect-1.1.1.tgz",
-      "integrity": "sha512-HPwpGIzkl28mWyZqG52jiqDJ12waP11Pa1lGoiyUkIEuMLBP0oeK/C89esbXrxsky5we7dfd8U58nm0SgAWpVw==",
-      "license": "MIT"
-    },
-    "node_modules/@react-three/drei": {
-      "version": "10.7.7",
-      "resolved": "https://registry.npmjs.org/@react-three/drei/-/drei-10.7.7.tgz",
-      "integrity": "sha512-ff+J5iloR0k4tC++QtD/j9u3w5fzfgFAWDtAGQah9pF2B1YgOq/5JxqY0/aVoQG5r3xSZz0cv5tk2YuBob4xEQ==",
-      "license": "MIT",
-      "dependencies": {
-        "@babel/runtime": "^7.26.0",
-        "@mediapipe/tasks-vision": "0.10.17",
-        "@monogrid/gainmap-js": "^3.0.6",
-        "@use-gesture/react": "^10.3.1",
-        "camera-controls": "^3.1.0",
-        "cross-env": "^7.0.3",
-        "detect-gpu": "^5.0.56",
-        "glsl-noise": "^0.0.0",
-        "hls.js": "^1.5.17",
-        "maath": "^0.10.8",
-        "meshline": "^3.3.1",
-        "stats-gl": "^2.2.8",
-        "stats.js": "^0.17.0",
-        "suspend-react": "^0.1.3",
-        "three-mesh-bvh": "^0.8.3",
-        "three-stdlib": "^2.35.6",
-        "troika-three-text": "^0.52.4",
-        "tunnel-rat": "^0.1.2",
-        "use-sync-external-store": "^1.4.0",
-        "utility-types": "^3.11.0",
-        "zustand": "^5.0.1"
-      },
-      "peerDependencies": {
-        "@react-three/fiber": "^9.0.0",
-        "react": "^19",
-        "react-dom": "^19",
-        "three": ">=0.159"
-      },
-      "peerDependenciesMeta": {
-        "react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@react-three/fiber": {
-      "version": "9.5.0",
-      "resolved": "https://registry.npmjs.org/@react-three/fiber/-/fiber-9.5.0.tgz",
-      "integrity": "sha512-FiUzfYW4wB1+PpmsE47UM+mCads7j2+giRBltfwH7SNhah95rqJs3ltEs9V3pP8rYdS0QlNne+9Aj8dS/SiaIA==",
-      "license": "MIT",
-      "dependencies": {
-        "@babel/runtime": "^7.17.8",
-        "@types/webxr": "*",
-        "base64-js": "^1.5.1",
-        "buffer": "^6.0.3",
-        "its-fine": "^2.0.0",
-        "react-use-measure": "^2.1.7",
-        "scheduler": "^0.27.0",
-        "suspend-react": "^0.1.3",
-        "use-sync-external-store": "^1.4.0",
-        "zustand": "^5.0.3"
-      },
-      "peerDependencies": {
-        "expo": ">=43.0",
-        "expo-asset": ">=8.4",
-        "expo-file-system": ">=11.0",
-        "expo-gl": ">=11.0",
-        "react": ">=19 <19.3",
-        "react-dom": ">=19 <19.3",
-        "react-native": ">=0.78",
-        "three": ">=0.156"
-      },
-      "peerDependenciesMeta": {
-        "expo": {
-          "optional": true
-        },
-        "expo-asset": {
-          "optional": true
-        },
-        "expo-file-system": {
-          "optional": true
-        },
-        "expo-gl": {
-          "optional": true
-        },
-        "react-dom": {
-          "optional": true
-        },
-        "react-native": {
-          "optional": true
-        }
       }
     },
     "node_modules/@rolldown/pluginutils": {
@@ -18129,12 +16427,6 @@ Place in `public/` directory:
         "win32"
       ]
     },
-    "node_modules/@standard-schema/utils": {
-      "version": "0.3.0",
-      "resolved": "https://registry.npmjs.org/@standard-schema/utils/-/utils-0.3.0.tgz",
-      "integrity": "sha512-e7Mew686owMaPJVNNLs55PUvgz371nKgwsc4vxE49zsODpJEnxgxRo2y/OKrqueavXgZNMDVj3DdHFlaSAeU8g==",
-      "license": "MIT"
-    },
     "node_modules/@supabase/auth-js": {
       "version": "2.103.0",
       "resolved": "https://registry.npmjs.org/@supabase/auth-js/-/auth-js-2.103.0.tgz",
@@ -18220,12 +16512,6 @@ Place in `public/` directory:
       "engines": {
         "node": ">=20.0.0"
       }
-    },
-    "node_modules/@tweenjs/tween.js": {
-      "version": "23.1.3",
-      "resolved": "https://registry.npmjs.org/@tweenjs/tween.js/-/tween.js-23.1.3.tgz",
-      "integrity": "sha512-vJmvvwFxYuGnF2axRtPYocag6Clbb5YS7kLL+SO/TeVFzHqDIWrNKYtcsPMibjDx9O+bu+psAy9NKfWklassUA==",
-      "license": "MIT"
     },
     "node_modules/@types/babel__core": {
       "version": "7.20.5",
@@ -18335,12 +16621,6 @@ Place in `public/` directory:
       "integrity": "sha512-Ps3T8E8dZDam6fUyNiMkekK3XUsaUEik+idO9/YjPtfj2qruF8tFBXS7XhtE4iIXBLxhmLjP3SXpLhVf21I9Lw==",
       "license": "MIT"
     },
-    "node_modules/@types/draco3d": {
-      "version": "1.4.10",
-      "resolved": "https://registry.npmjs.org/@types/draco3d/-/draco3d-1.4.10.tgz",
-      "integrity": "sha512-AX22jp8Y7wwaBgAixaSvkoG4M/+PlAcm3Qs4OW8yT9DM4xUpWKeFhLueTAyZF39pviAdcDdeJoACapiAceqNcw==",
-      "license": "MIT"
-    },
     "node_modules/@types/estree": {
       "version": "1.0.8",
       "resolved": "https://registry.npmjs.org/@types/estree/-/estree-1.0.8.tgz",
@@ -18364,12 +16644,6 @@ Place in `public/` directory:
         "undici-types": "~7.16.0"
       }
     },
-    "node_modules/@types/offscreencanvas": {
-      "version": "2019.7.3",
-      "resolved": "https://registry.npmjs.org/@types/offscreencanvas/-/offscreencanvas-2019.7.3.tgz",
-      "integrity": "sha512-ieXiYmgSRXUDeOntE1InxjWyvEelZGP63M+cGuquuRLuIKKT1osnkXjxev9B7d1nXSug5vpunx+gNlbVxMlC9A==",
-      "license": "MIT"
-    },
     "node_modules/@types/react": {
       "version": "19.2.7",
       "resolved": "https://registry.npmjs.org/@types/react/-/react-19.2.7.tgz",
@@ -18389,42 +16663,6 @@ Place in `public/` directory:
       "peerDependencies": {
         "@types/react": "^19.2.0"
       }
-    },
-    "node_modules/@types/react-reconciler": {
-      "version": "0.28.9",
-      "resolved": "https://registry.npmjs.org/@types/react-reconciler/-/react-reconciler-0.28.9.tgz",
-      "integrity": "sha512-HHM3nxyUZ3zAylX8ZEyrDNd2XZOnQ0D5XfunJF5FLQnZbHHYq4UWvW1QfelQNXv1ICNkwYhfxjwfnqivYB6bFg==",
-      "license": "MIT",
-      "peerDependencies": {
-        "@types/react": "*"
-      }
-    },
-    "node_modules/@types/stats.js": {
-      "version": "0.17.4",
-      "resolved": "https://registry.npmjs.org/@types/stats.js/-/stats.js-0.17.4.tgz",
-      "integrity": "sha512-jIBvWWShCvlBqBNIZt0KAshWpvSjhkwkEu4ZUcASoAvhmrgAUI2t1dXrjSL4xXVLB4FznPrIsX3nKXFl/Dt4vA==",
-      "license": "MIT"
-    },
-    "node_modules/@types/three": {
-      "version": "0.182.0",
-      "resolved": "https://registry.npmjs.org/@types/three/-/three-0.182.0.tgz",
-      "integrity": "sha512-WByN9V3Sbwbe2OkWuSGyoqQO8Du6yhYaXtXLoA5FkKTUJorZ+yOHBZ35zUUPQXlAKABZmbYp5oAqpA4RBjtJ/Q==",
-      "license": "MIT",
-      "dependencies": {
-        "@dimforge/rapier3d-compat": "~0.12.0",
-        "@tweenjs/tween.js": "~23.1.3",
-        "@types/stats.js": "*",
-        "@types/webxr": ">=0.5.17",
-        "@webgpu/types": "*",
-        "fflate": "~0.8.2",
-        "meshoptimizer": "~0.22.0"
-      }
-    },
-    "node_modules/@types/webxr": {
-      "version": "0.5.24",
-      "resolved": "https://registry.npmjs.org/@types/webxr/-/webxr-0.5.24.tgz",
-      "integrity": "sha512-h8fgEd/DpoS9CBrjEQXR+dIDraopAEfu4wYVNY2tEPwk60stPWhvZMf4Foo5FakuQ7HFZoa8WceaWFervK2Ovg==",
-      "license": "MIT"
     },
     "node_modules/@types/ws": {
       "version": "8.18.1",
@@ -18704,24 +16942,6 @@ Place in `public/` directory:
         "url": "https://opencollective.com/typescript-eslint"
       }
     },
-    "node_modules/@use-gesture/core": {
-      "version": "10.3.1",
-      "resolved": "https://registry.npmjs.org/@use-gesture/core/-/core-10.3.1.tgz",
-      "integrity": "sha512-WcINiDt8WjqBdUXye25anHiNxPc0VOrlT8F6LLkU6cycrOGUDyY/yyFmsg3k8i5OLvv25llc0QC45GhR/C8llw==",
-      "license": "MIT"
-    },
-    "node_modules/@use-gesture/react": {
-      "version": "10.3.1",
-      "resolved": "https://registry.npmjs.org/@use-gesture/react/-/react-10.3.1.tgz",
-      "integrity": "sha512-Yy19y6O2GJq8f7CHf7L0nxL8bf4PZCPaVOCgJrusOeFHY1LvHgYXnmnXg6N5iwAnbgbZCDjo60SiM6IPJi9C5g==",
-      "license": "MIT",
-      "dependencies": {
-        "@use-gesture/core": "10.3.1"
-      },
-      "peerDependencies": {
-        "react": ">= 16.8.0"
-      }
-    },
     "node_modules/@vitejs/plugin-react": {
       "version": "5.1.2",
       "resolved": "https://registry.npmjs.org/@vitejs/plugin-react/-/plugin-react-5.1.2.tgz",
@@ -18742,12 +16962,6 @@ Place in `public/` directory:
       "peerDependencies": {
         "vite": "^4.2.0 || ^5.0.0 || ^6.0.0 || ^7.0.0"
       }
-    },
-    "node_modules/@webgpu/types": {
-      "version": "0.1.69",
-      "resolved": "https://registry.npmjs.org/@webgpu/types/-/types-0.1.69.tgz",
-      "integrity": "sha512-RPmm6kgRbI8e98zSD3RVACvnuktIja5+yLgDAkTmxLr90BEwdTXRQWNLF3ETTTyH/8mKhznZuN5AveXYFEsMGQ==",
-      "license": "BSD-3-Clause"
     },
     "node_modules/acorn": {
       "version": "8.15.0",
@@ -18853,18 +17067,6 @@ Place in `public/` directory:
       "dev": true,
       "license": "Python-2.0"
     },
-    "node_modules/aria-hidden": {
-      "version": "1.2.6",
-      "resolved": "https://registry.npmjs.org/aria-hidden/-/aria-hidden-1.2.6.tgz",
-      "integrity": "sha512-ik3ZgC9dY/lYVVM++OISsaYDeg1tb0VtP5uL3ouh1koGOaUMDPpbFIei4JkFimWUFPn90sbMNMXQAIVOlnYKJA==",
-      "license": "MIT",
-      "dependencies": {
-        "tslib": "^2.0.0"
-      },
-      "engines": {
-        "node": ">=10"
-      }
-    },
     "node_modules/autoprefixer": {
       "version": "10.4.23",
       "resolved": "https://registry.npmjs.org/autoprefixer/-/autoprefixer-10.4.23.tgz",
@@ -18951,26 +17153,6 @@ Place in `public/` directory:
       "dev": true,
       "license": "MIT"
     },
-    "node_modules/base64-js": {
-      "version": "1.5.1",
-      "resolved": "https://registry.npmjs.org/base64-js/-/base64-js-1.5.1.tgz",
-      "integrity": "sha512-AKpaYlHn8t4SVbOHCy+b5+KKgvR4vrsD8vbvrbiQJps7fKDTkjkDry6ji0rUJjC0kzbNePLwzxq8iypo41qeWA==",
-      "funding": [
-        {
-          "type": "github",
-          "url": "https://github.com/sponsors/feross"
-        },
-        {
-          "type": "patreon",
-          "url": "https://www.patreon.com/feross"
-        },
-        {
-          "type": "consulting",
-          "url": "https://feross.org/support"
-        }
-      ],
-      "license": "MIT"
-    },
     "node_modules/baseline-browser-mapping": {
       "version": "2.9.11",
       "resolved": "https://registry.npmjs.org/baseline-browser-mapping/-/baseline-browser-mapping-2.9.11.tgz",
@@ -18979,15 +17161,6 @@ Place in `public/` directory:
       "license": "Apache-2.0",
       "bin": {
         "baseline-browser-mapping": "dist/cli.js"
-      }
-    },
-    "node_modules/bidi-js": {
-      "version": "1.0.3",
-      "resolved": "https://registry.npmjs.org/bidi-js/-/bidi-js-1.0.3.tgz",
-      "integrity": "sha512-RKshQI1R3YQ+n9YJz2QQ147P66ELpa1FQEg20Dk8oW9t2KgLbpDLLp9aGZ7y8WHSshDknG0bknqGw5/tyCs5tw==",
-      "license": "MIT",
-      "dependencies": {
-        "require-from-string": "^2.0.2"
       }
     },
     "node_modules/binary-extensions": {
@@ -19061,30 +17234,6 @@ Place in `public/` directory:
         "node": "^6 || ^7 || ^8 || ^9 || ^10 || ^11 || ^12 || >=13.7"
       }
     },
-    "node_modules/buffer": {
-      "version": "6.0.3",
-      "resolved": "https://registry.npmjs.org/buffer/-/buffer-6.0.3.tgz",
-      "integrity": "sha512-FTiCpNxtwiZZHEZbcbTIcZjERVICn9yq/pDFkTl95/AxzD1naBctN7YO68riM/gLSDY7sdrMby8hofADYuuqOA==",
-      "funding": [
-        {
-          "type": "github",
-          "url": "https://github.com/sponsors/feross"
-        },
-        {
-          "type": "patreon",
-          "url": "https://www.patreon.com/feross"
-        },
-        {
-          "type": "consulting",
-          "url": "https://feross.org/support"
-        }
-      ],
-      "license": "MIT",
-      "dependencies": {
-        "base64-js": "^1.3.1",
-        "ieee754": "^1.2.1"
-      }
-    },
     "node_modules/callsites": {
       "version": "3.1.0",
       "resolved": "https://registry.npmjs.org/callsites/-/callsites-3.1.0.tgz",
@@ -19103,19 +17252,6 @@ Place in `public/` directory:
       "license": "MIT",
       "engines": {
         "node": ">= 6"
-      }
-    },
-    "node_modules/camera-controls": {
-      "version": "3.1.0",
-      "resolved": "https://registry.npmjs.org/camera-controls/-/camera-controls-3.1.0.tgz",
-      "integrity": "sha512-w5oULNpijgTRH0ARFJJ0R5ct1nUM3R3WP7/b8A6j9uTGpRfnsypc/RBMPQV8JQDPayUe37p/TZZY1PcUr4czOQ==",
-      "license": "MIT",
-      "engines": {
-        "node": ">=20.11.0",
-        "npm": ">=10.8.2"
-      },
-      "peerDependencies": {
-        "three": ">=0.126.1"
       }
     },
     "node_modules/caniuse-lite": {
@@ -19194,18 +17330,6 @@ Place in `public/` directory:
         "node": ">= 6"
       }
     },
-    "node_modules/class-variance-authority": {
-      "version": "0.7.1",
-      "resolved": "https://registry.npmjs.org/class-variance-authority/-/class-variance-authority-0.7.1.tgz",
-      "integrity": "sha512-Ka+9Trutv7G8M6WT6SeiRWz792K5qEqIGEGzXKhAE6xOWAY6pPH8U+9IY3oCMv6kqTmLsv7Xh/2w2RigkePMsg==",
-      "license": "Apache-2.0",
-      "dependencies": {
-        "clsx": "^2.1.1"
-      },
-      "funding": {
-        "url": "https://polar.sh/cva"
-      }
-    },
     "node_modules/clsx": {
       "version": "2.1.1",
       "resolved": "https://registry.npmjs.org/clsx/-/clsx-2.1.1.tgz",
@@ -19213,22 +17337,6 @@ Place in `public/` directory:
       "license": "MIT",
       "engines": {
         "node": ">=6"
-      }
-    },
-    "node_modules/cmdk": {
-      "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/cmdk/-/cmdk-1.1.1.tgz",
-      "integrity": "sha512-Vsv7kFaXm+ptHDMZ7izaRsP70GgrW9NBNGswt9OZaVBLlE0SNpDq8eu/VGXyF9r7M0azK3Wy7OlYXsuyYLFzHg==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-compose-refs": "^1.1.1",
-        "@radix-ui/react-dialog": "^1.1.6",
-        "@radix-ui/react-id": "^1.1.0",
-        "@radix-ui/react-primitive": "^2.0.2"
-      },
-      "peerDependencies": {
-        "react": "^18 || ^19 || ^19.0.0-rc",
-        "react-dom": "^18 || ^19 || ^19.0.0-rc"
       }
     },
     "node_modules/color-convert": {
@@ -19289,28 +17397,11 @@ Place in `public/` directory:
         "url": "https://opencollective.com/core-js"
       }
     },
-    "node_modules/cross-env": {
-      "version": "7.0.3",
-      "resolved": "https://registry.npmjs.org/cross-env/-/cross-env-7.0.3.tgz",
-      "integrity": "sha512-+/HKd6EgcQCJGh2PSjZuUitQBQynKor4wrFbRg4DtAgS1aWO+gU52xpH7M9ScGgXSYmAVS9bIJ8EzuaGw0oNAw==",
-      "license": "MIT",
-      "dependencies": {
-        "cross-spawn": "^7.0.1"
-      },
-      "bin": {
-        "cross-env": "src/bin/cross-env.js",
-        "cross-env-shell": "src/bin/cross-env-shell.js"
-      },
-      "engines": {
-        "node": ">=10.14",
-        "npm": ">=6",
-        "yarn": ">=1"
-      }
-    },
     "node_modules/cross-spawn": {
       "version": "7.0.6",
       "resolved": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.0.6.tgz",
       "integrity": "sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==",
+      "dev": true,
       "license": "MIT",
       "dependencies": {
         "path-key": "^3.1.0",
@@ -19461,22 +17552,6 @@ Place in `public/` directory:
         "node": ">=12"
       }
     },
-    "node_modules/date-fns": {
-      "version": "4.1.0",
-      "resolved": "https://registry.npmjs.org/date-fns/-/date-fns-4.1.0.tgz",
-      "integrity": "sha512-Ukq0owbQXxa/U3EGtsdVBkR1w7KOQ5gIBqdH2hkvknzZPYvBxb/aa6E8L7tmjFtkwZBu3UXBbjIgPo/Ez4xaNg==",
-      "license": "MIT",
-      "funding": {
-        "type": "github",
-        "url": "https://github.com/sponsors/kossnocorp"
-      }
-    },
-    "node_modules/date-fns-jalali": {
-      "version": "4.1.0-0",
-      "resolved": "https://registry.npmjs.org/date-fns-jalali/-/date-fns-jalali-4.1.0-0.tgz",
-      "integrity": "sha512-hTIP/z+t+qKwBDcmmsnmjWTduxCg+5KfdqWQvb2X/8C9+knYY6epN/pfxdDuyVlSVeFz0sM5eEfwIUQ70U4ckg==",
-      "license": "MIT"
-    },
     "node_modules/debug": {
       "version": "4.4.3",
       "resolved": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
@@ -19508,21 +17583,6 @@ Place in `public/` directory:
       "dev": true,
       "license": "MIT"
     },
-    "node_modules/detect-gpu": {
-      "version": "5.0.70",
-      "resolved": "https://registry.npmjs.org/detect-gpu/-/detect-gpu-5.0.70.tgz",
-      "integrity": "sha512-bqerEP1Ese6nt3rFkwPnGbsUF9a4q+gMmpTVVOEzoCyeCc+y7/RvJnQZJx1JwhgQI5Ntg0Kgat8Uu7XpBqnz1w==",
-      "license": "MIT",
-      "dependencies": {
-        "webgl-constants": "^1.1.1"
-      }
-    },
-    "node_modules/detect-node-es": {
-      "version": "1.1.0",
-      "resolved": "https://registry.npmjs.org/detect-node-es/-/detect-node-es-1.1.0.tgz",
-      "integrity": "sha512-ypdmJU/TbBby2Dxibuv7ZLW3Bs1QEmM7nHjEANfohJLvE0XVujisn1qPJcZxg+qDucsr+bP6fLD1rPS3AhJ7EQ==",
-      "license": "MIT"
-    },
     "node_modules/didyoumean": {
       "version": "1.2.2",
       "resolved": "https://registry.npmjs.org/didyoumean/-/didyoumean-1.2.2.tgz",
@@ -19547,46 +17607,12 @@ Place in `public/` directory:
         "csstype": "^3.0.2"
       }
     },
-    "node_modules/draco3d": {
-      "version": "1.5.7",
-      "resolved": "https://registry.npmjs.org/draco3d/-/draco3d-1.5.7.tgz",
-      "integrity": "sha512-m6WCKt/erDXcw+70IJXnG7M3awwQPAsZvJGX5zY7beBqpELw6RDGkYVU0W43AFxye4pDZ5i2Lbyc/NNGqwjUVQ==",
-      "license": "Apache-2.0"
-    },
     "node_modules/electron-to-chromium": {
       "version": "1.5.267",
       "resolved": "https://registry.npmjs.org/electron-to-chromium/-/electron-to-chromium-1.5.267.tgz",
       "integrity": "sha512-0Drusm6MVRXSOJpGbaSVgcQsuB4hEkMpHXaVstcPmhu5LIedxs1xNK/nIxmQIU/RPC0+1/o0AVZfBTkTNJOdUw==",
       "dev": true,
       "license": "ISC"
-    },
-    "node_modules/embla-carousel": {
-      "version": "8.6.0",
-      "resolved": "https://registry.npmjs.org/embla-carousel/-/embla-carousel-8.6.0.tgz",
-      "integrity": "sha512-SjWyZBHJPbqxHOzckOfo8lHisEaJWmwd23XppYFYVh10bU66/Pn5tkVkbkCMZVdbUE5eTCI2nD8OyIP4Z+uwkA==",
-      "license": "MIT"
-    },
-    "node_modules/embla-carousel-react": {
-      "version": "8.6.0",
-      "resolved": "https://registry.npmjs.org/embla-carousel-react/-/embla-carousel-react-8.6.0.tgz",
-      "integrity": "sha512-0/PjqU7geVmo6F734pmPqpyHqiM99olvyecY7zdweCw+6tKEXnrE90pBiBbMMU8s5tICemzpQ3hi5EpxzGW+JA==",
-      "license": "MIT",
-      "dependencies": {
-        "embla-carousel": "8.6.0",
-        "embla-carousel-reactive-utils": "8.6.0"
-      },
-      "peerDependencies": {
-        "react": "^16.8.0 || ^17.0.1 || ^18.0.0 || ^19.0.0 || ^19.0.0-rc"
-      }
-    },
-    "node_modules/embla-carousel-reactive-utils": {
-      "version": "8.6.0",
-      "resolved": "https://registry.npmjs.org/embla-carousel-reactive-utils/-/embla-carousel-reactive-utils-8.6.0.tgz",
-      "integrity": "sha512-fMVUDUEx0/uIEDM0Mz3dHznDhfX+znCCDCeIophYb1QGVM7YThSWX+wz11zlYwWFOr74b4QLGg0hrGPJeG2s4A==",
-      "license": "MIT",
-      "peerDependencies": {
-        "embla-carousel": "8.6.0"
-      }
     },
     "node_modules/esbuild": {
       "version": "0.27.2",
@@ -19931,12 +17957,6 @@ Place in `public/` directory:
         }
       }
     },
-    "node_modules/fflate": {
-      "version": "0.8.2",
-      "resolved": "https://registry.npmjs.org/fflate/-/fflate-0.8.2.tgz",
-      "integrity": "sha512-cPJU47OaAoCbg0pBvzsgpTPhmhqI5eJjh/JIu8tPj5q+T7iLvW/JAYUqmE7KOB4R1ZyEhzBaIQpQpardBF5z8A==",
-      "license": "MIT"
-    },
     "node_modules/file-entry-cache": {
       "version": "8.0.0",
       "resolved": "https://registry.npmjs.org/file-entry-cache/-/file-entry-cache-8.0.0.tgz",
@@ -20050,15 +18070,6 @@ Place in `public/` directory:
         "node": ">=6.9.0"
       }
     },
-    "node_modules/get-nonce": {
-      "version": "1.0.1",
-      "resolved": "https://registry.npmjs.org/get-nonce/-/get-nonce-1.0.1.tgz",
-      "integrity": "sha512-FJhYRoDaiatfEkUK8HKlicmu/3SGFD51q3itKDGoSTysQJBnfOcxU5GxnhE1E6soB76MbT0MBtnKJuXyAx+96Q==",
-      "license": "MIT",
-      "engines": {
-        "node": ">=6"
-      }
-    },
     "node_modules/glob-parent": {
       "version": "6.0.2",
       "resolved": "https://registry.npmjs.org/glob-parent/-/glob-parent-6.0.2.tgz",
@@ -20084,18 +18095,6 @@ Place in `public/` directory:
       "funding": {
         "url": "https://github.com/sponsors/sindresorhus"
       }
-    },
-    "node_modules/glsl-noise": {
-      "version": "0.0.0",
-      "resolved": "https://registry.npmjs.org/glsl-noise/-/glsl-noise-0.0.0.tgz",
-      "integrity": "sha512-b/ZCF6amfAUb7dJM/MxRs7AetQEahYzJ8PtgfrmEdtw6uyGOr+ZSGtgjFm6mfsBkxJ4d2W7kg+Nlqzqvn3Bc0w==",
-      "license": "MIT"
-    },
-    "node_modules/gsap": {
-      "version": "3.14.2",
-      "resolved": "https://registry.npmjs.org/gsap/-/gsap-3.14.2.tgz",
-      "integrity": "sha512-P8/mMxVLU7o4+55+1TCnQrPmgjPKnwkzkXOK1asnR9Jg2lna4tEY5qBJjMmAaOBDDZWtlRjBXjLa0w53G/uBLA==",
-      "license": "Standard 'no charge' license: https://gsap.com/standard-license."
     },
     "node_modules/has-flag": {
       "version": "4.0.0",
@@ -20137,12 +18136,6 @@ Place in `public/` directory:
         "hermes-estree": "0.25.1"
       }
     },
-    "node_modules/hls.js": {
-      "version": "1.6.15",
-      "resolved": "https://registry.npmjs.org/hls.js/-/hls.js-1.6.15.tgz",
-      "integrity": "sha512-E3a5VwgXimGHwpRGV+WxRTKeSp2DW5DI5MWv34ulL3t5UNmyJWCQ1KmLEHbYzcfThfXG8amBL+fCYPneGHC4VA==",
-      "license": "Apache-2.0"
-    },
     "node_modules/iceberg-js": {
       "version": "0.8.1",
       "resolved": "https://registry.npmjs.org/iceberg-js/-/iceberg-js-0.8.1.tgz",
@@ -20151,26 +18144,6 @@ Place in `public/` directory:
       "engines": {
         "node": ">=20.0.0"
       }
-    },
-    "node_modules/ieee754": {
-      "version": "1.2.1",
-      "resolved": "https://registry.npmjs.org/ieee754/-/ieee754-1.2.1.tgz",
-      "integrity": "sha512-dcyqhDvX1C46lXZcVqCpK+FtMRQVdIMN6/Df5js2zouUsqG7I6sFxitIC+7KYK29KdXOLHdu9zL4sFnoVQnqaA==",
-      "funding": [
-        {
-          "type": "github",
-          "url": "https://github.com/sponsors/feross"
-        },
-        {
-          "type": "patreon",
-          "url": "https://www.patreon.com/feross"
-        },
-        {
-          "type": "consulting",
-          "url": "https://feross.org/support"
-        }
-      ],
-      "license": "BSD-3-Clause"
     },
     "node_modules/ignore": {
       "version": "5.3.2",
@@ -20181,12 +18154,6 @@ Place in `public/` directory:
       "engines": {
         "node": ">= 4"
       }
-    },
-    "node_modules/immediate": {
-      "version": "3.0.6",
-      "resolved": "https://registry.npmjs.org/immediate/-/immediate-3.0.6.tgz",
-      "integrity": "sha512-XXOFtyqDjNDAQxVfYxuF7g9Il/IbWmmlQg2MYKOH8ExIT1qg6xc4zyS3HaEEATgs1btfzxq15ciUiY7gjSXRGQ==",
-      "license": "MIT"
     },
     "node_modules/import-fresh": {
       "version": "3.3.1",
@@ -20213,16 +18180,6 @@ Place in `public/` directory:
       "license": "MIT",
       "engines": {
         "node": ">=0.8.19"
-      }
-    },
-    "node_modules/input-otp": {
-      "version": "1.4.2",
-      "resolved": "https://registry.npmjs.org/input-otp/-/input-otp-1.4.2.tgz",
-      "integrity": "sha512-l3jWwYNvrEa6NTCt7BECfCm48GvwuZzkoeG3gBL2w4CHeOXW3eKFmf9UNYkNfYc3mxMrthMnxjIE07MT0zLBQA==",
-      "license": "MIT",
-      "peerDependencies": {
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0.0 || ^19.0.0-rc"
       }
     },
     "node_modules/internmap": {
@@ -20302,29 +18259,12 @@ Place in `public/` directory:
         "node": ">=0.12.0"
       }
     },
-    "node_modules/is-promise": {
-      "version": "2.2.2",
-      "resolved": "https://registry.npmjs.org/is-promise/-/is-promise-2.2.2.tgz",
-      "integrity": "sha512-+lP4/6lKUBfQjZ2pdxThZvLUAafmZb8OAxFb8XXtiQmS35INgr85hdOGoEs124ez1FCnZJt6jau/T+alh58QFQ==",
-      "license": "MIT"
-    },
     "node_modules/isexe": {
       "version": "2.0.0",
       "resolved": "https://registry.npmjs.org/isexe/-/isexe-2.0.0.tgz",
       "integrity": "sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==",
+      "dev": true,
       "license": "ISC"
-    },
-    "node_modules/its-fine": {
-      "version": "2.0.0",
-      "resolved": "https://registry.npmjs.org/its-fine/-/its-fine-2.0.0.tgz",
-      "integrity": "sha512-KLViCmWx94zOvpLwSlsx6yOCeMhZYaxrJV87Po5k/FoZzcPSahvK5qJ7fYhS61sZi5ikmh2S3Hz55A2l3U69ng==",
-      "license": "MIT",
-      "dependencies": {
-        "@types/react-reconciler": "^0.28.9"
-      },
-      "peerDependencies": {
-        "react": "^19.0.0"
-      }
     },
     "node_modules/jiti": {
       "version": "1.21.7",
@@ -20445,15 +18385,6 @@ Place in `public/` directory:
         "node": ">= 0.8.0"
       }
     },
-    "node_modules/lie": {
-      "version": "3.3.0",
-      "resolved": "https://registry.npmjs.org/lie/-/lie-3.3.0.tgz",
-      "integrity": "sha512-UaiMJzeWRlEujzAuw5LokY1L5ecNQYZKfmyZ9L7wDHb/p5etKaxXhohBcrw0EYby+G/NA52vRSN4N39dxHAIwQ==",
-      "license": "MIT",
-      "dependencies": {
-        "immediate": "~3.0.5"
-      }
-    },
     "node_modules/lilconfig": {
       "version": "3.1.3",
       "resolved": "https://registry.npmjs.org/lilconfig/-/lilconfig-3.1.3.tgz",
@@ -20541,16 +18472,6 @@ Place in `public/` directory:
         "react": "^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0"
       }
     },
-    "node_modules/maath": {
-      "version": "0.10.8",
-      "resolved": "https://registry.npmjs.org/maath/-/maath-0.10.8.tgz",
-      "integrity": "sha512-tRvbDF0Pgqz+9XUa4jjfgAQ8/aPKmQdWXilFu2tMy4GWj4NOsx99HlULO4IeREfbO3a0sA145DZYyvXPkybm0g==",
-      "license": "MIT",
-      "peerDependencies": {
-        "@types/three": ">=0.134.0",
-        "three": ">=0.134.0"
-      }
-    },
     "node_modules/magic-string": {
       "version": "0.30.21",
       "resolved": "https://registry.npmjs.org/magic-string/-/magic-string-0.30.21.tgz",
@@ -20570,21 +18491,6 @@ Place in `public/` directory:
       "engines": {
         "node": ">= 8"
       }
-    },
-    "node_modules/meshline": {
-      "version": "3.3.1",
-      "resolved": "https://registry.npmjs.org/meshline/-/meshline-3.3.1.tgz",
-      "integrity": "sha512-/TQj+JdZkeSUOl5Mk2J7eLcYTLiQm2IDzmlSvYm7ov15anEcDJ92GHqqazxTSreeNgfnYu24kiEvvv0WlbCdFQ==",
-      "license": "MIT",
-      "peerDependencies": {
-        "three": ">=0.137"
-      }
-    },
-    "node_modules/meshoptimizer": {
-      "version": "0.22.0",
-      "resolved": "https://registry.npmjs.org/meshoptimizer/-/meshoptimizer-0.22.0.tgz",
-      "integrity": "sha512-IebiK79sqIy+E4EgOr+CAw+Ke8hAspXKzBd0JdgEmPHiAwmvEj2S4h1rfvo+o/BnfEYd/jAOg5IeeIjzlzSnDg==",
-      "license": "MIT"
     },
     "node_modules/micromatch": {
       "version": "4.0.8",
@@ -20670,16 +18576,6 @@ Place in `public/` directory:
       "integrity": "sha512-OWND8ei3VtNC9h7V60qff3SVobHr996CTwgxubgyQYEpg290h9J0buyECNNJexkFm5sOajh5G116RYA1c8ZMSw==",
       "dev": true,
       "license": "MIT"
-    },
-    "node_modules/next-themes": {
-      "version": "0.4.6",
-      "resolved": "https://registry.npmjs.org/next-themes/-/next-themes-0.4.6.tgz",
-      "integrity": "sha512-pZvgD5L0IEvX5/9GWyHMf3m8BKiVQwsCMHfoFosXtXBMnaS0ZnIJ9ST4b4NqLVKDEm8QBxoNNGNaBv2JNF6XNA==",
-      "license": "MIT",
-      "peerDependencies": {
-        "react": "^16.8 || ^17 || ^18 || ^19 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17 || ^18 || ^19 || ^19.0.0-rc"
-      }
     },
     "node_modules/node-releases": {
       "version": "2.0.27",
@@ -20794,6 +18690,7 @@ Place in `public/` directory:
       "version": "3.1.1",
       "resolved": "https://registry.npmjs.org/path-key/-/path-key-3.1.1.tgz",
       "integrity": "sha512-ojmeN0qd+y0jszEtoY48r0Peq5dwMEkIlCOu6Q5f41lfkswXuKtYrhgoTpLnyIcHm24Uhqx+5Tqm2InSwLhE6Q==",
+      "dev": true,
       "license": "MIT",
       "engines": {
         "node": ">=8"
@@ -21009,12 +18906,6 @@ Place in `public/` directory:
       "dev": true,
       "license": "MIT"
     },
-    "node_modules/potpack": {
-      "version": "1.0.2",
-      "resolved": "https://registry.npmjs.org/potpack/-/potpack-1.0.2.tgz",
-      "integrity": "sha512-choctRBIV9EMT9WGAZHn3V7t0Z2pMQyl0EZE6pFc/6ml3ssw7Dlf/oAOvFwjm1HVsqfQN8GfeFyJ+d8tRzqueQ==",
-      "license": "ISC"
-    },
     "node_modules/prelude-ls": {
       "version": "1.2.1",
       "resolved": "https://registry.npmjs.org/prelude-ls/-/prelude-ls-1.2.1.tgz",
@@ -21023,16 +18914,6 @@ Place in `public/` directory:
       "license": "MIT",
       "engines": {
         "node": ">= 0.8.0"
-      }
-    },
-    "node_modules/promise-worker-transferable": {
-      "version": "1.0.4",
-      "resolved": "https://registry.npmjs.org/promise-worker-transferable/-/promise-worker-transferable-1.0.4.tgz",
-      "integrity": "sha512-bN+0ehEnrXfxV2ZQvU2PetO0n4gqBD4ulq3MI1WOPLgr7/Mg9yRQkX5+0v1vagr74ZTsl7XtzlaYDo2EuCeYJw==",
-      "license": "Apache-2.0",
-      "dependencies": {
-        "is-promise": "^2.1.0",
-        "lie": "^3.0.2"
       }
     },
     "node_modules/prop-types": {
@@ -21092,27 +18973,6 @@ Place in `public/` directory:
         "node": ">=0.10.0"
       }
     },
-    "node_modules/react-day-picker": {
-      "version": "9.13.0",
-      "resolved": "https://registry.npmjs.org/react-day-picker/-/react-day-picker-9.13.0.tgz",
-      "integrity": "sha512-euzj5Hlq+lOHqI53NiuNhCP8HWgsPf/bBAVijR50hNaY1XwjKjShAnIe8jm8RD2W9IJUvihDIZ+KrmqfFzNhFQ==",
-      "license": "MIT",
-      "dependencies": {
-        "@date-fns/tz": "^1.4.1",
-        "date-fns": "^4.1.0",
-        "date-fns-jalali": "^4.1.0-0"
-      },
-      "engines": {
-        "node": ">=18"
-      },
-      "funding": {
-        "type": "individual",
-        "url": "https://github.com/sponsors/gpbl"
-      },
-      "peerDependencies": {
-        "react": ">=16.8.0"
-      }
-    },
     "node_modules/react-dom": {
       "version": "19.2.3",
       "resolved": "https://registry.npmjs.org/react-dom/-/react-dom-19.2.3.tgz",
@@ -21123,22 +18983,6 @@ Place in `public/` directory:
       },
       "peerDependencies": {
         "react": "^19.2.3"
-      }
-    },
-    "node_modules/react-hook-form": {
-      "version": "7.70.0",
-      "resolved": "https://registry.npmjs.org/react-hook-form/-/react-hook-form-7.70.0.tgz",
-      "integrity": "sha512-COOMajS4FI3Wuwrs3GPpi/Jeef/5W1DRR84Yl5/ShlT3dKVFUfoGiEZ/QE6Uw8P4T2/CLJdcTVYKvWBMQTEpvw==",
-      "license": "MIT",
-      "engines": {
-        "node": ">=18.0.0"
-      },
-      "funding": {
-        "type": "opencollective",
-        "url": "https://opencollective.com/react-hook-form"
-      },
-      "peerDependencies": {
-        "react": "^16.8.0 || ^17 || ^18 || ^19"
       }
     },
     "node_modules/react-innertext": {
@@ -21189,63 +19033,6 @@ Place in `public/` directory:
         "node": ">=0.10.0"
       }
     },
-    "node_modules/react-remove-scroll": {
-      "version": "2.7.2",
-      "resolved": "https://registry.npmjs.org/react-remove-scroll/-/react-remove-scroll-2.7.2.tgz",
-      "integrity": "sha512-Iqb9NjCCTt6Hf+vOdNIZGdTiH1QSqr27H/Ek9sv/a97gfueI/5h1s3yRi1nngzMUaOOToin5dI1dXKdXiF+u0Q==",
-      "license": "MIT",
-      "dependencies": {
-        "react-remove-scroll-bar": "^2.3.7",
-        "react-style-singleton": "^2.2.3",
-        "tslib": "^2.1.0",
-        "use-callback-ref": "^1.3.3",
-        "use-sidecar": "^1.1.3"
-      },
-      "engines": {
-        "node": ">=10"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/react-remove-scroll-bar": {
-      "version": "2.3.8",
-      "resolved": "https://registry.npmjs.org/react-remove-scroll-bar/-/react-remove-scroll-bar-2.3.8.tgz",
-      "integrity": "sha512-9r+yi9+mgU33AKcj6IbT9oRCO78WriSj6t/cF8DWBZJ9aOGPOTEDvdUDz1FwKim7QXWwmHqtdHnRJfhAxEG46Q==",
-      "license": "MIT",
-      "dependencies": {
-        "react-style-singleton": "^2.2.2",
-        "tslib": "^2.0.0"
-      },
-      "engines": {
-        "node": ">=10"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/react-resizable-panels": {
-      "version": "4.2.2",
-      "resolved": "https://registry.npmjs.org/react-resizable-panels/-/react-resizable-panels-4.2.2.tgz",
-      "integrity": "sha512-BxDTFHxDCyCRPK54X5hpnhoLZbBslUrTTelQDRHo4107FXODjPSTqEWOPlFxE/ho0Vw4JrsRgaWdx6GIK073XA==",
-      "license": "MIT",
-      "peerDependencies": {
-        "react": "^18.0.0 || ^19.0.0",
-        "react-dom": "^18.0.0 || ^19.0.0"
-      }
-    },
     "node_modules/react-smooth": {
       "version": "4.0.4",
       "resolved": "https://registry.npmjs.org/react-smooth/-/react-smooth-4.0.4.tgz",
@@ -21259,28 +19046,6 @@ Place in `public/` directory:
       "peerDependencies": {
         "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0",
         "react-dom": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0"
-      }
-    },
-    "node_modules/react-style-singleton": {
-      "version": "2.2.3",
-      "resolved": "https://registry.npmjs.org/react-style-singleton/-/react-style-singleton-2.2.3.tgz",
-      "integrity": "sha512-b6jSvxvVnyptAiLjbkWLE/lOnR4lfTtDAl+eUC7RZy+QQWc6wRzIV2CE6xBuMmDxc2qIihtDCZD5NPOFl7fRBQ==",
-      "license": "MIT",
-      "dependencies": {
-        "get-nonce": "^1.0.0",
-        "tslib": "^2.0.0"
-      },
-      "engines": {
-        "node": ">=10"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
       }
     },
     "node_modules/react-transition-group": {
@@ -21297,21 +19062,6 @@ Place in `public/` directory:
       "peerDependencies": {
         "react": ">=16.6.0",
         "react-dom": ">=16.6.0"
-      }
-    },
-    "node_modules/react-use-measure": {
-      "version": "2.1.7",
-      "resolved": "https://registry.npmjs.org/react-use-measure/-/react-use-measure-2.1.7.tgz",
-      "integrity": "sha512-KrvcAo13I/60HpwGO5jpW7E9DfusKyLPLvuHlUyP5zqnmAPhNc6qTRjUQrdTADl0lpPpDVU2/Gg51UlOGHXbdg==",
-      "license": "MIT",
-      "peerDependencies": {
-        "react": ">=16.13",
-        "react-dom": ">=16.13"
-      },
-      "peerDependenciesMeta": {
-        "react-dom": {
-          "optional": true
-        }
       }
     },
     "node_modules/read-cache": {
@@ -21438,15 +19188,6 @@ Place in `public/` directory:
       },
       "bin": {
         "regjsparser": "bin/parser"
-      }
-    },
-    "node_modules/require-from-string": {
-      "version": "2.0.2",
-      "resolved": "https://registry.npmjs.org/require-from-string/-/require-from-string-2.0.2.tgz",
-      "integrity": "sha512-Xf0nWe6RseziFMu+Ap9biiUbmplq6S9/p+7w7YXP/JBHhrUDDUhwa+vANyubuqfZWTveU//DYVGsDG7RKL/vEw==",
-      "license": "MIT",
-      "engines": {
-        "node": ">=0.10.0"
       }
     },
     "node_modules/resolve": {
@@ -21592,6 +19333,7 @@ Place in `public/` directory:
       "version": "2.0.0",
       "resolved": "https://registry.npmjs.org/shebang-command/-/shebang-command-2.0.0.tgz",
       "integrity": "sha512-kHxr2zZpYtdmrN1qDjrrX/Z1rR1kG8Dx+gkpK1G4eXmvXswmcE1hTWBWYUzlraYw1/yZp6YuDY77YtvbN0dmDA==",
+      "dev": true,
       "license": "MIT",
       "dependencies": {
         "shebang-regex": "^3.0.0"
@@ -21604,6 +19346,7 @@ Place in `public/` directory:
       "version": "3.0.0",
       "resolved": "https://registry.npmjs.org/shebang-regex/-/shebang-regex-3.0.0.tgz",
       "integrity": "sha512-7++dFhtcx3353uBaq8DDR4NuxBetBzC7ZQOhmTQInHEd6bSrXdiEyzCvG07Z44UYdLShWUyXt5M/yhz8ekcb1A==",
+      "dev": true,
       "license": "MIT",
       "engines": {
         "node": ">=8"
@@ -21628,32 +19371,6 @@ Place in `public/` directory:
       "engines": {
         "node": ">=0.10.0"
       }
-    },
-    "node_modules/stats-gl": {
-      "version": "2.4.2",
-      "resolved": "https://registry.npmjs.org/stats-gl/-/stats-gl-2.4.2.tgz",
-      "integrity": "sha512-g5O9B0hm9CvnM36+v7SFl39T7hmAlv541tU81ME8YeSb3i1CIP5/QdDeSB3A0la0bKNHpxpwxOVRo2wFTYEosQ==",
-      "license": "MIT",
-      "dependencies": {
-        "@types/three": "*",
-        "three": "^0.170.0"
-      },
-      "peerDependencies": {
-        "@types/three": "*",
-        "three": "*"
-      }
-    },
-    "node_modules/stats-gl/node_modules/three": {
-      "version": "0.170.0",
-      "resolved": "https://registry.npmjs.org/three/-/three-0.170.0.tgz",
-      "integrity": "sha512-FQK+LEpYc0fBD+J8g6oSEyyNzjp+Q7Ks1C568WWaoMRLW+TkNNWmenWeGgJjV105Gd+p/2ql1ZcjYvNiPZBhuQ==",
-      "license": "MIT"
-    },
-    "node_modules/stats.js": {
-      "version": "0.17.0",
-      "resolved": "https://registry.npmjs.org/stats.js/-/stats.js-0.17.0.tgz",
-      "integrity": "sha512-hNKz8phvYLPEcRkeG1rsGmV5ChMjKDAWU7/OJJdDErPBNChQXxCo3WZurGpnWc6gZhAzEPFad1aVgyOANH1sMw==",
-      "license": "MIT"
     },
     "node_modules/strip-json-comments": {
       "version": "3.1.1",
@@ -21715,25 +19432,6 @@ Place in `public/` directory:
       },
       "funding": {
         "url": "https://github.com/sponsors/ljharb"
-      }
-    },
-    "node_modules/suspend-react": {
-      "version": "0.1.3",
-      "resolved": "https://registry.npmjs.org/suspend-react/-/suspend-react-0.1.3.tgz",
-      "integrity": "sha512-aqldKgX9aZqpoDp3e8/BZ8Dm7x1pJl+qI3ZKxDN0i/IQTWUwBx/ManmlVJ3wowqbno6c2bmiIfs+Um6LbsjJyQ==",
-      "license": "MIT",
-      "peerDependencies": {
-        "react": ">=17.0"
-      }
-    },
-    "node_modules/tailwind-merge": {
-      "version": "3.4.0",
-      "resolved": "https://registry.npmjs.org/tailwind-merge/-/tailwind-merge-3.4.0.tgz",
-      "integrity": "sha512-uSaO4gnW+b3Y2aWoWfFpX62vn2sR3skfhbjsEnaBI81WD1wBLlHZe5sWf0AqjksNdYTbGBEd0UasQMT3SNV15g==",
-      "license": "MIT",
-      "funding": {
-        "type": "github",
-        "url": "https://github.com/sponsors/dcastil"
       }
     },
     "node_modules/tailwindcss": {
@@ -21807,44 +19505,6 @@ Place in `public/` directory:
         "node": ">=0.8"
       }
     },
-    "node_modules/three": {
-      "version": "0.182.0",
-      "resolved": "https://registry.npmjs.org/three/-/three-0.182.0.tgz",
-      "integrity": "sha512-GbHabT+Irv+ihI1/f5kIIsZ+Ef9Sl5A1Y7imvS5RQjWgtTPfPnZ43JmlYI7NtCRDK9zir20lQpfg8/9Yd02OvQ==",
-      "license": "MIT"
-    },
-    "node_modules/three-mesh-bvh": {
-      "version": "0.8.3",
-      "resolved": "https://registry.npmjs.org/three-mesh-bvh/-/three-mesh-bvh-0.8.3.tgz",
-      "integrity": "sha512-4G5lBaF+g2auKX3P0yqx+MJC6oVt6sB5k+CchS6Ob0qvH0YIhuUk1eYr7ktsIpY+albCqE80/FVQGV190PmiAg==",
-      "license": "MIT",
-      "peerDependencies": {
-        "three": ">= 0.159.0"
-      }
-    },
-    "node_modules/three-stdlib": {
-      "version": "2.36.1",
-      "resolved": "https://registry.npmjs.org/three-stdlib/-/three-stdlib-2.36.1.tgz",
-      "integrity": "sha512-XyGQrFmNQ5O/IoKm556ftwKsBg11TIb301MB5dWNicziQBEs2g3gtOYIf7pFiLa0zI2gUwhtCjv9fmjnxKZ1Cg==",
-      "license": "MIT",
-      "dependencies": {
-        "@types/draco3d": "^1.4.0",
-        "@types/offscreencanvas": "^2019.6.4",
-        "@types/webxr": "^0.5.2",
-        "draco3d": "^1.4.1",
-        "fflate": "^0.6.9",
-        "potpack": "^1.0.1"
-      },
-      "peerDependencies": {
-        "three": ">=0.128.0"
-      }
-    },
-    "node_modules/three-stdlib/node_modules/fflate": {
-      "version": "0.6.10",
-      "resolved": "https://registry.npmjs.org/fflate/-/fflate-0.6.10.tgz",
-      "integrity": "sha512-IQrh3lEPM93wVCEczc9SaAOvkmcoQn/G8Bo1e8ZPlY3X3bnAxWaBdvTdvM1hP62iZp0BXWDy4vTAy4fF0+Dlpg==",
-      "license": "MIT"
-    },
     "node_modules/tiny-invariant": {
       "version": "1.3.3",
       "resolved": "https://registry.npmjs.org/tiny-invariant/-/tiny-invariant-1.3.3.tgz",
@@ -21881,36 +19541,6 @@ Place in `public/` directory:
         "node": ">=8.0"
       }
     },
-    "node_modules/troika-three-text": {
-      "version": "0.52.4",
-      "resolved": "https://registry.npmjs.org/troika-three-text/-/troika-three-text-0.52.4.tgz",
-      "integrity": "sha512-V50EwcYGruV5rUZ9F4aNsrytGdKcXKALjEtQXIOBfhVoZU9VAqZNIoGQ3TMiooVqFAbR1w15T+f+8gkzoFzawg==",
-      "license": "MIT",
-      "dependencies": {
-        "bidi-js": "^1.0.2",
-        "troika-three-utils": "^0.52.4",
-        "troika-worker-utils": "^0.52.0",
-        "webgl-sdf-generator": "1.1.1"
-      },
-      "peerDependencies": {
-        "three": ">=0.125.0"
-      }
-    },
-    "node_modules/troika-three-utils": {
-      "version": "0.52.4",
-      "resolved": "https://registry.npmjs.org/troika-three-utils/-/troika-three-utils-0.52.4.tgz",
-      "integrity": "sha512-NORAStSVa/BDiG52Mfudk4j1FG4jC4ILutB3foPnfGbOeIs9+G5vZLa0pnmnaftZUGm4UwSoqEpWdqvC7zms3A==",
-      "license": "MIT",
-      "peerDependencies": {
-        "three": ">=0.125.0"
-      }
-    },
-    "node_modules/troika-worker-utils": {
-      "version": "0.52.0",
-      "resolved": "https://registry.npmjs.org/troika-worker-utils/-/troika-worker-utils-0.52.0.tgz",
-      "integrity": "sha512-W1CpvTHykaPH5brv5VHLfQo9D1OYuo0cSBEUQFFT/nBUzM8iD6Lq2/tgG/f1OelbAS1WtaTPQzE5uM49egnngw==",
-      "license": "MIT"
-    },
     "node_modules/ts-api-utils": {
       "version": "2.4.0",
       "resolved": "https://registry.npmjs.org/ts-api-utils/-/ts-api-utils-2.4.0.tgz",
@@ -21936,43 +19566,6 @@ Place in `public/` directory:
       "resolved": "https://registry.npmjs.org/tslib/-/tslib-2.8.1.tgz",
       "integrity": "sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==",
       "license": "0BSD"
-    },
-    "node_modules/tunnel-rat": {
-      "version": "0.1.2",
-      "resolved": "https://registry.npmjs.org/tunnel-rat/-/tunnel-rat-0.1.2.tgz",
-      "integrity": "sha512-lR5VHmkPhzdhrM092lI2nACsLO4QubF0/yoOhzX7c+wIpbN1GjHNzCc91QlpxBi+cnx8vVJ+Ur6vL5cEoQPFpQ==",
-      "license": "MIT",
-      "dependencies": {
-        "zustand": "^4.3.2"
-      }
-    },
-    "node_modules/tunnel-rat/node_modules/zustand": {
-      "version": "4.5.7",
-      "resolved": "https://registry.npmjs.org/zustand/-/zustand-4.5.7.tgz",
-      "integrity": "sha512-CHOUy7mu3lbD6o6LJLfllpjkzhHXSBlX8B9+qPddUsIfeF5S/UZ5q0kmCsnRqT1UHFQZchNFDDzMbQsuesHWlw==",
-      "license": "MIT",
-      "dependencies": {
-        "use-sync-external-store": "^1.2.2"
-      },
-      "engines": {
-        "node": ">=12.7.0"
-      },
-      "peerDependencies": {
-        "@types/react": ">=16.8",
-        "immer": ">=9.0.6",
-        "react": ">=16.8"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "immer": {
-          "optional": true
-        },
-        "react": {
-          "optional": true
-        }
-      }
     },
     "node_modules/tw-animate-css": {
       "version": "1.4.0",
@@ -22138,49 +19731,6 @@ Place in `public/` directory:
         "punycode": "^2.1.0"
       }
     },
-    "node_modules/use-callback-ref": {
-      "version": "1.3.3",
-      "resolved": "https://registry.npmjs.org/use-callback-ref/-/use-callback-ref-1.3.3.tgz",
-      "integrity": "sha512-jQL3lRnocaFtu3V00JToYz/4QkNWswxijDaCVNZRiRTO3HQDLsdu1ZtmIUvV4yPp+rvWm5j0y0TG/S61cuijTg==",
-      "license": "MIT",
-      "dependencies": {
-        "tslib": "^2.0.0"
-      },
-      "engines": {
-        "node": ">=10"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/use-sidecar": {
-      "version": "1.1.3",
-      "resolved": "https://registry.npmjs.org/use-sidecar/-/use-sidecar-1.1.3.tgz",
-      "integrity": "sha512-Fedw0aZvkhynoPYlA5WXrMCAMm+nSWdZt6lzJQ7Ok8S6Q+VsHmHpRWndVRJ8Be0ZbkfPc5LRYH+5XrzXcEeLRQ==",
-      "license": "MIT",
-      "dependencies": {
-        "detect-node-es": "^1.1.0",
-        "tslib": "^2.0.0"
-      },
-      "engines": {
-        "node": ">=10"
-      },
-      "peerDependencies": {
-        "@types/react": "*",
-        "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0 || ^19.0.0-rc"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        }
-      }
-    },
     "node_modules/use-sync-external-store": {
       "version": "1.6.0",
       "resolved": "https://registry.npmjs.org/use-sync-external-store/-/use-sync-external-store-1.6.0.tgz",
@@ -22196,28 +19746,6 @@ Place in `public/` directory:
       "integrity": "sha512-EPD5q1uXyFxJpCrLnCc1nHnq3gOa6DZBocAIiI2TaSCA7VCJ1UJDMagCzIkXNsUYfD1daK//LTEQ8xiIbrHtcw==",
       "dev": true,
       "license": "MIT"
-    },
-    "node_modules/utility-types": {
-      "version": "3.11.0",
-      "resolved": "https://registry.npmjs.org/utility-types/-/utility-types-3.11.0.tgz",
-      "integrity": "sha512-6Z7Ma2aVEWisaL6TvBCy7P8rm2LQoPv6dJ7ecIaIixHcwfbJ0x7mWdbcwlIM5IGQxPZSFYeqRCqlOOeKoJYMkw==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 4"
-      }
-    },
-    "node_modules/vaul": {
-      "version": "1.1.2",
-      "resolved": "https://registry.npmjs.org/vaul/-/vaul-1.1.2.tgz",
-      "integrity": "sha512-ZFkClGpWyI2WUQjdLJ/BaGuV6AVQiJ3uELGk3OYtP+B6yCO7Cmn9vPFXVJkRaGkOJu3m8bQMgtyzNHixULceQA==",
-      "license": "MIT",
-      "dependencies": {
-        "@radix-ui/react-dialog": "^1.1.1"
-      },
-      "peerDependencies": {
-        "react": "^16.8 || ^17.0 || ^18.0 || ^19.0.0 || ^19.0.0-rc",
-        "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0.0 || ^19.0.0-rc"
-      }
     },
     "node_modules/victory-vendor": {
       "version": "36.9.2",
@@ -22316,21 +19844,11 @@ Place in `public/` directory:
         }
       }
     },
-    "node_modules/webgl-constants": {
-      "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/webgl-constants/-/webgl-constants-1.1.1.tgz",
-      "integrity": "sha512-LkBXKjU5r9vAW7Gcu3T5u+5cvSvh5WwINdr0C+9jpzVB41cjQAP5ePArDtk/WHYdVj0GefCgM73BA7FlIiNtdg=="
-    },
-    "node_modules/webgl-sdf-generator": {
-      "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/webgl-sdf-generator/-/webgl-sdf-generator-1.1.1.tgz",
-      "integrity": "sha512-9Z0JcMTFxeE+b2x1LJTdnaT8rT8aEp7MVxkNwoycNmJWwPdzoXzMh0BjJSh/AEFP+KPYZUli814h8bJZFIZ2jA==",
-      "license": "MIT"
-    },
     "node_modules/which": {
       "version": "2.0.2",
       "resolved": "https://registry.npmjs.org/which/-/which-2.0.2.tgz",
       "integrity": "sha512-BLI3Tl1TW3Pvl70l3yq3Y64i+awpwXqsGBYWkkqMtnbXgrMD+yj7rhW0kuEDxzJaYXGjEW5ogapKNMEKNMjibA==",
+      "dev": true,
       "license": "ISC",
       "dependencies": {
         "isexe": "^2.0.0"
@@ -22397,6 +19915,7 @@ Place in `public/` directory:
       "version": "4.3.5",
       "resolved": "https://registry.npmjs.org/zod/-/zod-4.3.5.tgz",
       "integrity": "sha512-k7Nwx6vuWx1IJ9Bjuf4Zt1PEllcwe7cls3VNzm4CQ1/hgtFUK2bRNG3rvnpPUhFjmqJKAKtjV576KnUkHocg/g==",
+      "dev": true,
       "license": "MIT",
       "funding": {
         "url": "https://github.com/sponsors/colinhacks"
@@ -22475,58 +19994,13 @@ Place in `public/` directory:
     "preview": "vite preview"
   },
   "dependencies": {
-    "@gsap/react": "^2.1.2",
-    "@hookform/resolvers": "^5.2.2",
-    "@radix-ui/react-accordion": "^1.2.12",
-    "@radix-ui/react-alert-dialog": "^1.1.15",
-    "@radix-ui/react-aspect-ratio": "^1.1.8",
-    "@radix-ui/react-avatar": "^1.1.11",
-    "@radix-ui/react-checkbox": "^1.3.3",
-    "@radix-ui/react-collapsible": "^1.1.12",
-    "@radix-ui/react-context-menu": "^2.2.16",
-    "@radix-ui/react-dialog": "^1.1.15",
-    "@radix-ui/react-dropdown-menu": "^2.1.16",
-    "@radix-ui/react-hover-card": "^1.1.15",
-    "@radix-ui/react-label": "^2.1.8",
-    "@radix-ui/react-menubar": "^1.1.16",
-    "@radix-ui/react-navigation-menu": "^1.2.14",
-    "@radix-ui/react-popover": "^1.1.15",
-    "@radix-ui/react-progress": "^1.1.8",
-    "@radix-ui/react-radio-group": "^1.3.8",
-    "@radix-ui/react-scroll-area": "^1.2.10",
-    "@radix-ui/react-select": "^2.2.6",
-    "@radix-ui/react-separator": "^1.1.8",
-    "@radix-ui/react-slider": "^1.3.6",
-    "@radix-ui/react-slot": "^1.2.4",
-    "@radix-ui/react-switch": "^1.2.6",
-    "@radix-ui/react-tabs": "^1.1.13",
-    "@radix-ui/react-toggle": "^1.1.10",
-    "@radix-ui/react-toggle-group": "^1.1.11",
-    "@radix-ui/react-tooltip": "^1.2.8",
-    "@react-three/drei": "^10.7.7",
-    "@react-three/fiber": "^9.5.0",
     "@supabase/supabase-js": "^2.57.4",
-    "class-variance-authority": "^0.7.1",
-    "clsx": "^2.1.1",
-    "cmdk": "^1.1.1",
-    "date-fns": "^4.1.0",
-    "embla-carousel-react": "^8.6.0",
-    "gsap": "^3.14.2",
-    "input-otp": "^1.4.2",
     "lucide-react": "^0.562.0",
-    "next-themes": "^0.4.6",
     "react": "^19.2.0",
-    "react-day-picker": "^9.13.0",
     "react-dom": "^19.2.0",
-    "react-hook-form": "^7.70.0",
     "react-joyride": "^3.1.0",
-    "react-resizable-panels": "^4.2.2",
     "recharts": "^2.15.4",
     "sonner": "^2.0.7",
-    "tailwind-merge": "^3.4.0",
-    "three": "^0.182.0",
-    "vaul": "^1.1.2",
-    "zod": "^4.3.5",
     "zustand": "^5.0.12"
   },
   "devDependencies": {
@@ -37125,7 +34599,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
-import { Check, ChevronDown, Focus, MessageSquarePlus, Pencil, RefreshCw, SendHorizontal, Sparkles, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, Focus, MessageSquarePlus, Pencil, RefreshCw, SendHorizontal, Trash2 } from 'lucide-react';
 import type { AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
 import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
@@ -37194,14 +34668,7 @@ export function AgentChat() {
     removeConversation,
     currentConversationId,
     setCurrentConversationId,
-    schemaUpdate,
   } = useMorpheusStore();
-  const [isRefreshingSchema, setIsRefreshingSchema] = useState(false);
-  // Session-scoped suppression: once the user has clicked Update for a
-  // given project, don't re-render the banner for that project even if
-  // a subsequent workspace poll briefly re-asserts schemaUpdate.stale
-  // (worker race, Supabase upload delay, etc.). Cleared on full reload.
-  const [schemaRefreshedFor, setSchemaRefreshedFor] = useState<string | null>(null);
 
   const [inputValue, setInputValue] = useState('');
   const [isSending, setIsSending] = useState(false);
@@ -37539,38 +35006,6 @@ export function AgentChat() {
     return checkpointLabelForGate(message.checkpoint.gate);
   };
 
-  // AUDIT-2 follow-up: when schemaUpdate.stale, the user has opened a
-  // project whose narrative_graph.json pre-dates the world-lock fields.
-  // The Update button hits the refresh endpoint server-side, then the
-  // workspace snapshot is re-fetched so the banner self-clears. The user
-  // has no shell access — this is the only path to lift legacy graphs.
-  const handleSchemaRefresh = useCallback(async () => {
-    if (!currentProject || isRefreshingSchema) return;
-    setIsRefreshingSchema(true);
-    try {
-      const result = await API.workspace.refreshSchema(currentProject.id);
-      if (result.applied) {
-        const total = result.total ?? 0;
-        toast.success(`Updated ${total} entit${total === 1 ? 'y' : 'ies'} with world grounding.`);
-      } else {
-        toast(`Nothing to update — ${result.reason || 'already on the latest schema'}.`);
-      }
-      // Mark this project as refreshed for the session BEFORE re-fetching
-      // so any race where the backend's polling-driven snapshot still
-      // carries stale=true (worker overwriting graph mid-flight, etc.)
-      // can't bring the banner back. The user has explicitly resolved
-      // this prompt — re-asking would feel broken.
-      setSchemaRefreshedFor(currentProject.id);
-      const fresh = await API.workspace.get(currentProject.id);
-      hydrateWorkspace(fresh);
-    } catch (error) {
-      console.error('[AgentChat] schema refresh failed:', error);
-      toast.error('Could not update schema. Try again or check the diagnostics tab.');
-    } finally {
-      setIsRefreshingSchema(false);
-    }
-  }, [currentProject, isRefreshingSchema, hydrateWorkspace]);
-
   return (
     <div className="agent-panel" data-testid="agent-panel" data-tour="agent-panel">
       <div className="agent-header">
@@ -37689,32 +35124,6 @@ export function AgentChat() {
       </div>
 
       <div className="agent-messages">
-        {schemaUpdate?.stale && schemaRefreshedFor !== currentProject?.id && (
-          <div
-            className="schema-update-card"
-            role="status"
-            data-testid="schema-update-banner"
-          >
-            <div className="schema-update-card-header">
-              <Sparkles size={14} />
-              <span>Schema update available</span>
-            </div>
-            <div className="schema-update-card-copy">
-              {schemaUpdate.summary || 'New world-grounding fields are ready to lift onto this project.'}
-            </div>
-            <div className="schema-update-card-actions">
-              <button
-                type="button"
-                className="schema-update-card-button"
-                onClick={() => void handleSchemaRefresh()}
-                disabled={isRefreshingSchema}
-              >
-                <RefreshCw size={12} className={isRefreshingSchema ? 'is-spinning' : ''} />
-                {isRefreshingSchema ? 'Updating…' : 'Update'}
-              </button>
-            </div>
-          </div>
-        )}
         {/* Empty-state preamble — rendered as the first item in the
             scrollable message stack (not a centered overlay) so it
             naturally scrolls away as soon as real messages append.
@@ -38230,14 +35639,7 @@ export function CustomCursor() {
 ## `apps/morpheus-studio/src/components/DetailPanel.tsx`
 
 ```tsx
-// TODO(detail-panel-cleanup): the deleted detail-editor-bar block left
-// behind a constellation of `useState` slots, fetch-context effects,
-// and helper closures that were only consumed by that block. Until
-// they're swept, TS strict noUnusedLocals lights up like a tree.
-// `@ts-nocheck` is a temporary anaesthetic — track the cleanup as a
-// follow-up. Runtime is unaffected; the vars are harmless dead state.
-// @ts-nocheck
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
@@ -38246,7 +35648,7 @@ import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { IdeaContextReview } from './IdeaContextReview';
 import { LoadingScreen, type HeadlineItem } from './LoadingScreen';
 import { ShotListView } from './ShotListView';
-// StagingBlockMap import removed with the deleted detail-editor-bar block.
+/* eslint-disable react-hooks/set-state-in-effect */
 import {
   Users,
   MapPin,
@@ -38261,14 +35663,8 @@ import {
   Upload,
 } from 'lucide-react';
 import type {
-  TabType,
   Entity,
   SelectedItem,
-  FrameContext,
-  GraphCastFrameState,
-  GraphPropFrameState,
-  GraphLocationFrameState,
-  StagingBeatData,
 } from '../types';
 import { PROJECT_TABS, isTabPopulated, tabUnlockHint } from '../lib/projectTabs';
 
@@ -38297,45 +35693,6 @@ function TabWaitSurface({ message }: { message: string }) {
 interface DragState {
   isDragging: boolean;
   entityId: string | null;
-}
-
-interface SceneStagingPhase {
-  cast_positions?: unknown;
-  cast_looking_at?: unknown;
-  cast_facing?: unknown;
-  cast_eye_direction?: unknown;
-  prop_positions?: unknown;
-  prop_cast_relations?: unknown;
-}
-
-interface SceneStagingPlan {
-  start?: SceneStagingPhase;
-  mid?: SceneStagingPhase;
-  end?: SceneStagingPhase;
-}
-
-function formatJsonMap(value: unknown): string {
-  try {
-    return JSON.stringify(value || {}, null, 2);
-  } catch {
-    return '{}';
-  }
-}
-
-function parseJsonMap(value: string): Record<string, string> {
-  if (!value.trim()) {
-    return {};
-  }
-  const parsed = JSON.parse(value);
-  return typeof parsed === 'object' && parsed !== null ? parsed as Record<string, string> : {};
-}
-
-function parseJsonMapSafe(value: string): Record<string, string> {
-  try {
-    return parseJsonMap(value);
-  } catch {
-    return {};
-  }
 }
 
 const CARD_PRELOAD_LIMIT = 25;
@@ -38420,7 +35777,6 @@ export function DetailPanel() {
     toggleItemSelection,
     isItemSelected,
     selectedItems,
-    focusedItem,
     uploadEntityImage,
     injectFocusToChat,
     clearSelection,
@@ -38433,23 +35789,6 @@ export function DetailPanel() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoPreviewRefs = useRef<Array<HTMLVideoElement | null>>([null, null]);
   const [uploadTargetEntity, setUploadTargetEntity] = useState<string | null>(null);
-  const [editorTitle, setEditorTitle] = useState('');
-  const [editorDescription, setEditorDescription] = useState('');
-  const [editorLocation, setEditorLocation] = useState('');
-  const [editorCharacters, setEditorCharacters] = useState('');
-  // isSavingSelection retired alongside the deleted detail-editor-bar.
-  const [frameContext, setFrameContext] = useState<FrameContext | null>(null);
-  const [frameNarrativeBeat, setFrameNarrativeBeat] = useState('');
-  const [frameActionSummary, setFrameActionSummary] = useState('');
-  const [frameCameraFacing, setFrameCameraFacing] = useState('');
-  const [frameShot, setFrameShot] = useState('');
-  const [frameAngle, setFrameAngle] = useState('');
-  const [frameBlocking, setFrameBlocking] = useState('');
-  const [frameMovementPath, setFrameMovementPath] = useState('');
-  const [frameReactionTarget, setFrameReactionTarget] = useState('');
-  const [frameCastStates, setFrameCastStates] = useState<GraphCastFrameState[]>([]);
-  const [framePropStates, setFramePropStates] = useState<GraphPropFrameState[]>([]);
-  const [frameLocationStates, setFrameLocationStates] = useState<GraphLocationFrameState[]>([]);
   const [isVideoPreviewPlaying, setIsVideoPreviewPlaying] = useState(false);
   const [videoPlaybackMode, setVideoPlaybackMode] = useState<'isolate' | 'playthrough'>('isolate');
   const [shouldAutoplayQueuedVideo, setShouldAutoplayQueuedVideo] = useState(false);
@@ -38458,31 +35797,9 @@ export function DetailPanel() {
     { ...EMPTY_VIDEO_PLAYER_SLOT },
     { ...EMPTY_VIDEO_PLAYER_SLOT },
   ]);
-  const [sceneStartPositions, setSceneStartPositions] = useState('{}');
-  const [sceneStartLooking, setSceneStartLooking] = useState('{}');
-  const [sceneStartFacing, setSceneStartFacing] = useState('{}');
-  const [sceneStartEyes, setSceneStartEyes] = useState('{}');
-  const [sceneMidPositions, setSceneMidPositions] = useState('{}');
-  const [sceneMidLooking, setSceneMidLooking] = useState('{}');
-  const [sceneMidFacing, setSceneMidFacing] = useState('{}');
-  const [sceneMidEyes, setSceneMidEyes] = useState('{}');
-  const [sceneEndPositions, setSceneEndPositions] = useState('{}');
-  const [sceneEndLooking, setSceneEndLooking] = useState('{}');
-  const [sceneEndFacing, setSceneEndFacing] = useState('{}');
-  const [sceneEndEyes, setSceneEndEyes] = useState('{}');
   const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
   const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');
-  const selectedItem = selectedItems.length === 1 ? selectedItems[0] : null;
-  const selectedScene = selectedItem?.type === 'scene'
-    ? skeletonPlan?.scenes.find((scene) => scene.id === selectedItem.id) ?? null
-    : null;
-  const selectedFrame = selectedItem && ['frame', 'storyboard'].includes(selectedItem.type)
-    ? selectedItem
-    : null;
-  const selectedEntity = selectedItem && ['cast', 'location', 'prop'].includes(selectedItem.type)
-    ? entities.find((entity) => entity.id === selectedItem.id) ?? null
-    : null;
   const selectedTimelineFrame = selectedFrameId
     ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
     : null;
@@ -38781,104 +36098,6 @@ export function DetailPanel() {
     }
   };
 
-  useEffect(() => {
-    if (selectedEntity) {
-      setEditorTitle(selectedEntity.name || '');
-      setEditorDescription(selectedEntity.description || '');
-      setEditorLocation('');
-      setEditorCharacters('');
-      return;
-    }
-    setEditorTitle('');
-    setEditorDescription('');
-    setEditorLocation('');
-    setEditorCharacters('');
-  }, [selectedEntity, selectedScene?.id]);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!currentProject || !selectedScene) {
-      return;
-    }
-    void API.graph
-      .getNode(currentProject.id, 'scene', selectedScene.id)
-      .then((node) => {
-        if (cancelled) {
-          return;
-        }
-        setEditorTitle(String(node.scene_heading || node.title || selectedScene.heading || ''));
-        setEditorDescription(String(node.emotional_arc || selectedScene.description || ''));
-        setEditorLocation(String(node.location_id || selectedScene.location || ''));
-        setEditorCharacters(((node.cast_present as string[] | undefined) || selectedScene.characters || []).join(', '));
-        const staging = (node.staging_plan || {}) as SceneStagingPlan;
-        setSceneStartPositions(formatJsonMap(staging.start?.cast_positions));
-        setSceneStartLooking(formatJsonMap(staging.start?.cast_looking_at));
-        setSceneStartFacing(formatJsonMap(staging.start?.cast_facing));
-        setSceneStartEyes(formatJsonMap(staging.start?.cast_eye_direction));
-        setSceneMidPositions(formatJsonMap(staging.mid?.cast_positions));
-        setSceneMidLooking(formatJsonMap(staging.mid?.cast_looking_at));
-        setSceneMidFacing(formatJsonMap(staging.mid?.cast_facing));
-        setSceneMidEyes(formatJsonMap(staging.mid?.cast_eye_direction));
-        setSceneEndPositions(formatJsonMap(staging.end?.cast_positions));
-        setSceneEndLooking(formatJsonMap(staging.end?.cast_looking_at));
-        setSceneEndFacing(formatJsonMap(staging.end?.cast_facing));
-        setSceneEndEyes(formatJsonMap(staging.end?.cast_eye_direction));
-      })
-      .catch((error) => {
-        console.error('Failed to load scene graph node:', error);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [currentProject, selectedScene]);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!currentProject || !selectedFrame) {
-      setFrameContext(null);
-      setFrameNarrativeBeat('');
-      setFrameActionSummary('');
-      setFrameCameraFacing('');
-      setFrameShot('');
-      setFrameAngle('');
-      setFrameBlocking('');
-      setFrameMovementPath('');
-      setFrameReactionTarget('');
-      setFrameCastStates([]);
-      setFramePropStates([]);
-      setFrameLocationStates([]);
-      return;
-    }
-    void API.graph
-      .getFrameContext(currentProject.id, selectedFrame.id)
-      .then((context) => {
-        if (cancelled) {
-          return;
-        }
-        setFrameContext(context);
-        setFrameNarrativeBeat(String(context.frame.narrative_beat || context.frame.source_text || ''));
-        setFrameActionSummary(String(context.frame.action_summary || ''));
-        setFrameCameraFacing(String(context.frame.background?.camera_facing || ''));
-        setFrameShot(String(context.frame.composition?.shot || ''));
-        setFrameAngle(String(context.frame.composition?.angle || ''));
-        setFrameBlocking(String(context.frame.composition?.blocking || ''));
-        setFrameMovementPath(String(context.frame.directing?.movement_path || ''));
-        setFrameReactionTarget(String(context.frame.directing?.reaction_target || ''));
-        setFrameCastStates((context.castStates || []).map((state) => ({ ...state })));
-        setFramePropStates((context.propStates || []).map((state) => ({ ...state })));
-        setFrameLocationStates((context.locationStates || []).map((state) => ({ ...state })));
-      })
-      .catch((error) => {
-        console.error('Failed to load frame context:', error);
-        if (!cancelled) {
-          setFrameContext(null);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [currentProject, selectedFrame]);
-
   // Lightbox state — opened by regular click on a media card (cast,
   // location, prop, storyboard). Hosts a list of items + the active
   // index so chevron / arrow / swipe nav can step through siblings
@@ -38902,15 +36121,6 @@ export function DetailPanel() {
   //     highlight selection that primes the chat agent. Multi-select
   //     supported via successive Shift+right-clicks. No modal, just a
   //     visible highlight on the card border.
-  // The previous "regular click → toggle selection + render
-  // detail-editor-bar" behavior was the lock-in screen the user
-  // reported as distracting; it's been removed.
-  const handleItemClick = (_item: SelectedItem, _e: React.MouseEvent) => {
-    // No-op kept for back-compat with call sites that still pass
-    // through it. Each tab now wires its own onClick that calls
-    // openLightbox directly.
-  };
-
   // Shift+left-click → toggle highlight + prime the chat agent.
   // Multi-select via successive Shift+left-clicks. Bare left-click
   // remains the lightbox-open gesture (handled inline at each card's
@@ -38974,8 +36184,11 @@ export function DetailPanel() {
       return;
     }
     try {
-      const result = await API.entities.uploadImage(currentProject.id, entityId, file);
-      uploadEntityImage(entityId, result.imageUrl);
+      const snapshot = await API.entities.uploadImage(currentProject.id, entityId, file);
+      hydrateWorkspace(snapshot);
+      if (snapshot.result) {
+        uploadEntityImage(entityId, snapshot.result.imageUrl);
+      }
     } catch (error) {
       console.error('Failed to upload entity image:', error);
       toast.error('Entity image upload failed', {
@@ -41489,12 +38702,6 @@ export function IdeaContextReview() {
     setIdeaDraft(startingIdea);
   }, [currentProject?.id, startingIdea]);
 
-  const refreshWorkspace = async () => {
-    if (!currentProject) return;
-    const snapshot = await API.workspace.get(currentProject.id);
-    hydrateWorkspace(snapshot);
-  };
-
   const updateForm = (entityId: string, key: keyof EntityForm, value: string) => {
     setForms((current) => ({
       ...current,
@@ -41562,9 +38769,11 @@ export function IdeaContextReview() {
     if (!currentProject) return;
     setSavingId(`upload:${entity.id}`);
     try {
-      const result = await API.entities.uploadImage(currentProject.id, entity.id, file, label.trim() || entity.name);
-      uploadEntityImage(entity.id, result.imageUrl);
-      await refreshWorkspace();
+      const snapshot = await API.entities.uploadImage(currentProject.id, entity.id, file, label.trim() || entity.name);
+      if (snapshot.result) {
+        uploadEntityImage(entity.id, snapshot.result.imageUrl);
+      }
+      hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Context Review image upload failed:', error);
       toast.error('Reference upload failed');
@@ -41582,12 +38791,12 @@ export function IdeaContextReview() {
     }
     setSavingId(`entity:${entity.id}`);
     try {
-      await API.entities.update(currentProject.id, entity.id, {
+      const snapshot = await API.entities.update(currentProject.id, entity.id, {
         name: form.name.trim(),
         description: form.description.trim(),
         metadata: metadataForForm(entity.type, form),
       });
-      await refreshWorkspace();
+      hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Context Review entity save failed:', error);
       toast.error('Entity save failed');
@@ -41604,18 +38813,23 @@ export function IdeaContextReview() {
     }
     setSavingId(`draft:${index}`);
     try {
-      const created = await API.entities.create(currentProject.id, {
+      const createSnapshot = await API.entities.create(currentProject.id, {
         type: draft.type,
         name: draft.name.trim(),
         description: draft.description.trim(),
         metadata: metadataForForm(draft.type, draft),
       });
-      if (draft.imageFile) {
-        const result = await API.entities.uploadImage(currentProject.id, created.id, draft.imageFile, draft.name.trim());
-        uploadEntityImage(created.id, result.imageUrl);
+      const created = createSnapshot.result;
+      if (draft.imageFile && created) {
+        const uploadSnapshot = await API.entities.uploadImage(currentProject.id, created.id, draft.imageFile, draft.name.trim());
+        if (uploadSnapshot.result) {
+          uploadEntityImage(created.id, uploadSnapshot.result.imageUrl);
+        }
+        hydrateWorkspace(uploadSnapshot);
+      } else {
+        hydrateWorkspace(createSnapshot);
       }
       setDrafts((current) => current.filter((_, draftIndex) => draftIndex !== index));
-      await refreshWorkspace();
     } catch (error) {
       console.error('Context Review draft save failed:', error);
       toast.error('Entity create failed');
@@ -41648,7 +38862,7 @@ export function IdeaContextReview() {
         });
         hydrateWorkspace(snapshot);
       } else if (entity.type === 'location') {
-        await API.entities.create(currentProject.id, {
+        const snapshot = await API.entities.create(currentProject.id, {
           type: 'location',
           name: draft.name.trim(),
           description: draft.description.trim(),
@@ -41658,7 +38872,7 @@ export function IdeaContextReview() {
             appearance: draft.description.trim(),
           },
         });
-        await refreshWorkspace();
+        hydrateWorkspace(snapshot);
       } else {
         const currentVariants = recordValue(entityMetadata(entity).state_variants);
         const snapshot = await API.graph.updateNode(currentProject.id, 'prop', entity.id, {
@@ -43925,6 +41139,7 @@ export default MediaImage;
 ## `apps/morpheus-studio/src/components/MediaLightbox.tsx`
 
 ```tsx
+/* eslint-disable react-hooks/set-state-in-effect */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 
@@ -46251,6 +43466,7 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
 ## `apps/morpheus-studio/src/components/NewsMorePage.tsx`
 
 ```tsx
+/* eslint-disable react-hooks/set-state-in-effect */
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ExternalLink, Mail, Sparkles } from 'lucide-react';
 import {
@@ -50331,12 +47547,11 @@ export function TimelineBar() {
       return;
     }
     try {
-      await API.timeline.updateFrame(currentProject.id, frameId, {
+      const snapshot = await API.timeline.updateFrame(currentProject.id, frameId, {
         duration: timing.duration,
         trimStart: timing.trimStart,
         trimEnd: timing.trimEnd,
       });
-      const snapshot = await API.workspace.get(currentProject.id);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to persist frame timing:', error);
@@ -50417,8 +47632,7 @@ export function TimelineBar() {
       return;
     }
     try {
-      await API.timeline.uploadFrame(currentProject.id, frameId, file);
-      const snapshot = await API.workspace.get(currentProject.id);
+      const snapshot = await API.timeline.uploadFrame(currentProject.id, frameId, file);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to upload frame image:', error);
@@ -50436,8 +47650,7 @@ export function TimelineBar() {
     }
     setPendingFrameAction(frameId);
     try {
-      await API.timeline.regenerateFrame(currentProject.id, frameId);
-      const snapshot = await API.workspace.get(currentProject.id);
+      const snapshot = await API.timeline.regenerateFrame(currentProject.id, frameId);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to regenerate frame:', error);
@@ -50460,8 +47673,7 @@ export function TimelineBar() {
     }
     setPendingFrameAction(frameId);
     try {
-      await API.timeline.editFrame(currentProject.id, frameId, prompt.trim());
-      const snapshot = await API.workspace.get(currentProject.id);
+      const snapshot = await API.timeline.editFrame(currentProject.id, frameId, prompt.trim());
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to edit frame:', error);
@@ -50481,8 +47693,7 @@ export function TimelineBar() {
     }
     setPendingFrameAction(frameId);
     try {
-      await API.timeline.removeFrame(currentProject.id, frameId);
-      const snapshot = await API.workspace.get(currentProject.id);
+      const snapshot = await API.timeline.removeFrame(currentProject.id, frameId);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to remove frame:', error);
@@ -50502,8 +47713,7 @@ export function TimelineBar() {
     }
     setPendingFrameAction(frameId);
     try {
-      await API.timeline.expandFrame(currentProject.id, frameId, direction);
-      const snapshot = await API.workspace.get(currentProject.id);
+      const snapshot = await API.timeline.expandFrame(currentProject.id, frameId, direction);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to expand frame:', error);
@@ -52041,6 +49251,7 @@ import type { WorkerStatus } from '../types';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import { GENERATING_PROJECT_STATUSES } from '../lib/pipelineDisplay';
+import { useWorkspaceRefresh } from '../hooks/useWorkspaceRefresh';
 
 function getWorkerIcon(worker: WorkerStatus, size = 14) {
   // Running → always show a spinner so the nav strip reads as "work in
@@ -52084,7 +49295,8 @@ function getWorkerIcon(worker: WorkerStatus, size = 14) {
 }
 
 export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
-  const { currentProject, workers, hydrateWorkspace, setWorkers } = useMorpheusStore();
+  const { currentProject, workers, setWorkers } = useMorpheusStore();
+  const refreshWorkspace = useWorkspaceRefresh(currentProject?.id || null);
   const [isStopping, setIsStopping] = useState(false);
 
   const canStop =
@@ -52123,11 +49335,8 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
       }
     }
     try {
-      const [snapshot, workerState] = await Promise.all([
-        API.workspace.get(projectId),
-        API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error)),
-      ]);
-      hydrateWorkspace({ ...snapshot, workers: workerState });
+      const workerState = await API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error));
+      await refreshWorkspace({ ...(await API.workspace.get(projectId)), workers: workerState });
       setWorkers(workerState);
     } catch (error) {
       console.warn('Workspace hydrate after cancel failed:', error, '(primary=', primaryError, ')');
@@ -52398,7 +49607,8 @@ function WorkerResumeButton({
   workerId: string | null;
   pausedMessage: string | null;
 }) {
-  const { currentProject, hydrateWorkspace, setWorkers } = useMorpheusStore();
+  const { currentProject, setWorkers } = useMorpheusStore();
+  const refreshWorkspace = useWorkspaceRefresh(currentProject?.id || null);
   const [isResuming, setIsResuming] = useState(false);
 
   if (!currentProject || !workerId) {
@@ -52414,11 +49624,8 @@ function WorkerResumeButton({
       console.error('Worker resume failed:', error);
     } finally {
       try {
-        const [snapshot, workerState] = await Promise.all([
-          API.workspace.get(projectId),
-          API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error)),
-        ]);
-        hydrateWorkspace({ ...snapshot, workers: workerState });
+        const workerState = await API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error));
+        await refreshWorkspace({ ...(await API.workspace.get(projectId)), workers: workerState });
         setWorkers(workerState);
       } catch (refreshError) {
         console.error('Post-resume workspace refresh failed:', refreshError);
@@ -52458,7 +49665,8 @@ function WorkerRetryButton({
   workerId: string | null;
   failureMessage: string | null;
 }) {
-  const { currentProject, hydrateWorkspace, setWorkers } = useMorpheusStore();
+  const { currentProject, setWorkers } = useMorpheusStore();
+  const refreshWorkspace = useWorkspaceRefresh(currentProject?.id || null);
   const [isRetrying, setIsRetrying] = useState(false);
 
   if (!currentProject || !workerId) {
@@ -52474,11 +49682,8 @@ function WorkerRetryButton({
       console.error('Worker retry failed:', error);
     } finally {
       try {
-        const [snapshot, workerState] = await Promise.all([
-          API.workspace.get(projectId),
-          API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error)),
-        ]);
-        hydrateWorkspace({ ...snapshot, workers: workerState });
+        const workerState = await API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error));
+        await refreshWorkspace({ ...(await API.workspace.get(projectId)), workers: workerState });
         setWorkers(workerState);
       } catch (refreshError) {
         console.error('Post-retry workspace refresh failed:', refreshError);
@@ -57787,5843 +54992,6 @@ function formatHistoryDays(overview: TeamOverview | null): string {
 }
 ```
 
-## `apps/morpheus-studio/src/components/ui/accordion.tsx`
-
-```tsx
-import * as React from "react"
-import * as AccordionPrimitive from "@radix-ui/react-accordion"
-import { ChevronDownIcon } from "lucide-react"
-
-import { cn } from "@/lib/utils"
-
-function Accordion({
-  ...props
-}: React.ComponentProps<typeof AccordionPrimitive.Root>) {
-  return <AccordionPrimitive.Root data-slot="accordion" {...props} />
-}
-
-function AccordionItem({
-  className,
-  ...props
-}: React.ComponentProps<typeof AccordionPrimitive.Item>) {
-  return (
-    <AccordionPrimitive.Item
-      data-slot="accordion-item"
-      className={cn("border-b last:border-b-0", className)}
-      {...props}
-    />
-  )
-}
-
-function AccordionTrigger({
-  className,
-  children,
-  ...props
-}: React.ComponentProps<typeof AccordionPrimitive.Trigger>) {
-  return (
-    <AccordionPrimitive.Header className="flex">
-      <AccordionPrimitive.Trigger
-        data-slot="accordion-trigger"
-        className={cn(
-          "focus-visible:border-ring focus-visible:ring-ring/50 flex flex-1 items-start justify-between gap-4 rounded-md py-4 text-left text-sm font-medium transition-all outline-none hover:underline focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 [&[data-state=open]>svg]:rotate-180",
-          className
-        )}
-        {...props}
-      >
-        {children}
-        <ChevronDownIcon className="text-muted-foreground pointer-events-none size-4 shrink-0 translate-y-0.5 transition-transform duration-200" />
-      </AccordionPrimitive.Trigger>
-    </AccordionPrimitive.Header>
-  )
-}
-
-function AccordionContent({
-  className,
-  children,
-  ...props
-}: React.ComponentProps<typeof AccordionPrimitive.Content>) {
-  return (
-    <AccordionPrimitive.Content
-      data-slot="accordion-content"
-      className="data-[state=closed]:animate-accordion-up data-[state=open]:animate-accordion-down overflow-hidden text-sm"
-      {...props}
-    >
-      <div className={cn("pt-0 pb-4", className)}>{children}</div>
-    </AccordionPrimitive.Content>
-  )
-}
-
-export { Accordion, AccordionItem, AccordionTrigger, AccordionContent }
-```
-
-## `apps/morpheus-studio/src/components/ui/alert-dialog.tsx`
-
-```tsx
-import * as React from "react"
-import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog"
-
-import { cn } from "@/lib/utils"
-import { buttonVariants } from "@/components/ui/button"
-
-function AlertDialog({
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Root>) {
-  return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />
-}
-
-function AlertDialogTrigger({
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Trigger>) {
-  return (
-    <AlertDialogPrimitive.Trigger data-slot="alert-dialog-trigger" {...props} />
-  )
-}
-
-function AlertDialogPortal({
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Portal>) {
-  return (
-    <AlertDialogPrimitive.Portal data-slot="alert-dialog-portal" {...props} />
-  )
-}
-
-function AlertDialogOverlay({
-  className,
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Overlay>) {
-  return (
-    <AlertDialogPrimitive.Overlay
-      data-slot="alert-dialog-overlay"
-      className={cn(
-        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-black/50",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function AlertDialogContent({
-  className,
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Content>) {
-  return (
-    <AlertDialogPortal>
-      <AlertDialogOverlay />
-      <AlertDialogPrimitive.Content
-        data-slot="alert-dialog-content"
-        className={cn(
-          "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200 sm:max-w-lg",
-          className
-        )}
-        {...props}
-      />
-    </AlertDialogPortal>
-  )
-}
-
-function AlertDialogHeader({
-  className,
-  ...props
-}: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="alert-dialog-header"
-      className={cn("flex flex-col gap-2 text-center sm:text-left", className)}
-      {...props}
-    />
-  )
-}
-
-function AlertDialogFooter({
-  className,
-  ...props
-}: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="alert-dialog-footer"
-      className={cn(
-        "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function AlertDialogTitle({
-  className,
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Title>) {
-  return (
-    <AlertDialogPrimitive.Title
-      data-slot="alert-dialog-title"
-      className={cn("text-lg font-semibold", className)}
-      {...props}
-    />
-  )
-}
-
-function AlertDialogDescription({
-  className,
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Description>) {
-  return (
-    <AlertDialogPrimitive.Description
-      data-slot="alert-dialog-description"
-      className={cn("text-muted-foreground text-sm", className)}
-      {...props}
-    />
-  )
-}
-
-function AlertDialogAction({
-  className,
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Action>) {
-  return (
-    <AlertDialogPrimitive.Action
-      className={cn(buttonVariants(), className)}
-      {...props}
-    />
-  )
-}
-
-function AlertDialogCancel({
-  className,
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Cancel>) {
-  return (
-    <AlertDialogPrimitive.Cancel
-      className={cn(buttonVariants({ variant: "outline" }), className)}
-      {...props}
-    />
-  )
-}
-
-export {
-  AlertDialog,
-  AlertDialogPortal,
-  AlertDialogOverlay,
-  AlertDialogTrigger,
-  AlertDialogContent,
-  AlertDialogHeader,
-  AlertDialogFooter,
-  AlertDialogTitle,
-  AlertDialogDescription,
-  AlertDialogAction,
-  AlertDialogCancel,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/alert.tsx`
-
-```tsx
-import * as React from "react"
-import { cva, type VariantProps } from "class-variance-authority"
-
-import { cn } from "@/lib/utils"
-
-const alertVariants = cva(
-  "relative w-full rounded-lg border px-4 py-3 text-sm grid has-[>svg]:grid-cols-[calc(var(--spacing)*4)_1fr] grid-cols-[0_1fr] has-[>svg]:gap-x-3 gap-y-0.5 items-start [&>svg]:size-4 [&>svg]:translate-y-0.5 [&>svg]:text-current",
-  {
-    variants: {
-      variant: {
-        default: "bg-card text-card-foreground",
-        destructive:
-          "text-destructive bg-card [&>svg]:text-current *:data-[slot=alert-description]:text-destructive/90",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-    },
-  }
-)
-
-function Alert({
-  className,
-  variant,
-  ...props
-}: React.ComponentProps<"div"> & VariantProps<typeof alertVariants>) {
-  return (
-    <div
-      data-slot="alert"
-      role="alert"
-      className={cn(alertVariants({ variant }), className)}
-      {...props}
-    />
-  )
-}
-
-function AlertTitle({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="alert-title"
-      className={cn(
-        "col-start-2 line-clamp-1 min-h-4 font-medium tracking-tight",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function AlertDescription({
-  className,
-  ...props
-}: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="alert-description"
-      className={cn(
-        "text-muted-foreground col-start-2 grid justify-items-start gap-1 text-sm [&_p]:leading-relaxed",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-export { Alert, AlertTitle, AlertDescription }
-```
-
-## `apps/morpheus-studio/src/components/ui/aspect-ratio.tsx`
-
-```tsx
-"use client"
-
-import * as AspectRatioPrimitive from "@radix-ui/react-aspect-ratio"
-
-function AspectRatio({
-  ...props
-}: React.ComponentProps<typeof AspectRatioPrimitive.Root>) {
-  return <AspectRatioPrimitive.Root data-slot="aspect-ratio" {...props} />
-}
-
-export { AspectRatio }
-```
-
-## `apps/morpheus-studio/src/components/ui/avatar.tsx`
-
-```tsx
-import * as React from "react"
-import * as AvatarPrimitive from "@radix-ui/react-avatar"
-
-import { cn } from "@/lib/utils"
-
-function Avatar({
-  className,
-  ...props
-}: React.ComponentProps<typeof AvatarPrimitive.Root>) {
-  return (
-    <AvatarPrimitive.Root
-      data-slot="avatar"
-      className={cn(
-        "relative flex size-8 shrink-0 overflow-hidden rounded-full",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function AvatarImage({
-  className,
-  ...props
-}: React.ComponentProps<typeof AvatarPrimitive.Image>) {
-  return (
-    <AvatarPrimitive.Image
-      data-slot="avatar-image"
-      className={cn("aspect-square size-full", className)}
-      {...props}
-    />
-  )
-}
-
-function AvatarFallback({
-  className,
-  ...props
-}: React.ComponentProps<typeof AvatarPrimitive.Fallback>) {
-  return (
-    <AvatarPrimitive.Fallback
-      data-slot="avatar-fallback"
-      className={cn(
-        "bg-muted flex size-full items-center justify-center rounded-full",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-export { Avatar, AvatarImage, AvatarFallback }
-```
-
-## `apps/morpheus-studio/src/components/ui/badge.tsx`
-
-```tsx
-import * as React from "react"
-import { Slot } from "@radix-ui/react-slot"
-import { cva, type VariantProps } from "class-variance-authority"
-
-import { cn } from "@/lib/utils"
-
-const badgeVariants = cva(
-  "inline-flex items-center justify-center rounded-full border px-2 py-0.5 text-xs font-medium w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 gap-1 [&>svg]:pointer-events-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive transition-[color,box-shadow] overflow-hidden",
-  {
-    variants: {
-      variant: {
-        default:
-          "border-transparent bg-primary text-primary-foreground [a&]:hover:bg-primary/90",
-        secondary:
-          "border-transparent bg-secondary text-secondary-foreground [a&]:hover:bg-secondary/90",
-        destructive:
-          "border-transparent bg-destructive text-white [a&]:hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60",
-        outline:
-          "text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-    },
-  }
-)
-
-function Badge({
-  className,
-  variant,
-  asChild = false,
-  ...props
-}: React.ComponentProps<"span"> &
-  VariantProps<typeof badgeVariants> & { asChild?: boolean }) {
-  const Comp = asChild ? Slot : "span"
-
-  return (
-    <Comp
-      data-slot="badge"
-      className={cn(badgeVariants({ variant }), className)}
-      {...props}
-    />
-  )
-}
-
-export { Badge, badgeVariants }
-```
-
-## `apps/morpheus-studio/src/components/ui/breadcrumb.tsx`
-
-```tsx
-import * as React from "react"
-import { Slot } from "@radix-ui/react-slot"
-import { ChevronRight, MoreHorizontal } from "lucide-react"
-
-import { cn } from "@/lib/utils"
-
-function Breadcrumb({ ...props }: React.ComponentProps<"nav">) {
-  return <nav aria-label="breadcrumb" data-slot="breadcrumb" {...props} />
-}
-
-function BreadcrumbList({ className, ...props }: React.ComponentProps<"ol">) {
-  return (
-    <ol
-      data-slot="breadcrumb-list"
-      className={cn(
-        "text-muted-foreground flex flex-wrap items-center gap-1.5 text-sm break-words sm:gap-2.5",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function BreadcrumbItem({ className, ...props }: React.ComponentProps<"li">) {
-  return (
-    <li
-      data-slot="breadcrumb-item"
-      className={cn("inline-flex items-center gap-1.5", className)}
-      {...props}
-    />
-  )
-}
-
-function BreadcrumbLink({
-  asChild,
-  className,
-  ...props
-}: React.ComponentProps<"a"> & {
-  asChild?: boolean
-}) {
-  const Comp = asChild ? Slot : "a"
-
-  return (
-    <Comp
-      data-slot="breadcrumb-link"
-      className={cn("hover:text-foreground transition-colors", className)}
-      {...props}
-    />
-  )
-}
-
-function BreadcrumbPage({ className, ...props }: React.ComponentProps<"span">) {
-  return (
-    <span
-      data-slot="breadcrumb-page"
-      role="link"
-      aria-disabled="true"
-      aria-current="page"
-      className={cn("text-foreground font-normal", className)}
-      {...props}
-    />
-  )
-}
-
-function BreadcrumbSeparator({
-  children,
-  className,
-  ...props
-}: React.ComponentProps<"li">) {
-  return (
-    <li
-      data-slot="breadcrumb-separator"
-      role="presentation"
-      aria-hidden="true"
-      className={cn("[&>svg]:size-3.5", className)}
-      {...props}
-    >
-      {children ?? <ChevronRight />}
-    </li>
-  )
-}
-
-function BreadcrumbEllipsis({
-  className,
-  ...props
-}: React.ComponentProps<"span">) {
-  return (
-    <span
-      data-slot="breadcrumb-ellipsis"
-      role="presentation"
-      aria-hidden="true"
-      className={cn("flex size-9 items-center justify-center", className)}
-      {...props}
-    >
-      <MoreHorizontal className="size-4" />
-      <span className="sr-only">More</span>
-    </span>
-  )
-}
-
-export {
-  Breadcrumb,
-  BreadcrumbList,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-  BreadcrumbEllipsis,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/button-group.tsx`
-
-```tsx
-import { Slot } from "@radix-ui/react-slot"
-import { cva, type VariantProps } from "class-variance-authority"
-
-import { cn } from "@/lib/utils"
-import { Separator } from "@/components/ui/separator"
-
-const buttonGroupVariants = cva(
-  "flex w-fit items-stretch [&>*]:focus-visible:z-10 [&>*]:focus-visible:relative [&>[data-slot=select-trigger]:not([class*='w-'])]:w-fit [&>input]:flex-1 has-[select[aria-hidden=true]:last-child]:[&>[data-slot=select-trigger]:last-of-type]:rounded-r-md has-[>[data-slot=button-group]]:gap-2",
-  {
-    variants: {
-      orientation: {
-        horizontal:
-          "[&>*:not(:first-child)]:rounded-l-none [&>*:not(:first-child)]:border-l-0 [&>*:not(:last-child)]:rounded-r-none",
-        vertical:
-          "flex-col [&>*:not(:first-child)]:rounded-t-none [&>*:not(:first-child)]:border-t-0 [&>*:not(:last-child)]:rounded-b-none",
-      },
-    },
-    defaultVariants: {
-      orientation: "horizontal",
-    },
-  }
-)
-
-function ButtonGroup({
-  className,
-  orientation,
-  ...props
-}: React.ComponentProps<"div"> & VariantProps<typeof buttonGroupVariants>) {
-  return (
-    <div
-      role="group"
-      data-slot="button-group"
-      data-orientation={orientation}
-      className={cn(buttonGroupVariants({ orientation }), className)}
-      {...props}
-    />
-  )
-}
-
-function ButtonGroupText({
-  className,
-  asChild = false,
-  ...props
-}: React.ComponentProps<"div"> & {
-  asChild?: boolean
-}) {
-  const Comp = asChild ? Slot : "div"
-
-  return (
-    <Comp
-      className={cn(
-        "bg-muted flex items-center gap-2 rounded-md border px-4 text-sm font-medium shadow-xs [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function ButtonGroupSeparator({
-  className,
-  orientation = "vertical",
-  ...props
-}: React.ComponentProps<typeof Separator>) {
-  return (
-    <Separator
-      data-slot="button-group-separator"
-      orientation={orientation}
-      className={cn(
-        "bg-input relative !m-0 self-stretch data-[orientation=vertical]:h-auto",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-export {
-  ButtonGroup,
-  ButtonGroupSeparator,
-  ButtonGroupText,
-  buttonGroupVariants,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/button.tsx`
-
-```tsx
-import * as React from "react"
-import { Slot } from "@radix-ui/react-slot"
-import { cva, type VariantProps } from "class-variance-authority"
-
-import { cn } from "@/lib/utils"
-
-const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-all disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive",
-  {
-    variants: {
-      variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/90",
-        destructive:
-          "bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60",
-        outline:
-          "border bg-background shadow-xs hover:bg-accent hover:text-accent-foreground dark:bg-input/30 dark:border-input dark:hover:bg-input/50",
-        secondary:
-          "bg-secondary text-secondary-foreground hover:bg-secondary/80",
-        ghost:
-          "hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50",
-        link: "text-primary underline-offset-4 hover:underline",
-      },
-      size: {
-        default: "h-9 px-4 py-2 has-[>svg]:px-3",
-        sm: "h-8 rounded-md gap-1.5 px-3 has-[>svg]:px-2.5",
-        lg: "h-10 rounded-md px-6 has-[>svg]:px-4",
-        icon: "size-9",
-        "icon-sm": "size-8",
-        "icon-lg": "size-10",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-      size: "default",
-    },
-  }
-)
-
-function Button({
-  className,
-  variant = "default",
-  size = "default",
-  asChild = false,
-  ...props
-}: React.ComponentProps<"button"> &
-  VariantProps<typeof buttonVariants> & {
-    asChild?: boolean
-  }) {
-  const Comp = asChild ? Slot : "button"
-
-  return (
-    <Comp
-      data-slot="button"
-      data-variant={variant}
-      data-size={size}
-      className={cn(buttonVariants({ variant, size, className }))}
-      {...props}
-    />
-  )
-}
-
-export { Button, buttonVariants }
-```
-
-## `apps/morpheus-studio/src/components/ui/calendar.tsx`
-
-```tsx
-"use client"
-
-import * as React from "react"
-import {
-  ChevronDownIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-} from "lucide-react"
-import {
-  DayPicker,
-  getDefaultClassNames,
-  type DayButton,
-} from "react-day-picker"
-
-import { cn } from "@/lib/utils"
-import { Button, buttonVariants } from "@/components/ui/button"
-
-function Calendar({
-  className,
-  classNames,
-  showOutsideDays = true,
-  captionLayout = "label",
-  buttonVariant = "ghost",
-  formatters,
-  components,
-  ...props
-}: React.ComponentProps<typeof DayPicker> & {
-  buttonVariant?: React.ComponentProps<typeof Button>["variant"]
-}) {
-  const defaultClassNames = getDefaultClassNames()
-
-  return (
-    <DayPicker
-      showOutsideDays={showOutsideDays}
-      className={cn(
-        "bg-background group/calendar p-3 [--cell-size:--spacing(8)] [[data-slot=card-content]_&]:bg-transparent [[data-slot=popover-content]_&]:bg-transparent",
-        String.raw`rtl:**:[.rdp-button\_next>svg]:rotate-180`,
-        String.raw`rtl:**:[.rdp-button\_previous>svg]:rotate-180`,
-        className
-      )}
-      captionLayout={captionLayout}
-      formatters={{
-        formatMonthDropdown: (date) =>
-          date.toLocaleString("default", { month: "short" }),
-        ...formatters,
-      }}
-      classNames={{
-        root: cn("w-fit", defaultClassNames.root),
-        months: cn(
-          "flex gap-4 flex-col md:flex-row relative",
-          defaultClassNames.months
-        ),
-        month: cn("flex flex-col w-full gap-4", defaultClassNames.month),
-        nav: cn(
-          "flex items-center gap-1 w-full absolute top-0 inset-x-0 justify-between",
-          defaultClassNames.nav
-        ),
-        button_previous: cn(
-          buttonVariants({ variant: buttonVariant }),
-          "size-(--cell-size) aria-disabled:opacity-50 p-0 select-none",
-          defaultClassNames.button_previous
-        ),
-        button_next: cn(
-          buttonVariants({ variant: buttonVariant }),
-          "size-(--cell-size) aria-disabled:opacity-50 p-0 select-none",
-          defaultClassNames.button_next
-        ),
-        month_caption: cn(
-          "flex items-center justify-center h-(--cell-size) w-full px-(--cell-size)",
-          defaultClassNames.month_caption
-        ),
-        dropdowns: cn(
-          "w-full flex items-center text-sm font-medium justify-center h-(--cell-size) gap-1.5",
-          defaultClassNames.dropdowns
-        ),
-        dropdown_root: cn(
-          "relative has-focus:border-ring border border-input shadow-xs has-focus:ring-ring/50 has-focus:ring-[3px] rounded-md",
-          defaultClassNames.dropdown_root
-        ),
-        dropdown: cn(
-          "absolute bg-popover inset-0 opacity-0",
-          defaultClassNames.dropdown
-        ),
-        caption_label: cn(
-          "select-none font-medium",
-          captionLayout === "label"
-            ? "text-sm"
-            : "rounded-md pl-2 pr-1 flex items-center gap-1 text-sm h-8 [&>svg]:text-muted-foreground [&>svg]:size-3.5",
-          defaultClassNames.caption_label
-        ),
-        table: "w-full border-collapse",
-        weekdays: cn("flex", defaultClassNames.weekdays),
-        weekday: cn(
-          "text-muted-foreground rounded-md flex-1 font-normal text-[0.8rem] select-none",
-          defaultClassNames.weekday
-        ),
-        week: cn("flex w-full mt-2", defaultClassNames.week),
-        week_number_header: cn(
-          "select-none w-(--cell-size)",
-          defaultClassNames.week_number_header
-        ),
-        week_number: cn(
-          "text-[0.8rem] select-none text-muted-foreground",
-          defaultClassNames.week_number
-        ),
-        day: cn(
-          "relative w-full h-full p-0 text-center [&:last-child[data-selected=true]_button]:rounded-r-md group/day aspect-square select-none",
-          props.showWeekNumber
-            ? "[&:nth-child(2)[data-selected=true]_button]:rounded-l-md"
-            : "[&:first-child[data-selected=true]_button]:rounded-l-md",
-          defaultClassNames.day
-        ),
-        range_start: cn(
-          "rounded-l-md bg-accent",
-          defaultClassNames.range_start
-        ),
-        range_middle: cn("rounded-none", defaultClassNames.range_middle),
-        range_end: cn("rounded-r-md bg-accent", defaultClassNames.range_end),
-        today: cn(
-          "bg-accent text-accent-foreground rounded-md data-[selected=true]:rounded-none",
-          defaultClassNames.today
-        ),
-        outside: cn(
-          "text-muted-foreground aria-selected:text-muted-foreground",
-          defaultClassNames.outside
-        ),
-        disabled: cn(
-          "text-muted-foreground opacity-50",
-          defaultClassNames.disabled
-        ),
-        hidden: cn("invisible", defaultClassNames.hidden),
-        ...classNames,
-      }}
-      components={{
-        Root: ({ className, rootRef, ...props }) => {
-          return (
-            <div
-              data-slot="calendar"
-              ref={rootRef}
-              className={cn(className)}
-              {...props}
-            />
-          )
-        },
-        Chevron: ({ className, orientation, ...props }) => {
-          if (orientation === "left") {
-            return (
-              <ChevronLeftIcon className={cn("size-4", className)} {...props} />
-            )
-          }
-
-          if (orientation === "right") {
-            return (
-              <ChevronRightIcon
-                className={cn("size-4", className)}
-                {...props}
-              />
-            )
-          }
-
-          return (
-            <ChevronDownIcon className={cn("size-4", className)} {...props} />
-          )
-        },
-        DayButton: CalendarDayButton,
-        WeekNumber: ({ children, ...props }) => {
-          return (
-            <td {...props}>
-              <div className="flex size-(--cell-size) items-center justify-center text-center">
-                {children}
-              </div>
-            </td>
-          )
-        },
-        ...components,
-      }}
-      {...props}
-    />
-  )
-}
-
-function CalendarDayButton({
-  className,
-  day,
-  modifiers,
-  ...props
-}: React.ComponentProps<typeof DayButton>) {
-  const defaultClassNames = getDefaultClassNames()
-
-  const ref = React.useRef<HTMLButtonElement>(null)
-  React.useEffect(() => {
-    if (modifiers.focused) ref.current?.focus()
-  }, [modifiers.focused])
-
-  return (
-    <Button
-      ref={ref}
-      variant="ghost"
-      size="icon"
-      data-day={day.date.toLocaleDateString()}
-      data-selected-single={
-        modifiers.selected &&
-        !modifiers.range_start &&
-        !modifiers.range_end &&
-        !modifiers.range_middle
-      }
-      data-range-start={modifiers.range_start}
-      data-range-end={modifiers.range_end}
-      data-range-middle={modifiers.range_middle}
-      className={cn(
-        "data-[selected-single=true]:bg-primary data-[selected-single=true]:text-primary-foreground data-[range-middle=true]:bg-accent data-[range-middle=true]:text-accent-foreground data-[range-start=true]:bg-primary data-[range-start=true]:text-primary-foreground data-[range-end=true]:bg-primary data-[range-end=true]:text-primary-foreground group-data-[focused=true]/day:border-ring group-data-[focused=true]/day:ring-ring/50 dark:hover:text-accent-foreground flex aspect-square size-auto w-full min-w-(--cell-size) flex-col gap-1 leading-none font-normal group-data-[focused=true]/day:relative group-data-[focused=true]/day:z-10 group-data-[focused=true]/day:ring-[3px] data-[range-end=true]:rounded-md data-[range-end=true]:rounded-r-md data-[range-middle=true]:rounded-none data-[range-start=true]:rounded-md data-[range-start=true]:rounded-l-md [&>span]:text-xs [&>span]:opacity-70",
-        defaultClassNames.day,
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-export { Calendar, CalendarDayButton }
-```
-
-## `apps/morpheus-studio/src/components/ui/card.tsx`
-
-```tsx
-import * as React from "react"
-
-import { cn } from "@/lib/utils"
-
-function Card({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="card"
-      className={cn(
-        "bg-card text-card-foreground flex flex-col gap-6 rounded-xl border py-6 shadow-sm",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="card-header"
-      className={cn(
-        "@container/card-header grid auto-rows-min grid-rows-[auto_auto] items-start gap-2 px-6 has-data-[slot=card-action]:grid-cols-[1fr_auto] [.border-b]:pb-6",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function CardTitle({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="card-title"
-      className={cn("leading-none font-semibold", className)}
-      {...props}
-    />
-  )
-}
-
-function CardDescription({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="card-description"
-      className={cn("text-muted-foreground text-sm", className)}
-      {...props}
-    />
-  )
-}
-
-function CardAction({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="card-action"
-      className={cn(
-        "col-start-2 row-span-2 row-start-1 self-start justify-self-end",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function CardContent({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="card-content"
-      className={cn("px-6", className)}
-      {...props}
-    />
-  )
-}
-
-function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="card-footer"
-      className={cn("flex items-center px-6 [.border-t]:pt-6", className)}
-      {...props}
-    />
-  )
-}
-
-export {
-  Card,
-  CardHeader,
-  CardFooter,
-  CardTitle,
-  CardAction,
-  CardDescription,
-  CardContent,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/carousel.tsx`
-
-```tsx
-import * as React from "react"
-import useEmblaCarousel, {
-  type UseEmblaCarouselType,
-} from "embla-carousel-react"
-import { ArrowLeft, ArrowRight } from "lucide-react"
-
-import { cn } from "@/lib/utils"
-import { Button } from "@/components/ui/button"
-
-type CarouselApi = UseEmblaCarouselType[1]
-type UseCarouselParameters = Parameters<typeof useEmblaCarousel>
-type CarouselOptions = UseCarouselParameters[0]
-type CarouselPlugin = UseCarouselParameters[1]
-
-type CarouselProps = {
-  opts?: CarouselOptions
-  plugins?: CarouselPlugin
-  orientation?: "horizontal" | "vertical"
-  setApi?: (api: CarouselApi) => void
-}
-
-type CarouselContextProps = {
-  carouselRef: ReturnType<typeof useEmblaCarousel>[0]
-  api: ReturnType<typeof useEmblaCarousel>[1]
-  scrollPrev: () => void
-  scrollNext: () => void
-  canScrollPrev: boolean
-  canScrollNext: boolean
-} & CarouselProps
-
-const CarouselContext = React.createContext<CarouselContextProps | null>(null)
-
-function useCarousel() {
-  const context = React.useContext(CarouselContext)
-
-  if (!context) {
-    throw new Error("useCarousel must be used within a <Carousel />")
-  }
-
-  return context
-}
-
-function Carousel({
-  orientation = "horizontal",
-  opts,
-  setApi,
-  plugins,
-  className,
-  children,
-  ...props
-}: React.ComponentProps<"div"> & CarouselProps) {
-  const [carouselRef, api] = useEmblaCarousel(
-    {
-      ...opts,
-      axis: orientation === "horizontal" ? "x" : "y",
-    },
-    plugins
-  )
-  const [canScrollPrev, setCanScrollPrev] = React.useState(false)
-  const [canScrollNext, setCanScrollNext] = React.useState(false)
-
-  const onSelect = React.useCallback((api: CarouselApi) => {
-    if (!api) return
-    setCanScrollPrev(api.canScrollPrev())
-    setCanScrollNext(api.canScrollNext())
-  }, [])
-
-  const scrollPrev = React.useCallback(() => {
-    api?.scrollPrev()
-  }, [api])
-
-  const scrollNext = React.useCallback(() => {
-    api?.scrollNext()
-  }, [api])
-
-  const handleKeyDown = React.useCallback(
-    (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (event.key === "ArrowLeft") {
-        event.preventDefault()
-        scrollPrev()
-      } else if (event.key === "ArrowRight") {
-        event.preventDefault()
-        scrollNext()
-      }
-    },
-    [scrollPrev, scrollNext]
-  )
-
-  React.useEffect(() => {
-    if (!api || !setApi) return
-    setApi(api)
-  }, [api, setApi])
-
-  React.useEffect(() => {
-    if (!api) return
-    onSelect(api)
-    api.on("reInit", onSelect)
-    api.on("select", onSelect)
-
-    return () => {
-      api?.off("select", onSelect)
-    }
-  }, [api, onSelect])
-
-  return (
-    <CarouselContext.Provider
-      value={{
-        carouselRef,
-        api: api,
-        opts,
-        orientation:
-          orientation || (opts?.axis === "y" ? "vertical" : "horizontal"),
-        scrollPrev,
-        scrollNext,
-        canScrollPrev,
-        canScrollNext,
-      }}
-    >
-      <div
-        onKeyDownCapture={handleKeyDown}
-        className={cn("relative", className)}
-        role="region"
-        aria-roledescription="carousel"
-        data-slot="carousel"
-        {...props}
-      >
-        {children}
-      </div>
-    </CarouselContext.Provider>
-  )
-}
-
-function CarouselContent({ className, ...props }: React.ComponentProps<"div">) {
-  const { carouselRef, orientation } = useCarousel()
-
-  return (
-    <div
-      ref={carouselRef}
-      className="overflow-hidden"
-      data-slot="carousel-content"
-    >
-      <div
-        className={cn(
-          "flex",
-          orientation === "horizontal" ? "-ml-4" : "-mt-4 flex-col",
-          className
-        )}
-        {...props}
-      />
-    </div>
-  )
-}
-
-function CarouselItem({ className, ...props }: React.ComponentProps<"div">) {
-  const { orientation } = useCarousel()
-
-  return (
-    <div
-      role="group"
-      aria-roledescription="slide"
-      data-slot="carousel-item"
-      className={cn(
-        "min-w-0 shrink-0 grow-0 basis-full",
-        orientation === "horizontal" ? "pl-4" : "pt-4",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function CarouselPrevious({
-  className,
-  variant = "outline",
-  size = "icon",
-  ...props
-}: React.ComponentProps<typeof Button>) {
-  const { orientation, scrollPrev, canScrollPrev } = useCarousel()
-
-  return (
-    <Button
-      data-slot="carousel-previous"
-      variant={variant}
-      size={size}
-      className={cn(
-        "absolute size-8 rounded-full",
-        orientation === "horizontal"
-          ? "top-1/2 -left-12 -translate-y-1/2"
-          : "-top-12 left-1/2 -translate-x-1/2 rotate-90",
-        className
-      )}
-      disabled={!canScrollPrev}
-      onClick={scrollPrev}
-      {...props}
-    >
-      <ArrowLeft />
-      <span className="sr-only">Previous slide</span>
-    </Button>
-  )
-}
-
-function CarouselNext({
-  className,
-  variant = "outline",
-  size = "icon",
-  ...props
-}: React.ComponentProps<typeof Button>) {
-  const { orientation, scrollNext, canScrollNext } = useCarousel()
-
-  return (
-    <Button
-      data-slot="carousel-next"
-      variant={variant}
-      size={size}
-      className={cn(
-        "absolute size-8 rounded-full",
-        orientation === "horizontal"
-          ? "top-1/2 -right-12 -translate-y-1/2"
-          : "-bottom-12 left-1/2 -translate-x-1/2 rotate-90",
-        className
-      )}
-      disabled={!canScrollNext}
-      onClick={scrollNext}
-      {...props}
-    >
-      <ArrowRight />
-      <span className="sr-only">Next slide</span>
-    </Button>
-  )
-}
-
-export {
-  type CarouselApi,
-  Carousel,
-  CarouselContent,
-  CarouselItem,
-  CarouselPrevious,
-  CarouselNext,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/chart.tsx`
-
-```tsx
-"use client"
-
-import * as React from "react"
-import * as RechartsPrimitive from "recharts"
-
-import { cn } from "@/lib/utils"
-
-// Format: { THEME_NAME: CSS_SELECTOR }
-const THEMES = { light: "", dark: ".dark" } as const
-
-export type ChartConfig = {
-  [k in string]: {
-    label?: React.ReactNode
-    icon?: React.ComponentType
-  } & (
-    | { color?: string; theme?: never }
-    | { color?: never; theme: Record<keyof typeof THEMES, string> }
-  )
-}
-
-type ChartContextProps = {
-  config: ChartConfig
-}
-
-const ChartContext = React.createContext<ChartContextProps | null>(null)
-
-function useChart() {
-  const context = React.useContext(ChartContext)
-
-  if (!context) {
-    throw new Error("useChart must be used within a <ChartContainer />")
-  }
-
-  return context
-}
-
-function ChartContainer({
-  id,
-  className,
-  children,
-  config,
-  ...props
-}: React.ComponentProps<"div"> & {
-  config: ChartConfig
-  children: React.ComponentProps<
-    typeof RechartsPrimitive.ResponsiveContainer
-  >["children"]
-}) {
-  const uniqueId = React.useId()
-  const chartId = `chart-${id || uniqueId.replace(/:/g, "")}`
-
-  return (
-    <ChartContext.Provider value={{ config }}>
-      <div
-        data-slot="chart"
-        data-chart={chartId}
-        className={cn(
-          "[&_.recharts-cartesian-axis-tick_text]:fill-muted-foreground [&_.recharts-cartesian-grid_line[stroke='#ccc']]:stroke-border/50 [&_.recharts-curve.recharts-tooltip-cursor]:stroke-border [&_.recharts-polar-grid_[stroke='#ccc']]:stroke-border [&_.recharts-radial-bar-background-sector]:fill-muted [&_.recharts-rectangle.recharts-tooltip-cursor]:fill-muted [&_.recharts-reference-line_[stroke='#ccc']]:stroke-border flex aspect-video justify-center text-xs [&_.recharts-dot[stroke='#fff']]:stroke-transparent [&_.recharts-layer]:outline-hidden [&_.recharts-sector]:outline-hidden [&_.recharts-sector[stroke='#fff']]:stroke-transparent [&_.recharts-surface]:outline-hidden",
-          className
-        )}
-        {...props}
-      >
-        <ChartStyle id={chartId} config={config} />
-        <RechartsPrimitive.ResponsiveContainer>
-          {children}
-        </RechartsPrimitive.ResponsiveContainer>
-      </div>
-    </ChartContext.Provider>
-  )
-}
-
-const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
-  const colorConfig = Object.entries(config).filter(
-    ([, config]) => config.theme || config.color
-  )
-
-  if (!colorConfig.length) {
-    return null
-  }
-
-  return (
-    <style
-      dangerouslySetInnerHTML={{
-        __html: Object.entries(THEMES)
-          .map(
-            ([theme, prefix]) => `
-${prefix} [data-chart=${id}] {
-${colorConfig
-  .map(([key, itemConfig]) => {
-    const color =
-      itemConfig.theme?.[theme as keyof typeof itemConfig.theme] ||
-      itemConfig.color
-    return color ? `  --color-${key}: ${color};` : null
-  })
-  .join("\n")}
-}
-`
-          )
-          .join("\n"),
-      }}
-    />
-  )
-}
-
-const ChartTooltip = RechartsPrimitive.Tooltip
-
-function ChartTooltipContent({
-  active,
-  payload,
-  className,
-  indicator = "dot",
-  hideLabel = false,
-  hideIndicator = false,
-  label,
-  labelFormatter,
-  labelClassName,
-  formatter,
-  color,
-  nameKey,
-  labelKey,
-}: React.ComponentProps<typeof RechartsPrimitive.Tooltip> &
-  React.ComponentProps<"div"> & {
-    hideLabel?: boolean
-    hideIndicator?: boolean
-    indicator?: "line" | "dot" | "dashed"
-    nameKey?: string
-    labelKey?: string
-  }) {
-  const { config } = useChart()
-
-  const tooltipLabel = React.useMemo(() => {
-    if (hideLabel || !payload?.length) {
-      return null
-    }
-
-    const [item] = payload
-    const key = `${labelKey || item?.dataKey || item?.name || "value"}`
-    const itemConfig = getPayloadConfigFromPayload(config, item, key)
-    const value =
-      !labelKey && typeof label === "string"
-        ? config[label as keyof typeof config]?.label || label
-        : itemConfig?.label
-
-    if (labelFormatter) {
-      return (
-        <div className={cn("font-medium", labelClassName)}>
-          {labelFormatter(value, payload)}
-        </div>
-      )
-    }
-
-    if (!value) {
-      return null
-    }
-
-    return <div className={cn("font-medium", labelClassName)}>{value}</div>
-  }, [
-    label,
-    labelFormatter,
-    payload,
-    hideLabel,
-    labelClassName,
-    config,
-    labelKey,
-  ])
-
-  if (!active || !payload?.length) {
-    return null
-  }
-
-  const nestLabel = payload.length === 1 && indicator !== "dot"
-
-  return (
-    <div
-      className={cn(
-        "border-border/50 bg-background grid min-w-[8rem] items-start gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs shadow-xl",
-        className
-      )}
-    >
-      {!nestLabel ? tooltipLabel : null}
-      <div className="grid gap-1.5">
-        {payload
-          .filter((item) => item.type !== "none")
-          .map((item, index) => {
-            const key = `${nameKey || item.name || item.dataKey || "value"}`
-            const itemConfig = getPayloadConfigFromPayload(config, item, key)
-            const indicatorColor = color || item.payload.fill || item.color
-
-            return (
-              <div
-                key={item.dataKey}
-                className={cn(
-                  "[&>svg]:text-muted-foreground flex w-full flex-wrap items-stretch gap-2 [&>svg]:h-2.5 [&>svg]:w-2.5",
-                  indicator === "dot" && "items-center"
-                )}
-              >
-                {formatter && item?.value !== undefined && item.name ? (
-                  formatter(item.value, item.name, item, index, item.payload)
-                ) : (
-                  <>
-                    {itemConfig?.icon ? (
-                      <itemConfig.icon />
-                    ) : (
-                      !hideIndicator && (
-                        <div
-                          className={cn(
-                            "shrink-0 rounded-[2px] border-(--color-border) bg-(--color-bg)",
-                            {
-                              "h-2.5 w-2.5": indicator === "dot",
-                              "w-1": indicator === "line",
-                              "w-0 border-[1.5px] border-dashed bg-transparent":
-                                indicator === "dashed",
-                              "my-0.5": nestLabel && indicator === "dashed",
-                            }
-                          )}
-                          style={
-                            {
-                              "--color-bg": indicatorColor,
-                              "--color-border": indicatorColor,
-                            } as React.CSSProperties
-                          }
-                        />
-                      )
-                    )}
-                    <div
-                      className={cn(
-                        "flex flex-1 justify-between leading-none",
-                        nestLabel ? "items-end" : "items-center"
-                      )}
-                    >
-                      <div className="grid gap-1.5">
-                        {nestLabel ? tooltipLabel : null}
-                        <span className="text-muted-foreground">
-                          {itemConfig?.label || item.name}
-                        </span>
-                      </div>
-                      {item.value && (
-                        <span className="text-foreground font-mono font-medium tabular-nums">
-                          {item.value.toLocaleString()}
-                        </span>
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
-            )
-          })}
-      </div>
-    </div>
-  )
-}
-
-const ChartLegend = RechartsPrimitive.Legend
-
-function ChartLegendContent({
-  className,
-  hideIcon = false,
-  payload,
-  verticalAlign = "bottom",
-  nameKey,
-}: React.ComponentProps<"div"> &
-  Pick<RechartsPrimitive.LegendProps, "payload" | "verticalAlign"> & {
-    hideIcon?: boolean
-    nameKey?: string
-  }) {
-  const { config } = useChart()
-
-  if (!payload?.length) {
-    return null
-  }
-
-  return (
-    <div
-      className={cn(
-        "flex items-center justify-center gap-4",
-        verticalAlign === "top" ? "pb-3" : "pt-3",
-        className
-      )}
-    >
-      {payload
-        .filter((item) => item.type !== "none")
-        .map((item) => {
-          const key = `${nameKey || item.dataKey || "value"}`
-          const itemConfig = getPayloadConfigFromPayload(config, item, key)
-
-          return (
-            <div
-              key={item.value}
-              className={cn(
-                "[&>svg]:text-muted-foreground flex items-center gap-1.5 [&>svg]:h-3 [&>svg]:w-3"
-              )}
-            >
-              {itemConfig?.icon && !hideIcon ? (
-                <itemConfig.icon />
-              ) : (
-                <div
-                  className="h-2 w-2 shrink-0 rounded-[2px]"
-                  style={{
-                    backgroundColor: item.color,
-                  }}
-                />
-              )}
-              {itemConfig?.label}
-            </div>
-          )
-        })}
-    </div>
-  )
-}
-
-// Helper to extract item config from a payload.
-function getPayloadConfigFromPayload(
-  config: ChartConfig,
-  payload: unknown,
-  key: string
-) {
-  if (typeof payload !== "object" || payload === null) {
-    return undefined
-  }
-
-  const payloadPayload =
-    "payload" in payload &&
-    typeof payload.payload === "object" &&
-    payload.payload !== null
-      ? payload.payload
-      : undefined
-
-  let configLabelKey: string = key
-
-  if (
-    key in payload &&
-    typeof payload[key as keyof typeof payload] === "string"
-  ) {
-    configLabelKey = payload[key as keyof typeof payload] as string
-  } else if (
-    payloadPayload &&
-    key in payloadPayload &&
-    typeof payloadPayload[key as keyof typeof payloadPayload] === "string"
-  ) {
-    configLabelKey = payloadPayload[
-      key as keyof typeof payloadPayload
-    ] as string
-  }
-
-  return configLabelKey in config
-    ? config[configLabelKey]
-    : config[key as keyof typeof config]
-}
-
-export {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  ChartLegend,
-  ChartLegendContent,
-  ChartStyle,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/checkbox.tsx`
-
-```tsx
-"use client"
-
-import * as React from "react"
-import * as CheckboxPrimitive from "@radix-ui/react-checkbox"
-import { CheckIcon } from "lucide-react"
-
-import { cn } from "@/lib/utils"
-
-function Checkbox({
-  className,
-  ...props
-}: React.ComponentProps<typeof CheckboxPrimitive.Root>) {
-  return (
-    <CheckboxPrimitive.Root
-      data-slot="checkbox"
-      className={cn(
-        "peer border-input dark:bg-input/30 data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground dark:data-[state=checked]:bg-primary data-[state=checked]:border-primary focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive size-4 shrink-0 rounded-[4px] border shadow-xs transition-shadow outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50",
-        className
-      )}
-      {...props}
-    >
-      <CheckboxPrimitive.Indicator
-        data-slot="checkbox-indicator"
-        className="grid place-content-center text-current transition-none"
-      >
-        <CheckIcon className="size-3.5" />
-      </CheckboxPrimitive.Indicator>
-    </CheckboxPrimitive.Root>
-  )
-}
-
-export { Checkbox }
-```
-
-## `apps/morpheus-studio/src/components/ui/collapsible.tsx`
-
-```tsx
-import * as CollapsiblePrimitive from "@radix-ui/react-collapsible"
-
-function Collapsible({
-  ...props
-}: React.ComponentProps<typeof CollapsiblePrimitive.Root>) {
-  return <CollapsiblePrimitive.Root data-slot="collapsible" {...props} />
-}
-
-function CollapsibleTrigger({
-  ...props
-}: React.ComponentProps<typeof CollapsiblePrimitive.CollapsibleTrigger>) {
-  return (
-    <CollapsiblePrimitive.CollapsibleTrigger
-      data-slot="collapsible-trigger"
-      {...props}
-    />
-  )
-}
-
-function CollapsibleContent({
-  ...props
-}: React.ComponentProps<typeof CollapsiblePrimitive.CollapsibleContent>) {
-  return (
-    <CollapsiblePrimitive.CollapsibleContent
-      data-slot="collapsible-content"
-      {...props}
-    />
-  )
-}
-
-export { Collapsible, CollapsibleTrigger, CollapsibleContent }
-```
-
-## `apps/morpheus-studio/src/components/ui/command.tsx`
-
-```tsx
-import * as React from "react"
-import { Command as CommandPrimitive } from "cmdk"
-import { SearchIcon } from "lucide-react"
-
-import { cn } from "@/lib/utils"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-
-function Command({
-  className,
-  ...props
-}: React.ComponentProps<typeof CommandPrimitive>) {
-  return (
-    <CommandPrimitive
-      data-slot="command"
-      className={cn(
-        "bg-popover text-popover-foreground flex h-full w-full flex-col overflow-hidden rounded-md",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function CommandDialog({
-  title = "Command Palette",
-  description = "Search for a command to run...",
-  children,
-  className,
-  showCloseButton = true,
-  ...props
-}: React.ComponentProps<typeof Dialog> & {
-  title?: string
-  description?: string
-  className?: string
-  showCloseButton?: boolean
-}) {
-  return (
-    <Dialog {...props}>
-      <DialogHeader className="sr-only">
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{description}</DialogDescription>
-      </DialogHeader>
-      <DialogContent
-        className={cn("overflow-hidden p-0", className)}
-        showCloseButton={showCloseButton}
-      >
-        <Command className="[&_[cmdk-group-heading]]:text-muted-foreground **:data-[slot=command-input-wrapper]:h-12 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5">
-          {children}
-        </Command>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function CommandInput({
-  className,
-  ...props
-}: React.ComponentProps<typeof CommandPrimitive.Input>) {
-  return (
-    <div
-      data-slot="command-input-wrapper"
-      className="flex h-9 items-center gap-2 border-b px-3"
-    >
-      <SearchIcon className="size-4 shrink-0 opacity-50" />
-      <CommandPrimitive.Input
-        data-slot="command-input"
-        className={cn(
-          "placeholder:text-muted-foreground flex h-10 w-full rounded-md bg-transparent py-3 text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
-          className
-        )}
-        {...props}
-      />
-    </div>
-  )
-}
-
-function CommandList({
-  className,
-  ...props
-}: React.ComponentProps<typeof CommandPrimitive.List>) {
-  return (
-    <CommandPrimitive.List
-      data-slot="command-list"
-      className={cn(
-        "max-h-[300px] scroll-py-1 overflow-x-hidden overflow-y-auto",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function CommandEmpty({
-  ...props
-}: React.ComponentProps<typeof CommandPrimitive.Empty>) {
-  return (
-    <CommandPrimitive.Empty
-      data-slot="command-empty"
-      className="py-6 text-center text-sm"
-      {...props}
-    />
-  )
-}
-
-function CommandGroup({
-  className,
-  ...props
-}: React.ComponentProps<typeof CommandPrimitive.Group>) {
-  return (
-    <CommandPrimitive.Group
-      data-slot="command-group"
-      className={cn(
-        "text-foreground [&_[cmdk-group-heading]]:text-muted-foreground overflow-hidden p-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function CommandSeparator({
-  className,
-  ...props
-}: React.ComponentProps<typeof CommandPrimitive.Separator>) {
-  return (
-    <CommandPrimitive.Separator
-      data-slot="command-separator"
-      className={cn("bg-border -mx-1 h-px", className)}
-      {...props}
-    />
-  )
-}
-
-function CommandItem({
-  className,
-  ...props
-}: React.ComponentProps<typeof CommandPrimitive.Item>) {
-  return (
-    <CommandPrimitive.Item
-      data-slot="command-item"
-      className={cn(
-        "data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground [&_svg:not([class*='text-'])]:text-muted-foreground relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function CommandShortcut({
-  className,
-  ...props
-}: React.ComponentProps<"span">) {
-  return (
-    <span
-      data-slot="command-shortcut"
-      className={cn(
-        "text-muted-foreground ml-auto text-xs tracking-widest",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-export {
-  Command,
-  CommandDialog,
-  CommandInput,
-  CommandList,
-  CommandEmpty,
-  CommandGroup,
-  CommandItem,
-  CommandShortcut,
-  CommandSeparator,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/context-menu.tsx`
-
-```tsx
-"use client"
-
-import * as React from "react"
-import * as ContextMenuPrimitive from "@radix-ui/react-context-menu"
-import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react"
-
-import { cn } from "@/lib/utils"
-
-function ContextMenu({
-  ...props
-}: React.ComponentProps<typeof ContextMenuPrimitive.Root>) {
-  return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />
-}
-
-function ContextMenuTrigger({
-  ...props
-}: React.ComponentProps<typeof ContextMenuPrimitive.Trigger>) {
-  return (
-    <ContextMenuPrimitive.Trigger data-slot="context-menu-trigger" {...props} />
-  )
-}
-
-function ContextMenuGroup({
-  ...props
-}: React.ComponentProps<typeof ContextMenuPrimitive.Group>) {
-  return (
-    <ContextMenuPrimitive.Group data-slot="context-menu-group" {...props} />
-  )
-}
-
-function ContextMenuPortal({
-  ...props
-}: React.ComponentProps<typeof ContextMenuPrimitive.Portal>) {
-  return (
-    <ContextMenuPrimitive.Portal data-slot="context-menu-portal" {...props} />
-  )
-}
-
-function ContextMenuSub({
-  ...props
-}: React.ComponentProps<typeof ContextMenuPrimitive.Sub>) {
-  return <ContextMenuPrimitive.Sub data-slot="context-menu-sub" {...props} />
-}
-
-function ContextMenuRadioGroup({
-  ...props
-}: React.ComponentProps<typeof ContextMenuPrimitive.RadioGroup>) {
-  return (
-    <ContextMenuPrimitive.RadioGroup
-      data-slot="context-menu-radio-group"
-      {...props}
-    />
-  )
-}
-
-function ContextMenuSubTrigger({
-  className,
-  inset,
-  children,
-  ...props
-}: React.ComponentProps<typeof ContextMenuPrimitive.SubTrigger> & {
-  inset?: boolean
-}) {
-  return (
-    <ContextMenuPrimitive.SubTrigger
-      data-slot="context-menu-sub-trigger"
-      data-inset={inset}
-      className={cn(
-        "focus:bg-accent focus:text-accent-foreground data-[state=open]:bg-accent data-[state=open]:text-accent-foreground [&_svg:not([class*='text-'])]:text-muted-foreground flex cursor-default items-center rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-[inset]:pl-8 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className
-      )}
-      {...props}
-    >
-      {children}
-      <ChevronRightIcon className="ml-auto" />
-    </ContextMenuPrimitive.SubTrigger>
-  )
-}
-
-function ContextMenuSubContent({
-  className,
-  ...props
-}: React.ComponentProps<typeof ContextMenuPrimitive.SubContent>) {
-  return (
-    <ContextMenuPrimitive.SubContent
-      data-slot="context-menu-sub-content"
-      className={cn(
-        "bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 min-w-[8rem] origin-(--radix-context-menu-content-transform-origin) overflow-hidden rounded-md border p-1 shadow-lg",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function ContextMenuContent({
-  className,
-  ...props
-}: React.ComponentProps<typeof ContextMenuPrimitive.Content>) {
-  return (
-    <ContextMenuPrimitive.Portal>
-      <ContextMenuPrimitive.Content
-        data-slot="context-menu-content"
-        className={cn(
-          "bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 max-h-(--radix-context-menu-content-available-height) min-w-[8rem] origin-(--radix-context-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-md border p-1 shadow-md",
-          className
-        )}
-        {...props}
-      />
-    </ContextMenuPrimitive.Portal>
-  )
-}
-
-function ContextMenuItem({
-  className,
-  inset,
-  variant = "default",
-  ...props
-}: React.ComponentProps<typeof ContextMenuPrimitive.Item> & {
-  inset?: boolean
-  variant?: "default" | "destructive"
-}) {
-  return (
-    <ContextMenuPrimitive.Item
-      data-slot="context-menu-item"
-      data-inset={inset}
-      data-variant={variant}
-      className={cn(
-        "focus:bg-accent focus:text-accent-foreground data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 dark:data-[variant=destructive]:focus:bg-destructive/20 data-[variant=destructive]:focus:text-destructive data-[variant=destructive]:*:[svg]:!text-destructive [&_svg:not([class*='text-'])]:text-muted-foreground relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[inset]:pl-8 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function ContextMenuCheckboxItem({
-  className,
-  children,
-  checked,
-  ...props
-}: React.ComponentProps<typeof ContextMenuPrimitive.CheckboxItem>) {
-  return (
-    <ContextMenuPrimitive.CheckboxItem
-      data-slot="context-menu-checkbox-item"
-      className={cn(
-        "focus:bg-accent focus:text-accent-foreground relative flex cursor-default items-center gap-2 rounded-sm py-1.5 pr-2 pl-8 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className
-      )}
-      checked={checked}
-      {...props}
-    >
-      <span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
-        <ContextMenuPrimitive.ItemIndicator>
-          <CheckIcon className="size-4" />
-        </ContextMenuPrimitive.ItemIndicator>
-      </span>
-      {children}
-    </ContextMenuPrimitive.CheckboxItem>
-  )
-}
-
-function ContextMenuRadioItem({
-  className,
-  children,
-  ...props
-}: React.ComponentProps<typeof ContextMenuPrimitive.RadioItem>) {
-  return (
-    <ContextMenuPrimitive.RadioItem
-      data-slot="context-menu-radio-item"
-      className={cn(
-        "focus:bg-accent focus:text-accent-foreground relative flex cursor-default items-center gap-2 rounded-sm py-1.5 pr-2 pl-8 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className
-      )}
-      {...props}
-    >
-      <span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
-        <ContextMenuPrimitive.ItemIndicator>
-          <CircleIcon className="size-2 fill-current" />
-        </ContextMenuPrimitive.ItemIndicator>
-      </span>
-      {children}
-    </ContextMenuPrimitive.RadioItem>
-  )
-}
-
-function ContextMenuLabel({
-  className,
-  inset,
-  ...props
-}: React.ComponentProps<typeof ContextMenuPrimitive.Label> & {
-  inset?: boolean
-}) {
-  return (
-    <ContextMenuPrimitive.Label
-      data-slot="context-menu-label"
-      data-inset={inset}
-      className={cn(
-        "text-foreground px-2 py-1.5 text-sm font-medium data-[inset]:pl-8",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function ContextMenuSeparator({
-  className,
-  ...props
-}: React.ComponentProps<typeof ContextMenuPrimitive.Separator>) {
-  return (
-    <ContextMenuPrimitive.Separator
-      data-slot="context-menu-separator"
-      className={cn("bg-border -mx-1 my-1 h-px", className)}
-      {...props}
-    />
-  )
-}
-
-function ContextMenuShortcut({
-  className,
-  ...props
-}: React.ComponentProps<"span">) {
-  return (
-    <span
-      data-slot="context-menu-shortcut"
-      className={cn(
-        "text-muted-foreground ml-auto text-xs tracking-widest",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-export {
-  ContextMenu,
-  ContextMenuTrigger,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuCheckboxItem,
-  ContextMenuRadioItem,
-  ContextMenuLabel,
-  ContextMenuSeparator,
-  ContextMenuShortcut,
-  ContextMenuGroup,
-  ContextMenuPortal,
-  ContextMenuSub,
-  ContextMenuSubContent,
-  ContextMenuSubTrigger,
-  ContextMenuRadioGroup,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/dialog.tsx`
-
-```tsx
-import * as React from "react"
-import * as DialogPrimitive from "@radix-ui/react-dialog"
-import { XIcon } from "lucide-react"
-
-import { cn } from "@/lib/utils"
-
-function Dialog({
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Root>) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />
-}
-
-function DialogTrigger({
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Trigger>) {
-  return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />
-}
-
-function DialogPortal({
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Portal>) {
-  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />
-}
-
-function DialogClose({
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Close>) {
-  return <DialogPrimitive.Close data-slot="dialog-close" {...props} />
-}
-
-function DialogOverlay({
-  className,
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Overlay>) {
-  return (
-    <DialogPrimitive.Overlay
-      data-slot="dialog-overlay"
-      className={cn(
-        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-black/50",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function DialogContent({
-  className,
-  children,
-  showCloseButton = true,
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Content> & {
-  showCloseButton?: boolean
-}) {
-  return (
-    <DialogPortal data-slot="dialog-portal">
-      <DialogOverlay />
-      <DialogPrimitive.Content
-        data-slot="dialog-content"
-        className={cn(
-          "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200 outline-none sm:max-w-lg",
-          className
-        )}
-        {...props}
-      >
-        {children}
-        {showCloseButton && (
-          <DialogPrimitive.Close
-            data-slot="dialog-close"
-            className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
-          >
-            <XIcon />
-            <span className="sr-only">Close</span>
-          </DialogPrimitive.Close>
-        )}
-      </DialogPrimitive.Content>
-    </DialogPortal>
-  )
-}
-
-function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="dialog-header"
-      className={cn("flex flex-col gap-2 text-center sm:text-left", className)}
-      {...props}
-    />
-  )
-}
-
-function DialogFooter({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="dialog-footer"
-      className={cn(
-        "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function DialogTitle({
-  className,
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Title>) {
-  return (
-    <DialogPrimitive.Title
-      data-slot="dialog-title"
-      className={cn("text-lg leading-none font-semibold", className)}
-      {...props}
-    />
-  )
-}
-
-function DialogDescription({
-  className,
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Description>) {
-  return (
-    <DialogPrimitive.Description
-      data-slot="dialog-description"
-      className={cn("text-muted-foreground text-sm", className)}
-      {...props}
-    />
-  )
-}
-
-export {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogOverlay,
-  DialogPortal,
-  DialogTitle,
-  DialogTrigger,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/drawer.tsx`
-
-```tsx
-"use client"
-
-import * as React from "react"
-import { Drawer as DrawerPrimitive } from "vaul"
-
-import { cn } from "@/lib/utils"
-
-function Drawer({
-  ...props
-}: React.ComponentProps<typeof DrawerPrimitive.Root>) {
-  return <DrawerPrimitive.Root data-slot="drawer" {...props} />
-}
-
-function DrawerTrigger({
-  ...props
-}: React.ComponentProps<typeof DrawerPrimitive.Trigger>) {
-  return <DrawerPrimitive.Trigger data-slot="drawer-trigger" {...props} />
-}
-
-function DrawerPortal({
-  ...props
-}: React.ComponentProps<typeof DrawerPrimitive.Portal>) {
-  return <DrawerPrimitive.Portal data-slot="drawer-portal" {...props} />
-}
-
-function DrawerClose({
-  ...props
-}: React.ComponentProps<typeof DrawerPrimitive.Close>) {
-  return <DrawerPrimitive.Close data-slot="drawer-close" {...props} />
-}
-
-function DrawerOverlay({
-  className,
-  ...props
-}: React.ComponentProps<typeof DrawerPrimitive.Overlay>) {
-  return (
-    <DrawerPrimitive.Overlay
-      data-slot="drawer-overlay"
-      className={cn(
-        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-black/50",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function DrawerContent({
-  className,
-  children,
-  ...props
-}: React.ComponentProps<typeof DrawerPrimitive.Content>) {
-  return (
-    <DrawerPortal data-slot="drawer-portal">
-      <DrawerOverlay />
-      <DrawerPrimitive.Content
-        data-slot="drawer-content"
-        className={cn(
-          "group/drawer-content bg-background fixed z-50 flex h-auto flex-col",
-          "data-[vaul-drawer-direction=top]:inset-x-0 data-[vaul-drawer-direction=top]:top-0 data-[vaul-drawer-direction=top]:mb-24 data-[vaul-drawer-direction=top]:max-h-[80vh] data-[vaul-drawer-direction=top]:rounded-b-lg data-[vaul-drawer-direction=top]:border-b",
-          "data-[vaul-drawer-direction=bottom]:inset-x-0 data-[vaul-drawer-direction=bottom]:bottom-0 data-[vaul-drawer-direction=bottom]:mt-24 data-[vaul-drawer-direction=bottom]:max-h-[80vh] data-[vaul-drawer-direction=bottom]:rounded-t-lg data-[vaul-drawer-direction=bottom]:border-t",
-          "data-[vaul-drawer-direction=right]:inset-y-0 data-[vaul-drawer-direction=right]:right-0 data-[vaul-drawer-direction=right]:w-3/4 data-[vaul-drawer-direction=right]:border-l data-[vaul-drawer-direction=right]:sm:max-w-sm",
-          "data-[vaul-drawer-direction=left]:inset-y-0 data-[vaul-drawer-direction=left]:left-0 data-[vaul-drawer-direction=left]:w-3/4 data-[vaul-drawer-direction=left]:border-r data-[vaul-drawer-direction=left]:sm:max-w-sm",
-          className
-        )}
-        {...props}
-      >
-        <div className="bg-muted mx-auto mt-4 hidden h-2 w-[100px] shrink-0 rounded-full group-data-[vaul-drawer-direction=bottom]/drawer-content:block" />
-        {children}
-      </DrawerPrimitive.Content>
-    </DrawerPortal>
-  )
-}
-
-function DrawerHeader({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="drawer-header"
-      className={cn(
-        "flex flex-col gap-0.5 p-4 group-data-[vaul-drawer-direction=bottom]/drawer-content:text-center group-data-[vaul-drawer-direction=top]/drawer-content:text-center md:gap-1.5 md:text-left",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function DrawerFooter({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="drawer-footer"
-      className={cn("mt-auto flex flex-col gap-2 p-4", className)}
-      {...props}
-    />
-  )
-}
-
-function DrawerTitle({
-  className,
-  ...props
-}: React.ComponentProps<typeof DrawerPrimitive.Title>) {
-  return (
-    <DrawerPrimitive.Title
-      data-slot="drawer-title"
-      className={cn("text-foreground font-semibold", className)}
-      {...props}
-    />
-  )
-}
-
-function DrawerDescription({
-  className,
-  ...props
-}: React.ComponentProps<typeof DrawerPrimitive.Description>) {
-  return (
-    <DrawerPrimitive.Description
-      data-slot="drawer-description"
-      className={cn("text-muted-foreground text-sm", className)}
-      {...props}
-    />
-  )
-}
-
-export {
-  Drawer,
-  DrawerPortal,
-  DrawerOverlay,
-  DrawerTrigger,
-  DrawerClose,
-  DrawerContent,
-  DrawerHeader,
-  DrawerFooter,
-  DrawerTitle,
-  DrawerDescription,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/dropdown-menu.tsx`
-
-```tsx
-import * as React from "react"
-import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu"
-import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react"
-
-import { cn } from "@/lib/utils"
-
-function DropdownMenu({
-  ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
-  return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />
-}
-
-function DropdownMenuPortal({
-  ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Portal>) {
-  return (
-    <DropdownMenuPrimitive.Portal data-slot="dropdown-menu-portal" {...props} />
-  )
-}
-
-function DropdownMenuTrigger({
-  ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Trigger>) {
-  return (
-    <DropdownMenuPrimitive.Trigger
-      data-slot="dropdown-menu-trigger"
-      {...props}
-    />
-  )
-}
-
-function DropdownMenuContent({
-  className,
-  sideOffset = 4,
-  ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
-  return (
-    <DropdownMenuPrimitive.Portal>
-      <DropdownMenuPrimitive.Content
-        data-slot="dropdown-menu-content"
-        sideOffset={sideOffset}
-        className={cn(
-          "bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-[8rem] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-md border p-1 shadow-md",
-          className
-        )}
-        {...props}
-      />
-    </DropdownMenuPrimitive.Portal>
-  )
-}
-
-function DropdownMenuGroup({
-  ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Group>) {
-  return (
-    <DropdownMenuPrimitive.Group data-slot="dropdown-menu-group" {...props} />
-  )
-}
-
-function DropdownMenuItem({
-  className,
-  inset,
-  variant = "default",
-  ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Item> & {
-  inset?: boolean
-  variant?: "default" | "destructive"
-}) {
-  return (
-    <DropdownMenuPrimitive.Item
-      data-slot="dropdown-menu-item"
-      data-inset={inset}
-      data-variant={variant}
-      className={cn(
-        "focus:bg-accent focus:text-accent-foreground data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 dark:data-[variant=destructive]:focus:bg-destructive/20 data-[variant=destructive]:focus:text-destructive data-[variant=destructive]:*:[svg]:!text-destructive [&_svg:not([class*='text-'])]:text-muted-foreground relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[inset]:pl-8 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function DropdownMenuCheckboxItem({
-  className,
-  children,
-  checked,
-  ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem>) {
-  return (
-    <DropdownMenuPrimitive.CheckboxItem
-      data-slot="dropdown-menu-checkbox-item"
-      className={cn(
-        "focus:bg-accent focus:text-accent-foreground relative flex cursor-default items-center gap-2 rounded-sm py-1.5 pr-2 pl-8 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className
-      )}
-      checked={checked}
-      {...props}
-    >
-      <span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
-        <DropdownMenuPrimitive.ItemIndicator>
-          <CheckIcon className="size-4" />
-        </DropdownMenuPrimitive.ItemIndicator>
-      </span>
-      {children}
-    </DropdownMenuPrimitive.CheckboxItem>
-  )
-}
-
-function DropdownMenuRadioGroup({
-  ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.RadioGroup>) {
-  return (
-    <DropdownMenuPrimitive.RadioGroup
-      data-slot="dropdown-menu-radio-group"
-      {...props}
-    />
-  )
-}
-
-function DropdownMenuRadioItem({
-  className,
-  children,
-  ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.RadioItem>) {
-  return (
-    <DropdownMenuPrimitive.RadioItem
-      data-slot="dropdown-menu-radio-item"
-      className={cn(
-        "focus:bg-accent focus:text-accent-foreground relative flex cursor-default items-center gap-2 rounded-sm py-1.5 pr-2 pl-8 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className
-      )}
-      {...props}
-    >
-      <span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
-        <DropdownMenuPrimitive.ItemIndicator>
-          <CircleIcon className="size-2 fill-current" />
-        </DropdownMenuPrimitive.ItemIndicator>
-      </span>
-      {children}
-    </DropdownMenuPrimitive.RadioItem>
-  )
-}
-
-function DropdownMenuLabel({
-  className,
-  inset,
-  ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Label> & {
-  inset?: boolean
-}) {
-  return (
-    <DropdownMenuPrimitive.Label
-      data-slot="dropdown-menu-label"
-      data-inset={inset}
-      className={cn(
-        "px-2 py-1.5 text-sm font-medium data-[inset]:pl-8",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function DropdownMenuSeparator({
-  className,
-  ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Separator>) {
-  return (
-    <DropdownMenuPrimitive.Separator
-      data-slot="dropdown-menu-separator"
-      className={cn("bg-border -mx-1 my-1 h-px", className)}
-      {...props}
-    />
-  )
-}
-
-function DropdownMenuShortcut({
-  className,
-  ...props
-}: React.ComponentProps<"span">) {
-  return (
-    <span
-      data-slot="dropdown-menu-shortcut"
-      className={cn(
-        "text-muted-foreground ml-auto text-xs tracking-widest",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function DropdownMenuSub({
-  ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Sub>) {
-  return <DropdownMenuPrimitive.Sub data-slot="dropdown-menu-sub" {...props} />
-}
-
-function DropdownMenuSubTrigger({
-  className,
-  inset,
-  children,
-  ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.SubTrigger> & {
-  inset?: boolean
-}) {
-  return (
-    <DropdownMenuPrimitive.SubTrigger
-      data-slot="dropdown-menu-sub-trigger"
-      data-inset={inset}
-      className={cn(
-        "focus:bg-accent focus:text-accent-foreground data-[state=open]:bg-accent data-[state=open]:text-accent-foreground [&_svg:not([class*='text-'])]:text-muted-foreground flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-[inset]:pl-8 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className
-      )}
-      {...props}
-    >
-      {children}
-      <ChevronRightIcon className="ml-auto size-4" />
-    </DropdownMenuPrimitive.SubTrigger>
-  )
-}
-
-function DropdownMenuSubContent({
-  className,
-  ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>) {
-  return (
-    <DropdownMenuPrimitive.SubContent
-      data-slot="dropdown-menu-sub-content"
-      className={cn(
-        "bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 min-w-[8rem] origin-(--radix-dropdown-menu-content-transform-origin) overflow-hidden rounded-md border p-1 shadow-lg",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-export {
-  DropdownMenu,
-  DropdownMenuPortal,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuLabel,
-  DropdownMenuItem,
-  DropdownMenuCheckboxItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuShortcut,
-  DropdownMenuSub,
-  DropdownMenuSubTrigger,
-  DropdownMenuSubContent,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/empty.tsx`
-
-```tsx
-import { cva, type VariantProps } from "class-variance-authority"
-
-import { cn } from "@/lib/utils"
-
-function Empty({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="empty"
-      className={cn(
-        "flex min-w-0 flex-1 flex-col items-center justify-center gap-6 rounded-lg border-dashed p-6 text-center text-balance md:p-12",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function EmptyHeader({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="empty-header"
-      className={cn(
-        "flex max-w-sm flex-col items-center gap-2 text-center",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-const emptyMediaVariants = cva(
-  "flex shrink-0 items-center justify-center mb-2 [&_svg]:pointer-events-none [&_svg]:shrink-0",
-  {
-    variants: {
-      variant: {
-        default: "bg-transparent",
-        icon: "bg-muted text-foreground flex size-10 shrink-0 items-center justify-center rounded-lg [&_svg:not([class*='size-'])]:size-6",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-    },
-  }
-)
-
-function EmptyMedia({
-  className,
-  variant = "default",
-  ...props
-}: React.ComponentProps<"div"> & VariantProps<typeof emptyMediaVariants>) {
-  return (
-    <div
-      data-slot="empty-icon"
-      data-variant={variant}
-      className={cn(emptyMediaVariants({ variant, className }))}
-      {...props}
-    />
-  )
-}
-
-function EmptyTitle({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="empty-title"
-      className={cn("text-lg font-medium tracking-tight", className)}
-      {...props}
-    />
-  )
-}
-
-function EmptyDescription({ className, ...props }: React.ComponentProps<"p">) {
-  return (
-    <div
-      data-slot="empty-description"
-      className={cn(
-        "text-muted-foreground [&>a:hover]:text-primary text-sm/relaxed [&>a]:underline [&>a]:underline-offset-4",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function EmptyContent({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="empty-content"
-      className={cn(
-        "flex w-full max-w-sm min-w-0 flex-col items-center gap-4 text-sm text-balance",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-export {
-  Empty,
-  EmptyHeader,
-  EmptyTitle,
-  EmptyDescription,
-  EmptyContent,
-  EmptyMedia,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/field.tsx`
-
-```tsx
-import { useMemo } from "react"
-import { cva, type VariantProps } from "class-variance-authority"
-
-import { cn } from "@/lib/utils"
-import { Label } from "@/components/ui/label"
-import { Separator } from "@/components/ui/separator"
-
-function FieldSet({ className, ...props }: React.ComponentProps<"fieldset">) {
-  return (
-    <fieldset
-      data-slot="field-set"
-      className={cn(
-        "flex flex-col gap-6",
-        "has-[>[data-slot=checkbox-group]]:gap-3 has-[>[data-slot=radio-group]]:gap-3",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function FieldLegend({
-  className,
-  variant = "legend",
-  ...props
-}: React.ComponentProps<"legend"> & { variant?: "legend" | "label" }) {
-  return (
-    <legend
-      data-slot="field-legend"
-      data-variant={variant}
-      className={cn(
-        "mb-3 font-medium",
-        "data-[variant=legend]:text-base",
-        "data-[variant=label]:text-sm",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function FieldGroup({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="field-group"
-      className={cn(
-        "group/field-group @container/field-group flex w-full flex-col gap-7 data-[slot=checkbox-group]:gap-3 [&>[data-slot=field-group]]:gap-4",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-const fieldVariants = cva(
-  "group/field flex w-full gap-3 data-[invalid=true]:text-destructive",
-  {
-    variants: {
-      orientation: {
-        vertical: ["flex-col [&>*]:w-full [&>.sr-only]:w-auto"],
-        horizontal: [
-          "flex-row items-center",
-          "[&>[data-slot=field-label]]:flex-auto",
-          "has-[>[data-slot=field-content]]:items-start has-[>[data-slot=field-content]]:[&>[role=checkbox],[role=radio]]:mt-px",
-        ],
-        responsive: [
-          "flex-col [&>*]:w-full [&>.sr-only]:w-auto @md/field-group:flex-row @md/field-group:items-center @md/field-group:[&>*]:w-auto",
-          "@md/field-group:[&>[data-slot=field-label]]:flex-auto",
-          "@md/field-group:has-[>[data-slot=field-content]]:items-start @md/field-group:has-[>[data-slot=field-content]]:[&>[role=checkbox],[role=radio]]:mt-px",
-        ],
-      },
-    },
-    defaultVariants: {
-      orientation: "vertical",
-    },
-  }
-)
-
-function Field({
-  className,
-  orientation = "vertical",
-  ...props
-}: React.ComponentProps<"div"> & VariantProps<typeof fieldVariants>) {
-  return (
-    <div
-      role="group"
-      data-slot="field"
-      data-orientation={orientation}
-      className={cn(fieldVariants({ orientation }), className)}
-      {...props}
-    />
-  )
-}
-
-function FieldContent({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="field-content"
-      className={cn(
-        "group/field-content flex flex-1 flex-col gap-1.5 leading-snug",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function FieldLabel({
-  className,
-  ...props
-}: React.ComponentProps<typeof Label>) {
-  return (
-    <Label
-      data-slot="field-label"
-      className={cn(
-        "group/field-label peer/field-label flex w-fit gap-2 leading-snug group-data-[disabled=true]/field:opacity-50",
-        "has-[>[data-slot=field]]:w-full has-[>[data-slot=field]]:flex-col has-[>[data-slot=field]]:rounded-md has-[>[data-slot=field]]:border [&>*]:data-[slot=field]:p-4",
-        "has-data-[state=checked]:bg-primary/5 has-data-[state=checked]:border-primary dark:has-data-[state=checked]:bg-primary/10",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function FieldTitle({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="field-label"
-      className={cn(
-        "flex w-fit items-center gap-2 text-sm leading-snug font-medium group-data-[disabled=true]/field:opacity-50",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function FieldDescription({ className, ...props }: React.ComponentProps<"p">) {
-  return (
-    <p
-      data-slot="field-description"
-      className={cn(
-        "text-muted-foreground text-sm leading-normal font-normal group-has-[[data-orientation=horizontal]]/field:text-balance",
-        "last:mt-0 nth-last-2:-mt-1 [[data-variant=legend]+&]:-mt-1.5",
-        "[&>a:hover]:text-primary [&>a]:underline [&>a]:underline-offset-4",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function FieldSeparator({
-  children,
-  className,
-  ...props
-}: React.ComponentProps<"div"> & {
-  children?: React.ReactNode
-}) {
-  return (
-    <div
-      data-slot="field-separator"
-      data-content={!!children}
-      className={cn(
-        "relative -my-2 h-5 text-sm group-data-[variant=outline]/field-group:-mb-2",
-        className
-      )}
-      {...props}
-    >
-      <Separator className="absolute inset-0 top-1/2" />
-      {children && (
-        <span
-          className="bg-background text-muted-foreground relative mx-auto block w-fit px-2"
-          data-slot="field-separator-content"
-        >
-          {children}
-        </span>
-      )}
-    </div>
-  )
-}
-
-function FieldError({
-  className,
-  children,
-  errors,
-  ...props
-}: React.ComponentProps<"div"> & {
-  errors?: Array<{ message?: string } | undefined>
-}) {
-  const content = useMemo(() => {
-    if (children) {
-      return children
-    }
-
-    if (!errors?.length) {
-      return null
-    }
-
-    const uniqueErrors = [
-      ...new Map(errors.map((error) => [error?.message, error])).values(),
-    ]
-
-    if (uniqueErrors?.length == 1) {
-      return uniqueErrors[0]?.message
-    }
-
-    return (
-      <ul className="ml-4 flex list-disc flex-col gap-1">
-        {uniqueErrors.map(
-          (error, index) =>
-            error?.message && <li key={index}>{error.message}</li>
-        )}
-      </ul>
-    )
-  }, [children, errors])
-
-  if (!content) {
-    return null
-  }
-
-  return (
-    <div
-      role="alert"
-      data-slot="field-error"
-      className={cn("text-destructive text-sm font-normal", className)}
-      {...props}
-    >
-      {content}
-    </div>
-  )
-}
-
-export {
-  Field,
-  FieldLabel,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLegend,
-  FieldSeparator,
-  FieldSet,
-  FieldContent,
-  FieldTitle,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/form.tsx`
-
-```tsx
-"use client"
-
-import * as React from "react"
-import type * as LabelPrimitive from "@radix-ui/react-label"
-import { Slot } from "@radix-ui/react-slot"
-import {
-  Controller,
-  FormProvider,
-  useFormContext,
-  useFormState,
-  type ControllerProps,
-  type FieldPath,
-  type FieldValues,
-} from "react-hook-form"
-
-import { cn } from "@/lib/utils"
-import { Label } from "@/components/ui/label"
-
-const Form = FormProvider
-
-type FormFieldContextValue<
-  TFieldValues extends FieldValues = FieldValues,
-  TName extends FieldPath<TFieldValues> = FieldPath<TFieldValues>,
-> = {
-  name: TName
-}
-
-const FormFieldContext = React.createContext<FormFieldContextValue>(
-  {} as FormFieldContextValue
-)
-
-const FormField = <
-  TFieldValues extends FieldValues = FieldValues,
-  TName extends FieldPath<TFieldValues> = FieldPath<TFieldValues>,
->({
-  ...props
-}: ControllerProps<TFieldValues, TName>) => {
-  return (
-    <FormFieldContext.Provider value={{ name: props.name }}>
-      <Controller {...props} />
-    </FormFieldContext.Provider>
-  )
-}
-
-const useFormField = () => {
-  const fieldContext = React.useContext(FormFieldContext)
-  const itemContext = React.useContext(FormItemContext)
-  const { getFieldState } = useFormContext()
-  const formState = useFormState({ name: fieldContext.name })
-  const fieldState = getFieldState(fieldContext.name, formState)
-
-  if (!fieldContext) {
-    throw new Error("useFormField should be used within <FormField>")
-  }
-
-  const { id } = itemContext
-
-  return {
-    id,
-    name: fieldContext.name,
-    formItemId: `${id}-form-item`,
-    formDescriptionId: `${id}-form-item-description`,
-    formMessageId: `${id}-form-item-message`,
-    ...fieldState,
-  }
-}
-
-type FormItemContextValue = {
-  id: string
-}
-
-const FormItemContext = React.createContext<FormItemContextValue>(
-  {} as FormItemContextValue
-)
-
-function FormItem({ className, ...props }: React.ComponentProps<"div">) {
-  const id = React.useId()
-
-  return (
-    <FormItemContext.Provider value={{ id }}>
-      <div
-        data-slot="form-item"
-        className={cn("grid gap-2", className)}
-        {...props}
-      />
-    </FormItemContext.Provider>
-  )
-}
-
-function FormLabel({
-  className,
-  ...props
-}: React.ComponentProps<typeof LabelPrimitive.Root>) {
-  const { error, formItemId } = useFormField()
-
-  return (
-    <Label
-      data-slot="form-label"
-      data-error={!!error}
-      className={cn("data-[error=true]:text-destructive", className)}
-      htmlFor={formItemId}
-      {...props}
-    />
-  )
-}
-
-function FormControl({ ...props }: React.ComponentProps<typeof Slot>) {
-  const { error, formItemId, formDescriptionId, formMessageId } = useFormField()
-
-  return (
-    <Slot
-      data-slot="form-control"
-      id={formItemId}
-      aria-describedby={
-        !error
-          ? `${formDescriptionId}`
-          : `${formDescriptionId} ${formMessageId}`
-      }
-      aria-invalid={!!error}
-      {...props}
-    />
-  )
-}
-
-function FormDescription({ className, ...props }: React.ComponentProps<"p">) {
-  const { formDescriptionId } = useFormField()
-
-  return (
-    <p
-      data-slot="form-description"
-      id={formDescriptionId}
-      className={cn("text-muted-foreground text-sm", className)}
-      {...props}
-    />
-  )
-}
-
-function FormMessage({ className, ...props }: React.ComponentProps<"p">) {
-  const { error, formMessageId } = useFormField()
-  const body = error ? String(error?.message ?? "") : props.children
-
-  if (!body) {
-    return null
-  }
-
-  return (
-    <p
-      data-slot="form-message"
-      id={formMessageId}
-      className={cn("text-destructive text-sm", className)}
-      {...props}
-    >
-      {body}
-    </p>
-  )
-}
-
-export {
-  useFormField,
-  Form,
-  FormItem,
-  FormLabel,
-  FormControl,
-  FormDescription,
-  FormMessage,
-  FormField,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/hover-card.tsx`
-
-```tsx
-"use client"
-
-import * as React from "react"
-import * as HoverCardPrimitive from "@radix-ui/react-hover-card"
-
-import { cn } from "@/lib/utils"
-
-function HoverCard({
-  ...props
-}: React.ComponentProps<typeof HoverCardPrimitive.Root>) {
-  return <HoverCardPrimitive.Root data-slot="hover-card" {...props} />
-}
-
-function HoverCardTrigger({
-  ...props
-}: React.ComponentProps<typeof HoverCardPrimitive.Trigger>) {
-  return (
-    <HoverCardPrimitive.Trigger data-slot="hover-card-trigger" {...props} />
-  )
-}
-
-function HoverCardContent({
-  className,
-  align = "center",
-  sideOffset = 4,
-  ...props
-}: React.ComponentProps<typeof HoverCardPrimitive.Content>) {
-  return (
-    <HoverCardPrimitive.Portal data-slot="hover-card-portal">
-      <HoverCardPrimitive.Content
-        data-slot="hover-card-content"
-        align={align}
-        sideOffset={sideOffset}
-        className={cn(
-          "bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 w-64 origin-(--radix-hover-card-content-transform-origin) rounded-md border p-4 shadow-md outline-hidden",
-          className
-        )}
-        {...props}
-      />
-    </HoverCardPrimitive.Portal>
-  )
-}
-
-export { HoverCard, HoverCardTrigger, HoverCardContent }
-```
-
-## `apps/morpheus-studio/src/components/ui/input-group.tsx`
-
-```tsx
-"use client"
-
-import * as React from "react"
-import { cva, type VariantProps } from "class-variance-authority"
-
-import { cn } from "@/lib/utils"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Textarea } from "@/components/ui/textarea"
-
-function InputGroup({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="input-group"
-      role="group"
-      className={cn(
-        "group/input-group border-input dark:bg-input/30 relative flex w-full items-center rounded-md border shadow-xs transition-[color,box-shadow] outline-none",
-        "h-9 min-w-0 has-[>textarea]:h-auto",
-
-        // Variants based on alignment.
-        "has-[>[data-align=inline-start]]:[&>input]:pl-2",
-        "has-[>[data-align=inline-end]]:[&>input]:pr-2",
-        "has-[>[data-align=block-start]]:h-auto has-[>[data-align=block-start]]:flex-col has-[>[data-align=block-start]]:[&>input]:pb-3",
-        "has-[>[data-align=block-end]]:h-auto has-[>[data-align=block-end]]:flex-col has-[>[data-align=block-end]]:[&>input]:pt-3",
-
-        // Focus state.
-        "has-[[data-slot=input-group-control]:focus-visible]:border-ring has-[[data-slot=input-group-control]:focus-visible]:ring-ring/50 has-[[data-slot=input-group-control]:focus-visible]:ring-[3px]",
-
-        // Error state.
-        "has-[[data-slot][aria-invalid=true]]:ring-destructive/20 has-[[data-slot][aria-invalid=true]]:border-destructive dark:has-[[data-slot][aria-invalid=true]]:ring-destructive/40",
-
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-const inputGroupAddonVariants = cva(
-  "text-muted-foreground flex h-auto cursor-text items-center justify-center gap-2 py-1.5 text-sm font-medium select-none [&>svg:not([class*='size-'])]:size-4 [&>kbd]:rounded-[calc(var(--radius)-5px)] group-data-[disabled=true]/input-group:opacity-50",
-  {
-    variants: {
-      align: {
-        "inline-start":
-          "order-first pl-3 has-[>button]:ml-[-0.45rem] has-[>kbd]:ml-[-0.35rem]",
-        "inline-end":
-          "order-last pr-3 has-[>button]:mr-[-0.45rem] has-[>kbd]:mr-[-0.35rem]",
-        "block-start":
-          "order-first w-full justify-start px-3 pt-3 [.border-b]:pb-3 group-has-[>input]/input-group:pt-2.5",
-        "block-end":
-          "order-last w-full justify-start px-3 pb-3 [.border-t]:pt-3 group-has-[>input]/input-group:pb-2.5",
-      },
-    },
-    defaultVariants: {
-      align: "inline-start",
-    },
-  }
-)
-
-function InputGroupAddon({
-  className,
-  align = "inline-start",
-  ...props
-}: React.ComponentProps<"div"> & VariantProps<typeof inputGroupAddonVariants>) {
-  return (
-    <div
-      role="group"
-      data-slot="input-group-addon"
-      data-align={align}
-      className={cn(inputGroupAddonVariants({ align }), className)}
-      onClick={(e) => {
-        if ((e.target as HTMLElement).closest("button")) {
-          return
-        }
-        e.currentTarget.parentElement?.querySelector("input")?.focus()
-      }}
-      {...props}
-    />
-  )
-}
-
-const inputGroupButtonVariants = cva(
-  "text-sm shadow-none flex gap-2 items-center",
-  {
-    variants: {
-      size: {
-        xs: "h-6 gap-1 px-2 rounded-[calc(var(--radius)-5px)] [&>svg:not([class*='size-'])]:size-3.5 has-[>svg]:px-2",
-        sm: "h-8 px-2.5 gap-1.5 rounded-md has-[>svg]:px-2.5",
-        "icon-xs":
-          "size-6 rounded-[calc(var(--radius)-5px)] p-0 has-[>svg]:p-0",
-        "icon-sm": "size-8 p-0 has-[>svg]:p-0",
-      },
-    },
-    defaultVariants: {
-      size: "xs",
-    },
-  }
-)
-
-function InputGroupButton({
-  className,
-  type = "button",
-  variant = "ghost",
-  size = "xs",
-  ...props
-}: Omit<React.ComponentProps<typeof Button>, "size"> &
-  VariantProps<typeof inputGroupButtonVariants>) {
-  return (
-    <Button
-      type={type}
-      data-size={size}
-      variant={variant}
-      className={cn(inputGroupButtonVariants({ size }), className)}
-      {...props}
-    />
-  )
-}
-
-function InputGroupText({ className, ...props }: React.ComponentProps<"span">) {
-  return (
-    <span
-      className={cn(
-        "text-muted-foreground flex items-center gap-2 text-sm [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function InputGroupInput({
-  className,
-  ...props
-}: React.ComponentProps<"input">) {
-  return (
-    <Input
-      data-slot="input-group-control"
-      className={cn(
-        "flex-1 rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function InputGroupTextarea({
-  className,
-  ...props
-}: React.ComponentProps<"textarea">) {
-  return (
-    <Textarea
-      data-slot="input-group-control"
-      className={cn(
-        "flex-1 resize-none rounded-none border-0 bg-transparent py-3 shadow-none focus-visible:ring-0 dark:bg-transparent",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-export {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupText,
-  InputGroupInput,
-  InputGroupTextarea,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/input-otp.tsx`
-
-```tsx
-import * as React from "react"
-import { OTPInput, OTPInputContext } from "input-otp"
-import { MinusIcon } from "lucide-react"
-
-import { cn } from "@/lib/utils"
-
-function InputOTP({
-  className,
-  containerClassName,
-  ...props
-}: React.ComponentProps<typeof OTPInput> & {
-  containerClassName?: string
-}) {
-  return (
-    <OTPInput
-      data-slot="input-otp"
-      containerClassName={cn(
-        "flex items-center gap-2 has-disabled:opacity-50",
-        containerClassName
-      )}
-      className={cn("disabled:cursor-not-allowed", className)}
-      {...props}
-    />
-  )
-}
-
-function InputOTPGroup({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="input-otp-group"
-      className={cn("flex items-center", className)}
-      {...props}
-    />
-  )
-}
-
-function InputOTPSlot({
-  index,
-  className,
-  ...props
-}: React.ComponentProps<"div"> & {
-  index: number
-}) {
-  const inputOTPContext = React.useContext(OTPInputContext)
-  const { char, hasFakeCaret, isActive } = inputOTPContext?.slots[index] ?? {}
-
-  return (
-    <div
-      data-slot="input-otp-slot"
-      data-active={isActive}
-      className={cn(
-        "data-[active=true]:border-ring data-[active=true]:ring-ring/50 data-[active=true]:aria-invalid:ring-destructive/20 dark:data-[active=true]:aria-invalid:ring-destructive/40 aria-invalid:border-destructive data-[active=true]:aria-invalid:border-destructive dark:bg-input/30 border-input relative flex h-9 w-9 items-center justify-center border-y border-r text-sm shadow-xs transition-all outline-none first:rounded-l-md first:border-l last:rounded-r-md data-[active=true]:z-10 data-[active=true]:ring-[3px]",
-        className
-      )}
-      {...props}
-    >
-      {char}
-      {hasFakeCaret && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div className="animate-caret-blink bg-foreground h-4 w-px duration-1000" />
-        </div>
-      )}
-    </div>
-  )
-}
-
-function InputOTPSeparator({ ...props }: React.ComponentProps<"div">) {
-  return (
-    <div data-slot="input-otp-separator" role="separator" {...props}>
-      <MinusIcon />
-    </div>
-  )
-}
-
-export { InputOTP, InputOTPGroup, InputOTPSlot, InputOTPSeparator }
-```
-
-## `apps/morpheus-studio/src/components/ui/input.tsx`
-
-```tsx
-import * as React from "react"
-
-import { cn } from "@/lib/utils"
-
-function Input({ className, type, ...props }: React.ComponentProps<"input">) {
-  return (
-    <input
-      type={type}
-      data-slot="input"
-      className={cn(
-        "file:text-foreground placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground dark:bg-input/30 border-input h-9 w-full min-w-0 rounded-md border bg-transparent px-3 py-1 text-base shadow-xs transition-[color,box-shadow] outline-none file:inline-flex file:h-7 file:border-0 file:bg-transparent file:text-sm file:font-medium disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm",
-        "focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]",
-        "aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-export { Input }
-```
-
-## `apps/morpheus-studio/src/components/ui/item.tsx`
-
-```tsx
-import * as React from "react"
-import { Slot } from "@radix-ui/react-slot"
-import { cva, type VariantProps } from "class-variance-authority"
-
-import { cn } from "@/lib/utils"
-import { Separator } from "@/components/ui/separator"
-
-function ItemGroup({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      role="list"
-      data-slot="item-group"
-      className={cn("group/item-group flex flex-col", className)}
-      {...props}
-    />
-  )
-}
-
-function ItemSeparator({
-  className,
-  ...props
-}: React.ComponentProps<typeof Separator>) {
-  return (
-    <Separator
-      data-slot="item-separator"
-      orientation="horizontal"
-      className={cn("my-0", className)}
-      {...props}
-    />
-  )
-}
-
-const itemVariants = cva(
-  "group/item flex items-center border border-transparent text-sm rounded-md transition-colors [a]:hover:bg-accent/50 [a]:transition-colors duration-100 flex-wrap outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]",
-  {
-    variants: {
-      variant: {
-        default: "bg-transparent",
-        outline: "border-border",
-        muted: "bg-muted/50",
-      },
-      size: {
-        default: "p-4 gap-4 ",
-        sm: "py-3 px-4 gap-2.5",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-      size: "default",
-    },
-  }
-)
-
-function Item({
-  className,
-  variant = "default",
-  size = "default",
-  asChild = false,
-  ...props
-}: React.ComponentProps<"div"> &
-  VariantProps<typeof itemVariants> & { asChild?: boolean }) {
-  const Comp = asChild ? Slot : "div"
-  return (
-    <Comp
-      data-slot="item"
-      data-variant={variant}
-      data-size={size}
-      className={cn(itemVariants({ variant, size, className }))}
-      {...props}
-    />
-  )
-}
-
-const itemMediaVariants = cva(
-  "flex shrink-0 items-center justify-center gap-2 group-has-[[data-slot=item-description]]/item:self-start [&_svg]:pointer-events-none group-has-[[data-slot=item-description]]/item:translate-y-0.5",
-  {
-    variants: {
-      variant: {
-        default: "bg-transparent",
-        icon: "size-8 border rounded-sm bg-muted [&_svg:not([class*='size-'])]:size-4",
-        image:
-          "size-10 rounded-sm overflow-hidden [&_img]:size-full [&_img]:object-cover",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-    },
-  }
-)
-
-function ItemMedia({
-  className,
-  variant = "default",
-  ...props
-}: React.ComponentProps<"div"> & VariantProps<typeof itemMediaVariants>) {
-  return (
-    <div
-      data-slot="item-media"
-      data-variant={variant}
-      className={cn(itemMediaVariants({ variant, className }))}
-      {...props}
-    />
-  )
-}
-
-function ItemContent({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="item-content"
-      className={cn(
-        "flex flex-1 flex-col gap-1 [&+[data-slot=item-content]]:flex-none",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function ItemTitle({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="item-title"
-      className={cn(
-        "flex w-fit items-center gap-2 text-sm leading-snug font-medium",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function ItemDescription({ className, ...props }: React.ComponentProps<"p">) {
-  return (
-    <p
-      data-slot="item-description"
-      className={cn(
-        "text-muted-foreground line-clamp-2 text-sm leading-normal font-normal text-balance",
-        "[&>a:hover]:text-primary [&>a]:underline [&>a]:underline-offset-4",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function ItemActions({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="item-actions"
-      className={cn("flex items-center gap-2", className)}
-      {...props}
-    />
-  )
-}
-
-function ItemHeader({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="item-header"
-      className={cn(
-        "flex basis-full items-center justify-between gap-2",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function ItemFooter({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="item-footer"
-      className={cn(
-        "flex basis-full items-center justify-between gap-2",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-export {
-  Item,
-  ItemMedia,
-  ItemContent,
-  ItemActions,
-  ItemGroup,
-  ItemSeparator,
-  ItemTitle,
-  ItemDescription,
-  ItemHeader,
-  ItemFooter,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/kbd.tsx`
-
-```tsx
-import { cn } from "@/lib/utils"
-
-function Kbd({ className, ...props }: React.ComponentProps<"kbd">) {
-  return (
-    <kbd
-      data-slot="kbd"
-      className={cn(
-        "bg-muted text-muted-foreground pointer-events-none inline-flex h-5 w-fit min-w-5 items-center justify-center gap-1 rounded-sm px-1 font-sans text-xs font-medium select-none",
-        "[&_svg:not([class*='size-'])]:size-3",
-        "[[data-slot=tooltip-content]_&]:bg-background/20 [[data-slot=tooltip-content]_&]:text-background dark:[[data-slot=tooltip-content]_&]:bg-background/10",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function KbdGroup({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <kbd
-      data-slot="kbd-group"
-      className={cn("inline-flex items-center gap-1", className)}
-      {...props}
-    />
-  )
-}
-
-export { Kbd, KbdGroup }
-```
-
-## `apps/morpheus-studio/src/components/ui/label.tsx`
-
-```tsx
-"use client"
-
-import * as React from "react"
-import * as LabelPrimitive from "@radix-ui/react-label"
-
-import { cn } from "@/lib/utils"
-
-function Label({
-  className,
-  ...props
-}: React.ComponentProps<typeof LabelPrimitive.Root>) {
-  return (
-    <LabelPrimitive.Root
-      data-slot="label"
-      className={cn(
-        "flex items-center gap-2 text-sm leading-none font-medium select-none group-data-[disabled=true]:pointer-events-none group-data-[disabled=true]:opacity-50 peer-disabled:cursor-not-allowed peer-disabled:opacity-50",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-export { Label }
-```
-
-## `apps/morpheus-studio/src/components/ui/menubar.tsx`
-
-```tsx
-import * as React from "react"
-import * as MenubarPrimitive from "@radix-ui/react-menubar"
-import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react"
-
-import { cn } from "@/lib/utils"
-
-function Menubar({
-  className,
-  ...props
-}: React.ComponentProps<typeof MenubarPrimitive.Root>) {
-  return (
-    <MenubarPrimitive.Root
-      data-slot="menubar"
-      className={cn(
-        "bg-background flex h-9 items-center gap-1 rounded-md border p-1 shadow-xs",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function MenubarMenu({
-  ...props
-}: React.ComponentProps<typeof MenubarPrimitive.Menu>) {
-  return <MenubarPrimitive.Menu data-slot="menubar-menu" {...props} />
-}
-
-function MenubarGroup({
-  ...props
-}: React.ComponentProps<typeof MenubarPrimitive.Group>) {
-  return <MenubarPrimitive.Group data-slot="menubar-group" {...props} />
-}
-
-function MenubarPortal({
-  ...props
-}: React.ComponentProps<typeof MenubarPrimitive.Portal>) {
-  return <MenubarPrimitive.Portal data-slot="menubar-portal" {...props} />
-}
-
-function MenubarRadioGroup({
-  ...props
-}: React.ComponentProps<typeof MenubarPrimitive.RadioGroup>) {
-  return (
-    <MenubarPrimitive.RadioGroup data-slot="menubar-radio-group" {...props} />
-  )
-}
-
-function MenubarTrigger({
-  className,
-  ...props
-}: React.ComponentProps<typeof MenubarPrimitive.Trigger>) {
-  return (
-    <MenubarPrimitive.Trigger
-      data-slot="menubar-trigger"
-      className={cn(
-        "focus:bg-accent focus:text-accent-foreground data-[state=open]:bg-accent data-[state=open]:text-accent-foreground flex items-center rounded-sm px-2 py-1 text-sm font-medium outline-hidden select-none",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function MenubarContent({
-  className,
-  align = "start",
-  alignOffset = -4,
-  sideOffset = 8,
-  ...props
-}: React.ComponentProps<typeof MenubarPrimitive.Content>) {
-  return (
-    <MenubarPortal>
-      <MenubarPrimitive.Content
-        data-slot="menubar-content"
-        align={align}
-        alignOffset={alignOffset}
-        sideOffset={sideOffset}
-        className={cn(
-          "bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 min-w-[12rem] origin-(--radix-menubar-content-transform-origin) overflow-hidden rounded-md border p-1 shadow-md",
-          className
-        )}
-        {...props}
-      />
-    </MenubarPortal>
-  )
-}
-
-function MenubarItem({
-  className,
-  inset,
-  variant = "default",
-  ...props
-}: React.ComponentProps<typeof MenubarPrimitive.Item> & {
-  inset?: boolean
-  variant?: "default" | "destructive"
-}) {
-  return (
-    <MenubarPrimitive.Item
-      data-slot="menubar-item"
-      data-inset={inset}
-      data-variant={variant}
-      className={cn(
-        "focus:bg-accent focus:text-accent-foreground data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 dark:data-[variant=destructive]:focus:bg-destructive/20 data-[variant=destructive]:focus:text-destructive data-[variant=destructive]:*:[svg]:!text-destructive [&_svg:not([class*='text-'])]:text-muted-foreground relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[inset]:pl-8 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function MenubarCheckboxItem({
-  className,
-  children,
-  checked,
-  ...props
-}: React.ComponentProps<typeof MenubarPrimitive.CheckboxItem>) {
-  return (
-    <MenubarPrimitive.CheckboxItem
-      data-slot="menubar-checkbox-item"
-      className={cn(
-        "focus:bg-accent focus:text-accent-foreground relative flex cursor-default items-center gap-2 rounded-xs py-1.5 pr-2 pl-8 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className
-      )}
-      checked={checked}
-      {...props}
-    >
-      <span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
-        <MenubarPrimitive.ItemIndicator>
-          <CheckIcon className="size-4" />
-        </MenubarPrimitive.ItemIndicator>
-      </span>
-      {children}
-    </MenubarPrimitive.CheckboxItem>
-  )
-}
-
-function MenubarRadioItem({
-  className,
-  children,
-  ...props
-}: React.ComponentProps<typeof MenubarPrimitive.RadioItem>) {
-  return (
-    <MenubarPrimitive.RadioItem
-      data-slot="menubar-radio-item"
-      className={cn(
-        "focus:bg-accent focus:text-accent-foreground relative flex cursor-default items-center gap-2 rounded-xs py-1.5 pr-2 pl-8 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className
-      )}
-      {...props}
-    >
-      <span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
-        <MenubarPrimitive.ItemIndicator>
-          <CircleIcon className="size-2 fill-current" />
-        </MenubarPrimitive.ItemIndicator>
-      </span>
-      {children}
-    </MenubarPrimitive.RadioItem>
-  )
-}
-
-function MenubarLabel({
-  className,
-  inset,
-  ...props
-}: React.ComponentProps<typeof MenubarPrimitive.Label> & {
-  inset?: boolean
-}) {
-  return (
-    <MenubarPrimitive.Label
-      data-slot="menubar-label"
-      data-inset={inset}
-      className={cn(
-        "px-2 py-1.5 text-sm font-medium data-[inset]:pl-8",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function MenubarSeparator({
-  className,
-  ...props
-}: React.ComponentProps<typeof MenubarPrimitive.Separator>) {
-  return (
-    <MenubarPrimitive.Separator
-      data-slot="menubar-separator"
-      className={cn("bg-border -mx-1 my-1 h-px", className)}
-      {...props}
-    />
-  )
-}
-
-function MenubarShortcut({
-  className,
-  ...props
-}: React.ComponentProps<"span">) {
-  return (
-    <span
-      data-slot="menubar-shortcut"
-      className={cn(
-        "text-muted-foreground ml-auto text-xs tracking-widest",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function MenubarSub({
-  ...props
-}: React.ComponentProps<typeof MenubarPrimitive.Sub>) {
-  return <MenubarPrimitive.Sub data-slot="menubar-sub" {...props} />
-}
-
-function MenubarSubTrigger({
-  className,
-  inset,
-  children,
-  ...props
-}: React.ComponentProps<typeof MenubarPrimitive.SubTrigger> & {
-  inset?: boolean
-}) {
-  return (
-    <MenubarPrimitive.SubTrigger
-      data-slot="menubar-sub-trigger"
-      data-inset={inset}
-      className={cn(
-        "focus:bg-accent focus:text-accent-foreground data-[state=open]:bg-accent data-[state=open]:text-accent-foreground flex cursor-default items-center rounded-sm px-2 py-1.5 text-sm outline-none select-none data-[inset]:pl-8",
-        className
-      )}
-      {...props}
-    >
-      {children}
-      <ChevronRightIcon className="ml-auto h-4 w-4" />
-    </MenubarPrimitive.SubTrigger>
-  )
-}
-
-function MenubarSubContent({
-  className,
-  ...props
-}: React.ComponentProps<typeof MenubarPrimitive.SubContent>) {
-  return (
-    <MenubarPrimitive.SubContent
-      data-slot="menubar-sub-content"
-      className={cn(
-        "bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 min-w-[8rem] origin-(--radix-menubar-content-transform-origin) overflow-hidden rounded-md border p-1 shadow-lg",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-export {
-  Menubar,
-  MenubarPortal,
-  MenubarMenu,
-  MenubarTrigger,
-  MenubarContent,
-  MenubarGroup,
-  MenubarSeparator,
-  MenubarLabel,
-  MenubarItem,
-  MenubarShortcut,
-  MenubarCheckboxItem,
-  MenubarRadioGroup,
-  MenubarRadioItem,
-  MenubarSub,
-  MenubarSubTrigger,
-  MenubarSubContent,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/navigation-menu.tsx`
-
-```tsx
-import * as React from "react"
-import * as NavigationMenuPrimitive from "@radix-ui/react-navigation-menu"
-import { cva } from "class-variance-authority"
-import { ChevronDownIcon } from "lucide-react"
-
-import { cn } from "@/lib/utils"
-
-function NavigationMenu({
-  className,
-  children,
-  viewport = true,
-  ...props
-}: React.ComponentProps<typeof NavigationMenuPrimitive.Root> & {
-  viewport?: boolean
-}) {
-  return (
-    <NavigationMenuPrimitive.Root
-      data-slot="navigation-menu"
-      data-viewport={viewport}
-      className={cn(
-        "group/navigation-menu relative flex max-w-max flex-1 items-center justify-center",
-        className
-      )}
-      {...props}
-    >
-      {children}
-      {viewport && <NavigationMenuViewport />}
-    </NavigationMenuPrimitive.Root>
-  )
-}
-
-function NavigationMenuList({
-  className,
-  ...props
-}: React.ComponentProps<typeof NavigationMenuPrimitive.List>) {
-  return (
-    <NavigationMenuPrimitive.List
-      data-slot="navigation-menu-list"
-      className={cn(
-        "group flex flex-1 list-none items-center justify-center gap-1",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function NavigationMenuItem({
-  className,
-  ...props
-}: React.ComponentProps<typeof NavigationMenuPrimitive.Item>) {
-  return (
-    <NavigationMenuPrimitive.Item
-      data-slot="navigation-menu-item"
-      className={cn("relative", className)}
-      {...props}
-    />
-  )
-}
-
-const navigationMenuTriggerStyle = cva(
-  "group inline-flex h-9 w-max items-center justify-center rounded-md bg-background px-4 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground disabled:pointer-events-none disabled:opacity-50 data-[state=open]:hover:bg-accent data-[state=open]:text-accent-foreground data-[state=open]:focus:bg-accent data-[state=open]:bg-accent/50 focus-visible:ring-ring/50 outline-none transition-[color,box-shadow] focus-visible:ring-[3px] focus-visible:outline-1"
-)
-
-function NavigationMenuTrigger({
-  className,
-  children,
-  ...props
-}: React.ComponentProps<typeof NavigationMenuPrimitive.Trigger>) {
-  return (
-    <NavigationMenuPrimitive.Trigger
-      data-slot="navigation-menu-trigger"
-      className={cn(navigationMenuTriggerStyle(), "group", className)}
-      {...props}
-    >
-      {children}{" "}
-      <ChevronDownIcon
-        className="relative top-[1px] ml-1 size-3 transition duration-300 group-data-[state=open]:rotate-180"
-        aria-hidden="true"
-      />
-    </NavigationMenuPrimitive.Trigger>
-  )
-}
-
-function NavigationMenuContent({
-  className,
-  ...props
-}: React.ComponentProps<typeof NavigationMenuPrimitive.Content>) {
-  return (
-    <NavigationMenuPrimitive.Content
-      data-slot="navigation-menu-content"
-      className={cn(
-        "data-[motion^=from-]:animate-in data-[motion^=to-]:animate-out data-[motion^=from-]:fade-in data-[motion^=to-]:fade-out data-[motion=from-end]:slide-in-from-right-52 data-[motion=from-start]:slide-in-from-left-52 data-[motion=to-end]:slide-out-to-right-52 data-[motion=to-start]:slide-out-to-left-52 top-0 left-0 w-full p-2 pr-2.5 md:absolute md:w-auto",
-        "group-data-[viewport=false]/navigation-menu:bg-popover group-data-[viewport=false]/navigation-menu:text-popover-foreground group-data-[viewport=false]/navigation-menu:data-[state=open]:animate-in group-data-[viewport=false]/navigation-menu:data-[state=closed]:animate-out group-data-[viewport=false]/navigation-menu:data-[state=closed]:zoom-out-95 group-data-[viewport=false]/navigation-menu:data-[state=open]:zoom-in-95 group-data-[viewport=false]/navigation-menu:data-[state=open]:fade-in-0 group-data-[viewport=false]/navigation-menu:data-[state=closed]:fade-out-0 group-data-[viewport=false]/navigation-menu:top-full group-data-[viewport=false]/navigation-menu:mt-1.5 group-data-[viewport=false]/navigation-menu:overflow-hidden group-data-[viewport=false]/navigation-menu:rounded-md group-data-[viewport=false]/navigation-menu:border group-data-[viewport=false]/navigation-menu:shadow group-data-[viewport=false]/navigation-menu:duration-200 **:data-[slot=navigation-menu-link]:focus:ring-0 **:data-[slot=navigation-menu-link]:focus:outline-none",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function NavigationMenuViewport({
-  className,
-  ...props
-}: React.ComponentProps<typeof NavigationMenuPrimitive.Viewport>) {
-  return (
-    <div
-      className={cn(
-        "absolute top-full left-0 isolate z-50 flex justify-center"
-      )}
-    >
-      <NavigationMenuPrimitive.Viewport
-        data-slot="navigation-menu-viewport"
-        className={cn(
-          "origin-top-center bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-90 relative mt-1.5 h-[var(--radix-navigation-menu-viewport-height)] w-full overflow-hidden rounded-md border shadow md:w-[var(--radix-navigation-menu-viewport-width)]",
-          className
-        )}
-        {...props}
-      />
-    </div>
-  )
-}
-
-function NavigationMenuLink({
-  className,
-  ...props
-}: React.ComponentProps<typeof NavigationMenuPrimitive.Link>) {
-  return (
-    <NavigationMenuPrimitive.Link
-      data-slot="navigation-menu-link"
-      className={cn(
-        "data-[active=true]:focus:bg-accent data-[active=true]:hover:bg-accent data-[active=true]:bg-accent/50 data-[active=true]:text-accent-foreground hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground focus-visible:ring-ring/50 [&_svg:not([class*='text-'])]:text-muted-foreground flex flex-col gap-1 rounded-sm p-2 text-sm transition-all outline-none focus-visible:ring-[3px] focus-visible:outline-1 [&_svg:not([class*='size-'])]:size-4",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function NavigationMenuIndicator({
-  className,
-  ...props
-}: React.ComponentProps<typeof NavigationMenuPrimitive.Indicator>) {
-  return (
-    <NavigationMenuPrimitive.Indicator
-      data-slot="navigation-menu-indicator"
-      className={cn(
-        "data-[state=visible]:animate-in data-[state=hidden]:animate-out data-[state=hidden]:fade-out data-[state=visible]:fade-in top-full z-[1] flex h-1.5 items-end justify-center overflow-hidden",
-        className
-      )}
-      {...props}
-    >
-      <div className="bg-border relative top-[60%] h-2 w-2 rotate-45 rounded-tl-sm shadow-md" />
-    </NavigationMenuPrimitive.Indicator>
-  )
-}
-
-export {
-  NavigationMenu,
-  NavigationMenuList,
-  NavigationMenuItem,
-  NavigationMenuContent,
-  NavigationMenuTrigger,
-  NavigationMenuLink,
-  NavigationMenuIndicator,
-  NavigationMenuViewport,
-  navigationMenuTriggerStyle,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/pagination.tsx`
-
-```tsx
-import * as React from "react"
-import {
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  MoreHorizontalIcon,
-} from "lucide-react"
-
-import { cn } from "@/lib/utils"
-import { buttonVariants, type Button } from "@/components/ui/button"
-
-function Pagination({ className, ...props }: React.ComponentProps<"nav">) {
-  return (
-    <nav
-      role="navigation"
-      aria-label="pagination"
-      data-slot="pagination"
-      className={cn("mx-auto flex w-full justify-center", className)}
-      {...props}
-    />
-  )
-}
-
-function PaginationContent({
-  className,
-  ...props
-}: React.ComponentProps<"ul">) {
-  return (
-    <ul
-      data-slot="pagination-content"
-      className={cn("flex flex-row items-center gap-1", className)}
-      {...props}
-    />
-  )
-}
-
-function PaginationItem({ ...props }: React.ComponentProps<"li">) {
-  return <li data-slot="pagination-item" {...props} />
-}
-
-type PaginationLinkProps = {
-  isActive?: boolean
-} & Pick<React.ComponentProps<typeof Button>, "size"> &
-  React.ComponentProps<"a">
-
-function PaginationLink({
-  className,
-  isActive,
-  size = "icon",
-  ...props
-}: PaginationLinkProps) {
-  return (
-    <a
-      aria-current={isActive ? "page" : undefined}
-      data-slot="pagination-link"
-      data-active={isActive}
-      className={cn(
-        buttonVariants({
-          variant: isActive ? "outline" : "ghost",
-          size,
-        }),
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function PaginationPrevious({
-  className,
-  ...props
-}: React.ComponentProps<typeof PaginationLink>) {
-  return (
-    <PaginationLink
-      aria-label="Go to previous page"
-      size="default"
-      className={cn("gap-1 px-2.5 sm:pl-2.5", className)}
-      {...props}
-    >
-      <ChevronLeftIcon />
-      <span className="hidden sm:block">Previous</span>
-    </PaginationLink>
-  )
-}
-
-function PaginationNext({
-  className,
-  ...props
-}: React.ComponentProps<typeof PaginationLink>) {
-  return (
-    <PaginationLink
-      aria-label="Go to next page"
-      size="default"
-      className={cn("gap-1 px-2.5 sm:pr-2.5", className)}
-      {...props}
-    >
-      <span className="hidden sm:block">Next</span>
-      <ChevronRightIcon />
-    </PaginationLink>
-  )
-}
-
-function PaginationEllipsis({
-  className,
-  ...props
-}: React.ComponentProps<"span">) {
-  return (
-    <span
-      aria-hidden
-      data-slot="pagination-ellipsis"
-      className={cn("flex size-9 items-center justify-center", className)}
-      {...props}
-    >
-      <MoreHorizontalIcon className="size-4" />
-      <span className="sr-only">More pages</span>
-    </span>
-  )
-}
-
-export {
-  Pagination,
-  PaginationContent,
-  PaginationLink,
-  PaginationItem,
-  PaginationPrevious,
-  PaginationNext,
-  PaginationEllipsis,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/popover.tsx`
-
-```tsx
-"use client"
-
-import * as React from "react"
-import * as PopoverPrimitive from "@radix-ui/react-popover"
-
-import { cn } from "@/lib/utils"
-
-function Popover({
-  ...props
-}: React.ComponentProps<typeof PopoverPrimitive.Root>) {
-  return <PopoverPrimitive.Root data-slot="popover" {...props} />
-}
-
-function PopoverTrigger({
-  ...props
-}: React.ComponentProps<typeof PopoverPrimitive.Trigger>) {
-  return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />
-}
-
-function PopoverContent({
-  className,
-  align = "center",
-  sideOffset = 4,
-  ...props
-}: React.ComponentProps<typeof PopoverPrimitive.Content>) {
-  return (
-    <PopoverPrimitive.Portal>
-      <PopoverPrimitive.Content
-        data-slot="popover-content"
-        align={align}
-        sideOffset={sideOffset}
-        className={cn(
-          "bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 w-72 origin-(--radix-popover-content-transform-origin) rounded-md border p-4 shadow-md outline-hidden",
-          className
-        )}
-        {...props}
-      />
-    </PopoverPrimitive.Portal>
-  )
-}
-
-function PopoverAnchor({
-  ...props
-}: React.ComponentProps<typeof PopoverPrimitive.Anchor>) {
-  return <PopoverPrimitive.Anchor data-slot="popover-anchor" {...props} />
-}
-
-export { Popover, PopoverTrigger, PopoverContent, PopoverAnchor }
-```
-
-## `apps/morpheus-studio/src/components/ui/progress.tsx`
-
-```tsx
-import * as React from "react"
-import * as ProgressPrimitive from "@radix-ui/react-progress"
-
-import { cn } from "@/lib/utils"
-
-function Progress({
-  className,
-  value,
-  ...props
-}: React.ComponentProps<typeof ProgressPrimitive.Root>) {
-  return (
-    <ProgressPrimitive.Root
-      data-slot="progress"
-      className={cn(
-        "bg-primary/20 relative h-2 w-full overflow-hidden rounded-full",
-        className
-      )}
-      {...props}
-    >
-      <ProgressPrimitive.Indicator
-        data-slot="progress-indicator"
-        className="bg-primary h-full w-full flex-1 transition-all"
-        style={{ transform: `translateX(-${100 - (value || 0)}%)` }}
-      />
-    </ProgressPrimitive.Root>
-  )
-}
-
-export { Progress }
-```
-
-## `apps/morpheus-studio/src/components/ui/radio-group.tsx`
-
-```tsx
-"use client"
-
-import * as React from "react"
-import * as RadioGroupPrimitive from "@radix-ui/react-radio-group"
-import { CircleIcon } from "lucide-react"
-
-import { cn } from "@/lib/utils"
-
-function RadioGroup({
-  className,
-  ...props
-}: React.ComponentProps<typeof RadioGroupPrimitive.Root>) {
-  return (
-    <RadioGroupPrimitive.Root
-      data-slot="radio-group"
-      className={cn("grid gap-3", className)}
-      {...props}
-    />
-  )
-}
-
-function RadioGroupItem({
-  className,
-  ...props
-}: React.ComponentProps<typeof RadioGroupPrimitive.Item>) {
-  return (
-    <RadioGroupPrimitive.Item
-      data-slot="radio-group-item"
-      className={cn(
-        "border-input text-primary focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:bg-input/30 aspect-square size-4 shrink-0 rounded-full border shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50",
-        className
-      )}
-      {...props}
-    >
-      <RadioGroupPrimitive.Indicator
-        data-slot="radio-group-indicator"
-        className="relative flex items-center justify-center"
-      >
-        <CircleIcon className="fill-primary absolute top-1/2 left-1/2 size-2 -translate-x-1/2 -translate-y-1/2" />
-      </RadioGroupPrimitive.Indicator>
-    </RadioGroupPrimitive.Item>
-  )
-}
-
-export { RadioGroup, RadioGroupItem }
-```
-
-## `apps/morpheus-studio/src/components/ui/resizable.tsx`
-
-```tsx
-import * as React from "react"
-import { GripVerticalIcon } from "lucide-react"
-import * as ResizablePrimitive from "react-resizable-panels"
-
-import { cn } from "@/lib/utils"
-
-function ResizablePanelGroup({
-  className,
-  ...props
-}: React.ComponentProps<typeof ResizablePrimitive.Group>) {
-  return (
-    <ResizablePrimitive.Group
-      data-slot="resizable-panel-group"
-      className={cn(
-        "flex h-full w-full data-[panel-group-direction=vertical]:flex-col",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function ResizablePanel({
-  ...props
-}: React.ComponentProps<typeof ResizablePrimitive.Panel>) {
-  return <ResizablePrimitive.Panel data-slot="resizable-panel" {...props} />
-}
-
-function ResizableHandle({
-  withHandle,
-  className,
-  ...props
-}: React.ComponentProps<typeof ResizablePrimitive.Separator> & {
-  withHandle?: boolean
-}) {
-  return (
-    <ResizablePrimitive.Separator
-      data-slot="resizable-handle"
-      className={cn(
-        "bg-border focus-visible:ring-ring relative flex w-px items-center justify-center after:absolute after:inset-y-0 after:left-1/2 after:w-1 after:-translate-x-1/2 focus-visible:ring-1 focus-visible:ring-offset-1 focus-visible:outline-hidden data-[panel-group-direction=vertical]:h-px data-[panel-group-direction=vertical]:w-full data-[panel-group-direction=vertical]:after:left-0 data-[panel-group-direction=vertical]:after:h-1 data-[panel-group-direction=vertical]:after:w-full data-[panel-group-direction=vertical]:after:translate-x-0 data-[panel-group-direction=vertical]:after:-translate-y-1/2 [&[data-panel-group-direction=vertical]>div]:rotate-90",
-        className
-      )}
-      {...props}
-    >
-      {withHandle && (
-        <div className="bg-border z-10 flex h-4 w-3 items-center justify-center rounded-xs border">
-          <GripVerticalIcon className="size-2.5" />
-        </div>
-      )}
-    </ResizablePrimitive.Separator>
-  )
-}
-
-export { ResizablePanelGroup, ResizablePanel, ResizableHandle }
-```
-
-## `apps/morpheus-studio/src/components/ui/scroll-area.tsx`
-
-```tsx
-"use client"
-
-import * as React from "react"
-import * as ScrollAreaPrimitive from "@radix-ui/react-scroll-area"
-
-import { cn } from "@/lib/utils"
-
-function ScrollArea({
-  className,
-  children,
-  ...props
-}: React.ComponentProps<typeof ScrollAreaPrimitive.Root>) {
-  return (
-    <ScrollAreaPrimitive.Root
-      data-slot="scroll-area"
-      className={cn("relative", className)}
-      {...props}
-    >
-      <ScrollAreaPrimitive.Viewport
-        data-slot="scroll-area-viewport"
-        className="focus-visible:ring-ring/50 size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:outline-1"
-      >
-        {children}
-      </ScrollAreaPrimitive.Viewport>
-      <ScrollBar />
-      <ScrollAreaPrimitive.Corner />
-    </ScrollAreaPrimitive.Root>
-  )
-}
-
-function ScrollBar({
-  className,
-  orientation = "vertical",
-  ...props
-}: React.ComponentProps<typeof ScrollAreaPrimitive.ScrollAreaScrollbar>) {
-  return (
-    <ScrollAreaPrimitive.ScrollAreaScrollbar
-      data-slot="scroll-area-scrollbar"
-      orientation={orientation}
-      className={cn(
-        "flex touch-none p-px transition-colors select-none",
-        orientation === "vertical" &&
-          "h-full w-2.5 border-l border-l-transparent",
-        orientation === "horizontal" &&
-          "h-2.5 flex-col border-t border-t-transparent",
-        className
-      )}
-      {...props}
-    >
-      <ScrollAreaPrimitive.ScrollAreaThumb
-        data-slot="scroll-area-thumb"
-        className="bg-border relative flex-1 rounded-full"
-      />
-    </ScrollAreaPrimitive.ScrollAreaScrollbar>
-  )
-}
-
-export { ScrollArea, ScrollBar }
-```
-
-## `apps/morpheus-studio/src/components/ui/select.tsx`
-
-```tsx
-import * as React from "react"
-import * as SelectPrimitive from "@radix-ui/react-select"
-import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react"
-
-import { cn } from "@/lib/utils"
-
-function Select({
-  ...props
-}: React.ComponentProps<typeof SelectPrimitive.Root>) {
-  return <SelectPrimitive.Root data-slot="select" {...props} />
-}
-
-function SelectGroup({
-  ...props
-}: React.ComponentProps<typeof SelectPrimitive.Group>) {
-  return <SelectPrimitive.Group data-slot="select-group" {...props} />
-}
-
-function SelectValue({
-  ...props
-}: React.ComponentProps<typeof SelectPrimitive.Value>) {
-  return <SelectPrimitive.Value data-slot="select-value" {...props} />
-}
-
-function SelectTrigger({
-  className,
-  size = "default",
-  children,
-  ...props
-}: React.ComponentProps<typeof SelectPrimitive.Trigger> & {
-  size?: "sm" | "default"
-}) {
-  return (
-    <SelectPrimitive.Trigger
-      data-slot="select-trigger"
-      data-size={size}
-      className={cn(
-        "border-input data-[placeholder]:text-muted-foreground [&_svg:not([class*='text-'])]:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:bg-input/30 dark:hover:bg-input/50 flex w-fit items-center justify-between gap-2 rounded-md border bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 data-[size=default]:h-9 data-[size=sm]:h-8 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className
-      )}
-      {...props}
-    >
-      {children}
-      <SelectPrimitive.Icon asChild>
-        <ChevronDownIcon className="size-4 opacity-50" />
-      </SelectPrimitive.Icon>
-    </SelectPrimitive.Trigger>
-  )
-}
-
-function SelectContent({
-  className,
-  children,
-  position = "item-aligned",
-  align = "center",
-  ...props
-}: React.ComponentProps<typeof SelectPrimitive.Content>) {
-  return (
-    <SelectPrimitive.Portal>
-      <SelectPrimitive.Content
-        data-slot="select-content"
-        className={cn(
-          "bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 relative z-50 max-h-(--radix-select-content-available-height) min-w-[8rem] origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-md border shadow-md",
-          position === "popper" &&
-            "data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1",
-          className
-        )}
-        position={position}
-        align={align}
-        {...props}
-      >
-        <SelectScrollUpButton />
-        <SelectPrimitive.Viewport
-          className={cn(
-            "p-1",
-            position === "popper" &&
-              "h-[var(--radix-select-trigger-height)] w-full min-w-[var(--radix-select-trigger-width)] scroll-my-1"
-          )}
-        >
-          {children}
-        </SelectPrimitive.Viewport>
-        <SelectScrollDownButton />
-      </SelectPrimitive.Content>
-    </SelectPrimitive.Portal>
-  )
-}
-
-function SelectLabel({
-  className,
-  ...props
-}: React.ComponentProps<typeof SelectPrimitive.Label>) {
-  return (
-    <SelectPrimitive.Label
-      data-slot="select-label"
-      className={cn("text-muted-foreground px-2 py-1.5 text-xs", className)}
-      {...props}
-    />
-  )
-}
-
-function SelectItem({
-  className,
-  children,
-  ...props
-}: React.ComponentProps<typeof SelectPrimitive.Item>) {
-  return (
-    <SelectPrimitive.Item
-      data-slot="select-item"
-      className={cn(
-        "focus:bg-accent focus:text-accent-foreground [&_svg:not([class*='text-'])]:text-muted-foreground relative flex w-full cursor-default items-center gap-2 rounded-sm py-1.5 pr-8 pl-2 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
-        className
-      )}
-      {...props}
-    >
-      <span
-        data-slot="select-item-indicator"
-        className="absolute right-2 flex size-3.5 items-center justify-center"
-      >
-        <SelectPrimitive.ItemIndicator>
-          <CheckIcon className="size-4" />
-        </SelectPrimitive.ItemIndicator>
-      </span>
-      <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
-    </SelectPrimitive.Item>
-  )
-}
-
-function SelectSeparator({
-  className,
-  ...props
-}: React.ComponentProps<typeof SelectPrimitive.Separator>) {
-  return (
-    <SelectPrimitive.Separator
-      data-slot="select-separator"
-      className={cn("bg-border pointer-events-none -mx-1 my-1 h-px", className)}
-      {...props}
-    />
-  )
-}
-
-function SelectScrollUpButton({
-  className,
-  ...props
-}: React.ComponentProps<typeof SelectPrimitive.ScrollUpButton>) {
-  return (
-    <SelectPrimitive.ScrollUpButton
-      data-slot="select-scroll-up-button"
-      className={cn(
-        "flex cursor-default items-center justify-center py-1",
-        className
-      )}
-      {...props}
-    >
-      <ChevronUpIcon className="size-4" />
-    </SelectPrimitive.ScrollUpButton>
-  )
-}
-
-function SelectScrollDownButton({
-  className,
-  ...props
-}: React.ComponentProps<typeof SelectPrimitive.ScrollDownButton>) {
-  return (
-    <SelectPrimitive.ScrollDownButton
-      data-slot="select-scroll-down-button"
-      className={cn(
-        "flex cursor-default items-center justify-center py-1",
-        className
-      )}
-      {...props}
-    >
-      <ChevronDownIcon className="size-4" />
-    </SelectPrimitive.ScrollDownButton>
-  )
-}
-
-export {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectScrollDownButton,
-  SelectScrollUpButton,
-  SelectSeparator,
-  SelectTrigger,
-  SelectValue,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/separator.tsx`
-
-```tsx
-"use client"
-
-import * as React from "react"
-import * as SeparatorPrimitive from "@radix-ui/react-separator"
-
-import { cn } from "@/lib/utils"
-
-function Separator({
-  className,
-  orientation = "horizontal",
-  decorative = true,
-  ...props
-}: React.ComponentProps<typeof SeparatorPrimitive.Root>) {
-  return (
-    <SeparatorPrimitive.Root
-      data-slot="separator"
-      decorative={decorative}
-      orientation={orientation}
-      className={cn(
-        "bg-border shrink-0 data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-px",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-export { Separator }
-```
-
-## `apps/morpheus-studio/src/components/ui/sheet.tsx`
-
-```tsx
-import * as React from "react"
-import * as SheetPrimitive from "@radix-ui/react-dialog"
-import { XIcon } from "lucide-react"
-
-import { cn } from "@/lib/utils"
-
-function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
-  return <SheetPrimitive.Root data-slot="sheet" {...props} />
-}
-
-function SheetTrigger({
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Trigger>) {
-  return <SheetPrimitive.Trigger data-slot="sheet-trigger" {...props} />
-}
-
-function SheetClose({
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Close>) {
-  return <SheetPrimitive.Close data-slot="sheet-close" {...props} />
-}
-
-function SheetPortal({
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Portal>) {
-  return <SheetPrimitive.Portal data-slot="sheet-portal" {...props} />
-}
-
-function SheetOverlay({
-  className,
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Overlay>) {
-  return (
-    <SheetPrimitive.Overlay
-      data-slot="sheet-overlay"
-      className={cn(
-        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-black/50",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function SheetContent({
-  className,
-  children,
-  side = "right",
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Content> & {
-  side?: "top" | "right" | "bottom" | "left"
-}) {
-  return (
-    <SheetPortal>
-      <SheetOverlay />
-      <SheetPrimitive.Content
-        data-slot="sheet-content"
-        className={cn(
-          "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out fixed z-50 flex flex-col gap-4 shadow-lg transition ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500",
-          side === "right" &&
-            "data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right inset-y-0 right-0 h-full w-3/4 border-l sm:max-w-sm",
-          side === "left" &&
-            "data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left inset-y-0 left-0 h-full w-3/4 border-r sm:max-w-sm",
-          side === "top" &&
-            "data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top inset-x-0 top-0 h-auto border-b",
-          side === "bottom" &&
-            "data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom inset-x-0 bottom-0 h-auto border-t",
-          className
-        )}
-        {...props}
-      >
-        {children}
-        <SheetPrimitive.Close className="ring-offset-background focus:ring-ring data-[state=open]:bg-secondary absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none">
-          <XIcon className="size-4" />
-          <span className="sr-only">Close</span>
-        </SheetPrimitive.Close>
-      </SheetPrimitive.Content>
-    </SheetPortal>
-  )
-}
-
-function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="sheet-header"
-      className={cn("flex flex-col gap-1.5 p-4", className)}
-      {...props}
-    />
-  )
-}
-
-function SheetFooter({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="sheet-footer"
-      className={cn("mt-auto flex flex-col gap-2 p-4", className)}
-      {...props}
-    />
-  )
-}
-
-function SheetTitle({
-  className,
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Title>) {
-  return (
-    <SheetPrimitive.Title
-      data-slot="sheet-title"
-      className={cn("text-foreground font-semibold", className)}
-      {...props}
-    />
-  )
-}
-
-function SheetDescription({
-  className,
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Description>) {
-  return (
-    <SheetPrimitive.Description
-      data-slot="sheet-description"
-      className={cn("text-muted-foreground text-sm", className)}
-      {...props}
-    />
-  )
-}
-
-export {
-  Sheet,
-  SheetTrigger,
-  SheetClose,
-  SheetContent,
-  SheetHeader,
-  SheetFooter,
-  SheetTitle,
-  SheetDescription,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/sidebar.tsx`
-
-```tsx
-"use client"
-
-import * as React from "react"
-import { Slot } from "@radix-ui/react-slot"
-import { cva, type VariantProps } from "class-variance-authority"
-import { PanelLeftIcon } from "lucide-react"
-
-import { useIsMobile } from "@/hooks/use-mobile"
-import { cn } from "@/lib/utils"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Separator } from "@/components/ui/separator"
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet"
-import { Skeleton } from "@/components/ui/skeleton"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
-
-const SIDEBAR_COOKIE_NAME = "sidebar_state"
-const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
-const SIDEBAR_WIDTH = "16rem"
-const SIDEBAR_WIDTH_MOBILE = "18rem"
-const SIDEBAR_WIDTH_ICON = "3rem"
-const SIDEBAR_KEYBOARD_SHORTCUT = "b"
-
-type SidebarContextProps = {
-  state: "expanded" | "collapsed"
-  open: boolean
-  setOpen: (open: boolean) => void
-  openMobile: boolean
-  setOpenMobile: (open: boolean) => void
-  isMobile: boolean
-  toggleSidebar: () => void
-}
-
-const SidebarContext = React.createContext<SidebarContextProps | null>(null)
-
-function useSidebar() {
-  const context = React.useContext(SidebarContext)
-  if (!context) {
-    throw new Error("useSidebar must be used within a SidebarProvider.")
-  }
-
-  return context
-}
-
-function SidebarProvider({
-  defaultOpen = true,
-  open: openProp,
-  onOpenChange: setOpenProp,
-  className,
-  style,
-  children,
-  ...props
-}: React.ComponentProps<"div"> & {
-  defaultOpen?: boolean
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
-}) {
-  const isMobile = useIsMobile()
-  const [openMobile, setOpenMobile] = React.useState(false)
-
-  // This is the internal state of the sidebar.
-  // We use openProp and setOpenProp for control from outside the component.
-  const [_open, _setOpen] = React.useState(defaultOpen)
-  const open = openProp ?? _open
-  const setOpen = React.useCallback(
-    (value: boolean | ((value: boolean) => boolean)) => {
-      const openState = typeof value === "function" ? value(open) : value
-      if (setOpenProp) {
-        setOpenProp(openState)
-      } else {
-        _setOpen(openState)
-      }
-
-      // This sets the cookie to keep the sidebar state.
-      document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`
-    },
-    [setOpenProp, open]
-  )
-
-  // Helper to toggle the sidebar.
-  const toggleSidebar = React.useCallback(() => {
-    return isMobile ? setOpenMobile((open) => !open) : setOpen((open) => !open)
-  }, [isMobile, setOpen, setOpenMobile])
-
-  // Adds a keyboard shortcut to toggle the sidebar.
-  React.useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key === SIDEBAR_KEYBOARD_SHORTCUT &&
-        (event.metaKey || event.ctrlKey)
-      ) {
-        event.preventDefault()
-        toggleSidebar()
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown)
-    return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [toggleSidebar])
-
-  // We add a state so that we can do data-state="expanded" or "collapsed".
-  // This makes it easier to style the sidebar with Tailwind classes.
-  const state = open ? "expanded" : "collapsed"
-
-  const contextValue = React.useMemo<SidebarContextProps>(
-    () => ({
-      state,
-      open,
-      setOpen,
-      isMobile,
-      openMobile,
-      setOpenMobile,
-      toggleSidebar,
-    }),
-    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar]
-  )
-
-  return (
-    <SidebarContext.Provider value={contextValue}>
-      <TooltipProvider delayDuration={0}>
-        <div
-          data-slot="sidebar-wrapper"
-          style={
-            {
-              "--sidebar-width": SIDEBAR_WIDTH,
-              "--sidebar-width-icon": SIDEBAR_WIDTH_ICON,
-              ...style,
-            } as React.CSSProperties
-          }
-          className={cn(
-            "group/sidebar-wrapper has-data-[variant=inset]:bg-sidebar flex min-h-svh w-full",
-            className
-          )}
-          {...props}
-        >
-          {children}
-        </div>
-      </TooltipProvider>
-    </SidebarContext.Provider>
-  )
-}
-
-function Sidebar({
-  side = "left",
-  variant = "sidebar",
-  collapsible = "offcanvas",
-  className,
-  children,
-  ...props
-}: React.ComponentProps<"div"> & {
-  side?: "left" | "right"
-  variant?: "sidebar" | "floating" | "inset"
-  collapsible?: "offcanvas" | "icon" | "none"
-}) {
-  const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
-
-  if (collapsible === "none") {
-    return (
-      <div
-        data-slot="sidebar"
-        className={cn(
-          "bg-sidebar text-sidebar-foreground flex h-full w-(--sidebar-width) flex-col",
-          className
-        )}
-        {...props}
-      >
-        {children}
-      </div>
-    )
-  }
-
-  if (isMobile) {
-    return (
-      <Sheet open={openMobile} onOpenChange={setOpenMobile} {...props}>
-        <SheetContent
-          data-sidebar="sidebar"
-          data-slot="sidebar"
-          data-mobile="true"
-          className="bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0 [&>button]:hidden"
-          style={
-            {
-              "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
-            } as React.CSSProperties
-          }
-          side={side}
-        >
-          <SheetHeader className="sr-only">
-            <SheetTitle>Sidebar</SheetTitle>
-            <SheetDescription>Displays the mobile sidebar.</SheetDescription>
-          </SheetHeader>
-          <div className="flex h-full w-full flex-col">{children}</div>
-        </SheetContent>
-      </Sheet>
-    )
-  }
-
-  return (
-    <div
-      className="group peer text-sidebar-foreground hidden md:block"
-      data-state={state}
-      data-collapsible={state === "collapsed" ? collapsible : ""}
-      data-variant={variant}
-      data-side={side}
-      data-slot="sidebar"
-    >
-      {/* This is what handles the sidebar gap on desktop */}
-      <div
-        data-slot="sidebar-gap"
-        className={cn(
-          "relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-linear",
-          "group-data-[collapsible=offcanvas]:w-0",
-          "group-data-[side=right]:rotate-180",
-          variant === "floating" || variant === "inset"
-            ? "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]"
-            : "group-data-[collapsible=icon]:w-(--sidebar-width-icon)"
-        )}
-      />
-      <div
-        data-slot="sidebar-container"
-        className={cn(
-          "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear md:flex",
-          side === "left"
-            ? "left-0 group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]"
-            : "right-0 group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)]",
-          // Adjust the padding for floating and inset variants.
-          variant === "floating" || variant === "inset"
-            ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
-            : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
-          className
-        )}
-        {...props}
-      >
-        <div
-          data-sidebar="sidebar"
-          data-slot="sidebar-inner"
-          className="bg-sidebar group-data-[variant=floating]:border-sidebar-border flex h-full w-full flex-col group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:shadow-sm"
-        >
-          {children}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function SidebarTrigger({
-  className,
-  onClick,
-  ...props
-}: React.ComponentProps<typeof Button>) {
-  const { toggleSidebar } = useSidebar()
-
-  return (
-    <Button
-      data-sidebar="trigger"
-      data-slot="sidebar-trigger"
-      variant="ghost"
-      size="icon"
-      className={cn("size-7", className)}
-      onClick={(event) => {
-        onClick?.(event)
-        toggleSidebar()
-      }}
-      {...props}
-    >
-      <PanelLeftIcon />
-      <span className="sr-only">Toggle Sidebar</span>
-    </Button>
-  )
-}
-
-function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
-  const { toggleSidebar } = useSidebar()
-
-  return (
-    <button
-      data-sidebar="rail"
-      data-slot="sidebar-rail"
-      aria-label="Toggle Sidebar"
-      tabIndex={-1}
-      onClick={toggleSidebar}
-      title="Toggle Sidebar"
-      className={cn(
-        "hover:after:bg-sidebar-border absolute inset-y-0 z-20 hidden w-4 -translate-x-1/2 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:left-1/2 after:w-[2px] sm:flex",
-        "in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize",
-        "[[data-side=left][data-state=collapsed]_&]:cursor-e-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize",
-        "hover:group-data-[collapsible=offcanvas]:bg-sidebar group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full",
-        "[[data-side=left][data-collapsible=offcanvas]_&]:-right-2",
-        "[[data-side=right][data-collapsible=offcanvas]_&]:-left-2",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
-  return (
-    <main
-      data-slot="sidebar-inset"
-      className={cn(
-        "bg-background relative flex w-full flex-1 flex-col",
-        "md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function SidebarInput({
-  className,
-  ...props
-}: React.ComponentProps<typeof Input>) {
-  return (
-    <Input
-      data-slot="sidebar-input"
-      data-sidebar="input"
-      className={cn("bg-background h-8 w-full shadow-none", className)}
-      {...props}
-    />
-  )
-}
-
-function SidebarHeader({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="sidebar-header"
-      data-sidebar="header"
-      className={cn("flex flex-col gap-2 p-2", className)}
-      {...props}
-    />
-  )
-}
-
-function SidebarFooter({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="sidebar-footer"
-      data-sidebar="footer"
-      className={cn("flex flex-col gap-2 p-2", className)}
-      {...props}
-    />
-  )
-}
-
-function SidebarSeparator({
-  className,
-  ...props
-}: React.ComponentProps<typeof Separator>) {
-  return (
-    <Separator
-      data-slot="sidebar-separator"
-      data-sidebar="separator"
-      className={cn("bg-sidebar-border mx-2 w-auto", className)}
-      {...props}
-    />
-  )
-}
-
-function SidebarContent({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="sidebar-content"
-      data-sidebar="content"
-      className={cn(
-        "flex min-h-0 flex-1 flex-col gap-2 overflow-auto group-data-[collapsible=icon]:overflow-hidden",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function SidebarGroup({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="sidebar-group"
-      data-sidebar="group"
-      className={cn("relative flex w-full min-w-0 flex-col p-2", className)}
-      {...props}
-    />
-  )
-}
-
-function SidebarGroupLabel({
-  className,
-  asChild = false,
-  ...props
-}: React.ComponentProps<"div"> & { asChild?: boolean }) {
-  const Comp = asChild ? Slot : "div"
-
-  return (
-    <Comp
-      data-slot="sidebar-group-label"
-      data-sidebar="group-label"
-      className={cn(
-        "text-sidebar-foreground/70 ring-sidebar-ring flex h-8 shrink-0 items-center rounded-md px-2 text-xs font-medium outline-hidden transition-[margin,opacity] duration-200 ease-linear focus-visible:ring-2 [&>svg]:size-4 [&>svg]:shrink-0",
-        "group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function SidebarGroupAction({
-  className,
-  asChild = false,
-  ...props
-}: React.ComponentProps<"button"> & { asChild?: boolean }) {
-  const Comp = asChild ? Slot : "button"
-
-  return (
-    <Comp
-      data-slot="sidebar-group-action"
-      data-sidebar="group-action"
-      className={cn(
-        "text-sidebar-foreground ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground absolute top-3.5 right-3 flex aspect-square w-5 items-center justify-center rounded-md p-0 outline-hidden transition-transform focus-visible:ring-2 [&>svg]:size-4 [&>svg]:shrink-0",
-        // Increases the hit area of the button on mobile.
-        "after:absolute after:-inset-2 md:after:hidden",
-        "group-data-[collapsible=icon]:hidden",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function SidebarGroupContent({
-  className,
-  ...props
-}: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="sidebar-group-content"
-      data-sidebar="group-content"
-      className={cn("w-full text-sm", className)}
-      {...props}
-    />
-  )
-}
-
-function SidebarMenu({ className, ...props }: React.ComponentProps<"ul">) {
-  return (
-    <ul
-      data-slot="sidebar-menu"
-      data-sidebar="menu"
-      className={cn("flex w-full min-w-0 flex-col gap-1", className)}
-      {...props}
-    />
-  )
-}
-
-function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
-  return (
-    <li
-      data-slot="sidebar-menu-item"
-      data-sidebar="menu-item"
-      className={cn("group/menu-item relative", className)}
-      {...props}
-    />
-  )
-}
-
-const sidebarMenuButtonVariants = cva(
-  "peer/menu-button flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm outline-hidden ring-sidebar-ring transition-[width,height,padding] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 group-has-data-[sidebar=menu-action]/menu-item:pr-8 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:bg-sidebar-accent data-[active=true]:font-medium data-[active=true]:text-sidebar-accent-foreground data-[state=open]:hover:bg-sidebar-accent data-[state=open]:hover:text-sidebar-accent-foreground group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0",
-  {
-    variants: {
-      variant: {
-        default: "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-        outline:
-          "bg-background shadow-[0_0_0_1px_hsl(var(--sidebar-border))] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground hover:shadow-[0_0_0_1px_hsl(var(--sidebar-accent))]",
-      },
-      size: {
-        default: "h-8 text-sm",
-        sm: "h-7 text-xs",
-        lg: "h-12 text-sm group-data-[collapsible=icon]:p-0!",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-      size: "default",
-    },
-  }
-)
-
-function SidebarMenuButton({
-  asChild = false,
-  isActive = false,
-  variant = "default",
-  size = "default",
-  tooltip,
-  className,
-  ...props
-}: React.ComponentProps<"button"> & {
-  asChild?: boolean
-  isActive?: boolean
-  tooltip?: string | React.ComponentProps<typeof TooltipContent>
-} & VariantProps<typeof sidebarMenuButtonVariants>) {
-  const Comp = asChild ? Slot : "button"
-  const { isMobile, state } = useSidebar()
-
-  const button = (
-    <Comp
-      data-slot="sidebar-menu-button"
-      data-sidebar="menu-button"
-      data-size={size}
-      data-active={isActive}
-      className={cn(sidebarMenuButtonVariants({ variant, size }), className)}
-      {...props}
-    />
-  )
-
-  if (!tooltip) {
-    return button
-  }
-
-  if (typeof tooltip === "string") {
-    tooltip = {
-      children: tooltip,
-    }
-  }
-
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>{button}</TooltipTrigger>
-      <TooltipContent
-        side="right"
-        align="center"
-        hidden={state !== "collapsed" || isMobile}
-        {...tooltip}
-      />
-    </Tooltip>
-  )
-}
-
-function SidebarMenuAction({
-  className,
-  asChild = false,
-  showOnHover = false,
-  ...props
-}: React.ComponentProps<"button"> & {
-  asChild?: boolean
-  showOnHover?: boolean
-}) {
-  const Comp = asChild ? Slot : "button"
-
-  return (
-    <Comp
-      data-slot="sidebar-menu-action"
-      data-sidebar="menu-action"
-      className={cn(
-        "text-sidebar-foreground ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground peer-hover/menu-button:text-sidebar-accent-foreground absolute top-1.5 right-1 flex aspect-square w-5 items-center justify-center rounded-md p-0 outline-hidden transition-transform focus-visible:ring-2 [&>svg]:size-4 [&>svg]:shrink-0",
-        // Increases the hit area of the button on mobile.
-        "after:absolute after:-inset-2 md:after:hidden",
-        "peer-data-[size=sm]/menu-button:top-1",
-        "peer-data-[size=default]/menu-button:top-1.5",
-        "peer-data-[size=lg]/menu-button:top-2.5",
-        "group-data-[collapsible=icon]:hidden",
-        showOnHover &&
-          "peer-data-[active=true]/menu-button:text-sidebar-accent-foreground group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 data-[state=open]:opacity-100 md:opacity-0",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function SidebarMenuBadge({
-  className,
-  ...props
-}: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="sidebar-menu-badge"
-      data-sidebar="menu-badge"
-      className={cn(
-        "text-sidebar-foreground pointer-events-none absolute right-1 flex h-5 min-w-5 items-center justify-center rounded-md px-1 text-xs font-medium tabular-nums select-none",
-        "peer-hover/menu-button:text-sidebar-accent-foreground peer-data-[active=true]/menu-button:text-sidebar-accent-foreground",
-        "peer-data-[size=sm]/menu-button:top-1",
-        "peer-data-[size=default]/menu-button:top-1.5",
-        "peer-data-[size=lg]/menu-button:top-2.5",
-        "group-data-[collapsible=icon]:hidden",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function SidebarMenuSkeleton({
-  className,
-  showIcon = false,
-  ...props
-}: React.ComponentProps<"div"> & {
-  showIcon?: boolean
-}) {
-  const skeletonId = React.useId()
-  const width = React.useMemo(() => {
-    const seed = Array.from(skeletonId).reduce(
-      (total, char) => total + char.charCodeAt(0),
-      0
-    )
-    return `${50 + (seed % 41)}%`
-  }, [skeletonId])
-
-  return (
-    <div
-      data-slot="sidebar-menu-skeleton"
-      data-sidebar="menu-skeleton"
-      className={cn("flex h-8 items-center gap-2 rounded-md px-2", className)}
-      {...props}
-    >
-      {showIcon && (
-        <Skeleton
-          className="size-4 rounded-md"
-          data-sidebar="menu-skeleton-icon"
-        />
-      )}
-      <Skeleton
-        className="h-4 max-w-(--skeleton-width) flex-1"
-        data-sidebar="menu-skeleton-text"
-        style={
-          {
-            "--skeleton-width": width,
-          } as React.CSSProperties
-        }
-      />
-    </div>
-  )
-}
-
-function SidebarMenuSub({ className, ...props }: React.ComponentProps<"ul">) {
-  return (
-    <ul
-      data-slot="sidebar-menu-sub"
-      data-sidebar="menu-sub"
-      className={cn(
-        "border-sidebar-border mx-3.5 flex min-w-0 translate-x-px flex-col gap-1 border-l px-2.5 py-0.5",
-        "group-data-[collapsible=icon]:hidden",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function SidebarMenuSubItem({
-  className,
-  ...props
-}: React.ComponentProps<"li">) {
-  return (
-    <li
-      data-slot="sidebar-menu-sub-item"
-      data-sidebar="menu-sub-item"
-      className={cn("group/menu-sub-item relative", className)}
-      {...props}
-    />
-  )
-}
-
-function SidebarMenuSubButton({
-  asChild = false,
-  size = "md",
-  isActive = false,
-  className,
-  ...props
-}: React.ComponentProps<"a"> & {
-  asChild?: boolean
-  size?: "sm" | "md"
-  isActive?: boolean
-}) {
-  const Comp = asChild ? Slot : "a"
-
-  return (
-    <Comp
-      data-slot="sidebar-menu-sub-button"
-      data-sidebar="menu-sub-button"
-      data-size={size}
-      data-active={isActive}
-      className={cn(
-        "text-sidebar-foreground ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent active:text-sidebar-accent-foreground [&>svg]:text-sidebar-accent-foreground flex h-7 min-w-0 -translate-x-px items-center gap-2 overflow-hidden rounded-md px-2 outline-hidden focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0",
-        "data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-accent-foreground",
-        size === "sm" && "text-xs",
-        size === "md" && "text-sm",
-        "group-data-[collapsible=icon]:hidden",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-export {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupAction,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarInput,
-  SidebarInset,
-  SidebarMenu,
-  SidebarMenuAction,
-  SidebarMenuBadge,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarMenuSkeleton,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
-  SidebarProvider,
-  SidebarRail,
-  SidebarSeparator,
-  SidebarTrigger,
-  useSidebar,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/skeleton.tsx`
-
-```tsx
-import { cn } from "@/lib/utils"
-
-function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="skeleton"
-      className={cn("bg-accent animate-pulse rounded-md", className)}
-      {...props}
-    />
-  )
-}
-
-export { Skeleton }
-```
-
-## `apps/morpheus-studio/src/components/ui/slider.tsx`
-
-```tsx
-"use client"
-
-import * as React from "react"
-import * as SliderPrimitive from "@radix-ui/react-slider"
-
-import { cn } from "@/lib/utils"
-
-function Slider({
-  className,
-  defaultValue,
-  value,
-  min = 0,
-  max = 100,
-  ...props
-}: React.ComponentProps<typeof SliderPrimitive.Root>) {
-  const _values = React.useMemo(
-    () =>
-      Array.isArray(value)
-        ? value
-        : Array.isArray(defaultValue)
-          ? defaultValue
-          : [min, max],
-    [value, defaultValue, min, max]
-  )
-
-  return (
-    <SliderPrimitive.Root
-      data-slot="slider"
-      defaultValue={defaultValue}
-      value={value}
-      min={min}
-      max={max}
-      className={cn(
-        "relative flex w-full touch-none items-center select-none data-[disabled]:opacity-50 data-[orientation=vertical]:h-full data-[orientation=vertical]:min-h-44 data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col",
-        className
-      )}
-      {...props}
-    >
-      <SliderPrimitive.Track
-        data-slot="slider-track"
-        className={cn(
-          "bg-muted relative grow overflow-hidden rounded-full data-[orientation=horizontal]:h-1.5 data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-1.5"
-        )}
-      >
-        <SliderPrimitive.Range
-          data-slot="slider-range"
-          className={cn(
-            "bg-primary absolute data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full"
-          )}
-        />
-      </SliderPrimitive.Track>
-      {Array.from({ length: _values.length }, (_, index) => (
-        <SliderPrimitive.Thumb
-          data-slot="slider-thumb"
-          key={index}
-          className="border-primary ring-ring/50 block size-4 shrink-0 rounded-full border bg-white shadow-sm transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50"
-        />
-      ))}
-    </SliderPrimitive.Root>
-  )
-}
-
-export { Slider }
-```
-
 ## `apps/morpheus-studio/src/components/ui/sonner.tsx`
 
 ```tsx
@@ -63670,478 +55038,6 @@ const Toaster = ({ ...props }: ToasterProps) => {
 }
 
 export { Toaster }
-```
-
-## `apps/morpheus-studio/src/components/ui/spinner.tsx`
-
-```tsx
-import { Loader2Icon } from "lucide-react"
-
-import { cn } from "@/lib/utils"
-
-function Spinner({ className, ...props }: React.ComponentProps<"svg">) {
-  return (
-    <Loader2Icon
-      role="status"
-      aria-label="Loading"
-      className={cn("size-4 animate-spin", className)}
-      {...props}
-    />
-  )
-}
-
-export { Spinner }
-```
-
-## `apps/morpheus-studio/src/components/ui/switch.tsx`
-
-```tsx
-"use client"
-
-import * as React from "react"
-import * as SwitchPrimitive from "@radix-ui/react-switch"
-
-import { cn } from "@/lib/utils"
-
-function Switch({
-  className,
-  ...props
-}: React.ComponentProps<typeof SwitchPrimitive.Root>) {
-  return (
-    <SwitchPrimitive.Root
-      data-slot="switch"
-      className={cn(
-        "peer data-[state=checked]:bg-primary data-[state=unchecked]:bg-input focus-visible:border-ring focus-visible:ring-ring/50 dark:data-[state=unchecked]:bg-input/80 inline-flex h-[1.15rem] w-8 shrink-0 items-center rounded-full border border-transparent shadow-xs transition-all outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50",
-        className
-      )}
-      {...props}
-    >
-      <SwitchPrimitive.Thumb
-        data-slot="switch-thumb"
-        className={cn(
-          "bg-background dark:data-[state=unchecked]:bg-foreground dark:data-[state=checked]:bg-primary-foreground pointer-events-none block size-4 rounded-full ring-0 transition-transform data-[state=checked]:translate-x-[calc(100%-2px)] data-[state=unchecked]:translate-x-0"
-        )}
-      />
-    </SwitchPrimitive.Root>
-  )
-}
-
-export { Switch }
-```
-
-## `apps/morpheus-studio/src/components/ui/table.tsx`
-
-```tsx
-import * as React from "react"
-
-import { cn } from "@/lib/utils"
-
-function Table({ className, ...props }: React.ComponentProps<"table">) {
-  return (
-    <div
-      data-slot="table-container"
-      className="relative w-full overflow-x-auto"
-    >
-      <table
-        data-slot="table"
-        className={cn("w-full caption-bottom text-sm", className)}
-        {...props}
-      />
-    </div>
-  )
-}
-
-function TableHeader({ className, ...props }: React.ComponentProps<"thead">) {
-  return (
-    <thead
-      data-slot="table-header"
-      className={cn("[&_tr]:border-b", className)}
-      {...props}
-    />
-  )
-}
-
-function TableBody({ className, ...props }: React.ComponentProps<"tbody">) {
-  return (
-    <tbody
-      data-slot="table-body"
-      className={cn("[&_tr:last-child]:border-0", className)}
-      {...props}
-    />
-  )
-}
-
-function TableFooter({ className, ...props }: React.ComponentProps<"tfoot">) {
-  return (
-    <tfoot
-      data-slot="table-footer"
-      className={cn(
-        "bg-muted/50 border-t font-medium [&>tr]:last:border-b-0",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
-  return (
-    <tr
-      data-slot="table-row"
-      className={cn(
-        "hover:bg-muted/50 data-[state=selected]:bg-muted border-b transition-colors",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function TableHead({ className, ...props }: React.ComponentProps<"th">) {
-  return (
-    <th
-      data-slot="table-head"
-      className={cn(
-        "text-foreground h-10 px-2 text-left align-middle font-medium whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function TableCell({ className, ...props }: React.ComponentProps<"td">) {
-  return (
-    <td
-      data-slot="table-cell"
-      className={cn(
-        "p-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function TableCaption({
-  className,
-  ...props
-}: React.ComponentProps<"caption">) {
-  return (
-    <caption
-      data-slot="table-caption"
-      className={cn("text-muted-foreground mt-4 text-sm", className)}
-      {...props}
-    />
-  )
-}
-
-export {
-  Table,
-  TableHeader,
-  TableBody,
-  TableFooter,
-  TableHead,
-  TableRow,
-  TableCell,
-  TableCaption,
-}
-```
-
-## `apps/morpheus-studio/src/components/ui/tabs.tsx`
-
-```tsx
-"use client"
-
-import * as React from "react"
-import * as TabsPrimitive from "@radix-ui/react-tabs"
-
-import { cn } from "@/lib/utils"
-
-function Tabs({
-  className,
-  ...props
-}: React.ComponentProps<typeof TabsPrimitive.Root>) {
-  return (
-    <TabsPrimitive.Root
-      data-slot="tabs"
-      className={cn("flex flex-col gap-2", className)}
-      {...props}
-    />
-  )
-}
-
-function TabsList({
-  className,
-  ...props
-}: React.ComponentProps<typeof TabsPrimitive.List>) {
-  return (
-    <TabsPrimitive.List
-      data-slot="tabs-list"
-      className={cn(
-        "bg-muted text-muted-foreground inline-flex h-9 w-fit items-center justify-center rounded-lg p-[3px]",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function TabsTrigger({
-  className,
-  ...props
-}: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
-  return (
-    <TabsPrimitive.Trigger
-      data-slot="tabs-trigger"
-      className={cn(
-        "data-[state=active]:bg-background dark:data-[state=active]:text-foreground focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:outline-ring dark:data-[state=active]:border-input dark:data-[state=active]:bg-input/30 text-foreground dark:text-muted-foreground inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-sm font-medium whitespace-nowrap transition-[color,box-shadow] focus-visible:ring-[3px] focus-visible:outline-1 disabled:pointer-events-none disabled:opacity-50 data-[state=active]:shadow-sm [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function TabsContent({
-  className,
-  ...props
-}: React.ComponentProps<typeof TabsPrimitive.Content>) {
-  return (
-    <TabsPrimitive.Content
-      data-slot="tabs-content"
-      className={cn("flex-1 outline-none", className)}
-      {...props}
-    />
-  )
-}
-
-export { Tabs, TabsList, TabsTrigger, TabsContent }
-```
-
-## `apps/morpheus-studio/src/components/ui/textarea.tsx`
-
-```tsx
-import * as React from "react"
-
-import { cn } from "@/lib/utils"
-
-function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
-  return (
-    <textarea
-      data-slot="textarea"
-      className={cn(
-        "border-input placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:bg-input/30 flex field-sizing-content min-h-16 w-full rounded-md border bg-transparent px-3 py-2 text-base shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 md:text-sm",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-export { Textarea }
-```
-
-## `apps/morpheus-studio/src/components/ui/toggle-group.tsx`
-
-```tsx
-import * as React from "react"
-import * as ToggleGroupPrimitive from "@radix-ui/react-toggle-group"
-import { type VariantProps } from "class-variance-authority"
-
-import { cn } from "@/lib/utils"
-import { toggleVariants } from "@/components/ui/toggle"
-
-const ToggleGroupContext = React.createContext<
-  VariantProps<typeof toggleVariants> & {
-    spacing?: number
-  }
->({
-  size: "default",
-  variant: "default",
-  spacing: 0,
-})
-
-function ToggleGroup({
-  className,
-  variant,
-  size,
-  spacing = 0,
-  children,
-  ...props
-}: React.ComponentProps<typeof ToggleGroupPrimitive.Root> &
-  VariantProps<typeof toggleVariants> & {
-    spacing?: number
-  }) {
-  return (
-    <ToggleGroupPrimitive.Root
-      data-slot="toggle-group"
-      data-variant={variant}
-      data-size={size}
-      data-spacing={spacing}
-      style={{ "--gap": spacing } as React.CSSProperties}
-      className={cn(
-        "group/toggle-group flex w-fit items-center gap-[--spacing(var(--gap))] rounded-md data-[spacing=default]:data-[variant=outline]:shadow-xs",
-        className
-      )}
-      {...props}
-    >
-      <ToggleGroupContext.Provider value={{ variant, size, spacing }}>
-        {children}
-      </ToggleGroupContext.Provider>
-    </ToggleGroupPrimitive.Root>
-  )
-}
-
-function ToggleGroupItem({
-  className,
-  children,
-  variant,
-  size,
-  ...props
-}: React.ComponentProps<typeof ToggleGroupPrimitive.Item> &
-  VariantProps<typeof toggleVariants>) {
-  const context = React.useContext(ToggleGroupContext)
-
-  return (
-    <ToggleGroupPrimitive.Item
-      data-slot="toggle-group-item"
-      data-variant={context.variant || variant}
-      data-size={context.size || size}
-      data-spacing={context.spacing}
-      className={cn(
-        toggleVariants({
-          variant: context.variant || variant,
-          size: context.size || size,
-        }),
-        "w-auto min-w-0 shrink-0 px-3 focus:z-10 focus-visible:z-10",
-        "data-[spacing=0]:rounded-none data-[spacing=0]:shadow-none data-[spacing=0]:first:rounded-l-md data-[spacing=0]:last:rounded-r-md data-[spacing=0]:data-[variant=outline]:border-l-0 data-[spacing=0]:data-[variant=outline]:first:border-l",
-        className
-      )}
-      {...props}
-    >
-      {children}
-    </ToggleGroupPrimitive.Item>
-  )
-}
-
-export { ToggleGroup, ToggleGroupItem }
-```
-
-## `apps/morpheus-studio/src/components/ui/toggle.tsx`
-
-```tsx
-import * as React from "react"
-import * as TogglePrimitive from "@radix-ui/react-toggle"
-import { cva, type VariantProps } from "class-variance-authority"
-
-import { cn } from "@/lib/utils"
-
-const toggleVariants = cva(
-  "inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium hover:bg-muted hover:text-muted-foreground disabled:pointer-events-none disabled:opacity-50 data-[state=on]:bg-accent data-[state=on]:text-accent-foreground [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 [&_svg]:shrink-0 focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] outline-none transition-[color,box-shadow] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive whitespace-nowrap",
-  {
-    variants: {
-      variant: {
-        default: "bg-transparent",
-        outline:
-          "border border-input bg-transparent shadow-xs hover:bg-accent hover:text-accent-foreground",
-      },
-      size: {
-        default: "h-9 px-2 min-w-9",
-        sm: "h-8 px-1.5 min-w-8",
-        lg: "h-10 px-2.5 min-w-10",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-      size: "default",
-    },
-  }
-)
-
-function Toggle({
-  className,
-  variant,
-  size,
-  ...props
-}: React.ComponentProps<typeof TogglePrimitive.Root> &
-  VariantProps<typeof toggleVariants>) {
-  return (
-    <TogglePrimitive.Root
-      data-slot="toggle"
-      className={cn(toggleVariants({ variant, size, className }))}
-      {...props}
-    />
-  )
-}
-
-export { Toggle, toggleVariants }
-```
-
-## `apps/morpheus-studio/src/components/ui/tooltip.tsx`
-
-```tsx
-"use client"
-
-import * as React from "react"
-import * as TooltipPrimitive from "@radix-ui/react-tooltip"
-
-import { cn } from "@/lib/utils"
-
-function TooltipProvider({
-  delayDuration = 0,
-  ...props
-}: React.ComponentProps<typeof TooltipPrimitive.Provider>) {
-  return (
-    <TooltipPrimitive.Provider
-      data-slot="tooltip-provider"
-      delayDuration={delayDuration}
-      {...props}
-    />
-  )
-}
-
-function Tooltip({
-  ...props
-}: React.ComponentProps<typeof TooltipPrimitive.Root>) {
-  return (
-    <TooltipProvider>
-      <TooltipPrimitive.Root data-slot="tooltip" {...props} />
-    </TooltipProvider>
-  )
-}
-
-function TooltipTrigger({
-  ...props
-}: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
-  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />
-}
-
-function TooltipContent({
-  className,
-  sideOffset = 0,
-  children,
-  ...props
-}: React.ComponentProps<typeof TooltipPrimitive.Content>) {
-  return (
-    <TooltipPrimitive.Portal>
-      <TooltipPrimitive.Content
-        data-slot="tooltip-content"
-        sideOffset={sideOffset}
-        className={cn(
-          "bg-foreground text-background animate-in fade-in-0 zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 w-fit origin-(--radix-tooltip-content-transform-origin) rounded-md px-3 py-1.5 text-xs text-balance",
-          className
-        )}
-        {...props}
-      >
-        {children}
-        <TooltipPrimitive.Arrow className="bg-foreground fill-foreground z-50 size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px]" />
-      </TooltipPrimitive.Content>
-    </TooltipPrimitive.Portal>
-  )
-}
-
-export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider }
 ```
 
 ## `apps/morpheus-studio/src/components/workerActivityState.ts`
@@ -64744,33 +55640,6 @@ export {
 // UI Hooks
 export { useLongPress } from './useLongPress';
 export { useWindowSize, getModalConstraints, getGridColumns } from './useWindowSize';
-export { useInView } from './useInView';
-export { useMousePosition } from './useMousePosition';
-export { useIsMobile } from './use-mobile';
-```
-
-## `apps/morpheus-studio/src/hooks/use-mobile.ts`
-
-```typescript
-import * as React from "react"
-
-const MOBILE_BREAKPOINT = 768
-
-export function useIsMobile() {
-  const [isMobile, setIsMobile] = React.useState<boolean | undefined>(undefined)
-
-  React.useEffect(() => {
-    const mql = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`)
-    const onChange = () => {
-      setIsMobile(window.innerWidth < MOBILE_BREAKPOINT)
-    }
-    mql.addEventListener("change", onChange)
-    setIsMobile(window.innerWidth < MOBILE_BREAKPOINT)
-    return () => mql.removeEventListener("change", onChange)
-  }, [])
-
-  return !!isMobile
-}
 ```
 
 ## `apps/morpheus-studio/src/hooks/useAdaptivePolling.ts`
@@ -65206,6 +56075,7 @@ export function useSkeleton(projectId: string | null) {
 // ============================================================================
 
 export function useEntities(projectId: string | null) {
+  const hydrateWorkspace = useMorpheusStore((state) => state.hydrateWorkspace);
   const [entities, setEntities] = useState<Entity[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65227,7 +56097,10 @@ export function useEntities(projectId: string | null) {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const entity = await API.entities.create(projectId, data);
+      const snapshot = await API.entities.create(projectId, data);
+      hydrateWorkspace(snapshot);
+      const entity = snapshot.result;
+      if (!entity) return undefined;
       setEntities((prev) => [...prev, entity]);
       return entity;
     } catch (err) {
@@ -65236,13 +56109,16 @@ export function useEntities(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const updateEntity = useCallback(async (entityId: string, updates: Partial<Entity>) => {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const entity = await API.entities.update(projectId, entityId, updates);
+      const snapshot = await API.entities.update(projectId, entityId, updates);
+      hydrateWorkspace(snapshot);
+      const entity = snapshot.result;
+      if (!entity) return undefined;
       setEntities((prev) => prev.map((e) => (e.id === entityId ? entity : e)));
       return entity;
     } catch (err) {
@@ -65251,13 +56127,14 @@ export function useEntities(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const deleteEntity = useCallback(async (entityId: string) => {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      await API.entities.delete(projectId, entityId);
+      const snapshot = await API.entities.delete(projectId, entityId);
+      hydrateWorkspace(snapshot);
       setEntities((prev) => prev.filter((e) => e.id !== entityId));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete entity');
@@ -65265,13 +56142,16 @@ export function useEntities(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const uploadImage = useCallback(async (entityId: string, file: File) => {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const result = await API.entities.uploadImage(projectId, entityId, file);
+      const snapshot = await API.entities.uploadImage(projectId, entityId, file);
+      hydrateWorkspace(snapshot);
+      const result = snapshot.result;
+      if (!result) return undefined;
       setEntities((prev) =>
         prev.map((e) =>
           e.id === entityId ? { ...e, imageUrl: result.imageUrl, status: 'complete' } : e
@@ -65284,7 +56164,7 @@ export function useEntities(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const generateImage = useCallback(async (entityId: string) => {
     if (!projectId) return;
@@ -65341,6 +56221,7 @@ export function useEntities(projectId: string | null) {
 // ============================================================================
 
 export function useStoryboard(projectId: string | null) {
+  const hydrateWorkspace = useMorpheusStore((state) => state.hydrateWorkspace);
   const [frames, setFrames] = useState<StoryboardFrame[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65362,7 +56243,9 @@ export function useStoryboard(projectId: string | null) {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const data = await API.storyboard.generate(projectId);
+      const snapshot = await API.storyboard.generate(projectId);
+      hydrateWorkspace(snapshot);
+      const data = snapshot.results || snapshot.storyboardFrames;
       setFrames(data);
       return data;
     } catch (err) {
@@ -65371,20 +56254,21 @@ export function useStoryboard(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const approveStoryboard = useCallback(async () => {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      await API.storyboard.approve(projectId);
+      const snapshot = await API.storyboard.approve(projectId);
+      hydrateWorkspace(snapshot);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to approve storyboard');
       throw err;
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const updateFrame = useCallback(async (frameId: string, updates: Parameters<typeof API.storyboard.updateFrame>[2]) => {
     if (!projectId) return;
@@ -65420,7 +56304,10 @@ export function useStoryboard(projectId: string | null) {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const result = await API.storyboard.uploadFrame(projectId, frameId, file);
+      const snapshot = await API.storyboard.uploadFrame(projectId, frameId, file);
+      hydrateWorkspace(snapshot);
+      const result = snapshot.result;
+      if (!result) return undefined;
       setFrames((prev) =>
         prev.map((f) =>
           f.id === frameId ? { ...f, imageUrl: result.imageUrl } : f
@@ -65433,7 +56320,7 @@ export function useStoryboard(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   useEffect(() => {
     fetchStoryboard();
@@ -65457,6 +56344,7 @@ export function useStoryboard(projectId: string | null) {
 // ============================================================================
 
 export function useTimeline(projectId: string | null) {
+  const hydrateWorkspace = useMorpheusStore((state) => state.hydrateWorkspace);
   const [frames, setFrames] = useState<TimelineFrame[]>([]);
   const [dialogue, setDialogue] = useState<DialogueBlock[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -65483,7 +56371,9 @@ export function useTimeline(projectId: string | null) {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const data = await API.timeline.generate(projectId);
+      const snapshot = await API.timeline.generate(projectId);
+      hydrateWorkspace(snapshot);
+      const data = snapshot.results || snapshot.timelineFrames;
       setFrames(data);
       return data;
     } catch (err) {
@@ -65492,26 +56382,30 @@ export function useTimeline(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const approveTimeline = useCallback(async () => {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      await API.timeline.approve(projectId);
+      const snapshot = await API.timeline.approve(projectId);
+      hydrateWorkspace(snapshot);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to approve timeline');
       throw err;
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const updateFrame = useCallback(async (frameId: string, updates: Parameters<typeof API.timeline.updateFrame>[2]) => {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const frame = await API.timeline.updateFrame(projectId, frameId, updates);
+      const snapshot = await API.timeline.updateFrame(projectId, frameId, updates);
+      hydrateWorkspace(snapshot);
+      const frame = snapshot.result;
+      if (!frame) return undefined;
       setFrames((prev) => prev.map((f) => (f.id === frameId ? frame : f)));
       return frame;
     } catch (err) {
@@ -65520,13 +56414,16 @@ export function useTimeline(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const regenerateFrame = useCallback(async (frameId: string) => {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const frame = await API.timeline.regenerateFrame(projectId, frameId);
+      const snapshot = await API.timeline.regenerateFrame(projectId, frameId);
+      hydrateWorkspace(snapshot);
+      const frame = snapshot.result;
+      if (!frame) return undefined;
       setFrames((prev) => prev.map((f) => (f.id === frameId ? frame : f)));
       return frame;
     } catch (err) {
@@ -65535,13 +56432,14 @@ export function useTimeline(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const removeFrame = useCallback(async (frameId: string) => {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      await API.timeline.removeFrame(projectId, frameId);
+      const snapshot = await API.timeline.removeFrame(projectId, frameId);
+      hydrateWorkspace(snapshot);
       setFrames((prev) => prev.filter((f) => f.id !== frameId));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to remove frame');
@@ -65549,13 +56447,15 @@ export function useTimeline(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const expandFrame = useCallback(async (frameId: string, direction: 'before' | 'after') => {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const newFrames = await API.timeline.expandFrame(projectId, frameId, direction);
+      const snapshot = await API.timeline.expandFrame(projectId, frameId, direction);
+      hydrateWorkspace(snapshot);
+      const newFrames = snapshot.results || [];
       setFrames((prev) => [...prev, ...newFrames]);
       return newFrames;
     } catch (err) {
@@ -65564,13 +56464,16 @@ export function useTimeline(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const updateDialogue = useCallback(async (dialogueId: string, updates: Parameters<typeof API.timeline.updateDialogue>[2]) => {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const block = await API.timeline.updateDialogue(projectId, dialogueId, updates);
+      const snapshot = await API.timeline.updateDialogue(projectId, dialogueId, updates);
+      hydrateWorkspace(snapshot);
+      const block = snapshot.result;
+      if (!block) return undefined;
       setDialogue((prev) => prev.map((d) => (d.id === dialogueId ? block : d)));
       return block;
     } catch (err) {
@@ -65579,7 +56482,7 @@ export function useTimeline(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   useEffect(() => {
     fetchTimeline();
@@ -66078,53 +56981,6 @@ export function useCheckpointActions(
 }
 ```
 
-## `apps/morpheus-studio/src/hooks/useInView.ts`
-
-```typescript
-import { useEffect, useRef, useState } from 'react';
-
-interface UseInViewOptions {
-  threshold?: number;
-  rootMargin?: string;
-  triggerOnce?: boolean;
-}
-
-export function useInView<T extends HTMLElement = HTMLDivElement>(
-  options: UseInViewOptions = {}
-): [React.RefObject<T | null>, boolean] {
-  const { threshold = 0.1, rootMargin = '0px', triggerOnce = true } = options;
-  const ref = useRef<T>(null);
-  const [inView, setInView] = useState(false);
-
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setInView(true);
-          if (triggerOnce) {
-            observer.unobserve(element);
-          }
-        } else if (!triggerOnce) {
-          setInView(false);
-        }
-      },
-      { threshold, rootMargin }
-    );
-
-    observer.observe(element);
-
-    return () => {
-      observer.disconnect();
-    };
-  }, [threshold, rootMargin, triggerOnce]);
-
-  return [ref, inView];
-}
-```
-
 ## `apps/morpheus-studio/src/hooks/useInViewport.ts`
 
 ```typescript
@@ -66256,63 +57112,6 @@ export function useLongPress({ onLongPress, onClick, ms = 500 }: UseLongPressOpt
 }
 ```
 
-## `apps/morpheus-studio/src/hooks/useMousePosition.ts`
-
-```typescript
-import { useState, useEffect, useRef } from 'react';
-
-interface MousePosition {
-  x: number;
-  y: number;
-  normalizedX: number;
-  normalizedY: number;
-}
-
-export function useMousePosition(): MousePosition {
-  const [position, setPosition] = useState<MousePosition>({
-    x: 0,
-    y: 0,
-    normalizedX: 0,
-    normalizedY: 0,
-  });
-  
-  const tickingRef = useRef(false);
-
-  useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
-      if (!tickingRef.current) {
-        requestAnimationFrame(() => {
-          const normalizedX = (e.clientX / window.innerWidth - 0.5) * 2;
-          const normalizedY = (e.clientY / window.innerHeight - 0.5) * 2;
-          
-          setPosition({
-            x: e.clientX,
-            y: e.clientY,
-            normalizedX,
-            normalizedY,
-          });
-          
-          // Update CSS custom properties
-          document.documentElement.style.setProperty('--mouse-x', normalizedX.toString());
-          document.documentElement.style.setProperty('--mouse-y', normalizedY.toString());
-          
-          tickingRef.current = false;
-        });
-        tickingRef.current = true;
-      }
-    };
-
-    window.addEventListener('mousemove', handleMouseMove, { passive: true });
-    
-    return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-    };
-  }, []);
-
-  return position;
-}
-```
-
 ## `apps/morpheus-studio/src/hooks/useTime.ts`
 
 ```typescript
@@ -66403,6 +57202,30 @@ export function getGridColumns(width: number): number {
   if (width < 768) return 2;
   if (width < 1200) return 3;
   return 4;
+}
+```
+
+## `apps/morpheus-studio/src/hooks/useWorkspaceRefresh.ts`
+
+```typescript
+import { useCallback } from 'react';
+import { useMorpheusStore } from '../store';
+import API from '../services/api';
+import type { WorkspaceSnapshot, WorkerStatus } from '../types';
+
+export function useWorkspaceRefresh(projectId: string | null) {
+  const hydrateWorkspace = useMorpheusStore((state) => state.hydrateWorkspace);
+
+  return useCallback(async (snapshotOverride?: WorkspaceSnapshot & { workers?: WorkerStatus[] }) => {
+    if (snapshotOverride) {
+      hydrateWorkspace(snapshotOverride);
+      return snapshotOverride;
+    }
+    if (!projectId) return null;
+    const snapshot = await API.workspace.get(projectId);
+    hydrateWorkspace(snapshot);
+    return snapshot;
+  }, [hydrateWorkspace, projectId]);
 }
 ```
 
@@ -67879,7 +58702,7 @@ export function denoiseScript(
 
     // Beats often start with "1. [camera: north] " — drop the camera
     // bracket so the line reads like a beat ("1. Dolly walks in easy...").
-    let cleaned = rawLine.replace(beatCameraRe, (m) =>
+    const cleaned = rawLine.replace(beatCameraRe, (m) =>
       m.replace(/\[camera:\s*[^\]]+\]\s*/i, ''),
     );
 
@@ -69060,17 +59883,6 @@ export async function fetchErrorReport(
 }
 ```
 
-## `apps/morpheus-studio/src/lib/utils.ts`
-
-```typescript
-import { clsx, type ClassValue } from "clsx"
-import { twMerge } from "tailwind-merge"
-
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs))
-}
-```
-
 ## `apps/morpheus-studio/src/main.tsx`
 
 ```tsx
@@ -69135,2499 +59947,6 @@ createRoot(document.getElementById('root')!).render(
     </ErrorBoundary>
   </StrictMode>,
 )
-```
-
-## `apps/morpheus-studio/src/sections/About.tsx`
-
-```tsx
-import { useEffect, useRef } from 'react';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { aboutConfig } from '../config';
-
-gsap.registerPlugin(ScrollTrigger);
-
-export function About() {
-  const sectionRef = useRef<HTMLElement>(null);
-  const image1Ref = useRef<HTMLDivElement>(null);
-  const image2Ref = useRef<HTMLDivElement>(null);
-  const authorImageRef = useRef<HTMLDivElement>(null);
-  const titleRef = useRef<HTMLHeadingElement>(null);
-  const textRef = useRef<HTMLParagraphElement>(null);
-  const lineRef = useRef<HTMLDivElement>(null);
-  const authorTextRef = useRef<HTMLDivElement>(null);
-  const triggersRef = useRef<ScrollTrigger[]>([]);
-  const hasContent = Boolean(aboutConfig.titleLine1);
-
-  useEffect(() => {
-    if (!hasContent) return;
-    const section = sectionRef.current;
-    if (!section) return;
-
-    // Entry animations
-    const trigger = ScrollTrigger.create({
-      trigger: section,
-      start: 'top 80%',
-      onEnter: () => {
-        const tl = gsap.timeline();
-
-        // Image 1 clip reveal
-        tl.fromTo(
-          image1Ref.current,
-          { clipPath: 'inset(100% 0 0 0)', scale: 1.1 },
-          {
-            clipPath: 'inset(0% 0 0 0)',
-            scale: 1,
-            duration: 1.2,
-            ease: 'expo.out',
-          }
-        );
-
-        // Image 2 clip reveal
-        tl.fromTo(
-          image2Ref.current,
-          { clipPath: 'inset(0 100% 0 0)', scale: 1.05 },
-          {
-            clipPath: 'inset(0 0% 0 0)',
-            scale: 1,
-            duration: 1.1,
-            ease: 'expo.out',
-          },
-          '-=0.9'
-        );
-
-        // Title lines reveal
-        if (titleRef.current) {
-          const lines = titleRef.current.querySelectorAll('.title-line');
-          tl.fromTo(
-            lines,
-            { y: 40, opacity: 0 },
-            {
-              y: 0,
-              opacity: 1,
-              duration: 0.8,
-              stagger: 0.2,
-              ease: 'back.out(1.7)',
-            },
-            '-=0.8'
-          );
-        }
-
-        // Text fade up
-        tl.fromTo(
-          textRef.current,
-          { y: 30, opacity: 0 },
-          { y: 0, opacity: 1, duration: 0.7, ease: 'power2.out' },
-          '-=0.4'
-        );
-
-        // Red accent line
-        tl.fromTo(
-          lineRef.current,
-          { width: 0 },
-          { width: '120%', duration: 1, ease: 'expo.inOut' },
-          '-=0.6'
-        );
-
-        // Author image
-        tl.fromTo(
-          authorImageRef.current,
-          { scale: 0.9, rotate: -3, opacity: 0 },
-          {
-            scale: 1,
-            rotate: 0,
-            opacity: 1,
-            duration: 0.9,
-            ease: 'elastic.out(1, 0.5)',
-          },
-          '-=0.7'
-        );
-
-        // Author text words
-        if (authorTextRef.current) {
-          const words = authorTextRef.current.querySelectorAll('.word');
-          tl.fromTo(
-            words,
-            { y: 15, opacity: 0 },
-            {
-              y: 0,
-              opacity: 1,
-              duration: 0.6,
-              stagger: 0.05,
-              ease: 'power2.out',
-            },
-            '-=0.5'
-          );
-        }
-      },
-      once: true,
-    });
-    triggersRef.current.push(trigger);
-
-    // Parallax on scroll
-    const parallaxTrigger = ScrollTrigger.create({
-      trigger: section,
-      start: 'top bottom',
-      end: 'bottom top',
-      scrub: 1,
-      onUpdate: (self) => {
-        if (image1Ref.current) {
-          gsap.set(image1Ref.current, {
-            y: 50 - self.progress * 100,
-          });
-        }
-        if (image2Ref.current) {
-          gsap.set(image2Ref.current, {
-            y: -30 + self.progress * 60,
-          });
-        }
-        if (authorImageRef.current) {
-          gsap.set(authorImageRef.current, {
-            y: 30 - self.progress * 60,
-          });
-        }
-      },
-    });
-    triggersRef.current.push(parallaxTrigger);
-
-    return () => {
-      triggersRef.current.forEach((t) => t.kill());
-      triggersRef.current = [];
-    };
-  }, [hasContent]);
-
-  if (!hasContent) return null;
-
-  const authorTextChars = aboutConfig.authorBio.split('');
-
-  return (
-    <section
-      ref={sectionRef}
-      id="about"
-      className="relative py-32 px-8 lg:px-16 overflow-hidden"
-      style={{ transform: 'rotate(0deg)' }}
-    >
-      {/* Background gradient */}
-      <div className="absolute inset-0 bg-gradient-to-b from-black via-[#0a0a0a] to-black z-0" />
-
-      <div className="relative z-10 max-w-7xl mx-auto">
-        {/* Section layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
-          {/* Left column - Images */}
-          <div className="lg:col-span-5 relative">
-            {/* Image 1 */}
-            <div
-              ref={image1Ref}
-              className="relative w-full aspect-[2/3] overflow-hidden group cursor-pointer"
-              style={{ willChange: 'clip-path, transform' }}
-            >
-              <img
-                src={aboutConfig.image1}
-                alt={aboutConfig.image1Alt}
-                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-              />
-              <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors duration-300" />
-            </div>
-
-            {/* Image 2 - overlapping */}
-            <div
-              ref={image2Ref}
-              className="relative w-3/4 aspect-[2/3] -mt-32 ml-auto mr-4 overflow-hidden group cursor-pointer z-10"
-              style={{ willChange: 'clip-path, transform' }}
-            >
-              <img
-                src={aboutConfig.image2}
-                alt={aboutConfig.image2Alt}
-                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-              />
-              <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors duration-300" />
-            </div>
-          </div>
-
-          {/* Right column - Content */}
-          <div className="lg:col-span-7 flex flex-col justify-center">
-            {/* Section title */}
-            <h2
-              ref={titleRef}
-              className="text-h3 lg:text-h2 text-white font-normal leading-tight mb-8"
-            >
-              <span className="title-line block">
-                {aboutConfig.titleLine1}
-              </span>
-              <span className="title-line block">
-                {aboutConfig.titleLine2}
-              </span>
-            </h2>
-
-            {/* Red accent line */}
-            <div
-              ref={lineRef}
-              className="h-[2px] bg-highlight mb-8 animate-pulse-glow"
-              style={{ willChange: 'width' }}
-            />
-
-            {/* About text */}
-            <p
-              ref={textRef}
-              className="text-body-lg text-white/70 leading-relaxed mb-12"
-            >
-              {aboutConfig.description}
-            </p>
-
-            {/* Author section */}
-            <div className="flex items-start gap-6">
-              {/* Author image */}
-              <div
-                ref={authorImageRef}
-                className="w-24 h-24 flex-shrink-0 overflow-hidden rounded-full border-2 border-highlight/30"
-                style={{ willChange: 'transform, opacity' }}
-              >
-                <img
-                  src={aboutConfig.authorImage}
-                  alt={aboutConfig.authorName}
-                  className="w-full h-full object-cover"
-                />
-              </div>
-
-              {/* Author text */}
-              <div ref={authorTextRef} className="text-body text-white/60">
-                {authorTextChars.map((char, i) => (
-                  <span key={i} className="word inline">
-                    {char}
-                  </span>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-```
-
-## `apps/morpheus-studio/src/sections/Blog.tsx`
-
-```tsx
-import { useEffect, useRef } from 'react';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { ArrowUpRight, Clock, Calendar } from 'lucide-react';
-import { blogConfig } from '../config';
-
-gsap.registerPlugin(ScrollTrigger);
-
-export function Blog() {
-  const sectionRef = useRef<HTMLElement>(null);
-  const titleRef = useRef<HTMLHeadingElement>(null);
-  const descRef = useRef<HTMLParagraphElement>(null);
-  const postsRef = useRef<(HTMLDivElement | null)[]>([]);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const triggersRef = useRef<ScrollTrigger[]>([]);
-  const hasContent = Boolean(blogConfig.title) && blogConfig.posts.length > 0;
-
-  useEffect(() => {
-    if (!hasContent) return;
-    const section = sectionRef.current;
-    if (!section) return;
-
-    const trigger = ScrollTrigger.create({
-      trigger: section,
-      start: 'top 80%',
-      onEnter: () => {
-        const tl = gsap.timeline();
-
-        // Title typewriter effect
-        if (titleRef.current) {
-          const text = titleRef.current.textContent || '';
-          titleRef.current.textContent = '';
-          titleRef.current.style.opacity = '1';
-
-          text.split('').forEach((char, i) => {
-            setTimeout(() => {
-              if (titleRef.current) {
-                titleRef.current.textContent += char;
-              }
-            }, i * 60);
-          });
-        }
-
-        // Description fade
-        tl.fromTo(
-          descRef.current,
-          { y: 20, opacity: 0 },
-          { y: 0, opacity: 1, duration: 0.6, ease: 'power2.out' },
-          0.8
-        );
-
-        // Posts clip reveal
-        postsRef.current.forEach((post, i) => {
-          if (post) {
-            const image = post.querySelector('.post-image');
-            const content = post.querySelector('.post-content');
-
-            tl.fromTo(
-              image,
-              {
-                clipPath: 'polygon(0 0, 0 0, 0 100%, 0 100%)',
-              },
-              {
-                clipPath: 'polygon(0 0, 100% 0, 100% 100%, 0 100%)',
-                duration: 1,
-                ease: 'expo.out',
-              },
-              1 + i * 0.2
-            );
-
-            tl.fromTo(
-              content,
-              { y: 30, opacity: 0 },
-              { y: 0, opacity: 1, duration: 0.6, ease: 'power2.out' },
-              `-=0.6`
-            );
-          }
-        });
-
-        // Button slide in
-        tl.fromTo(
-          buttonRef.current,
-          { x: 50, opacity: 0 },
-          { x: 0, opacity: 1, duration: 0.5, ease: 'back.out(1.7)' },
-          '-=0.3'
-        );
-      },
-      once: true,
-    });
-    triggersRef.current.push(trigger);
-
-    return () => {
-      triggersRef.current.forEach((t) => t.kill());
-      triggersRef.current = [];
-    };
-  }, [hasContent]);
-
-  if (!hasContent) return null;
-
-  return (
-    <section
-      ref={sectionRef}
-      id="blog"
-      className="relative py-32 px-8 lg:px-16 bg-black overflow-hidden"
-    >
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between mb-16">
-          <div>
-            <h2
-              ref={titleRef}
-              className="text-h1 lg:text-display-xl text-white font-medium mb-4 opacity-0"
-            >
-              {blogConfig.title}
-            </h2>
-            <p
-              ref={descRef}
-              className="text-body-lg text-white/60 max-w-xl"
-            >
-              {blogConfig.subtitle}
-            </p>
-          </div>
-
-          <button
-            ref={buttonRef}
-            className="hidden lg:flex items-center gap-2 text-body text-white/60 hover:text-white transition-colors duration-300 mt-8 lg:mt-0 group"
-          >
-            {blogConfig.allPostsLabel}
-            <ArrowUpRight className="w-5 h-5 group-hover:translate-x-1 group-hover:-translate-y-1 transition-transform duration-300" />
-          </button>
-        </div>
-
-        {/* Blog posts grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-12">
-          {blogConfig.posts.map((post, index) => (
-            <div
-              key={post.id}
-              ref={(el) => {
-                postsRef.current[index] = el;
-              }}
-              className="group cursor-pointer"
-            >
-              {/* Image */}
-              <div className="post-image relative aspect-[16/9] overflow-hidden mb-6">
-                <img
-                  src={post.image}
-                  alt={post.title}
-                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                />
-
-                {/* Category tag */}
-                <div className="absolute top-4 left-4 px-4 py-2 bg-black/80 backdrop-blur-sm">
-                  <span className="text-body-sm text-white">
-                    {post.category}
-                  </span>
-                </div>
-
-                {/* Hover overlay */}
-                <div className="absolute inset-0 bg-highlight/0 group-hover:bg-highlight/10 transition-colors duration-300" />
-              </div>
-
-              {/* Content */}
-              <div className="post-content">
-                {/* Meta */}
-                <div className="flex items-center gap-6 mb-4 text-body-sm text-white/50">
-                  <span className="flex items-center gap-2">
-                    <Clock className="w-4 h-4" />
-                    {blogConfig.readTimePrefix}{post.readTime}
-                  </span>
-                  <span className="flex items-center gap-2">
-                    <Calendar className="w-4 h-4" />
-                    {post.date}
-                  </span>
-                </div>
-
-                {/* Title */}
-                <h3 className="text-h4 lg:text-h3 text-white font-medium mb-3 group-hover:text-highlight transition-colors duration-300 relative">
-                  {post.title}
-                  <span className="absolute bottom-0 left-0 w-0 h-0.5 bg-highlight group-hover:w-full transition-all duration-300" />
-                </h3>
-
-                {/* Excerpt */}
-                <p className="text-body text-white/60 leading-relaxed">
-                  {post.excerpt}
-                </p>
-
-                {/* Read more */}
-                <div className="flex items-center gap-2 mt-4 text-body-sm text-white/40 group-hover:text-white transition-colors duration-300">
-                  {blogConfig.readMoreLabel}
-                  <ArrowUpRight className="w-4 h-4 group-hover:translate-x-1 group-hover:-translate-y-1 transition-transform duration-300" />
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-```
-
-## `apps/morpheus-studio/src/sections/Contact.tsx`
-
-```tsx
-import { useEffect, useRef, useState } from 'react';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { Send } from 'lucide-react';
-import { toast } from 'sonner';
-import { contactConfig } from '../config';
-import { submitContactRequest } from '../lib/auth';
-
-gsap.registerPlugin(ScrollTrigger);
-
-export function Contact() {
-  const sectionRef = useRef<HTMLElement>(null);
-  const dividerRef = useRef<HTMLDivElement>(null);
-  const formRef = useRef<HTMLFormElement>(null);
-  const imageRef = useRef<HTMLDivElement>(null);
-  const titleRef = useRef<HTMLHeadingElement>(null);
-  const subtitleRef = useRef<HTMLParagraphElement>(null);
-  const inputsRef = useRef<(HTMLDivElement | null)[]>([]);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const triggersRef = useRef<ScrollTrigger[]>([]);
-
-  const [formData, setFormData] = useState({
-    name: '',
-    email: '',
-    projectType: '',
-    message: '',
-  });
-  const [focusedField, setFocusedField] = useState<string | null>(null);
-  const hasContent = Boolean(contactConfig.title);
-
-  useEffect(() => {
-    if (!hasContent) return;
-    const section = sectionRef.current;
-    if (!section) return;
-
-    const trigger = ScrollTrigger.create({
-      trigger: section,
-      start: 'top 80%',
-      onEnter: () => {
-        const tl = gsap.timeline();
-
-        // Diagonal divider line draw
-        tl.fromTo(
-          dividerRef.current,
-          { height: 0 },
-          { height: '100%', duration: 1.2, ease: 'expo.inOut' }
-        );
-
-        // Form container slide
-        tl.fromTo(
-          formRef.current,
-          { x: -60, opacity: 0 },
-          { x: 0, opacity: 1, duration: 0.8, ease: 'expo.out' },
-          '-=0.8'
-        );
-
-        // Image reveal
-        tl.fromTo(
-          imageRef.current,
-          {
-            scale: 1.1,
-            clipPath: 'polygon(100% 0, 100% 0, 100% 100%, 100% 100%)',
-          },
-          {
-            scale: 1,
-            clipPath: 'polygon(0 0, 100% 0, 100% 100%, 0 100%)',
-            duration: 1,
-            ease: 'expo.out',
-          },
-          '-=0.6'
-        );
-
-        // Title letter cascade
-        if (titleRef.current) {
-          const chars = titleRef.current.querySelectorAll('.char');
-          tl.fromTo(
-            chars,
-            { opacity: 0, y: 20 },
-            {
-              opacity: 1,
-              y: 0,
-              duration: 0.8,
-              stagger: 0.03,
-              ease: 'power2.out',
-            },
-            '-=0.7'
-          );
-        }
-
-        // Subtitle
-        tl.fromTo(
-          subtitleRef.current,
-          { y: 20, opacity: 0 },
-          { y: 0, opacity: 1, duration: 0.5, ease: 'power2.out' },
-          '-=0.5'
-        );
-
-        // Input fields stagger
-        inputsRef.current.forEach((input, i) => {
-          if (input) {
-            tl.fromTo(
-              input,
-              { y: 30, opacity: 0 },
-              { y: 0, opacity: 1, duration: 0.5, ease: 'power2.out' },
-              `-=${0.4 - i * 0.1}`
-            );
-          }
-        });
-
-        // Submit button bounce
-        tl.fromTo(
-          buttonRef.current,
-          { scale: 0 },
-          { scale: 1, duration: 0.6, ease: 'elastic.out(1, 0.5)' },
-          '-=0.3'
-        );
-      },
-      once: true,
-    });
-    triggersRef.current.push(trigger);
-
-    // Image parallax
-    const parallaxTrigger = ScrollTrigger.create({
-      trigger: section,
-      start: 'top bottom',
-      end: 'bottom top',
-      scrub: 1,
-      onUpdate: (self) => {
-        if (imageRef.current) {
-          gsap.set(imageRef.current, {
-            y: -30 + self.progress * 60,
-          });
-        }
-      },
-    });
-    triggersRef.current.push(parallaxTrigger);
-
-    return () => {
-      triggersRef.current.forEach((t) => t.kill());
-      triggersRef.current = [];
-    };
-  }, [hasContent]);
-
-  const [submitting, setSubmitting] = useState(false);
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (submitting) return;
-    if (!formData.email.trim() || !formData.message.trim()) {
-      toast.warning('Email and message are required.');
-      return;
-    }
-    setSubmitting(true);
-    try {
-      await submitContactRequest({
-        email: formData.email,
-        name: formData.name || null,
-        message: formData.message,
-        viewer_role: formData.projectType || null,
-      });
-      toast.success('Thanks — your message reached the team.');
-      setFormData({ name: '', email: '', projectType: '', message: '' });
-    } catch (err) {
-      toast.error('Could not send message', {
-        description: err instanceof Error ? err.message : 'Try again or email support directly.',
-      });
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleInputChange = (
-    e: React.ChangeEvent<
-      HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
-    >
-  ) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
-  };
-
-  if (!hasContent) return null;
-
-  const titleChars = contactConfig.title.split('');
-
-  return (
-    <section
-      ref={sectionRef}
-      id="contact"
-      className="relative py-32 px-8 lg:px-16 bg-black overflow-hidden"
-    >
-      <div className="max-w-7xl mx-auto">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-16 lg:gap-8 relative">
-          {/* Diagonal divider */}
-          <div
-            ref={dividerRef}
-            className="hidden lg:block absolute left-1/2 top-0 w-px bg-white/20"
-            style={{
-              transform: 'rotate(12deg) translateX(-50%)',
-              transformOrigin: 'top center',
-              willChange: 'height',
-            }}
-          />
-
-          {/* Form side */}
-          <form
-            ref={formRef}
-            onSubmit={handleSubmit}
-            className="relative z-10"
-          >
-            {/* Title */}
-            <h2
-              ref={titleRef}
-              className="text-h2 lg:text-h1 text-white font-medium mb-4"
-            >
-              {titleChars.map((char, i) => (
-                <span key={i} className="char inline-block">
-                  {char}
-                </span>
-              ))}
-            </h2>
-
-            {/* Subtitle */}
-            <p
-              ref={subtitleRef}
-              className="text-body-lg text-white/60 mb-12"
-            >
-              {contactConfig.subtitle}
-            </p>
-
-            {/* Form fields */}
-            <div className="space-y-8">
-              {/* Name */}
-              <div
-                ref={(el) => {
-                  inputsRef.current[0] = el;
-                }}
-                className="relative"
-              >
-                <label
-                  className={`absolute left-0 transition-all duration-200 ${
-                    focusedField === 'name' || formData.name
-                      ? '-top-6 text-body-sm text-white'
-                      : 'top-3 text-body text-white/50'
-                  }`}
-                >
-                  {contactConfig.nameLabel}
-                </label>
-                <input
-                  type="text"
-                  name="name"
-                  value={formData.name}
-                  onChange={handleInputChange}
-                  onFocus={() => setFocusedField('name')}
-                  onBlur={() => setFocusedField(null)}
-                  className="w-full bg-transparent border-b border-white/20 py-3 text-white focus:outline-none focus:border-white transition-colors duration-300"
-                  required
-                />
-                <div
-                  className={`absolute bottom-0 left-0 h-px bg-white transition-all duration-300 ${
-                    focusedField === 'name' ? 'w-full' : 'w-0'
-                  }`}
-                />
-              </div>
-
-              {/* Email */}
-              <div
-                ref={(el) => {
-                  inputsRef.current[1] = el;
-                }}
-                className="relative"
-              >
-                <label
-                  className={`absolute left-0 transition-all duration-200 ${
-                    focusedField === 'email' || formData.email
-                      ? '-top-6 text-body-sm text-white'
-                      : 'top-3 text-body text-white/50'
-                  }`}
-                >
-                  {contactConfig.emailLabel}
-                </label>
-                <input
-                  type="email"
-                  name="email"
-                  value={formData.email}
-                  onChange={handleInputChange}
-                  onFocus={() => setFocusedField('email')}
-                  onBlur={() => setFocusedField(null)}
-                  className="w-full bg-transparent border-b border-white/20 py-3 text-white focus:outline-none focus:border-white transition-colors duration-300"
-                  required
-                />
-                <div
-                  className={`absolute bottom-0 left-0 h-px bg-white transition-all duration-300 ${
-                    focusedField === 'email' ? 'w-full' : 'w-0'
-                  }`}
-                />
-              </div>
-
-              {/* Project Type */}
-              <div
-                ref={(el) => {
-                  inputsRef.current[2] = el;
-                }}
-                className="relative"
-              >
-                <label
-                  className={`absolute left-0 transition-all duration-200 ${
-                    focusedField === 'projectType' || formData.projectType
-                      ? '-top-6 text-body-sm text-white'
-                      : 'top-3 text-body text-white/50'
-                  }`}
-                >
-                  {contactConfig.projectTypeLabel}
-                </label>
-                <select
-                  name="projectType"
-                  value={formData.projectType}
-                  onChange={handleInputChange}
-                  onFocus={() => setFocusedField('projectType')}
-                  onBlur={() => setFocusedField(null)}
-                  className="w-full bg-transparent border-b border-white/20 py-3 text-white focus:outline-none focus:border-white transition-colors duration-300 appearance-none cursor-pointer"
-                >
-                  <option value="" className="bg-black">
-                    {contactConfig.projectTypePlaceholder}
-                  </option>
-                  {contactConfig.projectTypeOptions.map((option) => (
-                    <option key={option.value} value={option.value} className="bg-black">
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-                <div
-                  className={`absolute bottom-0 left-0 h-px bg-white transition-all duration-300 ${
-                    focusedField === 'projectType' ? 'w-full' : 'w-0'
-                  }`}
-                />
-              </div>
-
-              {/* Message */}
-              <div
-                ref={(el) => {
-                  inputsRef.current[3] = el;
-                }}
-                className="relative"
-              >
-                <label
-                  className={`absolute left-0 transition-all duration-200 ${
-                    focusedField === 'message' || formData.message
-                      ? '-top-6 text-body-sm text-white'
-                      : 'top-3 text-body text-white/50'
-                  }`}
-                >
-                  {contactConfig.messageLabel}
-                </label>
-                <textarea
-                  name="message"
-                  value={formData.message}
-                  onChange={handleInputChange}
-                  onFocus={() => setFocusedField('message')}
-                  onBlur={() => setFocusedField(null)}
-                  rows={4}
-                  className="w-full bg-transparent border-b border-white/20 py-3 text-white focus:outline-none focus:border-white transition-colors duration-300 resize-none"
-                />
-                <div
-                  className={`absolute bottom-0 left-0 h-px bg-white transition-all duration-300 ${
-                    focusedField === 'message' ? 'w-full' : 'w-0'
-                  }`}
-                />
-              </div>
-            </div>
-
-            {/* Submit button */}
-            <button
-              ref={buttonRef}
-              type="submit"
-              className="mt-12 px-10 py-4 bg-white text-black text-body font-medium flex items-center gap-3 hover:bg-highlight hover:text-white transition-colors duration-300 relative overflow-hidden group"
-            >
-              <span className="relative z-10">{contactConfig.submitButtonText}</span>
-              <Send className="w-5 h-5 relative z-10 group-hover:translate-x-1 transition-transform duration-300" />
-              <div className="absolute inset-0 bg-highlight transform -translate-x-full group-hover:translate-x-0 transition-transform duration-400 ease-studio-snap" />
-            </button>
-          </form>
-
-          {/* Image side */}
-          <div
-            ref={imageRef}
-            className="relative aspect-[2/3] lg:aspect-auto overflow-hidden"
-            style={{ willChange: 'transform, clip-path' }}
-          >
-            <img
-              src={contactConfig.image}
-              alt="Contact"
-              className="w-full h-full object-cover"
-            />
-
-            {/* Decorative blocks */}
-            <div className="absolute -bottom-8 -left-8 w-32 h-32 bg-highlight/20" />
-            <div className="absolute -top-8 -right-8 w-24 h-24 bg-white/5" />
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-```
-
-## `apps/morpheus-studio/src/sections/FAQ.tsx`
-
-```tsx
-import { useEffect, useRef, useState } from 'react';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { Plus } from 'lucide-react';
-import { faqConfig } from '../config';
-
-gsap.registerPlugin(ScrollTrigger);
-
-export function FAQ() {
-  const sectionRef = useRef<HTMLElement>(null);
-  const titleRef = useRef<HTMLHeadingElement>(null);
-  const itemsRef = useRef<(HTMLDivElement | null)[]>([]);
-  const [openIndex, setOpenIndex] = useState<number | null>(null);
-  const triggersRef = useRef<ScrollTrigger[]>([]);
-  const hasContent = Boolean(faqConfig.title) && faqConfig.faqs.length > 0;
-
-  useEffect(() => {
-    if (!hasContent) return;
-    const section = sectionRef.current;
-    if (!section) return;
-
-    const trigger = ScrollTrigger.create({
-      trigger: section,
-      start: 'top 80%',
-      onEnter: () => {
-        const tl = gsap.timeline();
-
-        // Title scale in
-        tl.fromTo(
-          titleRef.current,
-          { scale: 0.9, opacity: 0 },
-          { scale: 1, opacity: 1, duration: 0.7, ease: 'expo.out' }
-        );
-
-        // FAQ items stagger from alternating sides
-        itemsRef.current.forEach((item, i) => {
-          if (item) {
-            const fromX = i % 2 === 0 ? -60 : 60;
-            tl.fromTo(
-              item,
-              { x: fromX, opacity: 0 },
-              { x: 0, opacity: 1, duration: 0.6, ease: 'power2.out' },
-              `-=0.5`
-            );
-          }
-        });
-      },
-      once: true,
-    });
-    triggersRef.current.push(trigger);
-
-    return () => {
-      triggersRef.current.forEach((t) => t.kill());
-      triggersRef.current = [];
-    };
-  }, [hasContent]);
-
-  const toggleItem = (index: number) => {
-    setOpenIndex(openIndex === index ? null : index);
-  };
-
-  if (!hasContent) return null;
-
-  return (
-    <section
-      ref={sectionRef}
-      id="faq"
-      className="relative py-32 px-8 lg:px-16 bg-black overflow-hidden"
-    >
-      <div className="max-w-4xl mx-auto">
-        {/* Section title */}
-        <h2
-          ref={titleRef}
-          className="text-h1 lg:text-display-xl text-white font-medium text-center mb-20"
-        >
-          {faqConfig.title}
-        </h2>
-
-        {/* FAQ items */}
-        <div className="space-y-0">
-          {faqConfig.faqs.map((faq, index) => (
-            <div
-              key={index}
-              ref={(el) => {
-                itemsRef.current[index] = el;
-              }}
-              className={`relative ${
-                index % 2 === 0 ? 'lg:-translate-x-8' : 'lg:translate-x-8'
-              }`}
-            >
-              {/* Question */}
-              <button
-                className={`w-full py-6 lg:py-8 flex items-center justify-between text-left border-b transition-all duration-300 ${
-                  openIndex === index
-                    ? 'border-white'
-                    : 'border-white/20 hover:border-white/40'
-                } ${
-                  openIndex !== null && openIndex !== index
-                    ? 'opacity-50'
-                    : 'opacity-100'
-                }`}
-                onClick={() => toggleItem(index)}
-              >
-                <h3
-                  className={`text-h5 lg:text-h4 text-white pr-8 transition-all duration-200 ${
-                    openIndex === index ? 'font-medium' : 'font-normal'
-                  }`}
-                >
-                  {faq.question}
-                </h3>
-
-                {/* Plus icon */}
-                <div
-                  className={`flex-shrink-0 w-10 h-10 rounded-full border border-white/30 flex items-center justify-center transition-all duration-400 ${
-                    openIndex === index
-                      ? 'bg-highlight border-highlight rotate-45 scale-120'
-                      : 'hover:border-white'
-                  }`}
-                >
-                  <Plus className="w-5 h-5 text-white" />
-                </div>
-              </button>
-
-              {/* Answer */}
-              <div
-                className={`overflow-hidden transition-all duration-500 ease-studio-snap ${
-                  openIndex === index
-                    ? 'max-h-[500px] opacity-100'
-                    : 'max-h-0 opacity-0'
-                }`}
-              >
-                <div className="py-6 lg:py-8">
-                  <p className="text-body-lg text-white/70 leading-relaxed">
-                    {faq.answer}
-                  </p>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-```
-
-## `apps/morpheus-studio/src/sections/Footer.tsx`
-
-```tsx
-import { useEffect, useRef } from 'react';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { Instagram, Dribbble, ArrowUpRight } from 'lucide-react';
-import { footerConfig } from '../config';
-
-gsap.registerPlugin(ScrollTrigger);
-
-const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
-  Instagram,
-  Dribbble,
-};
-
-export function Footer() {
-  const sectionRef = useRef<HTMLElement>(null);
-  const marqueeRef = useRef<HTMLDivElement>(null);
-  const linksCol1Ref = useRef<(HTMLAnchorElement | null)[]>([]);
-  const linksCol2Ref = useRef<(HTMLAnchorElement | null)[]>([]);
-  const copyrightRef = useRef<HTMLDivElement>(null);
-  const borderRef = useRef<HTMLDivElement>(null);
-  const triggersRef = useRef<ScrollTrigger[]>([]);
-  const hasContent = Boolean(footerConfig.copyright);
-
-  useEffect(() => {
-    if (!hasContent) return;
-    const section = sectionRef.current;
-    if (!section) return;
-
-    const trigger = ScrollTrigger.create({
-      trigger: section,
-      start: 'top 90%',
-      onEnter: () => {
-        const tl = gsap.timeline();
-
-        // Marquee fade in and start
-        tl.fromTo(
-          marqueeRef.current,
-          { opacity: 0 },
-          { opacity: 1, duration: 1, ease: 'power2.out' }
-        );
-
-        // Top border draw
-        tl.fromTo(
-          borderRef.current,
-          { width: 0 },
-          { width: '100%', duration: 0.8, ease: 'expo.inOut' },
-          '-=0.5'
-        );
-
-        // Links column 1 stagger
-        linksCol1Ref.current.forEach((link, i) => {
-          if (link) {
-            tl.fromTo(
-              link,
-              { x: -30, opacity: 0 },
-              { x: 0, opacity: 1, duration: 0.4, ease: 'power2.out' },
-              `-=${0.35 - i * 0.1}`
-            );
-          }
-        });
-
-        // Links column 2 stagger
-        linksCol2Ref.current.forEach((link, i) => {
-          if (link) {
-            tl.fromTo(
-              link,
-              { x: 30, opacity: 0 },
-              { x: 0, opacity: 1, duration: 0.4, ease: 'power2.out' },
-              `-=${0.35 - i * 0.1}`
-            );
-          }
-        });
-
-        // Copyright fade up
-        tl.fromTo(
-          copyrightRef.current,
-          { y: 20, opacity: 0 },
-          { y: 0, opacity: 1, duration: 0.5, ease: 'power2.out' },
-          '-=0.2'
-        );
-      },
-      once: true,
-    });
-    triggersRef.current.push(trigger);
-
-    return () => {
-      triggersRef.current.forEach((t) => t.kill());
-      triggersRef.current = [];
-    };
-  }, [hasContent]);
-
-  const marqueeText = footerConfig.marqueeText;
-  const highlightChars = footerConfig.marqueeHighlightChars;
-
-  if (!hasContent) return null;
-
-  return (
-    <footer
-      ref={sectionRef}
-      className="relative pt-20 pb-12 px-8 lg:px-16 bg-black overflow-hidden"
-    >
-      {/* Marquee section */}
-      <div
-        ref={marqueeRef}
-        className="relative mb-20 overflow-hidden"
-      >
-        {/* Gradient masks */}
-        <div className="absolute left-0 top-0 bottom-0 w-40 bg-gradient-to-r from-black to-transparent z-10" />
-        <div className="absolute right-0 top-0 bottom-0 w-40 bg-gradient-to-l from-black to-transparent z-10" />
-
-        {/* Marquee content */}
-        <div className="marquee-container">
-          <div className="marquee-content flex items-center gap-8 text-[56px] lg:text-[112px] font-medium whitespace-nowrap">
-            {[...Array(4)].map((_, i) => (
-              <span key={i} className="flex items-center gap-8">
-                {marqueeText.split('').map((char, j) => (
-                  <span
-                    key={j}
-                    className={
-                      highlightChars.includes(char)
-                        ? 'text-highlight animate-pulse-glow'
-                        : 'text-white'
-                    }
-                    style={
-                      highlightChars.includes(char)
-                        ? { textShadow: '0 0 20px var(--highlight)' }
-                        : undefined
-                    }
-                  >
-                    {char}
-                  </span>
-                ))}
-                <span className="text-white/30 mx-4">&bull;</span>
-              </span>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Top border */}
-      <div
-        ref={borderRef}
-        className="h-px bg-white/20 mb-16"
-        style={{ willChange: 'width' }}
-      />
-
-      {/* Footer content */}
-      <div className="max-w-7xl mx-auto">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-12 lg:gap-8">
-          {/* Column 1 - Nav links */}
-          <div className="space-y-4">
-            {footerConfig.navLinks1.map((link, i) => (
-              <a
-                key={link.label}
-                ref={(el) => {
-                  linksCol1Ref.current[i] = el;
-                }}
-                href={link.href}
-                className="block text-body text-white/60 hover:text-white transition-colors duration-300 group relative overflow-hidden"
-              >
-                <span className="block group-hover:-translate-y-full transition-transform duration-400">
-                  {link.label}
-                </span>
-                <span className="absolute top-full left-0 block group-hover:-translate-y-full transition-transform duration-400 text-white">
-                  {link.label}
-                </span>
-              </a>
-            ))}
-          </div>
-
-          {/* Column 2 - More links */}
-          <div className="space-y-4">
-            {footerConfig.navLinks2.map((link, i) => {
-              const IconComponent = link.icon ? iconMap[link.icon] : null;
-              return (
-                <a
-                  key={link.label}
-                  ref={(el) => {
-                    linksCol2Ref.current[i] = el;
-                  }}
-                  href={link.href}
-                  className="flex items-center gap-2 text-body text-white/60 hover:text-white transition-colors duration-300 group"
-                >
-                  {IconComponent && (
-                    <IconComponent className="w-4 h-4 group-hover:drop-shadow-[0_0_10px_currentColor] transition-all duration-200" />
-                  )}
-                  <span className="relative overflow-hidden">
-                    <span className="block group-hover:-translate-y-full transition-transform duration-400">
-                      {link.label}
-                    </span>
-                    <span className="absolute top-full left-0 block group-hover:-translate-y-full transition-transform duration-400 text-white">
-                      {link.label}
-                    </span>
-                  </span>
-                </a>
-              );
-            })}
-          </div>
-
-          {/* Column 3-4 - CTA */}
-          <div className="col-span-2 lg:text-right">
-            <a
-              href={footerConfig.ctaHref}
-              className="inline-flex items-center gap-3 text-h5 lg:text-h4 text-white font-medium group hover:text-highlight transition-colors duration-300"
-            >
-              {footerConfig.ctaText}
-              <span className="w-10 h-10 rounded-full border border-white/30 flex items-center justify-center group-hover:border-highlight group-hover:shadow-[0_0_15px_var(--highlight)] transition-all duration-300">
-                <ArrowUpRight className="w-5 h-5" />
-              </span>
-            </a>
-          </div>
-        </div>
-
-        {/* Copyright */}
-        <div
-          ref={copyrightRef}
-          className="mt-20 pt-8 border-t border-white/10 flex flex-col lg:flex-row justify-between items-center gap-4"
-        >
-          <p className="text-body-sm text-white/40">
-            {footerConfig.copyright}
-          </p>
-          <p className="text-body-sm text-white/30">
-            {footerConfig.tagline}
-          </p>
-        </div>
-      </div>
-    </footer>
-  );
-}
-```
-
-## `apps/morpheus-studio/src/sections/Hero.tsx`
-
-```tsx
-import { useEffect, useRef } from 'react';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { heroConfig } from '../config';
-
-gsap.registerPlugin(ScrollTrigger);
-
-export function Hero() {
-  const sectionRef = useRef<HTMLElement>(null);
-  const imageRef = useRef<HTMLDivElement>(null);
-  const titleRef = useRef<HTMLHeadingElement>(null);
-  const subtitleRef = useRef<HTMLParagraphElement>(null);
-  const servicesRef = useRef<HTMLDivElement>(null);
-  const lineRef = useRef<HTMLDivElement>(null);
-  const copyrightRef = useRef<HTMLDivElement>(null);
-  const triggersRef = useRef<ScrollTrigger[]>([]);
-  const hasContent = Boolean(heroConfig.title);
-
-  useEffect(() => {
-    if (!hasContent) return;
-    // Entry animation on load
-    const tl = gsap.timeline({ delay: 0.2 });
-
-    // Image scale + fade
-    tl.fromTo(
-      imageRef.current,
-      { scale: 1.1, opacity: 0 },
-      { scale: 1, opacity: 1, duration: 1.8, ease: 'expo.out' }
-    );
-
-    // Title characters animation
-    if (titleRef.current) {
-      const chars = titleRef.current.querySelectorAll('.char');
-      tl.fromTo(
-        chars,
-        { rotateY: -90, y: 60, opacity: 0 },
-        {
-          rotateY: 0,
-          y: 0,
-          opacity: 1,
-          duration: 0.9,
-          stagger: 0.1,
-          ease: 'back.out(1.7)',
-        },
-        '-=1.4'
-      );
-    }
-
-    // Subtitle blur reveal
-    tl.fromTo(
-      subtitleRef.current,
-      { filter: 'blur(20px)', opacity: 0 },
-      { filter: 'blur(0px)', opacity: 1, duration: 0.8, ease: 'power2.out' },
-      '-=0.6'
-    );
-
-    // Services slide in
-    tl.fromTo(
-      servicesRef.current,
-      { x: -50, opacity: 0 },
-      { x: 0, opacity: 1, duration: 0.7, ease: 'expo.out' },
-      '-=0.4'
-    );
-
-    // Line grow
-    tl.fromTo(
-      lineRef.current,
-      { height: 0 },
-      { height: 200, duration: 1.5, ease: 'expo.inOut' },
-      '-=0.8'
-    );
-
-    // Copyright fade
-    tl.fromTo(
-      copyrightRef.current,
-      { y: 20, opacity: 0 },
-      { y: 0, opacity: 1, duration: 0.5, ease: 'power2.out' },
-      '-=1'
-    );
-
-    // Scroll effects
-    const trigger1 = ScrollTrigger.create({
-      trigger: sectionRef.current,
-      start: 'top top',
-      end: '50% top',
-      scrub: 1,
-      onUpdate: (self) => {
-        if (imageRef.current) {
-          gsap.set(imageRef.current, {
-            y: `${self.progress * 45}%`,
-            opacity: 1 - self.progress * 0.65,
-          });
-        }
-      },
-    });
-    triggersRef.current.push(trigger1);
-
-    const trigger2 = ScrollTrigger.create({
-      trigger: sectionRef.current,
-      start: 'top top',
-      end: '30% top',
-      scrub: 1,
-      onUpdate: (self) => {
-        if (titleRef.current) {
-          gsap.set(titleRef.current, {
-            rotateX: -15 * self.progress,
-            z: -100 * self.progress,
-          });
-        }
-      },
-    });
-    triggersRef.current.push(trigger2);
-
-    const trigger3 = ScrollTrigger.create({
-      trigger: sectionRef.current,
-      start: '10% top',
-      end: '40% top',
-      scrub: 1,
-      onUpdate: (self) => {
-        if (subtitleRef.current) {
-          gsap.set(subtitleRef.current, {
-            opacity: 1 - self.progress,
-            y: -30 * self.progress,
-          });
-        }
-      },
-    });
-    triggersRef.current.push(trigger3);
-
-    return () => {
-      tl.kill();
-      triggersRef.current.forEach((t) => t.kill());
-      triggersRef.current = [];
-    };
-  }, [hasContent]);
-
-  if (!hasContent) return null;
-
-  const titleChars = heroConfig.title.split('');
-
-  return (
-    <section
-      ref={sectionRef}
-      id="hero"
-      className="relative h-screen w-full overflow-hidden perspective-container"
-      style={{ perspective: '1200px' }}
-    >
-      {/* Vignette overlay */}
-      <div
-        className="absolute inset-0 z-10 pointer-events-none"
-        style={{
-          background:
-            'radial-gradient(ellipse at center, transparent 40%, rgba(0,0,0,0.6) 100%)',
-        }}
-      />
-
-      {/* Main background image */}
-      <div
-        ref={imageRef}
-        className="absolute inset-0 z-0"
-        style={{
-          willChange: 'transform, opacity',
-        }}
-      >
-        <img
-          src={heroConfig.backgroundImage}
-          alt="Hero"
-          className="w-full h-full object-cover"
-          style={{ filter: 'brightness(0.9)' }}
-        />
-        {/* Chromatic aberration effect layers */}
-        <div
-          className="absolute inset-0 mix-blend-multiply opacity-50"
-          style={{
-            backgroundImage: `url(${heroConfig.backgroundImage})`,
-            backgroundSize: 'cover',
-            backgroundPosition: 'center',
-            transform: 'translateX(-2px)',
-            filter: 'url(#red-channel)',
-          }}
-        />
-      </div>
-
-      {/* Content container */}
-      <div
-        className="relative z-20 h-full w-full flex flex-col justify-center items-center px-8"
-        style={{ transformStyle: 'preserve-3d' }}
-      >
-        {/* Main title */}
-        <h1
-          ref={titleRef}
-          className="text-[120px] md:text-[168px] font-medium text-white tracking-tight mb-4 preserve-3d"
-          style={{
-            textShadow: '0 0 80px rgba(234, 0, 0, 0.3)',
-            willChange: 'transform',
-          }}
-        >
-          {titleChars.map((char, i) => (
-            <span
-              key={i}
-              className="char inline-block"
-              style={{
-                transform: `translateY(${(i % 2 === 0 ? -1 : 1) * 8}px)`,
-              }}
-            >
-              {char}
-            </span>
-          ))}
-        </h1>
-
-        {/* Subtitle */}
-        <p
-          ref={subtitleRef}
-          className="text-h3 font-extralight text-white/80 tracking-widest"
-          style={{ willChange: 'filter, opacity' }}
-        >
-          {heroConfig.subtitle}
-        </p>
-
-        {/* Decorative accent line */}
-        <div
-          className="absolute left-1/2 bottom-32 w-px bg-highlight z-30"
-          ref={lineRef}
-          style={{
-            transform: 'translateX(-50%)',
-            willChange: 'height',
-          }}
-        />
-      </div>
-
-      {/* Services label - vertical left */}
-      <div
-        ref={servicesRef}
-        className="absolute left-8 bottom-32 z-30 flex flex-col items-center gap-4"
-        style={{ writingMode: 'vertical-rl', textOrientation: 'mixed' }}
-      >
-        <span className="text-body-sm text-white/60 tracking-widest">
-          {heroConfig.servicesLabel}
-        </span>
-      </div>
-
-      {/* Copyright - bottom right */}
-      <div
-        ref={copyrightRef}
-        className="absolute right-8 bottom-8 z-30"
-      >
-        <span className="text-body-sm text-white/40">{heroConfig.copyright}</span>
-      </div>
-
-      {/* SVG filters for chromatic aberration */}
-      <svg className="absolute w-0 h-0">
-        <defs>
-          <filter id="red-channel">
-            <feColorMatrix
-              type="matrix"
-              values="1 0 0 0 0
-                      0 0 0 0 0
-                      0 0 0 0 0
-                      0 0 0 1 0"
-            />
-          </filter>
-          <filter id="blue-channel">
-            <feColorMatrix
-              type="matrix"
-              values="0 0 0 0 0
-                      0 0 0 0 0
-                      0 0 1 0 0
-                      0 0 0 1 0"
-            />
-          </filter>
-        </defs>
-      </svg>
-    </section>
-  );
-}
-```
-
-## `apps/morpheus-studio/src/sections/Pricing.tsx`
-
-```tsx
-import { useEffect, useRef, useState } from 'react';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { Check } from 'lucide-react';
-import { pricingConfig } from '../config';
-
-gsap.registerPlugin(ScrollTrigger);
-
-export function Pricing() {
-  const sectionRef = useRef<HTMLElement>(null);
-  const titleRef = useRef<HTMLHeadingElement>(null);
-  const subtitleRef = useRef<HTMLParagraphElement>(null);
-  const cardsRef = useRef<(HTMLDivElement | null)[]>([]);
-  const [animatedPrices, setAnimatedPrices] = useState<number[]>(
-    () => new Array(pricingConfig.plans.length).fill(0)
-  );
-  const triggersRef = useRef<ScrollTrigger[]>([]);
-  const plans = pricingConfig.plans;
-  const hasContent = Boolean(pricingConfig.title) && plans.length > 0;
-
-  useEffect(() => {
-    if (!hasContent) return;
-
-    const section = sectionRef.current;
-    if (!section) return;
-
-    const trigger = ScrollTrigger.create({
-      trigger: section,
-      start: 'top 80%',
-      onEnter: () => {
-        const tl = gsap.timeline();
-
-        // Title fade up
-        tl.fromTo(
-          titleRef.current,
-          { y: 40, opacity: 0 },
-          { y: 0, opacity: 1, duration: 0.7, ease: 'expo.out' }
-        );
-
-        // Subtitle
-        tl.fromTo(
-          subtitleRef.current,
-          { y: 20, opacity: 0 },
-          { y: 0, opacity: 1, duration: 0.5, ease: 'power2.out' },
-          '-=0.4'
-        );
-
-        // Cards 3D rotation entry
-        cardsRef.current.forEach((card, i) => {
-          if (card) {
-            const rotateStart = i === 0 ? -45 : i === 2 ? 45 : 0;
-            const translateX = i === 0 ? -100 : i === 2 ? 100 : 0;
-            const translateY = i === 1 ? 80 : 0;
-            const scaleStart = i === 1 ? 0.8 : 1;
-
-            tl.fromTo(
-              card,
-              {
-                rotateY: rotateStart,
-                x: translateX,
-                y: translateY,
-                scale: scaleStart,
-                opacity: 0,
-              },
-              {
-                rotateY: 0,
-                x: 0,
-                y: 0,
-                scale: 1,
-                opacity: 1,
-                duration: i === 1 ? 1.1 : 1,
-                ease: i === 1 ? 'back.out(1.7)' : 'expo.out',
-              },
-              i === 1 ? '-=0.7' : `-=${0.8 - i * 0.1}`
-            );
-
-            // Red accent line for featured
-            if (plans[i].featured) {
-              const accentLine = card.querySelector('.accent-line');
-              if (accentLine) {
-                tl.fromTo(
-                  accentLine,
-                  { width: 0 },
-                  { width: '100%', duration: 0.8, ease: 'expo.inOut' },
-                  '-=0.5'
-                );
-              }
-            }
-
-            // Features stagger
-            const features = card.querySelectorAll('.feature-item');
-            tl.fromTo(
-              features,
-              { x: -10, opacity: 0 },
-              {
-                x: 0,
-                opacity: 1,
-                duration: 0.4,
-                stagger: 0.05,
-                ease: 'power2.out',
-              },
-              '-=0.6'
-            );
-          }
-        });
-
-        // Animate price counters
-        plans.forEach((plan, i) => {
-          const obj = { value: 0 };
-          gsap.to(obj, {
-            value: plan.price,
-            duration: 1.2,
-            delay: 0.5,
-            ease: 'power2.out',
-            onUpdate: () => {
-              setAnimatedPrices((prev) => {
-                const newPrices = [...prev];
-                newPrices[i] = Math.round(obj.value);
-                return newPrices;
-              });
-            },
-          });
-        });
-      },
-      once: true,
-    });
-    triggersRef.current.push(trigger);
-
-    return () => {
-      triggersRef.current.forEach((t) => t.kill());
-      triggersRef.current = [];
-    };
-  }, [hasContent, plans]);
-
-  const handleCardHover = (index: number, isEntering: boolean) => {
-    const card = cardsRef.current[index];
-    if (!card) return;
-
-    if (isEntering) {
-      gsap.to(card, {
-        y: -10,
-        z: 30,
-        rotateY: 0,
-        boxShadow: '0 30px 60px rgba(0,0,0,0.4)',
-        duration: 0.4,
-        ease: 'expo.out',
-      });
-    } else {
-      gsap.to(card, {
-        y: 0,
-        z: 0,
-        rotateY: 0,
-        boxShadow: '0 10px 30px rgba(0,0,0,0.2)',
-        duration: 0.4,
-        ease: 'power2.out',
-      });
-    }
-  };
-
-  if (!hasContent) return null;
-
-  return (
-    <section
-      ref={sectionRef}
-      id="pricing"
-      className="relative py-32 px-8 lg:px-16 bg-black overflow-hidden"
-    >
-      <div className="max-w-6xl mx-auto">
-        {/* Header */}
-        <div className="text-center mb-16">
-          <h2
-            ref={titleRef}
-            className="text-h1 lg:text-display-xl text-white font-medium mb-4"
-          >
-            {pricingConfig.title}
-          </h2>
-          <p ref={subtitleRef} className="text-body-lg text-white/60">
-            {pricingConfig.subtitle}
-          </p>
-        </div>
-
-        {/* Pricing cards */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-8 items-stretch">
-          {plans.map((plan, index) => (
-            <div
-              key={plan.id}
-              ref={(el) => {
-                cardsRef.current[index] = el;
-              }}
-              className={`relative p-8 lg:p-10 preserve-3d transition-colors duration-300 ${
-                plan.featured
-                  ? 'bg-white text-black'
-                  : 'bg-dark-gray text-white hover:bg-dark-gray/80'
-              }`}
-              style={{
-                transformStyle: 'preserve-3d',
-                willChange: 'transform, box-shadow',
-              }}
-              onMouseEnter={() => handleCardHover(index, true)}
-              onMouseLeave={() => handleCardHover(index, false)}
-            >
-              {/* Featured accent line */}
-              {plan.featured && (
-                <div
-                  className="accent-line absolute top-0 left-0 h-1 bg-highlight"
-                  style={{ willChange: 'width' }}
-                />
-              )}
-
-              {/* Plan name */}
-              <h3
-                className={`text-h5 mb-6 ${
-                  plan.featured ? 'text-black' : 'text-white/80'
-                }`}
-              >
-                {plan.name}
-              </h3>
-
-              {/* Price */}
-              <div className="mb-8">
-                <span className="text-h4 lg:text-h3 font-medium tabular-nums">
-                  ${(animatedPrices[index] || 0).toLocaleString()}.00
-                </span>
-                <span
-                  className={`text-body ml-2 ${
-                    plan.featured ? 'text-black/60' : 'text-white/60'
-                  }`}
-                >
-                  / {plan.unit}
-                </span>
-              </div>
-
-              {/* Features */}
-              <ul className="space-y-4 mb-10">
-                {plan.features.map((feature, i) => (
-                  <li
-                    key={i}
-                    className={`feature-item flex items-center gap-3 text-body ${
-                      plan.featured ? 'text-black/70' : 'text-white/70'
-                    }`}
-                  >
-                    <Check
-                      className={`w-5 h-5 flex-shrink-0 ${
-                        plan.featured ? 'text-highlight' : 'text-highlight'
-                      }`}
-                    />
-                    {feature}
-                  </li>
-                ))}
-              </ul>
-
-              {/* CTA Button */}
-              <button
-                className={`w-full py-4 text-body font-medium transition-all duration-200 ${
-                  plan.featured
-                    ? 'bg-black text-white hover:bg-highlight'
-                    : 'border border-white/30 text-white hover:bg-white hover:text-black'
-                }`}
-              >
-                {pricingConfig.ctaButtonText}
-              </button>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-```
-
-## `apps/morpheus-studio/src/sections/Services.tsx`
-
-```tsx
-import { useEffect, useRef, useState } from 'react';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { servicesConfig } from '../config';
-
-gsap.registerPlugin(ScrollTrigger);
-
-export function Services() {
-  const sectionRef = useRef<HTMLElement>(null);
-  const titleRef = useRef<HTMLHeadingElement>(null);
-  const subtitleRef = useRef<HTMLParagraphElement>(null);
-  const itemsRef = useRef<(HTMLDivElement | null)[]>([]);
-  const imageRef = useRef<HTMLDivElement>(null);
-  const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const mousePos = useRef({ x: 0, y: 0 });
-  const triggersRef = useRef<ScrollTrigger[]>([]);
-  const hasContent = Boolean(servicesConfig.title) && servicesConfig.services.length > 0;
-
-  useEffect(() => {
-    if (!hasContent) return;
-    const section = sectionRef.current;
-    if (!section) return;
-
-    // Entry animation
-    const trigger = ScrollTrigger.create({
-      trigger: section,
-      start: 'top 80%',
-      onEnter: () => {
-        const tl = gsap.timeline();
-
-        // Title slide in
-        tl.fromTo(
-          titleRef.current,
-          { y: 60, opacity: 0, letterSpacing: '20px' },
-          {
-            y: 0,
-            opacity: 1,
-            letterSpacing: '0px',
-            duration: 0.8,
-            ease: 'expo.out',
-          }
-        );
-
-        // Subtitle blur
-        tl.fromTo(
-          subtitleRef.current,
-          { filter: 'blur(15px)', opacity: 0 },
-          { filter: 'blur(0)', opacity: 1, duration: 0.6, ease: 'power2.out' },
-          '-=0.4'
-        );
-
-        // Service items stagger
-        itemsRef.current.forEach((item, i) => {
-          if (item) {
-            const line = item.querySelector('.service-line');
-            const number = item.querySelector('.service-number');
-
-            tl.fromTo(
-              line,
-              { width: 0 },
-              { width: '100%', duration: 1, ease: 'expo.inOut' },
-              `-=${0.8 - i * 0.2}`
-            );
-
-            tl.fromTo(
-              number,
-              { scale: 0.5, opacity: 0 },
-              { scale: 1, opacity: 1, duration: 0.8, ease: 'elastic.out(1, 0.5)' },
-              `-=0.7`
-            );
-          }
-        });
-      },
-      once: true,
-    });
-    triggersRef.current.push(trigger);
-
-    return () => {
-      triggersRef.current.forEach((t) => t.kill());
-      triggersRef.current = [];
-    };
-  }, [hasContent]);
-
-  const handleMouseMove = (e: React.MouseEvent) => {
-    const section = sectionRef.current;
-    if (!section || !imageRef.current) return;
-
-    const rect = section.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    mousePos.current = { x, y };
-
-    gsap.to(imageRef.current, {
-      x: x - 150,
-      y: y - 200,
-      duration: 0.15,
-      ease: 'power2.out',
-    });
-  };
-
-  const handleItemEnter = (index: number) => {
-    setActiveIndex(index);
-    if (imageRef.current) {
-      gsap.to(imageRef.current, {
-        opacity: 1,
-        scale: 1,
-        duration: 0.6,
-        ease: 'expo.out',
-      });
-    }
-  };
-
-  const handleItemLeave = () => {
-    setActiveIndex(null);
-    if (imageRef.current) {
-      gsap.to(imageRef.current, {
-        opacity: 0,
-        scale: 0.9,
-        duration: 0.4,
-        ease: 'power2.out',
-      });
-    }
-  };
-
-  const services = servicesConfig.services;
-
-  if (!hasContent) return null;
-
-  return (
-    <section
-      ref={sectionRef}
-      id="services"
-      className="relative py-32 px-8 lg:px-16 bg-black overflow-hidden"
-      onMouseMove={handleMouseMove}
-    >
-      {/* Floating image preview */}
-      <div
-        ref={imageRef}
-        className="fixed pointer-events-none z-50 w-[300px] h-[400px] opacity-0"
-        style={{
-          willChange: 'transform, opacity',
-        }}
-      >
-        {activeIndex !== null && (
-          <img
-            src={services[activeIndex].image}
-            alt={services[activeIndex].title}
-            className="w-full h-full object-cover"
-          />
-        )}
-      </div>
-
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="mb-20">
-          <h2
-            ref={titleRef}
-            className="text-h1 lg:text-display-xl text-white font-medium mb-6"
-          >
-            {servicesConfig.title}
-          </h2>
-          <p
-            ref={subtitleRef}
-            className="text-body-lg text-white/60 max-w-2xl"
-          >
-            {servicesConfig.subtitle}
-          </p>
-        </div>
-
-        {/* Services list */}
-        <div className="space-y-0">
-          {services.map((service, index) => (
-            <div
-              key={service.id}
-              ref={(el) => {
-                itemsRef.current[index] = el;
-              }}
-              className="group relative"
-              onMouseEnter={() => handleItemEnter(index)}
-              onMouseLeave={handleItemLeave}
-            >
-              {/* Top border line */}
-              <div
-                className="service-line h-px bg-white/20 group-hover:bg-highlight transition-colors duration-300"
-                style={{ willChange: 'width' }}
-              />
-
-              {/* Content */}
-              <div className="py-8 lg:py-12 flex items-center justify-between cursor-pointer">
-                <div className="flex items-center gap-8 lg:gap-16">
-                  {/* Number */}
-                  <span
-                    className="service-number text-h5 lg:text-h4 text-white/30 font-light group-hover:text-highlight group-hover:scale-110 transition-all duration-300"
-                    style={{ willChange: 'transform, color' }}
-                  >
-                    [{service.id}]
-                  </span>
-
-                  {/* Title */}
-                  <h3
-                    className={`text-h3 lg:text-h2 text-white font-normal transition-all duration-400 ${
-                      activeIndex !== null && activeIndex !== index
-                        ? 'opacity-30'
-                        : 'opacity-100'
-                    } ${
-                      activeIndex === index
-                        ? 'text-shadow-glow'
-                        : ''
-                    }`}
-                    style={{
-                      textShadow:
-                        activeIndex === index
-                          ? '0 0 30px rgba(255,255,255,0.3)'
-                          : 'none',
-                    }}
-                  >
-                    {service.title}
-                  </h3>
-                </div>
-
-                {/* Description */}
-                <p
-                  className={`hidden lg:block text-body text-white/40 max-w-xs text-right transition-opacity duration-300 ${
-                    activeIndex !== null && activeIndex !== index
-                      ? 'opacity-30'
-                      : 'opacity-100'
-                  }`}
-                >
-                  {service.description}
-                </p>
-              </div>
-
-              {/* Bottom border for last item */}
-              {index === services.length - 1 && (
-                <div className="service-line h-px bg-white/20" />
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-```
-
-## `apps/morpheus-studio/src/sections/Testimonials.tsx`
-
-```tsx
-import { useEffect, useRef } from 'react';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { Quote } from 'lucide-react';
-import { testimonialsConfig } from '../config';
-
-gsap.registerPlugin(ScrollTrigger);
-
-export function Testimonials() {
-  const sectionRef = useRef<HTMLElement>(null);
-  const titleRef = useRef<HTMLHeadingElement>(null);
-  const cardsRef = useRef<(HTMLDivElement | null)[]>([]);
-  const triggersRef = useRef<ScrollTrigger[]>([]);
-  const hasContent = Boolean(testimonialsConfig.title) && testimonialsConfig.testimonials.length > 0;
-
-  useEffect(() => {
-    if (!hasContent) return;
-    const section = sectionRef.current;
-    if (!section) return;
-
-    // Entry animation
-    const trigger = ScrollTrigger.create({
-      trigger: section,
-      start: 'top 80%',
-      onEnter: () => {
-        const tl = gsap.timeline();
-
-        // Title letter expand
-        tl.fromTo(
-          titleRef.current,
-          { letterSpacing: '10px', opacity: 0 },
-          { letterSpacing: '0px', opacity: 1, duration: 0.8, ease: 'expo.out' }
-        );
-
-        // Cards 3D rise
-        cardsRef.current.forEach((card, i) => {
-          if (card) {
-            tl.fromTo(
-              card,
-              {
-                y: 100,
-                z: -50,
-                rotateX: 15,
-                opacity: 0,
-              },
-              {
-                y: 0,
-                z: 0,
-                rotateX: 0,
-                opacity: 1,
-                duration: 1,
-                ease: 'expo.out',
-              },
-              `-=${0.8 - i * 0.2}`
-            );
-
-            // Avatar pop
-            const avatar = card.querySelector('.avatar');
-            if (avatar) {
-              tl.fromTo(
-                avatar,
-                { scale: 0 },
-                {
-                  scale: 1,
-                  duration: 0.5,
-                  ease: 'elastic.out(1, 0.5)',
-                },
-                '-=0.7'
-              );
-            }
-
-            // Quote mark fade
-            const quoteMark = card.querySelector('.quote-mark');
-            if (quoteMark) {
-              tl.fromTo(
-                quoteMark,
-                { scale: 0.5, opacity: 0 },
-                { scale: 1, opacity: 0.3, duration: 0.4, ease: 'power2.out' },
-                '-=0.4'
-              );
-            }
-          }
-        });
-      },
-      once: true,
-    });
-    triggersRef.current.push(trigger);
-
-    // Sticky card stacking scroll effect
-    const scrollTrigger = ScrollTrigger.create({
-      trigger: section,
-      start: 'top 20%',
-      end: 'bottom bottom',
-      scrub: 1,
-      onUpdate: (self) => {
-        cardsRef.current.forEach((card, i) => {
-          if (card) {
-            const progress = Math.min(1, Math.max(0, self.progress * 3 - i * 0.3));
-            const shadow = 10 + progress * 20;
-            const scale = 1 + progress * 0.02;
-
-            gsap.set(card, {
-              boxShadow: `0 ${shadow}px ${shadow * 2}px rgba(0,0,0,${0.2 + progress * 0.2})`,
-              scale: scale,
-            });
-          }
-        });
-      },
-    });
-    triggersRef.current.push(scrollTrigger);
-
-    return () => {
-      triggersRef.current.forEach((t) => t.kill());
-      triggersRef.current = [];
-    };
-  }, [hasContent]);
-
-  if (!hasContent) return null;
-
-  return (
-    <section
-      ref={sectionRef}
-      id="testimonials"
-      className="relative py-32 px-8 lg:px-16 bg-gradient-to-b from-dark-gray to-black overflow-hidden"
-      style={{ perspective: '1200px' }}
-    >
-      <div className="max-w-6xl mx-auto">
-        {/* Section title */}
-        <h2
-          ref={titleRef}
-          className="text-h1 lg:text-display-xl text-white font-medium text-center mb-20"
-        >
-          {testimonialsConfig.title}
-        </h2>
-
-        {/* Testimonial cards */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {testimonialsConfig.testimonials.map((testimonial, index) => (
-            <div
-              key={testimonial.id}
-              ref={(el) => {
-                cardsRef.current[index] = el;
-              }}
-              className="relative bg-dark-gray/50 backdrop-blur-sm p-8 lg:p-10 group hover:bg-dark-gray/70 transition-colors duration-300 preserve-3d"
-              style={{
-                transform: `rotateY(${(index - 1) * 5}deg)`,
-                transformStyle: 'preserve-3d',
-                willChange: 'transform, box-shadow',
-              }}
-            >
-              {/* Quote mark */}
-              <Quote className="quote-mark absolute top-6 right-6 w-12 h-12 text-white opacity-10" />
-
-              {/* Quote text */}
-              <p className="text-body-lg text-white/80 leading-relaxed mb-8 relative z-10">
-                "{testimonial.quote}"
-              </p>
-
-              {/* Author */}
-              <div className="flex items-center gap-4">
-                {/* Avatar */}
-                <div className="avatar w-14 h-14 rounded-full overflow-hidden border-2 border-highlight/30 flex-shrink-0">
-                  <img
-                    src={testimonial.image}
-                    alt={testimonial.name}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-
-                {/* Info */}
-                <div>
-                  <h4 className="text-body text-white font-medium">
-                    {testimonial.name}
-                  </h4>
-                  <p className="text-body-sm text-white/50">
-                    {testimonial.title}
-                  </p>
-                </div>
-              </div>
-
-              {/* Hover glow */}
-              <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none">
-                <div className="absolute inset-0 bg-gradient-to-br from-highlight/5 to-transparent" />
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-```
-
-## `apps/morpheus-studio/src/sections/Works.tsx`
-
-```tsx
-import { useEffect, useRef, useState } from 'react';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { ArrowUpRight } from 'lucide-react';
-import { worksConfig } from '../config';
-
-gsap.registerPlugin(ScrollTrigger);
-
-export function Works() {
-  const sectionRef = useRef<HTMLElement>(null);
-  const titleRef = useRef<HTMLHeadingElement>(null);
-  const subtitleRef = useRef<HTMLParagraphElement>(null);
-  const cardsRef = useRef<(HTMLDivElement | null)[]>([]);
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
-  const triggersRef = useRef<ScrollTrigger[]>([]);
-  const hasContent = Boolean(worksConfig.title) && worksConfig.projects.length > 0;
-
-  useEffect(() => {
-    if (!hasContent) return;
-    const section = sectionRef.current;
-    if (!section) return;
-
-    // Entry animation
-    const trigger = ScrollTrigger.create({
-      trigger: section,
-      start: 'top 80%',
-      onEnter: () => {
-        const tl = gsap.timeline();
-
-        // Title letter animation
-        if (titleRef.current) {
-          const chars = titleRef.current.querySelectorAll('.char');
-          tl.fromTo(
-            chars,
-            { scale: 0, opacity: 0 },
-            {
-              scale: 1,
-              opacity: 1,
-              duration: 0.6,
-              stagger: 0.08,
-              ease: 'elastic.out(1, 0.5)',
-            }
-          );
-        }
-
-        // Subtitle
-        tl.fromTo(
-          subtitleRef.current,
-          { y: 20, opacity: 0 },
-          { y: 0, opacity: 1, duration: 0.6, ease: 'power2.out' },
-          '-=0.3'
-        );
-
-        // Cards 3D flip
-        cardsRef.current.forEach((card, i) => {
-          if (card) {
-            tl.fromTo(
-              card,
-              { rotateY: i % 2 === 0 ? -180 : 180, opacity: 0 },
-              {
-                rotateY: 0,
-                opacity: 1,
-                duration: 1,
-                ease: 'expo.out',
-              },
-              `-=${0.85 - i * 0.15}`
-            );
-          }
-        });
-      },
-      once: true,
-    });
-    triggersRef.current.push(trigger);
-
-    // Scroll depth effect
-    const scrollTrigger = ScrollTrigger.create({
-      trigger: section,
-      start: 'top bottom',
-      end: 'bottom top',
-      scrub: 1,
-      onUpdate: (self) => {
-        cardsRef.current.forEach((card, i) => {
-          if (card) {
-            const depth = -50 + self.progress * 100;
-            gsap.set(card, {
-              z: depth * (i % 2 === 0 ? 1 : -1) * 0.5,
-            });
-          }
-        });
-      },
-    });
-    triggersRef.current.push(scrollTrigger);
-
-    return () => {
-      triggersRef.current.forEach((t) => t.kill());
-      triggersRef.current = [];
-    };
-  }, [hasContent]);
-
-  const handleMouseMove = (
-    e: React.MouseEvent<HTMLDivElement>,
-    index: number
-  ) => {
-    const card = cardsRef.current[index];
-    if (!card) return;
-
-    const rect = card.getBoundingClientRect();
-    const x = (e.clientX - rect.left) / rect.width - 0.5;
-    const y = (e.clientY - rect.top) / rect.height - 0.5;
-
-    gsap.to(card, {
-      rotateX: -y * 10,
-      rotateY: x * 16,
-      duration: 0.1,
-      ease: 'none',
-    });
-  };
-
-  const handleMouseLeave = (index: number) => {
-    const card = cardsRef.current[index];
-    if (!card) return;
-
-    gsap.to(card, {
-      rotateX: 0,
-      rotateY: 0,
-      duration: 0.4,
-      ease: 'expo.out',
-    });
-    setHoveredIndex(null);
-  };
-
-  const titleChars = worksConfig.title.split('');
-
-  if (!hasContent) return null;
-
-  return (
-    <section
-      ref={sectionRef}
-      id="works"
-      className="relative py-32 px-8 lg:px-16 bg-white overflow-hidden"
-      style={{ perspective: '1200px' }}
-    >
-      {/* Header */}
-      <div className="max-w-7xl mx-auto mb-16">
-        <h2
-          ref={titleRef}
-          className="text-h1 lg:text-display-xl text-black font-medium mb-6"
-        >
-          {titleChars.map((char, i) => (
-            <span key={i} className="char inline-block">
-              {char}
-            </span>
-          ))}
-        </h2>
-        <p
-          ref={subtitleRef}
-          className="text-body-lg text-black/60 max-w-2xl"
-        >
-          {worksConfig.subtitle}
-        </p>
-      </div>
-
-      {/* Projects Grid - Scattered mosaic */}
-      <div className="max-w-7xl mx-auto">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 lg:gap-12">
-          {worksConfig.projects.map((project, index) => (
-            <div
-              key={project.id}
-              ref={(el) => {
-                cardsRef.current[index] = el;
-              }}
-              className={`relative group cursor-pointer preserve-3d ${
-                index === 0 ? 'md:col-span-1 md:row-span-1' : ''
-              } ${index % 2 === 0 ? 'md:-translate-y-8' : 'md:translate-y-8'}`}
-              style={{
-                transformStyle: 'preserve-3d',
-                willChange: 'transform',
-                transform:
-                  hoveredIndex !== null && hoveredIndex !== index
-                    ? `translateX(${(index - hoveredIndex) * 15}px)`
-                    : 'translateX(0)',
-                transition:
-                  hoveredIndex !== null
-                    ? 'transform 0.4s cubic-bezier(0.16, 1, 0.3, 1)'
-                    : 'none',
-              }}
-              onMouseMove={(e) => handleMouseMove(e, index)}
-              onMouseEnter={() => setHoveredIndex(index)}
-              onMouseLeave={() => handleMouseLeave(index)}
-            >
-              {/* Card content */}
-              <div className="relative aspect-[3/4] overflow-hidden bg-dark-gray">
-                <img
-                  src={project.image}
-                  alt={project.title}
-                  className="w-full h-full object-cover transition-all duration-600 group-hover:scale-110 group-hover:brightness-110"
-                />
-
-                {/* Overlay */}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-80 group-hover:opacity-90 transition-opacity duration-300" />
-
-                {/* Content */}
-                <div className="absolute bottom-0 left-0 right-0 p-6 lg:p-8">
-                  <p className="text-body-sm text-white/60 mb-2 group-hover:text-highlight transition-colors duration-300">
-                    {project.category}
-                  </p>
-                  <h3 className="text-h4 lg:text-h3 text-white font-medium group-hover:-translate-y-1 transition-transform duration-300">
-                    {project.title}
-                  </h3>
-                </div>
-
-                {/* Arrow icon */}
-                <div className="absolute top-6 right-6">
-                  <div className="w-12 h-12 rounded-full bg-white/10 backdrop-blur-sm flex items-center justify-center group-hover:bg-highlight group-hover:scale-115 transition-all duration-300">
-                    <ArrowUpRight className="w-5 h-5 text-white group-hover:translate-x-1 group-hover:-translate-y-1 transition-transform duration-300" />
-                  </div>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Decorative elements */}
-      <div className="absolute top-20 left-0 w-32 h-32 bg-highlight/5 -translate-x-1/2" />
-      <div className="absolute bottom-20 right-0 w-48 h-48 bg-black/5 translate-x-1/3" />
-    </section>
-  );
-}
 ```
 
 ## `apps/morpheus-studio/src/services/api.ts`
@@ -72558,6 +60877,32 @@ async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<Workspac
   };
 }
 
+type WorkspaceMutationResponse<T = unknown> = WorkspaceSnapshot & {
+  result?: T;
+  results?: T[];
+  cancelledJobs?: string[];
+};
+
+type EntityMutationResponse = WorkspaceMutationResponse<Entity>;
+type EntityUploadResponse = WorkspaceMutationResponse<{ imageUrl: string }>;
+type StoryboardListMutationResponse = WorkspaceMutationResponse<StoryboardFrame>;
+type StoryboardUploadResponse = WorkspaceMutationResponse<{ imageUrl: string }>;
+type TimelineMutationResponse = WorkspaceMutationResponse<TimelineFrame>;
+type TimelineListMutationResponse = WorkspaceMutationResponse<TimelineFrame>;
+type DialogueMutationResponse = WorkspaceMutationResponse<DialogueBlock>;
+type OkMutationResponse = WorkspaceMutationResponse<{ ok: boolean }>;
+
+async function normalizeWorkspaceMutation<T = unknown>(
+  response: Promise<WorkspaceMutationResponse<T>>,
+): Promise<WorkspaceMutationResponse<T>> {
+  const payload = await response;
+  const normalized = await normalizeWorkspace(payload);
+  return {
+    ...payload,
+    ...normalized,
+  };
+}
+
 // ============================================================================
 // Projects API
 // ============================================================================
@@ -72604,15 +60949,6 @@ export const WorkspaceAPI = {
     fetchApi(`/api/projects/${projectId}/diagnostics`),
   greenlight: (projectId: string): Promise<Record<string, unknown>> =>
     fetchApi(`/api/projects/${projectId}/greenlight`),
-  // Compatibility endpoint. The simplified manifest schema writes canonical
-  // fields directly in Stage 1, so the old schema lift is now a no-op.
-  refreshSchema: (projectId: string): Promise<{
-    applied: boolean;
-    counts?: { cast?: number; locations?: number; props?: number };
-    total?: number;
-    reason?: string;
-  }> =>
-    fetchApi(`/api/projects/${projectId}/schema/refresh`, { method: 'POST' }),
 };
 
 // ============================================================================
@@ -72731,35 +61067,42 @@ export const EntitiesAPI = {
     normalizeEntityAsync(await fetchApi<Entity>(`/api/projects/${projectId}/entities/${entityId}`)),
 
   // POST /api/projects/:id/entities - Create entity
-  create: (projectId: string, data: Omit<Entity, 'id' | 'status'>): Promise<Entity> =>
-    fetchApi<Entity>(`/api/projects/${projectId}/entities`, {
+  create: (projectId: string, data: Omit<Entity, 'id' | 'status'>): Promise<EntityMutationResponse> =>
+    normalizeWorkspaceMutation<Entity>(fetchApi<EntityMutationResponse>(`/api/projects/${projectId}/entities`, {
       method: 'POST',
       body: JSON.stringify(data),
-    }).then(normalizeEntityAsync),
+    })),
 
   // PUT /api/projects/:id/entities/:entityId - Update entity
-  update: (projectId: string, entityId: string, data: Partial<Entity>): Promise<Entity> =>
-    fetchApi<Entity>(`/api/projects/${projectId}/entities/${entityId}`, {
+  update: (projectId: string, entityId: string, data: Partial<Entity>): Promise<EntityMutationResponse> =>
+    normalizeWorkspaceMutation<Entity>(fetchApi<EntityMutationResponse>(`/api/projects/${projectId}/entities/${entityId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
-    }).then(normalizeEntityAsync),
+    })),
 
   // DELETE /api/projects/:id/entities/:entityId - Delete entity
-  delete: (projectId: string, entityId: string): Promise<void> =>
-    fetchApi(`/api/projects/${projectId}/entities/${entityId}`, { method: 'DELETE' }),
+  delete: (projectId: string, entityId: string): Promise<OkMutationResponse> =>
+    normalizeWorkspaceMutation<{ ok: boolean }>(
+      fetchApi<OkMutationResponse>(`/api/projects/${projectId}/entities/${entityId}`, { method: 'DELETE' }),
+    ),
 
   // POST /api/projects/:id/entities/:entityId/upload - Upload entity image
-  uploadImage: (projectId: string, entityId: string, file: File, label?: string): Promise<{ imageUrl: string }> => {
+  uploadImage: (projectId: string, entityId: string, file: File, label?: string): Promise<EntityUploadResponse> => {
     const formData = new FormData();
     formData.append('image', file);
     if (label?.trim()) {
       formData.append('label', label.trim());
     }
-    return fetchApi<{ imageUrl: string }>(`/api/projects/${projectId}/entities/${entityId}/upload`, {
+    return normalizeWorkspaceMutation<{ imageUrl: string }>(fetchApi<EntityUploadResponse>(`/api/projects/${projectId}/entities/${entityId}/upload`, {
       method: 'POST',
       body: formData,
       headers: {},
-    }).then((result) => ({ imageUrl: normalizeAssetUrl(result.imageUrl) || result.imageUrl }));
+    })).then((snapshot) => ({
+      ...snapshot,
+      result: snapshot.result
+        ? { ...snapshot.result, imageUrl: normalizeAssetUrl(snapshot.result.imageUrl) || snapshot.result.imageUrl }
+        : snapshot.result,
+    }));
   },
 
   // POST /api/projects/:id/entities/:entityId/generate - Generate AI image
@@ -72799,13 +61142,16 @@ export const StoryboardAPI = {
     Promise.all((await fetchApi<StoryboardFrame[]>(`/api/projects/${projectId}/storyboard`)).map(normalizeStoryboardFrameAsync)),
 
   // POST /api/projects/:id/storyboard/generate - Generate storyboard from skeleton
-  generate: (projectId: string): Promise<StoryboardFrame[]> =>
-    fetchApi<StoryboardFrame[]>(`/api/projects/${projectId}/storyboard/generate`, { method: 'POST' })
-      .then((frames) => Promise.all(frames.map(normalizeStoryboardFrameAsync))),
+  generate: (projectId: string): Promise<StoryboardListMutationResponse> =>
+    normalizeWorkspaceMutation<StoryboardFrame>(
+      fetchApi<StoryboardListMutationResponse>(`/api/projects/${projectId}/storyboard/generate`, { method: 'POST' }),
+    ),
 
   // POST /api/projects/:id/storyboard/approve - Approve storyboard
-  approve: (projectId: string): Promise<void> =>
-    fetchApi(`/api/projects/${projectId}/storyboard/approve`, { method: 'POST' }),
+  approve: (projectId: string): Promise<StoryboardListMutationResponse> =>
+    normalizeWorkspaceMutation<StoryboardFrame>(
+      fetchApi<StoryboardListMutationResponse>(`/api/projects/${projectId}/storyboard/approve`, { method: 'POST' }),
+    ),
 
   // PUT /api/projects/:id/storyboard/:frameId - Update frame
   updateFrame: (projectId: string, frameId: string, data: {
@@ -72822,14 +61168,19 @@ export const StoryboardAPI = {
     fetchApi<StoryboardFrame>(`/api/projects/${projectId}/storyboard/${frameId}/regenerate`, { method: 'POST' }).then(normalizeStoryboardFrameAsync),
 
   // POST /api/projects/:id/storyboard/:frameId/upload - Upload custom storyboard
-  uploadFrame: (projectId: string, frameId: string, file: File): Promise<{ imageUrl: string }> => {
+  uploadFrame: (projectId: string, frameId: string, file: File): Promise<StoryboardUploadResponse> => {
     const formData = new FormData();
     formData.append('image', file);
-    return fetchApi<{ imageUrl: string }>(`/api/projects/${projectId}/storyboard/${frameId}/upload`, {
+    return normalizeWorkspaceMutation<{ imageUrl: string }>(fetchApi<StoryboardUploadResponse>(`/api/projects/${projectId}/storyboard/${frameId}/upload`, {
       method: 'POST',
       body: formData,
       headers: {},
-    }).then((result) => ({ imageUrl: normalizeAssetUrl(result.imageUrl) || result.imageUrl }));
+    })).then((snapshot) => ({
+      ...snapshot,
+      result: snapshot.result
+        ? { ...snapshot.result, imageUrl: normalizeAssetUrl(snapshot.result.imageUrl) || snapshot.result.imageUrl }
+        : snapshot.result,
+    }));
   },
 };
 
@@ -72853,13 +61204,16 @@ export const TimelineAPI = {
     fetchApi(`/api/projects/${projectId}/timeline/dialogue`),
 
   // POST /api/projects/:id/timeline/generate - Generate frames from storyboard
-  generate: (projectId: string): Promise<TimelineFrame[]> =>
-    fetchApi<TimelineFrame[]>(`/api/projects/${projectId}/timeline/generate`, { method: 'POST' })
-      .then((frames) => Promise.all(frames.map(normalizeTimelineFrameAsync))),
+  generate: (projectId: string): Promise<TimelineListMutationResponse> =>
+    normalizeWorkspaceMutation<TimelineFrame>(
+      fetchApi<TimelineListMutationResponse>(`/api/projects/${projectId}/timeline/generate`, { method: 'POST' }),
+    ),
 
   // POST /api/projects/:id/timeline/approve - Approve timeline
-  approve: (projectId: string): Promise<void> =>
-    fetchApi(`/api/projects/${projectId}/timeline/approve`, { method: 'POST' }),
+  approve: (projectId: string): Promise<TimelineListMutationResponse> =>
+    normalizeWorkspaceMutation<TimelineFrame>(
+      fetchApi<TimelineListMutationResponse>(`/api/projects/${projectId}/timeline/approve`, { method: 'POST' }),
+    ),
 
   // PUT /api/projects/:id/timeline/:frameId - Update frame
   updateFrame: (projectId: string, frameId: string, data: {
@@ -72868,43 +61222,52 @@ export const TimelineAPI = {
     dialogueId?: string;
     trimStart?: number;
     trimEnd?: number;
-  }): Promise<TimelineFrame> =>
-    fetchApi<TimelineFrame>(`/api/projects/${projectId}/timeline/${frameId}`, {
+  }): Promise<TimelineMutationResponse> =>
+    normalizeWorkspaceMutation<TimelineFrame>(fetchApi<TimelineMutationResponse>(`/api/projects/${projectId}/timeline/${frameId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
-    }).then(normalizeTimelineFrameAsync),
+    })),
 
   // POST /api/projects/:id/timeline/:frameId/upload - Upload custom frame image
-  uploadFrame: (projectId: string, frameId: string, file: File): Promise<{ imageUrl: string }> => {
+  uploadFrame: (projectId: string, frameId: string, file: File): Promise<WorkspaceMutationResponse<{ imageUrl: string }>> => {
     const formData = new FormData();
     formData.append('image', file);
-    return fetchApi<{ imageUrl: string }>(`/api/projects/${projectId}/timeline/${frameId}/upload`, {
+    return normalizeWorkspaceMutation<{ imageUrl: string }>(fetchApi<WorkspaceMutationResponse<{ imageUrl: string }>>(`/api/projects/${projectId}/timeline/${frameId}/upload`, {
       method: 'POST',
       body: formData,
-    }).then((result) => ({ imageUrl: normalizeAssetUrl(result.imageUrl) || result.imageUrl }));
+    })).then((snapshot) => ({
+      ...snapshot,
+      result: snapshot.result
+        ? { ...snapshot.result, imageUrl: normalizeAssetUrl(snapshot.result.imageUrl) || snapshot.result.imageUrl }
+        : snapshot.result,
+    }));
   },
 
   // POST /api/projects/:id/timeline/:frameId/regenerate - Regenerate frame
-  regenerateFrame: (projectId: string, frameId: string): Promise<TimelineFrame> =>
-    fetchApi<TimelineFrame>(`/api/projects/${projectId}/timeline/${frameId}/regenerate`, { method: 'POST' }).then(normalizeTimelineFrameAsync),
+  regenerateFrame: (projectId: string, frameId: string): Promise<TimelineMutationResponse> =>
+    normalizeWorkspaceMutation<TimelineFrame>(
+      fetchApi<TimelineMutationResponse>(`/api/projects/${projectId}/timeline/${frameId}/regenerate`, { method: 'POST' }),
+    ),
 
   // POST /api/projects/:id/timeline/:frameId/edit - Edit frame image via nano-banana
-  editFrame: (projectId: string, frameId: string, prompt: string): Promise<TimelineFrame> =>
-    fetchApi<TimelineFrame>(`/api/projects/${projectId}/timeline/${frameId}/edit`, {
+  editFrame: (projectId: string, frameId: string, prompt: string): Promise<TimelineMutationResponse> =>
+    normalizeWorkspaceMutation<TimelineFrame>(fetchApi<TimelineMutationResponse>(`/api/projects/${projectId}/timeline/${frameId}/edit`, {
       method: 'POST',
       body: JSON.stringify({ prompt }),
-    }).then(normalizeTimelineFrameAsync),
+    })),
 
   // DELETE /api/projects/:id/timeline/:frameId - Remove frame
-  removeFrame: (projectId: string, frameId: string): Promise<void> =>
-    fetchApi(`/api/projects/${projectId}/timeline/${frameId}`, { method: 'DELETE' }),
+  removeFrame: (projectId: string, frameId: string): Promise<OkMutationResponse> =>
+    normalizeWorkspaceMutation<{ ok: boolean }>(
+      fetchApi<OkMutationResponse>(`/api/projects/${projectId}/timeline/${frameId}`, { method: 'DELETE' }),
+    ),
 
   // POST /api/projects/:id/timeline/:frameId/expand - Expand frame
-  expandFrame: (projectId: string, frameId: string, direction: 'before' | 'after'): Promise<TimelineFrame[]> =>
-    fetchApi<TimelineFrame[]>(`/api/projects/${projectId}/timeline/${frameId}/expand`, {
+  expandFrame: (projectId: string, frameId: string, direction: 'before' | 'after'): Promise<TimelineListMutationResponse> =>
+    normalizeWorkspaceMutation<TimelineFrame>(fetchApi<TimelineListMutationResponse>(`/api/projects/${projectId}/timeline/${frameId}/expand`, {
       method: 'POST',
       body: JSON.stringify({ direction }),
-    }).then((frames) => Promise.all(frames.map(normalizeTimelineFrameAsync))),
+    })),
 
   // PUT /api/projects/:id/timeline/dialogue/:dialogueId - Update dialogue
   updateDialogue: (projectId: string, dialogueId: string, data: {
@@ -72913,11 +61276,11 @@ export const TimelineAPI = {
     startFrame?: number;
     endFrame?: number;
     duration?: number;
-  }): Promise<DialogueBlock> =>
-    fetchApi(`/api/projects/${projectId}/timeline/dialogue/${dialogueId}`, {
+  }): Promise<DialogueMutationResponse> =>
+    normalizeWorkspaceMutation<DialogueBlock>(fetchApi<DialogueMutationResponse>(`/api/projects/${projectId}/timeline/dialogue/${dialogueId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
-    }),
+    })),
 };
 
 // ============================================================================
@@ -73817,7 +62180,10 @@ import type {
   SelectedItem,
   AgentFocusItem,
   WorkflowState,
+  WorkspaceSnapshot,
 } from '../types';
+
+type WorkspaceHydrationInput = WorkspaceSnapshot & { workers?: WorkerStatus[] };
 
 interface MorpheusState {
   // Navigation
@@ -73928,35 +62294,7 @@ interface MorpheusState {
   // Mirrors the backend's WorkspaceSnapshot.pipelineBlocked field — see
   // workspace_api.derive_pipeline_blocked. Null when the pipeline isn't blocked.
   pipelineBlocked: import('../types').PipelineBlockedRecord | null;
-  // Mirrors WorkspaceSnapshot.schemaUpdate. Null/{stale:false} when the
-  // graph is on-spec; carries counts + summary when fields exist in the
-  // outline but haven't been lifted onto the structured nodes (AUDIT-2).
-  schemaUpdate: import('../types').SchemaUpdateRecord | null;
-  hydrateWorkspace: (snapshot: {
-    project: Project;
-    creativeConcept: CreativeConcept;
-    skeletonPlan: SkeletonPlan;
-    scriptText: string;
-    entities: Entity[];
-    storyboardFrames: StoryboardFrame[];
-    timelineFrames: TimelineFrame[];
-    dialogueBlocks: DialogueBlock[];
-    workers?: WorkerStatus[];
-    messages?: AgentMessage[];
-    workflow?: WorkflowState;
-    pipelineBlocked?: import('../types').PipelineBlockedRecord | null;
-    schemaUpdate?: import('../types').SchemaUpdateRecord | null;
-    reports?: {
-      projectReport?: string | null;
-      videoPromptProjection?: string | null;
-      finalExport?: string | null;
-      projectCover?: string | null;
-      projectCoverSummary?: string | null;
-      projectCoverMeta?: string | null;
-      greenlightReport?: string | null;
-      uiPhaseReport?: string | null;
-    };
-  }) => void;
+  hydrateWorkspace: (snapshot: WorkspaceHydrationInput) => void;
 
   // UI State
   isChatOpen: boolean;
@@ -74263,7 +62601,6 @@ export const useMorpheusStore = create<MorpheusState>()(
       workflow: { approvals: {}, changeRequests: [] },
       setWorkflow: (workflow) => set({ workflow }),
       pipelineBlocked: null,
-      schemaUpdate: null,
       reports: {},
       hydrateWorkspace: (snapshot) => {
         set((state) => ({
@@ -74309,10 +62646,6 @@ export const useMorpheusStore = create<MorpheusState>()(
             snapshot.pipelineBlocked === undefined
               ? state.pipelineBlocked
               : snapshot.pipelineBlocked,
-          schemaUpdate:
-            snapshot.schemaUpdate === undefined
-              ? state.schemaUpdate
-              : snapshot.schemaUpdate,
           reports: snapshot.reports || {},
         }));
         // Fire a background preload pass for every entity/storyboard/timeline
@@ -75169,18 +63502,6 @@ export interface PipelineBlockedRecord {
   source?: 'manifest' | 'inferred_from_artifacts';
 }
 
-// AUDIT-2 follow-up: surfaces stale-schema state so the studio can render
-// an Update notification when era + cultural_grounding (or future schema
-// additions) exist in outline_skeleton.md but haven't been lifted onto the
-// structured graph nodes. The user has no shell access — the Update button
-// hits POST /api/projects/{id}/schema/refresh to apply server-side.
-export interface SchemaUpdateRecord {
-  stale: boolean;
-  kinds?: string[];
-  counts?: { cast?: number; locations?: number; props?: number };
-  summary?: string;
-}
-
 export interface WorkspaceSnapshot {
   project: Project;
   creativeConcept: CreativeConcept;
@@ -75194,7 +63515,6 @@ export interface WorkspaceSnapshot {
   messages: AgentMessage[];
   workflow?: WorkflowState;
   pipelineBlocked?: PipelineBlockedRecord | null;
-  schemaUpdate?: SchemaUpdateRecord | null;
   reports?: WorkspaceReports;
 }
 
@@ -92554,7 +80874,6 @@ class FieldProvenance(BaseModel):
       entity_enricher                        — Phase 2 tail Grok lift
       prose_rep:r{n}                         — Phase 2 REP round n
       schema_keeper                          — Phase 2 schema counterwave
-      schema_refresh                         — workspace_api.refresh_schema
       asset_validation:phase_{n}             — Phase n asset gate fix-up
       asset_index_overlay                    — server.py overlay reconciler
       operator:<user_id_or_email>            — chat / direct-edit by operator
@@ -126777,6 +115096,281 @@ def canonical_relative_media_path(kind: str, filename: str) -> str | None:
 }
 ```
 
+## `pipeline/__init__.py`
+
+```python
+"""Pure pipeline policy helpers."""
+```
+
+## `pipeline/failure.py`
+
+```python
+from __future__ import annotations
+
+import hashlib
+import re
+
+PHASE_4_REFERENCES_BLOCKED_EXIT_CODE = 42
+PHASE_6_VIDEO_BLOCKED_EXIT_CODE = 43
+
+FAILURE_PYDANTIC_MARKERS: tuple[str, ...] = (
+    "pydantic.validationerror",
+    "pydantic_core._pydantic_core.validationerror",
+    "graph contract validation failed",
+)
+FAILURE_REPLICATE_MARKERS: tuple[str, ...] = (
+    "replicate.exceptions.replicateerror",
+    "replicate prediction failed",
+    "prediction.error",
+)
+FAILURE_XAI_MARKERS: tuple[str, ...] = (
+    "xai",
+    "openai.apierror",
+)
+FAILURE_OOM_MARKERS: tuple[str, ...] = (
+    "memoryerror",
+)
+FAILURE_DISK_FULL_MARKERS: tuple[str, ...] = (
+    "oserror: [errno 28]",
+    "no space left on device",
+)
+FAILURE_GRAPH_VALIDATION_MARKERS: tuple[str, ...] = (
+    "phase 3 video-direction validation failed",
+    "phase 3 graph validation failed",
+    "phase 3 dialogue validation failed",
+    "phase 3 cast continuity validation failed",
+    "graph_validate_video_direction",
+    "graph_validate_dialogue",
+    "graph_validate_continuity",
+    "graph_validate_contracts",
+    "[pipeline halt]",
+    "validator reported:",
+)
+FAILURE_PIPELINE_FAIL_MARKERS: tuple[str, ...] = (
+    "fail: phase",
+    "fail: prerequisite not met",
+    "fail: cannot run phase",
+    "fail: project_manifest.json",
+    "fail: onboarding_config.json",
+    "fail: no story source",
+    "fail: could not detect any scenes",
+    "fail: prompt file not found",
+    "fail: server did not come up",
+)
+
+
+def compute_stderr_signature(lines: list[str], *, width: int = 20) -> str:
+    if not lines:
+        return ""
+    tail = lines[-width:]
+    normalised: list[str] = []
+    for raw in tail:
+        stripped = re.sub(r"\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b", "<ts>", raw)
+        stripped = re.sub(r"\b(?:PID|pid)[=:\s]+\d+\b", "<pid>", stripped)
+        stripped = re.sub(r"0x[0-9a-fA-F]{6,}", "<hex>", stripped)
+        stripped = re.sub(r"[A-Za-z]:\\[^\s]+|/[^\s]+/", "<path>/", stripped)
+        stripped = stripped.strip()
+        if stripped:
+            normalised.append(stripped)
+    if not normalised:
+        return ""
+    digest = hashlib.sha1("\n".join(normalised).encode("utf-8", errors="ignore")).hexdigest()
+    return digest[:16]
+
+
+def classify_failure_cause(
+    stderr_tail: list[str],
+    return_code: int,
+    stdout_tail: list[str] | None = None,
+) -> str:
+    if return_code == PHASE_4_REFERENCES_BLOCKED_EXIT_CODE:
+        return "phase_4_references_blocked"
+    if return_code == PHASE_6_VIDEO_BLOCKED_EXIT_CODE:
+        return "phase_6_video_generation_blocked"
+
+    err_tail = list(stderr_tail[-40:]) if stderr_tail else []
+    out_tail = list(stdout_tail[-40:]) if stdout_tail else []
+    non_empty = [line for line in err_tail if line.strip()]
+    joined_err = "\n".join(err_tail).lower()
+    joined_out = "\n".join(out_tail).lower()
+    joined_all = f"{joined_err}\n{joined_out}"
+
+    if any(marker in joined_all for marker in FAILURE_PYDANTIC_MARKERS):
+        return "pydantic_validation"
+    if any(marker in joined_all for marker in FAILURE_REPLICATE_MARKERS):
+        return "replicate_api"
+    if any(marker in joined_all for marker in FAILURE_XAI_MARKERS):
+        return "xai_api"
+    if any(marker in joined_all for marker in FAILURE_OOM_MARKERS):
+        return "oom"
+    if return_code == -9 and (
+        not non_empty
+        or all(line.strip().lower() == "killed" for line in non_empty)
+    ):
+        return "oom"
+    if any(marker in joined_all for marker in FAILURE_DISK_FULL_MARKERS):
+        return "disk_full"
+    if "httpx.readtimeout" in joined_all and "supabase.co" in joined_all:
+        return "supabase_timeout"
+    if any(marker in joined_all for marker in FAILURE_GRAPH_VALIDATION_MARKERS):
+        return "graph_validation"
+    if any(marker in joined_all for marker in FAILURE_PIPELINE_FAIL_MARKERS):
+        return "pipeline_fail"
+    return "unknown"
+```
+
+## `pipeline/job_policy.py`
+
+```python
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+DEFAULT_WORKER_MAX_ATTEMPTS = 5
+DEFAULT_RECLAIM_BASE_DELAY_SEC = 30.0
+RECLAIM_MAX_DELAY_SEC = 300.0
+DEFAULT_CIRCUIT_BREAKER_MAX_SAME_FAILURES = 3
+DEFAULT_CIRCUIT_BREAKER_MAX_TOTAL_FAILURES = 10
+DEFAULT_CIRCUIT_BREAKER_MAX_DISTINCT_SIGNATURES = 5
+
+
+def read_attempt_count(payload: Any, column_value: Any = None) -> int:
+    if column_value is not None:
+        try:
+            value = int(column_value)
+            if value >= 0:
+                return value
+        except (TypeError, ValueError):
+            pass
+    if not isinstance(payload, dict):
+        return 0
+    raw = payload.get("attempt_count")
+    if raw is None:
+        return 0
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, value)
+
+
+def compute_reclaim_delay(
+    attempt_count: int,
+    *,
+    base_delay: float = DEFAULT_RECLAIM_BASE_DELAY_SEC,
+    max_delay: float = RECLAIM_MAX_DELAY_SEC,
+) -> float:
+    if attempt_count <= 0:
+        return 0.0
+    exponent = min(attempt_count - 1, 30)
+    delay = base_delay * (2 ** exponent)
+    return min(delay, max_delay)
+
+
+def parse_iso_utc(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def is_backoff_elapsed(
+    attempt_count: int,
+    last_claim_at: Any,
+    *,
+    now: datetime | None = None,
+    base_delay: float = DEFAULT_RECLAIM_BASE_DELAY_SEC,
+    max_delay: float = RECLAIM_MAX_DELAY_SEC,
+) -> bool:
+    prior = parse_iso_utc(last_claim_at)
+    if prior is None:
+        return True
+    current = now or datetime.now(timezone.utc)
+    required = compute_reclaim_delay(
+        attempt_count, base_delay=base_delay, max_delay=max_delay
+    )
+    return (current - prior).total_seconds() >= required
+```
+
+## `pipeline/workflow_policy.py`
+
+```python
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+APPROVAL_KEYS = [REDACTED]
+    "skeleton": "skeletonApprovedAt",
+    "entity": "preAssetsApprovedAt",
+    "entity_review": "preAssetsApprovedAt",
+    "pre_asset": "preAssetsApprovedAt",
+    "pre_assets": "preAssetsApprovedAt",
+    "references": "referencesApprovedAt",
+    "reference": "referencesApprovedAt",
+    "timeline": "timelineApprovedAt",
+    "video": "videoApprovedAt",
+}
+
+CURRENT_GATES = {
+    "skeleton": "skeleton",
+    "entity": "pre_assets",
+    "entity_review": "pre_assets",
+    "pre_asset": "pre_assets",
+    "pre_assets": "pre_assets",
+    "reference": "references",
+    "references": "references",
+    "timeline": "timeline",
+    "video": "video",
+}
+
+REVOKE_TARGET_PHASE_THRESHOLDS = {
+    "skeleton": 2,
+    "entity": 4,
+    "entity_review": 4,
+    "pre_asset": 4,
+    "pre_assets": 4,
+    "reference": 5,
+    "references": 5,
+    "timeline": 6,
+}
+
+
+def normalize_gate(gate: str) -> str:
+    return str(gate or "").strip().lower()
+
+
+def approval_key(gate: str) -> str:
+    normalized = normalize_gate(gate)
+    if normalized not in APPROVAL_KEYS:
+        raise ValueError(f"Unknown approval gate: {gate}")
+    return APPROVAL_KEYS[normalized]
+
+
+def current_gate_for_approval_gate(gate: str) -> str | None:
+    return CURRENT_GATES.get(normalize_gate(gate))
+
+
+def target_phase_threshold_for_gate_revoke(gate: str) -> int | None:
+    return REVOKE_TARGET_PHASE_THRESHOLDS.get(normalize_gate(gate))
+
+
+def apply_gate_approval(state: dict[str, Any], gate: str, *, now_iso: str | None = None) -> dict[str, Any]:
+    approvals = dict(state.get("approvals") or {})
+    approvals[approval_key(gate)] = now_iso or datetime.now(timezone.utc).isoformat()
+    state["approvals"] = approvals
+    return approvals
+```
+
 ## `pipeline_observability_plan.md`
 
 ```md
@@ -138974,11 +127568,8 @@ def _resumed_graph_missing_world_lock(project_dir: Path, graph: Any) -> int:
     """Count entities whose outline tag declares ``era=`` but whose
     resumed graph node carries an empty era field.
 
-    Mirrors the staleness predicate in
-    `workspace_api.detect_schema_staleness` but operates on the in-memory
-    graph object rather than re-loading from disk. A non-zero return is
-    the signal for `_phase_3a_build_or_resume_graph` to fall through to
-    the parser instead of trusting the resumed graph.
+    A non-zero return is the signal for `_phase_3a_build_or_resume_graph`
+    to fall through to the parser instead of trusting the resumed graph.
 
     Pure / read-only.
     """
@@ -147339,13 +135930,17 @@ from graph.api import (
     trace_fields as _trace_fields,
 )
 from telemetry import activate_run_context, current_phase, current_run_id, emit_event
+from pipeline.workflow_policy import (
+    apply_gate_approval,
+    approval_key,
+    current_gate_for_approval_gate,
+    target_phase_threshold_for_gate_revoke,
+)
 from workspace_api import (
     append_ui_event,
     build_frame_context,
     build_workspace_snapshot,
     classify_ui_gate,
-    detect_schema_staleness,
-    refresh_schema,
     clear_pipeline_invalidations,
     clear_review_entity_changes,
     create_graph_node,
@@ -148903,6 +137498,23 @@ def _workspace_snapshot(project_id: str, workers: list[dict[str, Any]] | None = 
     return snapshot
 
 
+async def _workspace_mutation_snapshot(
+    project_id: str,
+    *,
+    result: Any | None = None,
+    results: list[Any] | None = None,
+    workers: list[dict[str, Any]] | None = None,
+    **extra: Any,
+) -> dict[str, Any]:
+    snapshot = await _workspace_snapshot_async(project_id, workers=workers)
+    if result is not None:
+        snapshot["result"] = result
+    if results is not None:
+        snapshot["results"] = results
+    snapshot.update(extra)
+    return snapshot
+
+
 def _creative_concept_payload(project_id: str) -> dict[str, Any]:
     project_dir = _assert_project(project_id)
     manifest = load_json(project_dir / "project_manifest.json", {})
@@ -148942,14 +137554,15 @@ def _creative_concept_payload(project_id: str) -> dict[str, Any]:
     }
 
 
-async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
+async def _workspace_snapshot_async(project_id: str, workers: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     # Pull the latest coordination files from Supabase Storage before
     # computing the snapshot so the WS loop + every workspace GET see
     # the worker's most recent manifest / graph writes. Per-project TTL
     # makes this safe to call on the 1 s / 5 s WS cadence — see
     # _refresh_project_scaffold docstring for the rationale.
     await _refresh_project_scaffold(project_id)
-    workers = await _project_workers_payload_async(project_id)
+    if workers is None:
+        workers = await _project_workers_payload_async(project_id)
     return _workspace_snapshot(project_id, workers=workers)
 
 
@@ -150450,10 +139063,6 @@ def _next_pipeline_target(
         for key in (invalidations or {})
         if re.fullmatch(r"phase_\d+", str(key))
     }
-    skeleton_path = PROJECT_DIR / "creative_output" / "outline_skeleton.md"
-    manifest_doc_path = PROJECT_DIR / "creative_output" / "manifest.md"
-    has_skeleton = skeleton_path.exists() or manifest_doc_path.exists()
-
     skeleton_gate_approved = (
         approvals.get("skeletonApprovedAt")
         or approvals.get("preAssetsApprovedAt")
@@ -150475,6 +139084,9 @@ def _next_pipeline_target(
     timeline_gate_approved = approvals.get("timelineApprovedAt") or approvals.get("videoApprovedAt")
 
     if not _phase_complete(manifest, 1) or 1 in dirty_phases:
+        skeleton_path = PROJECT_DIR / "creative_output" / "outline_skeleton.md"
+        manifest_doc_path = PROJECT_DIR / "creative_output" / "manifest.md"
+        has_skeleton = skeleton_path.exists() or manifest_doc_path.exists()
         if has_skeleton and not skeleton_gate_approved:
             return None
         if not has_skeleton:
@@ -152476,37 +141088,14 @@ def _focus_summary(focus_target: dict[str, Any] | None, focus_targets: list[dict
 
 
 def _approval_key(gate: str) -> str:
-    normalized = str(gate or "").strip().lower()
-    mapping = {
-        "skeleton": "skeletonApprovedAt",
-        "entity": "preAssetsApprovedAt",
-        "entity_review": "preAssetsApprovedAt",
-        "pre_asset": "preAssetsApprovedAt",
-        "pre_assets": "preAssetsApprovedAt",
-        "references": "referencesApprovedAt",
-        "reference": "referencesApprovedAt",
-        "timeline": "timelineApprovedAt",
-        "video": "videoApprovedAt",
-    }
-    if normalized not in mapping:
-        raise HTTPException(status_code=400, detail=f"Unknown approval gate: {gate}")
-    return mapping[normalized]
+    try:
+        return approval_key(gate)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Unknown approval gate: {gate}") from exc
 
 
 def _current_gate_for_approval_gate(gate: str) -> str | None:
-    normalized = str(gate or "").strip().lower()
-    mapping = {
-        "skeleton": "skeleton",
-        "entity": "pre_assets",
-        "entity_review": "pre_assets",
-        "pre_asset": "pre_assets",
-        "pre_assets": "pre_assets",
-        "reference": "references",
-        "references": "references",
-        "timeline": "timeline",
-        "video": "video",
-    }
-    return mapping.get(normalized)
+    return current_gate_for_approval_gate(gate)
 
 
 def _target_phase_threshold_for_gate_revoke(gate: str) -> int | None:
@@ -152530,24 +141119,11 @@ def _target_phase_threshold_for_gate_revoke(gate: str) -> int | None:
     Returns ``None`` for unknown gates so the caller can no-op rather
     than 400.
     """
-    normalized = str(gate or "").strip().lower()
-    mapping = {
-        "skeleton": 2,
-        "entity": 4,
-        "entity_review": 4,
-        "pre_asset": 4,
-        "pre_assets": 4,
-        "reference": 5,
-        "references": 5,
-        "timeline": 6,
-    }
-    return mapping.get(normalized)
+    return target_phase_threshold_for_gate_revoke(gate)
 
 
 def _apply_gate_approval(state: dict[str, Any], gate: str) -> dict[str, Any]:
-    approvals = dict(state.get("approvals") or {})
-    approvals[_approval_key(gate)] = datetime.now(timezone.utc).isoformat()
-    state["approvals"] = approvals
+    approvals = apply_gate_approval(state, gate)
     _save_workspace_state_file(state)
     return approvals
 
@@ -153561,72 +142137,6 @@ async def get_workspace(project_id: str):
     return await _workspace_snapshot_async(project_id)
 
 
-@app.get("/api/projects/{project_id}/schema/staleness")
-async def get_schema_staleness(project_id: str):
-    """Compatibility endpoint for older clients; simplified schema has no lift."""
-    project_dir = _assert_project(project_id)
-    return detect_schema_staleness(project_dir)
-
-
-@app.post("/api/projects/{project_id}/schema/refresh")
-async def post_schema_refresh(project_id: str):
-    """Compatibility endpoint for older clients; simplified schema has no lift."""
-    project_dir = _assert_project(project_id)
-    result = refresh_schema(project_dir)
-    if not result.get("applied"):
-        return result
-
-    # Push the patched graph + manifest to Supabase Storage. Failures
-    # propagate so the studio sees an actual error instead of a silent
-    # "applied=true" while storage still has the old bytes.
-    persistence = get_supabase_persistence(http_client)
-    if persistence is not None:
-        for rel in ("graph/narrative_graph.json", "project_manifest.json"):
-            target = (project_dir / rel).resolve()
-            if not target.exists():
-                continue
-            try:
-                await persistence.ensure_asset_synced(
-                    project_dir, rel, local_path=target,
-                )
-            except Exception as exc:
-                log_exception_with_context(
-                    "SchemaRefresh",
-                    "schema_refresh_persist_failed",
-                    exc,
-                    level=logging.WARNING,
-                    project_id=project_dir.name,
-                    asset_path=rel,
-                )
-                # Fall through to direct upload below.
-                result.setdefault("warnings", []).append(
-                    f"persist_layer_failed:{rel}:{type(exc).__name__}"
-                )
-
-        # Also refresh `screenwire_project_graph_snapshots` so the next
-        # `sync_graph_snapshot_to_local` pass on any other web pod /
-        # worker doesn't silently overwrite our freshly-patched local
-        # graph with a stale snapshot. Without this, the Update click
-        # appears to work but is reverted within seconds the next time a
-        # cold pod hydrates the graph from the snapshot table.
-        try:
-            await persistence.upsert_graph_snapshot(
-                project_dir, reason="schema_refresh_lift",
-            )
-        except Exception as exc:
-            log_exception_with_context(
-                "SchemaRefresh",
-                "schema_refresh_snapshot_upsert_failed",
-                exc,
-                level=logging.WARNING,
-                project_id=project_dir.name,
-            )
-            result.setdefault("warnings", []).append(
-                f"snapshot_upsert_failed:{type(exc).__name__}"
-            )
-    return result
-
-
 @app.post("/api/projects/{project_id}/cover")
 async def post_project_cover_upload(project_id: str, file: UploadFile = File(...)):
     """Upload (or replace) a project's cover image.
@@ -154176,7 +142686,10 @@ async def create_project_entity(project_id: str, req: UIEntityCreateRequest):
     )
     await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
-    return _project_entity_by_id(project_id, entity_id)
+    return await _workspace_mutation_snapshot(
+        project_id,
+        result=_project_entity_by_id(project_id, entity_id),
+    )
 
 
 @app.put("/api/projects/{project_id}/entities/{entity_id}")
@@ -154262,7 +142775,10 @@ async def update_project_entity(project_id: str, entity_id: str, req: UIEntityUp
         raise HTTPException(status_code=404, detail=f"{node_type}:{entity_id} not found") from exc
     await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
-    return _project_entity_by_id(project_id, entity_id)
+    return await _workspace_mutation_snapshot(
+        project_id,
+        result=_project_entity_by_id(project_id, entity_id),
+    )
 
 
 @app.delete("/api/projects/{project_id}/entities/{entity_id}")
@@ -154277,7 +142793,7 @@ async def delete_project_entity(project_id: str, entity_id: str):
         raise HTTPException(status_code=404, detail=f"{entity['type']}:{entity_id} not found") from exc
     await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
-    return {"ok": True}
+    return await _workspace_mutation_snapshot(project_id, result={"ok": True})
 
 
 @app.get("/api/projects/{project_id}/graph/{node_type}/{node_id}")
@@ -154472,10 +142988,11 @@ async def upload_entity_image(
         )
     await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
-    return {
-        "imageUrl": _project_file_url(target.relative_to(PROJECT_DIR)),
-        "cancelledJobs": cancelled_jobs,
-    }
+    return await _workspace_mutation_snapshot(
+        project_id,
+        result={"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))},
+        cancelledJobs=cancelled_jobs,
+    )
 
 
 @app.get("/api/projects/{project_id}/storyboard")
@@ -154487,13 +143004,19 @@ async def get_project_storyboard(project_id: str):
 async def generate_project_storyboard(project_id: str):
     _assert_project(project_id)
     await _ensure_pipeline_catchup(project_id)
-    return _workspace_snapshot(project_id)["storyboardFrames"]
+    snapshot = await _workspace_snapshot_async(project_id)
+    return await _workspace_mutation_snapshot(
+        project_id,
+        results=snapshot["storyboardFrames"],
+        workers=snapshot.get("workers"),
+    )
 
 
 @app.post("/api/projects/{project_id}/storyboard/approve")
 async def approve_project_storyboard(project_id: str):
     snapshot = await _continue_workflow_gate(project_id, "references")
-    return snapshot["storyboardFrames"]
+    snapshot["results"] = snapshot["storyboardFrames"]
+    return snapshot
 
 
 @app.post("/api/projects/{project_id}/storyboard/{frame_id}/upload")
@@ -154505,7 +143028,10 @@ async def upload_storyboard_frame(project_id: str, frame_id: str, image: UploadF
     await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
     _mark_frame_regeneration_dirty("storyboard_reference_uploaded", source="ui_storyboard_upload", subject_id=frame_id)
     await _ensure_pipeline_catchup(project_id)
-    return {"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))}
+    return await _workspace_mutation_snapshot(
+        project_id,
+        result={"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))},
+    )
 
 
 @app.get("/api/projects/{project_id}/timeline")
@@ -154521,13 +143047,15 @@ async def get_project_timeline_dialogue(project_id: str):
 @app.post("/api/projects/{project_id}/timeline/generate")
 async def generate_project_timeline(project_id: str):
     snapshot = await _continue_workflow_gate(project_id, "references")
-    return snapshot["timelineFrames"]
+    snapshot["results"] = snapshot["timelineFrames"]
+    return snapshot
 
 
 @app.post("/api/projects/{project_id}/timeline/approve")
 async def approve_project_timeline(project_id: str):
     snapshot = await _continue_workflow_gate(project_id, "timeline")
-    return snapshot["timelineFrames"]
+    snapshot["results"] = snapshot["timelineFrames"]
+    return snapshot
 
 
 @app.put("/api/projects/{project_id}/timeline/{frame_id}")
@@ -154590,11 +143118,13 @@ async def update_project_timeline_frame(project_id: str, frame_id: str, req: Tim
     _save_timeline_overrides(overrides)
     await _ensure_pipeline_catchup(project_id)
 
-    timeline = _workspace_snapshot(project_id)["timelineFrames"]
+    snapshot = await _workspace_snapshot_async(project_id)
+    timeline = snapshot["timelineFrames"]
     frame = next((item for item in timeline if item["id"] == frame_id), None)
     if not frame:
         raise HTTPException(status_code=404, detail=f"Frame '{frame_id}' not found")
-    return frame
+    snapshot["result"] = frame
+    return snapshot
 
 
 @app.post("/api/projects/{project_id}/timeline/{frame_id}/regenerate")
@@ -154630,9 +143160,11 @@ async def regenerate_project_timeline_frame(project_id: str, frame_id: str):
     _mark_timeline_video_dirty("timeline_frame_regenerated", source="ui_timeline_regenerate", subject_id=frame_id)
     await _ensure_pipeline_catchup(project_id)
 
-    timeline = _workspace_snapshot(project_id)["timelineFrames"]
+    snapshot = await _workspace_snapshot_async(project_id)
+    timeline = snapshot["timelineFrames"]
     frame = next((item for item in timeline if item["id"] == frame_id), None)
-    return frame or result
+    snapshot["result"] = frame or result
+    return snapshot
 
 
 @app.delete("/api/projects/{project_id}/timeline/{frame_id}")
@@ -154660,7 +143192,7 @@ async def remove_project_timeline_frame(project_id: str, frame_id: str):
         _redistribute_dialogue_frames(project_id, dialogue_id, overrides)
     _save_timeline_overrides(overrides)
     await _ensure_pipeline_catchup(project_id)
-    return {"ok": True}
+    return await _workspace_mutation_snapshot(project_id, result={"ok": True})
 
 
 @app.post("/api/projects/{project_id}/timeline/{frame_id}/expand")
@@ -154694,8 +143226,9 @@ async def expand_project_timeline_frame(project_id: str, frame_id: str, req: Tim
     _save_timeline_overrides(overrides)
     await _ensure_pipeline_catchup(project_id)
 
-    refreshed = _workspace_snapshot(project_id)["timelineFrames"]
-    return [item for item in refreshed if item["id"] == new_id]
+    snapshot = await _workspace_snapshot_async(project_id)
+    snapshot["results"] = [item for item in snapshot["timelineFrames"] if item["id"] == new_id]
+    return snapshot
 
 
 @app.put("/api/projects/{project_id}/timeline/dialogue/{dialogue_id}")
@@ -154715,11 +143248,13 @@ async def update_project_timeline_dialogue(project_id: str, dialogue_id: str, re
         _redistribute_dialogue_frames(project_id, dialogue_id, overrides)
     _save_timeline_overrides(overrides)
     await _ensure_pipeline_catchup(project_id)
-    dialogue = _workspace_snapshot(project_id)["dialogueBlocks"]
+    snapshot = await _workspace_snapshot_async(project_id)
+    dialogue = snapshot["dialogueBlocks"]
     block = next((item for item in dialogue if item["id"] == dialogue_id), None)
     if not block:
         raise HTTPException(status_code=404, detail=f"Dialogue '{dialogue_id}' not found")
-    return block
+    snapshot["result"] = block
+    return snapshot
 
 
 @app.post("/api/projects/{project_id}/timeline/{frame_id}/edit")
@@ -154762,9 +143297,10 @@ async def edit_project_timeline_frame(project_id: str, frame_id: str, req: Timel
     _save_timeline_overrides(overrides)
     await _ensure_pipeline_catchup(project_id)
 
-    refreshed = _workspace_snapshot(project_id)["timelineFrames"]
-    updated = next((item for item in refreshed if item["id"] == frame_id), None)
-    return updated or result
+    snapshot = await _workspace_snapshot_async(project_id)
+    updated = next((item for item in snapshot["timelineFrames"] if item["id"] == frame_id), None)
+    snapshot["result"] = updated or result
+    return snapshot
 
 
 @app.post("/api/projects/{project_id}/timeline/{frame_id}/upload")
@@ -154782,7 +143318,10 @@ async def upload_timeline_frame(project_id: str, frame_id: str, image: UploadFil
             break
     _mark_timeline_video_dirty("timeline_frame_uploaded", source="ui_timeline_upload", subject_id=frame_id)
     await _ensure_pipeline_catchup(project_id)
-    return {"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))}
+    return await _workspace_mutation_snapshot(
+        project_id,
+        result={"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))},
+    )
 
 
 @app.get("/api/projects/{project_id}/workers")
@@ -166523,60 +155062,6 @@ export interface AdminSnapshot {
 .env.*.local
 ```
 
-## `supabase/.temp/cli-latest`
-
-```
-v2.98.2
-```
-
-## `supabase/.temp/gotrue-version`
-
-```
-v2.188.1
-```
-
-## `supabase/.temp/linked-project.json`
-
-```json
-{"ref":"ecemhjaqlfzbirxwtudc","name":"morpheus-wire","organization_id":"ysyxdfipqrnzncvvqqhk","organization_slug":"ysyxdfipqrnzncvvqqhk"}
-```
-
-## `supabase/.temp/pooler-url`
-
-```
-postgresql://postgres.ecemhjaqlfzbirxwtudc@aws-1-us-east-1.pooler.supabase.com:5432/postgres
-```
-
-## `supabase/.temp/postgres-version`
-
-```
-17.6.1.104
-```
-
-## `supabase/.temp/project-ref`
-
-```
-ecemhjaqlfzbirxwtudc
-```
-
-## `supabase/.temp/rest-version`
-
-```
-v14.5
-```
-
-## `supabase/.temp/storage-migration`
-
-```
-operation-ergonomics
-```
-
-## `supabase/.temp/storage-version`
-
-```
-v1.54.0
-```
-
 ## `supabase/AUTH_EMAIL_ROLLOUT.md`
 
 ```md
@@ -172253,9 +160738,6 @@ SCREENWIRE_GRAPH_OPS_TABLE = "screenwire_project_graph_ops"
 SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_screenwire_pipeline_job"
 
 
-def _lift_world_lock_pre_persist(project_dir: Path) -> None:
-    """Compatibility no-op for the simplified PromptNode schema."""
-    return
 USER_PROJECT_APPROVAL_COLUMNS = {
     "skeletonApprovedAt": "skeleton_approved_at",
     "preAssetsApprovedAt": "pre_assets_approved_at",
@@ -173002,13 +161484,6 @@ class SupabasePersistence:
         graph_path = project_dir / "graph" / "narrative_graph.json"
         if not graph_path.exists():
             return None
-        # Lift any pending world-lock fields from outline → graph before
-        # we read the bytes that go into the snapshot table. Without
-        # this, every snapshot upsert from any code path (worker
-        # tree-sync, web overlay, schema-refresh, worker-complete) can
-        # propagate an era-less graph and clobber a freshly-patched
-        # snapshot from a different pod.
-        _lift_world_lock_pre_persist(project_dir)
         raw = graph_path.read_text(encoding="utf-8")
         try:
             graph_payload = json.loads(raw)
@@ -173319,9 +161794,6 @@ class SupabasePersistence:
     ) -> dict[str, Any]:
         normalized_rel = _normalize_rel_path(rel_path)
         await self.ensure_project(project_dir)
-        # Compatibility no-op for older graph persistence hooks.
-        if normalized_rel == "graph/narrative_graph.json":
-            _lift_world_lock_pre_persist(project_dir)
         row = await self.get_asset_by_rel_path(project_dir.name, normalized_rel)
         resolved_local = local_path or (project_dir / normalized_rel)
         if not resolved_local.exists():
@@ -183444,6 +171916,247 @@ def test_worker_frame_checkpoint_requests_sync_without_timeout_state() -> None:
     assert state.sync_requested is True
 ```
 
+## `tests/test_worker_policy.py`
+
+```python
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from pipeline.failure import (
+    PHASE_4_REFERENCES_BLOCKED_EXIT_CODE,
+    PHASE_6_VIDEO_BLOCKED_EXIT_CODE,
+    classify_failure_cause,
+    compute_stderr_signature,
+)
+from pipeline.job_policy import (
+    compute_reclaim_delay,
+    is_backoff_elapsed,
+    parse_iso_utc,
+    read_attempt_count,
+)
+
+
+def test_failure_classifier_prefers_blocked_exit_codes() -> None:
+    assert classify_failure_cause(
+        ["pydantic.ValidationError: bad"],
+        PHASE_4_REFERENCES_BLOCKED_EXIT_CODE,
+    ) == "phase_4_references_blocked"
+    assert classify_failure_cause(
+        ["replicate.exceptions.ReplicateError: bad"],
+        PHASE_6_VIDEO_BLOCKED_EXIT_CODE,
+    ) == "phase_6_video_generation_blocked"
+
+
+def test_failure_classifier_covers_closed_vocabulary() -> None:
+    cases = [
+        (["pydantic_core._pydantic_core.ValidationError"], 1, None, "pydantic_validation"),
+        (["replicate.exceptions.ReplicateError"], 1, None, "replicate_api"),
+        (["OpenAI.APIError from xAI"], 1, None, "xai_api"),
+        (["MemoryError"], 1, None, "oom"),
+        (["Killed"], -9, None, "oom"),
+        (["OSError: [Errno 28] No space left on device"], 1, None, "disk_full"),
+        (["httpx.ReadTimeout requesting https://abc.supabase.co/rest/v1"], 1, None, "supabase_timeout"),
+        (["Phase 3 dialogue validation failed: bad line"], 1, None, "graph_validation"),
+        ([], 1, ["FAIL: no story source"], "pipeline_fail"),
+        (["Traceback with no known marker"], 1, None, "unknown"),
+    ]
+
+    for stderr_tail, return_code, stdout_tail, expected in cases:
+        assert classify_failure_cause(stderr_tail, return_code, stdout_tail) == expected
+
+
+def test_stderr_signature_normalizes_variable_parts() -> None:
+    first = compute_stderr_signature([
+        "2026-01-01T00:00:00Z PID=123 /tmp/a/project/run_pipeline.py:99 failed 0xabc123"
+    ])
+    second = compute_stderr_signature([
+        "2026-02-03T04:05:06Z PID=456 /var/b/project/run_pipeline.py:99 failed 0xdef456"
+    ])
+
+    assert first
+    assert first == second
+
+
+def test_read_attempt_count_prefers_column_value() -> None:
+    assert read_attempt_count({"attempt_count": 2}, column_value="4") == 4
+    assert read_attempt_count({"attempt_count": 2}, column_value="-1") == 2
+    assert read_attempt_count({"attempt_count": "bad"}, column_value=None) == 0
+    assert read_attempt_count(None, column_value=None) == 0
+
+
+def test_reclaim_delay_caps_exponential_backoff() -> None:
+    assert compute_reclaim_delay(0) == 0.0
+    assert compute_reclaim_delay(1, base_delay=30.0, max_delay=300.0) == 30.0
+    assert compute_reclaim_delay(4, base_delay=30.0, max_delay=300.0) == 240.0
+    assert compute_reclaim_delay(5, base_delay=30.0, max_delay=300.0) == 300.0
+    assert compute_reclaim_delay(10**6, base_delay=30.0, max_delay=300.0) == 300.0
+
+
+def test_backoff_elapsed_handles_utc_shapes() -> None:
+    now = datetime(2026, 1, 1, 0, 5, 0, tzinfo=timezone.utc)
+
+    assert parse_iso_utc("2026-01-01T00:00:00Z") == datetime(
+        2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc
+    )
+    assert is_backoff_elapsed(
+        2,
+        "2026-01-01T00:04:00+00:00",
+        now=now,
+        base_delay=30.0,
+        max_delay=300.0,
+    )
+    assert not is_backoff_elapsed(
+        2,
+        "2026-01-01T00:04:31+00:00",
+        now=now,
+        base_delay=30.0,
+        max_delay=300.0,
+    )
+    assert is_backoff_elapsed(2, "not-a-date", now=now)
+```
+
+## `tests/test_workflow_policy.py`
+
+```python
+from __future__ import annotations
+
+import pytest
+
+from pipeline.workflow_policy import (
+    apply_gate_approval,
+    approval_key,
+    current_gate_for_approval_gate,
+    target_phase_threshold_for_gate_revoke,
+)
+
+
+def test_approval_key_normalizes_gate_aliases() -> None:
+    assert approval_key(" skeleton ") == "skeletonApprovedAt"
+    assert approval_key("entity_review") == "preAssetsApprovedAt"
+    assert approval_key("references") == "referencesApprovedAt"
+
+
+def test_approval_key_rejects_unknown_gate() -> None:
+    with pytest.raises(ValueError, match="Unknown approval gate"):
+        approval_key("bad")
+
+
+def test_current_gate_mapping_and_revoke_thresholds() -> None:
+    assert current_gate_for_approval_gate("entity") == "pre_assets"
+    assert current_gate_for_approval_gate("reference") == "references"
+    assert target_phase_threshold_for_gate_revoke("skeleton") == 2
+    assert target_phase_threshold_for_gate_revoke("references") == 5
+    assert target_phase_threshold_for_gate_revoke("video") is None
+
+
+def test_apply_gate_approval_preserves_existing_approvals() -> None:
+    state = {"approvals": {"skeletonApprovedAt": "old"}}
+
+    approvals = apply_gate_approval(state, "timeline", now_iso="now")
+
+    assert approvals == {
+        "skeletonApprovedAt": "old",
+        "timelineApprovedAt": "now",
+    }
+    assert state["approvals"] == approvals
+```
+
+## `tests/test_workspace_projection.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+
+from workspace.projection import resolve_workspace_snapshot
+
+
+def test_workspace_snapshot_cache_returns_hot_entry() -> None:
+    cache = {"project": (10.0, "sig", {"cached": True})}
+    builds: list[str] = []
+
+    snapshot = resolve_workspace_snapshot(
+        project_id="project",
+        project_dir=Path("/projects/project"),
+        cache=cache,
+        max_size=10,
+        ttl_seconds=5.0,
+        cache_key_fn=lambda _: "project",
+        signature_fn=lambda _: "sig",
+        build_fn=lambda project_id, _: builds.append(project_id) or {"cached": False},
+        log_warning=lambda *_: None,
+        now_fn=lambda: 12.0,
+    )
+
+    assert snapshot == {"cached": True}
+    assert builds == []
+
+
+def test_workspace_snapshot_cache_refreshes_ttl_without_rebuild() -> None:
+    cache = {"project": (1.0, "sig", {"cached": True})}
+
+    snapshot = resolve_workspace_snapshot(
+        project_id="project",
+        project_dir=Path("/projects/project"),
+        cache=cache,
+        max_size=10,
+        ttl_seconds=5.0,
+        cache_key_fn=lambda _: "project",
+        signature_fn=lambda _: "sig",
+        build_fn=lambda *_: {"cached": False},
+        log_warning=lambda *_: None,
+        now_fn=lambda: 20.0,
+    )
+
+    assert snapshot == {"cached": True}
+    assert cache["project"][0] == 20.0
+
+
+def test_workspace_snapshot_cache_rebuilds_on_signature_change_and_prunes() -> None:
+    cache = {
+        "old": (1.0, "sig-old", {"old": True}),
+        "older": (0.0, "sig-older", {"older": True}),
+    }
+
+    snapshot = resolve_workspace_snapshot(
+        project_id="project",
+        project_dir=Path("/projects/project"),
+        cache=cache,
+        max_size=2,
+        ttl_seconds=5.0,
+        cache_key_fn=lambda _: "project",
+        signature_fn=lambda _: "sig-new",
+        build_fn=lambda project_id, _: {"projectId": project_id},
+        log_warning=lambda *_: None,
+        now_fn=lambda: 30.0,
+    )
+
+    assert snapshot == {"projectId": "project"}
+    assert "project" in cache
+    assert "older" not in cache
+
+
+def test_workspace_snapshot_cache_fails_open_on_lookup_error() -> None:
+    warnings: list[tuple[str, str, str]] = []
+
+    snapshot = resolve_workspace_snapshot(
+        project_id="project",
+        project_dir=Path("/projects/project"),
+        cache={},
+        max_size=10,
+        ttl_seconds=5.0,
+        cache_key_fn=lambda _: (_ for _ in ()).throw(RuntimeError("boom")),
+        signature_fn=lambda _: "sig",
+        build_fn=lambda project_id, _: {"projectId": project_id},
+        log_warning=lambda operation, project_id, exc: warnings.append((operation, project_id, type(exc).__name__)),
+        now_fn=lambda: 1.0,
+    )
+
+    assert snapshot == {"projectId": "project"}
+    assert warnings == [("lookup", "project", "RuntimeError")]
+```
+
 ## `tests/test_xai_client_json_parse.py`
 
 ```python
@@ -191675,6 +180388,24 @@ from rep_health_coordinator import (  # noqa: E402
     publish_health_signal,
 )
 from screenwire_contracts import normalize_frame_budget  # noqa: E402
+from pipeline.failure import (  # noqa: E402
+    PHASE_4_REFERENCES_BLOCKED_EXIT_CODE,
+    PHASE_6_VIDEO_BLOCKED_EXIT_CODE,
+    classify_failure_cause,
+    compute_stderr_signature,
+)
+from pipeline.job_policy import (  # noqa: E402
+    DEFAULT_CIRCUIT_BREAKER_MAX_DISTINCT_SIGNATURES,
+    DEFAULT_CIRCUIT_BREAKER_MAX_SAME_FAILURES,
+    DEFAULT_CIRCUIT_BREAKER_MAX_TOTAL_FAILURES,
+    DEFAULT_RECLAIM_BASE_DELAY_SEC,
+    DEFAULT_WORKER_MAX_ATTEMPTS,
+    RECLAIM_MAX_DELAY_SEC,
+    compute_reclaim_delay,
+    is_backoff_elapsed,
+    parse_iso_utc,
+    read_attempt_count,
+)
 
 
 # Pillar 1.3 — Cross-service tracing. Wrap the imported log_event /
@@ -192380,17 +181111,20 @@ _SIDECAR_UNREACHABLE_EVENT = "worker_sidecar_unreachable"
 # survives worker restarts. Reset the moment a different error shape or
 # a success shows up, so transient hiccups don't quarantine healthy jobs.
 CIRCUIT_BREAKER_MAX_SAME_FAILURES = int(
-    os.getenv("SCREENWIRE_WORKER_MAX_SAME_FAILURES") or "3"
+    os.getenv("SCREENWIRE_WORKER_MAX_SAME_FAILURES")
+    or str(DEFAULT_CIRCUIT_BREAKER_MAX_SAME_FAILURES)
 )
 # Extended breaker: some bugs (e.g. MISSING_APPEARS_IN) produce a *different*
 # stderr signature on every retry, so the same-signature breaker never trips.
 # Quarantine also when total failures or distinct signatures cross a threshold
 # within a single job session.
 CIRCUIT_BREAKER_MAX_TOTAL_FAILURES = int(
-    os.getenv("SCREENWIRE_WORKER_MAX_TOTAL_FAILURES") or "10"
+    os.getenv("SCREENWIRE_WORKER_MAX_TOTAL_FAILURES")
+    or str(DEFAULT_CIRCUIT_BREAKER_MAX_TOTAL_FAILURES)
 )
 CIRCUIT_BREAKER_MAX_DISTINCT_SIGNATURES = int(
-    os.getenv("SCREENWIRE_WORKER_MAX_DISTINCT_SIGNATURES") or "5"
+    os.getenv("SCREENWIRE_WORKER_MAX_DISTINCT_SIGNATURES")
+    or str(DEFAULT_CIRCUIT_BREAKER_MAX_DISTINCT_SIGNATURES)
 )
 
 
@@ -192419,23 +181153,7 @@ def _compute_stderr_signature(lines: list[str], *, width: int = 20) -> str:
     identically. Returns a short hex digest; an empty tail returns "" so
     the caller treats it as no-signal rather than a false match.
     """
-    if not lines:
-        return ""
-    tail = lines[-width:]
-    normalised: list[str] = []
-    for raw in tail:
-        stripped = re.sub(r"\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b", "<ts>", raw)
-        stripped = re.sub(r"\b(?:PID|pid)[=:\s]+\d+\b", "<pid>", stripped)
-        stripped = re.sub(r"0x[0-9a-fA-F]{6,}", "<hex>", stripped)
-        stripped = re.sub(r"[A-Za-z]:\\[^\s]+|/[^\s]+/", "<path>/", stripped)
-        stripped = stripped.strip()
-        if stripped:
-            normalised.append(stripped)
-    if not normalised:
-        return ""
-    import hashlib
-    digest = hashlib.sha1("\n".join(normalised).encode("utf-8", errors="ignore")).hexdigest()
-    return digest[:16]
+    return compute_stderr_signature(lines, width=width)
 
 
 # ---------------------------------------------------------------------------
@@ -192455,47 +181173,6 @@ def _compute_stderr_signature(lines: list[str], *, width: int = 20) -> str:
 # (a Replicate call feeding into a ValidationError). Dict insertion order
 # would technically preserve this under Python 3.7+ but the contract is
 # stronger when the order lives in code review.
-
-_FAILURE_PYDANTIC_MARKERS: tuple[str, ...] = (
-    "pydantic.validationerror",
-    "pydantic_core._pydantic_core.validationerror",
-    "graph contract validation failed",
-)
-_FAILURE_REPLICATE_MARKERS: tuple[str, ...] = (
-    "replicate.exceptions.replicateerror",
-    "replicate prediction failed",
-    "prediction.error",
-)
-_FAILURE_XAI_MARKERS: tuple[str, ...] = (
-    "xai",
-    "openai.apierror",
-)
-_FAILURE_OOM_MARKERS: tuple[str, ...] = (
-    "memoryerror",
-)
-_FAILURE_DISK_FULL_MARKERS: tuple[str, ...] = (
-    "oserror: [errno 28]",
-    "no space left on device",
-)
-# Phase-3 graph validators raise RuntimeError("Phase 3 video-direction
-# validation failed...") and similar shapes (cast continuity, dialogue
-# duration, scene-pack alignment). These are RECOVERABLE gates, not
-# crashes — operator should fix the flagged content via chat agent and
-# re-approve. Bucket them under `graph_validation` so the UI can render
-# an actionable "needs your input" banner instead of "unknown failure".
-_FAILURE_GRAPH_VALIDATION_MARKERS: tuple[str, ...] = (
-    "phase 3 video-direction validation failed",
-    "phase 3 graph validation failed",
-    "phase 3 dialogue validation failed",
-    "phase 3 cast continuity validation failed",
-    "graph_validate_video_direction",
-    "graph_validate_dialogue",
-    "graph_validate_continuity",
-    "graph_validate_contracts",
-    "[pipeline halt]",
-    "validator reported:",
-)
-
 
 def _humanize_validator_message(detail: str) -> str:
     """Translate validator-speak into plain English a beta user can act on.
@@ -192584,22 +181261,6 @@ def _humanize_validator_message(detail: str) -> str:
     cleaned = re.sub(r"\s*Re-run with --fix.*$", "", cleaned, flags=re.IGNORECASE | re.DOTALL).strip()
     cleaned = re.sub(r"\s*Validator reported:\s*", " ", cleaned, flags=re.IGNORECASE).strip()
     return cleaned or text
-# `run_pipeline.py:fail()` print()s "FAIL: ..." to stdout and sys.exit(1),
-# so these markers will only show up in the stdout corpus. The bucket
-# distinguishes a deterministic pipeline-level abort (missing skeleton,
-# unmet prerequisite, etc.) from a random Python exception — operators
-# should treat the message verbatim as the actionable diagnosis.
-_FAILURE_PIPELINE_FAIL_MARKERS: tuple[str, ...] = (
-    "fail: phase",
-    "fail: prerequisite not met",
-    "fail: cannot run phase",
-    "fail: project_manifest.json",
-    "fail: onboarding_config.json",
-    "fail: no story source",
-    "fail: could not detect any scenes",
-    "fail: prompt file not found",
-    "fail: server did not come up",
-)
 # Pydantic v2 error-header line: "<N> validation error[s] for <ClassName>".
 _PYDANTIC_HEADER_RE = re.compile(
     r"(\d+)\s+validation\s+error[s]?\s+for\s+([A-Za-z_][A-Za-z0-9_]*)",
@@ -192615,11 +181276,11 @@ _PYDANTIC_TYPE_SUFFIX_RE = re.compile(r"\s*\[type=[^\]]*\]\s*$")
 # surfaces an actionable banner and the retry behavior matches an
 # explicit clear-failure + retry rather than the previous infinite
 # catch-up loop.
-_PHASE_4_REFERENCES_BLOCKED_EXIT_CODE = 42
+_PHASE_4_REFERENCES_BLOCKED_EXIT_CODE = PHASE_4_REFERENCES_BLOCKED_EXIT_CODE
 # Phase-6 video block: every clip generation failed (typically a Replicate
 # outage / API key revocation). Same shape as the phase-4 partial checkpoint —
 # manifest is stamped phase_6.status='blocked' before the deterministic exit.
-_PHASE_6_VIDEO_BLOCKED_EXIT_CODE = 43
+_PHASE_6_VIDEO_BLOCKED_EXIT_CODE = PHASE_6_VIDEO_BLOCKED_EXIT_CODE
 
 
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -192734,58 +181395,7 @@ def _classify_failure_cause(
     them invisible in the UI failure strip and breaks the
     same-signature circuit breaker.
     """
-    # The phase-N blocked exits happen via sys.exit(42 | 43) in run_pipeline.py
-    # right after block_phase() writes the manifest. They're deterministic,
-    # not subprocess crashes — classify first so pydantic/replicate regex
-    # markers on the preceding stderr can't hijack the bucket.
-    if return_code == _PHASE_4_REFERENCES_BLOCKED_EXIT_CODE:
-        return "phase_4_references_blocked"
-    if return_code == _PHASE_6_VIDEO_BLOCKED_EXIT_CODE:
-        return "phase_6_video_generation_blocked"
-
-    err_tail = list(stderr_tail[-40:]) if stderr_tail else []
-    out_tail = list(stdout_tail[-40:]) if stdout_tail else []
-    non_empty = [line for line in err_tail if line.strip()]
-    joined_err = "\n".join(err_tail).lower()
-    joined_out = "\n".join(out_tail).lower()
-    joined_all = f"{joined_err}\n{joined_out}"
-
-    if any(marker in joined_all for marker in _FAILURE_PYDANTIC_MARKERS):
-        return "pydantic_validation"
-    if any(marker in joined_all for marker in _FAILURE_REPLICATE_MARKERS):
-        return "replicate_api"
-    if any(marker in joined_all for marker in _FAILURE_XAI_MARKERS):
-        return "xai_api"
-    if any(marker in joined_all for marker in _FAILURE_OOM_MARKERS):
-        return "oom"
-    # OOM via signal 9 / "Killed" with no other explanatory context. This
-    # mirrors the Linux OOM-killer pattern: subprocess exits -9 and the only
-    # thing on stderr is the shell's "Killed" notice (or nothing at all).
-    if return_code == -9 and (
-        not non_empty
-        or all(line.strip().lower() == "killed" for line in non_empty)
-    ):
-        return "oom"
-    if any(marker in joined_all for marker in _FAILURE_DISK_FULL_MARKERS):
-        return "disk_full"
-    # Supabase timeout requires BOTH the httpx.ReadTimeout marker AND a
-    # supabase.co URL — a ReadTimeout against an unrelated host (xAI,
-    # Replicate) is not a supabase timeout.
-    if "httpx.readtimeout" in joined_all and "supabase.co" in joined_all:
-        return "supabase_timeout"
-    # Recoverable graph/dialogue/continuity validator gates. These are
-    # operator-fixable (split a long dialogue, swap a duplicate pose,
-    # re-tag a cast member) and the chat agent's apply-mode can usually
-    # one-shot the fix. Distinct from a hard crash so the UI can render
-    # a "needs your input" banner instead of "unknown failure".
-    if any(marker in joined_all for marker in _FAILURE_GRAPH_VALIDATION_MARKERS):
-        return "graph_validation"
-    # Deterministic run_pipeline.fail() abort. Last-resort but distinct
-    # from "unknown" so the UI can render the FAIL line as a known
-    # actionable cause and the breaker can fingerprint it.
-    if any(marker in joined_all for marker in _FAILURE_PIPELINE_FAIL_MARKERS):
-        return "pipeline_fail"
-    return "unknown"
+    return classify_failure_cause(stderr_tail, return_code, stdout_tail)
 
 
 def _extract_pydantic_failure_detail(
@@ -192920,17 +181530,21 @@ async def _wait_for_internal_sidecar(
 # is to stop obvious loops, not to gate correct behaviour on Supabase uptime.
 
 WORKER_MAX_ATTEMPTS = max(
-    1, int(os.getenv("MORPHEUSWIRE_WORKER_MAX_ATTEMPTS") or "5")
+    1, int(os.getenv("MORPHEUSWIRE_WORKER_MAX_ATTEMPTS") or str(DEFAULT_WORKER_MAX_ATTEMPTS))
 )
 WORKER_RECLAIM_BASE_DELAY_SEC = max(
-    0.0, float(os.getenv("MORPHEUSWIRE_WORKER_RECLAIM_BASE_DELAY_SEC") or "30")
+    0.0,
+    float(
+        os.getenv("MORPHEUSWIRE_WORKER_RECLAIM_BASE_DELAY_SEC")
+        or str(DEFAULT_RECLAIM_BASE_DELAY_SEC)
+    ),
 )
 # Hard cap on the exponential backoff so we never exceed the 5-minute reclaim
 # window that the RPC already enforces. Intentionally not env-tunable — the
 # value is coupled to the RPC's `updated_at < now() - interval '5 minutes'`
 # predicate and changing it without updating the migration would silently
 # erode the attempt-count guarantee.
-WORKER_RECLAIM_MAX_DELAY_SEC = 300.0
+WORKER_RECLAIM_MAX_DELAY_SEC = RECLAIM_MAX_DELAY_SEC
 
 
 def _read_attempt_count(
@@ -192963,23 +181577,7 @@ def _read_attempt_count(
     reads must never block the claim path; the goal of this helper is to
     surface obvious retry loops, not to be a hard gate on Supabase shape.
     """
-    if column_value is not None:
-        try:
-            value = int(column_value)
-            if value >= 0:
-                return value
-        except (TypeError, ValueError):
-            pass
-    if not isinstance(payload, dict):
-        return 0
-    raw = payload.get("attempt_count")
-    if raw is None:
-        return 0
-    try:
-        value = int(raw)
-    except (TypeError, ValueError):
-        return 0
-    return max(0, value)
+    return read_attempt_count(payload, column_value=column_value)
 
 
 def _parse_iso_utc(value: Any) -> datetime | None:
@@ -192989,21 +181587,7 @@ def _parse_iso_utc(value: Any) -> datetime | None:
     failure so callers can treat missing / malformed stamps as "no prior
     claim" (fail-open).
     """
-    if not isinstance(value, str) or not value.strip():
-        return None
-    text = value.strip()
-    # datetime.fromisoformat does not accept the trailing 'Z' in the <3.11
-    # stdlib. The runtime pins 3.11+, but the normalisation is cheap and
-    # future-proofs against downgrade.
-    if text.endswith("Z"):
-        text = text[:-1] + "+00:00"
-    try:
-        parsed = datetime.fromisoformat(text)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
+    return parse_iso_utc(value)
 
 
 def _job_started_at(job: dict[str, Any]) -> datetime:
@@ -193038,14 +181622,9 @@ def _compute_reclaim_delay(
     At max_delay the curve flat-lines so we never exceed the 5-min reclaim
     window. Pure function; unit-testable without Supabase.
     """
-    if attempt_count <= 0:
-        return 0.0
-    # 2**(N-1) grows fast; clamp pre-multiplication too to avoid overflow on
-    # pathological inputs (e.g. attempt_count == 10**6 if the cap check was
-    # ever bypassed). Python ints don't overflow but float * big_int can.
-    exponent = min(attempt_count - 1, 30)
-    delay = base_delay * (2 ** exponent)
-    return min(delay, max_delay)
+    return compute_reclaim_delay(
+        attempt_count, base_delay=base_delay, max_delay=max_delay
+    )
 
 
 def _is_backoff_elapsed(
@@ -193061,16 +181640,13 @@ def _is_backoff_elapsed(
     Fresh claims (attempt_count == 0) and rows missing ``last_claim_at``
     return True — fail-open. A malformed timestamp is treated as missing.
     """
-    if attempt_count <= 0:
-        return True
-    prior = _parse_iso_utc(last_claim_at_iso)
-    if prior is None:
-        return True
-    current = now or datetime.now(timezone.utc)
-    required = _compute_reclaim_delay(
-        attempt_count, base_delay=base_delay, max_delay=max_delay
+    return is_backoff_elapsed(
+        attempt_count,
+        last_claim_at_iso,
+        now=now,
+        base_delay=base_delay,
+        max_delay=max_delay,
     )
-    return (current - prior).total_seconds() >= required
 
 
 async def _enforce_reclaim_policy_on_claim(
@@ -194752,6 +183328,70 @@ if __name__ == "__main__":
             pass
 ```
 
+## `workspace/__init__.py`
+
+```python
+"""Workspace snapshot projection helpers."""
+```
+
+## `workspace/projection.py`
+
+```python
+from __future__ import annotations
+
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+CacheEntry = tuple[float, str, dict[str, Any]]
+
+
+def resolve_workspace_snapshot(
+    *,
+    project_id: str,
+    project_dir: Path,
+    cache: dict[str | None, CacheEntry],
+    max_size: int,
+    ttl_seconds: float,
+    cache_key_fn: Callable[[Path], str | None],
+    signature_fn: Callable[[Path], str],
+    build_fn: Callable[[str, Path], dict[str, Any]],
+    log_warning: Callable[[str, str, Exception], None],
+    now_fn: Callable[[], float] = time.monotonic,
+) -> dict[str, Any]:
+    try:
+        cache_key = cache_key_fn(project_dir)
+        signature = signature_fn(project_dir)
+        cached = cache.get(cache_key)
+        now = now_fn()
+        if cached is not None:
+            cached_at, cached_signature, snapshot = cached
+            if cached_signature == signature and (now - cached_at) < ttl_seconds:
+                return snapshot
+            if cached_signature == signature:
+                cache[cache_key] = (now, cached_signature, snapshot)
+                return snapshot
+    except Exception as exc:
+        log_warning("lookup", project_id, exc)
+        now = now_fn()
+        cache_key = None
+        signature = ""
+
+    snapshot = build_fn(project_id, project_dir)
+
+    if cache_key is not None:
+        try:
+            cache[cache_key] = (now, signature, snapshot)
+            if len(cache) > max_size:
+                oldest = sorted(cache, key=lambda k: cache[k][0])
+                for key in oldest[: len(cache) - max_size]:
+                    cache.pop(key, None)
+        except Exception as exc:
+            log_warning("store", project_id, exc)
+
+    return snapshot
+```
+
 ## `workspace_api.py`
 
 ```python
@@ -194764,7 +183404,6 @@ import logging
 import os
 import re
 import tempfile
-import time
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -194773,6 +183412,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 from supabase_persistence import schedule_graph_persistence, sync_graph_snapshot_to_local
+from workspace.projection import resolve_workspace_snapshot
 from media_paths import (
     cast_composite_path,
     cast_composites_dir,
@@ -199982,26 +188622,6 @@ def _build_chat_history(project_dir: Path) -> list[dict[str, Any]]:
     return history if isinstance(history, list) else []
 
 
-def detect_schema_staleness(project_dir: Path) -> dict[str, Any]:
-    """Legacy schema-lift endpoint compatibility.
-
-    The simplified manifest schema writes world fields only on WorldContext.
-    Graph construction inherits those fields into location/prop graph nodes
-    and all PromptNodes, so no compatibility backfill endpoint is needed.
-    """
-    return {"stale": False}
-
-
-def refresh_schema(project_dir: Path) -> dict[str, Any]:
-    """Compatibility endpoint retained for older clients.
-
-    There is no client-triggered schema lift in the simplified manifest flow.
-    Stage 1 writes canonical fields, and graph construction copies WorldContext
-    into location/prop nodes plus PromptNodes when graphing completes.
-    """
-    return {"applied": False, "reason": "simplified_manifest_schema"}
-
-
 def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> dict[str, Any]:
     try:
         manifest = load_json(project_dir / "project_manifest.json", {})
@@ -200059,12 +188679,6 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             # derive_pipeline_blocked so the gateway, sidecar, and any future
             # consumer agree on the shape — see also CONCURRENCY_ROADMAP B3.
             "pipelineBlocked": derive_pipeline_blocked(manifest, artifact_progress),
-            # AUDIT-2 follow-up: surface stale-schema notification so the
-            # Morpheus chat / studio can render an "Update" callout. Empty
-            # when the project is fully on-spec; carries counts + summary
-            # text when fields exist in the outline but aren't lifted onto
-            # the structured graph nodes.
-            "schemaUpdate": detect_schema_staleness(project_dir),
             "reports": {
                 "projectReport": _project_file_url(project_dir, report_path.relative_to(project_dir)) if report_path.exists() else None,
                 "videoPromptProjection": _project_file_url(project_dir, video_projection.relative_to(project_dir)) if video_projection.exists() else None,
@@ -200095,7 +188709,6 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "messages": [],
             "workflow": None,
             "pipelineBlocked": None,
-            "schemaUpdate": {"stale": False},
             "reports": {
                 "projectReport": None,
                 "videoPromptProjection": None,
@@ -200111,44 +188724,25 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
 
 
 def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, Any]:
-    try:
-        cache_key = _workspace_snapshot_cache_key(project_dir)
-        signature = _workspace_snapshot_signature(project_dir)
-        cached = _WORKSPACE_SNAPSHOT_CACHE.get(cache_key)
-        now = time.monotonic()
-        if cached is not None:
-            cached_at, cached_signature, snapshot = cached
-            if cached_signature == signature and (now - cached_at) < _WORKSPACE_SNAPSHOT_TTL_SECONDS:
-                return snapshot
-            if cached_signature == signature:
-                _WORKSPACE_SNAPSHOT_CACHE[cache_key] = (now, cached_signature, snapshot)
-                return snapshot
-    except Exception as exc:
+    def _log_cache_warning(operation: str, cache_project_id: str, exc: Exception) -> None:
         logger.warning(
-            "build_workspace_snapshot cache lookup failed for project %s: %s",
-            project_id,
+            "build_workspace_snapshot cache %s failed for project %s: %s",
+            operation,
+            cache_project_id,
             exc,
         )
-        now = time.monotonic()
-        cache_key = None
 
-    snapshot = _build_workspace_snapshot_uncached(project_id, project_dir)
-
-    if cache_key is not None:
-        try:
-            _WORKSPACE_SNAPSHOT_CACHE[cache_key] = (now, signature, snapshot)
-            if len(_WORKSPACE_SNAPSHOT_CACHE) > _WORKSPACE_SNAPSHOT_CACHE_MAX_SIZE:
-                oldest = sorted(_WORKSPACE_SNAPSHOT_CACHE, key=lambda k: _WORKSPACE_SNAPSHOT_CACHE[k][0])
-                for k in oldest[: len(_WORKSPACE_SNAPSHOT_CACHE) - _WORKSPACE_SNAPSHOT_CACHE_MAX_SIZE]:
-                    _WORKSPACE_SNAPSHOT_CACHE.pop(k, None)
-        except Exception as exc:
-            logger.warning(
-                "build_workspace_snapshot cache store failed for project %s: %s",
-                project_id,
-                exc,
-            )
-
-    return snapshot
+    return resolve_workspace_snapshot(
+        project_id=project_id,
+        project_dir=project_dir,
+        cache=_WORKSPACE_SNAPSHOT_CACHE,
+        max_size=_WORKSPACE_SNAPSHOT_CACHE_MAX_SIZE,
+        ttl_seconds=_WORKSPACE_SNAPSHOT_TTL_SECONDS,
+        cache_key_fn=_workspace_snapshot_cache_key,
+        signature_fn=_workspace_snapshot_signature,
+        build_fn=_build_workspace_snapshot_uncached,
+        log_warning=_log_cache_warning,
+    )
 
 
 def entity_upload_path(project_dir: Path, entity_id: str, entity_type: str, filename_suffix: str) -> Path:

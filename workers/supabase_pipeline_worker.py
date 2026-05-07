@@ -48,6 +48,24 @@ from rep_health_coordinator import (  # noqa: E402
     publish_health_signal,
 )
 from screenwire_contracts import normalize_frame_budget  # noqa: E402
+from pipeline.failure import (  # noqa: E402
+    PHASE_4_REFERENCES_BLOCKED_EXIT_CODE,
+    PHASE_6_VIDEO_BLOCKED_EXIT_CODE,
+    classify_failure_cause,
+    compute_stderr_signature,
+)
+from pipeline.job_policy import (  # noqa: E402
+    DEFAULT_CIRCUIT_BREAKER_MAX_DISTINCT_SIGNATURES,
+    DEFAULT_CIRCUIT_BREAKER_MAX_SAME_FAILURES,
+    DEFAULT_CIRCUIT_BREAKER_MAX_TOTAL_FAILURES,
+    DEFAULT_RECLAIM_BASE_DELAY_SEC,
+    DEFAULT_WORKER_MAX_ATTEMPTS,
+    RECLAIM_MAX_DELAY_SEC,
+    compute_reclaim_delay,
+    is_backoff_elapsed,
+    parse_iso_utc,
+    read_attempt_count,
+)
 
 
 # Pillar 1.3 — Cross-service tracing. Wrap the imported log_event /
@@ -409,7 +427,7 @@ def _project_manifest_progress(project_dir: Path, target_phase: int) -> tuple[in
 
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return target_phase, 5, f"Running pipeline phase {target_phase}"
 
     details = pipeline_runtime_progress(project_dir, manifest, target_phase)
@@ -441,7 +459,7 @@ def _read_json_file(path: Path) -> dict[str, Any]:
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -753,17 +771,20 @@ _SIDECAR_UNREACHABLE_EVENT = "worker_sidecar_unreachable"
 # survives worker restarts. Reset the moment a different error shape or
 # a success shows up, so transient hiccups don't quarantine healthy jobs.
 CIRCUIT_BREAKER_MAX_SAME_FAILURES = int(
-    os.getenv("SCREENWIRE_WORKER_MAX_SAME_FAILURES") or "3"
+    os.getenv("SCREENWIRE_WORKER_MAX_SAME_FAILURES")
+    or str(DEFAULT_CIRCUIT_BREAKER_MAX_SAME_FAILURES)
 )
 # Extended breaker: some bugs (e.g. MISSING_APPEARS_IN) produce a *different*
 # stderr signature on every retry, so the same-signature breaker never trips.
 # Quarantine also when total failures or distinct signatures cross a threshold
 # within a single job session.
 CIRCUIT_BREAKER_MAX_TOTAL_FAILURES = int(
-    os.getenv("SCREENWIRE_WORKER_MAX_TOTAL_FAILURES") or "10"
+    os.getenv("SCREENWIRE_WORKER_MAX_TOTAL_FAILURES")
+    or str(DEFAULT_CIRCUIT_BREAKER_MAX_TOTAL_FAILURES)
 )
 CIRCUIT_BREAKER_MAX_DISTINCT_SIGNATURES = int(
-    os.getenv("SCREENWIRE_WORKER_MAX_DISTINCT_SIGNATURES") or "5"
+    os.getenv("SCREENWIRE_WORKER_MAX_DISTINCT_SIGNATURES")
+    or str(DEFAULT_CIRCUIT_BREAKER_MAX_DISTINCT_SIGNATURES)
 )
 
 
@@ -792,23 +813,7 @@ def _compute_stderr_signature(lines: list[str], *, width: int = 20) -> str:
     identically. Returns a short hex digest; an empty tail returns "" so
     the caller treats it as no-signal rather than a false match.
     """
-    if not lines:
-        return ""
-    tail = lines[-width:]
-    normalised: list[str] = []
-    for raw in tail:
-        stripped = re.sub(r"\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b", "<ts>", raw)
-        stripped = re.sub(r"\b(?:PID|pid)[=:\s]+\d+\b", "<pid>", stripped)
-        stripped = re.sub(r"0x[0-9a-fA-F]{6,}", "<hex>", stripped)
-        stripped = re.sub(r"[A-Za-z]:\\[^\s]+|/[^\s]+/", "<path>/", stripped)
-        stripped = stripped.strip()
-        if stripped:
-            normalised.append(stripped)
-    if not normalised:
-        return ""
-    import hashlib
-    digest = hashlib.sha1("\n".join(normalised).encode("utf-8", errors="ignore")).hexdigest()
-    return digest[:16]
+    return compute_stderr_signature(lines, width=width)
 
 
 # ---------------------------------------------------------------------------
@@ -828,47 +833,6 @@ def _compute_stderr_signature(lines: list[str], *, width: int = 20) -> str:
 # (a Replicate call feeding into a ValidationError). Dict insertion order
 # would technically preserve this under Python 3.7+ but the contract is
 # stronger when the order lives in code review.
-
-_FAILURE_PYDANTIC_MARKERS: tuple[str, ...] = (
-    "pydantic.validationerror",
-    "pydantic_core._pydantic_core.validationerror",
-    "graph contract validation failed",
-)
-_FAILURE_REPLICATE_MARKERS: tuple[str, ...] = (
-    "replicate.exceptions.replicateerror",
-    "replicate prediction failed",
-    "prediction.error",
-)
-_FAILURE_XAI_MARKERS: tuple[str, ...] = (
-    "xai",
-    "openai.apierror",
-)
-_FAILURE_OOM_MARKERS: tuple[str, ...] = (
-    "memoryerror",
-)
-_FAILURE_DISK_FULL_MARKERS: tuple[str, ...] = (
-    "oserror: [errno 28]",
-    "no space left on device",
-)
-# Phase-3 graph validators raise RuntimeError("Phase 3 video-direction
-# validation failed...") and similar shapes (cast continuity, dialogue
-# duration, scene-pack alignment). These are RECOVERABLE gates, not
-# crashes — operator should fix the flagged content via chat agent and
-# re-approve. Bucket them under `graph_validation` so the UI can render
-# an actionable "needs your input" banner instead of "unknown failure".
-_FAILURE_GRAPH_VALIDATION_MARKERS: tuple[str, ...] = (
-    "phase 3 video-direction validation failed",
-    "phase 3 graph validation failed",
-    "phase 3 dialogue validation failed",
-    "phase 3 cast continuity validation failed",
-    "graph_validate_video_direction",
-    "graph_validate_dialogue",
-    "graph_validate_continuity",
-    "graph_validate_contracts",
-    "[pipeline halt]",
-    "validator reported:",
-)
-
 
 def _humanize_validator_message(detail: str) -> str:
     """Translate validator-speak into plain English a beta user can act on.
@@ -957,22 +921,6 @@ def _humanize_validator_message(detail: str) -> str:
     cleaned = re.sub(r"\s*Re-run with --fix.*$", "", cleaned, flags=re.IGNORECASE | re.DOTALL).strip()
     cleaned = re.sub(r"\s*Validator reported:\s*", " ", cleaned, flags=re.IGNORECASE).strip()
     return cleaned or text
-# `run_pipeline.py:fail()` print()s "FAIL: ..." to stdout and sys.exit(1),
-# so these markers will only show up in the stdout corpus. The bucket
-# distinguishes a deterministic pipeline-level abort (missing skeleton,
-# unmet prerequisite, etc.) from a random Python exception — operators
-# should treat the message verbatim as the actionable diagnosis.
-_FAILURE_PIPELINE_FAIL_MARKERS: tuple[str, ...] = (
-    "fail: phase",
-    "fail: prerequisite not met",
-    "fail: cannot run phase",
-    "fail: project_manifest.json",
-    "fail: onboarding_config.json",
-    "fail: no story source",
-    "fail: could not detect any scenes",
-    "fail: prompt file not found",
-    "fail: server did not come up",
-)
 # Pydantic v2 error-header line: "<N> validation error[s] for <ClassName>".
 _PYDANTIC_HEADER_RE = re.compile(
     r"(\d+)\s+validation\s+error[s]?\s+for\s+([A-Za-z_][A-Za-z0-9_]*)",
@@ -988,11 +936,11 @@ _PYDANTIC_TYPE_SUFFIX_RE = re.compile(r"\s*\[type=[^\]]*\]\s*$")
 # surfaces an actionable banner and the retry behavior matches an
 # explicit clear-failure + retry rather than the previous infinite
 # catch-up loop.
-_PHASE_4_REFERENCES_BLOCKED_EXIT_CODE = 42
+_PHASE_4_REFERENCES_BLOCKED_EXIT_CODE = PHASE_4_REFERENCES_BLOCKED_EXIT_CODE
 # Phase-6 video block: every clip generation failed (typically a Replicate
 # outage / API key revocation). Same shape as the phase-4 partial checkpoint —
 # manifest is stamped phase_6.status='blocked' before the deterministic exit.
-_PHASE_6_VIDEO_BLOCKED_EXIT_CODE = 43
+_PHASE_6_VIDEO_BLOCKED_EXIT_CODE = PHASE_6_VIDEO_BLOCKED_EXIT_CODE
 
 
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -1107,58 +1055,7 @@ def _classify_failure_cause(
     them invisible in the UI failure strip and breaks the
     same-signature circuit breaker.
     """
-    # The phase-N blocked exits happen via sys.exit(42 | 43) in run_pipeline.py
-    # right after block_phase() writes the manifest. They're deterministic,
-    # not subprocess crashes — classify first so pydantic/replicate regex
-    # markers on the preceding stderr can't hijack the bucket.
-    if return_code == _PHASE_4_REFERENCES_BLOCKED_EXIT_CODE:
-        return "phase_4_references_blocked"
-    if return_code == _PHASE_6_VIDEO_BLOCKED_EXIT_CODE:
-        return "phase_6_video_generation_blocked"
-
-    err_tail = list(stderr_tail[-40:]) if stderr_tail else []
-    out_tail = list(stdout_tail[-40:]) if stdout_tail else []
-    non_empty = [line for line in err_tail if line.strip()]
-    joined_err = "\n".join(err_tail).lower()
-    joined_out = "\n".join(out_tail).lower()
-    joined_all = f"{joined_err}\n{joined_out}"
-
-    if any(marker in joined_all for marker in _FAILURE_PYDANTIC_MARKERS):
-        return "pydantic_validation"
-    if any(marker in joined_all for marker in _FAILURE_REPLICATE_MARKERS):
-        return "replicate_api"
-    if any(marker in joined_all for marker in _FAILURE_XAI_MARKERS):
-        return "xai_api"
-    if any(marker in joined_all for marker in _FAILURE_OOM_MARKERS):
-        return "oom"
-    # OOM via signal 9 / "Killed" with no other explanatory context. This
-    # mirrors the Linux OOM-killer pattern: subprocess exits -9 and the only
-    # thing on stderr is the shell's "Killed" notice (or nothing at all).
-    if return_code == -9 and (
-        not non_empty
-        or all(line.strip().lower() == "killed" for line in non_empty)
-    ):
-        return "oom"
-    if any(marker in joined_all for marker in _FAILURE_DISK_FULL_MARKERS):
-        return "disk_full"
-    # Supabase timeout requires BOTH the httpx.ReadTimeout marker AND a
-    # supabase.co URL — a ReadTimeout against an unrelated host (xAI,
-    # Replicate) is not a supabase timeout.
-    if "httpx.readtimeout" in joined_all and "supabase.co" in joined_all:
-        return "supabase_timeout"
-    # Recoverable graph/dialogue/continuity validator gates. These are
-    # operator-fixable (split a long dialogue, swap a duplicate pose,
-    # re-tag a cast member) and the chat agent's apply-mode can usually
-    # one-shot the fix. Distinct from a hard crash so the UI can render
-    # a "needs your input" banner instead of "unknown failure".
-    if any(marker in joined_all for marker in _FAILURE_GRAPH_VALIDATION_MARKERS):
-        return "graph_validation"
-    # Deterministic run_pipeline.fail() abort. Last-resort but distinct
-    # from "unknown" so the UI can render the FAIL line as a known
-    # actionable cause and the breaker can fingerprint it.
-    if any(marker in joined_all for marker in _FAILURE_PIPELINE_FAIL_MARKERS):
-        return "pipeline_fail"
-    return "unknown"
+    return classify_failure_cause(stderr_tail, return_code, stdout_tail)
 
 
 def _extract_pydantic_failure_detail(
@@ -1293,17 +1190,21 @@ async def _wait_for_internal_sidecar(
 # is to stop obvious loops, not to gate correct behaviour on Supabase uptime.
 
 WORKER_MAX_ATTEMPTS = max(
-    1, int(os.getenv("MORPHEUSWIRE_WORKER_MAX_ATTEMPTS") or "5")
+    1, int(os.getenv("MORPHEUSWIRE_WORKER_MAX_ATTEMPTS") or str(DEFAULT_WORKER_MAX_ATTEMPTS))
 )
 WORKER_RECLAIM_BASE_DELAY_SEC = max(
-    0.0, float(os.getenv("MORPHEUSWIRE_WORKER_RECLAIM_BASE_DELAY_SEC") or "30")
+    0.0,
+    float(
+        os.getenv("MORPHEUSWIRE_WORKER_RECLAIM_BASE_DELAY_SEC")
+        or str(DEFAULT_RECLAIM_BASE_DELAY_SEC)
+    ),
 )
 # Hard cap on the exponential backoff so we never exceed the 5-minute reclaim
 # window that the RPC already enforces. Intentionally not env-tunable — the
 # value is coupled to the RPC's `updated_at < now() - interval '5 minutes'`
 # predicate and changing it without updating the migration would silently
 # erode the attempt-count guarantee.
-WORKER_RECLAIM_MAX_DELAY_SEC = 300.0
+WORKER_RECLAIM_MAX_DELAY_SEC = RECLAIM_MAX_DELAY_SEC
 
 
 def _read_attempt_count(
@@ -1336,23 +1237,7 @@ def _read_attempt_count(
     reads must never block the claim path; the goal of this helper is to
     surface obvious retry loops, not to be a hard gate on Supabase shape.
     """
-    if column_value is not None:
-        try:
-            value = int(column_value)
-            if value >= 0:
-                return value
-        except (TypeError, ValueError):
-            pass
-    if not isinstance(payload, dict):
-        return 0
-    raw = payload.get("attempt_count")
-    if raw is None:
-        return 0
-    try:
-        value = int(raw)
-    except (TypeError, ValueError):
-        return 0
-    return max(0, value)
+    return read_attempt_count(payload, column_value=column_value)
 
 
 def _parse_iso_utc(value: Any) -> datetime | None:
@@ -1362,21 +1247,7 @@ def _parse_iso_utc(value: Any) -> datetime | None:
     failure so callers can treat missing / malformed stamps as "no prior
     claim" (fail-open).
     """
-    if not isinstance(value, str) or not value.strip():
-        return None
-    text = value.strip()
-    # datetime.fromisoformat does not accept the trailing 'Z' in the <3.11
-    # stdlib. The runtime pins 3.11+, but the normalisation is cheap and
-    # future-proofs against downgrade.
-    if text.endswith("Z"):
-        text = text[:-1] + "+00:00"
-    try:
-        parsed = datetime.fromisoformat(text)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
+    return parse_iso_utc(value)
 
 
 def _job_started_at(job: dict[str, Any]) -> datetime:
@@ -1411,14 +1282,9 @@ def _compute_reclaim_delay(
     At max_delay the curve flat-lines so we never exceed the 5-min reclaim
     window. Pure function; unit-testable without Supabase.
     """
-    if attempt_count <= 0:
-        return 0.0
-    # 2**(N-1) grows fast; clamp pre-multiplication too to avoid overflow on
-    # pathological inputs (e.g. attempt_count == 10**6 if the cap check was
-    # ever bypassed). Python ints don't overflow but float * big_int can.
-    exponent = min(attempt_count - 1, 30)
-    delay = base_delay * (2 ** exponent)
-    return min(delay, max_delay)
+    return compute_reclaim_delay(
+        attempt_count, base_delay=base_delay, max_delay=max_delay
+    )
 
 
 def _is_backoff_elapsed(
@@ -1434,16 +1300,13 @@ def _is_backoff_elapsed(
     Fresh claims (attempt_count == 0) and rows missing ``last_claim_at``
     return True — fail-open. A malformed timestamp is treated as missing.
     """
-    if attempt_count <= 0:
-        return True
-    prior = _parse_iso_utc(last_claim_at_iso)
-    if prior is None:
-        return True
-    current = now or datetime.now(timezone.utc)
-    required = _compute_reclaim_delay(
-        attempt_count, base_delay=base_delay, max_delay=max_delay
+    return is_backoff_elapsed(
+        attempt_count,
+        last_claim_at_iso,
+        now=now,
+        base_delay=base_delay,
+        max_delay=max_delay,
     )
-    return (current - prior).total_seconds() >= required
 
 
 async def _enforce_reclaim_policy_on_claim(
@@ -1837,7 +1700,7 @@ async def _run_claimed_job_body(
     if tracker is not None:
         try:
             resolved_team_id = await tracker._team_for_project(project_id)  # noqa: SLF001
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             resolved_team_id = None
     usage_handle = None
     if tracker is not None:
@@ -1953,7 +1816,7 @@ async def _run_claimed_job_body(
     try:
         from observability.otel_setup import get_traceparent as _get_traceparent
         worker_traceparent = _get_traceparent() or ""
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         worker_traceparent = ""
     if worker_traceparent:
         env["OTEL_TRACE_PARENT"] = worker_traceparent
@@ -3121,5 +2984,5 @@ if __name__ == "__main__":
             from supabase_persistence import shutdown_persistence
 
             shutdown_persistence()
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             pass

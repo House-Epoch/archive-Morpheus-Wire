@@ -260,6 +260,7 @@ export function useSkeleton(projectId: string | null) {
 // ============================================================================
 
 export function useEntities(projectId: string | null) {
+  const hydrateWorkspace = useMorpheusStore((state) => state.hydrateWorkspace);
   const [entities, setEntities] = useState<Entity[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -281,7 +282,10 @@ export function useEntities(projectId: string | null) {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const entity = await API.entities.create(projectId, data);
+      const snapshot = await API.entities.create(projectId, data);
+      hydrateWorkspace(snapshot);
+      const entity = snapshot.result;
+      if (!entity) return undefined;
       setEntities((prev) => [...prev, entity]);
       return entity;
     } catch (err) {
@@ -290,13 +294,16 @@ export function useEntities(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const updateEntity = useCallback(async (entityId: string, updates: Partial<Entity>) => {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const entity = await API.entities.update(projectId, entityId, updates);
+      const snapshot = await API.entities.update(projectId, entityId, updates);
+      hydrateWorkspace(snapshot);
+      const entity = snapshot.result;
+      if (!entity) return undefined;
       setEntities((prev) => prev.map((e) => (e.id === entityId ? entity : e)));
       return entity;
     } catch (err) {
@@ -305,13 +312,14 @@ export function useEntities(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const deleteEntity = useCallback(async (entityId: string) => {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      await API.entities.delete(projectId, entityId);
+      const snapshot = await API.entities.delete(projectId, entityId);
+      hydrateWorkspace(snapshot);
       setEntities((prev) => prev.filter((e) => e.id !== entityId));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete entity');
@@ -319,13 +327,16 @@ export function useEntities(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const uploadImage = useCallback(async (entityId: string, file: File) => {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const result = await API.entities.uploadImage(projectId, entityId, file);
+      const snapshot = await API.entities.uploadImage(projectId, entityId, file);
+      hydrateWorkspace(snapshot);
+      const result = snapshot.result;
+      if (!result) return undefined;
       setEntities((prev) =>
         prev.map((e) =>
           e.id === entityId ? { ...e, imageUrl: result.imageUrl, status: 'complete' } : e
@@ -338,7 +349,7 @@ export function useEntities(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const generateImage = useCallback(async (entityId: string) => {
     if (!projectId) return;
@@ -395,6 +406,7 @@ export function useEntities(projectId: string | null) {
 // ============================================================================
 
 export function useStoryboard(projectId: string | null) {
+  const hydrateWorkspace = useMorpheusStore((state) => state.hydrateWorkspace);
   const [frames, setFrames] = useState<StoryboardFrame[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -416,7 +428,9 @@ export function useStoryboard(projectId: string | null) {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const data = await API.storyboard.generate(projectId);
+      const snapshot = await API.storyboard.generate(projectId);
+      hydrateWorkspace(snapshot);
+      const data = snapshot.results || snapshot.storyboardFrames;
       setFrames(data);
       return data;
     } catch (err) {
@@ -425,20 +439,21 @@ export function useStoryboard(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const approveStoryboard = useCallback(async () => {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      await API.storyboard.approve(projectId);
+      const snapshot = await API.storyboard.approve(projectId);
+      hydrateWorkspace(snapshot);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to approve storyboard');
       throw err;
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const updateFrame = useCallback(async (frameId: string, updates: Parameters<typeof API.storyboard.updateFrame>[2]) => {
     if (!projectId) return;
@@ -474,7 +489,10 @@ export function useStoryboard(projectId: string | null) {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const result = await API.storyboard.uploadFrame(projectId, frameId, file);
+      const snapshot = await API.storyboard.uploadFrame(projectId, frameId, file);
+      hydrateWorkspace(snapshot);
+      const result = snapshot.result;
+      if (!result) return undefined;
       setFrames((prev) =>
         prev.map((f) =>
           f.id === frameId ? { ...f, imageUrl: result.imageUrl } : f
@@ -487,7 +505,7 @@ export function useStoryboard(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   useEffect(() => {
     fetchStoryboard();
@@ -511,6 +529,7 @@ export function useStoryboard(projectId: string | null) {
 // ============================================================================
 
 export function useTimeline(projectId: string | null) {
+  const hydrateWorkspace = useMorpheusStore((state) => state.hydrateWorkspace);
   const [frames, setFrames] = useState<TimelineFrame[]>([]);
   const [dialogue, setDialogue] = useState<DialogueBlock[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -537,7 +556,9 @@ export function useTimeline(projectId: string | null) {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const data = await API.timeline.generate(projectId);
+      const snapshot = await API.timeline.generate(projectId);
+      hydrateWorkspace(snapshot);
+      const data = snapshot.results || snapshot.timelineFrames;
       setFrames(data);
       return data;
     } catch (err) {
@@ -546,26 +567,30 @@ export function useTimeline(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const approveTimeline = useCallback(async () => {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      await API.timeline.approve(projectId);
+      const snapshot = await API.timeline.approve(projectId);
+      hydrateWorkspace(snapshot);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to approve timeline');
       throw err;
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const updateFrame = useCallback(async (frameId: string, updates: Parameters<typeof API.timeline.updateFrame>[2]) => {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const frame = await API.timeline.updateFrame(projectId, frameId, updates);
+      const snapshot = await API.timeline.updateFrame(projectId, frameId, updates);
+      hydrateWorkspace(snapshot);
+      const frame = snapshot.result;
+      if (!frame) return undefined;
       setFrames((prev) => prev.map((f) => (f.id === frameId ? frame : f)));
       return frame;
     } catch (err) {
@@ -574,13 +599,16 @@ export function useTimeline(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const regenerateFrame = useCallback(async (frameId: string) => {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const frame = await API.timeline.regenerateFrame(projectId, frameId);
+      const snapshot = await API.timeline.regenerateFrame(projectId, frameId);
+      hydrateWorkspace(snapshot);
+      const frame = snapshot.result;
+      if (!frame) return undefined;
       setFrames((prev) => prev.map((f) => (f.id === frameId ? frame : f)));
       return frame;
     } catch (err) {
@@ -589,13 +617,14 @@ export function useTimeline(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const removeFrame = useCallback(async (frameId: string) => {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      await API.timeline.removeFrame(projectId, frameId);
+      const snapshot = await API.timeline.removeFrame(projectId, frameId);
+      hydrateWorkspace(snapshot);
       setFrames((prev) => prev.filter((f) => f.id !== frameId));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to remove frame');
@@ -603,13 +632,15 @@ export function useTimeline(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const expandFrame = useCallback(async (frameId: string, direction: 'before' | 'after') => {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const newFrames = await API.timeline.expandFrame(projectId, frameId, direction);
+      const snapshot = await API.timeline.expandFrame(projectId, frameId, direction);
+      hydrateWorkspace(snapshot);
+      const newFrames = snapshot.results || [];
       setFrames((prev) => [...prev, ...newFrames]);
       return newFrames;
     } catch (err) {
@@ -618,13 +649,16 @@ export function useTimeline(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   const updateDialogue = useCallback(async (dialogueId: string, updates: Parameters<typeof API.timeline.updateDialogue>[2]) => {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      const block = await API.timeline.updateDialogue(projectId, dialogueId, updates);
+      const snapshot = await API.timeline.updateDialogue(projectId, dialogueId, updates);
+      hydrateWorkspace(snapshot);
+      const block = snapshot.result;
+      if (!block) return undefined;
       setDialogue((prev) => prev.map((d) => (d.id === dialogueId ? block : d)));
       return block;
     } catch (err) {
@@ -633,7 +667,7 @@ export function useTimeline(projectId: string | null) {
     } finally {
       setIsLoading(false);
     }
-  }, [projectId]);
+  }, [hydrateWorkspace, projectId]);
 
   useEffect(() => {
     fetchTimeline();

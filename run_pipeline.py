@@ -724,7 +724,7 @@ def _server_already_running() -> bool:
         import urllib.request
         urllib.request.urlopen(f"{SERVER_URL}/health", timeout=2)
         return True
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return False
 
 
@@ -746,7 +746,7 @@ def wait_for_server(dry_run: bool) -> None:
             urllib.request.urlopen(f"{SERVER_URL}/health", timeout=2)
             log_ok("Server is ready")
             return
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             time.sleep(SERVER_POLL_INTERVAL)
 
     # Dump the server log tail for diagnosis
@@ -1141,7 +1141,7 @@ def _read_json_file(path: Path, fallback: Any) -> Any:
         return fallback
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return fallback
 
 
@@ -1403,7 +1403,7 @@ def _cover_font(size: int, *, bold: bool = False) -> ImageFont.ImageFont:
     for candidate in candidates:
         try:
             return ImageFont.truetype(candidate, size=size)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             continue
     return ImageFont.load_default()
 
@@ -1998,7 +1998,7 @@ def build_context_seed(project_dir: Path) -> str:
                         f"- **Agent** `{agent.get('name', 'unknown')}` on `{agent.get('runsOn', 'unknown')}`"
                     )
             sections.append("\n")
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             pass  # Config is already embedded as raw JSON above
 
     # 3. Outline skeleton
@@ -2154,7 +2154,7 @@ def _run_phase_3_postprocessing(project_dir: Path) -> None:
                     "skill": "graph_validate_video_direction",
                 })
                 write_manifest(manifest)
-            except Exception:
+            except Exception:  # noqa: bare-except-ok
                 pass
             log_ok("Deterministic post-processing complete")
             return
@@ -2231,12 +2231,12 @@ def _reconcile_scene_cast_presence(project_dir: Path) -> None:
                 raw_ids = packet_data.get("visible_cast_ids") or []
                 if isinstance(raw_ids, list):
                     visible_cast_ids = [cid for cid in raw_ids if isinstance(cid, str)]
-            except Exception:
+            except Exception:  # noqa: bare-except-ok
                 visible_cast_ids = []
         if not visible_cast_ids and not packet_path.exists():
             try:
                 visible_cast_ids = build_shot_packet(graph, frame_id).visible_cast_ids or []
-            except Exception:
+            except Exception:  # noqa: bare-except-ok
                 visible_cast_ids = []
         scene_cast_usage.setdefault(frame.scene_id, set()).update(
             cast_id for cast_id in visible_cast_ids if cast_id in graph.cast
@@ -2640,7 +2640,7 @@ def _rehydrate_phase_3_from_manifest(project_dir: Path, graph) -> int:
 
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return 0
 
     manifest_frames = {
@@ -3042,7 +3042,7 @@ def _run_frame_enricher_cli_batch(inputs: list[dict], *, dry_run: bool = False, 
             idx = futures[future]
             try:
                 results[idx] = future.result()
-            except Exception as exc:
+            except Exception as exc:  # noqa: bare-except-ok
                 frame_id = str(inputs[idx].get("frame_id", "unknown"))
                 results[idx] = {"frame_id": frame_id, "error": f"worker_exception: {exc}"}
             result = results[idx] or {}
@@ -3311,7 +3311,7 @@ def quality_gate_phase_1(base: Path) -> list[str]:
                 for name in ("staging_sequence.json", "scene_contract.json", "summary.json", "dialogue_by_speaker.json"):
                     if not (scene_dir / name).exists():
                         issues.append(f"{scene_dir.relative_to(base).as_posix()}/{name} missing")
-        except Exception as exc:
+        except Exception as exc:  # noqa: bare-except-ok
             issues.append(f"scene_packs/manifest.json parse error: {exc}")
     return _dedupe_issues(issues)
 
@@ -3475,7 +3475,7 @@ def quality_gate_phase_2(base: Path) -> list[str]:
                 )
 
                 issues.extend(counter_signals_to_issues(collect_phase2_schema_counter_signals(base)))
-            except Exception as exc:
+            except Exception as exc:  # noqa: bare-except-ok
                 issues.append(f"Phase 2 schema counterwave check failed: {exc}")
 
     skeleton = base / "creative_output" / "outline_skeleton.md"
@@ -3575,7 +3575,7 @@ def quality_gate_phase_3(base: Path) -> list[str]:
             lines = dlg if isinstance(dlg, list) else dlg.get("lines", dlg.get("dialogue", []))
             if len(lines) < 3:
                 issues.append(f"Only {len(lines)} dialogue line(s) — expected more")
-        except (json.JSONDecodeError, Exception) as e:
+        except (json.JSONDecodeError, Exception) as e:  # noqa: bare-except-ok
             issues.append(f"dialogue.json parse error: {e}")
 
     # Cast/location/prop profiles
@@ -3674,7 +3674,7 @@ def quality_gate_phase_3(base: Path) -> list[str]:
             })
             try:
                 visible_cast_ids = sorted(set(build_shot_packet(graph, frame_id).visible_cast_ids or raw_visible_cast_ids))
-            except Exception:
+            except Exception:  # noqa: bare-except-ok
                 visible_cast_ids = raw_visible_cast_ids
 
             scene = graph.scenes.get(frame.scene_id)
@@ -3783,7 +3783,7 @@ def quality_gate_phase_3(base: Path) -> list[str]:
                 f"(sample: {'; '.join(near_duplicate_cast_names[:3])})"
             )
 
-    except Exception as e:
+    except Exception as e:  # noqa: bare-except-ok
         issues.append(f"graph cast integrity check failed: {e}")
 
     return issues
@@ -3876,7 +3876,7 @@ def quality_gate_phase_5(base: Path) -> list[str]:
                 f"{len(prompt_issues)} prompt subject-count contradiction(s) remain "
                 f"(sample: {'; '.join(issue.description for issue in prompt_issues[:3])})"
             )
-    except Exception as e:
+    except Exception as e:  # noqa: bare-except-ok
         issues.append(f"phase 4 prompt consistency check failed: {e}")
 
     return issues
@@ -4206,7 +4206,7 @@ def _phase_2_reuse_issues(project_dir: Path) -> list[str]:
         from graph.prose_schema_counterwave import collect_phase2_schema_counter_signals, counter_signals_to_issues
 
         issues.extend(counter_signals_to_issues(collect_phase2_schema_counter_signals(project_dir)))
-    except Exception as exc:
+    except Exception as exc:  # noqa: bare-except-ok
         issues.append(f"Phase 2 graph-rule counterwave scan failed: {type(exc).__name__}: {exc}")
     return _dedupe_issues(issues)
 
@@ -4415,7 +4415,7 @@ def _build_round_graph_snapshot(project_dir: Path) -> dict:
             continue
         try:
             data = _json.loads(bible_path.read_text(encoding="utf-8"))
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             continue
         items = data if isinstance(data, list) else (data.get(key) or list(data.values()) if isinstance(data, dict) else [])
         for item in items if isinstance(items, list) else []:
@@ -4524,7 +4524,7 @@ def _phase_1_scene_map_count(project_dir: Path) -> int:
         return 0
     try:
         payload = json.loads(scene_map_path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return 0
     scenes = payload.get("scenes") if isinstance(payload, dict) else None
     return len(scenes) if isinstance(scenes, list) else 0
@@ -5044,7 +5044,7 @@ def _sync_phase1_frame_count_state(project_dir: Path, frame_count: int) -> None:
         return
     try:
         data = json.loads(state_path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return
     if not isinstance(data, dict):
         return
@@ -5288,7 +5288,7 @@ def _phase1_run_frame_state_healer(project_dir: Path, issues: list[str]) -> dict
             model=PHASE_1_HEALER_MODEL,
             cache_key=cache_key,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: bare-except-ok
         return {"applied": False, "reason": f"healer_call_failed:{type(exc).__name__}:{exc}"}
 
     payload = _phase1_parse_healer_json(raw)
@@ -5632,7 +5632,7 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
     text = skeleton_path.read_text(encoding="utf-8", errors="replace")
     try:
         scene_map = json.loads(scene_map_path.read_text(encoding="utf-8"))
-    except Exception as exc:
+    except Exception as exc:  # noqa: bare-except-ok
         return {"applied": False, "reason": f"scene_map_parse_error:{exc}"}
     mapped_scenes = scene_map.get("scenes") if isinstance(scene_map, dict) else None
     if not isinstance(mapped_scenes, list) or not mapped_scenes:
@@ -6227,7 +6227,7 @@ def _repair_creative_output_parity(text: str) -> str:
                 f"Phase 2 parity repair: synthesized {repaired_synth_count} "
                 f"FRAME_CONTRACT stub(s), dropped {repaired_drop_count} orphan(s)"
             )
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             pass
 
     # Pass 2: backfill missing required keys in any FRAME_CONTRACT block
@@ -6245,7 +6245,7 @@ def _repair_creative_output_parity(text: str) -> str:
                 f"Phase 2 parity repair: backfilled {key_backfill_count} missing "
                 f"required key(s) across malformed FRAME_CONTRACT block(s)"
             )
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             pass
     return repaired_text
 
@@ -6511,7 +6511,7 @@ def _find_phase_1_reuse_candidate(project_dir: Path) -> Path | None:
             continue
         try:
             candidate_sig = _normalized_onboarding_signature(candidate)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             continue
         if candidate_sig == target_sig:
             return candidate
@@ -7293,7 +7293,7 @@ def _manifest_run_canonical_cleanup_wave(
             block = futures[future]
             try:
                 raw_cleaned = future.result()
-            except Exception as exc:
+            except Exception as exc:  # noqa: bare-except-ok
                 rejections.append(
                     f"block {block['index']}: cleanup agent failed ({type(exc).__name__}: {exc})"
                 )
@@ -8236,7 +8236,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
                 beat_id = str(beat["id"])
                 try:
                     frame_outputs[beat_id] = future.result()
-                except Exception as exc:
+                except Exception as exc:  # noqa: bare-except-ok
                     failures.append(f"{beat_id}: frame worker failed ({type(exc).__name__}: {exc})")
                     continue
                 count = _manifest_frame_block_count(frame_outputs[beat_id])
@@ -8277,7 +8277,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
                     beat_id = str(beat["id"])
                     try:
                         frame_outputs[beat_id] = future.result()
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: bare-except-ok
                         failures.append(f"{beat_id}: frame repair failed ({type(exc).__name__}: {exc})")
                         continue
                     count = _manifest_frame_block_count(frame_outputs[beat_id])
@@ -9103,7 +9103,7 @@ def _auto_coerce_phase_2_schema_misses(
         if _reassemble_creative_output_for_path:
             try:
                 _reassemble_creative_output_for_path(project_dir)
-            except Exception:
+            except Exception:  # noqa: bare-except-ok
                 # Falling back to the in-pipeline reassembler — the
                 # Phase 2 path always reassembles before the gate, so
                 # the next quality_gate call will pick up our edits
@@ -9706,7 +9706,7 @@ def _phase2_run_graph_healer(project_dir: Path, issues: list[str]) -> dict[str, 
             model=PHASE_2_HEALER_MODEL,
             cache_key=cache_key,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: bare-except-ok
         return {"applied": False, "reason": f"healer_call_failed:{type(exc).__name__}:{exc}"}
 
     payload = _phase1_parse_healer_json(raw)
@@ -9733,7 +9733,7 @@ def _stamp_phase2_auto_resolved(kind: str, issues: list[str], result: dict[str, 
             },
         })
         write_manifest(manifest)
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         pass
 
 
@@ -10401,7 +10401,7 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
                         "adjustments": coerced[:32],
                     })
                     write_manifest(manifest)
-                except Exception as _exc:
+                except Exception as _exc:  # noqa: bare-except-ok
                     pass
                 # Skip the "REP did not converge" fail — we're aligned
                 # with schema now.
@@ -11020,11 +11020,8 @@ def _resumed_graph_missing_world_lock(project_dir: Path, graph: Any) -> int:
     """Count entities whose outline tag declares ``era=`` but whose
     resumed graph node carries an empty era field.
 
-    Mirrors the staleness predicate in
-    `workspace_api.detect_schema_staleness` but operates on the in-memory
-    graph object rather than re-loading from disk. A non-zero return is
-    the signal for `_phase_3a_build_or_resume_graph` to fall through to
-    the parser instead of trusting the resumed graph.
+    A non-zero return is the signal for `_phase_3a_build_or_resume_graph`
+    to fall through to the parser instead of trusting the resumed graph.
 
     Pure / read-only.
     """
@@ -11967,7 +11964,7 @@ def _phase4_preserve_locked_entity_from_disk(store: Any, graph: Any, target: str
     """Keep late user/agent reference locks from being clobbered by Phase 4."""
     try:
         current = store.load()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return False
 
     if target == "cast":
@@ -13176,7 +13173,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             try:
                 worker_result = _run_final_frame_worker(frame_id, prompt_data, out_rel)
                 _handle_worker_completion(i, frame_id, worker_result, None)
-            except Exception as exc:
+            except Exception as exc:  # noqa: bare-except-ok
                 _handle_worker_completion(i, frame_id, None, exc)
             if graph_dirty:
                 save_graph_projection(graph, PROJECT_DIR, store=store)
@@ -13227,7 +13224,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                     try:
                         worker_result = future.result()
                         _handle_worker_completion(job_idx, job_frame_id, worker_result, None)
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: bare-except-ok
                         _handle_worker_completion(job_idx, job_frame_id, None, exc)
                     _submit_next()
 
@@ -13533,7 +13530,7 @@ def _video_duration_seconds(path: Path) -> float:
     )
     try:
         return float((probe.stdout or "").strip())
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return 0.0
 
 

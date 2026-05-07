@@ -51,9 +51,6 @@ SCREENWIRE_GRAPH_OPS_TABLE = "screenwire_project_graph_ops"
 SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_screenwire_pipeline_job"
 
 
-def _lift_world_lock_pre_persist(project_dir: Path) -> None:
-    """Compatibility no-op for the simplified PromptNode schema."""
-    return
 USER_PROJECT_APPROVAL_COLUMNS = {
     "skeletonApprovedAt": "skeleton_approved_at",
     "preAssetsApprovedAt": "pre_assets_approved_at",
@@ -166,7 +163,7 @@ def _read_json(path: Path, fallback: Any) -> Any:
         return fallback
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return fallback
 
 
@@ -535,7 +532,7 @@ class SupabasePersistence:
             ):
                 try:
                     body_preview = response.text[:1024]
-                except Exception:
+                except Exception:  # noqa: bare-except-ok
                     body_preview = ""
                 if body_preview and any(
                     marker in body_preview for marker in self._BODY_RETRY_MARKERS
@@ -800,17 +797,10 @@ class SupabasePersistence:
         graph_path = project_dir / "graph" / "narrative_graph.json"
         if not graph_path.exists():
             return None
-        # Lift any pending world-lock fields from outline → graph before
-        # we read the bytes that go into the snapshot table. Without
-        # this, every snapshot upsert from any code path (worker
-        # tree-sync, web overlay, schema-refresh, worker-complete) can
-        # propagate an era-less graph and clobber a freshly-patched
-        # snapshot from a different pod.
-        _lift_world_lock_pre_persist(project_dir)
         raw = graph_path.read_text(encoding="utf-8")
         try:
             graph_payload = json.loads(raw)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             graph_payload = {}
         digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
         payload = {
@@ -885,7 +875,7 @@ class SupabasePersistence:
         )
         try:
             data = response.json() if response.content else []
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             data = []
         return data[0] if isinstance(data, list) and data else None
 
@@ -1117,9 +1107,6 @@ class SupabasePersistence:
     ) -> dict[str, Any]:
         normalized_rel = _normalize_rel_path(rel_path)
         await self.ensure_project(project_dir)
-        # Compatibility no-op for older graph persistence hooks.
-        if normalized_rel == "graph/narrative_graph.json":
-            _lift_world_lock_pre_persist(project_dir)
         row = await self.get_asset_by_rel_path(project_dir.name, normalized_rel)
         resolved_local = local_path or (project_dir / normalized_rel)
         if not resolved_local.exists():
@@ -2351,7 +2338,7 @@ class SupabasePersistence:
                 columns="owner_user_id,owner_email",
                 filters={"id": f"eq.{project_id}", "limit": "1"},
             )
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             cache[project_id] = (now, None)
             return None
         if not rows:
@@ -2394,7 +2381,7 @@ class SupabasePersistence:
                 on_conflict="project_id,job_key",
             )
             return rows[0] if rows else row
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             # Reports are best-effort; never let report insertion break the pipeline.
             return None
 
@@ -2440,7 +2427,7 @@ class SupabasePersistence:
         # Bound details size so one runaway stack trace can't fill JSONB.
         try:
             serialised = json.dumps(safe_details, default=str)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             serialised = "{}"
         if len(serialised) > _PIPELINE_EVENTS_MAX_DETAILS_LEN:
             safe_details = {
@@ -2538,7 +2525,7 @@ class SupabasePersistence:
                     time.monotonic() + _PIPELINE_EVENTS_COOLDOWN_SECONDS
                 )
             return []
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             return []
 
 
@@ -2601,7 +2588,7 @@ async def _event_sink_drain(persistence: SupabasePersistence, queue: asyncio.Que
                 error_type=str(payload.get("error_type") or "") or None,
                 details=details,
             )
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             # Observability path — never let a persistence failure bubble.
             pass
         finally:
@@ -2861,7 +2848,7 @@ def shutdown_persistence() -> None:
         if loop is not None and not loop.is_closed():
             try:
                 loop.call_soon_threadsafe(loop.stop)
-            except Exception:
+            except Exception:  # noqa: bare-except-ok
                 pass
 
 

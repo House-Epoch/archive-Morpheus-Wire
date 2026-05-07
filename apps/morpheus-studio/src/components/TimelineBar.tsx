@@ -670,12 +670,11 @@ export function TimelineBar() {
       return;
     }
     try {
-      await API.timeline.updateFrame(currentProject.id, frameId, {
+      const snapshot = await API.timeline.updateFrame(currentProject.id, frameId, {
         duration: timing.duration,
         trimStart: timing.trimStart,
         trimEnd: timing.trimEnd,
       });
-      const snapshot = await API.workspace.get(currentProject.id);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to persist frame timing:', error);
@@ -756,8 +755,7 @@ export function TimelineBar() {
       return;
     }
     try {
-      await API.timeline.uploadFrame(currentProject.id, frameId, file);
-      const snapshot = await API.workspace.get(currentProject.id);
+      const snapshot = await API.timeline.uploadFrame(currentProject.id, frameId, file);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to upload frame image:', error);
@@ -775,8 +773,7 @@ export function TimelineBar() {
     }
     setPendingFrameAction(frameId);
     try {
-      await API.timeline.regenerateFrame(currentProject.id, frameId);
-      const snapshot = await API.workspace.get(currentProject.id);
+      const snapshot = await API.timeline.regenerateFrame(currentProject.id, frameId);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to regenerate frame:', error);
@@ -799,8 +796,7 @@ export function TimelineBar() {
     }
     setPendingFrameAction(frameId);
     try {
-      await API.timeline.editFrame(currentProject.id, frameId, prompt.trim());
-      const snapshot = await API.workspace.get(currentProject.id);
+      const snapshot = await API.timeline.editFrame(currentProject.id, frameId, prompt.trim());
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to edit frame:', error);
@@ -820,8 +816,7 @@ export function TimelineBar() {
     }
     setPendingFrameAction(frameId);
     try {
-      await API.timeline.removeFrame(currentProject.id, frameId);
-      const snapshot = await API.workspace.get(currentProject.id);
+      const snapshot = await API.timeline.removeFrame(currentProject.id, frameId);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to remove frame:', error);
@@ -841,8 +836,7 @@ export function TimelineBar() {
     }
     setPendingFrameAction(frameId);
     try {
-      await API.timeline.expandFrame(currentProject.id, frameId, direction);
-      const snapshot = await API.workspace.get(currentProject.id);
+      const snapshot = await API.timeline.expandFrame(currentProject.id, frameId, direction);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to expand frame:', error);

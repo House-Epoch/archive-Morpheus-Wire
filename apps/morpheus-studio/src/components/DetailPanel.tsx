@@ -1,11 +1,4 @@
-// TODO(detail-panel-cleanup): the deleted detail-editor-bar block left
-// behind a constellation of `useState` slots, fetch-context effects,
-// and helper closures that were only consumed by that block. Until
-// they're swept, TS strict noUnusedLocals lights up like a tree.
-// `@ts-nocheck` is a temporary anaesthetic — track the cleanup as a
-// follow-up. Runtime is unaffected; the vars are harmless dead state.
-// @ts-nocheck
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
@@ -14,7 +7,7 @@ import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { IdeaContextReview } from './IdeaContextReview';
 import { LoadingScreen, type HeadlineItem } from './LoadingScreen';
 import { ShotListView } from './ShotListView';
-// StagingBlockMap import removed with the deleted detail-editor-bar block.
+/* eslint-disable react-hooks/set-state-in-effect */
 import {
   Users,
   MapPin,
@@ -29,14 +22,8 @@ import {
   Upload,
 } from 'lucide-react';
 import type {
-  TabType,
   Entity,
   SelectedItem,
-  FrameContext,
-  GraphCastFrameState,
-  GraphPropFrameState,
-  GraphLocationFrameState,
-  StagingBeatData,
 } from '../types';
 import { PROJECT_TABS, isTabPopulated, tabUnlockHint } from '../lib/projectTabs';
 
@@ -65,45 +52,6 @@ function TabWaitSurface({ message }: { message: string }) {
 interface DragState {
   isDragging: boolean;
   entityId: string | null;
-}
-
-interface SceneStagingPhase {
-  cast_positions?: unknown;
-  cast_looking_at?: unknown;
-  cast_facing?: unknown;
-  cast_eye_direction?: unknown;
-  prop_positions?: unknown;
-  prop_cast_relations?: unknown;
-}
-
-interface SceneStagingPlan {
-  start?: SceneStagingPhase;
-  mid?: SceneStagingPhase;
-  end?: SceneStagingPhase;
-}
-
-function formatJsonMap(value: unknown): string {
-  try {
-    return JSON.stringify(value || {}, null, 2);
-  } catch {
-    return '{}';
-  }
-}
-
-function parseJsonMap(value: string): Record<string, string> {
-  if (!value.trim()) {
-    return {};
-  }
-  const parsed = JSON.parse(value);
-  return typeof parsed === 'object' && parsed !== null ? parsed as Record<string, string> : {};
-}
-
-function parseJsonMapSafe(value: string): Record<string, string> {
-  try {
-    return parseJsonMap(value);
-  } catch {
-    return {};
-  }
 }
 
 const CARD_PRELOAD_LIMIT = 25;
@@ -188,7 +136,6 @@ export function DetailPanel() {
     toggleItemSelection,
     isItemSelected,
     selectedItems,
-    focusedItem,
     uploadEntityImage,
     injectFocusToChat,
     clearSelection,
@@ -201,23 +148,6 @@ export function DetailPanel() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoPreviewRefs = useRef<Array<HTMLVideoElement | null>>([null, null]);
   const [uploadTargetEntity, setUploadTargetEntity] = useState<string | null>(null);
-  const [editorTitle, setEditorTitle] = useState('');
-  const [editorDescription, setEditorDescription] = useState('');
-  const [editorLocation, setEditorLocation] = useState('');
-  const [editorCharacters, setEditorCharacters] = useState('');
-  // isSavingSelection retired alongside the deleted detail-editor-bar.
-  const [frameContext, setFrameContext] = useState<FrameContext | null>(null);
-  const [frameNarrativeBeat, setFrameNarrativeBeat] = useState('');
-  const [frameActionSummary, setFrameActionSummary] = useState('');
-  const [frameCameraFacing, setFrameCameraFacing] = useState('');
-  const [frameShot, setFrameShot] = useState('');
-  const [frameAngle, setFrameAngle] = useState('');
-  const [frameBlocking, setFrameBlocking] = useState('');
-  const [frameMovementPath, setFrameMovementPath] = useState('');
-  const [frameReactionTarget, setFrameReactionTarget] = useState('');
-  const [frameCastStates, setFrameCastStates] = useState<GraphCastFrameState[]>([]);
-  const [framePropStates, setFramePropStates] = useState<GraphPropFrameState[]>([]);
-  const [frameLocationStates, setFrameLocationStates] = useState<GraphLocationFrameState[]>([]);
   const [isVideoPreviewPlaying, setIsVideoPreviewPlaying] = useState(false);
   const [videoPlaybackMode, setVideoPlaybackMode] = useState<'isolate' | 'playthrough'>('isolate');
   const [shouldAutoplayQueuedVideo, setShouldAutoplayQueuedVideo] = useState(false);
@@ -226,31 +156,9 @@ export function DetailPanel() {
     { ...EMPTY_VIDEO_PLAYER_SLOT },
     { ...EMPTY_VIDEO_PLAYER_SLOT },
   ]);
-  const [sceneStartPositions, setSceneStartPositions] = useState('{}');
-  const [sceneStartLooking, setSceneStartLooking] = useState('{}');
-  const [sceneStartFacing, setSceneStartFacing] = useState('{}');
-  const [sceneStartEyes, setSceneStartEyes] = useState('{}');
-  const [sceneMidPositions, setSceneMidPositions] = useState('{}');
-  const [sceneMidLooking, setSceneMidLooking] = useState('{}');
-  const [sceneMidFacing, setSceneMidFacing] = useState('{}');
-  const [sceneMidEyes, setSceneMidEyes] = useState('{}');
-  const [sceneEndPositions, setSceneEndPositions] = useState('{}');
-  const [sceneEndLooking, setSceneEndLooking] = useState('{}');
-  const [sceneEndFacing, setSceneEndFacing] = useState('{}');
-  const [sceneEndEyes, setSceneEndEyes] = useState('{}');
   const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
   const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');
-  const selectedItem = selectedItems.length === 1 ? selectedItems[0] : null;
-  const selectedScene = selectedItem?.type === 'scene'
-    ? skeletonPlan?.scenes.find((scene) => scene.id === selectedItem.id) ?? null
-    : null;
-  const selectedFrame = selectedItem && ['frame', 'storyboard'].includes(selectedItem.type)
-    ? selectedItem
-    : null;
-  const selectedEntity = selectedItem && ['cast', 'location', 'prop'].includes(selectedItem.type)
-    ? entities.find((entity) => entity.id === selectedItem.id) ?? null
-    : null;
   const selectedTimelineFrame = selectedFrameId
     ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
     : null;
@@ -549,104 +457,6 @@ export function DetailPanel() {
     }
   };
 
-  useEffect(() => {
-    if (selectedEntity) {
-      setEditorTitle(selectedEntity.name || '');
-      setEditorDescription(selectedEntity.description || '');
-      setEditorLocation('');
-      setEditorCharacters('');
-      return;
-    }
-    setEditorTitle('');
-    setEditorDescription('');
-    setEditorLocation('');
-    setEditorCharacters('');
-  }, [selectedEntity, selectedScene?.id]);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!currentProject || !selectedScene) {
-      return;
-    }
-    void API.graph
-      .getNode(currentProject.id, 'scene', selectedScene.id)
-      .then((node) => {
-        if (cancelled) {
-          return;
-        }
-        setEditorTitle(String(node.scene_heading || node.title || selectedScene.heading || ''));
-        setEditorDescription(String(node.emotional_arc || selectedScene.description || ''));
-        setEditorLocation(String(node.location_id || selectedScene.location || ''));
-        setEditorCharacters(((node.cast_present as string[] | undefined) || selectedScene.characters || []).join(', '));
-        const staging = (node.staging_plan || {}) as SceneStagingPlan;
-        setSceneStartPositions(formatJsonMap(staging.start?.cast_positions));
-        setSceneStartLooking(formatJsonMap(staging.start?.cast_looking_at));
-        setSceneStartFacing(formatJsonMap(staging.start?.cast_facing));
-        setSceneStartEyes(formatJsonMap(staging.start?.cast_eye_direction));
-        setSceneMidPositions(formatJsonMap(staging.mid?.cast_positions));
-        setSceneMidLooking(formatJsonMap(staging.mid?.cast_looking_at));
-        setSceneMidFacing(formatJsonMap(staging.mid?.cast_facing));
-        setSceneMidEyes(formatJsonMap(staging.mid?.cast_eye_direction));
-        setSceneEndPositions(formatJsonMap(staging.end?.cast_positions));
-        setSceneEndLooking(formatJsonMap(staging.end?.cast_looking_at));
-        setSceneEndFacing(formatJsonMap(staging.end?.cast_facing));
-        setSceneEndEyes(formatJsonMap(staging.end?.cast_eye_direction));
-      })
-      .catch((error) => {
-        console.error('Failed to load scene graph node:', error);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [currentProject, selectedScene]);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!currentProject || !selectedFrame) {
-      setFrameContext(null);
-      setFrameNarrativeBeat('');
-      setFrameActionSummary('');
-      setFrameCameraFacing('');
-      setFrameShot('');
-      setFrameAngle('');
-      setFrameBlocking('');
-      setFrameMovementPath('');
-      setFrameReactionTarget('');
-      setFrameCastStates([]);
-      setFramePropStates([]);
-      setFrameLocationStates([]);
-      return;
-    }
-    void API.graph
-      .getFrameContext(currentProject.id, selectedFrame.id)
-      .then((context) => {
-        if (cancelled) {
-          return;
-        }
-        setFrameContext(context);
-        setFrameNarrativeBeat(String(context.frame.narrative_beat || context.frame.source_text || ''));
-        setFrameActionSummary(String(context.frame.action_summary || ''));
-        setFrameCameraFacing(String(context.frame.background?.camera_facing || ''));
-        setFrameShot(String(context.frame.composition?.shot || ''));
-        setFrameAngle(String(context.frame.composition?.angle || ''));
-        setFrameBlocking(String(context.frame.composition?.blocking || ''));
-        setFrameMovementPath(String(context.frame.directing?.movement_path || ''));
-        setFrameReactionTarget(String(context.frame.directing?.reaction_target || ''));
-        setFrameCastStates((context.castStates || []).map((state) => ({ ...state })));
-        setFramePropStates((context.propStates || []).map((state) => ({ ...state })));
-        setFrameLocationStates((context.locationStates || []).map((state) => ({ ...state })));
-      })
-      .catch((error) => {
-        console.error('Failed to load frame context:', error);
-        if (!cancelled) {
-          setFrameContext(null);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [currentProject, selectedFrame]);
-
   // Lightbox state — opened by regular click on a media card (cast,
   // location, prop, storyboard). Hosts a list of items + the active
   // index so chevron / arrow / swipe nav can step through siblings
@@ -670,15 +480,6 @@ export function DetailPanel() {
   //     highlight selection that primes the chat agent. Multi-select
   //     supported via successive Shift+right-clicks. No modal, just a
   //     visible highlight on the card border.
-  // The previous "regular click → toggle selection + render
-  // detail-editor-bar" behavior was the lock-in screen the user
-  // reported as distracting; it's been removed.
-  const handleItemClick = (_item: SelectedItem, _e: React.MouseEvent) => {
-    // No-op kept for back-compat with call sites that still pass
-    // through it. Each tab now wires its own onClick that calls
-    // openLightbox directly.
-  };
-
   // Shift+left-click → toggle highlight + prime the chat agent.
   // Multi-select via successive Shift+left-clicks. Bare left-click
   // remains the lightbox-open gesture (handled inline at each card's
@@ -742,8 +543,11 @@ export function DetailPanel() {
       return;
     }
     try {
-      const result = await API.entities.uploadImage(currentProject.id, entityId, file);
-      uploadEntityImage(entityId, result.imageUrl);
+      const snapshot = await API.entities.uploadImage(currentProject.id, entityId, file);
+      hydrateWorkspace(snapshot);
+      if (snapshot.result) {
+        uploadEntityImage(entityId, snapshot.result.imageUrl);
+      }
     } catch (error) {
       console.error('Failed to upload entity image:', error);
       toast.error('Entity image upload failed', {

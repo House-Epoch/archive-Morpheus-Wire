@@ -214,12 +214,6 @@ export function IdeaContextReview() {
     setIdeaDraft(startingIdea);
   }, [currentProject?.id, startingIdea]);
 
-  const refreshWorkspace = async () => {
-    if (!currentProject) return;
-    const snapshot = await API.workspace.get(currentProject.id);
-    hydrateWorkspace(snapshot);
-  };
-
   const updateForm = (entityId: string, key: keyof EntityForm, value: string) => {
     setForms((current) => ({
       ...current,
@@ -287,9 +281,11 @@ export function IdeaContextReview() {
     if (!currentProject) return;
     setSavingId(`upload:${entity.id}`);
     try {
-      const result = await API.entities.uploadImage(currentProject.id, entity.id, file, label.trim() || entity.name);
-      uploadEntityImage(entity.id, result.imageUrl);
-      await refreshWorkspace();
+      const snapshot = await API.entities.uploadImage(currentProject.id, entity.id, file, label.trim() || entity.name);
+      if (snapshot.result) {
+        uploadEntityImage(entity.id, snapshot.result.imageUrl);
+      }
+      hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Context Review image upload failed:', error);
       toast.error('Reference upload failed');
@@ -307,12 +303,12 @@ export function IdeaContextReview() {
     }
     setSavingId(`entity:${entity.id}`);
     try {
-      await API.entities.update(currentProject.id, entity.id, {
+      const snapshot = await API.entities.update(currentProject.id, entity.id, {
         name: form.name.trim(),
         description: form.description.trim(),
         metadata: metadataForForm(entity.type, form),
       });
-      await refreshWorkspace();
+      hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Context Review entity save failed:', error);
       toast.error('Entity save failed');
@@ -329,18 +325,23 @@ export function IdeaContextReview() {
     }
     setSavingId(`draft:${index}`);
     try {
-      const created = await API.entities.create(currentProject.id, {
+      const createSnapshot = await API.entities.create(currentProject.id, {
         type: draft.type,
         name: draft.name.trim(),
         description: draft.description.trim(),
         metadata: metadataForForm(draft.type, draft),
       });
-      if (draft.imageFile) {
-        const result = await API.entities.uploadImage(currentProject.id, created.id, draft.imageFile, draft.name.trim());
-        uploadEntityImage(created.id, result.imageUrl);
+      const created = createSnapshot.result;
+      if (draft.imageFile && created) {
+        const uploadSnapshot = await API.entities.uploadImage(currentProject.id, created.id, draft.imageFile, draft.name.trim());
+        if (uploadSnapshot.result) {
+          uploadEntityImage(created.id, uploadSnapshot.result.imageUrl);
+        }
+        hydrateWorkspace(uploadSnapshot);
+      } else {
+        hydrateWorkspace(createSnapshot);
       }
       setDrafts((current) => current.filter((_, draftIndex) => draftIndex !== index));
-      await refreshWorkspace();
     } catch (error) {
       console.error('Context Review draft save failed:', error);
       toast.error('Entity create failed');
@@ -373,7 +374,7 @@ export function IdeaContextReview() {
         });
         hydrateWorkspace(snapshot);
       } else if (entity.type === 'location') {
-        await API.entities.create(currentProject.id, {
+        const snapshot = await API.entities.create(currentProject.id, {
           type: 'location',
           name: draft.name.trim(),
           description: draft.description.trim(),
@@ -383,7 +384,7 @@ export function IdeaContextReview() {
             appearance: draft.description.trim(),
           },
         });
-        await refreshWorkspace();
+        hydrateWorkspace(snapshot);
       } else {
         const currentVariants = recordValue(entityMetadata(entity).state_variants);
         const snapshot = await API.graph.updateNode(currentProject.id, 'prop', entity.id, {

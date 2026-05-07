@@ -19,7 +19,10 @@ import type {
   SelectedItem,
   AgentFocusItem,
   WorkflowState,
+  WorkspaceSnapshot,
 } from '../types';
+
+type WorkspaceHydrationInput = WorkspaceSnapshot & { workers?: WorkerStatus[] };
 
 interface MorpheusState {
   // Navigation
@@ -130,35 +133,7 @@ interface MorpheusState {
   // Mirrors the backend's WorkspaceSnapshot.pipelineBlocked field — see
   // workspace_api.derive_pipeline_blocked. Null when the pipeline isn't blocked.
   pipelineBlocked: import('../types').PipelineBlockedRecord | null;
-  // Mirrors WorkspaceSnapshot.schemaUpdate. Null/{stale:false} when the
-  // graph is on-spec; carries counts + summary when fields exist in the
-  // outline but haven't been lifted onto the structured nodes (AUDIT-2).
-  schemaUpdate: import('../types').SchemaUpdateRecord | null;
-  hydrateWorkspace: (snapshot: {
-    project: Project;
-    creativeConcept: CreativeConcept;
-    skeletonPlan: SkeletonPlan;
-    scriptText: string;
-    entities: Entity[];
-    storyboardFrames: StoryboardFrame[];
-    timelineFrames: TimelineFrame[];
-    dialogueBlocks: DialogueBlock[];
-    workers?: WorkerStatus[];
-    messages?: AgentMessage[];
-    workflow?: WorkflowState;
-    pipelineBlocked?: import('../types').PipelineBlockedRecord | null;
-    schemaUpdate?: import('../types').SchemaUpdateRecord | null;
-    reports?: {
-      projectReport?: string | null;
-      videoPromptProjection?: string | null;
-      finalExport?: string | null;
-      projectCover?: string | null;
-      projectCoverSummary?: string | null;
-      projectCoverMeta?: string | null;
-      greenlightReport?: string | null;
-      uiPhaseReport?: string | null;
-    };
-  }) => void;
+  hydrateWorkspace: (snapshot: WorkspaceHydrationInput) => void;
 
   // UI State
   isChatOpen: boolean;
@@ -465,7 +440,6 @@ export const useMorpheusStore = create<MorpheusState>()(
       workflow: { approvals: {}, changeRequests: [] },
       setWorkflow: (workflow) => set({ workflow }),
       pipelineBlocked: null,
-      schemaUpdate: null,
       reports: {},
       hydrateWorkspace: (snapshot) => {
         set((state) => ({
@@ -511,10 +485,6 @@ export const useMorpheusStore = create<MorpheusState>()(
             snapshot.pipelineBlocked === undefined
               ? state.pipelineBlocked
               : snapshot.pipelineBlocked,
-          schemaUpdate:
-            snapshot.schemaUpdate === undefined
-              ? state.schemaUpdate
-              : snapshot.schemaUpdate,
           reports: snapshot.reports || {},
         }));
         // Fire a background preload pass for every entity/storyboard/timeline
