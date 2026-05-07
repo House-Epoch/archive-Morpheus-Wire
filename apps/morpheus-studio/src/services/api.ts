@@ -937,6 +937,7 @@ type TimelineMutationResponse = WorkspaceMutationResponse<TimelineFrame>;
 type TimelineListMutationResponse = WorkspaceMutationResponse<TimelineFrame>;
 type DialogueMutationResponse = WorkspaceMutationResponse<DialogueBlock>;
 type OkMutationResponse = WorkspaceMutationResponse<{ ok: boolean }>;
+type WorkerMutationResponse = WorkspaceMutationResponse<{ cancelled?: string[]; id?: string }>;
 
 async function normalizeWorkspaceMutation<T = unknown>(
   response: Promise<WorkspaceMutationResponse<T>>,
@@ -1615,12 +1616,16 @@ export const WorkersAPI = {
     fetchApi(`/api/projects/${projectId}/events/${eventId}`),
 
   // POST /api/projects/:id/workers/cancel - Cancel all workers
-  cancelAll: (projectId: string): Promise<void> =>
-    fetchApi(`/api/projects/${projectId}/workers/cancel`, { method: 'POST' }),
+  cancelAll: (projectId: string): Promise<WorkerMutationResponse> =>
+    normalizeWorkspaceMutation<{ cancelled?: string[] }>(
+      fetchApi<WorkerMutationResponse>(`/api/projects/${projectId}/workers/cancel`, { method: 'POST' }),
+    ),
 
   // POST /api/projects/:id/workers/:workerId/retry - Retry a failed worker
-  retry: (projectId: string, workerId: string): Promise<void> =>
-    fetchApi(`/api/projects/${projectId}/workers/${workerId}/retry`, { method: 'POST' }),
+  retry: (projectId: string, workerId: string): Promise<WorkerMutationResponse> =>
+    normalizeWorkspaceMutation<{ id?: string }>(
+      fetchApi<WorkerMutationResponse>(`/api/projects/${projectId}/workers/${workerId}/retry`, { method: 'POST' }),
+    ),
 
   // POST /api/workers/:workerId/cancel - Cancel specific worker
   cancel: (workerId: string): Promise<void> =>

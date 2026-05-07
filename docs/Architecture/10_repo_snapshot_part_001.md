@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-07T00:32:56.081619+00:00`
+- Generated at: `2026-05-07T02:04:18.944209+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `451`
-- Text files embedded: `417`
+- Included files: `465`
+- Text files embedded: `431`
 - Binary files summarized: `34`
-- Total bytes scanned: `10821378`
+- Total bytes scanned: `10833612`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -538,6 +538,212 @@ repos:
             \.venv/.*|
             venv/.*
           )$
+```
+
+## `.test-artifacts/logs/screenwire-runtime.log`
+
+```
+{"ts": "2026-05-07T02:03:35.085222+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "PipelineGate", "message": "artifact_complete_manifest_healed", "event": "artifact_complete_manifest_healed", "fields": {"phase_number": 4, "next_phase_number": 5, "reason": "test", "timestamp_utc": "2026-05-07T02:03:35.084607+00:00", "service_origin": "web"}, "project_id": "project-test"}
+```
+
+## `.test-artifacts/runtime/logs/screenwire-runtime.log`
+
+```
+
+```
+
+## `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-0/test_phase2_graph_healer_paylo0/creative_output/creative_output.md`
+
+```md
+///SCENE: id=scene_01 | title=Doorway Reveal | mood=tense,revealing | pacing=slow
+/// cast:Mei | cam:medium
+Mei waits at the doorway.
+///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1
+| composition.angle: low
+| cast.cast_mei.frame_role: subject
+| cast.cast_mei.posture: standing
+| cast.cast_mei.facing_direction: profile_left
+| action_summary: scene beat continues
+| video_optimized_prompt_block: subject in scene; ambient lighting; neutral mood
+| suggested_duration: 4
+| visual_flow_element: motion
+| emotional_arc: static
+| composition.shot: medium
+| composition.movement: static
+| composition.focus: character
+| environment.lighting.direction: ambient
+| environment.lighting.quality: soft
+| environment.atmosphere.ambient_motion: still
+| background.visible_description: scene location
+| background.background_action: ambient
+| background.background_sound: steady location room tone
+| background.depth_layers: near, mid, far
+| directing.dramatic_purpose: beat continuation
+| directing.beat_turn: frame beat
+| directing.pov_owner: observer
+| directing.viewer_knowledge_delta: none
+| directing.tension_source: scene tension
+| directing.camera_motivation: scene continuity
+| directing.movement_motivation: scene continuity
+| dialogue.coverage: none
+| _backfilled: action_summary,video_optimized_prompt_block,suggested_duration,visual_flow_element,emotional_arc,composition.shot,composition.movement,composition.focus,environment.lighting.direction,environment.lighting.quality,environment.atmosphere.ambient_motion,background.visible_description,background.background_action,background.background_sound,background.depth_layers,directing.dramatic_purpose,directing.beat_turn,directing.pov_owner,directing.viewer_knowledge_delta,directing.tension_source,directing.camera_motivation,directing.movement_motivation,dialogue.coverage
+```
+
+## `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-0/test_phase2_graph_healer_paylo0/creative_output/outline_skeleton.md`
+
+```md
+///CAST: id=cast_mei | name=Mei | role=lead | age=adult | description=courtesan
+///CAST: id=cast_lin | name=Lin | role=lead | age=adult | description=florist
+///LOCATION: id=loc_shop | name=Flower Shop | description=lantern-lit shop
+///SCENE: id=scene_01 | title=Doorway Reveal | location=loc_shop | cast=cast_mei,cast_lin | mood=tense,revealing | pacing=slow
+```
+
+## `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-0/test_phase2_graph_healer_paylo0/creative_output/scenes/scene_01_draft.md`
+
+```md
+///SCENE: id=scene_01 | title=Doorway Reveal | mood=tense,revealing | pacing=slow
+/// cast:Mei | cam:medium
+Mei waits at the doorway.
+///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1
+| composition.angle: low
+| cast.cast_mei.frame_role: subject
+| cast.cast_mei.posture: standing
+| cast.cast_mei.facing_direction: profile_left
+```
+
+## `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-0/test_phase2_pose_repetition_ga0/creative_output/creative_output.md`
+
+```md
+///SCENE: id=scene_01 | title=Doorway Reveal | mood=tense,revealing | pacing=slow
+/// cast:Mei | cam:medium
+Mei waits at the doorway.
+///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1
+| cast.cast_mei.frame_role: subject
+| cast.cast_mei.posture: standing
+| cast.cast_mei.facing_direction: forward
+/// cast:Mei | cam:medium
+Mei holds her ground.
+///FRAME_CONTRACT: scene_id=scene_01 | local_frame=2
+| cast.cast_mei.frame_role: subject
+| cast.cast_mei.posture: standing
+| cast.cast_mei.facing_direction: forward
+```
+
+## `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-0/test_phase2_pose_repetition_ga0/creative_output/outline_skeleton.md`
+
+```md
+///CAST: id=cast_mei | name=Mei | role=lead | age=adult | description=courtesan
+///CAST: id=cast_lin | name=Lin | role=lead | age=adult | description=florist
+///LOCATION: id=loc_shop | name=Flower Shop | description=lantern-lit shop
+///SCENE: id=scene_01 | title=Doorway Reveal | location=loc_shop | cast=cast_mei,cast_lin | mood=tense,revealing | pacing=slow
+```
+
+## `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-0/test_phase2_pose_repetition_ga0/creative_output/scenes/scene_01_draft.md`
+
+```md
+///SCENE: id=scene_01 | title=Doorway Reveal | mood=tense,revealing | pacing=slow
+/// cast:Mei | cam:medium
+Mei waits at the doorway.
+///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1
+| cast.cast_mei.frame_role: subject
+| cast.cast_mei.posture: standing
+| cast.cast_mei.facing_direction: forward
+/// cast:Mei | cam:medium
+Mei holds her ground.
+///FRAME_CONTRACT: scene_id=scene_01 | local_frame=2
+| cast.cast_mei.frame_role: subject
+| cast.cast_mei.posture: standing
+| cast.cast_mei.facing_direction: forward
+```
+
+## `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-0/test_phase2_pose_repetition_ga1/creative_output/creative_output.md`
+
+```md
+///SCENE: id=scene_01 | title=Doorway Reveal | mood=tense,revealing | pacing=slow
+/// cast:Mei | cam:medium
+Mei waits at the doorway.
+///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1
+| cast.cast_mei.frame_role: subject
+| cast.cast_mei.posture: standing
+| cast.cast_mei.facing_direction: forward
+/// cast:Mei | cam:medium
+Mei holds her ground.
+///FRAME_CONTRACT: scene_id=scene_01 | local_frame=2
+| cast.cast_mei.frame_role: subject
+| cast.cast_mei.posture: standing
+| cast.cast_mei.facing_direction: forward
+```
+
+## `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-0/test_phase2_pose_repetition_ga1/creative_output/outline_skeleton.md`
+
+```md
+///CAST: id=cast_mei | name=Mei | role=lead | age=adult | description=courtesan
+///CAST: id=cast_lin | name=Lin | role=lead | age=adult | description=florist
+///LOCATION: id=loc_shop | name=Flower Shop | description=lantern-lit shop
+///SCENE: id=scene_01 | title=Doorway Reveal | location=loc_shop | cast=cast_mei,cast_lin | mood=tense,revealing | pacing=slow
+```
+
+## `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-0/test_phase2_pose_repetition_ga1/creative_output/scenes/scene_01_draft.md`
+
+```md
+///SCENE: id=scene_01 | title=Doorway Reveal | mood=tense,revealing | pacing=slow
+/// cast:Mei | cam:medium
+Mei waits at the doorway.
+///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1
+| cast.cast_mei.frame_role: subject
+| cast.cast_mei.posture: standing
+| cast.cast_mei.facing_direction: forward
+/// cast:Mei | cam:medium
+Mei holds her ground.
+///FRAME_CONTRACT: scene_id=scene_01 | local_frame=2
+| cast.cast_mei.frame_role: subject
+| cast.cast_mei.posture: standing
+| cast.cast_mei.facing_direction: forward
+```
+
+## `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-0/test_phase2_pose_repetition_re0/creative_output/creative_output.md`
+
+```md
+///SCENE: id=scene_01 | title=Doorway Reveal | mood=tense,revealing | pacing=slow
+/// cast:Mei | cam:medium
+Mei waits at the doorway.
+///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1
+| cast.cast_mei.frame_role: subject
+| cast.cast_mei.posture: standing
+| cast.cast_mei.facing_direction: forward
+/// cast:Lin | cam:medium
+Lin sees her.
+///FRAME_CONTRACT: scene_id=scene_01 | local_frame=2
+| cast.cast_lin.frame_role: subject
+| cast.cast_lin.posture: standing
+| cast.cast_lin.facing_direction: forward
+```
+
+## `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-0/test_phase2_pose_repetition_re0/creative_output/outline_skeleton.md`
+
+```md
+///CAST: id=cast_mei | name=Mei | role=lead | age=adult | description=courtesan
+///CAST: id=cast_lin | name=Lin | role=lead | age=adult | description=florist
+///LOCATION: id=loc_shop | name=Flower Shop | description=lantern-lit shop
+///SCENE: id=scene_01 | title=Doorway Reveal | location=loc_shop | cast=cast_mei,cast_lin | mood=tense,revealing | pacing=slow
+```
+
+## `.test-artifacts/runtime/tmp/pytest-of-ubuntu/pytest-0/test_phase2_pose_repetition_re0/creative_output/scenes/scene_01_draft.md`
+
+```md
+///SCENE: id=scene_01 | title=Doorway Reveal | mood=tense,revealing | pacing=slow
+/// cast:Mei | cam:medium
+Mei waits at the doorway.
+///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1
+| cast.cast_mei.frame_role: subject
+| cast.cast_mei.posture: standing
+| cast.cast_mei.facing_direction: forward
+/// cast:Lin | cam:medium
+Lin sees her.
+///FRAME_CONTRACT: scene_id=scene_01 | local_frame=2
+| cast.cast_lin.frame_role: subject
+| cast.cast_lin.posture: standing
+| cast.cast_lin.facing_direction: forward
 ```
 
 ## `AGENTS.md`
@@ -49138,7 +49344,6 @@ import type { WorkerStatus } from '../types';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import { GENERATING_PROJECT_STATUSES } from '../lib/pipelineDisplay';
-import { useWorkspaceRefresh } from '../hooks/useWorkspaceRefresh';
 
 function getWorkerIcon(worker: WorkerStatus, size = 14) {
   // Running → always show a spinner so the nav strip reads as "work in
@@ -49182,8 +49387,7 @@ function getWorkerIcon(worker: WorkerStatus, size = 14) {
 }
 
 export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
-  const { currentProject, workers, setWorkers } = useMorpheusStore();
-  const refreshWorkspace = useWorkspaceRefresh(currentProject?.id || null);
+  const { currentProject, workers, hydrateWorkspace, setWorkers } = useMorpheusStore();
   const [isStopping, setIsStopping] = useState(false);
 
   const canStop =
@@ -49208,8 +49412,9 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
     // so the worker's poll loop can still end the run on its own.
     const projectId = currentProject.id;
     let primaryError: unknown = null;
+    let snapshot: Awaited<ReturnType<typeof API.workers.cancelAll>> | null = null;
     try {
-      await API.workers.cancelAll(projectId);
+      snapshot = await API.workers.cancelAll(projectId);
     } catch (error) {
       primaryError = error;
       console.warn('Runtime cancel failed, falling back to bridge:', error);
@@ -49222,9 +49427,12 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
       }
     }
     try {
-      const workerState = await API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error));
-      await refreshWorkspace({ ...(await API.workspace.get(projectId)), workers: workerState });
-      setWorkers(workerState);
+      if (snapshot) {
+        hydrateWorkspace(snapshot);
+      } else {
+        const workerState = await API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error));
+        setWorkers(workerState);
+      }
     } catch (error) {
       console.warn('Workspace hydrate after cancel failed:', error, '(primary=', primaryError, ')');
     } finally {
@@ -49494,8 +49702,7 @@ function WorkerResumeButton({
   workerId: string | null;
   pausedMessage: string | null;
 }) {
-  const { currentProject, setWorkers } = useMorpheusStore();
-  const refreshWorkspace = useWorkspaceRefresh(currentProject?.id || null);
+  const { currentProject, hydrateWorkspace } = useMorpheusStore();
   const [isResuming, setIsResuming] = useState(false);
 
   if (!currentProject || !workerId) {
@@ -49506,19 +49713,12 @@ function WorkerResumeButton({
     setIsResuming(true);
     const projectId = currentProject.id;
     try {
-      await API.workers.retry(projectId, workerId);
+      const snapshot = await API.workers.retry(projectId, workerId);
+      hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Worker resume failed:', error);
     } finally {
-      try {
-        const workerState = await API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error));
-        await refreshWorkspace({ ...(await API.workspace.get(projectId)), workers: workerState });
-        setWorkers(workerState);
-      } catch (refreshError) {
-        console.error('Post-resume workspace refresh failed:', refreshError);
-      } finally {
-        setIsResuming(false);
-      }
+      setIsResuming(false);
     }
   };
 
@@ -49552,8 +49752,7 @@ function WorkerRetryButton({
   workerId: string | null;
   failureMessage: string | null;
 }) {
-  const { currentProject, setWorkers } = useMorpheusStore();
-  const refreshWorkspace = useWorkspaceRefresh(currentProject?.id || null);
+  const { currentProject, hydrateWorkspace } = useMorpheusStore();
   const [isRetrying, setIsRetrying] = useState(false);
 
   if (!currentProject || !workerId) {
@@ -49564,19 +49763,12 @@ function WorkerRetryButton({
     setIsRetrying(true);
     const projectId = currentProject.id;
     try {
-      await API.workers.retry(projectId, workerId);
+      const snapshot = await API.workers.retry(projectId, workerId);
+      hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Worker retry failed:', error);
     } finally {
-      try {
-        const workerState = await API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error));
-        await refreshWorkspace({ ...(await API.workspace.get(projectId)), workers: workerState });
-        setWorkers(workerState);
-      } catch (refreshError) {
-        console.error('Post-retry workspace refresh failed:', refreshError);
-      } finally {
-        setIsRetrying(false);
-      }
+      setIsRetrying(false);
     }
   };
 
@@ -56596,8 +56788,8 @@ export function useWorkers(projectId: string | null) {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      await API.workers.cancelAll(projectId);
-      setWorkers([]);
+      const snapshot = await API.workers.cancelAll(projectId);
+      setWorkers(snapshot.workers || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to cancel workers');
       throw err;
@@ -60778,6 +60970,7 @@ type TimelineMutationResponse = WorkspaceMutationResponse<TimelineFrame>;
 type TimelineListMutationResponse = WorkspaceMutationResponse<TimelineFrame>;
 type DialogueMutationResponse = WorkspaceMutationResponse<DialogueBlock>;
 type OkMutationResponse = WorkspaceMutationResponse<{ ok: boolean }>;
+type WorkerMutationResponse = WorkspaceMutationResponse<{ cancelled?: string[]; id?: string }>;
 
 async function normalizeWorkspaceMutation<T = unknown>(
   response: Promise<WorkspaceMutationResponse<T>>,
@@ -61456,12 +61649,16 @@ export const WorkersAPI = {
     fetchApi(`/api/projects/${projectId}/events/${eventId}`),
 
   // POST /api/projects/:id/workers/cancel - Cancel all workers
-  cancelAll: (projectId: string): Promise<void> =>
-    fetchApi(`/api/projects/${projectId}/workers/cancel`, { method: 'POST' }),
+  cancelAll: (projectId: string): Promise<WorkerMutationResponse> =>
+    normalizeWorkspaceMutation<{ cancelled?: string[] }>(
+      fetchApi<WorkerMutationResponse>(`/api/projects/${projectId}/workers/cancel`, { method: 'POST' }),
+    ),
 
   // POST /api/projects/:id/workers/:workerId/retry - Retry a failed worker
-  retry: (projectId: string, workerId: string): Promise<void> =>
-    fetchApi(`/api/projects/${projectId}/workers/${workerId}/retry`, { method: 'POST' }),
+  retry: (projectId: string, workerId: string): Promise<WorkerMutationResponse> =>
+    normalizeWorkspaceMutation<{ id?: string }>(
+      fetchApi<WorkerMutationResponse>(`/api/projects/${projectId}/workers/${workerId}/retry`, { method: 'POST' }),
+    ),
 
   // POST /api/workers/:workerId/cancel - Cancel specific worker
   cancel: (workerId: string): Promise<void> =>
@@ -136333,6 +136530,39 @@ def _queue_job_matches_current_worker_origin(job: dict[str, Any]) -> bool:
     return job_origin == current
 
 
+def _stale_db_approval_keys_for_invalidations(invalidations: dict[str, Any]) -> set[str]:
+    stale: set[str] = set()
+    for key in invalidations:
+        match = re.fullmatch(r"phase_(\d+)", str(key))
+        if not match:
+            continue
+        phase_number = int(match.group(1))
+        if phase_number <= 3:
+            stale.update(
+                {
+                    "skeletonApprovedAt",
+                    "preAssetsApprovedAt",
+                    "referencesApprovedAt",
+                    "timelineApprovedAt",
+                    "videoApprovedAt",
+                }
+            )
+        elif phase_number == 4:
+            stale.update(
+                {
+                    "preAssetsApprovedAt",
+                    "referencesApprovedAt",
+                    "timelineApprovedAt",
+                    "videoApprovedAt",
+                }
+            )
+        elif phase_number == 5:
+            stale.update({"timelineApprovedAt", "videoApprovedAt"})
+        elif phase_number == 6:
+            stale.add("videoApprovedAt")
+    return stale
+
+
 def _parse_asset_event(path: Path) -> dict[str, Any] | None:
     try:
         rel_path = path.relative_to(PROJECT_DIR).as_posix()
@@ -140330,7 +140560,14 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         if db_approvals:
             local_state = load_workspace_state(PROJECT_DIR)
             local_approvals = dict(local_state.get("approvals") or {})
-            missing = {k: v for k, v in db_approvals.items() if not local_approvals.get(k)}
+            stale_db_keys = _stale_db_approval_keys_for_invalidations(
+                load_pipeline_invalidations(PROJECT_DIR)
+            )
+            missing = {
+                k: v
+                for k, v in db_approvals.items()
+                if not local_approvals.get(k) and k not in stale_db_keys
+            }
             if missing:
                 local_approvals.update(missing)
                 local_state["approvals"] = local_approvals
@@ -140401,6 +140638,20 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         "catchup_entered",
         project_id=project_id,
     )
+
+    stale_db_keys = _stale_db_approval_keys_for_invalidations(invalidations)
+    if stale_db_keys and persistence is not None:
+        current_approvals = {
+            key: value
+            for key, value in approvals.items()
+            if key not in stale_db_keys
+        }
+        await _sync_checkpoint_state_to_supabase(
+            project_id,
+            current_approvals,
+            current_gate=None,
+        )
+        approvals = current_approvals
 
     artifact_progress = pipeline_artifact_progress(PROJECT_DIR, manifest)
     dirty_phases = {
@@ -142596,6 +142847,11 @@ async def create_project_entity(project_id: str, req: UIEntityCreateRequest):
         or ""
     )
     await _sync_context_review_if_needed()
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("entity"),
+    )
     await _ensure_pipeline_catchup(project_id)
     return await _workspace_mutation_snapshot(
         project_id,
@@ -142685,6 +142941,11 @@ async def update_project_entity(project_id: str, entity_id: str, req: UIEntityUp
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"{node_type}:{entity_id} not found") from exc
     await _sync_context_review_if_needed()
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("entity"),
+    )
     await _ensure_pipeline_catchup(project_id)
     return await _workspace_mutation_snapshot(
         project_id,
@@ -142703,6 +142964,11 @@ async def delete_project_entity(project_id: str, entity_id: str):
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"{entity['type']}:{entity_id} not found") from exc
     await _sync_context_review_if_needed()
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("entity"),
+    )
     await _ensure_pipeline_catchup(project_id)
     return await _workspace_mutation_snapshot(project_id, result={"ok": True})
 
@@ -142740,6 +143006,14 @@ async def patch_project_graph_node(project_id: str, node_type: str, node_id: str
         raise HTTPException(status_code=404, detail=f"{node_type}:{node_id} not found") from exc
     if str(node_type or "").strip().lower().rstrip("s") in {"cast", "location", "prop"}:
         await _sync_context_review_if_needed()
+        current_gate = _current_gate_for_approval_gate("entity")
+    else:
+        current_gate = _current_gate_for_approval_gate("timeline")
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=current_gate,
+    )
     await _ensure_pipeline_catchup(project_id)
     return await _workspace_snapshot_async(project_id)
 
@@ -142898,6 +143172,11 @@ async def upload_entity_image(
             job_keys=cancelled_jobs,
         )
     await _sync_context_review_if_needed()
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("references"),
+    )
     await _ensure_pipeline_catchup(project_id)
     return await _workspace_mutation_snapshot(
         project_id,
@@ -143027,6 +143306,11 @@ async def update_project_timeline_frame(project_id: str, frame_id: str, req: Tim
         )
 
     _save_timeline_overrides(overrides)
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("timeline"),
+    )
     await _ensure_pipeline_catchup(project_id)
 
     snapshot = await _workspace_snapshot_async(project_id)
@@ -143069,6 +143353,11 @@ async def regenerate_project_timeline_frame(project_id: str, frame_id: str):
         _save_timeline_overrides(overrides)
 
     _mark_timeline_video_dirty("timeline_frame_regenerated", source="ui_timeline_regenerate", subject_id=frame_id)
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("timeline"),
+    )
     await _ensure_pipeline_catchup(project_id)
 
     snapshot = await _workspace_snapshot_async(project_id)
@@ -143102,6 +143391,11 @@ async def remove_project_timeline_frame(project_id: str, frame_id: str):
     if dialogue_id:
         _redistribute_dialogue_frames(project_id, dialogue_id, overrides)
     _save_timeline_overrides(overrides)
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("timeline"),
+    )
     await _ensure_pipeline_catchup(project_id)
     return await _workspace_mutation_snapshot(project_id, result={"ok": True})
 
@@ -143135,6 +143429,11 @@ async def expand_project_timeline_frame(project_id: str, frame_id: str, req: Tim
     )
     overrides["expandedFrames"] = expanded_frames
     _save_timeline_overrides(overrides)
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("timeline"),
+    )
     await _ensure_pipeline_catchup(project_id)
 
     snapshot = await _workspace_snapshot_async(project_id)
@@ -143158,6 +143457,11 @@ async def update_project_timeline_dialogue(project_id: str, dialogue_id: str, re
         _set_timeline_dialogue_override(dialogue_id, "duration", max(0.5, float(req.duration)), overrides)
         _redistribute_dialogue_frames(project_id, dialogue_id, overrides)
     _save_timeline_overrides(overrides)
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("timeline"),
+    )
     await _ensure_pipeline_catchup(project_id)
     snapshot = await _workspace_snapshot_async(project_id)
     dialogue = snapshot["dialogueBlocks"]
@@ -143206,6 +143510,11 @@ async def edit_project_timeline_frame(project_id: str, frame_id: str, req: Timel
     overrides = _timeline_overrides()
     _set_timeline_frame_image(frame_id, output_rel, overrides)
     _save_timeline_overrides(overrides)
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("timeline"),
+    )
     await _ensure_pipeline_catchup(project_id)
 
     snapshot = await _workspace_snapshot_async(project_id)
@@ -143228,6 +143537,11 @@ async def upload_timeline_frame(project_id: str, frame_id: str, image: UploadFil
             _save_timeline_overrides(overrides)
             break
     _mark_timeline_video_dirty("timeline_frame_uploaded", source="ui_timeline_upload", subject_id=frame_id)
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("timeline"),
+    )
     await _ensure_pipeline_catchup(project_id)
     return await _workspace_mutation_snapshot(
         project_id,
@@ -143333,12 +143647,20 @@ async def cancel_project_workers(project_id: str, request: Request):
                 continue
             await _cancel_queue_job(job, request=request)
             cancelled_ids.append(str(job.get("job_key") or ""))
-        return {"cancelled": cancelled_ids}
+        return await _workspace_mutation_snapshot(
+            project_id,
+            result={"cancelled": cancelled_ids},
+            cancelled=cancelled_ids,
+        )
 
     for job in list(_running_cancellable_jobs()):
         await _cancel_ui_pipeline_job(job)
         cancelled_ids.append(str(job.get("id") or ""))
-    return {"cancelled": cancelled_ids}
+    return await _workspace_mutation_snapshot(
+        project_id,
+        result={"cancelled": cancelled_ids},
+        cancelled=cancelled_ids,
+    )
 
 
 @app.post("/api/workers/{worker_id}/cancel")
@@ -143589,11 +143911,12 @@ async def retry_worker(project_id: str, worker_id: str):
                 status_code=409,
                 detail=f"Worker '{worker_id}' does not have a retryable target phase",
             )
-        return await _spawn_pipeline_phase_job(
+        job = await _spawn_pipeline_phase_job(
             worker_id,
             target_phase,
             **_pipeline_spawn_kwargs(worker_id, target_phase),
         )
+        return await _workspace_mutation_snapshot(project_id, result=job)
 
     job = ui_pipeline_jobs.get(worker_id)
     if job is None:
@@ -143609,11 +143932,12 @@ async def retry_worker(project_id: str, worker_id: str):
             status_code=409,
             detail=f"Worker '{worker_id}' does not have a retryable target phase",
         )
-    return await _spawn_pipeline_phase_job(
+    job = await _spawn_pipeline_phase_job(
         worker_id,
         target_phase,
         **_pipeline_spawn_kwargs(worker_id, target_phase),
     )
+    return await _workspace_mutation_snapshot(project_id, result=job)
 
 
 @app.get("/api/projects/{project_id}/chat")
@@ -171699,6 +172023,36 @@ def test_reference_approval_routes_to_phase_5_after_phase_4_is_complete(monkeypa
     )
 
 
+def test_stale_db_approvals_are_filtered_by_dirty_phase() -> None:
+    stale = server._stale_db_approval_keys_for_invalidations(
+        {
+            "phase_4": {"phase": 4},
+            "phase_5": {"phase": 5},
+        }
+    )
+
+    assert "skeletonApprovedAt" not in stale
+    assert "preAssetsApprovedAt" in stale
+    assert "referencesApprovedAt" in stale
+    assert "timelineApprovedAt" in stale
+    assert "videoApprovedAt" in stale
+
+
+def test_phase_5_dirty_preserves_reference_approval_for_frame_regen() -> None:
+    assert "timelineApprovedAt" in server._stale_db_approval_keys_for_invalidations(
+        {"phase_5": {"phase": 5}}
+    )
+    assert "referencesApprovedAt" not in server._stale_db_approval_keys_for_invalidations(
+        {"phase_5": {"phase": 5}}
+    )
+
+
+def test_phase_6_dirty_only_clears_video_approval() -> None:
+    stale = server._stale_db_approval_keys_for_invalidations({"phase_6": {"phase": 6}})
+
+    assert stale == {"videoApprovedAt"}
+
+
 def test_reference_build_command_runs_phase_4_directly(monkeypatch) -> None:
     monkeypatch.setattr(server, "_current_project_id", lambda: "project-test")
 
@@ -179787,7 +180141,7 @@ def _bridge_cover_heal_allowed(project_dir: Path) -> bool:
         completion = phase_completion_state(project_dir, manifest)
         if completion.get(4):
             return True
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         pass
     return False
 
@@ -179872,7 +180226,7 @@ def _bridge_cover_font(size: int, *, bold: bool = False) -> ImageFont.ImageFont:
     for name in names:
         try:
             return ImageFont.truetype(name, size=size)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             continue
     return ImageFont.load_default()
 

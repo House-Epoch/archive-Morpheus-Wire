@@ -20,7 +20,6 @@ import type { WorkerStatus } from '../types';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import { GENERATING_PROJECT_STATUSES } from '../lib/pipelineDisplay';
-import { useWorkspaceRefresh } from '../hooks/useWorkspaceRefresh';
 
 function getWorkerIcon(worker: WorkerStatus, size = 14) {
   // Running → always show a spinner so the nav strip reads as "work in
@@ -64,8 +63,7 @@ function getWorkerIcon(worker: WorkerStatus, size = 14) {
 }
 
 export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
-  const { currentProject, workers, setWorkers } = useMorpheusStore();
-  const refreshWorkspace = useWorkspaceRefresh(currentProject?.id || null);
+  const { currentProject, workers, hydrateWorkspace, setWorkers } = useMorpheusStore();
   const [isStopping, setIsStopping] = useState(false);
 
   const canStop =
@@ -90,8 +88,9 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
     // so the worker's poll loop can still end the run on its own.
     const projectId = currentProject.id;
     let primaryError: unknown = null;
+    let snapshot: Awaited<ReturnType<typeof API.workers.cancelAll>> | null = null;
     try {
-      await API.workers.cancelAll(projectId);
+      snapshot = await API.workers.cancelAll(projectId);
     } catch (error) {
       primaryError = error;
       console.warn('Runtime cancel failed, falling back to bridge:', error);
@@ -104,9 +103,12 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
       }
     }
     try {
-      const workerState = await API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error));
-      await refreshWorkspace({ ...(await API.workspace.get(projectId)), workers: workerState });
-      setWorkers(workerState);
+      if (snapshot) {
+        hydrateWorkspace(snapshot);
+      } else {
+        const workerState = await API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error));
+        setWorkers(workerState);
+      }
     } catch (error) {
       console.warn('Workspace hydrate after cancel failed:', error, '(primary=', primaryError, ')');
     } finally {
@@ -376,8 +378,7 @@ function WorkerResumeButton({
   workerId: string | null;
   pausedMessage: string | null;
 }) {
-  const { currentProject, setWorkers } = useMorpheusStore();
-  const refreshWorkspace = useWorkspaceRefresh(currentProject?.id || null);
+  const { currentProject, hydrateWorkspace } = useMorpheusStore();
   const [isResuming, setIsResuming] = useState(false);
 
   if (!currentProject || !workerId) {
@@ -388,19 +389,12 @@ function WorkerResumeButton({
     setIsResuming(true);
     const projectId = currentProject.id;
     try {
-      await API.workers.retry(projectId, workerId);
+      const snapshot = await API.workers.retry(projectId, workerId);
+      hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Worker resume failed:', error);
     } finally {
-      try {
-        const workerState = await API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error));
-        await refreshWorkspace({ ...(await API.workspace.get(projectId)), workers: workerState });
-        setWorkers(workerState);
-      } catch (refreshError) {
-        console.error('Post-resume workspace refresh failed:', refreshError);
-      } finally {
-        setIsResuming(false);
-      }
+      setIsResuming(false);
     }
   };
 
@@ -434,8 +428,7 @@ function WorkerRetryButton({
   workerId: string | null;
   failureMessage: string | null;
 }) {
-  const { currentProject, setWorkers } = useMorpheusStore();
-  const refreshWorkspace = useWorkspaceRefresh(currentProject?.id || null);
+  const { currentProject, hydrateWorkspace } = useMorpheusStore();
   const [isRetrying, setIsRetrying] = useState(false);
 
   if (!currentProject || !workerId) {
@@ -446,19 +439,12 @@ function WorkerRetryButton({
     setIsRetrying(true);
     const projectId = currentProject.id;
     try {
-      await API.workers.retry(projectId, workerId);
+      const snapshot = await API.workers.retry(projectId, workerId);
+      hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Worker retry failed:', error);
     } finally {
-      try {
-        const workerState = await API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error));
-        await refreshWorkspace({ ...(await API.workspace.get(projectId)), workers: workerState });
-        setWorkers(workerState);
-      } catch (refreshError) {
-        console.error('Post-retry workspace refresh failed:', refreshError);
-      } finally {
-        setIsRetrying(false);
-      }
+      setIsRetrying(false);
     }
   };
 

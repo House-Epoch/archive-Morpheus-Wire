@@ -586,6 +586,39 @@ def _queue_job_matches_current_worker_origin(job: dict[str, Any]) -> bool:
     return job_origin == current
 
 
+def _stale_db_approval_keys_for_invalidations(invalidations: dict[str, Any]) -> set[str]:
+    stale: set[str] = set()
+    for key in invalidations:
+        match = re.fullmatch(r"phase_(\d+)", str(key))
+        if not match:
+            continue
+        phase_number = int(match.group(1))
+        if phase_number <= 3:
+            stale.update(
+                {
+                    "skeletonApprovedAt",
+                    "preAssetsApprovedAt",
+                    "referencesApprovedAt",
+                    "timelineApprovedAt",
+                    "videoApprovedAt",
+                }
+            )
+        elif phase_number == 4:
+            stale.update(
+                {
+                    "preAssetsApprovedAt",
+                    "referencesApprovedAt",
+                    "timelineApprovedAt",
+                    "videoApprovedAt",
+                }
+            )
+        elif phase_number == 5:
+            stale.update({"timelineApprovedAt", "videoApprovedAt"})
+        elif phase_number == 6:
+            stale.add("videoApprovedAt")
+    return stale
+
+
 def _parse_asset_event(path: Path) -> dict[str, Any] | None:
     try:
         rel_path = path.relative_to(PROJECT_DIR).as_posix()
@@ -4583,7 +4616,14 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         if db_approvals:
             local_state = load_workspace_state(PROJECT_DIR)
             local_approvals = dict(local_state.get("approvals") or {})
-            missing = {k: v for k, v in db_approvals.items() if not local_approvals.get(k)}
+            stale_db_keys = _stale_db_approval_keys_for_invalidations(
+                load_pipeline_invalidations(PROJECT_DIR)
+            )
+            missing = {
+                k: v
+                for k, v in db_approvals.items()
+                if not local_approvals.get(k) and k not in stale_db_keys
+            }
             if missing:
                 local_approvals.update(missing)
                 local_state["approvals"] = local_approvals
@@ -4654,6 +4694,20 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         "catchup_entered",
         project_id=project_id,
     )
+
+    stale_db_keys = _stale_db_approval_keys_for_invalidations(invalidations)
+    if stale_db_keys and persistence is not None:
+        current_approvals = {
+            key: value
+            for key, value in approvals.items()
+            if key not in stale_db_keys
+        }
+        await _sync_checkpoint_state_to_supabase(
+            project_id,
+            current_approvals,
+            current_gate=None,
+        )
+        approvals = current_approvals
 
     artifact_progress = pipeline_artifact_progress(PROJECT_DIR, manifest)
     dirty_phases = {
@@ -6849,6 +6903,11 @@ async def create_project_entity(project_id: str, req: UIEntityCreateRequest):
         or ""
     )
     await _sync_context_review_if_needed()
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("entity"),
+    )
     await _ensure_pipeline_catchup(project_id)
     return await _workspace_mutation_snapshot(
         project_id,
@@ -6938,6 +6997,11 @@ async def update_project_entity(project_id: str, entity_id: str, req: UIEntityUp
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"{node_type}:{entity_id} not found") from exc
     await _sync_context_review_if_needed()
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("entity"),
+    )
     await _ensure_pipeline_catchup(project_id)
     return await _workspace_mutation_snapshot(
         project_id,
@@ -6956,6 +7020,11 @@ async def delete_project_entity(project_id: str, entity_id: str):
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"{entity['type']}:{entity_id} not found") from exc
     await _sync_context_review_if_needed()
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("entity"),
+    )
     await _ensure_pipeline_catchup(project_id)
     return await _workspace_mutation_snapshot(project_id, result={"ok": True})
 
@@ -6993,6 +7062,14 @@ async def patch_project_graph_node(project_id: str, node_type: str, node_id: str
         raise HTTPException(status_code=404, detail=f"{node_type}:{node_id} not found") from exc
     if str(node_type or "").strip().lower().rstrip("s") in {"cast", "location", "prop"}:
         await _sync_context_review_if_needed()
+        current_gate = _current_gate_for_approval_gate("entity")
+    else:
+        current_gate = _current_gate_for_approval_gate("timeline")
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=current_gate,
+    )
     await _ensure_pipeline_catchup(project_id)
     return await _workspace_snapshot_async(project_id)
 
@@ -7151,6 +7228,11 @@ async def upload_entity_image(
             job_keys=cancelled_jobs,
         )
     await _sync_context_review_if_needed()
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("references"),
+    )
     await _ensure_pipeline_catchup(project_id)
     return await _workspace_mutation_snapshot(
         project_id,
@@ -7280,6 +7362,11 @@ async def update_project_timeline_frame(project_id: str, frame_id: str, req: Tim
         )
 
     _save_timeline_overrides(overrides)
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("timeline"),
+    )
     await _ensure_pipeline_catchup(project_id)
 
     snapshot = await _workspace_snapshot_async(project_id)
@@ -7322,6 +7409,11 @@ async def regenerate_project_timeline_frame(project_id: str, frame_id: str):
         _save_timeline_overrides(overrides)
 
     _mark_timeline_video_dirty("timeline_frame_regenerated", source="ui_timeline_regenerate", subject_id=frame_id)
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("timeline"),
+    )
     await _ensure_pipeline_catchup(project_id)
 
     snapshot = await _workspace_snapshot_async(project_id)
@@ -7355,6 +7447,11 @@ async def remove_project_timeline_frame(project_id: str, frame_id: str):
     if dialogue_id:
         _redistribute_dialogue_frames(project_id, dialogue_id, overrides)
     _save_timeline_overrides(overrides)
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("timeline"),
+    )
     await _ensure_pipeline_catchup(project_id)
     return await _workspace_mutation_snapshot(project_id, result={"ok": True})
 
@@ -7388,6 +7485,11 @@ async def expand_project_timeline_frame(project_id: str, frame_id: str, req: Tim
     )
     overrides["expandedFrames"] = expanded_frames
     _save_timeline_overrides(overrides)
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("timeline"),
+    )
     await _ensure_pipeline_catchup(project_id)
 
     snapshot = await _workspace_snapshot_async(project_id)
@@ -7411,6 +7513,11 @@ async def update_project_timeline_dialogue(project_id: str, dialogue_id: str, re
         _set_timeline_dialogue_override(dialogue_id, "duration", max(0.5, float(req.duration)), overrides)
         _redistribute_dialogue_frames(project_id, dialogue_id, overrides)
     _save_timeline_overrides(overrides)
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("timeline"),
+    )
     await _ensure_pipeline_catchup(project_id)
     snapshot = await _workspace_snapshot_async(project_id)
     dialogue = snapshot["dialogueBlocks"]
@@ -7459,6 +7566,11 @@ async def edit_project_timeline_frame(project_id: str, frame_id: str, req: Timel
     overrides = _timeline_overrides()
     _set_timeline_frame_image(frame_id, output_rel, overrides)
     _save_timeline_overrides(overrides)
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("timeline"),
+    )
     await _ensure_pipeline_catchup(project_id)
 
     snapshot = await _workspace_snapshot_async(project_id)
@@ -7481,6 +7593,11 @@ async def upload_timeline_frame(project_id: str, frame_id: str, image: UploadFil
             _save_timeline_overrides(overrides)
             break
     _mark_timeline_video_dirty("timeline_frame_uploaded", source="ui_timeline_upload", subject_id=frame_id)
+    await _sync_checkpoint_state_to_supabase(
+        project_id,
+        load_workspace_state(PROJECT_DIR).get("approvals") or {},
+        current_gate=_current_gate_for_approval_gate("timeline"),
+    )
     await _ensure_pipeline_catchup(project_id)
     return await _workspace_mutation_snapshot(
         project_id,
@@ -7586,12 +7703,20 @@ async def cancel_project_workers(project_id: str, request: Request):
                 continue
             await _cancel_queue_job(job, request=request)
             cancelled_ids.append(str(job.get("job_key") or ""))
-        return {"cancelled": cancelled_ids}
+        return await _workspace_mutation_snapshot(
+            project_id,
+            result={"cancelled": cancelled_ids},
+            cancelled=cancelled_ids,
+        )
 
     for job in list(_running_cancellable_jobs()):
         await _cancel_ui_pipeline_job(job)
         cancelled_ids.append(str(job.get("id") or ""))
-    return {"cancelled": cancelled_ids}
+    return await _workspace_mutation_snapshot(
+        project_id,
+        result={"cancelled": cancelled_ids},
+        cancelled=cancelled_ids,
+    )
 
 
 @app.post("/api/workers/{worker_id}/cancel")
@@ -7842,11 +7967,12 @@ async def retry_worker(project_id: str, worker_id: str):
                 status_code=409,
                 detail=f"Worker '{worker_id}' does not have a retryable target phase",
             )
-        return await _spawn_pipeline_phase_job(
+        job = await _spawn_pipeline_phase_job(
             worker_id,
             target_phase,
             **_pipeline_spawn_kwargs(worker_id, target_phase),
         )
+        return await _workspace_mutation_snapshot(project_id, result=job)
 
     job = ui_pipeline_jobs.get(worker_id)
     if job is None:
@@ -7862,11 +7988,12 @@ async def retry_worker(project_id: str, worker_id: str):
             status_code=409,
             detail=f"Worker '{worker_id}' does not have a retryable target phase",
         )
-    return await _spawn_pipeline_phase_job(
+    job = await _spawn_pipeline_phase_job(
         worker_id,
         target_phase,
         **_pipeline_spawn_kwargs(worker_id, target_phase),
     )
+    return await _workspace_mutation_snapshot(project_id, result=job)
 
 
 @app.get("/api/projects/{project_id}/chat")

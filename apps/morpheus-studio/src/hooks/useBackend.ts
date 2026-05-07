@@ -894,8 +894,8 @@ export function useWorkers(projectId: string | null) {
     if (!projectId) return;
     setIsLoading(true);
     try {
-      await API.workers.cancelAll(projectId);
-      setWorkers([]);
+      const snapshot = await API.workers.cancelAll(projectId);
+      setWorkers(snapshot.workers || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to cancel workers');
       throw err;

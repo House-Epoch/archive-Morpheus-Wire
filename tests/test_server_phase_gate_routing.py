@@ -67,6 +67,36 @@ def test_reference_approval_routes_to_phase_5_after_phase_4_is_complete(monkeypa
     )
 
 
+def test_stale_db_approvals_are_filtered_by_dirty_phase() -> None:
+    stale = server._stale_db_approval_keys_for_invalidations(
+        {
+            "phase_4": {"phase": 4},
+            "phase_5": {"phase": 5},
+        }
+    )
+
+    assert "skeletonApprovedAt" not in stale
+    assert "preAssetsApprovedAt" in stale
+    assert "referencesApprovedAt" in stale
+    assert "timelineApprovedAt" in stale
+    assert "videoApprovedAt" in stale
+
+
+def test_phase_5_dirty_preserves_reference_approval_for_frame_regen() -> None:
+    assert "timelineApprovedAt" in server._stale_db_approval_keys_for_invalidations(
+        {"phase_5": {"phase": 5}}
+    )
+    assert "referencesApprovedAt" not in server._stale_db_approval_keys_for_invalidations(
+        {"phase_5": {"phase": 5}}
+    )
+
+
+def test_phase_6_dirty_only_clears_video_approval() -> None:
+    stale = server._stale_db_approval_keys_for_invalidations({"phase_6": {"phase": 6}})
+
+    assert stale == {"videoApprovedAt"}
+
+
 def test_reference_build_command_runs_phase_4_directly(monkeypatch) -> None:
     monkeypatch.setattr(server, "_current_project_id", lambda: "project-test")
 
