@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from graph.store import GraphStore
+from llm.morpheus_agent import extract_visual_references
 from llm.project_tools import build_project_tools, make_project_tool_executor
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
@@ -32,6 +33,13 @@ def test_agent_tool_list_exposes_current_schema_actions() -> None:
     assert "regenerate_cast_composite" in names
     assert "regenerate_location_reference" in names
     assert "regenerate_prop_reference" in names
+
+
+def test_visual_reference_extraction_keeps_readable_id() -> None:
+    text, refs = extract_visual_references("I would inspect {{frame:f_007}} first.")
+
+    assert text == "I would inspect f_007 first."
+    assert refs == [{"type": "frame", "id": "f_007"}]
 
 
 def test_update_graph_node_refreshes_manifest_projection(tmp_path: Path, monkeypatch) -> None:

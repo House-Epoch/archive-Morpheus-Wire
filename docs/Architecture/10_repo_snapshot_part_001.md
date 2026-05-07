@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-07T04:20:44.446262+00:00`
+- Generated at: `2026-05-07T04:31:35.944756+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `523`
 - Text files embedded: `489`
 - Binary files summarized: `34`
-- Total bytes scanned: `11263484`
+- Total bytes scanned: `11263803`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -121612,7 +121612,7 @@ def extract_visual_references(text: str) -> tuple[str, list[dict[str, str]]]:
         if key not in seen:
             seen.add(key)
             refs.append({"type": ref_type, "id": ref_id})
-        return ""
+        return ref_id
 
     stripped = VISUAL_REF_RE.sub(_replace, text or "")
     stripped = re.sub(r"[ \t]{2,}", " ", stripped)
@@ -181524,6 +181524,7 @@ import json
 from pathlib import Path
 
 from graph.store import GraphStore
+from llm.morpheus_agent import extract_visual_references
 from llm.project_tools import build_project_tools, make_project_tool_executor
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
@@ -181552,6 +181553,13 @@ def test_agent_tool_list_exposes_current_schema_actions() -> None:
     assert "regenerate_cast_composite" in names
     assert "regenerate_location_reference" in names
     assert "regenerate_prop_reference" in names
+
+
+def test_visual_reference_extraction_keeps_readable_id() -> None:
+    text, refs = extract_visual_references("I would inspect {{frame:f_007}} first.")
+
+    assert text == "I would inspect f_007 first."
+    assert refs == [{"type": "frame", "id": "f_007"}]
 
 
 def test_update_graph_node_refreshes_manifest_projection(tmp_path: Path, monkeypatch) -> None:

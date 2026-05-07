@@ -65,7 +65,7 @@ def extract_visual_references(text: str) -> tuple[str, list[dict[str, str]]]:
         if key not in seen:
             seen.add(key)
             refs.append({"type": ref_type, "id": ref_id})
-        return ""
+        return ref_id
 
     stripped = VISUAL_REF_RE.sub(_replace, text or "")
     stripped = re.sub(r"[ \t]{2,}", " ", stripped)
