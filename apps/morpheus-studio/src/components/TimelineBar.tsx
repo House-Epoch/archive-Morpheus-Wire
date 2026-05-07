@@ -572,6 +572,18 @@ export function TimelineBar() {
     setActiveClipFrameId(nextFrame.id);
   }, [activePlayableIndex, playableFrames, setTimelineSelection]);
 
+  const continuePlayableClip = useCallback(() => {
+    if (activePlayableIndex < 0 || activePlayableIndex >= playableFrames.length - 1) {
+      return;
+    }
+    const nextFrame = playableFrames[activePlayableIndex + 1];
+    if (!nextFrame) {
+      return;
+    }
+    setTimelineSelection(nextFrame.id);
+    setActiveClipFrameId(nextFrame.id);
+  }, [activePlayableIndex, playableFrames, setTimelineSelection]);
+
   const handleFrameClick = (frameId: string, event: React.MouseEvent) => {
     const isShiftClick = event.shiftKey;
     if (isShiftClick) {
@@ -1263,7 +1275,7 @@ export function TimelineBar() {
                   <span className="timeline-clip-modal-kicker">Timeline Clip</span>
                   <h3>Frame {activeClipFrame.sequence}</h3>
                   <p>
-                    Use left/right arrow keys or click another clip in the timeline to keep browsing.
+                    Clips continue in timeline order. Use left/right arrow keys or click another clip to browse manually.
                   </p>
                 </div>
                 <div className="timeline-clip-modal-actions">
@@ -1304,6 +1316,7 @@ export function TimelineBar() {
                   autoPlay
                   playsInline
                   preload="auto"
+                  onEnded={continuePlayableClip}
                 />
               </div>
             </div>
