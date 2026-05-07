@@ -2267,7 +2267,28 @@ async def _run_claimed_job_body(
             if checkpoint_sync_requested or periodic_sync_due:
                 try:
                     progress_state.sync_requested = False
-                    sync_result = await persistence.sync_project_tree(project_dir)
+
+                    async def _mid_phase_sync_heartbeat(snapshot: dict[str, int]) -> None:
+                        await persistence.update_pipeline_job(
+                            project_id=project_id,
+                            job_key=job_key,
+                            status="running",
+                            progress=progress,
+                            message=(
+                                "Saving in-progress project state to Supabase "
+                                f"({snapshot.get('synced', 0)}/{snapshot.get('total', 0)} files)"
+                            ),
+                            active_phase=active_phase,
+                            target_phase=target_phase,
+                            payload=progress_state.snapshot_payload(target_phase=target_phase),
+                            worker_name=WORKER_NAME,
+                        )
+
+                    sync_result = await persistence.sync_project_tree(
+                        project_dir,
+                        heartbeat=_mid_phase_sync_heartbeat,
+                        heartbeat_interval_seconds=30.0,
+                    )
                     log_event(
                         LOGGER,
                         logging.INFO,
