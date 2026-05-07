@@ -3050,9 +3050,9 @@ async def main() -> None:
                 # Pass WORKER_ORIGIN to the claim RPC so the filter added in
                 # migration 20260429030000_claim_rpc_worker_origin_filter.sql
                 # keeps local-dev workers from stealing deploy jobs (and vice
-                # versa). Rows without a `worker_origin` payload tag default
-                # to `"deploy"` on the server side, preserving the pre-filter
-                # behaviour for historical queue entries.
+                # versa). The follow-up deploy-origin alias migration lets
+                # deploy-hermetic-v2 reclaim historical deploy/untagged rows
+                # without opening the local-dev lane.
                 job = await persistence.claim_pipeline_job(
                     WORKER_NAME,
                     worker_origin=WORKER_ORIGIN,

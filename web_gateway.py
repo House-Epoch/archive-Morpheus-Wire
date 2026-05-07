@@ -221,6 +221,10 @@ HOP_BY_HOP_HEADERS = {
 }
 HTTP_CLIENT_TIMEOUT = httpx.Timeout(connect=5.0, read=15.0, write=15.0, pool=15.0)
 HTTP_CLIENT_LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections=20)
+# Large projects can exceed the `websockets` client default 1 MiB frame size
+# when the sidecar emits a full workspace snapshot. Keep the gateway-side
+# proxy bounded but high enough for active production projects.
+RUNTIME_WS_MAX_SIZE_BYTES = int(os.getenv("RUNTIME_WS_MAX_SIZE_BYTES", str(16 * 1024 * 1024)))
 http_client: httpx.AsyncClient | None = None
 _SCREENWIRE_SESSION_ID_HEADER = "x-screenwire-session-id"
 _WRITE_LEASE_TTL_SECONDS = max(
@@ -4955,6 +4959,7 @@ async def proxy_runtime_ws(project_id: str, websocket: WebSocket, socket_project
                 ping_timeout=20,
                 close_timeout=5,
                 open_timeout=10,
+                max_size=RUNTIME_WS_MAX_SIZE_BYTES,
                 additional_headers={"x-correlation-id": current_correlation_id()},
             ) as upstream:
                 await websocket.accept()
@@ -5044,4 +5049,5 @@ if __name__ == "__main__":
         port=int(os.getenv("PORT", "8000")),
         proxy_headers=True,
         forwarded_allow_ips="*",
+        access_log=False,
     )
