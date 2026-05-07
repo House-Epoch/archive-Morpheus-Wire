@@ -427,6 +427,7 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
         "shotDescription",
         "lighting",
         "emotion",
+        "repVideoPrompt",
         "promptNode",
         "castBibleSnapshot",
         "continuityChain",

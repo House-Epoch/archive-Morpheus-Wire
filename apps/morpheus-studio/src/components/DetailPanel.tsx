@@ -258,7 +258,12 @@ export function DetailPanel() {
     (selectedTimelineFrame?.videoUrl ? selectedTimelineFrame : null) ??
     timelineFrames.find((frame) => frame.videoUrl) ??
     null;
-  const useFinalExportForPreview = videoPlaybackMode === 'playthrough' && Boolean(reports.finalExport);
+  const playableTimelineFrames = timelineFrames.filter((frame) => Boolean(frame.videoUrl));
+  const useFinalExportForPreview = (
+    videoPlaybackMode !== 'playthrough' &&
+    !previewVideoFrame?.videoUrl &&
+    Boolean(reports.finalExport)
+  );
   const previewVideoUrl = useFinalExportForPreview
     ? reports.finalExport || null
     : previewVideoFrame?.videoUrl || reports.finalExport || null;
@@ -277,7 +282,6 @@ export function DetailPanel() {
       : reports.finalExport
         ? currentProject?.name || 'Final export'
         : 'Render output pending';
-  const playableTimelineFrames = timelineFrames.filter((frame) => Boolean(frame.videoUrl));
   // framePositionBlockTokens retired alongside the deleted detail-editor-bar.
   const selectedFrameIds = new Set(
     selectedItems
@@ -441,6 +445,15 @@ export function DetailPanel() {
       setSelectedFrameId(isolatedPlayableFrames[0].id);
     }
   }, [isolatedPlayableFrames, previewVideoFrame, setSelectedFrameId, videoPlaybackMode]);
+
+  useEffect(() => {
+    if (videoPlaybackMode !== 'playthrough' || playableTimelineFrames.length === 0) {
+      return;
+    }
+    if (!previewVideoFrame || !playableTimelineFrames.some((frame) => frame.id === previewVideoFrame.id)) {
+      setSelectedFrameId(playableTimelineFrames[0].id);
+    }
+  }, [playableTimelineFrames, previewVideoFrame, setSelectedFrameId, videoPlaybackMode]);
 
   useEffect(() => {
     if (!shouldAutoplayQueuedVideo || !videoPlayerSlots[activeVideoSlot].src) {
@@ -775,6 +788,17 @@ export function DetailPanel() {
     void player.play().catch((error) => {
       console.error('Failed to start video preview:', error);
     });
+  };
+
+  const handleVideoPlaybackModeToggle = () => {
+    const nextMode = videoPlaybackMode === 'playthrough' ? 'isolate' : 'playthrough';
+    setVideoPlaybackMode(nextMode);
+    setShouldAutoplayQueuedVideo(false);
+    setIsVideoPreviewPlaying(false);
+    if (nextMode === 'playthrough' && playableTimelineFrames[0]) {
+      setSelectedFrameId(playableTimelineFrames[0].id);
+      setActiveVideoSlot(0);
+    }
   };
 
   const handleVideoPreviewEnded = () => {
@@ -1324,7 +1348,7 @@ export function DetailPanel() {
                           ? 'Play through the full clip queue'
                           : 'Isolate playback to the selected clips'
                       }
-                      onClick={() => setVideoPlaybackMode((mode) => (mode === 'playthrough' ? 'isolate' : 'playthrough'))}
+                      onClick={handleVideoPlaybackModeToggle}
                     >
                       <span className="video-panel-mode-track" aria-hidden="true">
                         <span className="video-panel-mode-slot video-panel-mode-slot-left">

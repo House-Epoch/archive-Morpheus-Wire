@@ -1,7 +1,10 @@
 import asyncio
+import json
 
 from graph import frame_prompt_refiner
 from graph.frame_prompt_refiner import refine_rep_video_prompt
+from graph.materializer import materialize_manifest
+from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 from video_prompt_projection import build_video_request_projection
 
 
@@ -51,3 +54,29 @@ def test_rep_video_prompt_skip_missing_api_key_with_image(tmp_path, monkeypatch)
 
     assert result["refined_by"] == "skipped:no_api_key"
     assert result["rep_video_prompt_status"] == "skipped:no_api_key"
+
+
+def test_materialize_manifest_projects_rep_video_prompt_over_existing_empty_runtime_field(tmp_path):
+    graph = build_live_smoke_graph(tmp_path)
+    graph.frames["f_002"].rep_video_prompt = (
+        "REP prompt for Nova preserving the current frame image, exact dialogue, "
+        "tone delivery, rooftop SFX, and adjacent-frame continuity."
+    )
+
+    manifest_path = tmp_path / "project_manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["frames"] = [
+        {
+            "frameId": "f_002",
+            "repVideoPrompt": "",
+            "runtimeOnly": "preserve-me",
+        }
+    ]
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+    materialize_manifest(graph, manifest_path)
+
+    rematerialized = json.loads(manifest_path.read_text(encoding="utf-8"))
+    frame = next(item for item in rematerialized["frames"] if item["frameId"] == "f_002")
+    assert frame["repVideoPrompt"].startswith("REP prompt for Nova")
+    assert frame["runtimeOnly"] == "preserve-me"
