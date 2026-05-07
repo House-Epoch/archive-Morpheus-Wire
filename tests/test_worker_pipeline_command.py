@@ -41,3 +41,110 @@ def test_worker_frame_checkpoint_requests_sync_without_timeout_state() -> None:
     )
 
     assert state.sync_requested is True
+
+
+def test_stuck_progress_watchdog_fires_after_semantic_progress_stalls() -> None:
+    watchdog = worker.StuckProgressWatchdog(
+        target_phase=6,
+        threshold_seconds=600,
+        enabled_phases={4, 5, 6},
+    )
+    payload = {
+        "subStage": {"phase": "6", "stage": "6", "label": "Generating video clips"},
+        "currentActivity": {"kind": "frame", "id": "f_016", "action": "generate"},
+        "lastCompleted": {"kind": "frame", "id": "f_015", "status": "succeeded"},
+        "completedCount": 15,
+        "failedCount": 0,
+    }
+
+    stuck, idle, _ = watchdog.observe(
+        active_phase=6,
+        progress=81,
+        message="Generating approved video clips (15/71 complete) · generate f_016",
+        payload=payload,
+        now_seconds=0,
+    )
+    assert stuck is False
+    assert idle == 0
+
+    stuck, idle, _ = watchdog.observe(
+        active_phase=6,
+        progress=81,
+        message="Generating approved video clips (15/71 complete) · generate f_016",
+        payload=payload,
+        now_seconds=599,
+    )
+    assert stuck is False
+    assert idle == 599
+
+    stuck, idle, _ = watchdog.observe(
+        active_phase=6,
+        progress=81,
+        message="Generating approved video clips (15/71 complete) · generate f_016",
+        payload=payload,
+        now_seconds=601,
+    )
+    assert stuck is True
+    assert idle == 601
+
+
+def test_stuck_progress_watchdog_resets_when_checkpoint_advances() -> None:
+    watchdog = worker.StuckProgressWatchdog(
+        target_phase=6,
+        threshold_seconds=600,
+        enabled_phases={4, 5, 6},
+    )
+    payload = {
+        "currentActivity": {"kind": "frame", "id": "f_016", "action": "generate"},
+        "lastCompleted": {"kind": "frame", "id": "f_015", "status": "succeeded"},
+        "completedCount": 15,
+        "failedCount": 0,
+    }
+
+    watchdog.observe(active_phase=6, progress=81, message="generate f_016", payload=payload, now_seconds=0)
+
+    advanced_payload = {
+        "currentActivity": {"kind": "frame", "id": "f_017", "action": "generate"},
+        "lastCompleted": {"kind": "frame", "id": "f_016", "status": "succeeded"},
+        "completedCount": 16,
+        "failedCount": 0,
+    }
+    stuck, idle, _ = watchdog.observe(
+        active_phase=6,
+        progress=82,
+        message="generate f_017",
+        payload=advanced_payload,
+        now_seconds=590,
+    )
+    assert stuck is False
+    assert idle == 0
+
+    stuck, idle, _ = watchdog.observe(
+        active_phase=6,
+        progress=82,
+        message="generate f_017",
+        payload=advanced_payload,
+        now_seconds=1189,
+    )
+    assert stuck is False
+    assert idle == 599
+
+
+def test_stuck_progress_watchdog_ignores_disabled_phases() -> None:
+    watchdog = worker.StuckProgressWatchdog(
+        target_phase=1,
+        threshold_seconds=600,
+        enabled_phases={4, 5, 6},
+    )
+
+    stuck, idle, signature = watchdog.observe(
+        active_phase=1,
+        progress=20,
+        message="long skeleton call",
+        payload={"completedCount": 0, "failedCount": 0},
+        now_seconds=1200,
+    )
+
+    assert stuck is False
+    assert idle == 0
+    assert signature == ""
