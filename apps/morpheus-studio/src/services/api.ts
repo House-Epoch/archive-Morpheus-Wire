@@ -112,7 +112,9 @@ function shouldAttachAccessToken(parsed: URL): boolean {
   return (
     path.startsWith('/bridge/projects/') ||
     /^\/runtime\/[^/]+\/api\/projects\/[^/]+\/(?:file|thumbnail)\//.test(path) ||
-    /^\/api\/projects\/[^/]+\/(?:file|thumbnail)\//.test(path)
+    /^\/api\/projects\/[^/]+\/(?:file|thumbnail)\//.test(path) ||
+    /^\/runtime\/[^/]+\/api\/projects\/[^/]+\/storyboard\/images\.zip$/.test(path) ||
+    /^\/api\/projects\/[^/]+\/storyboard\/images\.zip$/.test(path)
   );
 }
 
@@ -1229,6 +1231,9 @@ export const StoryboardAPI = {
         : snapshot.result,
     }));
   },
+
+  downloadImagesZipUrl: (projectId: string): string =>
+    normalizeAssetUrl(`/api/projects/${projectId}/storyboard/images.zip`) || `/api/projects/${projectId}/storyboard/images.zip`,
 };
 
 // ============================================================================

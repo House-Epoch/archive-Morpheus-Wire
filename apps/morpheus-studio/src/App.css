@@ -5946,6 +5946,49 @@
   gap: 16px;
 }
 
+.storyboard-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.storyboard-toolbar-count {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+}
+
+.storyboard-download-link {
+  min-height: 36px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(10, 16, 24, 0.28);
+  color: rgba(255, 255, 255, 0.96);
+  text-decoration: none;
+  font-size: 12px;
+  backdrop-filter: blur(18px) saturate(130%);
+  transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
+}
+
+.storyboard-download-link:hover {
+  transform: translateY(-1px);
+  border-color: rgba(255, 204, 204, 0.32);
+  background: rgba(255, 184, 184, 0.16);
+}
+
+.storyboard-download-link.is-disabled {
+  pointer-events: none;
+  opacity: 0.48;
+}
+
 .storyboard-panel {
   position: relative;
   border-radius: 22px;
