@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-07T04:31:35.944756+00:00`
+- Generated at: `2026-05-07T17:48:58.993553+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `523`
 - Text files embedded: `489`
 - Binary files summarized: `34`
-- Total bytes scanned: `11263803`
+- Total bytes scanned: `11277259`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -3251,6 +3251,9 @@ MORPHEUSWIRE_ALERTS_WEBHOOK_URL=https://hooks.slack.com/services/T.../B.../...
 MORPHEUSWIRE_ALERTS_DEDUPE_TTL_SEC=900
 MORPHEUSWIRE_ALERTS_STALLED_SWEEP_INTERVAL_SEC=300
 MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN=10
+SCREENWIRE_WORKER_STALE_RUNNING_REQUEUE_SECONDS=600
+SCREENWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS=600
+SCREENWIRE_WORKER_STUCK_PROGRESS_PHASES=4,5,6
 ```
 
 Hot-swap: the URL is re-read on every `dispatch_alert` call, so a
@@ -3283,6 +3286,16 @@ Background task launched from `web_gateway.py` startup. Every
 Failure modes are all fail-open: Supabase unreachable → WARNING log,
 next pass proceeds on cadence. The loop lives until the FastAPI
 shutdown hook cancels `app.state.stalled_sweep_task`.
+
+Worker recovery is separate from alerting. The queue worker requeues
+orphaned `running` rows after
+`SCREENWIRE_WORKER_STALE_RUNNING_REQUEUE_SECONDS` when the claiming
+worker heartbeat is gone. It also watches semantic progress for phases in
+`SCREENWIRE_WORKER_STUCK_PROGRESS_PHASES`; if progress, message, current
+activity, and checkpoint counters are unchanged for
+`SCREENWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS`, the owning worker
+terminates the child subprocess, syncs checkpoints, and requeues the job
+so the next claim can hydrate and resume missing work.
 
 ### Verification checklist
 
@@ -185515,6 +185528,113 @@ def test_worker_frame_checkpoint_requests_sync_without_timeout_state() -> None:
     )
 
     assert state.sync_requested is True
+
+
+def test_stuck_progress_watchdog_fires_after_semantic_progress_stalls() -> None:
+    watchdog = worker.StuckProgressWatchdog(
+        target_phase=6,
+        threshold_seconds=600,
+        enabled_phases={4, 5, 6},
+    )
+    payload = {
+        "subStage": {"phase": "6", "stage": "6", "label": "Generating video clips"},
+        "currentActivity": {"kind": "frame", "id": "f_016", "action": "generate"},
+        "lastCompleted": {"kind": "frame", "id": "f_015", "status": "succeeded"},
+        "completedCount": 15,
+        "failedCount": 0,
+    }
+
+    stuck, idle, _ = watchdog.observe(
+        active_phase=6,
+        progress=81,
+        message="Generating approved video clips (15/71 complete) · generate f_016",
+        payload=payload,
+        now_seconds=0,
+    )
+    assert stuck is False
+    assert idle == 0
+
+    stuck, idle, _ = watchdog.observe(
+        active_phase=6,
+        progress=81,
+        message="Generating approved video clips (15/71 complete) · generate f_016",
+        payload=payload,
+        now_seconds=599,
+    )
+    assert stuck is False
+    assert idle == 599
+
+    stuck, idle, _ = watchdog.observe(
+        active_phase=6,
+        progress=81,
+        message="Generating approved video clips (15/71 complete) · generate f_016",
+        payload=payload,
+        now_seconds=601,
+    )
+    assert stuck is True
+    assert idle == 601
+
+
+def test_stuck_progress_watchdog_resets_when_checkpoint_advances() -> None:
+    watchdog = worker.StuckProgressWatchdog(
+        target_phase=6,
+        threshold_seconds=600,
+        enabled_phases={4, 5, 6},
+    )
+    payload = {
+        "currentActivity": {"kind": "frame", "id": "f_016", "action": "generate"},
+        "lastCompleted": {"kind": "frame", "id": "f_015", "status": "succeeded"},
+        "completedCount": 15,
+        "failedCount": 0,
+    }
+
+    watchdog.observe(active_phase=6, progress=81, message="generate f_016", payload=payload, now_seconds=0)
+
+    advanced_payload = {
+        "currentActivity": {"kind": "frame", "id": "f_017", "action": "generate"},
+        "lastCompleted": {"kind": "frame", "id": "f_016", "status": "succeeded"},
+        "completedCount": 16,
+        "failedCount": 0,
+    }
+    stuck, idle, _ = watchdog.observe(
+        active_phase=6,
+        progress=82,
+        message="generate f_017",
+        payload=advanced_payload,
+        now_seconds=590,
+    )
+    assert stuck is False
+    assert idle == 0
+
+    stuck, idle, _ = watchdog.observe(
+        active_phase=6,
+        progress=82,
+        message="generate f_017",
+        payload=advanced_payload,
+        now_seconds=1189,
+    )
+    assert stuck is False
+    assert idle == 599
+
+
+def test_stuck_progress_watchdog_ignores_disabled_phases() -> None:
+    watchdog = worker.StuckProgressWatchdog(
+        target_phase=1,
+        threshold_seconds=600,
+        enabled_phases={4, 5, 6},
+    )
+
+    stuck, idle, signature = watchdog.observe(
+        active_phase=1,
+        progress=20,
+        message="long skeleton call",
+        payload={"completedCount": 0, "failedCount": 0},
+        now_seconds=1200,
+    )
+
+    assert stuck is False
+    assert idle == 0
+    assert signature == ""
 ```
 
 ## `tests/test_xai_client_json_parse.py`
@@ -193822,6 +193942,21 @@ MID_PHASE_SYNC_INTERVAL_SECONDS = float(
 # Cap the size of completedItems we keep in payload so the JSONB row stays
 # under Supabase's 1 MiB row limit on long projects (hundreds of frames).
 MAX_COMPLETED_ITEMS = int(os.getenv("SCREENWIRE_WORKER_CHECKPOINT_HISTORY") or "200")
+
+
+def _parse_int_set_csv(raw: str, *, default: set[int]) -> set[int]:
+    values: set[int] = set()
+    for part in str(raw or "").split(","):
+        text = part.strip()
+        if not text:
+            continue
+        try:
+            values.add(int(text))
+        except ValueError:
+            continue
+    return values or set(default)
+
+
 # In-process job concurrency. The claim RPC uses FOR UPDATE SKIP LOCKED so
 # multiple concurrent claims can't double-claim the same row, which means
 # a single worker container can safely dispatch N jobs in parallel. Cap
@@ -193832,7 +193967,7 @@ MAX_COMPLETED_ITEMS = int(os.getenv("SCREENWIRE_WORKER_CHECKPOINT_HISTORY") or "
 MAX_CONCURRENT_JOBS = max(1, int(os.getenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS") or "4"))
 STALE_RUNNING_REQUEUE_SECONDS = max(
     0.0,
-    float(os.getenv("SCREENWIRE_WORKER_STALE_RUNNING_REQUEUE_SECONDS") or "1200"),
+    float(os.getenv("SCREENWIRE_WORKER_STALE_RUNNING_REQUEUE_SECONDS") or "600"),
 )
 STALE_RUNNING_REPAIR_INTERVAL_SECONDS = max(
     10.0,
@@ -193841,6 +193976,14 @@ STALE_RUNNING_REPAIR_INTERVAL_SECONDS = max(
 STALE_RUNNING_REPAIR_LIMIT = max(
     1,
     int(os.getenv("SCREENWIRE_WORKER_STALE_RUNNING_REPAIR_LIMIT") or "3"),
+)
+STUCK_PROGRESS_REQUEUE_SECONDS = max(
+    0.0,
+    float(os.getenv("SCREENWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS") or "600"),
+)
+STUCK_PROGRESS_PHASES = _parse_int_set_csv(
+    os.getenv("SCREENWIRE_WORKER_STUCK_PROGRESS_PHASES") or "4,5,6",
+    default={4, 5, 6},
 )
 WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{os.getpid()}"
 REP_HEALTH_ENABLED = os.getenv("MORPHEUSWIRE_REP_HEALTH_ENABLE", "1").strip().lower() not in {"0", "false", "no", "off"}
@@ -194610,6 +194753,106 @@ class JobProgressState:
             "failedCount": len(self.failed_items),
             "phaseStartedAt": self.started_at,
         }
+
+
+class StuckProgressWatchdog:
+    """Detect a live subprocess that keeps heartbeating without progress.
+
+    The database row's ``updated_at`` can stay fresh because the worker parent
+    process is alive, even while the child process is hung in one asset call.
+    This watchdog watches semantic progress instead: phase, percent, visible
+    message, current item, and checkpoint counters. When that signature is
+    unchanged for the threshold, the owning worker can stop the child and
+    requeue the job from checkpoints without creating a duplicate runner.
+    """
+
+    def __init__(
+        self,
+        *,
+        target_phase: int,
+        threshold_seconds: float,
+        enabled_phases: set[int],
+    ) -> None:
+        self.target_phase = int(target_phase or 0)
+        self.threshold_seconds = max(0.0, float(threshold_seconds or 0.0))
+        self.enabled_phases = set(enabled_phases)
+        self.last_signature: str | None = None
+        self.last_changed_at: float | None = None
+
+    def enabled(self) -> bool:
+        return self.threshold_seconds > 0 and self.target_phase in self.enabled_phases
+
+    @staticmethod
+    def _stable_activity(value: Any) -> dict[str, Any] | None:
+        if not isinstance(value, dict):
+            return None
+        return {
+            "kind": str(value.get("kind") or ""),
+            "id": str(value.get("id") or ""),
+            "action": str(value.get("action") or ""),
+            "model": str(value.get("model") or ""),
+            "detail": str(value.get("detail") or ""),
+            "status": str(value.get("status") or ""),
+            "path": str(value.get("path") or ""),
+            "attempts": value.get("attempts"),
+        }
+
+    def signature(
+        self,
+        *,
+        active_phase: int,
+        progress: int,
+        message: str,
+        payload: dict[str, Any],
+    ) -> str:
+        sub_stage = payload.get("subStage") if isinstance(payload, dict) else None
+        if isinstance(sub_stage, dict):
+            stable_sub_stage = {
+                "phase": str(sub_stage.get("phase") or ""),
+                "stage": str(sub_stage.get("stage") or ""),
+                "label": str(sub_stage.get("label") or ""),
+            }
+        else:
+            stable_sub_stage = None
+        stable = {
+            "activePhase": int(active_phase or 0),
+            "progress": int(progress or 0),
+            "message": str(message or ""),
+            "subStage": stable_sub_stage,
+            "currentActivity": self._stable_activity(payload.get("currentActivity")),
+            "lastCompleted": self._stable_activity(payload.get("lastCompleted")),
+            "completedCount": int(payload.get("completedCount") or 0),
+            "failedCount": int(payload.get("failedCount") or 0),
+        }
+        return json.dumps(stable, sort_keys=True, separators=(",", ":"))
+
+    def observe(
+        self,
+        *,
+        active_phase: int,
+        progress: int,
+        message: str,
+        payload: dict[str, Any],
+        now_seconds: float | None = None,
+    ) -> tuple[bool, float, str]:
+        if not self.enabled():
+            return False, 0.0, ""
+        now = time.monotonic() if now_seconds is None else float(now_seconds)
+        signature = self.signature(
+            active_phase=active_phase,
+            progress=progress,
+            message=message,
+            payload=payload,
+        )
+        if self.last_signature != signature:
+            self.last_signature = signature
+            self.last_changed_at = now
+            return False, 0.0, signature
+        if self.last_changed_at is None:
+            self.last_changed_at = now
+            return False, 0.0, signature
+        idle_seconds = max(0.0, now - self.last_changed_at)
+        return idle_seconds >= self.threshold_seconds, idle_seconds, signature
 
 
 async def _stream_subprocess_output(
@@ -196055,6 +196298,11 @@ async def _run_claimed_job_body(
     )
 
     progress_state = JobProgressState(target_phase=target_phase)
+    stuck_watchdog = StuckProgressWatchdog(
+        target_phase=target_phase,
+        threshold_seconds=STUCK_PROGRESS_REQUEUE_SECONDS,
+        enabled_phases=STUCK_PROGRESS_PHASES,
+    )
     # Rolling stderr/stdout tails for the circuit breaker + classifier.
     # The last ~40 lines per stream are plenty to fingerprint a failure
     # shape (stack trace + final error line); bigger windows just pick
@@ -196174,6 +196422,112 @@ async def _run_claimed_job_body(
                 display_message = f"{message} · {action} {target_label}".strip(" ·")
             elif progress_state.sub_stage and progress_state.sub_stage.get("label"):
                 display_message = f"{message} · {progress_state.sub_stage['label']}".strip(" ·")
+            is_stuck, stuck_idle_seconds, stuck_signature = stuck_watchdog.observe(
+                active_phase=active_phase,
+                progress=progress,
+                message=display_message,
+                payload=payload,
+            )
+            if is_stuck:
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "worker_job_stuck_progress_detected",
+                    project_id=project_id,
+                    job_key=job_key,
+                    target_phase=target_phase,
+                    active_phase=active_phase,
+                    progress=progress,
+                    idle_seconds=int(stuck_idle_seconds),
+                    threshold_seconds=int(STUCK_PROGRESS_REQUEUE_SECONDS),
+                    message=display_message[:500],
+                )
+                proc.terminate()
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=10)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                    await proc.wait()
+                with suppress(Exception):
+                    await asyncio.gather(stdout_task, stderr_task)
+
+                stuck_payload = dict(payload)
+                stuck_payload.update(
+                    {
+                        "stuck_requeued_at": _utc_iso(),
+                        "stuck_requeued_by": WORKER_NAME,
+                        "stuck_requeue_reason": "semantic_progress_heartbeat_stale",
+                        "stuck_idle_seconds": int(stuck_idle_seconds),
+                        "stuck_threshold_seconds": int(STUCK_PROGRESS_REQUEUE_SECONDS),
+                        "stuck_signature": stuck_signature,
+                        "rehydrate_hint": (
+                            "Next claim will hydrate checkpointed project state "
+                            "and resume missing work."
+                        ),
+                    }
+                )
+                try:
+                    async def _stuck_sync_heartbeat(snapshot: dict[str, int]) -> None:
+                        await persistence.update_pipeline_job(
+                            project_id=project_id,
+                            job_key=job_key,
+                            status="running",
+                            progress=progress,
+                            message=(
+                                "Saving checkpoint before stalled-job recovery "
+                                f"({snapshot.get('synced', 0)}/{snapshot.get('total', 0)} files)"
+                            ),
+                            active_phase=active_phase,
+                            target_phase=target_phase,
+                            payload=stuck_payload,
+                            worker_name=WORKER_NAME,
+                        )
+
+                    await persistence.sync_project_tree(
+                        project_dir,
+                        heartbeat=_stuck_sync_heartbeat,
+                        heartbeat_interval_seconds=30.0,
+                    )
+                except Exception as sync_exc:
+                    log_exception(
+                        LOGGER,
+                        "worker_stuck_progress_sync_failed",
+                        sync_exc,
+                        level=logging.WARNING,
+                        project_id=project_id,
+                        job_key=job_key,
+                        target_phase=target_phase,
+                    )
+                await persistence.update_pipeline_job(
+                    project_id=project_id,
+                    job_key=job_key,
+                    status="queued",
+                    progress=progress,
+                    message="Recovered stalled job; queued to hydrate checkpoints and resume.",
+                    active_phase=active_phase,
+                    target_phase=target_phase,
+                    payload=stuck_payload,
+                    worker_name=None,
+                    owner_user_id=owner_user_id,
+                    owner_email=str(job.get("owner_email") or "").strip() or None,
+                )
+                with suppress(Exception):
+                    await persistence.append_pipeline_event(
+                        project_id=project_id,
+                        event="worker_job_stuck_requeued",
+                        level="warning",
+                        job_key=job_key,
+                        message="Recovered job after semantic progress heartbeat went stale.",
+                        details={
+                            "active_phase": active_phase,
+                            "target_phase": target_phase,
+                            "progress": progress,
+                            "idle_seconds": int(stuck_idle_seconds),
+                            "threshold_seconds": int(STUCK_PROGRESS_REQUEUE_SECONDS),
+                            "worker_name": WORKER_NAME,
+                        },
+                    )
+                return
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_key,

@@ -546,6 +546,9 @@ MORPHEUSWIRE_ALERTS_WEBHOOK_URL=https://hooks.slack.com/services/T.../B.../...
 MORPHEUSWIRE_ALERTS_DEDUPE_TTL_SEC=900
 MORPHEUSWIRE_ALERTS_STALLED_SWEEP_INTERVAL_SEC=300
 MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN=10
+SCREENWIRE_WORKER_STALE_RUNNING_REQUEUE_SECONDS=600
+SCREENWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS=600
+SCREENWIRE_WORKER_STUCK_PROGRESS_PHASES=4,5,6
 ```
 
 Hot-swap: the URL is re-read on every `dispatch_alert` call, so a
@@ -578,6 +581,16 @@ Background task launched from `web_gateway.py` startup. Every
 Failure modes are all fail-open: Supabase unreachable → WARNING log,
 next pass proceeds on cadence. The loop lives until the FastAPI
 shutdown hook cancels `app.state.stalled_sweep_task`.
+
+Worker recovery is separate from alerting. The queue worker requeues
+orphaned `running` rows after
+`SCREENWIRE_WORKER_STALE_RUNNING_REQUEUE_SECONDS` when the claiming
+worker heartbeat is gone. It also watches semantic progress for phases in
+`SCREENWIRE_WORKER_STUCK_PROGRESS_PHASES`; if progress, message, current
+activity, and checkpoint counters are unchanged for
+`SCREENWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS`, the owning worker
+terminates the child subprocess, syncs checkpoints, and requeues the job
+so the next claim can hydrate and resume missing work.
 
 ### Verification checklist
 

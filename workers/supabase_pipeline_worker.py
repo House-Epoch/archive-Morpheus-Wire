@@ -111,6 +111,21 @@ MID_PHASE_SYNC_INTERVAL_SECONDS = float(
 # Cap the size of completedItems we keep in payload so the JSONB row stays
 # under Supabase's 1 MiB row limit on long projects (hundreds of frames).
 MAX_COMPLETED_ITEMS = int(os.getenv("SCREENWIRE_WORKER_CHECKPOINT_HISTORY") or "200")
+
+
+def _parse_int_set_csv(raw: str, *, default: set[int]) -> set[int]:
+    values: set[int] = set()
+    for part in str(raw or "").split(","):
+        text = part.strip()
+        if not text:
+            continue
+        try:
+            values.add(int(text))
+        except ValueError:
+            continue
+    return values or set(default)
+
+
 # In-process job concurrency. The claim RPC uses FOR UPDATE SKIP LOCKED so
 # multiple concurrent claims can't double-claim the same row, which means
 # a single worker container can safely dispatch N jobs in parallel. Cap
@@ -121,7 +136,7 @@ MAX_COMPLETED_ITEMS = int(os.getenv("SCREENWIRE_WORKER_CHECKPOINT_HISTORY") or "
 MAX_CONCURRENT_JOBS = max(1, int(os.getenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS") or "4"))
 STALE_RUNNING_REQUEUE_SECONDS = max(
     0.0,
-    float(os.getenv("SCREENWIRE_WORKER_STALE_RUNNING_REQUEUE_SECONDS") or "1200"),
+    float(os.getenv("SCREENWIRE_WORKER_STALE_RUNNING_REQUEUE_SECONDS") or "600"),
 )
 STALE_RUNNING_REPAIR_INTERVAL_SECONDS = max(
     10.0,
@@ -130,6 +145,14 @@ STALE_RUNNING_REPAIR_INTERVAL_SECONDS = max(
 STALE_RUNNING_REPAIR_LIMIT = max(
     1,
     int(os.getenv("SCREENWIRE_WORKER_STALE_RUNNING_REPAIR_LIMIT") or "3"),
+)
+STUCK_PROGRESS_REQUEUE_SECONDS = max(
+    0.0,
+    float(os.getenv("SCREENWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS") or "600"),
+)
+STUCK_PROGRESS_PHASES = _parse_int_set_csv(
+    os.getenv("SCREENWIRE_WORKER_STUCK_PROGRESS_PHASES") or "4,5,6",
+    default={4, 5, 6},
 )
 WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{os.getpid()}"
 REP_HEALTH_ENABLED = os.getenv("MORPHEUSWIRE_REP_HEALTH_ENABLE", "1").strip().lower() not in {"0", "false", "no", "off"}
@@ -899,6 +922,106 @@ class JobProgressState:
             "failedCount": len(self.failed_items),
             "phaseStartedAt": self.started_at,
         }
+
+
+class StuckProgressWatchdog:
+    """Detect a live subprocess that keeps heartbeating without progress.
+
+    The database row's ``updated_at`` can stay fresh because the worker parent
+    process is alive, even while the child process is hung in one asset call.
+    This watchdog watches semantic progress instead: phase, percent, visible
+    message, current item, and checkpoint counters. When that signature is
+    unchanged for the threshold, the owning worker can stop the child and
+    requeue the job from checkpoints without creating a duplicate runner.
+    """
+
+    def __init__(
+        self,
+        *,
+        target_phase: int,
+        threshold_seconds: float,
+        enabled_phases: set[int],
+    ) -> None:
+        self.target_phase = int(target_phase or 0)
+        self.threshold_seconds = max(0.0, float(threshold_seconds or 0.0))
+        self.enabled_phases = set(enabled_phases)
+        self.last_signature: str | None = None
+        self.last_changed_at: float | None = None
+
+    def enabled(self) -> bool:
+        return self.threshold_seconds > 0 and self.target_phase in self.enabled_phases
+
+    @staticmethod
+    def _stable_activity(value: Any) -> dict[str, Any] | None:
+        if not isinstance(value, dict):
+            return None
+        return {
+            "kind": str(value.get("kind") or ""),
+            "id": str(value.get("id") or ""),
+            "action": str(value.get("action") or ""),
+            "model": str(value.get("model") or ""),
+            "detail": str(value.get("detail") or ""),
+            "status": str(value.get("status") or ""),
+            "path": str(value.get("path") or ""),
+            "attempts": value.get("attempts"),
+        }
+
+    def signature(
+        self,
+        *,
+        active_phase: int,
+        progress: int,
+        message: str,
+        payload: dict[str, Any],
+    ) -> str:
+        sub_stage = payload.get("subStage") if isinstance(payload, dict) else None
+        if isinstance(sub_stage, dict):
+            stable_sub_stage = {
+                "phase": str(sub_stage.get("phase") or ""),
+                "stage": str(sub_stage.get("stage") or ""),
+                "label": str(sub_stage.get("label") or ""),
+            }
+        else:
+            stable_sub_stage = None
+        stable = {
+            "activePhase": int(active_phase or 0),
+            "progress": int(progress or 0),
+            "message": str(message or ""),
+            "subStage": stable_sub_stage,
+            "currentActivity": self._stable_activity(payload.get("currentActivity")),
+            "lastCompleted": self._stable_activity(payload.get("lastCompleted")),
+            "completedCount": int(payload.get("completedCount") or 0),
+            "failedCount": int(payload.get("failedCount") or 0),
+        }
+        return json.dumps(stable, sort_keys=True, separators=(",", ":"))
+
+    def observe(
+        self,
+        *,
+        active_phase: int,
+        progress: int,
+        message: str,
+        payload: dict[str, Any],
+        now_seconds: float | None = None,
+    ) -> tuple[bool, float, str]:
+        if not self.enabled():
+            return False, 0.0, ""
+        now = time.monotonic() if now_seconds is None else float(now_seconds)
+        signature = self.signature(
+            active_phase=active_phase,
+            progress=progress,
+            message=message,
+            payload=payload,
+        )
+        if self.last_signature != signature:
+            self.last_signature = signature
+            self.last_changed_at = now
+            return False, 0.0, signature
+        if self.last_changed_at is None:
+            self.last_changed_at = now
+            return False, 0.0, signature
+        idle_seconds = max(0.0, now - self.last_changed_at)
+        return idle_seconds >= self.threshold_seconds, idle_seconds, signature
 
 
 async def _stream_subprocess_output(
@@ -2344,6 +2467,11 @@ async def _run_claimed_job_body(
     )
 
     progress_state = JobProgressState(target_phase=target_phase)
+    stuck_watchdog = StuckProgressWatchdog(
+        target_phase=target_phase,
+        threshold_seconds=STUCK_PROGRESS_REQUEUE_SECONDS,
+        enabled_phases=STUCK_PROGRESS_PHASES,
+    )
     # Rolling stderr/stdout tails for the circuit breaker + classifier.
     # The last ~40 lines per stream are plenty to fingerprint a failure
     # shape (stack trace + final error line); bigger windows just pick
@@ -2463,6 +2591,112 @@ async def _run_claimed_job_body(
                 display_message = f"{message} · {action} {target_label}".strip(" ·")
             elif progress_state.sub_stage and progress_state.sub_stage.get("label"):
                 display_message = f"{message} · {progress_state.sub_stage['label']}".strip(" ·")
+            is_stuck, stuck_idle_seconds, stuck_signature = stuck_watchdog.observe(
+                active_phase=active_phase,
+                progress=progress,
+                message=display_message,
+                payload=payload,
+            )
+            if is_stuck:
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "worker_job_stuck_progress_detected",
+                    project_id=project_id,
+                    job_key=job_key,
+                    target_phase=target_phase,
+                    active_phase=active_phase,
+                    progress=progress,
+                    idle_seconds=int(stuck_idle_seconds),
+                    threshold_seconds=int(STUCK_PROGRESS_REQUEUE_SECONDS),
+                    message=display_message[:500],
+                )
+                proc.terminate()
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=10)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                    await proc.wait()
+                with suppress(Exception):
+                    await asyncio.gather(stdout_task, stderr_task)
+
+                stuck_payload = dict(payload)
+                stuck_payload.update(
+                    {
+                        "stuck_requeued_at": _utc_iso(),
+                        "stuck_requeued_by": WORKER_NAME,
+                        "stuck_requeue_reason": "semantic_progress_heartbeat_stale",
+                        "stuck_idle_seconds": int(stuck_idle_seconds),
+                        "stuck_threshold_seconds": int(STUCK_PROGRESS_REQUEUE_SECONDS),
+                        "stuck_signature": stuck_signature,
+                        "rehydrate_hint": (
+                            "Next claim will hydrate checkpointed project state "
+                            "and resume missing work."
+                        ),
+                    }
+                )
+                try:
+                    async def _stuck_sync_heartbeat(snapshot: dict[str, int]) -> None:
+                        await persistence.update_pipeline_job(
+                            project_id=project_id,
+                            job_key=job_key,
+                            status="running",
+                            progress=progress,
+                            message=(
+                                "Saving checkpoint before stalled-job recovery "
+                                f"({snapshot.get('synced', 0)}/{snapshot.get('total', 0)} files)"
+                            ),
+                            active_phase=active_phase,
+                            target_phase=target_phase,
+                            payload=stuck_payload,
+                            worker_name=WORKER_NAME,
+                        )
+
+                    await persistence.sync_project_tree(
+                        project_dir,
+                        heartbeat=_stuck_sync_heartbeat,
+                        heartbeat_interval_seconds=30.0,
+                    )
+                except Exception as sync_exc:
+                    log_exception(
+                        LOGGER,
+                        "worker_stuck_progress_sync_failed",
+                        sync_exc,
+                        level=logging.WARNING,
+                        project_id=project_id,
+                        job_key=job_key,
+                        target_phase=target_phase,
+                    )
+                await persistence.update_pipeline_job(
+                    project_id=project_id,
+                    job_key=job_key,
+                    status="queued",
+                    progress=progress,
+                    message="Recovered stalled job; queued to hydrate checkpoints and resume.",
+                    active_phase=active_phase,
+                    target_phase=target_phase,
+                    payload=stuck_payload,
+                    worker_name=None,
+                    owner_user_id=owner_user_id,
+                    owner_email=str(job.get("owner_email") or "").strip() or None,
+                )
+                with suppress(Exception):
+                    await persistence.append_pipeline_event(
+                        project_id=project_id,
+                        event="worker_job_stuck_requeued",
+                        level="warning",
+                        job_key=job_key,
+                        message="Recovered job after semantic progress heartbeat went stale.",
+                        details={
+                            "active_phase": active_phase,
+                            "target_phase": target_phase,
+                            "progress": progress,
+                            "idle_seconds": int(stuck_idle_seconds),
+                            "threshold_seconds": int(STUCK_PROGRESS_REQUEUE_SECONDS),
+                            "worker_name": WORKER_NAME,
+                        },
+                    )
+                return
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_key,
