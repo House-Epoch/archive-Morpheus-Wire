@@ -9,6 +9,13 @@
 // for the user to do meaningful work in the tab. Unpopulated tabs
 // render muted *and* disabled — the user can see the upcoming step
 // in the bar without being able to click into an empty surface.
+//
+// Entity tabs are driven by graph content, not by the persisted project
+// status row. Production projects can briefly or permanently report
+// backend phase labels such as "ready" while the graph already contains
+// cast/location/prop nodes and generated assets. Gating those tabs on
+// status makes valid projects look empty; the entity arrays are the
+// authoritative signal that the reference-upload surface is usable.
 
 import {
   FileText,
@@ -78,11 +85,11 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
           section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
         ));
     case 'cast':
-      return ctx.cast.length > 0 && isReferenceUploadReady(ctx.projectStatus);
+      return ctx.cast.length > 0;
     case 'locations':
-      return ctx.locations.length > 0 && isReferenceUploadReady(ctx.projectStatus);
+      return ctx.locations.length > 0;
     case 'props':
-      return ctx.props.length > 0 && isReferenceUploadReady(ctx.projectStatus);
+      return ctx.props.length > 0;
     case 'storyboard':
       return ctx.storyboardFrames.some((f) => f.imageUrl || f.thumbnailUrl);
     case 'video':
