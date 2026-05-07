@@ -2168,10 +2168,11 @@ class SupabasePersistence:
         worker_origin: str | None = None,
     ) -> dict[str, Any] | None:
         # `worker_origin` maps to the `p_worker_origin` arg added in
-        # migration 20260429030000_claim_rpc_worker_origin_filter.sql. When
-        # non-null, the RPC only returns rows where
-        # `coalesce(payload->>'worker_origin', 'deploy') = p_worker_origin`,
-        # so a local-dev worker can't drain Railway's queue and vice versa.
+        # migration 20260429030000_claim_rpc_worker_origin_filter.sql and
+        # refined by 20260506235500_claim_rpc_deploy_origin_alias.sql. When
+        # non-null, the RPC only returns same-lane rows; deploy aliases
+        # (`deploy`, `deploy-hermetic-v2`, or historical untagged rows) stay
+        # together while local-dev remains isolated.
         # Passing null (the default) preserves the pre-filter behaviour for
         # older callers and test fixtures that don't care about origin
         # routing.

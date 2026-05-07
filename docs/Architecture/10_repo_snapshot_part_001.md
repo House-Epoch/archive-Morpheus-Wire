@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-06T22:24:49.429542+00:00`
+- Generated at: `2026-05-07T00:06:34.881974+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `516`
-- Text files embedded: `482`
+- Included files: `518`
+- Text files embedded: `484`
 - Binary files summarized: `34`
-- Total bytes scanned: `11169173`
+- Total bytes scanned: `11177575`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -147831,6 +147831,26 @@ def _resolve_worker_origin() -> str:
     return "deploy-hermetic-v2"
 
 
+DEPLOY_WORKER_ORIGIN_ALIASES = {"deploy", "deploy-hermetic-v2"}
+
+
+def _queue_job_worker_origin(job: dict[str, Any]) -> str:
+    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    origin = str(payload.get("worker_origin") or payload.get("workerOrigin") or "").strip()
+    # Untagged historical production rows predate the origin filter. Treat
+    # them as the current deploy origin so stale running rows can be reclaimed
+    # instead of blocking catch-up forever.
+    return origin or "deploy-hermetic-v2"
+
+
+def _queue_job_matches_current_worker_origin(job: dict[str, Any]) -> bool:
+    current = _resolve_worker_origin()
+    job_origin = _queue_job_worker_origin(job)
+    if current in DEPLOY_WORKER_ORIGIN_ALIASES:
+        return job_origin in DEPLOY_WORKER_ORIGIN_ALIASES
+    return job_origin == current
+
+
 def _parse_asset_event(path: Path) -> dict[str, Any] | None:
     try:
         rel_path = path.relative_to(PROJECT_DIR).as_posix()
@@ -150095,6 +150115,7 @@ async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]
             status_code=503,
             detail="Pipeline queue status is temporarily unavailable.",
         ) from exc
+    rows = [row for row in rows if _queue_job_matches_current_worker_origin(row)]
 
     # Queue-position lookup. The worker claim RPC orders by created_at ASC
     # and claims one job at a time, so a job's position is:
@@ -150107,7 +150128,7 @@ async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]
             SCREENWIRE_PIPELINE_JOBS_TABLE,
             filters={
                 "status": "eq.running",
-                "select": "id,created_at",
+                "select": "id,created_at,payload",
                 "order": "created_at.asc",
                 "limit": "200",
             },
@@ -150116,7 +150137,7 @@ async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]
             SCREENWIRE_PIPELINE_JOBS_TABLE,
             filters={
                 "status": "eq.queued",
-                "select": "id,created_at",
+                "select": "id,created_at,payload",
                 "order": "created_at.asc",
                 "limit": "500",
             },
@@ -150132,6 +150153,8 @@ async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]
         running_rows = []
         queued_rows = []
 
+    running_rows = [row for row in running_rows if _queue_job_matches_current_worker_origin(row)]
+    queued_rows = [row for row in queued_rows if _queue_job_matches_current_worker_origin(row)]
     running_count = len(running_rows)
     for idx, queued_row in enumerate(queued_rows):
         # Position = running jobs already claimed + queued jobs ahead + 1
@@ -150793,7 +150816,8 @@ async def _active_queue_jobs(project_id: str) -> list[dict[str, Any]] | None:
     if persistence is None:
         return None
     try:
-        return await persistence.list_pipeline_jobs(project_id, include_terminal=False)
+        rows = await persistence.list_pipeline_jobs(project_id, include_terminal=False)
+        return [row for row in rows if _queue_job_matches_current_worker_origin(row)]
     except Exception as exc:
         log_exception_with_context(
             "SupabasePersistence",
@@ -171403,6 +171427,102 @@ using (true)
 with check (true);
 ```
 
+## `supabase/migrations/20260506235500_claim_rpc_deploy_origin_alias.sql`
+
+```
+-- Migration: claim RPC deploy-origin alias (2026-05-06)
+--
+-- Production workers now default to SCREENWIRE_WORKER_ORIGIN =
+-- "deploy-hermetic-v2", but historical production queue rows may have no
+-- payload.worker_origin because they predate the origin filter. The previous
+-- RPC treated missing origin as "deploy", so current workers could not reclaim
+-- stale running legacy rows. Treat "deploy" and "deploy-hermetic-v2" as the
+-- same deploy lane while keeping "local-dev" isolated. Accept both
+-- worker_origin and older workerOrigin payload casing.
+
+drop function if exists public.claim_screenwire_pipeline_job(target_worker text);
+drop function if exists public.claim_screenwire_pipeline_job(target_worker text, p_worker_origin text);
+
+create or replace function public.claim_screenwire_pipeline_job(
+  target_worker text,
+  p_worker_origin text default null
+)
+returns setof public.screenwire_pipeline_jobs
+language plpgsql
+security definer
+as $$
+declare
+  claimed_id uuid;
+begin
+  with next_job as (
+    select id
+    from public.screenwire_pipeline_jobs
+    where cancel_requested = false
+      and coalesce(
+        nullif((payload->>'dead_lettered')::text, '')::boolean,
+        false
+      ) = false
+      and (
+        p_worker_origin is null
+        or coalesce(payload->>'worker_origin', payload->>'workerOrigin', 'deploy-hermetic-v2') = p_worker_origin
+        or (
+          p_worker_origin in ('deploy', 'deploy-hermetic-v2')
+          and coalesce(payload->>'worker_origin', payload->>'workerOrigin', 'deploy-hermetic-v2') in ('deploy', 'deploy-hermetic-v2')
+        )
+      )
+      and (
+        (
+          status = 'queued'
+          and (
+            attempt_count is null
+            or attempt_count < 5
+          )
+          and (
+            next_eligible_at is null
+            or next_eligible_at <= timezone('utc', now())
+          )
+        )
+        or (
+          status = 'running'
+          and updated_at < timezone('utc', now()) - interval '5 minutes'
+          and (
+            attempt_count is null
+            or attempt_count < 5
+          )
+          and (
+            next_eligible_at is null
+            or next_eligible_at <= timezone('utc', now())
+          )
+        )
+      )
+    order by created_at asc
+    for update skip locked
+    limit 1
+  )
+  update public.screenwire_pipeline_jobs job
+  set status = 'running',
+      claimed_by = target_worker,
+      worker_name = target_worker,
+      started_at = coalesce(job.started_at, timezone('utc', now())),
+      updated_at = timezone('utc', now()),
+      attempt_count = coalesce(job.attempt_count, 0) + 1,
+      next_eligible_at = timezone('utc', now()) + interval '1 second' * least(300, 30 * power(2, coalesce(job.attempt_count, 0)))
+  from next_job
+  where job.id = next_job.id
+  returning job.id into claimed_id;
+
+  if claimed_id is null then
+    return;
+  end if;
+
+  return query
+  select *
+  from public.screenwire_pipeline_jobs
+  where id = claimed_id;
+end;
+$$;
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -174370,10 +174490,11 @@ class SupabasePersistence:
         worker_origin: str | None = None,
     ) -> dict[str, Any] | None:
         # `worker_origin` maps to the `p_worker_origin` arg added in
-        # migration 20260429030000_claim_rpc_worker_origin_filter.sql. When
-        # non-null, the RPC only returns rows where
-        # `coalesce(payload->>'worker_origin', 'deploy') = p_worker_origin`,
-        # so a local-dev worker can't drain Railway's queue and vice versa.
+        # migration 20260429030000_claim_rpc_worker_origin_filter.sql and
+        # refined by 20260506235500_claim_rpc_deploy_origin_alias.sql. When
+        # non-null, the RPC only returns same-lane rows; deploy aliases
+        # (`deploy`, `deploy-hermetic-v2`, or historical untagged rows) stay
+        # together while local-dev remains isolated.
         # Passing null (the default) preserves the pre-filter behaviour for
         # older callers and test fixtures that don't care about origin
         # routing.
@@ -182880,6 +183001,89 @@ def test_workspace_counts_cloud_prompt_artifacts_after_phase_three(tmp_path: Pat
     assert stats["videoPromptCount"] == 2
 ```
 
+## `tests/test_queue_worker_origin.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+
+import server
+
+
+def test_untagged_queue_rows_match_deploy_hermetic_worker(monkeypatch) -> None:
+    monkeypatch.delenv("SCREENWIRE_WORKER_ORIGIN", raising=False)
+    monkeypatch.delenv("SCREENWIRE_LOCAL_DEV", raising=False)
+
+    assert server._resolve_worker_origin() == "deploy-hermetic-v2"
+    assert server._queue_job_matches_current_worker_origin({"payload": {}})
+    assert server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "deploy"}})
+    assert server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "deploy-hermetic-v2"}})
+    assert server._queue_job_matches_current_worker_origin({"payload": {"workerOrigin": "deploy-hermetic-v2"}})
+    assert not server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "local-dev"}})
+    assert not server._queue_job_matches_current_worker_origin({"payload": {"workerOrigin": "local-dev"}})
+
+
+def test_local_dev_queue_origin_stays_isolated(monkeypatch) -> None:
+    monkeypatch.setenv("SCREENWIRE_WORKER_ORIGIN", "local-dev")
+
+    assert server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "local-dev"}})
+    assert server._queue_job_matches_current_worker_origin({"payload": {"workerOrigin": "local-dev"}})
+    assert not server._queue_job_matches_current_worker_origin({"payload": {}})
+    assert not server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "deploy-hermetic-v2"}})
+
+
+def test_project_worker_payload_filters_foreign_origin_rows(monkeypatch) -> None:
+    monkeypatch.delenv("SCREENWIRE_WORKER_ORIGIN", raising=False)
+    monkeypatch.delenv("SCREENWIRE_LOCAL_DEV", raising=False)
+    monkeypatch.setattr(server, "_local_project_workers_payload", lambda: [])
+
+    class FakePersistence:
+        async def list_pipeline_jobs(self, project_id, *, include_terminal=True):
+            assert project_id == "project_1"
+            assert include_terminal is True
+            return [
+                {
+                    "id": "deploy-row",
+                    "project_id": project_id,
+                    "job_key": "frame_generation",
+                    "status": "running",
+                    "target_phase": 5,
+                    "active_phase": 5,
+                    "progress": 50,
+                    "payload": {"worker_origin": "deploy-hermetic-v2"},
+                },
+                {
+                    "id": "local-row",
+                    "project_id": project_id,
+                    "job_key": "reference_build",
+                    "status": "queued",
+                    "target_phase": 4,
+                    "active_phase": 4,
+                    "progress": 25,
+                    "payload": {"worker_origin": "local-dev"},
+                },
+            ]
+
+        async def select_rows(self, table, *, filters):
+            assert table == server.SCREENWIRE_PIPELINE_JOBS_TABLE
+            if filters.get("status") == "eq.running":
+                return [
+                    {"id": "deploy-row", "created_at": "2026-05-06T00:00:00+00:00", "payload": {"worker_origin": "deploy-hermetic-v2"}},
+                    {"id": "local-running-row", "created_at": "2026-05-06T00:00:01+00:00", "payload": {"worker_origin": "local-dev"}},
+                ]
+            return [
+                {"id": "local-row", "created_at": "2026-05-06T00:00:01+00:00", "payload": {"worker_origin": "local-dev"}},
+            ]
+
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda _client: FakePersistence())
+
+    workers = asyncio.run(server._project_workers_payload_async("project_1"))
+
+    assert [worker["id"] for worker in workers] == ["frame_generation"]
+    assert workers[0]["queuePosition"] is None
+```
+
 ## `tests/test_run_pipeline_prerequisites.py`
 
 ```python
@@ -186796,6 +187000,10 @@ HOP_BY_HOP_HEADERS = {
 }
 HTTP_CLIENT_TIMEOUT = httpx.Timeout(connect=5.0, read=15.0, write=15.0, pool=15.0)
 HTTP_CLIENT_LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections=20)
+# Large projects can exceed the `websockets` client default 1 MiB frame size
+# when the sidecar emits a full workspace snapshot. Keep the gateway-side
+# proxy bounded but high enough for active production projects.
+RUNTIME_WS_MAX_SIZE_BYTES = int(os.getenv("RUNTIME_WS_MAX_SIZE_BYTES", str(16 * 1024 * 1024)))
 http_client: httpx.AsyncClient | None = None
 _SCREENWIRE_SESSION_ID_HEADER = "x-screenwire-session-id"
 _WRITE_LEASE_TTL_SECONDS = max(
@@ -191530,6 +191738,7 @@ async def proxy_runtime_ws(project_id: str, websocket: WebSocket, socket_project
                 ping_timeout=20,
                 close_timeout=5,
                 open_timeout=10,
+                max_size=RUNTIME_WS_MAX_SIZE_BYTES,
                 additional_headers={"x-correlation-id": current_correlation_id()},
             ) as upstream:
                 await websocket.accept()
@@ -191619,6 +191828,7 @@ if __name__ == "__main__":
         port=int(os.getenv("PORT", "8000")),
         proxy_headers=True,
         forwarded_allow_ips="*",
+        access_log=False,
     )
 ```
 
@@ -194677,9 +194887,9 @@ async def main() -> None:
                 # Pass WORKER_ORIGIN to the claim RPC so the filter added in
                 # migration 20260429030000_claim_rpc_worker_origin_filter.sql
                 # keeps local-dev workers from stealing deploy jobs (and vice
-                # versa). Rows without a `worker_origin` payload tag default
-                # to `"deploy"` on the server side, preserving the pre-filter
-                # behaviour for historical queue entries.
+                # versa). The follow-up deploy-origin alias migration lets
+                # deploy-hermetic-v2 reclaim historical deploy/untagged rows
+                # without opening the local-dev lane.
                 job = await persistence.claim_pipeline_job(
                     WORKER_NAME,
                     worker_origin=WORKER_ORIGIN,
