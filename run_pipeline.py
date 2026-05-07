@@ -3142,7 +3142,7 @@ def _resolve_regen_image_size(prompt_data: dict, *, prompt_file: Path) -> str:
 def _refine_status_kind(refined_by: str) -> str:
     """Normalize refiner status strings to success/skipped/failed buckets."""
     value = (refined_by or "").strip().lower()
-    if value == "grok-vision":
+    if value in {"grok-vision", "rep-video"}:
         return "refined"
     if value.startswith("skipped:"):
         return "skipped"
@@ -13823,12 +13823,12 @@ def _first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, An
 
 
 def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 6 -- Pipelined video generation: Grok vision refine -> generate per frame.
+    """Phase 6 -- Pipelined video generation: REP prompt -> generate per frame.
 
-    Each frame's video prompt is refined by Grok vision, then immediately
-    queued for clip generation — no waiting for all frames to refine first.
+    Each frame gets a phase-6-only REP video prompt from manifest context and
+    neighboring frame images, then is immediately queued for clip generation.
     """
-    log_header("PHASE 6 -- Video Generation (Pipelined Refine -> Generate)")
+    log_header("PHASE 6 -- Video Generation (Pipelined REP Prompt -> Generate)")
     emit_substage(phase=6, stage="6", label="Generating video clips")
     timer = Timer()
     phase_timers["phase_6"] = timer
@@ -13836,9 +13836,9 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
 
     refine_enabled = not dry_run and bool(os.getenv("XAI_API_KEY"))
     if not dry_run and not refine_enabled:
-        log_warn("XAI_API_KEY not set — skipping Grok vision refinement and using graph prompts as-is")
+        log_warn("XAI_API_KEY not set — skipping REP video prompt wave and using graph prompts as-is")
 
-    from graph.frame_prompt_refiner import refine_video_prompt
+    from graph.frame_prompt_refiner import refine_rep_video_prompt
     from graph.prompt_assembler import assemble_video_prompt
     from graph.runtime_state import mark_frame_video, project_relative_path, save_graph_projection
     from graph.store import GraphStore
@@ -13865,17 +13865,39 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
         video_prompt_dir.mkdir(parents=True, exist_ok=True)
 
     total = len(frame_ids)
-    log(f"Pipelining {total} frames: refine → generate (as each completes)")
+    log(f"Pipelining {total} frames: REP video prompt → generate (as each completes)")
+
+    rep_manifest_context = ""
+    if MANIFEST_PATH and MANIFEST_PATH.exists():
+        try:
+            rep_manifest_context = MANIFEST_PATH.read_text(encoding="utf-8", errors="replace")
+        except Exception as exc:
+            log_warn(f"Phase 6 REP manifest context unavailable: {exc}")
+        max_context_chars = _safe_int(os.getenv("MORPHEUSWIRE_REP_VIDEO_MANIFEST_CONTEXT_CHARS"), 60000)
+        if max_context_chars > 0 and len(rep_manifest_context) > max_context_chars:
+            omitted = len(rep_manifest_context) - max_context_chars
+            rep_manifest_context = (
+                rep_manifest_context[:max_context_chars].rstrip()
+                + f"\n...[truncated {omitted} chars for phase-6 REP video prompt context]"
+            )
 
     # ── Build frame work list
     frame_items = []
+    image_paths_by_fid: dict[str, Path] = {}
     missing = 0
     existing_clip_skips = 0
     video_updates: dict[str, str] = {}
+    rep_prompt_updates: dict[str, str] = {}
     for i, fid in enumerate(frame_ids, 1):
         video_prompt_file = video_prompt_dir / f"{fid}_video.json"
+        existing_prompt_data: dict[str, Any] = {}
         if graph is not None:
             prompt_data = assemble_video_prompt(graph, fid, project_dir=base)
+            if video_prompt_file.exists():
+                try:
+                    existing_prompt_data = json.loads(video_prompt_file.read_text(encoding="utf-8"))
+                except Exception as exc:
+                    log_warn(f"  [{i}/{total}] {fid}: existing video prompt checkpoint unreadable — {exc}")
         else:
             if not video_prompt_file.exists():
                 raise RuntimeError(
@@ -13890,6 +13912,12 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
             log_warn(f"  [{i}/{total}] {fid}: composed frame missing — skipping")
             missing += 1
             continue
+        image_paths_by_fid[fid] = image_path
+        existing_rep_prompt = str(existing_prompt_data.get("rep_video_prompt") or "").strip()
+        if existing_rep_prompt and video_prompt_file.stat().st_mtime >= image_path.stat().st_mtime:
+            prompt_data["rep_video_prompt"] = existing_rep_prompt
+            prompt_data["rep_video_prompt_status"] = str(existing_prompt_data.get("rep_video_prompt_status") or "checkpoint_reused")
+            prompt_data["_rep_video_prompt_checkpoint_current"] = True
         out_path = clips_dir / f"{fid}.mp4"
         extension_plan = _first_dialogue_extension_plan(prompt_data)
         extended_out_path = clips_dir / f"{fid}_extended.mp4"
@@ -13918,28 +13946,52 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     stats_lock = threading.Lock()
     refine_started_at = time.time()
     gen_started_at = time.time()
+    frame_positions = {fid: pos for pos, fid in enumerate(frame_ids)}
+
+    def _neighbor_frame_image(fid: str, offset: int) -> Path | None:
+        pos = frame_positions.get(fid)
+        if pos is None:
+            return None
+        neighbor_pos = pos + offset
+        if neighbor_pos < 0 or neighbor_pos >= len(frame_ids):
+            return None
+        return image_paths_by_fid.get(frame_ids[neighbor_pos])
 
     def _refine_and_enqueue(item):
         """Refine one frame's video prompt, then put it on the gen queue."""
         idx, fid, image_path, prompt_data, video_prompt_file, out_path = item
         prompt_state = dict(prompt_data)
         prompt_state["refined_by"] = ""
+        checkpoint_current = bool(prompt_state.pop("_rep_video_prompt_checkpoint_current", False))
 
         if dry_run:
             prompt_state["refined_by"] = "skipped:dry_run"
             with stats_lock:
                 stats["refine_skipped"] += 1
+        elif checkpoint_current and str(prompt_state.get("rep_video_prompt") or "").strip():
+            prompt_state["refined_by"] = "skipped:rep_video_prompt_checkpoint"
+            prompt_state["rep_video_prompt_status"] = str(prompt_state.get("rep_video_prompt_status") or "checkpoint_reused")
+            with stats_lock:
+                stats["refine_skipped"] += 1
+            log(f"  [{idx}/{total}] {fid}: REP video prompt checkpoint current — reusing")
         elif not refine_enabled:
             prompt_state["refined_by"] = "skipped:no_api_key"
             with stats_lock:
                 stats["refine_skipped"] += 1
-            log_warn(f"  [{idx}/{total}] {fid}: vision refinement skipped (no_api_key) — using graph prompt")
+            log_warn(f"  [{idx}/{total}] {fid}: REP video prompt skipped (no_api_key) — using graph prompt")
         else:
             try:
-                prompt_state = _aio.run(refine_video_prompt(prompt_state, base))
+                prompt_state = _aio.run(refine_rep_video_prompt(
+                    prompt_state,
+                    base,
+                    manifest_context=rep_manifest_context,
+                    previous_image_path=_neighbor_frame_image(fid, -1),
+                    next_image_path=_neighbor_frame_image(fid, 1),
+                ))
             except Exception as e:
                 prompt_state["refined_by"] = f"failed:{type(e).__name__}"
-                log_warn(f"  [{idx}/{total}] {fid}: refinement raised {type(e).__name__} — using graph prompt")
+                prompt_state["rep_video_prompt_status"] = f"failed:{type(e).__name__}"
+                log_warn(f"  [{idx}/{total}] {fid}: REP video prompt raised {type(e).__name__} — using graph prompt")
 
             refined_by = str(prompt_state.get("refined_by", ""))
             status_kind = _refine_status_kind(refined_by)
@@ -13953,14 +14005,18 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
 
             if status_kind == "skipped":
                 reason = refined_by.split(":", 1)[1] if ":" in refined_by else refined_by or "unknown"
-                log_warn(f"  [{idx}/{total}] {fid}: vision refinement skipped ({reason}) — using graph prompt")
+                log_warn(f"  [{idx}/{total}] {fid}: REP video prompt skipped ({reason}) — using graph prompt")
             elif status_kind == "failed":
                 reason = refined_by.split(":", 1)[1] if ":" in refined_by else refined_by or "unknown"
-                log_warn(f"  [{idx}/{total}] {fid}: vision refinement failed ({reason}) — using graph prompt")
+                log_warn(f"  [{idx}/{total}] {fid}: REP video prompt failed ({reason}) — using graph prompt")
 
         projected_payload = build_video_request_projection(prompt_state)
         video_prompt = projected_payload.get("motion_prompt", "") or prompt_state.get("prompt", "")
         dialogue_text = projected_payload.get("dialogue_text", "")
+        rep_prompt_text = str(prompt_state.get("rep_video_prompt") or "").strip()
+        if rep_prompt_text:
+            with stats_lock:
+                rep_prompt_updates[fid] = rep_prompt_text
         dur = max(2, min(10, math.ceil(float(prompt_state.get("duration", 5)))))
         prompt_state["duration"] = dur
         if not dry_run:
@@ -14118,7 +14174,7 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
                 total=len(frame_items),
             )
             live_log(
-                f"  [Refine {done}/{len(frame_items)}] "
+                f"  [REP Prompt {done}/{len(frame_items)}] "
                 f"({refined_ok} refined, {refined_skipped} skipped, "
                 f"{refined_failed} failed{eta_suffix})"
             )
@@ -14132,7 +14188,7 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     for t in gen_workers:
         t.join()
 
-    log_ok(f"Refine: {stats['refined']} refined, {stats['refine_skipped']} skipped, "
+    log_ok(f"REP video prompt: {stats['refined']} refined, {stats['refine_skipped']} skipped, "
            f"{stats['refine_failed']} failed")
     total_gen_skipped = existing_clip_skips + stats["gen_skipped"]
     log_ok(f"Generate: {stats['generated']} generated, {total_gen_skipped} skipped, "
@@ -14140,7 +14196,11 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     if stats["extended"] or stats["extension_failed"]:
         log_ok(f"Extend: {stats['extended']} extended, {stats['extension_failed']} failed")
 
-    if not dry_run and graph is not None and store is not None and video_updates:
+    if not dry_run and graph is not None and store is not None and (video_updates or rep_prompt_updates):
+        for fid, rep_prompt_text in rep_prompt_updates.items():
+            frame = graph.frames.get(fid)
+            if frame is not None:
+                frame.rep_video_prompt = rep_prompt_text
         for fid, rel_path in video_updates.items():
             mark_frame_video(
                 graph,

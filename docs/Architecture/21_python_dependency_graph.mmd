@@ -1,5 +1,7 @@
 graph TD
+    _test_artifacts_pr50_cdp_network_capture[".test-artifacts.pr50_cdp_network_capture"]
     _test_artifacts_pr50_network_capture[".test-artifacts.pr50_network_capture"]
+    _test_artifacts_pr50_network_capture_runtime[".test-artifacts.pr50_network_capture_runtime"]
     agent_prompts["agent_prompts"]
     alerts["alerts"]
     apps_morpheus_studio_scripts_generate_installer_icons["apps.morpheus-studio.scripts.generate_installer_icons"]
@@ -109,6 +111,7 @@ graph TD
     tests_test_pipeline_smoke_e2e["tests.test_pipeline_smoke_e2e"]
     tests_test_project_cover_generation["tests.test_project_cover_generation"]
     tests_test_queue_worker_origin["tests.test_queue_worker_origin"]
+    tests_test_rep_video_prompt["tests.test_rep_video_prompt"]
     tests_test_run_pipeline_prerequisites["tests.test_run_pipeline_prerequisites"]
     tests_test_server_phase_gate_routing["tests.test_server_phase_gate_routing"]
     tests_test_slash_outline_parser["tests.test_slash_outline_parser"]
@@ -383,6 +386,9 @@ graph TD
     tests_test_project_cover_generation --> web_gateway
     tests_test_project_cover_generation --> workspace_api
     tests_test_queue_worker_origin --> server
+    tests_test_rep_video_prompt --> graph
+    tests_test_rep_video_prompt --> graph_frame_prompt_refiner
+    tests_test_rep_video_prompt --> video_prompt_projection
     tests_test_run_pipeline_prerequisites --> run_pipeline
     tests_test_server_phase_gate_routing --> server
     tests_test_server_phase_gate_routing --> supabase_persistence
